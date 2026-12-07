@@ -62,10 +62,11 @@ export HYPERNEO_DATA_DIR="$RUN/data"
   `VERIFY_NORMAL_PRIORITY=1`; isolation is unchanged. `VERIFY_REPO` selects
   the source checkout for shared upgrade tooling only.
 - `$RUN` is a fresh `hyperneo-verify.*` directory. Create it by wrapping the
-  journey in `with-run.sh`, which removes it on success, failure and interrupt
-  (`VERIFY_KEEP_RUN=1` keeps it and prints the path), or by hand with
+  journey in `with-run.sh`, which stops its service groups before removing
+  the run on success, failure and interrupt (`VERIFY_KEEP_RUN=1` keeps the
+  directory and prints the path), or by hand with
   `mktemp -d "${TMPDIR:-/tmp}/hyperneo-verify.XXXXXX"` plus
-  `trap 'rm -rf "$RUN"' EXIT` in the owning shell. It holds `data/`
+  `trap '.claude/skills/verify/stop.sh "$RUN" && rm -rf "$RUN"' EXIT` in the owning shell. It holds `data/`
   (DB), `home/`, `bin/gh`, the logs, the pid files and `evidence/`.
 - Ready signal: `ready: http://127.0.0.1:<port>  run dir: <run>`. The daemon log
   shows `HyperNeo Test Server` and `Database: <run>/data/daemon.db`.
@@ -73,6 +74,11 @@ export HYPERNEO_DATA_DIR="$RUN/data"
   `debug`) on `launch.sh` to see its errors in `daemon.log`.
 - Keep launch and proof in the same owning shell with a `stop.sh` EXIT trap;
   exiting a tool shell can terminate its children before the next tool call.
+- At startup, the wrapper or a standalone launch sweeps same-user verify
+  services reparented to PID 1 for runs at least three hours old. Services
+  launched by the current skill carry their owner PID so long-running active
+  runs are skipped. The sweep reads the process table without opening the old
+  run directories.
 
 Headless browser helpers accept `VERIFY_BROWSER` for an installed Chromium
 executable and `NODE_PATH` for existing Playwright dependencies. A cached browser
@@ -384,8 +390,9 @@ kill "$(cat "$RUN/asr-stub.pid")"   # only if journey 2 started it
 .claude/skills/verify/stop.sh "$RUN"
 ```
 
-`stop.sh` stops only the daemon and mock it started, by their pid files, and
-waits for both to exit before the run directory can be reused. Close
+`stop.sh` stops both service groups using the run's PID files, waits for
+them to exit, and removes the PID files. The wrapper retains the run directory
+if a group survives cleanup. Close
 the browser tab you opened. After saving evidence, immediately delete the
 temporary daemon data and run directory you created.
 
@@ -445,18 +452,9 @@ These helpers preserve CLI tool results and report simulated Desktop transport
 separately from actual OS enforcement. Never disable the sandbox for these proofs.
 
 
-Worker runtime cleanup uses its own OS write boundary: `sandbox-exec` on macOS,
-and `/usr/bin/bwrap` (the bubblewrap package) on Linux. The daemon test jobs
-install bubblewrap because cleanup enforcement stays enabled even when a model
-transport fixture disables the SDK sandbox. Missing cleanup enforcement must
-fail closed with runtime retained and no new archived status. Windows does not
-apply POSIX permission repair; native Windows cleanup isolation is unverified.
-
-Ubuntu runners must also permit the user-namespace UID mapping used by bubblewrap.
-The workflow configures that permission on its disposable CI VMs and runs a
-bubblewrap startup probe before testing. Local Ubuntu verification requires a
-host policy allowing those namespaces; this journey changes no local host policy.
-The cleanup OS boundary stays enabled during these tests.
+Worker resource cleanup removes only empty work folders. The
+[archive preservation journey](journeys/worker-work-folders.md) checks actual
+archive and deletion with synthetic checkouts and runtimes.
 
 For opt-in speech separate from publications, follow [spoken replies](journeys/spoken-replies.md).
 

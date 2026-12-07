@@ -57,7 +57,7 @@ function fullParams(): CreateSpaceAgentTemplateParams {
     model: 'claude-opus-5',
     provider: 'anthropic',
     modelPool: [{ model: 'claude-opus-5', provider: 'anthropic', maxConcurrent: 2, weight: 3 }],
-    thinkingLevel: 'think16k',
+    thinkingLevel: 'medium',
     settingSources: ['user', 'project'],
     tools: ['Read', 'Grep', 'Glob'],
   };
@@ -108,6 +108,10 @@ describe('SpaceAgentTemplateManager', () => {
           key: 'worker.desktop',
           tools: [
             'mcp__desktop__report',
+            'mcp__desktop__blue_pill',
+            'mcp__desktop__schedule_self_create',
+            'mcp__desktop__schedule_self_list',
+            'mcp__desktop__schedule_self_delete',
             ...desktopCatalog.map(({ name }) => `mcp__desktop__${name}`),
           ],
         })

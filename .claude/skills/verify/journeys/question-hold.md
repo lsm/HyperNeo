@@ -11,11 +11,12 @@ It seeds one ask, one todo and one open card on that todo, then drives
 
 The open card makes `needsYou` 1 and the ask's snapshot entry `waiting`.
 Holding it sets `heldAt`, drops `needsYou` to 0 and moves the ask out of
-`waiting`; holding again returns the same `heldAt`. Taking it back
+`waiting`; holding again returns the same `heldAt`. The queue puts the card under Held
+and the stored wait stays unchanged. Taking it back
 removes `heldAt`, twice, and the ask reads `waiting` again. Replaying the
 first hold's `requestId` after that changes nothing, and `needsYou` is 1
 again. Answering a held card
-works and the answered card has no `heldAt`. Holding an answered card is
+works, clears `heldAt`, and returns the step to `todo` without a wait. Holding an answered card is
 refused with `question_closed`.
 
 `evidence/observed.json` keeps every RPC reply; `evidence/cleanup.json`

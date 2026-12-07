@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -67,7 +67,7 @@ function setup() {
         project: async (todos) => [...todos],
       }
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -92,7 +92,9 @@ function setup() {
   const step = (title: string, after: (string | number)[] = []) => ({
     check: pendingTodoCheck,
     title,
+    instruction: `Do ${title}.`,
     doneWhen: 'Result verified',
+    plan: false,
     after,
   });
   return { db, store, sessions, invoke, step };
@@ -103,6 +105,7 @@ describe('todo dependencies', () => {
     const { db, invoke, step } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Plan',
         request: 'Plan with a join',
         todos: [step('A'), step('B', []), step('C', [0, 1])],
@@ -121,6 +124,7 @@ describe('todo dependencies', () => {
     const { db, store, invoke, step } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Plan',
         request: 'Plan',
         todos: [step('A'), step('B', [0])],
@@ -152,12 +156,13 @@ describe('todo dependencies', () => {
     const { db, store, invoke, step } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Plan',
         request: 'Plan with a forward reference',
         todos: [step('A'), step('B', [2]), step('C')],
       });
       expect(opened).toMatchObject({ ok: false, reason: expect.stringContaining('dependency') });
-      expect(store.listTodos(store.listOpenAsks()[0].id)).toEqual([]);
+      expect(store.listTodos(store.listOpenMatters()[0].id)).toEqual([]);
     } finally {
       db.close();
     }
@@ -167,6 +172,7 @@ describe('todo dependencies', () => {
     const { db, invoke, step } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Plan',
         request: 'Plan',
         todos: [step('A')],
@@ -188,7 +194,7 @@ describe('todo dependencies', () => {
   test('a repeated plan that changes what a recorded step waits for says to use edit', async () => {
     const { db, invoke, step } = setup();
     try {
-      const plan = { title: 'Plan', request: 'Plan' };
+      const plan = { title: 'Plan', sourcePlan: null, request: 'Plan' };
       await invoke('neo.ask.propose', { ...plan, todos: [step('A'), step('B', [0])] });
       const again = (await invoke('neo.ask.propose', {
         ...plan,
@@ -204,13 +210,14 @@ describe('todo dependencies', () => {
     const { db, store, sessions } = setup();
     try {
       const ask = (id: string, parentId: string | null) =>
-        store.openAsk({
+        store.openMatter({
           id,
           projectId: null,
           goalId: null,
           sessionId: caller.sessionId!,
           originMessageId: `${id}-origin`,
           title: id,
+          sourcePlan: null,
           request: id,
           createdAt: 1,
           parentId,
@@ -233,7 +240,7 @@ describe('todo dependencies', () => {
         { state: 'blocked', blockedBy: 'failure', blockedReason: 'Worker failed.' },
         5
       );
-      store.settleAsk(store.getAsk('child')!, 'done', 'Done.', 6);
+      store.settleMatter(store.getMatter('child')!, 'done', 'Done.', 6);
       const waiting = store.addTodo('waiting', 'parent', draft('B', [failed.id]), 7);
       sessions.create(waiting.id, { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } });
       expect(sessions.queueFacts().candidates.map((item) => item.id)).not.toContain(waiting.id);
@@ -245,7 +252,7 @@ describe('todo dependencies', () => {
   test('a repeated plan approves a recorded step that still waits, without starting it', async () => {
     const { db, store, invoke, step } = setup();
     try {
-      const plan = { title: 'Plan', request: 'Plan' };
+      const plan = { title: 'Plan', sourcePlan: null, request: 'Plan' };
       const work = {
         instruction: 'Do it.',
         target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
@@ -275,7 +282,7 @@ describe('todo dependencies', () => {
   test('a repeated plan may start a step whose index points at a recorded, finished step', async () => {
     const { db, store, invoke, step } = setup();
     try {
-      const plan = { title: 'Plan', request: 'Plan' };
+      const plan = { title: 'Plan', sourcePlan: null, request: 'Plan' };
       const opened = await invoke('neo.ask.propose', { ...plan, todos: [step('A')] });
       store.updateTodo(opened.todos[0], { state: 'done', evidence: 'Done.' }, 5);
       const again = await invoke('neo.ask.propose', {
@@ -300,6 +307,7 @@ describe('todo dependencies', () => {
     const { db, store, invoke, step } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Plan',
         request: 'Plan',
         todos: [step('A'), step('B', [])],

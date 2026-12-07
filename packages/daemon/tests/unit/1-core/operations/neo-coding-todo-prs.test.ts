@@ -34,7 +34,7 @@ function setup(read: (urls: readonly string[]) => Promise<NeoWorkPr[] | null>) {
   runMigrations(db, () => {});
   createTables(db);
   const todos = new NeoAskTodoRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',

@@ -20,7 +20,7 @@ describe('Session RPC Handlers - Extended', () => {
   ): Promise<string> {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      config,
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', ...config },
     })) as { sessionId: string };
     daemon.trackSession(sessionId);
     return sessionId;
@@ -190,7 +190,12 @@ describe('Session RPC Handlers - Extended', () => {
     test('should create session with config', async () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath: '/test/session-with-config',
-        config: { permissionMode: 'acceptEdits' },
+        config: {
+          provider: 'anthropic',
+          model: 'sonnet',
+          thinkingLevel: 'off',
+          permissionMode: 'acceptEdits',
+        },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 
@@ -216,46 +221,46 @@ describe('Session RPC Handlers - Extended', () => {
   });
 
   describe('session.thinking.set', () => {
-    test('should set thinking level', async () => {
+    test('saves low', async () => {
       const sessionId = await createSession('/test/session-thinking');
 
       const result = (await daemon.messageHub.request('session.thinking.set', {
         sessionId,
-        level: 'think8k',
+        level: 'low',
       })) as { success: boolean; thinkingLevel: string };
 
       expect(result.success).toBe(true);
-      expect(result.thinkingLevel).toBe('think8k');
+      expect(result.thinkingLevel).toBe('low');
     });
 
-    test('should set think24k thinking level', async () => {
+    test('saves high', async () => {
       const sessionId = await createSession('/test/session-thinking-24k');
 
       const result = (await daemon.messageHub.request('session.thinking.set', {
         sessionId,
-        level: 'think24k',
+        level: 'high',
       })) as { success: boolean; thinkingLevel: string };
 
       expect(result.success).toBe(true);
-      expect(result.thinkingLevel).toBe('think24k');
+      expect(result.thinkingLevel).toBe('high');
     });
 
-    test('should default to off for invalid level', async () => {
-      const sessionId = await createSession('/test/session-thinking-invalid');
+    test('refuses an invalid level and keeps the saved level', async () => {
+      const sessionId = await createSession('/test/session-thinking-invalid', {
+        thinkingLevel: 'medium',
+      });
 
-      const result = (await daemon.messageHub.request('session.thinking.set', {
-        sessionId,
-        level: 'invalid',
-      })) as { thinkingLevel: string };
-
-      expect(result.thinkingLevel).toBe('off');
+      await expect(
+        daemon.messageHub.request('session.thinking.set', { sessionId, level: 'invalid' })
+      ).rejects.toThrow('unsupported_thinking');
+      expect((await getSession(sessionId)).config).toMatchObject({ thinkingLevel: 'medium' });
     });
 
     test('should error for non-existent session', async () => {
       await expect(
         daemon.messageHub.request('session.thinking.set', {
           sessionId: 'non-existent',
-          level: 'think8k',
+          level: 'low',
         })
       ).rejects.toThrow();
     });

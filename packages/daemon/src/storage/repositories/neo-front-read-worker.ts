@@ -61,7 +61,7 @@ const sources = {
     FROM neo_concerns`,
   asks: `SELECT id, created_at AS created, title AS searchable, 1 AS visible, status='open' AS active,
     json_object('id',id,'title',substr(title,1,160),'state',status) AS summary,
-    json_object('id',id,'title',title,'state',status,'status',outcome) AS detail FROM neo_asks`,
+    json_object('id',id,'title',title,'state',status,'status',outcome) AS detail FROM neo_matters`,
   cards: `SELECT id, created_at AS created, text AS searchable, 1 AS visible, state='open' AS active,
     json_object('id',id,'label',substr(text,1,100),'state',state) AS summary,
     json_object('id',id,'label',substr(text,1,100),'state',state,'text',text,

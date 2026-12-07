@@ -15,6 +15,14 @@ import { NeoHomeRepository } from '../neo/packs/coding/home/repository.ts';
 import { neoFolderPath } from '../neo/folder.ts';
 import { homedir } from 'node:os';
 import { SessionScheduler } from '../scheduler/session-schedules.ts';
+import {
+  createMemoryReviewDoneOperation,
+  ensureMemoryReview,
+  memoryReviewSource,
+} from '../neo/memory-review-source.ts';
+import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
+import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
+import { createContextHandoffOperation } from '../desktop/context-handoff.ts';
 import { createSessionScheduleOperations } from '../scheduler/operations.ts';
 import { claudeInboxName } from '../drivers/claude-inbox.ts';
 import { createClaudeInboxDriver } from '../drivers/claude-inbox-driver.ts';
@@ -34,11 +42,18 @@ import type { SpaceRpc, SpaceRpcFactory } from './space-rpc.ts';
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { neoUserFolder } from '../neo/folder.ts';
 import { createNeoService, neoPacksExtension } from '../neo/packs/runtime.ts';
-import type { OperationRegistry } from '../operations/registry.ts';
+import type { OperationDefinition, OperationRegistry } from '../operations/registry.ts';
 import { createDaemonExtensionsOperation, type DaemonExtensions } from '../extensions/contract.ts';
 import { refreshNeoDriverWork, scheduleDriverRefresh } from '../neo/driver-refresh.ts';
 import { NEO_PACK_SWEEP, schedulePackSweep, sweepNeoPacks } from '../neo/pack-sweep.ts';
 import { NEO_REQUEST_REPLY } from '../neo/request-todo.ts';
+import {
+  NEO_GOAL_ANSWER,
+  NEO_GOAL_STEP_REPORT,
+  runNeoGoalAnswer,
+  runNeoGoalStepReport,
+} from '../neo/goal-sink.ts';
+import { invokeOperation } from '../operations/invoke.ts';
 import {
   runTurnEmbedding,
   scheduleTurnEmbedding,
@@ -129,6 +144,7 @@ import type { ExternalEventExtensionContext } from '../external-events/types.ts'
 export interface RPCHandlerDependencies {
   admitCodexWork?: <T>(send: () => Promise<T>) => Promise<T>;
   codexSetup?: ReturnType<typeof createCodexSetup>;
+  setupLinkOperation?: OperationDefinition;
   extensions: DaemonExtensions;
   watchSessionRepo?: (owner: string, repo: string) => Promise<string | null>;
   messageHub: MessageHub;
@@ -147,6 +163,7 @@ export interface RPCHandlerDependencies {
   gitHubService?: GitHubService;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
+  restartCutSessionIds?: readonly string[];
   purgeClaudeFeed?: (sessionIds: string[]) => Promise<void>;
   reactiveDb: ReactiveDatabase;
   liveQueries: LiveQueryEngine;
@@ -230,6 +247,7 @@ export type RPCHandlerCleanup = () => void | Promise<void>;
 
 export interface RPCHandlerSetupResult<SpaceServices> {
   cleanup: RPCHandlerCleanup;
+  drainTodoStarts: () => Promise<void>;
   space?: SpaceServices;
   sessionScheduler: SessionScheduler;
   handlePeerMessage: (req: Request) => Promise<Response>;
@@ -403,6 +421,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     {
       writeToolPreferences,
       stagedImages,
+      adoptNeoPick: (sessionId, pick) => neoService.adoptSessionPick(sessionId, pick),
       ensureSession: async (target) => {
         if (space) return space.ensureSession(target);
         const sessionId = target.kind === 'session' ? target.sessionId : null;
@@ -478,7 +497,21 @@ export async function setupRPCHandlers<SpaceServices = never>(
     (settings) => publishGlobalSettings(deps.internalEventBus, settings, deps.credentialManager),
     neoUserFolder(deps.config.workspaceRoot)
   );
+  neoService.registerTurnContext();
   deps.extensions.register(neoPacksExtension(neoService));
+  const neoMemories = new NeoMemoryRepository(deps.db.gateway);
+  const memoryReview = {
+    scheduler: sessionScheduler,
+    asks: neoService.asks,
+    conversationId: () => neoService.repo.conversationId(),
+    memories: () => neoMemories.list(),
+    rules: () => neoService.standingRules(),
+    isClosed: (id: string) => {
+      const session = deps.sessionManager.getSessionFromDB(id);
+      return !!session && sessionUnavailable(session.status);
+    },
+  };
+  sessionScheduler.registerSource(memoryReviewSource(memoryReview));
   deps.reactiveDb.on('change:neo_session_messages', () => neoService.notifyChanged());
   deps.reactiveDb.on('change:pack_coding_todos', () => neoService.notifyChanged());
   neoService.filePacks = adoptNeoFilePacks(
@@ -487,7 +520,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       warn: (id, error) => log.warn(`Neo file pack ${id} was not loaded`, error),
     })
   );
-  const neoHome = new NeoHomeRepository(neoFolderPath(), neoService.repo);
+  const neoHome = new NeoHomeRepository(neoFolderPath(), neoService.repo, neoService.todos);
   if (deps.codexSetup) {
     deps.codexSetup.bindQuestion(
       codexSetupQuestion(neoService.todos, () => neoService.openDefault())
@@ -514,7 +547,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
     workAdapters: (read) => {
       neoService.workAdapters = read;
     },
-    goalMandateChange: (ref, revision) => neoHome.changedRevision(ref, revision),
     defaultNeoSession: () => neoService.defaultSessionId(),
     neoChanged: () => neoService.notifyChanged(),
     ensureNeo: () => neoService.openDefault(),
@@ -522,6 +554,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
   };
   const familyOperations = [
     createCodexSetupOperation(deps.codexSetup),
+    ...(deps.setupLinkOperation ? [deps.setupLinkOperation] : []),
     createSessionToolActivationOperation({
       write: persistToolPreferences,
       exclusive: exclusiveToolPreferences,
@@ -532,6 +565,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ...(space?.familyOperations(boundFamilyContext) ?? []),
     ...deps.extensions.operations(),
     createDaemonExtensionsOperation(deps.extensions),
+    createMemoryReviewDoneOperation({
+      scheduler: sessionScheduler,
+      defaultSessionId: () => neoService.defaultSessionId(),
+    }),
     ...createNeoOperations(neoService, codingProjectIdentity, readCodingTodoWorker, stagedImages),
     ...createVoiceTestOperations(deps.settingsManager, providerCredentialManager),
     createVoicePresetOperation(deps.db.gateway, (settings) =>
@@ -543,9 +580,18 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ...createNeoHomeOperations(neoService, neoHome),
     createNeoHomeGithubOperation(neoService, neoHome),
     ...createSessionScheduleOperations(sessionScheduler),
+    createContextHandoffOperation(deps.db, (id) => deps.sessionManager.getCachedSession(id)),
   ];
   await Promise.all(startupTasks);
   sessionScheduler.recover();
+  const ensureNeoMemoryReview = () => {
+    try {
+      ensureMemoryReview(memoryReview, neoService.defaultSessionId());
+    } catch (error) {
+      log.warn('Neo memory review schedule not ensured', error);
+    }
+  };
+  ensureNeoMemoryReview();
   let progressRefresh: Promise<void> | undefined;
   const progressRequested = new Set<string | undefined>();
   let progressClosed = false;
@@ -568,7 +614,9 @@ export async function setupRPCHandlers<SpaceServices = never>(
   const onScheduleProgress = (...args: unknown[]) => {
     const { tables, scope } = args[0] as TableChangeEvent;
     if (
-      tables.some((table) => ['neo_goals', 'goal_journal', 'neo_asks', 'neo_todos'].includes(table))
+      tables.some((table) =>
+        ['neo_goals', 'goal_journal', 'neo_matters', 'neo_todos'].includes(table)
+      )
     )
       refreshScheduleProgress();
     else if (tables.includes('sdk_messages')) refreshScheduleProgress(scope?.sessionId);
@@ -576,7 +624,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
   deps.reactiveDb.on('change', onScheduleProgress);
   const offScheduleProgress = deps.internalEventBus.subscribe(
     'neo.changed',
-    () => refreshScheduleProgress(),
+    () => {
+      ensureNeoMemoryReview();
+      refreshScheduleProgress();
+    },
     { subscriberName: 'session-schedule-progress' }
   );
   driverCleanup.push(async () => {
@@ -614,6 +665,16 @@ export async function setupRPCHandlers<SpaceServices = never>(
   scheduleDriverRefresh(deps.jobQueue);
   deps.jobProcessor.register(NEO_PACK_SWEEP, () => sweepNeoPacks(deps.jobQueue, neoService));
   deps.jobProcessor.register(NEO_REQUEST_REPLY, (job) => neoService.deliverRequestReply(job));
+  deps.jobProcessor.register(NEO_GOAL_STEP_REPORT, (job) =>
+    runNeoGoalStepReport(job, (name, input, caller) =>
+      invokeOperation(deps.sessionManager.getOperationRegistry(), name, input, caller)
+    )
+  );
+  deps.jobProcessor.register(NEO_GOAL_ANSWER, (job) =>
+    runNeoGoalAnswer(job, (name, input, caller) =>
+      invokeOperation(deps.sessionManager.getOperationRegistry(), name, input, caller)
+    )
+  );
   schedulePackSweep(deps.jobQueue, 0);
   const reorganizeTopics = createNeoProjectsReorganizer(
     neoReorganizeRuntime(neoService, codingProjectIdentity)
@@ -671,6 +732,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
   }
 
   return {
+    drainTodoStarts: neoService.todoRunner.drainStarts,
     cleanup: async () => {
       try {
         try {

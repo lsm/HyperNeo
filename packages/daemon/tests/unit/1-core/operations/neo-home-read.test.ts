@@ -72,7 +72,7 @@ beforeEach(async () => {
   await git('config', 'commit.gpgsign', 'false');
   db = await createTestDb();
   repo = new NeoRepository(db.getDatabase());
-  home = new NeoHomeRepository(root, repo);
+  home = new NeoHomeRepository(root, repo, new NeoAskTodoRepository(db.getDatabase()));
   await home.init();
 });
 afterEach(async () => {

@@ -90,10 +90,10 @@ try {
   const sessionId = 'neo:10000000-0000-4000-8000-000000000001';
   await app.db.createSession({ id: sessionId, title: 'Synthetic card', workspacePath: run, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   const db = app.db.getDatabase();
-  db.prepare("INSERT INTO neo_asks (id,session_id,title,request,outcome,created_at,updated_at) VALUES ('synthetic',?,'Plan the visit','','The itinerary is ready.',1,1)").run(sessionId);
-  db.prepare("INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES ('ticket','synthetic',0,'Book tickets','Private evidence','doing',1,1)").run();
-  db.prepare("INSERT INTO neo_questions (id,ask_id,text,kind,options,state,created_at) VALUES ('day','synthetic','Which day works?','choice',?,'open',1)").run(JSON.stringify(['Friday', 'Saturday']));
-  db.prepare("INSERT INTO neo_questions (id,ask_id,text,kind,state,created_at) VALUES ('old','synthetic','Already answered','reply','answered',1)").run();
+  db.prepare("INSERT INTO neo_matters (id,session_id,title,request,outcome,created_at,updated_at) VALUES ('synthetic',?,'Plan the visit','','The itinerary is ready.',1,1)").run(sessionId);
+  db.prepare("INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES ('ticket','synthetic',0,'Book tickets','Private evidence','doing',1,1)").run();
+  db.prepare("INSERT INTO neo_questions (id,matter_id,text,kind,options,state,created_at) VALUES ('day','synthetic','Which day works?','choice',?,'open',1)").run(JSON.stringify(['Friday', 'Saturday']));
+  db.prepare("INSERT INTO neo_questions (id,matter_id,text,kind,state,created_at) VALUES ('old','synthetic','Already answered','reply','answered',1)").run();
   socket = createLocalSocket(`ws://127.0.0.1:${port}/ws`);
   await new Promise<void>((done, fail) => { socket!.onopen = () => done(); socket!.onerror = () => fail(new Error('RPC connection failed')); });
   const result = await new Promise<{ ok: boolean; entry: NeoAskEntry }>((done, fail) => {

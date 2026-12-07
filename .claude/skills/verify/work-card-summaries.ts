@@ -50,7 +50,7 @@ try {
     assert(detail.ok);
     assert.equal(detail.entry.todos.find(item => item.id === todo.id)?.instruction, 'x'.repeat(1155));
     app.db.getDatabase().prepare(`INSERT INTO neo_questions
-      (id,ask_id,text,kind,state,options,multiple,created_at)
+      (id,matter_id,text,kind,state,options,multiple,created_at)
       VALUES ('summary-open','ask-18','Full synthetic question','choice','open','["Ship","Wait"]',0,1)`).run();
     const waiting = (await invoke('neo.snapshot')).todoAsks.find(entry => entry.ask.id === 'ask-18')!;
     assert.equal(waiting.state, 'waiting');

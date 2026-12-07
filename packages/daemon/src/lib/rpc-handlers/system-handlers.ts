@@ -3,6 +3,8 @@ import { healthSessionCountReads } from '../../storage/repositories/health-sessi
 import type { HealthStatus } from '@hyperneo/shared';
 import type { SessionManager } from '../session-manager.ts';
 import { BUILD_METADATA } from '../build-metadata.ts';
+import { getDataDir } from '../data-dir.ts';
+import { readDesktopAppHealth } from '../desktop/app-build.ts';
 const startTime = Date.now();
 
 export function setupSystemHandlers(
@@ -22,6 +24,7 @@ export function setupSystemHandlers(
           .getDatabase()
           .gateway.call(healthSessionCountReads, 'countHumanSessions'),
       },
+      desktopApp: await readDesktopAppHealth(getDataDir(), BUILD_METADATA.commit),
     };
 
     return response;

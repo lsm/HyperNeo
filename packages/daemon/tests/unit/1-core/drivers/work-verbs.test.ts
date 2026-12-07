@@ -81,7 +81,7 @@ async function call(
   invoke: Invoke = async () => ({}),
   caller: OperationCaller = { source: 'rpc' },
   adapters: readonly WorkAdapter[] = [hyperneo, desktop],
-  extra?: Pick<WorkVerbDeps, 'preparePlanCheck'>
+  extra?: Pick<WorkVerbDeps, 'preparePlanCheck' | 'syncSessions'>
 ) {
   const registry = createOperationRegistry(
     createWorkVerbOperations({
@@ -602,6 +602,45 @@ describe('work verb operations', () => {
     }
   );
 
+  test('syncs the local adapter right after a verb changes work, never for a failure or a remote ref', async () => {
+    const synced: string[] = [];
+    const extra = { syncSessions: (adapter: string) => void synced.push(adapter) };
+    const local = { adapter: 'hyperneo', id: 's1' };
+    const remote: Invoke = async () => ({ ok: true, value: { stopped: true } });
+    await call(
+      'work.start',
+      { adapter: 'hyperneo', place, title: 't', message: 'go' },
+      undefined,
+      undefined,
+      undefined,
+      extra
+    );
+    await call('work.send', { ref: local, message: 'hi' }, undefined, undefined, undefined, extra);
+    await call('work.stop', { ref: local }, undefined, undefined, undefined, extra);
+    expect(synced).toEqual(['hyperneo', 'hyperneo', 'hyperneo']);
+    expect(
+      await call(
+        'work.send',
+        { ref: { ...local, id: 'gone' }, message: 'hi' },
+        undefined,
+        undefined,
+        undefined,
+        extra
+      )
+    ).toMatchObject({ ok: false });
+    expect(
+      await call(
+        'work.stop',
+        { ref: { ...local, daemon: 'laptop' } },
+        remote,
+        undefined,
+        undefined,
+        extra
+      )
+    ).toEqual({ ok: true, value: { stopped: true } });
+    expect(synced).toHaveLength(3);
+  });
+
   test('runs each verb on the adapter named by the ref', async () => {
     expect(
       await call('work.send', { ref: { adapter: 'hyperneo', id: 's1' }, message: 'hi' })
@@ -745,6 +784,84 @@ describe('work verb operations', () => {
       expect(forwards).toBe(0);
     }
   );
+
+  test.each([
+    ['an adapter without it', undefined, false],
+    ['an adapter that lists other modes', ['bypassPermissions'] as const, false],
+    ['a remote daemon', ['acceptEdits'] as const, true],
+  ])('refuses a permission mode on %s before any dispatch', async (_case, modes, remote) => {
+    let starts = 0;
+    let forwards = 0;
+    const adapter: WorkAdapter = {
+      ...hyperneo,
+      permissionModes: modes,
+      start: async () => {
+        starts++;
+        return { ok: true, value: summary('hyperneo', 's1') };
+      },
+    };
+    expect(
+      await call(
+        'work.start',
+        {
+          adapter: adapter.id,
+          place: remote ? { ...place, daemon: 'laptop' } : place,
+          title: 't',
+          message: 'm',
+          permissionMode: 'acceptEdits',
+          provider: 'kimi',
+          model: 'kimi-for-coding',
+          effort: 'high',
+        },
+        async (_daemon, name) => {
+          if (name === 'work.adapters')
+            return {
+              ok: true,
+              value: [
+                { id: 'hyperneo', capabilities: ['start'], identity: { configurable: true } },
+              ],
+            };
+          forwards++;
+          return { ok: true, value: summary('hyperneo', 's1') };
+        },
+        undefined,
+        [adapter]
+      )
+    ).toMatchObject({ ok: false, reason: 'unsupported', notSent: true });
+    expect(starts).toBe(0);
+    expect(forwards).toBe(0);
+  });
+
+  test('passes a permission mode the adapter lists and returns the applied mode', async () => {
+    const received: unknown[] = [];
+    const adapter: WorkAdapter = {
+      ...hyperneo,
+      permissionModes: ['acceptEdits'],
+      start: async (request) => {
+        received.push(request);
+        return { ok: true, value: { ...summary('hyperneo', 's1'), permissionMode: 'acceptEdits' } };
+      },
+    };
+    expect(
+      await call(
+        'work.start',
+        {
+          adapter: adapter.id,
+          place,
+          title: 't',
+          message: 'm',
+          permissionMode: 'acceptEdits',
+          provider: 'kimi',
+          model: 'kimi-for-coding',
+          effort: 'high',
+        },
+        undefined,
+        undefined,
+        [adapter]
+      )
+    ).toMatchObject({ ok: true, value: { permissionMode: 'acceptEdits' } });
+    expect(received).toMatchObject([{ permissionMode: 'acceptEdits' }]);
+  });
 
   test('passes explicit effort only to an opted-in local adapter and retains its receipt', async () => {
     const received: unknown[] = [];

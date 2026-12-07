@@ -157,6 +157,33 @@ function getDefaultVisibleCheckedIds(
   );
 }
 
+export function planVisibleModelsSave(
+  provider: EnrichedProvider,
+  panel: VisibleModelsPanelState
+): {
+  models: { id: string; name?: string }[];
+  checkedIds: Set<string>;
+  configJson: string;
+  confirmEmpty: boolean;
+  tooLarge: boolean;
+} {
+  const visibleRows = panel.candidates ?? readCuratedModels(provider) ?? [];
+  const checkedIds =
+    panel.draftCheckedIds ??
+    getDefaultVisibleCheckedIds(provider, visibleRows, panel.cachedOnlyIds);
+  const models = visibleRows
+    .filter((model) => checkedIds.has(model.id))
+    .map((model) => ({ id: model.id, ...(model.name ? { name: model.name } : {}) }));
+  const configJson = mergeProviderConfig(provider.configJson, { models });
+  return {
+    models,
+    checkedIds,
+    configJson,
+    confirmEmpty: models.length === 0,
+    tooLarge: configJson.length > 64 * 1024,
+  };
+}
+
 function parseAllowlist(text: string): string[] {
   return [
     ...new Set(
@@ -734,24 +761,19 @@ export function ProvidersSettings() {
   };
 
   const handleSaveVisibleModels = async (provider: EnrichedProvider) => {
-    const panel = visibleModelsPanels[provider.id] ?? EMPTY_VISIBLE_MODELS_PANEL;
-    const visibleRows = panel.candidates ?? readCuratedModels(provider) ?? [];
-    const checkedIds =
-      panel.draftCheckedIds ??
-      getDefaultVisibleCheckedIds(provider, visibleRows, panel.cachedOnlyIds);
-    const models = visibleRows
-      .filter((model) => checkedIds.has(model.id))
-      .map((model) => ({ id: model.id, ...(model.name ? { name: model.name } : {}) }));
+    const { models, checkedIds, configJson, confirmEmpty, tooLarge } = planVisibleModelsSave(
+      provider,
+      visibleModelsPanels[provider.id] ?? EMPTY_VISIBLE_MODELS_PANEL
+    );
 
-    if (models.length === 0) {
+    if (confirmEmpty) {
       const confirmed = confirm(
         'Saving with no models selected will hide all models for this provider. Continue?'
       );
       if (!confirmed) return;
     }
 
-    const configJson = mergeProviderConfig(provider.configJson, { models });
-    if (configJson.length > 64 * 1024) {
+    if (tooLarge) {
       toast.error(
         `${provider.displayName} curation is too large to store (${configJson.length} chars, limit 65536). Select fewer models.`
       );
@@ -1004,9 +1026,17 @@ export function ProvidersSettings() {
                 const codexExecutable = executableHarness?.adapter === 'codex';
                 const hasModelProviderField =
                   executableHarness !== undefined && provider.providerId === 'deepseek';
+                const copilotExecutable = executableHarness?.adapter === 'acp';
+                const executableName = codexExecutable
+                  ? 'codex'
+                  : copilotExecutable
+                    ? 'copilot'
+                    : 'dsh';
                 const executableLabel = codexExecutable
                   ? 'Codex CLI path'
-                  : 'DeepSeek harness path';
+                  : copilotExecutable
+                    ? 'Copilot CLI path'
+                    : 'DeepSeek harness path';
                 const installedHub = hubBinary ?? globalSettings.value?.oxapHub;
                 const isExpanded = expandedId === provider.id;
                 const isPending = pendingId === provider.id;
@@ -1190,7 +1220,7 @@ export function ProvidersSettings() {
                                 {executableLabel}
                                 <input
                                   aria-label={executableLabel}
-                                  placeholder={`Absolute path to ${codexExecutable ? 'codex' : 'dsh'}`}
+                                  placeholder={`Absolute path to ${executableName}`}
                                   value={draft.executable}
                                   onInput={(e) =>
                                     setHarnessDrafts((prev) => ({
@@ -1205,7 +1235,7 @@ export function ProvidersSettings() {
                                 />
                                 <span class="block text-xs text-fg-muted">
                                   Use the absolute path returned by{' '}
-                                  <code>which {codexExecutable ? 'codex' : 'dsh'}</code>.
+                                  <code>which {executableName}</code>.
                                 </span>
                               </label>
                             )}

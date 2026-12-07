@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel, storedThinking } from '../../lib/thinking-level-write.ts';
 import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
 import { neoStandingRules, type NeoModelPreference } from '@hyperneo/shared/types/settings';
 import { canonicalJson } from '../../lib/agent/prompt-comparison.ts';
@@ -35,7 +36,11 @@ class GlobalSettingsWriter extends SettingsRepository {
   }
 
   driverHealth(id: string, health: NonNullable<GlobalSettings['driverHealth']>[string]) {
-    super.updateGlobalSettings({ driverHealth: { ...this.readDriverHealth(), [id]: health } });
+    this.driverHealths({ [id]: health });
+  }
+
+  driverHealths(health: NonNullable<GlobalSettings['driverHealth']>) {
+    super.updateGlobalSettings({ driverHealth: { ...this.readDriverHealth(), ...health } });
   }
 
   neoPreferences(preferences: NeoModelPreference): GlobalSettings {
@@ -44,7 +49,14 @@ class GlobalSettingsWriter extends SettingsRepository {
     return super.updateGlobalSettings({
       neo: {
         ...neo,
-        preferences: { ...preferences, ...(fallbacks === undefined ? {} : { fallbacks }) },
+        preferences: {
+          ...canonicalThinkingLevel(preferences),
+          ...(fallbacks === undefined
+            ? {}
+            : {
+                fallbacks: fallbacks.map((entry) => canonicalThinkingLevel(entry, storedThinking)),
+              }),
+        },
       },
     });
   }
@@ -57,7 +69,16 @@ class GlobalSettingsWriter extends SettingsRepository {
         ...neo,
         front: {
           ...neo?.front,
-          model: { ...model, ...(fallbacks === undefined ? {} : { fallbacks }) },
+          model: {
+            ...canonicalThinkingLevel(model),
+            ...(fallbacks === undefined
+              ? {}
+              : {
+                  fallbacks: fallbacks.map((entry) =>
+                    canonicalThinkingLevel(entry, storedThinking)
+                  ),
+                }),
+          },
         },
       },
     });
@@ -152,6 +173,7 @@ export const globalSettingsWrites = defineRepositoryOp(
     'neoFrontModel',
     'neoRules',
     'driverHealth',
+    'driverHealths',
     'readDriverHealth',
   ]
 );

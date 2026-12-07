@@ -7,7 +7,7 @@ import type {
   WorkflowHook,
   WorkflowNodeAgent,
 } from '@hyperneo/shared';
-import { generateUUID, normalizeThinkingLevel } from '@hyperneo/shared';
+import { generateUUID, readThinkingLevel } from '@hyperneo/shared';
 import type { NodeDraft } from '../WorkflowNodeCard';
 import { autoLayout } from './layout';
 import type { Point, WorkflowCondition } from './types';
@@ -57,9 +57,7 @@ export function workflowToVisualState(workflow: SpaceWorkflow): VisualEditorStat
       agentId: '',
       agents: s.agents?.map((agent) => ({
         ...agent,
-        thinkingLevel: agent.thinkingLevel
-          ? normalizeThinkingLevel(agent.thinkingLevel)
-          : undefined,
+        thinkingLevel: agent.thinkingLevel ? readThinkingLevel(agent.thinkingLevel) : undefined,
       })),
       postApproval:
         s.postApproval ?? (s.id === workflow.endNodeId ? workflow.postApproval : undefined),
@@ -257,9 +255,7 @@ function buildWorkflowFields(state: VisualEditorState): {
     const agents: WorkflowNodeAgent[] = hasMultiAgent
       ? node.step.agents!.map((agent) => ({
           ...agent,
-          thinkingLevel: agent.thinkingLevel
-            ? normalizeThinkingLevel(agent.thinkingLevel)
-            : undefined,
+          thinkingLevel: agent.thinkingLevel ? readThinkingLevel(agent.thinkingLevel) : undefined,
         }))
       : node.step.agentId || node.step.templateKey
         ? [
@@ -270,7 +266,7 @@ function buildWorkflowFields(state: VisualEditorState): {
               provider: node.step.provider,
               modelPool: node.step.modelPool,
               thinkingLevel: node.step.thinkingLevel
-                ? normalizeThinkingLevel(node.step.thinkingLevel)
+                ? readThinkingLevel(node.step.thinkingLevel)
                 : undefined,
               customPrompt: node.step.customPrompt,
               replaceAgentPrompt: node.step.replaceAgentPrompt,

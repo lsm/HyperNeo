@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoTodoLimits } from '@hyperneo/shared/types/settings';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -88,7 +88,7 @@ function setup(
         project: async (todos) => [...todos],
       }
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -109,14 +109,15 @@ function setup(
       draft.todos?.length &&
       draft.title &&
       draft.request &&
-      !store.findAsk(caller.sessionId!, null, draft.title)
+      !store.findMatter(caller.sessionId!, null, draft.title)
     )
-      store.openAsk({
+      store.openMatter({
         id: crypto.randomUUID(),
         projectId: null,
         sessionId: caller.sessionId!,
         originMessageId: null,
         title: draft.title,
+        sourcePlan: null,
         request: draft.request,
         createdAt: 1,
       });
@@ -130,7 +131,9 @@ function setup(
   const step = (title: string, after: (string | number)[] = []) => ({
     check: pendingTodoCheck,
     title,
+    instruction: `Do ${title}.`,
     doneWhen: 'Result verified',
+    plan: false,
     after,
   });
   const target = { verb: 'send' as const, ref: { adapter: 'hyperneo', id: 'w' } };
@@ -166,6 +169,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Chain',
         request: 'A, then B, then C.',
         todos: [
@@ -196,6 +200,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, sent, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Running',
         request: 'A now, B later.',
         todos: [{ ...step('A', []), ...work }],
@@ -219,6 +224,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work, reply } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Held',
         request: 'B waits for the human.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
@@ -243,6 +249,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work, reply, seedUnapproved } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Unapproved',
         request: 'B waits for approval.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
@@ -265,6 +272,7 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work, seedUnapproved } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Gate',
         request: 'B waits for approval.',
         todos: [step('X', []), { ...step('B', [0]), ...work }],
@@ -287,17 +295,18 @@ describe('todo automatic start', () => {
     const { db, store, invoke, step, runner, sent, work, reply } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Split',
         request: 'A here, B elsewhere.',
         todos: [step('A', []), { ...step('B', [0]), ...work }],
       });
       const [a, b] = opened.todos;
-      const child = store.openAsk({
-        ...store.getAsk(a.askId)!,
+      const child = store.openMatter({
+        ...store.getMatter(a.askId)!,
         id: 'historical-child',
         parentId: a.askId,
       });
-      db.prepare('UPDATE neo_todos SET ask_id = ? WHERE id = ?').run(child.id, b.id);
+      db.prepare('UPDATE neo_todos SET matter_id = ? WHERE id = ?').run(child.id, b.id);
       const parent = reply(a.askId);
       store.updateTodo(store.getTodo(a.id)!, { state: 'done' }, Date.now());
       expect(await runner.start(b.id)).toMatchObject({
@@ -327,6 +336,7 @@ describe('todo automatic start', () => {
     let removing: Promise<unknown> | undefined;
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Limit',
         request: 'One at a time.',
         todos: [

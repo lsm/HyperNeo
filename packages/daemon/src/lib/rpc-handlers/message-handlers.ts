@@ -1,4 +1,4 @@
-import type { ChatMessage, MessageHub } from '@hyperneo/shared';
+import { SESSION_TRANSCRIPT_PAGE_SIZE, type ChatMessage, type MessageHub } from '@hyperneo/shared';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import {
   type ContentBlock,
@@ -150,6 +150,39 @@ export function setupMessageHandlers(
       messageUuid,
       capped
     );
+  });
+
+  messageHub.onRequest('message.sessionTranscript', async (data) => {
+    if (!db) throw new Error('Message store unavailable');
+    const { sessionId, before } = data as {
+      sessionId: string;
+      before?: { timestamp: number; rowid: number };
+    };
+    const { rows, metadata } = await db.getMessageFeedAsync({
+      feed: 'logical',
+      sessionId,
+      before,
+      limit: SESSION_TRANSCRIPT_PAGE_SIZE,
+    });
+    return { sdkMessages: rows, hasMore: metadata?.hasMore === true };
+  });
+
+  messageHub.onRequest('message.sessionTurn', async (data) => {
+    if (!db) throw new Error('Message store unavailable');
+    const { sessionId, turnId, after } = data as {
+      sessionId: string;
+      turnId: string;
+      after?: { timestamp: number; rowid: number };
+    };
+    if (typeof turnId !== 'string' || !turnId) throw new Error('A turn ID is required');
+    const { rows, metadata } = await db.getMessageFeedAsync({
+      feed: 'logical',
+      sessionId,
+      turnId,
+      after,
+      limit: SESSION_TRANSCRIPT_PAGE_SIZE,
+    });
+    return { sdkMessages: rows, hasMore: metadata?.hasMore === true };
   });
 
   messageHub.onRequest('message.count', async (data) => {

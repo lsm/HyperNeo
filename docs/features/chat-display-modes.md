@@ -164,8 +164,27 @@ This keeps a long session's snapshot to tens of KB instead of megabytes.
 
 Every chat surface except Neo's session pane mounts `ChatContainer` (`SpaceAgentChat`,
 `SpaceIsland`, `AgentOverlayChat`, `MainContent`), so they inherit the modes.
-`NeoSessionPane` shows its own full-detail transcript, with tool calls and thinking
-folded under each message as on iOS, and does not take the switch.
+`NeoSessionPane` uses a 20-message logical window. A prompt and the assistant turn
+that answers it share one slot. Inputs the SDK injects itself (compaction
+summaries, slash-command output, image notes) are neither prompts nor turn
+boundaries, so they stay inside the turn. An assistant turn carries its replies and a
+server-generated summary with tool and thinking counts and the current tool’s
+status. The details load when the reader expands the summary.
+
+The reader checks row order and membership on each update and reuses cached
+step facts from immutable message rows. It reads tool result status only until
+it identifies the current tool. Cache contents stay in the reader process.
+
+- Subscribe to `messages.bySession.logical` with `[sessionId, 20]`. Read
+  `metadata.hasMore` from snapshots and deltas.
+- Call `message.sessionTranscript` with `{ sessionId, before }` for previous
+  messages. Use the first logical row’s `timestamp` and `rowid` as `before`.
+- Call `message.sessionTurn` with `{ sessionId, turnId }` when expanding. Use the
+  logical turn’s `id` as `turnId`. If `hasMore` is true, pass the last detail row’s
+  `timestamp` and `rowid` as `after` to continue the same turn.
+
+Both requests return `sdkMessages` and `hasMore`, with messages in chronological
+order. The existing raw feeds continue to serve the configurable chat modes.
 The Space task thread already offers compact and minimal views from its own
 queries and keeps its own single condensed view; it does not take the switch.
 Neo's conversation stays Minimal by design.

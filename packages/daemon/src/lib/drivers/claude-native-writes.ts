@@ -1,7 +1,19 @@
 import { prepareDaemonWorkerSandbox } from './daemon-scratch.ts';
-import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { z } from 'zod';
 import { queueSettingsWrite, resolveSettingsTarget } from '../settings-target.ts';
 import { workerWorkEnvironment } from '../work-locations.ts';
@@ -16,6 +28,20 @@ import {
 
 const WorkSettings = z.object({ env: z.record(z.string(), z.unknown()).optional() }).loose();
 const Marker = z.object({ roots: z.array(z.string().refine(isAbsolute)).min(1) });
+const execGit = promisify(execFile);
+
+type SettingsTracking = 'tracked' | 'untracked' | 'unverified';
+
+export class ClaudeSettingsPolicyError extends Error {
+  constructor(tracking: Exclude<SettingsTracking, 'untracked'>) {
+    super(
+      tracking === 'tracked'
+        ? 'The Claude settings file required for the native write policy is tracked by Git. Use a checkout where .claude/settings.local.json and its target are untracked.'
+        : 'Git could not verify the Claude settings file required for the native write policy. Make the checkout readable by Git, then try again.'
+    );
+  }
+}
+
 const RUNTIME_MANAGED_ENV_KEYS = [
   'TMPDIR',
   'TMP',
@@ -91,6 +117,44 @@ async function writeAtomic(path: string, value: unknown) {
   }
 }
 
+async function settingsTracking(path: string, cwd = dirname(path)): Promise<SettingsTracking> {
+  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' };
+  for (const key of [
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_COMMON_DIR',
+    'GIT_CEILING_DIRECTORIES',
+  ])
+    delete env[key];
+  try {
+    await execGit('git', ['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path], {
+      cwd,
+      env,
+    });
+    return 'tracked';
+  } catch (error) {
+    const { code, stderr } = error as { code?: number | string; stderr?: string };
+    if (code === 1 && stderr?.includes('did not match any file(s) known to git'))
+      return 'untracked';
+    if (code === 128 && stderr?.startsWith('fatal: not a git repository')) return 'untracked';
+    return 'unverified';
+  }
+}
+
+async function requireUntrackedPolicy(root: string) {
+  const folder = join(root, '.claude');
+  if (!(await lstat(folder)).isDirectory())
+    throw new Error('Native write policy requires an in-clone .claude directory');
+  const path = join(await realpath(folder), 'settings.local.json');
+  const target = await resolveSettingsTarget(path);
+  const direct = await settingsTracking(path);
+  const tracking =
+    direct === 'untracked' && target !== path ? await settingsTracking(target) : direct;
+  if (tracking !== 'untracked') throw new ClaudeSettingsPolicyError(tracking);
+  return path;
+}
+
 async function install(root: string, roots: string[], daemonOwned = false) {
   const siblings = (await readdir(dirname(root), { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
@@ -107,21 +171,21 @@ async function install(root: string, roots: string[], daemonOwned = false) {
       if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
     }
   }
-  await (daemonOwned ? prepareDaemonWorkerSandbox : prepareWorkerSandbox)(root);
   await mkdir(join(root, '.claude'), { recursive: true });
-  if (!(await lstat(join(root, '.claude'))).isDirectory())
-    throw new Error('Native write policy requires an in-clone .claude directory');
-  await writeAtomic(settingsPath(root), policy(root, roots, siblings));
+  const path = await requireUntrackedPolicy(root);
+  const refreshes = await Promise.all(
+    workers.map(async (worker) => ({ worker, path: await requireUntrackedPolicy(worker.root) }))
+  );
+  await (daemonOwned ? prepareDaemonWorkerSandbox : prepareWorkerSandbox)(root);
+  await writeAtomic(path, policy(root, roots, siblings));
   await excludeWorkerConfig(root, '/.claude/settings.local.json');
   await writeAtomic(markerPath(root), { roots });
-  for (const worker of workers) {
-    if (!(await lstat(join(worker.root, '.claude'))).isDirectory())
-      throw new Error('Native write policy requires an in-clone .claude directory');
+  for (const { worker, path } of refreshes) {
     const computed = policy(worker.root, worker.roots, siblings);
-    const existing = await readFile(settingsPath(worker.root), 'utf8')
+    const existing = await readFile(path, 'utf8')
       .then(JSON.parse)
       .catch(() => computed);
-    await writeAtomic(settingsPath(worker.root), withSecretDenials(computed, existing));
+    await writeAtomic(path, withSecretDenials(computed, existing));
   }
 }
 
@@ -189,7 +253,8 @@ export async function readClaudeWorkerSandbox(directory: string | undefined, dae
     return null;
   }
   const { roots } = Marker.parse(JSON.parse(marker));
-  const existing = await readFile(settingsPath(directory), 'utf8')
+  const path = await requireUntrackedPolicy(directory);
+  const existing = await readFile(path, 'utf8')
     .then(JSON.parse)
     .catch(() => ({}));
   if (existing?.sandbox?.enabled !== false)
@@ -204,7 +269,7 @@ export async function readClaudeWorkerSandbox(directory: string | undefined, dae
     }
   }
   const normalized = { ...upgraded, env };
-  if (before !== JSON.stringify(normalized)) await writeAtomic(settingsPath(directory), normalized);
+  if (before !== JSON.stringify(normalized)) await writeAtomic(path, normalized);
   return normalized;
 }
 
@@ -218,7 +283,7 @@ async function readClaudeWorkSettings(directory: string) {
     throw new Error('Claude settings require a directory');
   const path = directoryEntry
     ? await resolveSettingsTarget(settingsPath(directory))
-    : settingsPath(directory);
+    : settingsPath(await realpath(directory));
   const entry = await lstat(path).catch((error) => {
     if (error.code === 'ENOENT') return null;
     throw error;
@@ -227,6 +292,7 @@ async function readClaudeWorkSettings(directory: string) {
   return {
     folder,
     path,
+    gitCwd: directoryEntry ? dirname(path) : directory,
     existing: WorkSettings.parse(entry ? JSON.parse(await readFile(path, 'utf8')) : {}),
   };
 }
@@ -236,7 +302,14 @@ export async function prepareClaudeWorkEnvironment(directory: string) {
   return async () => {
     const { path } = await readClaudeWorkSettings(directory);
     await queueSettingsWrite(path, async () => {
-      const { folder, existing } = await readClaudeWorkSettings(directory);
+      const {
+        folder,
+        path: currentPath,
+        gitCwd,
+        existing,
+      } = await readClaudeWorkSettings(directory);
+      if (currentPath !== path) throw new Error('Claude settings target changed before writing');
+      if ((await settingsTracking(path, gitCwd)) !== 'untracked') return;
       await mkdir(folder, { recursive: true });
       const env: Record<string, unknown> = { ...existing.env, ...workerWorkEnvironment(directory) };
       delete env.HYPERNEO_EVIDENCE;

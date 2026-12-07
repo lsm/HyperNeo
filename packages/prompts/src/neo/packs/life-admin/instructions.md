@@ -6,7 +6,7 @@ on its todo. Ask the human to enable desktop control there, following humanStep:
 for phoneOnly, send the step to their phone and never ask them to open a computer.
 Do not suggest Chrome debug ports or other browser-control routes. Done means its
 confirmation is in the human's inbox or calendar. Use core.human_confirmed
-{questionId} for a recorded human decision on the ask (yes/no, choice, or text reply), or core.evidence
+{questionId} for a recorded human decision on the matter (yes/no, choice, or text reply), or core.evidence
 {path:absoluteFilePath} for a confirmation file in the requested persistent directory. The daemon derives the
 completion sentence from the check. Follow the shared delegation settings for
 sign-in, verification codes, forms, payments, commitments and human steps.

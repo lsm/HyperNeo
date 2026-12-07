@@ -33,7 +33,7 @@ let selectedWorker: Worker | undefined;
 globalThis.Worker = function(url: string | URL, options?: WorkerOptions) { const worker = new OriginalWorker(url, options); if (String(url).endsWith('/sdk-status-worker.ts')) { selectedWorker = worker; const post = worker.postMessage.bind(worker); worker.postMessage = ((message: unknown) => { const at = performance.now(); post(message); if (measuring) cloneMetrics.push({ kind: 'argument', bytes: Buffer.byteLength(JSON.stringify(message)), postMs: performance.now() - at }); }) as typeof worker.postMessage; worker.addEventListener('message', ({ data }) => { if (measuring && data.result) cloneMetrics.push({ kind: 'reply', bytes: Buffer.byteLength(JSON.stringify(data.result)), replyAndQueueMs: Date.now() - data.finishedAt }); }); } return worker; } as unknown as typeof Worker;
 const offLogs = subscribeToStructuredLogs((event) => { if (event.module === 'hyperneo:daemon:sqlite.worker' || event.metadata?.workerKind === 'sdk-status') workerMetrics.push(event.metadata); });
 try {
-  const { sessionId } = await rpc('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic live read', config: { queryMode: 'manual' } }) as { sessionId: string };
+  const { sessionId } = await rpc('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic live read', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } }) as { sessionId: string };
   await rpc('message.sdkMessages', { sessionId, limit: 20 });
   const large = 'complete tool output 🦊\n'.repeat(500000);
   const ids: string[] = [];

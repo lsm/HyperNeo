@@ -97,6 +97,8 @@ describe.skip('Coordinator Tool Delegation - Behavioral', () => {
       workspacePath: testDir,
       title: 'Coordinator Read Test',
       config: {
+        provider: 'glm',
+        thinkingLevel: 'off',
         coordinatorMode: true,
         permissionMode: 'bypassPermissions',
         model: 'glm-5',
@@ -128,6 +130,8 @@ describe.skip('Coordinator Tool Delegation - Behavioral', () => {
       workspacePath: testDir,
       title: 'Coordinator Write Delegation Test',
       config: {
+        provider: 'glm',
+        thinkingLevel: 'off',
         coordinatorMode: true,
         permissionMode: 'bypassPermissions',
         model: 'glm-5',

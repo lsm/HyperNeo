@@ -18,32 +18,28 @@ function rpc(name, input) {
   return response.reply;
 }
 const root = rpc('neo.open', {}).sessionId;
-const cadence = { kind: 'every', everyMs: 3600000 };
 const plain = rpc('goal.session.create', {
+  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} },
   ownerSessionId: root,
   title: 'Plain Neo goal',
   doneTest: 'Done',
-  cadence,
 });
 const own = rpc('goal.session.create', {
+  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} },
   ownerSessionId: root,
   title: 'Parental control: close must-have gaps',
   doneTest: 'Every must-have gap is closed',
-  cadence,
   ownSession: true,
 });
 assert(plain.accepted && own.accepted, JSON.stringify({ plain, own }));
 assert.notEqual(own.goal.ownerSessionId, root, 'ownSession must start a child owner session');
-const next = rpc('schedule.session.list', {
-  target: { adapter: 'hyperneo', id: own.goal.ownerSessionId },
-}).schedules.find((row) => row.sourceKind === 'goal' && row.sourceId === own.goal.id).nextRunAt;
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({
   headless: true,
   ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
 });
 let page;
-const observed = { label, root, ownOwner: own.goal.ownerSessionId, expectedNextWake: next };
+const observed = { label, root, ownOwner: own.goal.ownerSessionId };
 try {
   const base = `http://127.0.0.1:${port}`;
   const pair = rpc('device.pair.create', { kind: 'human', name: 'Synthetic goals browser' });
@@ -71,13 +67,9 @@ try {
     hasText: 'Parental control: close must-have gaps',
   });
   observed.ownGoalShown = (await card.count()) === 1;
-  observed.ownGoalNextWake = observed.ownGoalShown
-    ? await card.locator('time').getAttribute('datetime')
-    : null;
   assert(observed.ownGoalShown, 'The own-session goal must be listed on the Goals tab');
-  assert.equal(observed.ownGoalNextWake, new Date(next).toISOString());
   observed.passed = true;
-  console.log(`PASS: own-session goal listed with its real next wake. ${run}/evidence`);
+  console.log(`PASS: own-session goal listed on the Goals tab. ${run}/evidence`);
 } catch (error) {
   observed.error = String(error);
   await page?.screenshot({ path: `${run}/evidence/neo-goals-own-session-${label}-failure.png` });

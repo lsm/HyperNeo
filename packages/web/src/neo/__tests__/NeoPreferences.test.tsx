@@ -23,9 +23,12 @@ vi.mock('../../hooks/useModelSwitcher.ts', async (original) => {
   ] as ModelInfo[];
   return {
     ...actual,
-    useModelSwitcher: () => ({
-      currentModel: 'sonnet',
-      currentModelInfo: { ...models[0], thinkingModes: api.mode },
+    useModelSwitcher: (_id: string, _pending: unknown, live?: { model?: string }) => ({
+      currentModel: live?.model ?? 'sonnet',
+      currentModelInfo: {
+        ...models.find((model) => model.id === (live?.model ?? 'sonnet')),
+        thinkingModes: api.mode,
+      },
       availableModels: models,
       switching: false,
       loading: false,
@@ -35,12 +38,22 @@ vi.mock('../../hooks/useModelSwitcher.ts', async (original) => {
   };
 });
 
-function makeStore(working = false) {
+function makeStore(working = false, thinkingLevel = 'off') {
   return {
     isWorking: signal(working),
-    sessionInfo: signal({ config: { thinkingLevel: 'off' } }),
+    sessionInfo: signal({ config: { thinkingLevel } }),
     refresh: vi.fn(),
   } as unknown as SessionStore;
+}
+function alignOnSave(store: SessionStore, saved: (input: object) => object = (input) => input) {
+  api.request.mockImplementation(async (method: string, params: { input?: object }) => {
+    if (method !== 'operation.invoke') return { providers: [] };
+    const input = params.input as { model: string; provider: string; thinkingLevel: string };
+    (store.sessionInfo as unknown as { value: unknown }).value = {
+      config: { model: input.model, provider: input.provider, thinkingLevel: input.thinkingLevel },
+    };
+    return { ok: true, preferences: saved(input) };
+  });
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -51,6 +64,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Neo preferences', () => {
+  it('labels medium as Medium on the model pill', () => {
+    const thinkingLevel = 'medium';
+    render(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={makeStore(false, thinkingLevel)}
+        onError={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Model and thinking' }).title).toContain(
+      'Thinking: Medium'
+    );
+    expect(screen.getByRole('img', { name: 'Thinking: Medium' })).toBeTruthy();
+  });
+
   it('uses a borderless model pill without a separator', () => {
     render(<NeoPreferences sessionId="neo:root" store={makeStore()} onError={vi.fn()} />);
     const trigger = screen.getByRole('button', { name: 'Model and thinking' });
@@ -60,19 +88,18 @@ describe('Neo preferences', () => {
 
   it.each([
     ['off', 0],
-    ['think8k', 1],
-    ['think16k', 2],
-    ['think24k', 3],
-    ['think32k', 4],
-    ['think48k', 5],
-    ['think64k', 6],
+    ['low', 1],
+    ['medium', 2],
+    ['high', 3],
+    ['xhigh', 4],
+    ['max', 5],
+    ['ultra', 6],
   ] as const)('shows the bulb glass filled by sixths for %s', (thinkingLevel, step) => {
     const { container } = render(
       <NeoPreferences
         sessionId="neo:root"
-        store={makeStore()}
+        store={makeStore(false, thinkingLevel)}
         onError={vi.fn()}
-        preference={{ model: 'sonnet', provider: 'anthropic', thinkingLevel, saved: true }}
       />
     );
     const icon = container.querySelector('[data-thinking-level]')!;
@@ -101,9 +128,7 @@ describe('Neo preferences', () => {
   it('saves a model or thinking pick on /neo as Neo’s preference', async () => {
     const store = makeStore();
     const onSaved = vi.fn();
-    api.request.mockImplementation(async (method: string, params: { input?: unknown }) =>
-      method === 'operation.invoke' ? { ok: true, preferences: params.input } : { providers: [] }
-    );
+    alignOnSave(store);
     render(
       <NeoPreferences
         sessionId="neo:root"
@@ -126,7 +151,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('operation.invoke', {
         name: 'neo.preferences.set',
-        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'think16k' },
+        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'medium' },
       })
     );
     expect(api.request).not.toHaveBeenCalledWith('session.model.switch', expect.anything());
@@ -141,15 +166,12 @@ describe('Neo preferences', () => {
         autoCompactPercent: 60,
       },
     ];
-    api.request.mockImplementation(async (method: string, params: { input?: object }) =>
-      method === 'operation.invoke'
-        ? { ok: true, preferences: { ...params.input, fallbacks } }
-        : { providers: [] }
-    );
+    const store = makeStore();
+    alignOnSave(store, (input) => ({ ...input, fallbacks }));
     render(
       <NeoPreferences
         sessionId="neo:root"
-        store={makeStore()}
+        store={store}
         onError={vi.fn()}
         preference={{
           model: 'sonnet',
@@ -169,7 +191,7 @@ describe('Neo preferences', () => {
         input: {
           model: 'sonnet',
           provider: 'anthropic',
-          thinkingLevel: 'think16k',
+          thinkingLevel: 'medium',
           autoCompactPercent: 70,
         },
       })
@@ -186,20 +208,19 @@ describe('Neo preferences', () => {
         input: {
           model: 'haiku',
           provider: 'anthropic',
-          thinkingLevel: 'think16k',
+          thinkingLevel: 'medium',
           autoCompactPercent: 60,
         },
       })
     );
   });
   it('a thinking change right after a /neo model pick keeps the picked model', async () => {
-    api.request.mockImplementation(async (method: string, params: { input?: unknown }) =>
-      method === 'operation.invoke' ? { ok: true, preferences: params.input } : { providers: [] }
-    );
+    const store = makeStore();
+    alignOnSave(store);
     render(
       <NeoPreferences
         sessionId="neo:root"
-        store={makeStore()}
+        store={store}
         onError={vi.fn()}
         preference={{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off', saved: true }}
       />
@@ -212,7 +233,51 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenLastCalledWith('operation.invoke', {
         name: 'neo.preferences.set',
-        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'think16k' },
+        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'medium' },
+      })
+    );
+  });
+  it.each([
+    [
+      'a pick waiting for the next turn',
+      {
+        config: { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' },
+        metadata: {
+          pendingModelSwitch: { model: 'haiku', provider: 'anthropic', requestedAt: 1 },
+        },
+      },
+      { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' as const, saved: true },
+      'haiku',
+    ],
+    [
+      'Neo’s model while the session runs a fallback',
+      {
+        config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' },
+        metadata: {
+          modelLimits: { 'anthropic/sonnet': { until: 1, fallback: 'anthropic/haiku' } },
+        },
+      },
+      { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' as const, saved: true },
+      'sonnet',
+    ],
+  ])('a /neo thinking change keeps %s', async (_case, session, preference, kept) => {
+    const store = makeStore(true);
+    (store.sessionInfo as unknown as { value: unknown }).value = session;
+    alignOnSave(store);
+    render(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={store}
+        onError={vi.fn()}
+        preference={preference}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
+    fireEvent.change(screen.getByRole('slider', { name: 'Thinking' }), { target: { value: '2' } });
+    await waitFor(() =>
+      expect(api.request).toHaveBeenCalledWith('operation.invoke', {
+        name: 'neo.preferences.set',
+        input: { model: kept, provider: 'anthropic', thinkingLevel: 'medium' },
       })
     );
   });
@@ -249,7 +314,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('session.thinking.set', {
         sessionId: 's1',
-        level: 'think16k',
+        level: 'medium',
       })
     );
     expect(api.request).not.toHaveBeenCalledWith('session.model.switch', expect.anything());
@@ -339,7 +404,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('session.thinking.set', {
         sessionId: 's1',
-        level: 'think16k',
+        level: 'medium',
       })
     );
     expect(api.request).not.toHaveBeenCalledWith('session.model.switch', expect.anything());
@@ -349,7 +414,7 @@ describe('Neo preferences', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
     expect(screen.getByText('Neo switches after this reply')).toBeTruthy();
   });
-  it('shows Neo’s saved preference rather than the session’s current model', () => {
+  it('shows the model Neo’s session runs, not a differing saved preference', () => {
     render(
       <NeoPreferences
         sessionId="neo:root"
@@ -359,7 +424,7 @@ describe('Neo preferences', () => {
       />
     );
     expect(screen.getByRole('button', { name: 'Model and thinking' }).textContent).toContain(
-      'Haiku'
+      'Sonnet'
     );
   });
   it('keeps every thinking level and keeps failed updates out of the label', async () => {

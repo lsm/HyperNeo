@@ -8,6 +8,10 @@ import {
   createDesktopCallOperation,
   decideDesktopCall,
 } from '../../../../src/lib/desktop/call-operation.ts';
+import { closeEndedDesktopTabs } from '../../../../src/lib/desktop/close-ended.ts';
+import { desktopTodosRead } from '../../../../src/lib/desktop/opt-in.ts';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
 import catalog from '../../../../src/lib/desktop/tool-catalog.json' with { type: 'json' };
 import {
   createDiscoveryOperations,
@@ -34,6 +38,7 @@ let dispatched: boolean;
 let workspace: string | null;
 let worktree: string | undefined;
 let mismatchedReply: boolean;
+let malformedReply: string | null;
 let hostBusy: boolean;
 let workerB: 'active' | 'archived' | 'ended' | 'deleted';
 let body: { content?: Record<string, unknown>[]; structuredContent?: unknown };
@@ -48,17 +53,18 @@ beforeEach(async () => {
   workspace = root;
   worktree = undefined;
   mismatchedReply = false;
+  malformedReply = null;
   hostBusy = false;
   workerB = 'active';
   body = {};
   await mkdir(join(root, 'desktop'));
   db = new Database(':memory:');
-  db.exec(`CREATE TABLE neo_asks(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
-    CREATE TABLE neo_todos(id TEXT, ask_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
+  db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
+    CREATE TABLE neo_todos(id TEXT, matter_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
     CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
-    CREATE TABLE mcp_audit_log(id TEXT, timestamp INTEGER, agent_name TEXT, session_id TEXT, tool_name TEXT, params_summary TEXT, space_id TEXT, task_id TEXT, workflow_run_id TEXT);
-    INSERT INTO neo_asks(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
-    INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
+    CREATE TABLE mcp_audit_log(id TEXT PRIMARY KEY, timestamp INTEGER NOT NULL, agent_name TEXT, session_id TEXT, tool_name TEXT NOT NULL, params_summary TEXT, space_id TEXT, task_id TEXT, workflow_run_id TEXT);
+    INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
+    INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('todo','{"adapter":"hyperneo","id":"worker-a"}');`);
   requests = [];
   reason = null;
@@ -70,6 +76,10 @@ beforeEach(async () => {
       if (!line.includes('\n')) return;
       const request = JSON.parse(line);
       requests.push(request);
+      if (malformedReply !== null) {
+        socket.end(`${malformedReply}\n`);
+        return;
+      }
       if (hostBusy) {
         socket.end(JSON.stringify({ ok: false, error: 'desktop_busy' }) + '\n');
         return;
@@ -141,7 +151,7 @@ test('desktop results include a timestamp and elapsed milliseconds even when ref
     JSON.parse((await handler({ name: 'desktop.call', input })).content[0].text);
   const start = Date.now();
   const allowed = await callDesktop();
-  db.prepare("UPDATE neo_asks SET desktop_apps = '[]'").run();
+  db.prepare("UPDATE neo_matters SET desktop_apps = '[]'").run();
   const refused = await callDesktop();
   expect(allowed).toMatchObject({ ok: true, dispatched: true });
   expect(refused).toMatchObject({ ok: false, dispatched: false, reason: 'desktop_not_enabled' });
@@ -172,7 +182,7 @@ test('desktop.call drops the screenshot and accessibility text containing a toke
 });
 
 test('desktop.call does not dispatch for an app absent from the ask card', async () => {
-  db.prepare("UPDATE neo_asks SET desktop_apps = '[]'").run();
+  db.prepare("UPDATE neo_matters SET desktop_apps = '[]'").run();
   expect(await call()).toMatchObject({ value: { ok: false, dispatched: false } });
   expect(requests).toHaveLength(0);
 });
@@ -180,7 +190,7 @@ test('desktop.call does not dispatch for an app absent from the ask card', async
 test.each([1, null])(
   'desktop.call refuses a legacy card with approved_at=%s',
   async (approvedAt) => {
-    db.prepare('UPDATE neo_asks SET desktop_apps = ?').run(
+    db.prepare('UPDATE neo_matters SET desktop_apps = ?').run(
       '[{"bundleId":"org.example.app","name":"app"}]'
     );
     db.prepare('UPDATE neo_todos SET approved_at = ?').run(approvedAt);
@@ -237,6 +247,7 @@ test.each(['universal_read', 'direct_task_worker'] as const)(
     expect(JSON.parse(response.content[0].text)).toMatchObject({
       dispatched: true,
       decision: 'allowed',
+      clipboard: 'unverifiable',
     });
     expect(requests).toEqual([
       expect.objectContaining({
@@ -252,11 +263,13 @@ test.each(['universal_read', 'direct_task_worker'] as const)(
       todo: 'todo',
       session: 'worker-a',
       tool: 'click',
+      callId: requests[0].callId,
       app: 'org.example.app',
       class: 'pointer',
       decision: 'allowed',
       reason: null,
       dispatched: true,
+      clipboard: 'unverifiable',
     });
     expect(audit()[0].timestamp).toBeGreaterThan(0);
   }
@@ -351,10 +364,10 @@ test.each([
 test.each([
   `UPDATE neo_todos SET named='{"desktopControl":false}'`,
   'UPDATE neo_todos SET approved_at=NULL',
-  "UPDATE neo_asks SET status='closed'",
+  "UPDATE neo_matters SET status='closed'",
   'UPDATE neo_todos SET desktop_apps=NULL',
   "UPDATE neo_todos SET desktop_apps='[]'",
-  `INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('second','ask','Other','doing',1,'{"desktopControl":true}'); INSERT INTO neo_todo_sessions VALUES('second','{"adapter":"hyperneo","id":"worker-a"}')`,
+  `INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('second','ask','Other','doing',1,'{"desktopControl":true}'); INSERT INTO neo_todo_sessions VALUES('second','{"adapter":"hyperneo","id":"worker-a"}')`,
   `UPDATE neo_todo_sessions SET ref='{"adapter":"hyperneo","id":"worker-a","daemon":"remote"}'`,
 ])('refuses an uncovered or ambiguous binding before any host request', async (sql) => {
   db.exec(sql);
@@ -366,7 +379,7 @@ test.each([
 });
 
 test('an archived, ended or deleted worker’s todo is no longer live for the desktop line', async () => {
-  db.exec(`INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('other','ask','Other','blocked',1,'{"desktopControl":true}');
+  db.exec(`INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('other','ask','Other','blocked',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('other','{"adapter":"hyperneo","id":"worker-b"}')`);
   await call();
   for (const status of ['archived', 'ended', 'deleted'] as const) {
@@ -381,10 +394,52 @@ test('an archived, ended or deleted worker’s todo is no longer live for the de
   ]);
 });
 
+test('the tab sweep sends closeEnded with the live list desktop.call sends', async () => {
+  db.exec(`INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('other','ask','Other','blocked',1,'{"desktopControl":true}');
+    INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('gone','ask','Gone','done',1,'{"desktopControl":true}');
+    INSERT INTO neo_todo_sessions VALUES('other','{"adapter":"hyperneo","id":"worker-b"}');
+    INSERT INTO neo_todo_sessions VALUES('gone','{"adapter":"hyperneo","id":"worker-a"}')`);
+  const getSession = (id: string) => ({ status: id === 'worker-b' ? workerB : 'active' });
+  expect(DB_OPS.get(desktopTodosRead.name)).toBe(desktopTodosRead);
+  const gateway = new DbGateway(':memory:', db);
+  const readTodos = () => gateway.run(desktopTodosRead, {});
+  for (const status of ['active', 'archived'] as const) {
+    workerB = status;
+    await call();
+    await closeEndedDesktopTabs(readTodos, getSession, root);
+  }
+  expect(requests.map(({ action, todos }) => ({ action, todos }))).toEqual([
+    { action: 'dispatch', todos: ['todo', 'other'] },
+    { action: 'closeEnded', todos: ['todo', 'other'] },
+    { action: 'dispatch', todos: ['todo'] },
+    { action: 'closeEnded', todos: ['todo'] },
+  ]);
+  await new Promise<void>((done) => server.close(() => done()));
+  await expect(closeEndedDesktopTabs(readTodos, getSession, root)).resolves.toEqual({
+    ok: false,
+    error: 'desktop_app_not_connected',
+  });
+  server = createServer();
+  server.listen(join(root, 'desktop/control.sock'));
+  await once(server, 'listening');
+});
+
 test('dispatches only the apps approved for the todo', async () => {
   db.exec("UPDATE neo_todos SET named='{}'");
   expect(await call()).toMatchObject({ kind: 'completed', value: { dispatched: true } });
   expect(requests).toEqual([expect.objectContaining({ apps: ['org.example.app'] })]);
+});
+
+test.each([
+  ['org.mozilla.firefox', ['org.mozilla.firefox', 'com.1password.1password']],
+  ['com.google.Chrome', ['com.google.Chrome', 'com.1password.1password']],
+  ['com.apple.calculator', ['com.apple.calculator']],
+])('a %s todo may also use the 1Password helper only for a browser', async (bundleId, apps) => {
+  const approved = JSON.stringify([{ bundleId, name: 'app', seen: 'all' }]);
+  db.prepare('UPDATE neo_matters SET desktop_apps = ?').run(approved);
+  db.prepare("UPDATE neo_todos SET desktop_apps = ?, named='{}'").run(approved);
+  expect(await call()).toMatchObject({ kind: 'completed', value: { dispatched: true } });
+  expect(requests).toEqual([expect.objectContaining({ apps })]);
 });
 
 test.each(['todo', 'blocked'])('dispatches for an approved opted-in %s todo', async (state) => {
@@ -422,8 +477,9 @@ test('operations.describe lists every catalog tool with its arguments', () => {
     expect(described).toContain(tool.description);
   }
   expect(described).toContain('"window_id"');
-  expect(described).toContain('For * and other shifted symbols, send the base key with shift');
-  expect(described).toContain('Unknown key names return driver_error');
+  expect(described).toContain('"filename"');
+  expect(described).toContain('shift+8');
+  expect(described).toMatch(/Unknown keys? (?:names? )?return driver_error/);
 });
 
 test('input cannot impersonate a different worker or choose a workspace', async () => {
@@ -450,7 +506,7 @@ test('host refusal and a sent driver error each produce one truthful audit row',
     expect.objectContaining({ reason: 'app_action_not_authorized', dispatched: false }),
     expect.objectContaining({ reason: 'driver call timed out', dispatched: true }),
   ]);
-  expect(audit().every((row) => !row.params_summary.includes('123'))).toBe(true);
+  for (const row of audit()) expect(JSON.parse(row.params_summary)).not.toHaveProperty('arguments');
 });
 
 test('the pure decision refuses a missing binding or workspace', () => {
@@ -476,9 +532,37 @@ test('a session worktree is the dispatch working directory', async () => {
   expect(requests[0].workDir).toBe(worktree);
 });
 
-test('an uncorrelated host reply never invents an audit outcome', async () => {
+test('an uncorrelated host reply audits one unknown dispatch with the original call ID', async () => {
   mismatchedReply = true;
   expect(await call()).toMatchObject({ kind: 'failed', code: 'execution_failed' });
   expect(requests).toHaveLength(1);
-  expect(audit()).toHaveLength(0);
+  expect(audit()).toHaveLength(1);
+  expect(JSON.parse(audit()[0].params_summary)).toEqual({
+    todo: 'todo',
+    session: 'worker-a',
+    tool: 'click',
+    callId: requests[0].callId,
+    app: null,
+    class: null,
+    decision: 'unknown',
+    reason: 'desktop_host_error',
+    dispatched: 'unknown',
+    error: 'Desktop host reply does not match this call.',
+  });
+});
+
+test('a malformed host reply does not leak reply bytes into the audit or tool error', async () => {
+  malformedReply = 'synthetic private window text';
+  const response = await call();
+  expect(response).toEqual({
+    kind: 'failed',
+    code: 'execution_failed',
+    message: 'Invalid desktop host reply.',
+  });
+  expect(audit()).toHaveLength(1);
+  expect(JSON.parse(audit()[0].params_summary)).toMatchObject({
+    callId: requests[0].callId,
+    dispatched: 'unknown',
+    error: 'Invalid desktop host reply.',
+  });
 });

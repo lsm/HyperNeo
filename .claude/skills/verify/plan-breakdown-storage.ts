@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import type { NeoTodo } from '../../../packages/shared/src/types/neo-ask.ts';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
+import { saveNeoPackPreference } from '../../../packages/daemon/src/lib/neo/preferences.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+
+const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') });
+const root = 'neo:20000000-0000-4000-8000-000000000001';
+const askId = 'breakdown-ask';
+const planId = 'breakdown-plan';
+const revision = 'a'.repeat(40);
+const now = Date.now();
+const draft = {
+  title: 'Implement expiry',
+  doneWhen: 'Expired entries are discarded.',
+  instruction: 'Preserve cache keys.',
+  check: null,
+  named: null,
+};
+const evidence = join(run, 'evidence');
+await mkdir(evidence, { recursive: true });
+
+async function withDaemon<T>(
+  inspect: (
+    store: NeoAskTodoRepository,
+    db: Awaited<ReturnType<typeof createDaemonApp>>['db'],
+    read: () => Promise<NeoTodo[]>,
+    versions: () => number[]
+  ) => Promise<T>
+) {
+  const app = await createDaemonApp({ config, verbose: false });
+  assert.notEqual(app.server.port, 8399);
+  const hub = new MessageHub({ defaultSessionId: 'global' });
+  const transport = new WebSocketClientTransport({
+    createSocket: createLocalSocket,
+    url: `ws://127.0.0.1:${app.server.port}/ws`,
+  });
+  try {
+    await app.spaceRuntimeService.ready();
+    await app.jobProcessor.stop();
+    hub.registerTransport(transport);
+    await transport.connect();
+    return await inspect(
+      new NeoAskTodoRepository(app.db.getDatabase()),
+      app.db,
+      async () => {
+        const { entry } = await hub.request<{ entry: { todos: NeoTodo[] } }>('operation.invoke', {
+          name: 'neo.ask.read',
+          input: { askId },
+        });
+        return entry.todos;
+      },
+      () =>
+        ['neo_matters', 'neo_todos', 'neo_todo_sessions'].map((table) =>
+          app.reactiveDb.getTableVersion(table)
+        )
+    );
+  } finally {
+    try {
+      await transport.close();
+    } finally {
+      await app.cleanup();
+    }
+  }
+}
+
+const jobId = await withDaemon(async (store, database, read, versions) => {
+  const db = database.getDatabase();
+  db.prepare(
+    "INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')"
+  ).run(root, run);
+  new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
+  store.openMatter({
+    id: askId,
+    projectId: null,
+    sessionId: root,
+    originMessageId: null,
+    title: 'Implement the design',
+    request: 'Implement after sign-off.',
+    createdAt: now,
+  });
+  const repo = 'synthetic/design';
+  saveNeoPackPreference(db, 'coding', { kind: 'global', key: '' }, 'watchedRepos', [repo], now);
+  const ledger = new CodingPrLedgerRepository(db);
+  ledger.replace(
+    repo,
+    [{ repo, number: 1, title: 'Design', branch: 'design', head: revision, state: 'approved_green', closedAt: null }],
+    now
+  );
+  assert.equal(ledger.list()[0]?.head, revision);
+  const check = { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/${repo}/pull/1`] } };
+  const plan = store.addTodo(planId, askId, { ...draft, check, plan: true, approvedAt: now }, now);
+  assert.deepEqual((await read()).map(({ id }) => id), [planId]);
+  const queue = () =>
+    store.write('queueBreakdown', planId, revision, plan.updatedAt, 'Draft at this revision.', now);
+  const beforeQueue = versions();
+  assert.deepEqual((await Promise.all([queue(), queue()])).sort(), [false, true]);
+  assert.deepEqual(versions(), beforeQueue.map((version) => version + 1), 'queue change events');
+  const todos = await read();
+  assert.equal(todos.length, 2);
+  const job = todos.find(({ id }) => id !== planId);
+  assert(job && !job.dependsOn?.length);
+  assert.equal(job.state, 'todo');
+  assert.deepEqual((await store.read('listLiveBreakdowns')).map(({ breakdown }) => breakdown), [
+    { planId, revision },
+  ]);
+  return job.id;
+});
+
+const observed = await withDaemon(async (store, database, read, versions) => {
+  const plan = store.getTodo(planId);
+  assert(plan);
+  assert.equal(
+    await store.write('queueBreakdown', planId, revision, plan.updatedAt, 'Replay', now),
+    false
+  );
+  assert.deepEqual((await store.read('listLiveBreakdowns')).map(({ id }) => id), [jobId]);
+  const worker = { adapter: 'hyperneo' as const, id: 'fixture-worker' };
+  new NeoTodoSessionRepository(database.getDatabase()).bind(jobId, worker, now);
+  const build = { ...draft, id: 'build', dependsOn: [planId] };
+  const verify = { ...draft, id: 'verify', title: 'Verify expiry', dependsOn: [planId, build.id] };
+  const record = (steps: (typeof build)[], sender = worker) =>
+    store.write('recordBreakdown', jobId, plan.updatedAt, sender, steps, now);
+  const reportedBuild = {
+    ...build,
+    breakdown: { planId, revision },
+    plan: true,
+    producesFollowUp: true,
+  };
+  const beforeReport = versions();
+  assert.equal(await record([]), false, 'an empty report must leave the breakdown available');
+  assert.equal((await read()).find(({ id }) => id === jobId)?.state, 'todo');
+  assert.equal(await record([build, verify], { ...worker, id: 'another-worker' }), false);
+  await assert.rejects(record([build, { ...verify, id: planId }]), /UNIQUE constraint/);
+  assert.deepEqual(
+    new Set((await read()).map(({ id }) => id)),
+    new Set([planId, jobId])
+  );
+  assert.deepEqual(versions(), beforeReport, 'refusals and rollback publish no change events');
+  assert.equal(await record([reportedBuild, verify]), true);
+  const expected = beforeReport.map((version, index) => version + Number(index < 2));
+  assert.deepEqual(versions(), expected, 'report change events');
+  assert.equal(await record([build, verify]), false);
+  assert.deepEqual(versions(), expected, 'replayed report publishes no change events');
+  const final = await read();
+  assert.equal(final.length, 4);
+  assert.equal(final.find(({ id }) => id === planId)?.state, 'todo');
+  assert.equal(final.find(({ id }) => id === jobId)?.state, 'done');
+  assert.deepEqual(final.find(({ id }) => id === build.id)?.dependsOn, [planId]);
+  assert.deepEqual(final.find(({ id }) => id === verify.id)?.dependsOn, [planId, build.id]);
+  const closedAsk = store.openMatter({
+    id: 'closed-ask',
+    projectId: null,
+    sessionId: root,
+    originMessageId: null,
+    title: 'Dropped design',
+    request: 'A stored matter with an unfinished job.',
+    createdAt: now,
+  });
+  const closedPlan = store.addTodo(
+    'closed-plan',
+    closedAsk.id,
+    { ...draft, plan: true, approvedAt: now },
+    now
+  );
+  assert.equal(
+    await store.write(
+      'queueBreakdown',
+      closedPlan.id,
+      revision,
+      closedPlan.updatedAt,
+      'Draft the dropped design.',
+      now
+    ),
+    true
+  );
+  database
+    .getDatabase()
+    .prepare("UPDATE neo_matters SET status = 'dropped' WHERE id = ?")
+    .run(closedAsk.id);
+  const persistedStep = await store.read('getTodo', build.id);
+  assert(persistedStep);
+  const jobMetadata = [persistedStep.breakdown, persistedStep.plan, persistedStep.producesFollowUp];
+  const liveJobs = await store.read('listLiveBreakdowns');
+  assert.deepEqual(
+    { jobMetadata, liveJobIds: liveJobs.map(({ id }) => id).sort() },
+    { jobMetadata: [undefined, undefined, undefined], liveJobIds: [] }
+  );
+  return {
+    jobsAfterRestart: 1,
+    jobsAfterRecording: liveJobs.length,
+    stepsRecorded: 2,
+    rollbackObserved: true,
+    reactiveChangesObserved: true,
+    publicTodos: final,
+  };
+});
+assert.equal(observed.jobsAfterRecording, 0);
+await writeFile(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
+console.log(JSON.stringify({ ...observed, publicTodos: observed.publicTodos.length }));

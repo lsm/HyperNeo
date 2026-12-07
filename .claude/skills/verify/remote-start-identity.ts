@@ -33,7 +33,7 @@ try {
   const asked = new NeoConversationAskRepository(db).append({ conversationId: sender.slice(4), requestId, askOrigin: { sessionId: sender, messageId: requestId }, content: `Start the synthetic work in ${folder} on b` });
   assert.ok(asked.accepted, 'The synthetic human request names the remote folder');
   const todos = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', request: 'Track work', createdAt: 1 });
+  todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
   const handler = createOperationMcpHandler(registry, () => ({ sessionId: sender, role: 'neo' }));
   const call = async (name: string, input: object) => {
     const reply = await handler({ name, input });
@@ -46,7 +46,7 @@ try {
   const facts = Object.fromEntries(adapters.value.map((entry: { id: string; identity?: unknown }) => [entry.id, entry.identity]));
   assert.deepEqual(facts.hyperneo, { configurable: true });
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } };
-  const gate = (await call('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', after: [], check })).todo.id as string;
+  const gate = (await call('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', plan: false, after: [], check })).todo.id as string;
   const place = { machine: hostname(), name: 'project', folder, daemon: 'b' };
   const start = (identity: object) => call('work.start', { adapter: 'hyperneo', place, title: 'Remote identity', message: 'Synthetic', todoId: gate, ...identity });
 
@@ -60,7 +60,7 @@ try {
   assert.notEqual(full.reason, 'identity_required', 'A full triple must pass A and reach B');
   evidence.push({ forwardedReplyFromB: { ok: full.ok, reason: full.reason } });
 
-  const add = (target: object) => call('neo.todo.add', { askId: 'synthetic-ask', title: 'Remote todo', after: [gate], check, instruction: 'Synthetic instruction', target });
+  const add = (target: object) => call('neo.todo.add', { askId: 'synthetic-ask', title: 'Remote todo', plan: false, after: [gate], check, instruction: 'Synthetic instruction', target });
   const before = todos.listTodos('synthetic-ask').length;
   const incomplete = await add({ verb: 'start', adapter: 'hyperneo', place, model: 'synthetic-model' });
   assert.equal(incomplete.ok, false);

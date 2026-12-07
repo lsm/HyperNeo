@@ -13,7 +13,7 @@ function setup() {
   runMigrations(db, () => {});
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,

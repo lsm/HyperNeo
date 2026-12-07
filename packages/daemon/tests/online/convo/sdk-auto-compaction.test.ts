@@ -12,13 +12,21 @@ import type { SDKMessage } from '@hyperneo/shared/sdk';
 
 const createTestDirectory = testDirectories();
 
+function isManualBoundary(message: SDKMessage): boolean {
+  return (
+    message.type === 'system' &&
+    message.subtype === 'compact_boundary' &&
+    message.compact_metadata.trigger === 'manual'
+  );
+}
+
 test.each([
   'ordinary',
   'neo',
   'side',
   'opus1m',
   'opus-native',
-  'neo45',
+  'neo35',
   'daemon',
   'worker',
 ] as const)(
@@ -28,11 +36,11 @@ test.each([
     const worker = kind === 'worker';
     const manual = daemon || worker;
     const side = kind === 'side';
-    const neo = kind === 'neo' || kind === 'neo45' || side;
-    const oneM = kind.startsWith('opus') || kind === 'neo45';
+    const neo = kind === 'neo' || kind === 'neo35' || side;
+    const oneM = kind.startsWith('opus') || kind === 'neo35';
     const native = kind === 'opus-native';
     const model = oneM ? 'claude-opus-5-5' : 'claude-haiku-4-5-20251001';
-    const percent = kind === 'neo45' ? 45 : oneM ? 90 : 60;
+    const percent = kind === 'neo35' ? 35 : oneM ? 90 : 60;
     const capacity = oneM ? 1_000_000 : 200000;
     const run = createTestDirectory(join(tmpdir(), 'sdk-auto-compact-'));
     await mkdir(join(run, 'workspace'));
@@ -53,6 +61,7 @@ test.each([
       'COMPACT_QUEUED_3',
       'COMPACT_QUEUED_4',
     ];
+    const queuedInput = Promise.withResolvers<void>();
     const receipts = new Map<string, unknown>();
     let turn = 0;
     let summaryCalls = 0;
@@ -96,6 +105,7 @@ test.each([
       let usage = 1000;
       if (active) {
         const history = JSON.stringify(body.messages);
+        if (manual && history.includes(markers[0])) queuedInput.resolve();
         turn = manual
           ? turn + 1
           : history.includes('compact-read-2')
@@ -111,13 +121,13 @@ test.each([
           turn === 2
             ? native
               ? 975000
-              : kind === 'neo45'
-                ? 460000
+              : kind === 'neo35'
+                ? 360000
                 : oneM
                   ? 905000
                   : 125000
-            : turn === 1 && kind === 'neo45'
-              ? 300000
+            : turn === 1 && kind === 'neo35'
+              ? 250000
               : 1000;
         if (manual) usage = daemon && turn === 1 ? 125000 : 1000;
         content =
@@ -322,6 +332,7 @@ test.each([
               workspacePath: join(run, 'workspace'),
               title: 'SDK compaction proof',
               config: {
+                thinkingLevel: 'off',
                 model: model,
                 provider: 'anthropic',
                 autoCompactPercent: native ? undefined : percent,
@@ -380,20 +391,38 @@ test.each([
         }
         await wait(() => held, 'held manual summary request');
         await send(markers[0]);
-        release();
-        await wait(async () => {
-          messages = (
-            await hub.request<{ sdkMessages: SDKMessage[] }>('message.sdkMessages', { sessionId })
-          ).sdkMessages;
-          return requests.some((r) => r.active && JSON.stringify(r.body).includes(markers[0]));
-        }, 'queued input reaching the model');
-        const boundaries = messages.filter(
-          (message) =>
-            message.type === 'system' &&
-            message.subtype === 'compact_boundary' &&
-            message.compact_metadata.trigger === 'manual'
+        const readHistory = async () =>
+          (await hub.request<{ sdkMessages: SDKMessage[] }>('message.sdkMessages', { sessionId }))
+            .sdkMessages;
+        messages = await readHistory();
+        expect(messages.filter(isManualBoundary)).toHaveLength(0);
+
+        const channel = `session:${sessionId}`;
+        await hub.joinChannel(channel);
+        const boundary = Promise.withResolvers<void>();
+        const unsubscribe = hub.onEvent<{ added: SDKMessage[] }>(
+          'state.sdkMessages.delta',
+          ({ added }, context) => {
+            if (context.channel === channel && added.some(isManualBoundary)) boundary.resolve();
+          }
         );
-        expect(boundaries).toHaveLength(1);
+        const deadline = Promise.withResolvers<never>();
+        const timer = setTimeout(
+          () => deadline.reject(new Error(`Missing manual boundary or queued input; run=${run}`)),
+          40000
+        );
+        try {
+          release();
+          await Promise.race([
+            Promise.all([boundary.promise, queuedInput.promise]),
+            deadline.promise,
+          ]);
+        } finally {
+          clearTimeout(timer);
+          unsubscribe();
+        }
+        messages = await readHistory();
+        expect(messages.filter(isManualBoundary)).toHaveLength(1);
         expect(summaryCalls).toBe(1);
         if (workerResult)
           expect(await workerResult).toEqual({ ok: true, value: { compacted: true } });
@@ -488,11 +517,11 @@ test.each([
       );
       expect(continued).toBeGreaterThan(compacted);
       expect(built).toHaveLength(1);
-      if (kind === 'neo45') {
+      if (kind === 'neo35') {
         const debug = await readFile(join(run, 'sdk-debug.log'), 'utf8');
         const thresholds = [...debug.matchAll(/> threshold (\d+)/g)].map((m) => Number(m[1]));
         expect(thresholds.length).toBeGreaterThan(0);
-        expect(new Set(thresholds)).toEqual(new Set([450000]));
+        expect(new Set(thresholds)).toEqual(new Set([350000]));
       }
       expect(summaryCalls).toBeGreaterThan(0);
       expect(receipts.size).toBe(2);

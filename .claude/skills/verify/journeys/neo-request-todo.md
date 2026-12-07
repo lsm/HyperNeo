@@ -23,9 +23,8 @@ works no open todo. Observe `neo-request-todo.json` and the mailbox queue:
   internal requests;
 - the human's `neo.snapshot` (local RPC caller) lists the worked todo in
   `humanQueue` and never the request todo;
-- Neo does nothing; the real pack sweep (`NeoService.sweepPacks`) tells it about
-  that todo again at its 1 h rung, saying it is a request waiting for Neo's
-  answer, not "Write the instruction and start it";
+- Neo does nothing; the real pack sweep (`NeoService.sweepPacks`) includes the
+  request in one waiting list at 30 minutes and one more at one hour;
 - Neo closes it with the real `neo.todo.done`, which queues one
   `neo.request.reply` job; running that job (the job processor is stopped, so
   the helper runs it) delivers through `message.send`. The sender's mailbox
@@ -51,6 +50,12 @@ receive exactly one answer on the live inbox and Neo must get zero failure
 notices. Check `desktop.result`, `desktop.inputs` and the wrapper exit code.
 This observes the native transport with a synthetic peer. The Claude Desktop
 GUI and a live attached daemon are outside this proof.
+
+The helper fills the request-reply transport's rate limit with six replies to one
+requester during the same minute. Check `rateLimit` for a reply deferred for
+exactly ten minutes on its tenth deferral, then delivered once after the delay.
+Another reply already at the cap sends one notice to Neo with the rate-limit
+reason and queues no further attempt.
 
 Pass includes `work_on_request_ask=refused`. A remote requester is
 covered by unit tests with a stubbed attached-daemon forwarder. This does not show a model turn

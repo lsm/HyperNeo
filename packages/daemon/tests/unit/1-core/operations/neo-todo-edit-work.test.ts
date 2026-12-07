@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -68,7 +68,7 @@ function setup() {
         project: async (todos) => [...todos],
       }
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -93,7 +93,9 @@ function setup() {
   const step = (title: string, after: (string | number)[] = []) => ({
     check: pendingTodoCheck,
     title,
+    instruction: `Do ${title}.`,
     doneWhen: 'Result verified',
+    plan: false,
     after,
   });
   return { db, store, sessions, runner, told, invoke, step };
@@ -107,6 +109,7 @@ const work = {
 async function approvedPlan() {
   const world = setup();
   const opened = await world.invoke('neo.ask.propose', {
+    sourcePlan: null,
     title: 'Plan',
     request: 'Plan',
     todos: [world.step('A'), world.step('B')],
@@ -150,12 +153,19 @@ describe('todos given work later', () => {
     }
   });
 
-  test('work needs both parts and only goes to a step that has none and has not started', async () => {
-    const { db, invoke, first, second } = await approvedPlan();
+  test('an unstarted step’s instruction can change but never clear, and a target needs one', async () => {
+    const { db, store, invoke, first, second } = await approvedPlan();
     try {
       expect(
-        await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.' })
+        await invoke('neo.todo.edit', { todoId: second.id, target: work.target })
       ).toMatchObject({ ok: false, reason: expect.stringContaining('work_incomplete') });
+      await expect(
+        invoke('neo.todo.edit', { todoId: second.id, instruction: '  ' })
+      ).rejects.toThrow();
+      expect(
+        await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B carefully.' })
+      ).toMatchObject({ ok: true });
+      expect(store.getTodo(second.id)?.instruction).toBe('Do B carefully.');
       expect(await invoke('neo.todo.edit', { todoId: first.id, ...work })).toMatchObject({
         ok: false,
         reason: expect.stringContaining('has_work'),
@@ -173,17 +183,18 @@ describe('todos given work later', () => {
   test('coding work with a start target but no place is refused when added or edited', async () => {
     const { db, store, sessions, invoke, step } = setup();
     try {
-      const ask = store.openAsk({
+      const ask = store.openMatter({
         id: 'coding-ask',
         projectId: null,
         goalId: null,
         sessionId: caller.sessionId!,
         originMessageId: 'coding-origin',
         title: 'Coding',
+        sourcePlan: null,
         request: 'Coding',
         createdAt: 1,
       });
-      db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('synthetic/repo', ask.id);
+      db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/repo', ask.id);
       store.addTodo(
         'repository-anchor',
         ask.id,
@@ -240,9 +251,10 @@ describe('todos given work later', () => {
     async (source) => {
       const { db, store, sessions, invoke, step } = setup();
       try {
-        const ask = store.openAsk({
+        const ask = store.openMatter({
           id: 'stored',
           title: 'Stored',
+          sourcePlan: null,
           request: 'Stored',
           sessionId: caller.sessionId!,
           projectId: null,
@@ -250,7 +262,7 @@ describe('todos given work later', () => {
           createdAt: 1,
         });
         if (source === 'ask')
-          db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('synthetic/ask', ask.id);
+          db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/ask', ask.id);
         const todo = store.addTodo(
           'stored-step',
           ask.id,

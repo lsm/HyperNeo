@@ -32,7 +32,7 @@ const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 const now = Date.now();
 const questions = fixtures.map((fixture) => {
       const ask = crypto.randomUUID();
-      execFileSync('sqlite3', [`${run}/data/daemon.db`, `INSERT INTO neo_asks(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Synthetic guidance examples','Synthetic verification only','open',${now},${now});`]);
+      execFileSync('sqlite3', [`${run}/data/daemon.db`, `INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Synthetic guidance examples','Synthetic verification only','open',${now},${now});`]);
       const receipt = rpc('neo.question.ask', { retireWhen: { pack: 'core', kind: 'evidence', params: { path: `${run}/question-no-longer-needed` } }, askId: ask, kind: 'choice', text: fixture.text, options: ['Release now', 'Preview first'] });
       assert(receipt.ok, JSON.stringify(receipt));
       return { ...fixture, ask, id: receipt.question.id };

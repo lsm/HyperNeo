@@ -326,7 +326,7 @@ describe('codex-desktop start', () => {
     expect(released).toBe(false);
   });
 
-  test('an unconfirmed prepared profile releases its clone and runtime without opening a turn', async () => {
+  test('an unconfirmed prepared profile keeps its clone and runtime without opening a turn', async () => {
     dir = mkdtempSync(join(tmpdir(), 'codex-unconfirmed-'));
     mkdirSync(join(dir, '.git'));
     const prepare = vi
@@ -362,8 +362,8 @@ describe('codex-desktop start', () => {
       });
       expect(calls.some(([method]) => method === 'thread/start')).toBe(true);
       expect(calls.some(([method]) => method === 'desktop/start-turn')).toBe(false);
-      expect(released).toBe(true);
-      expect(release).toHaveBeenCalledWith(dir);
+      expect(released).toBe(false);
+      expect(release).not.toHaveBeenCalled();
       expect(closed()).toBe(true);
     } finally {
       prepare.mockRestore();
@@ -398,7 +398,7 @@ describe('codex-desktop start', () => {
     expect(existsSync(join(dir, '.git/hyperneo-worker-sandbox'))).toBe(false);
   });
 
-  test('failed preparation creates no thread and a failed thread start releases the prepared directory', async () => {
+  test('failed preparation creates no thread and a failed thread start keeps the prepared directory', async () => {
     dir = mkdtempSync(join(tmpdir(), 'codex-sandbox-'));
     mkdirSync(join(dir, '.git'));
     let released = false;
@@ -434,7 +434,7 @@ describe('codex-desktop start', () => {
       expect(calls).toHaveLength(failedPreparation ? 0 : 1);
       expect(spawned).toEqual([]);
     }
-    expect(released).toBe(true);
+    expect(released).toBe(false);
   });
 
   test('resolves an alias and returns the model confirmed by thread/start', async () => {
@@ -957,6 +957,7 @@ describe('codex-desktop start', () => {
         ref: { adapter: 'codex-desktop', id: 'th1' },
         title: 'Codex dolmen 1',
         place,
+        execution: { directory: place.folder, machine: place.machine },
         status: 'running',
         lastActivityAt: NOW,
         link: 'codex://threads/th1',
@@ -976,6 +977,68 @@ describe('codex-desktop start', () => {
       ],
     ]);
     expect(closed()).toBe(true);
+  });
+
+  test.each([
+    ['acceptEdits', 'user', 'workspace-write', 'workspaceWrite'],
+    ['auto', 'auto_review', 'workspace-write', 'workspaceWrite'],
+    ['default', 'user', 'read-only', 'readOnly'],
+  ] as const)(
+    'starts a %s thread with Codex approval on-request and reports the applied pair',
+    async (permissionMode, reviewer, sandbox, policy) => {
+      const { instance, calls } = adapter({
+        call: async (method) =>
+          method === 'thread/start'
+            ? {
+                thread: { id: 'th1' },
+                approvalPolicy: 'on-request',
+                approvalsReviewer: reviewer,
+                sandbox: { type: policy },
+              }
+            : {},
+      });
+      expect(await instance.start!({ ...request, permissionMode }, user)).toMatchObject({
+        ok: true,
+        value: {
+          permissionMode,
+          watchHint: `Codex approval on-request (reviewer ${reviewer}), sandbox ${sandbox}.`,
+        },
+      });
+      expect(calls.find(([method]) => method === 'thread/start')![1]).toMatchObject({
+        approvalPolicy: 'on-request',
+        approvalsReviewer: reviewer,
+        sandbox,
+      });
+      expect(calls.find(([method]) => method === 'desktop/start-turn')![1]).toMatchObject({
+        approvalPolicy: 'on-request',
+        approvalsReviewer: reviewer,
+        sandboxPolicy: { type: policy, networkAccess: policy === 'workspaceWrite' },
+      });
+    }
+  );
+
+  test('refuses a permission mode Codex did not apply without opening a turn', async () => {
+    const { instance, calls } = adapter({
+      call: async (method) =>
+        method === 'thread/start'
+          ? {
+              thread: { id: 'th1' },
+              approvalPolicy: 'never',
+              approvalsReviewer: 'user',
+              sandbox: { type: 'dangerFullAccess' },
+            }
+          : {},
+    });
+    expect(
+      await instance.start!({ ...request, permissionMode: 'acceptEdits' }, user)
+    ).toMatchObject({
+      ok: false,
+      reason: 'unsupported',
+      detail: expect.stringContaining(
+        'Codex applied approval never and sandbox dangerFullAccess, not on-request and workspace-write'
+      ),
+    });
+    expect(calls.map(([method]) => method)).toEqual(['thread/start']);
   });
 
   test.each(['ECONNREFUSED', 'ENOENT'])(
@@ -1055,6 +1118,68 @@ describe('codex-desktop start', () => {
     });
     expect(shared).toContain('thread/start');
     expect(calls.map(([method]) => method)).not.toContain('thread/start');
+  });
+
+  test.each(['acceptEdits', 'default'] as const)(
+    'refuses %s without Codex Desktop, which would answer its approvals',
+    async (permissionMode) => {
+      const shared: string[] = [];
+      const { instance, calls } = adapter({ call: async () => ({}) }, ['/focus/dolmen'], {
+        desktopSocketPath: join(namingDir, 'missing-ipc.sock'),
+        shared: {
+          call: async (method) => {
+            shared.push(method);
+            return {};
+          },
+          close: async () => {},
+        },
+      });
+      expect(await instance.start!({ ...request, permissionMode }, user)).toMatchObject({
+        ok: false,
+        reason: 'unsupported',
+        notSent: true,
+        detail: expect.stringContaining('Codex Desktop is not running'),
+      });
+      expect([...shared, ...calls.map(([method]) => method)]).toEqual([]);
+    }
+  );
+
+  test('does not open an acceptEdits turn on the app-server when Desktop IPC disappears', async () => {
+    const shared: string[] = [];
+    const { instance } = adapter(
+      {
+        call: async (method) => {
+          if (method === 'desktop/start-turn')
+            throw Object.assign(new Error('connect ENOENT ipc.sock'), { code: 'ENOENT' });
+          return method === 'thread/start'
+            ? {
+                thread: { id: 'th1' },
+                approvalPolicy: 'on-request',
+                approvalsReviewer: 'user',
+                sandbox: { type: 'workspaceWrite' },
+              }
+            : {};
+        },
+      },
+      ['/focus/dolmen'],
+      {
+        shared: {
+          call: async (method) => {
+            shared.push(method);
+            return {};
+          },
+          close: async () => {},
+        },
+      }
+    );
+    expect(
+      await instance.start!({ ...request, permissionMode: 'acceptEdits' }, user)
+    ).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+      detail: expect.stringContaining('Codex Desktop is not running'),
+    });
+    expect(shared).toEqual([]);
   });
 
   test('an app-server opening turn without an id is not confirmed', async () => {
@@ -1139,7 +1264,13 @@ describe('codex-desktop start', () => {
       ['/focus/dolmen'],
       { root: '/focus/dolmen' }
     );
-    expect(await instance.start?.(request, user)).toMatchObject({ ok: true, value: { place } });
+    expect(await instance.start?.(request, user)).toMatchObject({
+      ok: true,
+      value: {
+        place,
+        execution: { directory: '/codex/worktrees/abcd1234/dolmen', machine: place.machine },
+      },
+    });
     expect(spawned).toEqual([
       {
         args: ['git', 'worktree', 'add', '--detach', '/codex/worktrees/abcd1234/dolmen', 'HEAD'],
@@ -1195,16 +1326,12 @@ describe('codex-desktop start', () => {
     ]);
   });
 
-  test('removes the worktree when no thread starts', async () => {
+  test('keeps the worktree when thread creation is unconfirmed', async () => {
     const { instance, spawned } = adapter({ call: async () => ({}) }, ['/focus/dolmen'], {
       root: '/focus/dolmen',
     });
     expect(await instance.start?.(request, user)).toMatchObject({ ok: false });
-    expect(spawned.map(({ args }) => args.slice(0, 3))).toEqual([
-      ['git', 'worktree', 'add'],
-      ['git', 'worktree', 'remove'],
-    ]);
-    expect(spawned[1].args.at(-1)).toBe('/codex/worktrees/abcd1234/dolmen');
+    expect(spawned.map(({ args }) => args.slice(0, 3))).toEqual([['git', 'worktree', 'add']]);
   });
 
   test('does not start a thread when the worktree cannot be created', async () => {

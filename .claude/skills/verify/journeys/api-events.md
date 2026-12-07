@@ -17,9 +17,10 @@ settings RPC/session projection pushes; the Neo service notification; speech
 listen/say through RPC/MCP, including actual local audio/end/failure frames; and
 voice-stream RPCs relaying a local ASR transcript. Every received payload must
 validate against its source-owned Zod schema, and all five speech variants must
-arrive. The virtual session projection exercises the supported null-session case;
-contract tests cover populated processing/question shapes. Neither proves every
-runtime state transition or query-specific row model.
+arrive. The virtual session projection exercises the supported null-session
+case. The populated session emits `medium` and then `high` after a live
+thinking change. The thinking RPC refuses `think16k`. Contract tests check the published thinking vocabulary and
+populated processing/question shapes.
 
 Check stable export bytes, refusal of missing phone schemas, and payload drift
 with the existing snapshot drift gate. Event enum/field changes must use result

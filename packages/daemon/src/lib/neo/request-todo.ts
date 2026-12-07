@@ -1,19 +1,19 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
-import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { neoDerivedId } from './derived-id.ts';
 
 const requestTodoId = (incident: string) => neoDerivedId(`neo-request-todo:${incident}`);
 export const neoRequestAskId = (incident: string) => neoDerivedId(`neo-request-ask:${incident}`);
 
-export function closedNeoRequest(store: NeoAskTodoRepository, incident: string): string | null {
+export function closedNeoRequest(store: NeoMatterRepository, incident: string): string | null {
   const todo = store.getTodo(requestTodoId(incident));
   return todo && ['done', 'removed'].includes(todo.state) ? todo.id : null;
 }
 
 export function recordNeoRequestTodo(
-  store: NeoAskTodoRepository,
+  store: NeoMatterRepository,
   input: {
     incident: string;
     neoSession: string;
@@ -27,8 +27,8 @@ export function recordNeoRequestTodo(
   const todoId = requestTodoId(input.incident);
   if (store.getTodo(todoId)) return;
   const title = input.text.trim().split('\n')[0].trim().slice(0, 120) || 'Request from a session';
-  if (!store.getAsk(askId))
-    store.openAsk({
+  if (!store.getMatter(askId))
+    store.openMatter({
       id: askId,
       projectId: null,
       sessionId: input.neoSession,
@@ -45,7 +45,7 @@ export function recordNeoRequestTodo(
       doneWhen: `Neo replied to session ${input.sender} and closed this todo.`,
       check: null,
       named: { requestFrom: input.sender },
-      instruction: null,
+      instruction: `Answer session ${input.sender}: close this todo with neo.todo.done or neo.todo.remove and a reason; the daemon sends that reason to the requester.`,
       approvedAt: input.now,
       dependsOn: [],
     },
@@ -113,7 +113,7 @@ const askTodos = (db: Database, askId: string) =>
   db
     .prepare(
       `SELECT id, title, state, reason, json_extract(named, '$.requestFrom') AS requestFrom
-         FROM neo_todos WHERE ask_id = ? ORDER BY position, created_at`
+         FROM neo_todos WHERE matter_id = ? ORDER BY position, created_at`
     )
     .all(askId) as {
     id: string;

@@ -1,8 +1,8 @@
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type { SessionConfig } from '@hyperneo/shared';
 import { listProviders } from '../lib/api-helpers.ts';
-import { THINKING_OPTIONS } from '@hyperneo/shared';
-import type { ModelInfo, ThinkingLevel } from '@hyperneo/shared';
+import { readThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
+import type { ModelInfo, Thinking } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
@@ -23,11 +23,11 @@ interface ModelPickerProps {
   harness?: SessionConfig['harness'];
   provider?: string;
   loading: boolean;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: Thinking | null;
   thinkingOptions?: typeof THINKING_OPTIONS;
   showCodexUltraNote?: boolean;
   onSelectModel: (model: ModelInfo) => void;
-  onSelectThinking: (level: ThinkingLevel) => void;
+  onSelectThinking: (level: Thinking) => void;
   onReload?: () => void;
   menuId?: string;
   disabled?: boolean;
@@ -163,8 +163,11 @@ export function ModelPicker({
     activeModelInfo?.id
   );
   const showThinking = thinkingOptions.length > 0;
-  const level = thinkingLevel;
-  const thinking = thinkingOptions.find((option) => option.value === level)?.label ?? 'Default';
+  const level = thinkingLevel === null ? null : readThinkingLevel(thinkingLevel);
+  const thinking =
+    level === null
+      ? 'Choose'
+      : (thinkingOptions.find((option) => option.value === level)?.label ?? 'Default');
   const label = activeModelInfo
     ? shortenModelName(activeModelInfo.name, activeProvider)
     : activeModelLabel;
@@ -216,7 +219,7 @@ export function ModelPicker({
               ·
             </span>
             <span class="shrink-0" role="img" aria-label={`Thinking: ${thinking}`}>
-              <ThinkingLevelIcon level={level} />
+              <ThinkingLevelIcon level={level ?? 'off'} />
             </span>
           </>
         )}

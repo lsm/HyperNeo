@@ -43,7 +43,15 @@ function neoClampHeight(element: HTMLElement, lines = CLAMP_LINES) {
   return { height: Math.ceil((wordLine ?? rows[lines - 1]).bottom), marked: !wordLine };
 }
 
-export function NeoClampedText({ text, children }: { text: string; children: ComponentChildren }) {
+export function NeoClampedText({
+  text,
+  lines = CLAMP_LINES,
+  children,
+}: {
+  text: string;
+  lines?: number;
+  children: ComponentChildren;
+}) {
   const contentId = useId();
   const box = useRef<HTMLDivElement>(null);
   const fold = useRef<number | undefined>(undefined);
@@ -59,7 +67,7 @@ export function NeoClampedText({ text, children }: { text: string; children: Com
       return;
     }
     const measure = () => {
-      const { height, marked } = neoClampHeight(element);
+      const { height, marked } = neoClampHeight(element, lines);
       setMarked(marked);
       element.style.maxHeight = height === null ? '' : `${height}px`;
       setLong(element.scrollHeight > element.clientHeight + 1);
@@ -69,7 +77,7 @@ export function NeoClampedText({ text, children }: { text: string; children: Com
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [text, open]);
+  }, [text, open, lines]);
   return (
     <div
       class={`neo-clamped-text relative flow-root ${long ? 'cursor-pointer' : ''}`}

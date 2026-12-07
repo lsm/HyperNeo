@@ -2,11 +2,11 @@ import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { cleanupOwnedWorktree } from '../../../../src/lib/drivers/work-placement.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox.ts';
-import type { WorkAdapter } from '../../../../src/lib/drivers/types.ts';
+import type { WorkAdapter, WorkRef } from '../../../../src/lib/drivers/types.ts';
 import type { NeoDriverTarget } from '../../../../src/lib/neo/driver-work.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -19,6 +19,7 @@ import { releaseNeoTodoWorkers } from '../../../../src/lib/neo/todo-release.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { workerWorkLocations } from '../../../../src/lib/work-locations.ts';
 import { WorktreeManager } from '../../../../src/lib/worktree-manager.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
@@ -67,7 +68,7 @@ function setup() {
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   recordWorkerStarted(db, worker);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -86,7 +87,9 @@ function setup() {
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
-  let archive: (caller: OperationCaller) => unknown = () => ({
+  let found: unknown = { places: [], unreachable: [] };
+  let tellFailures = 0;
+  let archive: (caller: OperationCaller, ref: WorkRef) => unknown = () => ({
     ok: true,
     value: { archived: true },
   });
@@ -124,8 +127,9 @@ function setup() {
     }
     if (name === 'neo.session.archive') {
       archived.push(input.ref);
-      return completed(await archive(caller));
+      return completed(await archive(caller, input.ref as WorkRef));
     }
+    if (name === 'work.find') return completed(found);
     if (name === 'work.status') onStatus();
     if (name === 'work.status')
       return completed({
@@ -143,6 +147,7 @@ function setup() {
     workerCompact: () => ({ compact, cacheUntil }),
     packs: () => packs,
     tell: async (_ask, _todo, note) => {
+      if (tellFailures-- > 0) throw new Error('mailbox unavailable');
       notices.push(note);
     },
     attend: async () => {},
@@ -198,8 +203,14 @@ function setup() {
       cacheUntil = next;
     },
     notices,
-    setArchive: (next: (caller: OperationCaller) => unknown) => {
+    failTell: (times: number) => {
+      tellFailures = times;
+    },
+    setArchive: (next: (caller: OperationCaller, ref: WorkRef) => unknown) => {
       archive = next;
+    },
+    setFound: (next: unknown) => {
+      found = next;
     },
     setFolder: (next: string) => {
       folder = next;
@@ -240,6 +251,140 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       await h.refresh();
       expect(h.archived).toEqual([worker]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('retries and archives a superseded worker after its replacement was released', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      const previous = { ...worker, id: 'old-worker' };
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'hyperneo',
+      });
+      h.sessions.recordReleased(todo.id, { ok: true, value: { archived: true } });
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+
+      await h.refresh();
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      await h.refresh();
+      await h.refresh();
+
+      expect(h.archived).toEqual([previous, previous]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('keeps a superseded worker bound to live work', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      const previous = { ...worker, id: 'old-worker' };
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'hyperneo',
+      });
+      h.sessions.recordReleased(todo.id, { ok: true, value: { archived: true } });
+      const live = h.add({ verb: 'send', ref: previous });
+      h.sessions.recordRef(live.id, previous);
+      h.store.updateTodo(live, { state: 'doing' }, Date.now());
+
+      await h.refresh();
+
+      expect(h.archived).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('archives the probe sessions a finished worker opened in its scratch folder', async () => {
+    const h = setup();
+    try {
+      const probe = { adapter: 'claude-desktop', id: 'local_probe' };
+      const elsewhere = { adapter: 'claude-desktop', id: 'local_elsewhere' };
+      const at = (folder: string, ref: WorkRef) => ({
+        ref,
+        title: ref.id,
+        place: { machine: 'laptop', folder, name: ref.id },
+      });
+      h.setFound({
+        places: [
+          {
+            place: { machine: 'laptop', folder: '/probe', name: 'probe' },
+            lastActivityAt: 1,
+            openCount: 2,
+            archivedCount: 0,
+            work: [
+              at(join(workerWorkLocations(h.folder()).scratch, 'rcprobe'), probe),
+              at('/elsewhere', elsewhere),
+            ],
+          },
+        ],
+        unreachable: [],
+      });
+      const db = { getDatabase: () => h.db } as never;
+      const ours = (ref: WorkRef) => readStartedWork(h.db, null, undefined, ref).length > 0;
+      const refused: unknown[] = [];
+      h.setArchive((caller, ref) => {
+        const refusal = admitSessionArchive(ref, caller, db, ours(ref));
+        if (refusal) refused.push(refusal);
+        return refusal ?? { ok: true, value: { archived: true } };
+      });
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      expect(h.archived).toEqual([probe, worker]);
+      expect(refused).toEqual([]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('still archives the worker when a scratch-folder probe cannot be archived', async () => {
+    const h = setup();
+    try {
+      const probe = { adapter: 'claude-code', id: 'plain-probe' };
+      h.setFound({
+        places: [
+          {
+            place: { machine: 'laptop', folder: '/probe', name: 'probe' },
+            lastActivityAt: 1,
+            openCount: 1,
+            archivedCount: 0,
+            work: [
+              {
+                ref: probe,
+                title: 'probe',
+                place: {
+                  machine: 'laptop',
+                  folder: join(workerWorkLocations(h.folder()).scratch, 'probe'),
+                  name: 'probe',
+                },
+              },
+            ],
+          },
+        ],
+        unreachable: [],
+      });
+      h.setArchive((_caller, ref) =>
+        ref.id === probe.id
+          ? { ok: false, reason: 'unsupported', detail: 'Not a background session.' }
+          : { ok: true, value: { archived: true } }
+      );
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      expect(h.archived).toEqual([probe, worker]);
+      expect(h.released()).toHaveLength(1);
     } finally {
       h.db.close();
     }
@@ -333,6 +478,22 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   });
 
+  test('archives a released worker again after a later todo reopened it', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      const later = h.add({ verb: 'send', ref: worker });
+      h.sessions.recordRef(later.id, worker);
+      await h.finishTodo(later);
+      await h.refresh();
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(2);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('keeps a worker the human named', async () => {
     const h = setup();
     try {
@@ -413,6 +574,28 @@ describe('neo todo runner refresh releases finished workers', () => {
       h.db.close();
     }
   });
+
+  test('waits ten minutes before retrying an archive that was not delivered', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+      await h.refresh();
+      clock.mockReturnValue(now + 10 * 60_000 - 1);
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+      clock.mockReturnValue(now + 10 * 60_000);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      await h.refresh();
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
 });
 
 describe('neo todo runner refresh releases removed todos and busy folders', () => {
@@ -449,10 +632,110 @@ describe('neo todo runner refresh releases removed todos and busy folders', () =
       busy.kill();
       await new Promise((done) => busy.once('exit', done));
       await h.refresh();
-      expect(existsSync(linked)).toBe(false);
+      expect(existsSync(linked)).toBe(true);
       expect(h.released()).toHaveLength(1);
     } finally {
       busy.kill();
+      h.db.close();
+    }
+  });
+});
+
+describe('neo todo runner refresh archives a worker with unsaved work', () => {
+  for (const [name, change] of [
+    ['uncommitted changes', (folder: string) => writeFileSync(join(folder, 'draft.txt'), 'd')],
+    [
+      'unpushed commits',
+      (folder: string) => {
+        writeFileSync(join(folder, 'draft.txt'), 'd');
+        git(folder, 'add', 'draft.txt');
+        git(folder, 'commit', '-q', '--no-gpg-sign', '-m', 'draft');
+      },
+    ],
+  ] as const)
+    test(`archives the worker, keeps its ${name} and tells Neo once`, async () => {
+      const h = setup();
+      const root = join(scratch, `unsaved-${crypto.randomUUID()}`);
+      mkdirSync(root);
+      const linked = join(root, 'worker');
+      git(h.folder(), 'worktree', 'add', '-q', '--detach', linked);
+      h.setFolder(linked);
+      h.setArchive(async () => ({
+        ok: true,
+        value: { archived: true, worktree: await cleanupOwnedWorktree(linked, [root]) },
+      }));
+      try {
+        const todo = h.add(started);
+        await h.finishTodo(todo);
+        change(linked);
+        await h.refresh();
+        await h.refresh();
+        expect(h.archived).toEqual([worker]);
+        expect(existsSync(join(linked, 'draft.txt'))).toBe(true);
+        expect(h.released()).toHaveLength(1);
+        expect(h.notices).toHaveLength(1);
+        expect(h.notices[0]).toContain(todo.id);
+        expect(h.notices[0]).toContain(linked);
+        expect(h.notices[0]).toContain(name);
+      } finally {
+        h.db.close();
+      }
+    });
+});
+
+describe('neo todo runner refresh retries telling Neo about unsaved work', () => {
+  test('tells Neo on a later refresh when the first notice fails', async () => {
+    const h = setup();
+    const root = join(scratch, `unsaved-retry-${crypto.randomUUID()}`);
+    mkdirSync(root);
+    const linked = join(root, 'worker');
+    git(h.folder(), 'worktree', 'add', '-q', '--detach', linked);
+    h.setFolder(linked);
+    h.setArchive(async () => ({
+      ok: true,
+      value: { archived: true, worktree: await cleanupOwnedWorktree(linked, [root]) },
+    }));
+    try {
+      await h.finishTodo(h.add(started));
+      writeFileSync(join(linked, 'draft.txt'), 'd');
+      h.failTell(1);
+      await h.refresh();
+      await h.refresh();
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain(linked);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('neo todo runner refresh names a pending reason in full', () => {
+  test('keeps the kept-worktree reason when the folder path is long', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    h.setArchive(() => ({
+      ok: true,
+      value: {
+        archived: true,
+        worktree: {
+          directory: `/${'long-folder-name/'.repeat(30)}worker`,
+          removed: false,
+          reason: 'A running process is inside the worktree, or the process check failed; kept.',
+        },
+      },
+    }));
+    try {
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain('A running process is inside the worktree');
+    } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
@@ -514,7 +797,7 @@ describe('neo todo runner refresh retries a folder whose process check failed', 
         expect(h.released()).toEqual([]);
         process.env.PATH = path;
         await h.refresh();
-        expect(existsSync(linked)).toBe(false);
+        expect(existsSync(linked)).toBe(true);
         expect(h.released()).toHaveLength(1);
       } finally {
         process.env.PATH = path;
@@ -526,7 +809,7 @@ describe('neo todo runner refresh retries a folder whose process check failed', 
 
 describe('neo todo runner refresh on Linux', () => {
   test.skipIf(process.platform !== 'linux')(
-    'finds a process inside the folder without lsof and removes it once the process exits',
+    'finds a live process without lsof and keeps the legacy checkout after exit',
     async () => {
       const h = setup();
       const root = join(scratch, `nolsof-${crypto.randomUUID()}`);
@@ -552,7 +835,7 @@ describe('neo todo runner refresh on Linux', () => {
         busy.kill();
         await new Promise((done) => busy.once('exit', done));
         await h.refresh();
-        expect(existsSync(linked)).toBe(false);
+        expect(existsSync(linked)).toBe(true);
         expect(h.released()).toHaveLength(1);
       } finally {
         process.env.PATH = path;
@@ -563,7 +846,7 @@ describe('neo todo runner refresh on Linux', () => {
   );
 });
 
-describe('neo todo runner refresh keeps workers with unsaved work', () => {
+describe('neo todo runner refresh reports a pending release', () => {
   test('records an unowned worker with a dirty folder on the first refresh', async () => {
     const h = setup();
     try {
@@ -588,7 +871,7 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
     const warnings: unknown[] = [];
     try {
       await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       const warn = (message: string, error: unknown) => {
         if (message.includes('worker archive pending')) warnings.push(error);
       };
@@ -631,7 +914,7 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
     try {
       const todo = h.add(started);
       await h.finishTodo(todo);
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       await h.refresh();
       clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
       await h.refresh();
@@ -639,67 +922,22 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
       expect(h.notices).toHaveLength(1);
       expect(h.notices[0]).toContain(todo.id);
       expect(h.notices[0]).toContain(worker.id);
-      expect(h.notices[0]).toContain('uncommitted changes');
+      expect(h.notices[0]).toContain('busy');
     } finally {
       clock.mockRestore();
       h.db.close();
     }
   });
 
-  test('keeps a worker with uncommitted changes until they are pushed', async () => {
+  test('archives a finished worker whose folder cannot be found', async () => {
     const h = setup();
     try {
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-      rmSync(join(h.folder(), 'draft.txt'));
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.setFolder(join(h.folder(), 'missing'));
       await h.refresh();
       expect(h.archived).toEqual([worker]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker with unpushed commits', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'b.txt'), 'b');
-      git(h.folder(), 'add', 'b.txt');
-      git(h.folder(), 'commit', '-q', '--no-gpg-sign', '-m', 'b');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-      git(h.folder(), 'push', '-q', 'origin', 'HEAD');
-      await h.refresh();
-      expect(h.archived).toEqual([worker]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker whose detached HEAD has commits no remote branch holds', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      git(h.folder(), 'checkout', '-q', '--detach');
-      writeFileSync(join(h.folder(), 'c.txt'), 'c');
-      git(h.folder(), 'add', 'c.txt');
-      git(h.folder(), 'commit', '-q', '--no-gpg-sign', '-m', 'c');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker whose folder cannot be found', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      rmSync(h.folder(), { recursive: true, force: true });
-      await h.refresh();
-      expect(h.archived).toEqual([]);
+      expect(h.released()).toEqual([{ todo_id: todo.id }]);
     } finally {
       h.db.close();
     }
@@ -735,7 +973,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
       expect(h.archived).toEqual([]);
       expect(h.released()).toEqual([]);
       expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-      h.store.settleAsk(h.store.getAsk('ask')!, 'done', 'Rows built.', Date.now());
+      h.store.settleMatter(h.store.getMatter('ask')!, 'done', 'Rows built.', Date.now());
       await h.refresh();
       expect(h.archived).toEqual([worker]);
       expect(h.released()).toHaveLength(1);
@@ -764,7 +1002,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     try {
       h.reuse('long_lived');
       await h.finishTodo(h.add(started));
-      h.store.settleAsk(h.store.getAsk('ask')!, 'done', 'Rows built.', Date.now());
+      h.store.settleMatter(h.store.getMatter('ask')!, 'done', 'Rows built.', Date.now());
       await h.refresh();
       expect(h.archived).toEqual([worker]);
     } finally {
@@ -932,7 +1170,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
         folder: h.folder(),
         harness: worker.adapter,
       });
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'other',
         projectId: null,
         sessionId: 'neo',
@@ -1388,26 +1626,6 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     }
   });
 
-  test('still holds a dirty folder as pending under long_lived', async () => {
-    const h = setup();
-    try {
-      h.reuse('long_lived');
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
-      await h.refresh();
-      const pending = h.db
-        .prepare(
-          "SELECT value_json FROM pack_facts WHERE pack = 'core' AND key = 'release_pending'"
-        )
-        .get() as { value_json: string };
-      expect(JSON.parse(pending.value_json)).toMatchObject({ code: 'dirty' });
-      expect(kept(h)).toEqual([]);
-      expect(h.archived).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
   test('still keeps a worker the human named under long_lived', async () => {
     const h = setup();
     try {
@@ -1452,7 +1670,7 @@ describe('releaseNeoTodoWorkers', () => {
       const second = h.add(started);
       await h.finishTodo(first);
       await h.finishTodo(second);
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       h.db.run(`CREATE TRIGGER fail_one_pending BEFORE INSERT ON pack_facts
         WHEN NEW.todo_id = '${first.id}' AND NEW.key = 'release_pending'
         BEGIN SELECT RAISE(FAIL, 'synthetic write failure'); END`);
@@ -1461,6 +1679,23 @@ describe('releaseNeoTodoWorkers', () => {
         .prepare("SELECT todo_id FROM pack_facts WHERE pack = 'core' AND key = 'release_pending'")
         .all();
       expect(rows).toEqual([{ todo_id: second.id }]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('keeps retrying a refused archive more than a week after the todo finished', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered' }));
+      await releaseNeoTodoWorkers(h.sessions, h.invoke, () => {});
+      expect(h.released()).toEqual([]);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      const weekLater = Date.now() + 8 * 24 * 60 * 60 * 1000;
+      await releaseNeoTodoWorkers(h.sessions, h.invoke, () => {}, weekLater);
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(1);
     } finally {
       h.db.close();
     }
@@ -1519,7 +1754,7 @@ describe('neo todo runner refresh settles shared and local-only work', () => {
       });
       await h.refresh();
       await h.refresh();
-      expect(h.archived).toEqual([worker]);
+      expect(h.archived).toEqual([worker, worker]);
       expect(h.released()).toHaveLength(2);
     } finally {
       h.db.close();
@@ -1565,22 +1800,29 @@ describe('neo todo runner refresh keeps commits only the session branch holds', 
     return { manager, metadata: metadata! };
   };
 
-  test('keeps a detached worker whose commit lives only on its session branch', async () => {
+  test('keeps the folder of a detached worker whose commit lives only on its session branch', async () => {
     const h = setup();
     try {
-      const { manager, metadata } = await sessionWorktree(h.folder());
+      const { metadata } = await sessionWorktree(h.folder());
       writeFileSync(join(metadata.worktreePath, 'w.txt'), 'w');
       git(metadata.worktreePath, 'add', 'w.txt');
       git(metadata.worktreePath, 'commit', '-q', '--no-gpg-sign', '-m', 'w');
       git(metadata.worktreePath, 'checkout', '-q', '--detach');
       h.setFolder(metadata.worktreePath);
-      h.setArchive(async () => {
-        await manager.removeWorktree(metadata, true);
-        return { ok: true, value: { archived: true } };
-      });
+      h.setArchive(async () => ({
+        ok: true,
+        value: {
+          archived: true,
+          worktree: await cleanupOwnedWorktree(metadata.worktreePath, [
+            dirname(metadata.worktreePath),
+          ]),
+        },
+      }));
       await h.finishTodo(h.add(started));
       await h.refresh();
-      expect(h.archived).toEqual([]);
+      expect(h.archived).toEqual([worker]);
+      expect(existsSync(join(metadata.worktreePath, 'w.txt'))).toBe(true);
+      expect(h.notices).toHaveLength(1);
     } finally {
       h.db.close();
     }

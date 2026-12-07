@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel, requireThinking } from '../thinking-level-write.ts';
 import type {
   CreateSessionRequest,
   GetSessionToolInventoryRequest,
@@ -19,7 +20,7 @@ import {
   composeDraftWhole,
   generateUUID,
   matchesDraftOrComposition,
-  normalizeThinkingLevel,
+  readThinkingLevel,
 } from '@hyperneo/shared';
 import { isSDKUserMessage } from '@hyperneo/shared/sdk/type-guards';
 import { sessionListReads } from '../../storage/repositories/session-list-read.ts';
@@ -39,7 +40,11 @@ import {
   type ResolveClones,
 } from '../session/clone-cascade.ts';
 import { setSessionThinkingLevel } from '../session/runtime-settings-operations.ts';
-import { admitUpdateSessionConfig } from '../session/create-session-config.ts';
+import { liveDesktopModelSources, seesScreenshots } from '../session/desktop-model-chain.ts';
+import {
+  admitCreateSessionIdentity,
+  admitUpdateSessionConfig,
+} from '../session/create-session-config.ts';
 import {
   codexSessionRefusal,
   engineForProvider,
@@ -120,6 +125,7 @@ export interface SessionHandlerDeps {
   primaryAgentFor?: (sessionId: string) => { id: string; displayName: string } | null;
   runsGoal?: (sessionId: string) => boolean;
   stagedImages?: StagedImages;
+  adoptNeoPick?: (sessionId: string, pick?: { model: string; provider: string }) => Promise<void>;
 }
 
 function goalSessionRefusal(
@@ -185,6 +191,11 @@ export function setupSessionHandlers(
   _unused?: unknown,
   deps?: SessionHandlerDeps
 ): void {
+  const database = () => sessionManager.getDatabase();
+  const adoptNeoPick = (sessionId: string, pick?: { model: string; provider: string }) =>
+    deps?.adoptNeoPick?.(sessionId, pick).catch((error) => {
+      log.warn("Neo's preference was not saved", error);
+    });
   messageHub.onRequest('session.create', async (data) => {
     const req = data as CreateSessionRequest & { spaceId?: unknown };
     if (req.spaceId !== undefined) {
@@ -201,11 +212,14 @@ export function setupSessionHandlers(
         `Invalid worktreeMode: ${String(req.worktreeMode)}. Must be 'worktree' or 'direct'`
       );
     }
+    const { getAvailableModels } = await import('../model-service.js');
+    const identity = admitCreateSessionIdentity(req, getAvailableModels('global'));
+    if ('reason' in identity) throw new Error(identity.reason);
 
     const sessionId = await sessionManager.createSession({
       workspacePath: req.workspacePath,
       initialTools: req.initialTools,
-      config: req.config,
+      config: identity.value,
       harness: req.harness,
       worktreeBaseBranch: req.worktreeBaseBranch,
       worktreeMode: req.worktreeMode,
@@ -353,7 +367,10 @@ export function setupSessionHandlers(
       sessionId: string;
     };
 
-    const draftWrite = (updates.metadata as Partial<SessionMetadata> | undefined)?.inputDraft;
+    const metadata = updates.metadata as Partial<SessionMetadata> | undefined;
+    if (metadata?.pendingModelSwitch)
+      metadata.pendingModelSwitch = canonicalThinkingLevel(metadata.pendingModelSwitch);
+    const draftWrite = metadata?.inputDraft;
     if (draftWrite !== undefined) {
       const existing = sessionManager.getSessionFromDB(targetSessionId);
       const meta = existing?.metadata;
@@ -372,6 +389,15 @@ export function setupSessionHandlers(
         sessionManager.getSessionFromDB(targetSessionId))
       : undefined;
     const existingConfig = existing?.config;
+    const currentSelection =
+      updates.config?.toolSelection === undefined ? undefined : existingConfig?.toolSelection;
+    const configUpdate = admitUpdateSessionConfig(
+      updates.config,
+      currentSelection,
+      existingConfig,
+      (provider) =>
+        engineForProvider(provider, () => database().providers.getProviderByProviderId(provider))
+    );
     if (existing) {
       const locked = oxapModelSwitchRefusal(
         existing.config,
@@ -381,17 +407,6 @@ export function setupSessionHandlers(
       );
       if (locked) throw new Error(locked);
     }
-    const currentSelection =
-      updates.config?.toolSelection === undefined ? undefined : existingConfig?.toolSelection;
-    const configUpdate = admitUpdateSessionConfig(
-      updates.config,
-      currentSelection,
-      existingConfig,
-      (provider) =>
-        engineForProvider(provider, () =>
-          sessionManager.getDatabase().providers.getProviderByProviderId(provider)
-        )
-    );
     if (configUpdate) {
       updates.config = configUpdate;
     }
@@ -556,9 +571,7 @@ export function setupSessionHandlers(
     const runsGoal = goalSessionRefusal(deps, session);
     if (runsGoal) return runsGoal;
 
-    const hadWorktree = !!session.worktree;
     const spaceIdForArchive = session.context?.spaceId;
-    let commitsRemoved = 0;
     const descendants = (parentId: string): Session[] =>
       (deps?.listClones?.(parentId) ?? []).flatMap((clone) => [clone, ...descendants(clone.id)]);
     const worktrees = [session, ...(children === 'cascade' ? descendants(targetSessionId) : [])]
@@ -579,7 +592,6 @@ export function setupSessionHandlers(
             commitStatus,
           };
         }
-        commitsRemoved += commitStatus.commits.length;
       }
     }
 
@@ -590,8 +602,12 @@ export function setupSessionHandlers(
     );
     if (clones) return { success: false, ...clones };
 
+    let worktree: Awaited<ReturnType<typeof sessionManager.archiveSessionResources>>;
     try {
-      await sessionManager.archiveSessionResources(targetSessionId, 'ui_session_archive');
+      worktree =
+        session.status === 'archived'
+          ? await sessionManager.cleanupArchivedWorktree(targetSessionId)
+          : await sessionManager.archiveSessionResources(targetSessionId, 'ui_session_archive');
     } catch (error) {
       throw new Error(
         `Failed to archive: ${error instanceof Error ? error.message : String(error)}`
@@ -614,7 +630,7 @@ export function setupSessionHandlers(
     return {
       success: true,
       requiresConfirmation: false,
-      ...(hadWorktree ? { commitsRemoved } : {}),
+      ...(worktree ? { worktree, commitsRemoved: 0 } : {}),
     };
   });
 
@@ -721,8 +737,9 @@ export function setupSessionHandlers(
       throw new Error('Session not found');
     }
 
-    const result = await agentSession.requestModelSwitch(model, provider);
-
+    const queued = agentSession.getSessionData().metadata?.pendingModelSwitch?.thinkingLevel;
+    const result = await agentSession.requestModelSwitch(model, provider, undefined, queued);
+    if (result.success) await adoptNeoPick(targetSessionId, { model, provider });
     return result;
   });
 
@@ -828,10 +845,11 @@ export function setupSessionHandlers(
     const result = await setSessionThinkingLevel(
       sessionManager,
       agentSession,
-      normalizeThinkingLevel(level),
+      requireThinking(level),
       level
     );
     if (!result.success) throw new Error(result.error);
+    await adoptNeoPick(targetSessionId);
     return result;
   });
 
@@ -843,9 +861,7 @@ export function setupSessionHandlers(
       throw new Error('Session not found');
     }
 
-    const thinkingLevel = normalizeThinkingLevel(
-      agentSession.getSessionData().config.thinkingLevel
-    );
+    const thinkingLevel = readThinkingLevel(agentSession.getSessionData().config.thinkingLevel);
     return { thinkingLevel };
   });
 
@@ -923,6 +939,9 @@ export function setupSessionHandlers(
         getProviderRegistry().has(failure.providerId)
       );
       const unavailable = new Set(failures.map((failure) => failure.providerId));
+      const db = database();
+      const endpoints = db.getGlobalSettings().customEndpoints ?? [];
+      const desktop = liveDesktopModelSources((id) => db.providers.getProviderByProviderId(id));
       return {
         unavailableProviders: failures.map(({ providerId, errorKind }) => ({
           providerId,
@@ -942,6 +961,11 @@ export function setupSessionHandlers(
           effortLevels: m.effortLevels,
           codexReasoning: m.codexReasoning,
           available: m.available !== false && !unavailable.has(m.provider ?? ''),
+          desktopControlEligible: seesScreenshots(
+            { provider: m.provider, model: m.id },
+            endpoints,
+            desktop.provider(m.provider)
+          ),
           type: 'model' as const,
         })),
         cached: !didRefresh && availableModels.length > 0,

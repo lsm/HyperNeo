@@ -1,10 +1,17 @@
+import type { WorktreeProtection } from './work-placement.ts';
 import { WorkerIdentitySchema } from './worker-identity-schema.ts';
+import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { z } from 'zod';
 import type { WorkTurnPage } from '../../storage/work-turn-page.ts';
 import type { WorkTurn } from '../../storage/work-turns.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import type { OperationCaller } from '../operations/registry.ts';
+import type { UsageSourceId } from '../usage/calls.ts';
+import {
+  WorkRemoteControlStateSchema,
+  type RemoteControlWorkValue,
+} from './remote-control-state.ts';
 
 export const WorkStatusSchema = z.enum([
   'queued',
@@ -91,12 +98,7 @@ export const WorkSummarySchema = z.object({
     .describe('Last observed assistant runtime identity; not a prediction of the next turn.')
     .optional(),
   remoteLink: z.string().optional(),
-  remoteControl: z
-    .boolean()
-    .describe(
-      "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone."
-    )
-    .optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
   score: z.number().optional(),
   hits: z.number().int().nonnegative().optional(),
   lastHitAt: z.number().optional(),
@@ -144,6 +146,7 @@ export const WorkRejectionSchema = z.enum([
   'not_open',
   'not_delivered',
   'claude_cli_login_expired',
+  'usage_limited',
   'unreachable',
   'invalid_place',
   'busy',
@@ -160,6 +163,10 @@ export function workResultSchema<Value extends z.ZodType>(value: Value) {
       ok: z.literal(false),
       reason: WorkRejectionSchema,
       detail: z.string(),
+      retryAt: z
+        .number()
+        .optional()
+        .describe('When usage_limited, the instant the provider limit resets.'),
       uncertainDesktopInputId: z
         .string()
         .min(1)
@@ -210,12 +217,7 @@ export const WorkDeliverySchema = z.object({
   startedTurnId: z.string().min(1).optional(),
   clientMessageId: z.string().min(1).optional(),
   confirmedAt: z.number().optional(),
-  remoteControl: z
-    .boolean()
-    .describe(
-      "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone."
-    )
-    .optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
 });
 
 export type WorkDelivery = z.infer<typeof WorkDeliverySchema>;
@@ -261,12 +263,18 @@ export const WorkTurnEndSchema = z.object({
 export const WorkTurnQuestionSchema = z.object({
   id: z.string(),
   at: z.number(),
+  wait: z
+    .number()
+    .optional()
+    .describe('Opt-in stamp for the latest observed wait boundary in this turn.'),
   text: z.string(),
   actions: z.array(z.string()),
+  answerInApp: z.literal(true).optional(),
 });
 export type WorkTurnQuestion = z.infer<typeof WorkTurnQuestionSchema>;
 
 export const WorkDetailSchema = WorkSummarySchema.extend({
+  startupNotice: z.string().optional(),
   turnEnds: z.array(WorkTurnEndSchema).optional(),
   inputEvidence: WorkInputEvidenceSchema.optional(),
   startReceipt: WorkInputReceiptSchema.optional(),
@@ -274,7 +282,7 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
   lastReplyAt: z.number().optional(),
   waitingFor: z.string().max(200).optional(),
   turnQuestion: WorkTurnQuestionSchema.optional().describe(
-    'The worker ended its turn on this question. It is idle, so a reply is a normal next turn.'
+    'The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.'
   ),
   recentInputs: z.array(WorkInputSchema).optional(),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
@@ -306,6 +314,7 @@ export type Rejected = {
   ok: false;
   reason: WorkRejection;
   detail: string;
+  retryAt?: number;
   notSent?: true;
   uncertainDesktopInputId?: string;
   clientMessageId?: string;
@@ -323,8 +332,10 @@ export type WorkVerb =
   | 'status'
   | 'turns'
   | 'stop'
+  | 'remoteControl'
   | 'compact'
-  | 'archive';
+  | 'archive'
+  | 'unarchive';
 export type WorkTurnFact = z.infer<typeof WorkTurnFactSchema>;
 export type WorkWithdrawal = {
   queuedSubmissionId: string;
@@ -349,6 +360,7 @@ export interface StartRequest {
   sessionTitle?: string;
   prepareFolder?: () => { value: string } | { reason: Rejected };
   inPlace?: boolean;
+  exclusiveWorkspace?: true;
   place: Place;
   title: string;
   message: string;
@@ -358,6 +370,7 @@ export interface StartRequest {
   model?: string;
   provider?: string;
   effort?: string;
+  permissionMode?: NeoWorkerPermissionMode;
   copilotClient?: z.infer<typeof CopilotStartClientSchema>;
 }
 
@@ -377,11 +390,25 @@ export const WorkArchivedSchema = z.object({
 });
 export type WorkArchived = z.infer<typeof WorkArchivedSchema>;
 
+export const WorkUnarchivedSchema = z.object({
+  unarchived: z.boolean(),
+  worktreeBaseBranch: z.string().optional(),
+});
+export type WorkUnarchived = z.infer<typeof WorkUnarchivedSchema>;
+
 export interface WorkSessionFact {
   id: string;
   name: string;
   status: WorkStatus;
+  archived?: boolean;
   lastActivityAt: number;
+}
+
+export interface WorkUsageSource {
+  readonly source: UsageSourceId;
+  readonly sessionIds?: (
+    refIds: readonly string[]
+  ) => Promise<ReadonlyMap<string, readonly string[]>>;
 }
 
 export interface WorkAdapter {
@@ -396,7 +423,9 @@ export interface WorkAdapter {
     z.infer<typeof workStartConfiguration.schema> & { provider?: string }
   > | null>;
   readonly identity?: AdapterIdentity;
+  readonly usageSource?: WorkUsageSource;
   readonly supportsStartPreparation?: boolean;
+  readonly permissionModes?: readonly NeoWorkerPermissionMode[];
   find(query: FindQuery): PlaceGroup[] | Promise<PlaceGroup[]>;
   readonly sessions?: () => Promise<readonly WorkSessionFact[]>;
   readonly readInput?: (sessionId: string, marker: string) => Promise<WorkTurn | null>;
@@ -439,10 +468,20 @@ export interface WorkAdapter {
     receipt?: WorkDelivery['receipt']
   ) => Promise<Result<WorkDetail>>;
   readonly stop?: (ref: WorkRef, context: WorkCallContext) => Promise<Result<{ stopped: boolean }>>;
+  readonly remoteControl?: (
+    ref: WorkRef,
+    context?: WorkCallContext
+  ) => Promise<Result<RemoteControlWorkValue>>;
   readonly compact?: (
     ref: WorkRef,
     context: WorkCallContext
   ) => Promise<Result<{ compacted: boolean }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
-  readonly archive?: (ref: WorkRef, admit: ArchiveAdmission) => Promise<Result<WorkArchived>>;
+  readonly archive?: (
+    ref: WorkRef,
+    admit: ArchiveAdmission,
+    protection?: WorktreeProtection,
+    admitRelated?: (ref: WorkRef) => boolean
+  ) => Promise<Result<WorkArchived>>;
+  readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

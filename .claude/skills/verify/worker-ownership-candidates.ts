@@ -19,7 +19,7 @@ try {
   const raw = app.db.getDatabase();
   const todos = new NeoAskTodoRepository(raw);
   const sessions = new NeoTodoSessionRepository(raw);
-  todos.openAsk({ id: 'ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+  todos.openMatter({ id: 'ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
   for (const id of ['created', 'changed', 'live', 'live-todo', 'live-doing', 'sent', 'adopted', 'bound', 'named', 'claimed', 'released']) {
     raw.prepare('INSERT INTO work_started_sessions (adapter,id,started_at,claimed_by,released_at) VALUES (?, ?, ?, ?, ?)').run('claude-code', id, 1, id === 'claimed' ? 'todo-claimed' : null, id === 'released' ? 2 : null);
     if (['claimed', 'released'].includes(id)) continue;

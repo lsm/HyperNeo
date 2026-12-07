@@ -12,8 +12,8 @@ an ask-level question. Check this before and after reopening the database. A
 retry adding unfiled work under a completed parent ask with child cards must
 return an ask_settled record with the remedy to open a new ask with a different
 title, without adding work.
-Supply an explicit completion check on that retry, as required for new todos;
-the settled-ask bookkeeping record must still return without adding the todo.
+Give the retry a valid instruction and completion check. The settled-ask
+bookkeeping record must still return without adding the todo.
 
 A question naming a closed todo must supply an explicit retireWhen check with an
 absolute evidence path. It explicitly replaces the fixture's existing worker question to follow the one-open-card rule. It opens at ask
@@ -35,8 +35,9 @@ children or automatically settling the parent makes this proof fail.
 On reviewed head 734269ad, the two guidance assertions fail: the catalog omits
 stale todo behavior and the settled-ask record omits the different-title remedy.
 
-This uses the real MCP handler, operation registry, ask/question operations,
-public card reader and migrated SQLite/audit repositories. No listener,
+This uses the real MCP handler, operation registry, matter/question operations
+and migrated SQLite/audit repositories. It reads cards with `neo.matter.read`
+and completed steps with `neo.matter.doneTodos` across both database opens. No listener,
 provider, worker or network is used. It proves the data consumed by web/mobile
 readers, not native iOS rendering or browser layout.
 The mark-done-settle journey separately covers the human menu and stop errors.

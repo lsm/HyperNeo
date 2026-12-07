@@ -6,6 +6,7 @@ import {
 } from '../../../../src/storage/repositories/neo-session-seen-repository';
 import { runMigration340 } from '../../../../src/storage/schema/m340-neo-session-seen';
 import { runMigration483 } from '../../../../src/storage/schema/m483-neo-session-seen-question';
+import { runMigration573 } from '../../../../src/storage/schema/m573-neo-session-seen-wait';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
 describe('runMigration340', () => {
@@ -25,15 +26,32 @@ describe('NeoSessionSeenRepository', () => {
     const db = new Database(':memory:');
     runMigration340(db);
     runMigration483(db);
+    runMigration573(db);
     await new NeoSessionSeenRepository(db).replace([
       ['codex::a', { listed: 'running:1', status: 'running' }],
       ['codex::b', { listed: 'done:2', status: 'done' }],
     ]);
     await new NeoSessionSeenRepository(db).replace([
       ['codex::b', { listed: 'failed:3', status: 'failed', question: 'tool-1' }],
+      ['codex::c', { listed: 'needs_you:4', status: 'needs_you', question: 'turn-1', wait: 0 }],
+      ['codex::d', { listed: 'needs_you:5', status: 'needs_you', question: 'turn-2', wait: 5 }],
     ]);
     expect(new NeoSessionSeenRepository(db).list()).toEqual([
       ['codex::b', { listed: 'failed:3', status: 'failed', question: 'tool-1' }],
+      ['codex::c', { listed: 'needs_you:4', status: 'needs_you', question: 'turn-1', wait: 0 }],
+      ['codex::d', { listed: 'needs_you:5', status: 'needs_you', question: 'turn-2', wait: 5 }],
+    ]);
+  });
+
+  test('reads a pre-upgrade question without a wait stamp after migration', () => {
+    const db = new Database(':memory:');
+    runMigration340(db);
+    runMigration483(db);
+    db.exec("INSERT INTO neo_session_seen VALUES ('codex::a', 'x:1', 'needs_you', 'turn-1')");
+    runMigration573(db);
+    runMigration573(db);
+    expect(new NeoSessionSeenRepository(db).list()).toEqual([
+      ['codex::a', { listed: 'x:1', status: 'needs_you', question: 'turn-1' }],
     ]);
   });
 
@@ -41,7 +59,10 @@ describe('NeoSessionSeenRepository', () => {
     const db = new Database(':memory:');
     runMigration340(db);
     runMigration483(db);
-    db.exec("INSERT INTO neo_session_seen VALUES ('codex::a', 'x:1', 'retired', NULL)");
+    runMigration573(db);
+    db.exec(
+      "INSERT INTO neo_session_seen(session_key, listed, status) VALUES ('codex::a', 'x:1', 'retired')"
+    );
     expect(new NeoSessionSeenRepository(db).list()).toEqual([]);
   });
 });

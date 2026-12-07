@@ -5,9 +5,9 @@ import { neoPrompt } from '../../../../src/lib/neo/prompt.ts';
 
 describe('fillPrompt', () => {
   test('substitutes every placeholder with its value', () => {
-    expect(fillPrompt('Ask {{ask_id}} has {{count}} left.', { ask_id: 'a1', count: '3' })).toBe(
-      'Ask a1 has 3 left.'
-    );
+    expect(
+      fillPrompt('Ask {{matter_id}} has {{count}} left.', { matter_id: 'a1', count: '3' })
+    ).toBe('Ask a1 has 3 left.');
   });
 
   test('inserts values verbatim without rescanning them', () => {

@@ -1,0 +1,14 @@
+{
+  "initial-on": {
+    "remoteControlUserEnabled": true,
+    "bridgeSessionIds": ["session_Probe1"]
+  },
+  "disconnected": {
+    "remoteControlUserEnabled": false,
+    "bridgeSessionIds": ["session_Probe1"]
+  },
+  "reconnected": {
+    "remoteControlUserEnabled": true,
+    "bridgeSessionIds": ["session_Probe1", "session_Probe2"]
+  }
+}

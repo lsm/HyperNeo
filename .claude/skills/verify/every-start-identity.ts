@@ -70,12 +70,13 @@ try {
       content: `Start the synthetic work in ${folder}`,
     }).accepted
   );
-  new NeoAskTodoRepository(db).openAsk({
+  new NeoAskTodoRepository(db).openMatter({
     id: 'synthetic-ask',
     sessionId: neo,
     projectId: null,
     originMessageId: null,
     title: 'Synthetic ask',
+    sourcePlan: null,
     request: 'Track work',
     createdAt: 1,
   });
@@ -100,12 +101,14 @@ try {
   await asNeo('neo.todo.add', {
     askId: 'synthetic-ask',
     title: 'Synthetic step',
+    plan: false,
     after: [plan],
     check,
   });
   const gate = (await asNeo('neo.todo.add', {
     askId: 'synthetic-ask',
     title: 'Synthetic gate',
+    plan: false,
     after: [],
     check,
   })).todo.id as string;

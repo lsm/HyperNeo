@@ -1509,14 +1509,14 @@ describe('useTargetSessionContext', () => {
     });
 
     await act(async () => {
-      await result.current.setThinkingLevel('think16k');
+      await result.current.setThinkingLevel('medium');
     });
 
     expect(mockRequest).toHaveBeenCalledWith('session.thinking.set', {
       sessionId: 'coder-session',
-      level: 'think16k',
+      level: 'medium',
     });
-    expect(result.current.thinkingLevel).toBe('think16k');
+    expect(result.current.thinkingLevel).toBe('medium');
   });
 
   it('pre-configures thinking level for not-yet-started agents', async () => {
@@ -1537,10 +1537,10 @@ describe('useTargetSessionContext', () => {
     );
 
     await act(async () => {
-      await result.current.setThinkingLevel('think32k');
+      await result.current.setThinkingLevel('xhigh');
     });
 
-    expect(result.current.thinkingLevel).toBe('think32k');
+    expect(result.current.thinkingLevel).toBe('xhigh');
     expect(mockRequest).not.toHaveBeenCalledWith('session.thinking.set', expect.anything());
   });
 
@@ -1579,11 +1579,11 @@ describe('useTargetSessionContext', () => {
       await result.current.switchModel(model);
     });
     await act(async () => {
-      await result.current.setThinkingLevel('think16k');
+      await result.current.setThinkingLevel('medium');
     });
 
     expect(result.current.currentModel).toBe('claude-opus-4-5');
-    expect(result.current.thinkingLevel).toBe('think16k');
+    expect(result.current.thinkingLevel).toBe('medium');
     expect(mockRequest).not.toHaveBeenCalledWith('session.model.switch', expect.anything());
     expect(mockRequest).not.toHaveBeenCalledWith('session.thinking.set', expect.anything());
 
@@ -1612,7 +1612,7 @@ describe('useTargetSessionContext', () => {
 
     expect(mockRequest).toHaveBeenCalledWith('session.thinking.set', {
       sessionId: 'reviewer-session',
-      level: 'think16k',
+      level: 'medium',
     });
   });
 
@@ -1659,7 +1659,7 @@ describe('useTargetSessionContext', () => {
       await result.current.switchModel(model);
     });
     await act(async () => {
-      await result.current.setThinkingLevel('think16k');
+      await result.current.setThinkingLevel('medium');
     });
 
     const staleMember: SpaceTaskActivityMember = {
@@ -1696,7 +1696,7 @@ describe('useTargetSessionContext', () => {
     });
     expect(mockRequest).toHaveBeenCalledWith('session.thinking.set', {
       sessionId: 'coder-session',
-      level: 'think16k',
+      level: 'medium',
     });
   });
 
@@ -1952,7 +1952,7 @@ describe('useTargetSessionContext', () => {
       await result.current.switchModel(model);
     });
     await act(async () => {
-      await result.current.setThinkingLevel('think16k');
+      await result.current.setThinkingLevel('medium');
     });
 
     expect(result.current.currentModel).toBe('claude-opus-4-5');
@@ -1985,7 +1985,7 @@ describe('useTargetSessionContext', () => {
 
     expect(mockRequest).toHaveBeenCalledWith('session.thinking.set', {
       sessionId: 'coder-session',
-      level: 'think16k',
+      level: 'medium',
     });
   });
 
@@ -2117,7 +2117,7 @@ describe('useTargetSessionContext', () => {
       await result.current.switchModel(model);
     });
     await act(async () => {
-      await result.current.setThinkingLevel('think16k');
+      await result.current.setThinkingLevel('medium');
     });
 
     const spawnedMembersA: SpaceTaskActivityMember[] = [
@@ -2139,7 +2139,7 @@ describe('useTargetSessionContext', () => {
 
     expect(mockRequest).toHaveBeenCalledWith('session.thinking.set', {
       sessionId: 'reviewer-session-a',
-      level: 'think16k',
+      level: 'medium',
     });
 
     const modelSwitchCallsBefore = mockRequest.mock.calls.filter(

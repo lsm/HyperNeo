@@ -1,5 +1,5 @@
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { neoTopicPickKey } from './ask-topic.ts';
+import { neoTopicPickKey } from './matter-topic.ts';
 import { neoTodoDependencyNodes, neoTodoFinished, neoTodoReady } from './todo-dependencies.ts';
 import { neoTodoWaitReason } from './todo-start-gate.ts';
 
@@ -120,7 +120,9 @@ export function fitNeoPlanLines(lines: readonly NeoPlanLine[], budget: number): 
       return {
         ...line,
         omitted,
-        text: omitted ? `${line.text} (Steps omitted; use neo.ask.read ${line.askId}.)` : line.text,
+        text: omitted
+          ? `${line.text} (Steps omitted; use neo.matter.read ${line.askId}.)`
+          : line.text,
       };
     });
 }

@@ -68,6 +68,23 @@ describe('isOperationAdmitted', () => {
       }
     }
   });
+
+  test('a goal round session reaches only operations that name its role', () => {
+    const round = mcpCaller('goal_round');
+    for (const policy of [
+      undefined,
+      { safetyClass: 'read' },
+      { safetyClass: 'mutate', roles: ['universal_read'] },
+    ] as const) {
+      expect(isOperationAdmitted(fixture(policy).operation, round)).toBe(false);
+    }
+    expect(
+      isOperationAdmitted(
+        fixture({ safetyClass: 'mutate', roles: ['goal_round'] }).operation,
+        round
+      )
+    ).toBe(true);
+  });
 });
 
 describe('admitOperationCaller', () => {

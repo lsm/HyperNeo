@@ -2,12 +2,15 @@ import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import type { z } from 'zod';
 import type { SessionToolProfile } from '@hyperneo/shared/types/session-tool-choice';
 import type { DesktopTurn } from '../desktop/host-dispatch.ts';
+import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
+import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
 
 export type OperationCallerRole =
   | 'neo'
   | 'workflow_worker'
   | 'direct_task_worker'
   | 'long_term_agent'
+  | 'goal_round'
   | 'universal_read';
 
 export interface OperationCaller {
@@ -16,15 +19,13 @@ export interface OperationCaller {
   readonly clientId?: string;
   readonly source: 'rpc' | 'mcp' | 'internal';
   readonly principal?: string;
-  readonly device?: {
-    readonly deviceId: string;
-    readonly kind: 'human' | 'relay' | 'daemon' | 'agent';
-  };
+  readonly device?: Readonly<UpgradeIdentity>;
   readonly sessionId?: string;
   readonly spaceId?: string;
   readonly role?: OperationCallerRole;
   readonly profile?: SessionToolProfile;
   readonly workerTemplate?: string;
+  readonly waitProbe?: WaitProbeOccurrence;
   readonly agentId?: string;
   readonly agentName?: string;
   readonly hookReplay?: {
@@ -56,6 +57,7 @@ export interface OperationEntry<Input, Output> {
   readonly inputSchema: z.ZodType<Input>;
   readonly resultSchema: z.ZodType<Output>;
   readonly policy?: OperationPolicy;
+  readonly rpcOnly?: boolean;
   readonly pack?: {
     readonly id: string;
     readonly enabledIds: () => readonly string[];
@@ -65,7 +67,7 @@ export interface OperationEntry<Input, Output> {
 
 export type OperationDefinition = OperationEntry<unknown, unknown>;
 
-export function defineOperation<Input, Output>(
+function operationDefinition<Input, Output>(
   entry: OperationEntry<Input, Output>
 ): OperationDefinition {
   const { execute, ...definition } = entry;
@@ -73,6 +75,18 @@ export function defineOperation<Input, Output>(
     ...definition,
     execute: (input, caller) => execute(input as Input, caller),
   };
+}
+
+export function defineOperation<Input, Output>(
+  entry: OperationEntry<Input, Output>
+): OperationDefinition {
+  return operationDefinition(entry);
+}
+
+export function defineRpcAlias<Input, Output>(
+  entry: OperationEntry<Input, Output>
+): OperationDefinition {
+  return operationDefinition({ ...entry, rpcOnly: true });
 }
 
 export interface OperationRegistry {

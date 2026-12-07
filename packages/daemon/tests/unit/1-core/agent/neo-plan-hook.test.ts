@@ -112,3 +112,82 @@ test('ignores stopword-only overlap in an unrelated query', async () => {
   ).not.toContain('Memories');
   expect(searches).toEqual(['What is the weather there?']);
 });
+
+test('keeps the plan when a pack cannot determine step waiting', async () => {
+  const { NeoService } = await import('../../../../src/lib/neo/service.ts');
+  const { neoTurnContext } = await import('../../../../src/lib/neo/turn-context.ts');
+  const db = { gateway: {}, getGlobalSettings: () => ({}) };
+  const warnings: string[] = [];
+  const service = {
+    waitingMessages: async () => [],
+    db,
+    runDbOp: async () => null,
+    diskHold: null,
+    log: { warn: (message: string) => warnings.push(message) },
+    todoSessions: {
+      read: async () => ({
+        candidates: [],
+        running: [],
+        cards: [],
+        steps: [
+          {
+            todo: {
+              id: 'step',
+              state: 'todo',
+              createdAt: 1,
+              approvedAt: 1,
+              startedAt: null,
+              finishedAt: null,
+            },
+            facts: {
+              covered: false,
+              held: false,
+              prerequisites: [],
+              answerPending: false,
+              failedAt: null,
+              worker: null,
+              packWaiting: false,
+              start: null,
+            },
+          },
+        ],
+      }),
+    },
+    installedPacks: () => [
+      {
+        id: 'test',
+        todos: {
+          waiting: async () => {
+            throw new Error('unavailable');
+          },
+        },
+      },
+    ],
+  };
+  NeoService.prototype.registerTurnContext.call(
+    service as unknown as InstanceType<typeof NeoService>
+  );
+  const hooks = neoPlanContextHooks(
+    async () => ({
+      asks: [{ id: 'ask', title: 'Plan remains', status: 'open' }] as NeoAsk[],
+      todos: [],
+      questions: [],
+    }),
+    undefined,
+    neoTurnContext(db as unknown as Parameters<typeof neoTurnContext>[0])
+  );
+  const output = await hooks.SessionStart![0].hooks[0](
+    {
+      session_id: 'synthetic',
+      transcript_path: '',
+      cwd: '/synthetic',
+      hook_event_name: 'SessionStart',
+      source: 'compact',
+    },
+    undefined,
+    { signal: new AbortController().signal }
+  );
+  expect(JSON.stringify(output)).toContain('Plan remains');
+  expect(JSON.stringify(output)).not.toContain('Steps waiting on your next move');
+  expect(warnings).toEqual(['Neo turn list pack waits failed']);
+});

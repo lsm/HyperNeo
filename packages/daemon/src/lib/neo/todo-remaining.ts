@@ -1,0 +1,72 @@
+import { createHash } from 'node:crypto';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { WorkRef } from '../drivers/types.ts';
+import { neoWorkerKey } from '../../storage/repositories/neo-todo-session-repository.ts';
+
+export type NeoRemainingReport = { at: number; session: string; items: string[] };
+
+export type NeoRemaining =
+  | { legacy: true }
+  | {
+      asked?: { at: number; key: string; input: string | null; doer: string };
+      report?: NeoRemainingReport;
+    };
+
+export function planNeoRemainingRecord(
+  todo: { remaining: NeoRemaining | null; doer: WorkRef | null },
+  sender: { session: string; ref: WorkRef },
+  report: { items: string[] },
+  now: number
+): NeoRemainingReport | null {
+  const { doer, remaining } = todo;
+  if (
+    !doer ||
+    (remaining && 'legacy' in remaining) ||
+    doer.adapter !== sender.ref.adapter ||
+    doer.id !== sender.ref.id ||
+    doer.daemon !== sender.ref.daemon
+  )
+    return null;
+  return { at: now, session: sender.session, items: report.items };
+}
+
+export const neoRemainingKey = (todo: Pick<NeoTodo, 'instruction' | 'doneWhen'>) =>
+  createHash('sha256')
+    .update(JSON.stringify([todo.instruction, todo.doneWhen]))
+    .digest('hex');
+
+export type NeoDoerDecision =
+  | { kind: 'done' | 'wait' }
+  | { kind: 'unsent'; reason: string }
+  | { kind: 'ask' | 'continue'; asked: { key: string; doer: string }; message: string };
+
+export function neoDoneByDoer(facts: {
+  todo: Pick<NeoTodo, 'id' | 'instruction' | 'doneWhen'>;
+  remaining: NeoRemaining | null;
+  doer: WorkRef | null;
+  input: { failure: string | null } | null;
+  confirmed?: boolean;
+}): NeoDoerDecision {
+  const { todo, remaining, doer, input } = facts;
+  if (facts.confirmed || !doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
+  const current = { key: neoRemainingKey(todo), doer: neoWorkerKey(doer)! };
+  const { asked, report } = remaining ?? {};
+  if (!asked || asked.key !== current.key || asked.doer !== current.doer)
+    return {
+      kind: 'ask',
+      asked: current,
+      message: `Your check passed. Reply with message.send kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}: what in your instruction is still not done, or [] if all of it is. Your instruction:\n\n${todo.instruction ?? ''}`,
+    };
+  if (input?.failure)
+    return {
+      kind: 'unsent',
+      reason: `remaining_unsent: the question to its doer was not delivered (${input.failure}).`,
+    };
+  if (!report || report.at <= asked.at) return { kind: 'wait' };
+  if (!report.items.length) return { kind: 'done' };
+  return {
+    kind: 'continue',
+    asked: current,
+    message: `Not done yet. Continue with: ${report.items.join('; ')}. When you finish, reply with message.send kind done and remaining, as before.`,
+  };
+}

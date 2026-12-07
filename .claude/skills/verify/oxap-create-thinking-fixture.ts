@@ -142,13 +142,13 @@ await rpc.request('models.list', {});
 if (claudePicker) {
   const session = await rpc.request<{ sessionId: string }>('session.create', {
     title: 'Existing Claude Code chat', workspacePath: `${run}/home`, harness: 'sdk',
-    config: { provider: 'anthropic-codex', model: 'codex-6-luna', queryMode: 'manual' },
+    config: { provider: 'anthropic-codex', model: 'codex-6-luna', thinkingLevel: 'off', queryMode: 'manual' },
   });
   console.log(`CLAUDE_PICKER_SESSION=${session.sessionId}`);
 } else if (!harnessChoice) {
   const seeded = await rpc.request<{ sessionId: string }>('session.create', {
     title: 'Synthetic sign-in', workspacePath: `${run}/home`,
-    config: { provider: 'anthropic-codex', model: 'codex-6-luna', queryMode: 'manual' },
+    config: { provider: 'anthropic-codex', model: 'codex-6-luna', thinkingLevel: 'low', queryMode: 'manual' },
   });
   await app.db.saveSDKMessage(seeded.sessionId, {
     type: 'auth_status', isAuthenticating: true, uuid: crypto.randomUUID(),
@@ -157,7 +157,7 @@ if (claudePicker) {
   console.log(`AUTH_SESSION=${seeded.sessionId}`);
   const settings = await rpc.request<{ sessionId: string }>('session.create', {
     title: 'Synthetic thinking settings', workspacePath: `${run}/home`,
-    config: { provider: 'anthropic-codex', model: 'codex-6-luna', thinkingLevel: 'think24k', queryMode: 'manual' },
+    config: { provider: 'anthropic-codex', model: 'codex-6-luna', thinkingLevel: 'high', queryMode: 'manual' },
   });
   console.log(`SETTINGS_SESSION=${settings.sessionId}`);
 }

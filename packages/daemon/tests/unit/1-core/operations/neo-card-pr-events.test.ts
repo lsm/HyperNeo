@@ -70,7 +70,7 @@ describe('Neo todo pull request events', () => {
     service.readPrs = async () => prs;
     service.repo.reserveBinding({ sessionId: 'root', kind: 'neo', projectId: null });
     publisher = new ExternalEventService(new SessionExternalEventStore(db.getDatabase()), bus);
-    service.todos.openAsk({
+    service.todos.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'root',

@@ -39,7 +39,7 @@ async function rpc(method:string,data:unknown,events=false):Promise<any>{
 async function until(read:()=>any,label:string){for(let i=0;i<400;i++){const value=read();if(value)return value;await pause();}throw new Error(label);}
 try{
  await start();
- const created=await rpc('session.create',{workspacePath:join(run,'home'),title:'Synthetic stale indexes'}),sid=created.sessionId;
+ const created=await rpc('session.create',{workspacePath:join(run,'home'),title:'Synthetic stale indexes',config:{provider:'anthropic',model:'sonnet',thinkingLevel:'off'}}),sid=created.sessionId;
  assert.equal(typeof sid,'string');evidence.sessionId=sid;
  const db=app!.db.getDatabase();
  const marker173=db.prepare("SELECT applied_at FROM migration_markers WHERE key='migration_173'").get();assert(marker173);evidence.marker173=marker173;

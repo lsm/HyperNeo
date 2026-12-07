@@ -28,7 +28,7 @@ beforeEach(() => {
     insert: (commit, [id, askId, draft, now]) => commit(id, askId, draft, now),
   };
   core = new NeoAskTodoRepository(db, undefined, undefined, undefined, undefined, legacy);
-  core.openAsk({
+  core.openMatter({
     id: 'ask',
     title: 'Work',
     request: 'Keep association',
@@ -37,7 +37,7 @@ beforeEach(() => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo=? WHERE id=?').run('github.com/synthetic/history', 'ask');
+  db.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/history', 'ask');
 });
 afterEach(async () => {
   await gateway.close();
@@ -61,7 +61,7 @@ test('explicit storage inserts only the pack repository fact and keeps the ask a
   expect(db.prepare('SELECT repo FROM pack_coding_todos WHERE todo_id=?').get('new')).toEqual({
     repo: 'github.com/synthetic/new',
   });
-  expect(db.prepare('SELECT repo FROM neo_asks WHERE id=?').get('ask')).toEqual({
+  expect(db.prepare('SELECT repo FROM neo_matters WHERE id=?').get('ask')).toEqual({
     repo: 'github.com/synthetic/history',
   });
   expect(notices).toBe(1);
@@ -93,7 +93,7 @@ test('a late injected storage failure rolls back insertion without announcing a 
   core = candidate(() => {
     notices++;
   });
-  const before = core.getAsk('ask');
+  const before = core.getMatter('ask');
   db.exec(
     "CREATE TRIGGER fail_pack BEFORE INSERT ON pack_coding_todos BEGIN SELECT RAISE(ABORT,'late failure'); END"
   );
@@ -101,6 +101,6 @@ test('a late injected storage failure rolls back insertion without announcing a 
     'late failure'
   );
   expect(core.getTodo('failed')).toBeNull();
-  expect(core.getAsk('ask')).toEqual(before);
+  expect(core.getMatter('ask')).toEqual(before);
   expect(notices).toBe(0);
 });

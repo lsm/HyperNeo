@@ -1,5 +1,13 @@
+import {
+  fitThinking,
+  parseThinking,
+  supportedThinking,
+  thinkingBudget,
+  type Thinking,
+} from '@hyperneo/shared/thinking';
+import { neoTurnContext } from '../neo/turn-context.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { neoPlanContextHooks } from './neo-plan-hook.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import type {
@@ -19,16 +27,12 @@ import type {
   SkillEnablementOverride,
   SystemPromptConfig,
   ThinkingConfig,
-  ThinkingLevel,
   ValidationResult,
 } from '@hyperneo/shared';
 import {
-  effortForThinkingLevel,
   isMcpServerSkillConfig,
-  normalizeThinkingLevel,
   PROVIDER_THINKING_MODES,
   resolveAutoCompactPercent,
-  THINKING_LEVEL_TOKENS,
   type ThinkingEffort,
 } from '@hyperneo/shared';
 import type { PermissionMode } from '@hyperneo/shared/types/settings';
@@ -56,7 +60,7 @@ import {
 import { neoReadAccess } from '../neo/read-access.ts';
 import { neoSecretReadRules } from '../neo/secret-read-rules.ts';
 import { neoReadTools } from '../neo/session-config.ts';
-import { neoCoordinatorBinding } from '../neo/session-policy.ts';
+import { neoCoordinatorBinding, neoSessionCompactPercent } from '../neo/session-policy.ts';
 import { NON_ANTHROPIC_PREFIX_PROVIDER_VARS } from '../provider-service.ts';
 import {
   getProviderContextManager,
@@ -83,6 +87,7 @@ import {
   builtinSkillPluginPath,
   defaultBuiltinSkillPluginRoot,
 } from './builtin-skill-plugin-wrapper.ts';
+import type { DesktopContextBudget } from './context-budget-enforcement.ts';
 import { autoCompactReserveTokens } from './context-tracker.js';
 import { getCoordinatorAgents } from './coordinator-agents.ts';
 import { type ExaWebToolsActivation, resolveExaWebToolsActivation } from './exa-web-tools.ts';
@@ -295,6 +300,7 @@ export interface QueryOptionsBuilderContext {
   getSpaceBriefing?(): string | undefined;
   readonly session: Session;
   readonly settingsManager: SettingsManager;
+  readonly desktopContextBudget?: DesktopContextBudget;
   readonly db?: Database;
   consumePendingResumeSessionAt?(): string | undefined;
   peekPendingResumeSessionAt?(): string | undefined;
@@ -340,7 +346,7 @@ export function offEffort(
 
 export function liveThinkingUpdate(
   resolved: { thinking?: ThinkingConfig; effort?: ThinkingEffort },
-  level: ThinkingLevel
+  level: Thinking
 ): { maxThinkingTokens?: number; effortLevel?: ThinkingEffort; disableThinking?: boolean } {
   const { thinking, effort } = resolved;
   const maxThinkingTokens = !thinking
@@ -349,7 +355,7 @@ export function liveThinkingUpdate(
       ? 0
       : thinking.type === 'enabled'
         ? thinking.budgetTokens
-        : (THINKING_LEVEL_TOKENS[level] ?? THINKING_LEVEL_TOKENS.think8k);
+        : (thinkingBudget(level) ?? thinkingBudget('low'));
   return {
     maxThinkingTokens,
     effortLevel: effort,
@@ -454,9 +460,11 @@ export class QueryOptionsBuilder {
     operationInputOrigin?: QuestionInputOriginSource;
     desktopTurn?: () => DesktopTurn | null;
     session?: import('@hyperneo/shared').Session;
+    onCompactionConfigured?: (autoCompactPercent: number | undefined) => void;
   }): Promise<Options> {
     const session = overrides?.session ?? this.ctx.session;
-    const config = this.admittedConfig(session);
+    const neoCompactPercent = neoSessionCompactPercent(this.ctx.db, session);
+    const config = { ...this.admittedConfig(session), autoCompactPercent: neoCompactPercent };
     const toolInputs = this.canonicalToolInputs(session);
     const workerSandbox = await readClaudeWorkerSandbox(this.getCwd(), true);
 
@@ -478,7 +486,10 @@ export class QueryOptionsBuilder {
             db: this.ctx.db,
             nativeWebTools: providerContext.provider.capabilities.nativeWebTools === true,
           });
-    const { modelInfo } = await resolveSessionContextModelInfo(session);
+    const { modelInfo } = await resolveSessionContextModelInfo({
+      ...session,
+      config: { ...session.config, autoCompactPercent: neoCompactPercent },
+    });
     const sdkModelId = providerContext.getSdkModelId();
     let sdkFallbackModel: string | undefined;
     const providerEpoch = getProviderCatalogEpoch(providerId);
@@ -568,7 +579,8 @@ export class QueryOptionsBuilder {
           ...this.buildPluginsFromSkills(toolInputs),
           ...this.buildPluginsFromBuiltinSkills(toolInputs),
         ];
-    const sessionHasAutoCompactWindow = hasExplicitAutoCompactWindow(config);
+    const sessionHasAutoCompactWindow =
+      hasExplicitAutoCompactWindow(config) && (!rootNeo || neoCompactPercent === undefined);
     const providerSettings = buildProviderSettings(
       providerId,
       this.routedContextWindow(providerId, modelInfo?.contextWindow),
@@ -760,18 +772,19 @@ export class QueryOptionsBuilder {
       Object.entries(queryOptions).filter(([, v]) => v !== undefined)
     ) as Options;
 
+    overrides?.onCompactionConfigured?.(neoCompactPercent);
     return cleanedOptions;
   }
 
   private thinkingLevelToThinkingConfig(
-    level: ThinkingLevel,
+    level: Thinking,
     thinkingModes: 'off' | 'on' | 'granular'
   ): ThinkingConfig | undefined {
     if (thinkingModes === 'off') {
       return undefined;
     }
 
-    const tokens = THINKING_LEVEL_TOKENS[level];
+    const tokens = thinkingBudget(level);
 
     if (tokens === undefined) {
       return { type: 'disabled' };
@@ -842,7 +855,11 @@ export class QueryOptionsBuilder {
       thinkingModes === 'granular' && effortLevels?.length
         ? thinkingLevel === 'off'
           ? (defaultEffort ?? offEffort(providerId, effortLevels))
-          : effortForThinkingLevel(thinkingLevel, effortLevels)
+          : (fitThinking(
+              thinkingLevel,
+              supportedThinking({ provider: providerId, publishedEfforts: effortLevels }),
+              'down'
+            ) as ThinkingEffort | undefined)
         : undefined;
     let thinkingConfig: ThinkingConfig | undefined =
       effort && (thinkingLevel !== 'off' || defaultEffort)
@@ -868,10 +885,10 @@ export class QueryOptionsBuilder {
         !primaryIsK2;
       const fixedBudgetNeeded = primaryIsK2
         ? thinkingConfig?.type !== 'enabled' ||
-          thinkingConfig.budgetTokens !== THINKING_LEVEL_TOKENS['think16k']
+          thinkingConfig.budgetTokens !== thinkingBudget('medium')
         : mixedChain && (!thinkingConfig || thinkingConfig.type === 'disabled');
       if (fixedBudgetNeeded) {
-        thinkingConfig = { type: 'enabled', budgetTokens: THINKING_LEVEL_TOKENS['think16k']! };
+        thinkingConfig = { type: 'enabled', budgetTokens: thinkingBudget('medium') };
         effort = undefined;
       }
     }
@@ -920,11 +937,13 @@ export class QueryOptionsBuilder {
     );
   }
 
-  getEffectiveThinkingLevel(): ThinkingLevel {
+  getEffectiveThinkingLevel(): Thinking {
     const persisted = this.ctx.db?.getSession(this.ctx.session.id)?.config?.thinkingLevel;
     const globalSettings = this.ctx.settingsManager.getGlobalSettings();
-    return normalizeThinkingLevel(
-      persisted ?? this.ctx.session.config.thinkingLevel ?? globalSettings.thinkingLevel
+    return (
+      parseThinking(
+        persisted ?? this.ctx.session.config.thinkingLevel ?? globalSettings.thinkingLevel
+      ) ?? 'off'
     );
   }
 
@@ -1272,6 +1291,29 @@ export class QueryOptionsBuilder {
       });
     }
 
+    if (this.ctx.desktopContextBudget) {
+      preToolUse.push({
+        hooks: [
+          async (input) => {
+            if (
+              input.hook_event_name !== 'PreToolUse' ||
+              !this.ctx.desktopContextBudget?.gated ||
+              input.tool_name === `mcp__${DESKTOP_MCP_SERVER_NAME}__blue_pill`
+            )
+              return {};
+            return {
+              hookSpecificOutput: {
+                hookEventName: 'PreToolUse',
+                permissionDecision: 'deny',
+                permissionDecisionReason:
+                  'Context is nearly full. Call blue_pill with your handoff (task, progress, next step) before any other tool.',
+              },
+            };
+          },
+        ],
+      });
+    }
+
     const globalSettings = this.ctx.settingsManager.getGlobalSettings();
     const outputLimiterSettings = globalSettings.outputLimiter;
     const outputLimiterEnabled =
@@ -1296,7 +1338,7 @@ export class QueryOptionsBuilder {
     const postFailureHooks: NonNullable<Options['hooks']>['PostToolUseFailure'] = [];
     postFailureHooks.push({ hooks: [loopDetectorHooks.postToolUseFailure] });
     if (rootNeo) {
-      const todos = new NeoAskTodoRepository(this.ctx.db!.getDatabase());
+      const todos = new NeoMatterRepository(this.ctx.db!.getDatabase());
       const memories = new NeoMemoryRepository(this.ctx.db!.gateway, () =>
         this.ctx.db!.getEmbedder()
       );
@@ -1304,7 +1346,8 @@ export class QueryOptionsBuilder {
         hooks,
         neoPlanContextHooks(
           (withUnanswered) => todos.read('planContext', withUnanswered),
-          (query) => memories.search(query, 3)
+          (query) => memories.searchForInjection(query, 3),
+          neoTurnContext(this.ctx.db!)
         )
       );
       const timeoutHook = createNeoBashTimeoutHook();

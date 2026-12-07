@@ -14,7 +14,7 @@ const rpc = (name, input = {}) => JSON.parse(execFileSync('bun', ['.claude/skill
 const sql = (value) => execFileSync('sqlite3', [`${run}/data/daemon.db`, value], { encoding: 'utf8' });
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 
-const created = rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Window check' });
+const created = rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Window check', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
 const sessionId = created.sessionId;
 assert(sessionId, JSON.stringify(created));
 const base = Date.now() - 200_000;

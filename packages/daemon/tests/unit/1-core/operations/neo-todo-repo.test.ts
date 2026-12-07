@@ -4,7 +4,7 @@ import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check-packs.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import {
   CodingTodoPrRepository,
   codingTodoRepository,
@@ -18,11 +18,12 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const draft = {
+  plan: false,
   after: [],
   title: 'Fix it',
   doneWhen: 'Merged',
   check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic' } },
-  instruction: null,
+  instruction: 'Fix it.',
   named: null,
 };
 const recordedRepo = (db: Database, todoId: string) =>
@@ -32,7 +33,8 @@ const recordedRepo = (db: Database, todoId: string) =>
     } | null
   )?.repo ?? null;
 const askRepo = (db: Database, askId: string) =>
-  (db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get(askId) as { repo: string | null }).repo;
+  (db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get(askId) as { repo: string | null })
+    .repo;
 const codingFor = (db: Database) =>
   ({
     id: 'coding',
@@ -133,12 +135,13 @@ describe('neo.todo.add repo', () => {
     runMigrations(db, () => {});
     createTables(db);
     const store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
       originMessageId: null,
       title: 'Attach PRs',
+      sourcePlan: null,
       request: 'Attach PRs',
       createdAt: 1,
     });
@@ -196,7 +199,7 @@ describe('neo.ask.propose repo', () => {
       const store = new NeoAskTodoRepository(db);
       historicalAsk(store, 'neo', 'Repository worker');
       const packs = createTodoCheckPacks(db);
-      const open = createNeoAskRecordOperations(
+      const open = createNeoMatterRecordOperations(
         store,
         new NeoTodoSessionRepository(db),
         {
@@ -221,6 +224,7 @@ describe('neo.ask.propose repo', () => {
       try {
         const input = open.inputSchema.parse({
           title: 'Repository worker',
+          sourcePlan: null,
           request: 'Do the work',
           todos: [
             {
@@ -231,7 +235,7 @@ describe('neo.ask.propose repo', () => {
                 kind: 'pr_merged',
                 params: { urls: ['https://github.com/example/repo/pull/1'] },
               },
-              instruction: verb === 'send' ? 'Do the work' : null,
+              instruction: 'Do the work',
               target: { verb, ref: { adapter: 'hyperneo', id: 'worker' } },
             },
           ],
@@ -254,7 +258,7 @@ describe('neo.ask.propose repo', () => {
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     historicalAsk(store, 'neo', 'Fix login');
-    const open = createNeoAskRecordOperations(
+    const open = createNeoMatterRecordOperations(
       store,
       new NeoTodoSessionRepository(db),
       {
@@ -276,6 +280,7 @@ describe('neo.ask.propose repo', () => {
     const receipt = (await open.execute(
       open.inputSchema.parse({
         title: 'Fix login',
+        sourcePlan: null,
         request: 'Fix login',
         todos: [{ ...draft, named: { repository: 'lsm/HyperNeo' } }],
       }),
@@ -321,7 +326,7 @@ describe('repository steps on one card', () => {
         });
     };
     const openOperation = op(
-      createNeoAskRecordOperations(
+      createNeoMatterRecordOperations(
         store,
         sessions,
         {
@@ -365,11 +370,12 @@ describe('repository steps on one card', () => {
     try {
       const result = await open({
         title: 'Ship across repositories',
+        sourcePlan: null,
         request: 'Keep the approved plan together',
         todos: [pr('HyperNeo', 1), { ...pr('ops', 2), after: [0] }],
       });
       expect(result.ask.status).toBe('open');
-      expect(store.listChildAsks(result.ask.id)).toEqual([]);
+      expect(store.listChildMatters(result.ask.id)).toEqual([]);
       const steps = store.listTodos(result.ask.id);
       expect(steps.map((todo) => recordedRepo(db, todo.id))).toEqual([
         'github.com/lsm/hyperneo',
@@ -378,8 +384,8 @@ describe('repository steps on one card', () => {
       expect(steps[1].dependsOn).toEqual([steps[0].id]);
       const extra = await add({ askId: result.ask.id, ...pr('web', 3) });
       expect(extra.todo.askId).toBe(result.ask.id);
-      expect(store.getAsk(result.ask.id)?.status).toBe('open');
-      expect(store.listChildAsks(result.ask.id)).toEqual([]);
+      expect(store.getMatter(result.ask.id)?.status).toBe('open');
+      expect(store.listChildMatters(result.ask.id)).toEqual([]);
     } finally {
       db.close();
     }
@@ -390,6 +396,7 @@ describe('repository steps on one card', () => {
     try {
       const input = {
         title: 'Shared plan',
+        sourcePlan: null,
         request: 'Keep each result together',
         todos: [pr('HyperNeo', 1), pr('ops', 2)].map((todo) => ({ ...todo, title: 'Notes' })),
       };
@@ -400,8 +407,8 @@ describe('repository steps on one card', () => {
         'github.com/lsm/hyperneo',
         'github.com/lsm/ops',
       ]);
-      expect(store.listChildAsks(first.ask.id)).toEqual([]);
-      expect(store.getAsk(first.ask.id)?.status).toBe('open');
+      expect(store.listChildMatters(first.ask.id)).toEqual([]);
+      expect(store.getMatter(first.ask.id)?.status).toBe('open');
     } finally {
       db.close();
     }
@@ -412,23 +419,27 @@ describe('repository steps on one card', () => {
     try {
       const original = await open({
         title: 'Historical plan',
+        sourcePlan: null,
         request: 'Keep history',
         todos: [pr('HyperNeo', 1)],
       });
-      const child = store.openAsk({
+      const child = store.openMatter({
         ...original.ask,
         id: 'legacy-child',
         parentId: original.ask.id,
         title: 'Historical child',
       });
       const existing = store.addTodo('legacy', child.id, pr('ops', 2), 2, 'github.com/lsm/ops');
-      store.settleAsk(original.ask, 'done', 'Historical settlement', 3);
+      store.settleMatter(original.ask, 'done', 'Historical settlement', 3);
       const parentTodos = store.listTodos(original.ask.id);
       const added = await add({ askId: child.id, ...pr('web', 3) });
       expect(added.todo.askId).toBe(child.id);
-      expect(store.getAsk(child.id)).toMatchObject({ parentId: original.ask.id, status: 'open' });
-      expect(store.listChildAsks(original.ask.id).map((ask) => ask.id)).toEqual([child.id]);
-      expect(store.listChildAsks(child.id)).toEqual([]);
+      expect(store.getMatter(child.id)).toMatchObject({
+        parentId: original.ask.id,
+        status: 'open',
+      });
+      expect(store.listChildMatters(original.ask.id).map((ask) => ask.id)).toEqual([child.id]);
+      expect(store.listChildMatters(child.id)).toEqual([]);
       expect(store.getTodo(existing.id)).toEqual(existing);
       expect(store.listTodos(original.ask.id)).toEqual(parentTodos);
     } finally {

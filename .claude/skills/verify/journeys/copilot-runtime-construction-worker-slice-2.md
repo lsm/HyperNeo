@@ -19,9 +19,9 @@ duplicate the report, unrelated messages stay out, and session idle settles the
 matched replies. Public `work.adapters` now advertises `find/start/send/queue/status/stop`.
 An idle before the first input must remain queued. After 270 additional settled
 inputs, only the latest 64 settled receipts remain; the runtime stays usable
-across dedup retention rollover. A rejected permission followed by idle must stay
-`needs_you`; a follow-up submit is rejected before transport and preserves that
-blocked status. Unsettled inputs are capped at 64 without losing accepted receipts.
+across dedup retention rollover. A permission request followed by idle must stay
+`needs_you`. A follow-up returns a receipt and preserves that pending status.
+Unsettled inputs are capped at 64 without losing accepted receipts.
 Fresh-event-ID repeats of a user message must preserve its first interaction
 binding and any needs_you/failed/stopped status. A normal idle after aborted idle
 must keep stopped; only an explicit new submission starts subsequent work.
@@ -48,12 +48,12 @@ journey covers start/status/stop; the send/queue journey covers owned follow-ups
 
 Run the focused process tests from `packages/daemon` with
 `bunx vitest run tests/unit/1-core/drivers/copilot-worker.test.ts`.
-They additionally check permission rejection, error followed by idle, pending or
+They additionally check pending permission, error followed by idle, pending or
 empty replies, pre-ACK events, immutable snapshots, abort terminal evidence, EOF,
 lost ACK without replay, incompatible version/protocol and bounded shutdown.
 Shutdown uses the SDK's graceful/force-stop mechanisms; the fixture PID is observed
 to disappear, which is not proof of containment for arbitrary descendant tools.
 Runtime version is supplied explicitly and checked before session creation. The
-fixture reports `fixture-1`/protocol 3 against pinned SDK 1.0.13; it is not a claim
+fixture reports `fixture-1`/protocol 3 against the pinned SDK; it is not a claim
 that any untested real CLI/SDK pair is supported. Public wiring pins the SDK metadata runtime version and checks auth/model
 admission. Real CLI compatibility and effort support remain unverified.

@@ -69,6 +69,23 @@ const step = (app: ReturnType<typeof render>, title: string) =>
   fireEvent.click(app.getByRole('button', { name: `Step actions: ${title}` }));
 
 describe('NeoAskTodos step controls', () => {
+  it.each([
+    ['Hold', null, { since: 1, reviewAt: 2 }],
+    [
+      'Pause',
+      1,
+      { since: 1, until: { pack: 'core', kind: 'todo_done', params: { todoId: 'other' } } },
+    ],
+  ] as const)('omits %s for an independent wait', (action, startedAt, wait) => {
+    const waiting = todo('wait', { state: 'blocked', blockedBy: 'waiting', startedAt, wait });
+    const app = render(
+      <NeoAskTodos entry={entry({ todos: [waiting] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+    );
+    step(app, 'Todo wait');
+    expect(app.getByRole('menu')).toBeTruthy();
+    expect(app.queryByRole('menuitem', { name: action })).toBeNull();
+  });
+
   it('Done, Pause, priority and Cancel on a running step each call its control', async () => {
     const running = todo('run', { state: 'doing', startedAt: 2, status: 'Working' });
     const onControl = vi.fn(async () => {});
@@ -113,19 +130,38 @@ describe('NeoAskTodos step controls', () => {
     expect(app.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
   });
 
-  it('a paused step shows Paused with a pause mark, not In progress', () => {
+  it('a step on hold shows On hold with a pause mark, not In progress', () => {
     const paused = todo('run', {
       state: 'doing',
       startedAt: 2,
-      status: 'Paused',
-      statusCodes: [{ code: 'todo.paused', params: {} }],
+      status: 'On hold',
+      statusCodes: [{ code: 'todo.held', params: {} }],
     });
     const app = render(
       <NeoAskTodos entry={entry({ todos: [paused] })} onAnswer={vi.fn()} onControl={vi.fn()} />
     );
     const row = app.container.querySelector('[data-ask-todo="run"]')!;
-    expect(row.querySelector('[data-todo-status]')?.textContent).toBe('Paused');
+    expect(row.querySelector('[data-todo-status]')?.textContent).toBe('On hold');
     expect(row.querySelector('[aria-hidden="true"]')?.textContent).toBe('‖');
+  });
+
+  it.each([
+    ['neo', false],
+    ['daemon', false],
+    ['earlier_step', true],
+    ['pack', true],
+    ['condition', true],
+  ])('a queued step labeled %s shows the waiting clock: %s', (mover, waiting) => {
+    const step = todo('run', {
+      state: 'doing',
+      startedAt: 2,
+      statusCodes: [{ code: `queue.waitingOn.${mover}`, params: {} }],
+    });
+    const app = render(
+      <NeoAskTodos entry={entry({ todos: [step] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+    );
+    const row = app.container.querySelector('[data-ask-todo="run"]')!;
+    expect(row.querySelector('[data-todo-mark]')?.textContent).toBe(waiting ? '◷' : '');
   });
 
   it('a failed step offers no Pause, since the daemon would refuse it', () => {
@@ -208,9 +244,11 @@ describe('neoTodoHoldable', () => {
   it('matches the states the daemon holds or pauses', () => {
     const at = (patch: Partial<NeoTodoEntry>) => neoTodoHoldable(todo('t', patch));
     expect(at({})).toBe(true);
-    expect(at({ state: 'blocked', blockedBy: 'question' })).toBe(true);
+    expect(at({ state: 'blocked', blockedBy: 'waiting', wait: { since: 1 } })).toBe(true);
     expect(at({ state: 'doing', startedAt: 2 })).toBe(true);
-    expect(at({ state: 'blocked', blockedBy: 'needs-human', startedAt: 2 })).toBe(true);
+    expect(at({ state: 'blocked', blockedBy: 'waiting', startedAt: 2, wait: { since: 3 } })).toBe(
+      true
+    );
     expect(at({ state: 'blocked', blockedBy: 'failure', startedAt: 2 })).toBe(false);
     expect(at({ state: 'blocked', blockedBy: 'worker', startedAt: 2 })).toBe(false);
     expect(at({ state: 'blocked', blockedBy: 'check' })).toBe(false);

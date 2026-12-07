@@ -41,7 +41,7 @@ try {
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
   });
   service.repo.reserveBinding({ sessionId: root, projectId: null, kind: 'neo' });
-  service.todos.openAsk({ id: 'stalled', sessionId: root, projectId: null, originMessageId: null,
+  service.todos.openMatter({ id: 'stalled', sessionId: root, projectId: null, originMessageId: null,
     title: 'Synthetic stalled ask', request: 'Complete work', createdAt: now - 3 * 3_600_000 });
   const held = () => (app.db.getDatabase().prepare("SELECT status, json_extract(payload, '$.neoBatchUuid') AS batch, json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.to.sessionId') = ?").all(root) as { status: string; batch: string | null; text: string }[]);
   const realNow = Date.now;
@@ -49,7 +49,7 @@ try {
   Date.now = () => clock;
   try {
     await service.refreshDriverWork();
-    assert.deepEqual(held().map(note => [note.status, note.text]), [['pending', 'Ask: Synthetic stalled ask (stalled)\nThis ask has nothing in progress. Add the next todo, or settle it.']]);
+    assert.deepEqual(held().map(note => [note.status, note.text]), [['pending', 'Matter: Synthetic stalled ask (stalled)\nThis matter has nothing in progress. Add the next todo, or settle it.']]);
     assert.equal(app.db.getSDKMessages(root).messages.length, 0, 'a held digest line is not in the session yet');
     clock += 16 * 60_000;
     await service.refreshDriverWork();
@@ -82,7 +82,7 @@ try {
   for (const row of notices) {
     const bubble = page.locator(`[data-message-uuid="${row.uuid}"]`);
     await bubble.waitFor();
-    await bubble.getByText('This ask has nothing in progress.', { exact: false }).waitFor();
+    await bubble.getByText('This matter has nothing in progress.', { exact: false }).waitFor();
     observed.push({ uuid: row.uuid, role: await bubble.getAttribute('data-message-role'), text: await bubble.innerText() });
   }
   await page.screenshot({ path: join(run, 'evidence/notices.png'), fullPage: true });

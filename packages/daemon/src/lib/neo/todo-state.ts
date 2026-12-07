@@ -1,6 +1,12 @@
-import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import {
+  isNeoCardWait,
+  type NeoAsk,
+  type NeoQuestion,
+  type NeoTodo,
+} from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { WorkRef } from '../drivers/types.ts';
 import type { NeoTodoJudgement } from './pack-contract.ts';
 
 export const NEO_TODO_HOLD_RELEASED = 'The hold was released.';
@@ -9,12 +15,9 @@ export const NEO_TODO_FAILURE_NEXT = 'Ask the human how to go on, or take anothe
 
 export interface TodoStateFacts {
   todo: NeoTodo;
-  order: readonly (Pick<NeoTodo, 'id' | 'state' | 'startedAt'> & { questionOpen?: number })[];
-  askOpen: boolean;
-  questionOpen: boolean;
-  answerPending?: boolean;
-  triagePending?: boolean;
-  markedDone?: boolean;
+  order: readonly Pick<NeoTodo, 'id' | 'state' | 'startedAt'>[];
+  matterOpen: boolean;
+  cardOpen: boolean;
   dispatched: boolean;
   live: string | null;
   change: NeoTodoPatch;
@@ -25,6 +28,11 @@ export const NEO_TODO_STALLED_CARD_TAIL =
   ' has nobody working on it, and HyperNeo cannot restart it on its own. Where should it continue, or should it close?';
 
 export const isNeoTodoStalledCard = (text: string) => text.endsWith(NEO_TODO_STALLED_CARD_TAIL);
+
+export function isNeoFocusedWorker(ask: Pick<NeoAsk, 'focusedSession'>, ref: WorkRef): boolean {
+  const focused = ask.focusedSession;
+  return focused?.adapter === ref.adapter && focused.id === ref.id && focused.daemon === ref.daemon;
+}
 
 export const neoQuestionCoversTodo = (
   question: Pick<NeoQuestion, 'state' | 'todos'>,
@@ -44,67 +52,67 @@ export function neoTodoPlace(
 ): NeoTodoPlace | null {
   if (!['todo', 'doing', 'blocked'].includes(todo.state)) return null;
   if (neoTodoCovered(todo, cards)) return 'waiting';
-  const unheld = todo.state === 'blocked' && todo.blockedBy === 'question';
-  if (todo.state === 'todo' || (unheld && todo.startedAt === null)) return 'queued';
-  return todo.state === 'doing' || unheld ? 'running' : null;
+  if (todo.state === 'todo') return 'queued';
+  return todo.state === 'doing' ? 'running' : null;
 }
 
 export const neoAskQuestionHolds = (
   todos: readonly Pick<NeoTodo, 'id' | 'state' | 'blockedBy' | 'startedAt'>[]
 ) =>
   todos
-    .filter((todo) =>
-      todo.state === 'blocked'
-        ? todo.startedAt === null || todo.blockedBy === 'question'
-        : todo.state === 'todo' && todo.startedAt === null
+    .filter(
+      (todo) => (todo.state === 'blocked' || todo.state === 'todo') && todo.startedAt === null
     )
     .map((todo) => todo.id);
 
-export function neoTodoAwaitsHuman(
-  todo: Pick<NeoTodo, 'id'>,
-  questions: readonly Pick<NeoQuestion, 'state' | 'todos' | 'text'>[]
-): boolean {
-  return questions.some(
-    (question) => !isNeoTodoStalledCard(question.text) && neoQuestionCoversTodo(question, todo)
-  );
-}
+export { isNeoCardWait };
+
+export const isNeoTodoWorking = (todo: Pick<NeoTodo, 'state' | 'blockedBy' | 'wait'>) =>
+  todo.state === 'doing' || isNeoCardWait(todo);
 
 export interface TodoStateDecision {
   patch: NeoTodoPatch;
   startNext: string | null;
 }
 
+function applyCardWait(
+  todo: NeoTodo,
+  patch: NeoTodoPatch,
+  cardOpen: boolean,
+  now: number
+): NeoTodoPatch {
+  if (todo.state === 'done') return patch;
+  if (!cardOpen)
+    return isNeoCardWait(todo) && !Object.keys(patch).length
+      ? { state: todo.startedAt === null ? 'todo' : 'doing' }
+      : patch;
+  const state = patch.state ?? todo.state;
+  const leavingWait =
+    (todo.blockedBy === 'held' || todo.blockedBy === 'waiting') &&
+    state === 'blocked' &&
+    patch.blockedBy !== undefined &&
+    !['held', 'waiting', 'failure'].includes(patch.blockedBy ?? '');
+  return state === 'todo' || state === 'doing' || leavingWait
+    ? {
+        ...patch,
+        state: 'blocked',
+        blockedBy: 'waiting',
+        wait: isNeoCardWait(todo) ? todo.wait : { since: now },
+        blockedReason: 'Waiting for the human to answer.',
+        nextAction: 'Answer the card.',
+      }
+    : patch;
+}
+
 export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDecision {
   const { todo, judgement, change } = facts;
   if (todo.state === 'removed') return { patch: {}, startNext: null };
-  if (
-    todo.blockedBy === 'needs-human' &&
-    judgement.state !== 'done' &&
-    change.state !== 'removed' &&
-    !facts.markedDone &&
-    facts.askOpen &&
-    (facts.questionOpen ||
-      facts.answerPending ||
-      (facts.triagePending && !Object.keys(change).length))
-  )
-    return {
-      patch: Object.fromEntries(
-        Object.entries({
-          ...change,
-          state: 'blocked',
-          blockedBy: 'needs-human',
-          blockedReason: todo.blockedReason,
-          nextAction: todo.nextAction,
-        }).filter(
-          ([key, value]) => Object.keys(change).length || value !== todo[key as keyof NeoTodo]
-        )
-      ) as NeoTodoPatch,
-      startNext: null,
-    };
   let patch = { ...change };
-  if (!facts.askOpen && ['todo', 'doing', 'blocked'].includes(todo.state))
+  if (!facts.matterOpen && ['todo', 'doing', 'blocked'].includes(todo.state))
     patch = { ...patch, state: 'removed', finishedAt: now };
-  const held = todo.blockedBy === 'held' && !Object.keys(change).length;
+  const held =
+    (todo.blockedBy === 'held' || (todo.blockedBy === 'waiting' && !isNeoCardWait(todo))) &&
+    !Object.keys(change).length;
   if (patch.state !== 'removed') {
     if (judgement.state === 'done')
       patch = {
@@ -135,24 +143,12 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
       todo.blockedReason !== NEO_TODO_HOLD_RELEASED &&
       !(
         todo.state === 'blocked' &&
-        ['failure', 'stalled', 'held', 'check', 'environment'].includes(todo.blockedBy ?? '')
+        ['failure', 'stalled', 'held', 'waiting', 'check', 'environment'].includes(
+          todo.blockedBy ?? ''
+        )
       )
     ) {
-      if (
-        facts.questionOpen &&
-        (todo.blockedBy === 'question' ||
-          (facts.dispatched
-            ? todo.state === 'doing' && ['done', 'stopped'].includes(facts.live ?? '')
-            : todo.state === 'todo'))
-      )
-        patch = {
-          ...patch,
-          state: 'blocked',
-          blockedBy: 'question',
-          blockedReason: 'Waiting for the human to answer.',
-          nextAction: 'Answer the question.',
-        };
-      else if (facts.live === 'failed' || facts.live === 'needs_you')
+      if (!facts.cardOpen && (facts.live === 'failed' || facts.live === 'needs_you'))
         patch = {
           ...patch,
           state: 'blocked',
@@ -160,9 +156,11 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
           blockedReason: `Its session is ${facts.live}.`,
           nextAction: 'Resolve the session blocker.',
         };
-      else patch.state = facts.dispatched ? 'doing' : 'todo';
+      else if (!facts.cardOpen || todo.state !== 'blocked')
+        patch.state = facts.dispatched ? 'doing' : 'todo';
     }
   }
+  patch = applyCardWait(todo, patch, facts.cardOpen, now);
   const state = patch.state ?? todo.state;
   if (patch.state && state !== 'blocked')
     patch = { ...patch, blockedBy: null, blockedReason: null, nextAction: null };
@@ -171,13 +169,12 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
       Object.entries(patch).filter(([key, value]) => value !== todo[key as keyof NeoTodo])
     ) as NeoTodoPatch;
   const next =
-    facts.askOpen && state === 'done'
+    facts.matterOpen && state === 'done'
       ? facts.order.find((row) => row.id !== todo.id && !['done', 'removed'].includes(row.state))
       : null;
   return {
     patch,
-    startNext:
-      next?.state === 'todo' && next.startedAt === null && !next.questionOpen ? next.id : null,
+    startNext: next?.state === 'todo' && next.startedAt === null ? next.id : null,
   };
 }
 

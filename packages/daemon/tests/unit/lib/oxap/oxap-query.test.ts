@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
+import { ContextFetcher } from '../../../../src/lib/agent/context-fetcher';
 import { createOxapQuery, OxapQuery } from '../../../../src/lib/oxap/oxap-query';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -698,5 +699,35 @@ describe('OxapQuery', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(cancel).toHaveBeenCalledWith('s1', 'r1');
     expect(translate).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    [
+      { used_tokens: 54000, window_tokens: 128000 },
+      { totalUsed: 54000, totalCapacity: 128000, percentUsed: 42 },
+    ],
+    [{ used_tokens: 18000 }, { totalUsed: 0, totalCapacity: 0, percentUsed: 0 }],
+    [undefined, { totalUsed: 0, totalCapacity: 0, percentUsed: 0 }],
+  ])('reports the context ring from OAP session state %j', async (contextUsage, expected) => {
+    const query = createOxapQuery({
+      sessionId: 's1',
+      prompt: (async function* () {})(),
+      hub: {
+        submit: async () => ({ runId: 'r1' }),
+        cancel: async () => {},
+        events: async function* () {},
+        state: async () => ({ current_model_id: 'gpt-6-luna', context_usage: contextUsage }),
+      },
+    });
+    const info = await new ContextFetcher('s1').fetch(query);
+    expect(
+      info === null
+        ? null
+        : {
+            totalUsed: info.totalUsed,
+            totalCapacity: info.totalCapacity,
+            percentUsed: Math.floor(info.percentUsed),
+          }
+    ).toEqual(expected);
   });
 });

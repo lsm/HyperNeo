@@ -3,6 +3,7 @@ import qrcode from 'qrcode-generator';
 import { connectionManager } from '../../lib/connection-manager';
 import { t, type MessageKey } from '../../lib/i18n/index.ts';
 import { invokeOperation } from '../../lib/operations.ts';
+import { copyToClipboard } from '../../lib/utils.ts';
 import { globalSettings } from '../../lib/state.ts';
 import { Button } from '../ui/Button.tsx';
 import { SettingsSection } from './SettingsSection.tsx';
@@ -28,6 +29,7 @@ type Flow =
       requestId: string;
       image: string;
       address: string;
+      link: string;
       expiresAt: number;
       firstDevice: boolean;
     }
@@ -101,6 +103,7 @@ export function PairPhoneFlow({
   onPaired?: () => void;
 }) {
   const [flow, setFlow] = useState<Flow>({ kind: 'idle' });
+  const [copied, setCopied] = useState(false);
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
 
@@ -127,7 +130,8 @@ export function PairPhoneFlow({
     qr.make();
     const { requestId, expiresAt, firstDevice } = made;
     const image = qr.createDataURL(5, 4);
-    setFlow({ kind: 'qr', requestId, image, address, expiresAt, firstDevice });
+    setCopied(false);
+    setFlow({ kind: 'qr', requestId, image, address, link, expiresAt, firstDevice });
     let missed = 0;
     while (!signal.aborted) {
       await pause(pollMs, signal);
@@ -263,6 +267,12 @@ export function PairPhoneFlow({
             <p class="text-fg">{t('pair.scanPrompt')}</p>
             <img src={flow.image} alt={t('pair.qrLabel')} class="h-48 w-48 rounded-lg" />
             <div class="font-mono break-all text-fg">{flow.address}</div>
+            <Button
+              variant="secondary"
+              onClick={async () => setCopied(await copyToClipboard(flow.link))}
+            >
+              {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
+            </Button>
             <Countdown until={flow.expiresAt} />
           </>
         )}

@@ -44,6 +44,34 @@ afterEach(() => {
   db.close();
 });
 const snapshot = (input: unknown = {}) => invokeOperation(registry, 'neo.snapshot', input, caller);
+
+test('a standalone card appears in project snapshots and counts until held', async () => {
+  const input = { projectId: 'synthetic-project' };
+  const before = read(await snapshot(input));
+  const questionId = 'standalone';
+  const sessionId = 'neo:standalone-owner';
+  const text = 'Keep this preference?';
+  db.getDatabase()
+    .prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+      VALUES (?, ?, ?, 'yesno', 1)`)
+    .run(questionId, sessionId, text);
+  const pending = read(await snapshot(input));
+  expect(pending.standaloneQuestions).toMatchObject([{ id: questionId, sessionId, text }]);
+  expect(pending.humanQueue?.items).toContainEqual({ step: 'you', questionId, text, todos: [] });
+  expect(pending.needsYou).toBe((before.needsYou ?? 0) + 1);
+  expect(
+    await invokeOperation(
+      registry,
+      'neo.question.hold',
+      { questionId, held: true, requestId: crypto.randomUUID() },
+      caller
+    )
+  ).toMatchObject({ kind: 'completed', value: { ok: true } });
+  const held = read(await snapshot(input));
+  expect(held.humanQueue?.items).toContainEqual({ step: 'held', questionId, text, todos: [] });
+  expect(held.needsYou).toBe(before.needsYou);
+});
+
 test('paired relays can open summarized cards without gaining mutation access', async () => {
   const relay = { ...caller, device: { deviceId: 'relay', kind: 'relay' as const } };
   const detail = await invokeOperation(registry, 'neo.ask.read', { askId: 'ask-18' }, relay);
@@ -175,10 +203,20 @@ function read(outcome: Awaited<ReturnType<typeof snapshot>>): NeoSnapshot {
 const childTables = () =>
   observer.queries
     .filter((query) => query.child)
-    .map((query) => query.sql.match(/from (neo_\w+) where (?:ask_id|todo_id)/)?.[1])
+    .map((query) => query.sql.match(/from (neo_\w+) where (?:matter_id|todo_id)/)?.[1])
     .sort();
 
-test('a 231-todo snapshot reads todos, cards and sessions once for its rows and once for step owners', async () => {
+const childTablesPerBuild = [
+  'neo_questions',
+  'neo_questions',
+  'neo_questions',
+  'neo_todo_sessions',
+  'neo_todo_sessions',
+  'neo_todos',
+  'neo_todos',
+];
+
+test('a 231-todo snapshot batches its rows, step owners and standalone cards', async () => {
   const value = read(await snapshot());
   const todos = value.todoAsks.flatMap((entry) => entry.todos);
   expect(value.todoAsks).toHaveLength(60);
@@ -189,14 +227,7 @@ test('a 231-todo snapshot reads todos, cards and sessions once for its rows and 
     link: '/session/synthetic-230',
     instruction: null,
   });
-  expect(childTables()).toEqual([
-    'neo_questions',
-    'neo_questions',
-    'neo_todo_sessions',
-    'neo_todo_sessions',
-    'neo_todos',
-    'neo_todos',
-  ]);
+  expect(childTables()).toEqual(childTablesPerBuild);
 });
 
 test('the snapshot makes the same number of reads however many cards are open', async () => {
@@ -263,7 +294,7 @@ test('overlapping snapshots build once and the next read sees later edits', asyn
   ).toBe(true);
   expect(values.every((value) => JSON.stringify(value) === JSON.stringify(values[0]))).toBe(true);
   expect(observer.queries.filter((query) => query.build)).toHaveLength(1);
-  expect(observer.queries.filter((query) => query.child)).toHaveLength(6);
+  expect(childTables()).toEqual(childTablesPerBuild);
   db.getDatabase()
     .prepare("UPDATE neo_todos SET title='Changed after burst' WHERE id='todo-230'")
     .run();
@@ -279,15 +310,15 @@ test('different scopes stay distinct and revision responses remain per request',
   for (const id of ['a', 'b'])
     service.repo.saveProject({ id, title: id, summary: '', context: id }, 0);
   const sql = db.getDatabase();
-  sql.prepare("UPDATE neo_asks SET project_id='a' WHERE id='ask-18'").run();
-  sql.prepare("UPDATE neo_asks SET project_id='b' WHERE id='ask-17'").run();
+  sql.prepare("UPDATE neo_matters SET project_id='a' WHERE id='ask-18'").run();
+  sql.prepare("UPDATE neo_matters SET project_id='b' WHERE id='ask-17'").run();
   const [a, b, all] = (
     await Promise.all([snapshot({ projectId: 'a' }), snapshot({ projectId: 'b' }), snapshot()])
   ).map(read);
   expect(a.todoAsks.map((entry) => entry.ask.id)).toEqual(['ask-18']);
   expect(b.todoAsks.map((entry) => entry.ask.id)).toEqual(['ask-17']);
   expect(all.todoAsks).toHaveLength(60);
-  expect(observer.queries.filter((query) => query.child)).toHaveLength(18);
+  expect(childTables()).toHaveLength(3 * childTablesPerBuild.length);
   observer.reset();
   const [same, full] = await Promise.all([snapshot({ sinceRev: all.rev }), snapshot()]);
   expect(same).toMatchObject({ kind: 'completed', value: { unchanged: true, rev: all.rev } });
@@ -300,7 +331,7 @@ test('a failed shared build reports failure and a later request can recover', as
     original = sql.prepare;
   let attempts = 0;
   sql.prepare = ((...args: Parameters<typeof original>) => {
-    if (args[0].includes('FROM neo_asks WHERE (?1')) {
+    if (args[0].includes('FROM neo_matters WHERE (?1')) {
       attempts++;
       throw new Error('Synthetic snapshot read failure');
     }
@@ -347,19 +378,19 @@ test('RPC sharing does not mix the MCP view or bypass caller admission', async (
 });
 
 test('batched reads retain scope, row order and missing-link behavior', async () => {
-  expect(service.todos.listTodosForAsks(['ask-18']).map((todo) => todo.id)).toEqual([
+  expect(service.todos.listTodosForMatters(['ask-18']).map((todo) => todo.id)).toEqual([
     'todo-0',
     'todo-50',
     'todo-100',
     'todo-150',
     'todo-200',
   ]);
-  expect(service.todos.listQuestionsForAsks(['ask-18']).map((question) => question.id)).toEqual([
+  expect(service.todos.listQuestionsForMatters(['ask-18']).map((question) => question.id)).toEqual([
     'question-0',
     'question-50',
   ]);
-  expect(service.todos.listTodosForAsks([])).toEqual([]);
-  expect(service.todos.listQuestionsForAsks(['missing'])).toEqual([]);
+  expect(service.todos.listTodosForMatters([])).toEqual([]);
+  expect(service.todos.listQuestionsForMatters(['missing'])).toEqual([]);
   expect([...service.todoSessions.readLinksForTodos(['todo-0', 'missing'])]).toEqual([
     ['todo-0', { link: '/session/synthetic-0', remoteLink: null, worker: null }],
   ]);
@@ -390,7 +421,7 @@ test.each([3, 4, 20, 21])(
     service.repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
     service.repo.saveProject({ id: 'threshold', title: 'Synthetic', summary: '', context: '' }, 0);
     for (let i = 0; i < 10; i++) {
-      const ask = service.todos.openAsk({
+      const ask = service.todos.openMatter({
         id: `threshold-${i}`,
         projectId: 'threshold',
         sessionId: root,
@@ -414,7 +445,7 @@ test.each([3, 4, 20, 21])(
         );
         service.todos.updateTodo(todo, { state: 'done', report: 'x'.repeat(500) }, i);
       }
-      if (i === 0) service.todos.settleAsk(ask, 'done', 'Synthetic outcome', i);
+      if (i === 0) service.todos.settleMatter(ask, 'done', 'Synthetic outcome', i);
     }
     const [rpc, mcp] = (
       await Promise.all([

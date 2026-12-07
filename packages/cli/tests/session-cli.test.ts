@@ -30,6 +30,51 @@ describe('hyperneo send, question and build', () => {
       planSessionCommand(['send', 'neo:root', 'PR merged', '--kind', 'done'], 'worker')
     ).toHaveProperty('reason');
   });
+  test('send --check submits a verdict and named steps with the report text', () => {
+    expect(
+      planSessionCommand(
+        ['send', 'neo:root', '--check', 'pass', '--steps', 'a,b', 'Checked.'],
+        'worker'
+      )
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: {
+          to: 'neo:root',
+          text: 'Checked.',
+          check: { verdict: 'pass', stepIds: ['a', 'b'] },
+        },
+      },
+    });
+    for (const args of [
+      ['--check', 'unknown', '--steps', 'a', 'Checked.'],
+      ['--check', 'fail', '--steps', 'a,', 'Checked.'],
+      ['--check', 'fail', '--steps', 'a'],
+      ['Checked.', '--steps', 'a'],
+      ['--kind', 'done', '--check', 'pass', '--steps', 'a', 'Checked.'],
+      ['--check', 'pass', '--steps', 'a', '--kind', 'done', 'Checked.'],
+    ])
+      expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
+  });
+  test('send --breakdown submits a done report with structured steps', () => {
+    const steps = [{ title: 'Build', instruction: 'Update the reader', after: [] }];
+    const json = JSON.stringify(steps);
+    expect(
+      planSessionCommand(['send', 'neo:root', '--breakdown', json, 'Drafted.'], 'worker')
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: { to: 'neo:root', text: 'Drafted.', kind: 'done', steps },
+      },
+    });
+    for (const args of [
+      ['--breakdown', 'invalid JSON', 'Drafted.'],
+      ['--breakdown', '[]', 'Drafted.'],
+      ['--breakdown', json],
+      ['--kind', 'done', '--breakdown', json, 'Drafted.'],
+    ])
+      expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
+  });
   test('a misplaced --from flag fails instead of silently becoming report text', () => {
     for (const args of [
       ['send', 'neo:root', '--kind', 'done', '--from', 'copilot-cli:w1', 'shipped'],
@@ -95,6 +140,17 @@ describe('hyperneo send, question and build', () => {
       value: { name: 'system.restart.reserve', input: {} },
     });
     expect(planSessionCommand(['reserve-restart', 'force'], 'cli')).toHaveProperty('reason');
+  });
+
+  test('open accepts only the optional print flag', () => {
+    for (const args of [[], ['--print']]) {
+      expect(planSessionCommand(['open', ...args], 'cli')).toEqual({
+        value: { name: 'device.setup.link', input: {} },
+      });
+    }
+    for (const args of [['--remote'], ['--print', '--print']]) {
+      expect(planSessionCommand(['open', ...args], 'cli')).toHaveProperty('reason');
+    }
   });
   test('codex-setup uses the local operation and accepts exactly one optional flag', () => {
     for (const [flags, undo, noRemoteControl] of [
@@ -210,4 +266,62 @@ test('relay is not a session command', () => {
     ['relay', 'q', '--where', 'here', '--when', 'Monday', '--'],
   ])
     expect(planSessionCommand(args, 's')).toHaveProperty('reason');
+});
+
+describe('hyperneo usage', () => {
+  const now = Date.parse('2026-12-02T12:00:00.000Z');
+  test('defaults to the last 7 days by day and source', () => {
+    expect(planSessionCommand(['usage'], 'cli', now)).toEqual({
+      value: {
+        name: 'usage.query',
+        input: {
+          from: '2026-11-25T12:00:00.000Z',
+          to: '2026-12-02T12:00:00.000Z',
+          bucket: 'day',
+          groupBy: 'source',
+        },
+      },
+    });
+  });
+  test('passes range, bucket and split to usage.query', () => {
+    expect(
+      planSessionCommand(
+        [
+          'usage',
+          '--from',
+          '2026-12-01T00:00:00Z',
+          '--to',
+          '2026-12-02T00:00:00Z',
+          '--bucket',
+          'hour',
+          '--by',
+          'attribution',
+        ],
+        'cli',
+        now
+      )
+    ).toEqual({
+      value: {
+        name: 'usage.query',
+        input: {
+          from: '2026-12-01T00:00:00.000Z',
+          to: '2026-12-02T00:00:00.000Z',
+          bucket: 'hour',
+          groupBy: 'attribution',
+        },
+      },
+    });
+    expect(planSessionCommand(['usage', '--days', '1'], 'cli', now)).toMatchObject({
+      value: { input: { from: '2026-12-01T12:00:00.000Z' } },
+    });
+  });
+  test('an unknown flag, bucket or date is a usage error', () => {
+    expect(planSessionCommand(['usage', '--bucket', 'year'], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--by', 'driver'], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--from', 'soon'], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--days'], 'cli', now)).toHaveProperty('reason');
+    for (const days of ['Infinity', '1e9', '0', '-1', 'abc'])
+      expect(planSessionCommand(['usage', '--days', days], 'cli', now)).toHaveProperty('reason');
+    expect(planSessionCommand(['usage', '--verbose'], 'cli', now)).toHaveProperty('reason');
+  });
 });

@@ -1,5 +1,7 @@
+import { requireThinking, storedThinking } from '../thinking-level-write.ts';
+import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
 import { fillPrompt, SESSION_CLONE_BRIEF } from '@hyperneo/prompts';
-import { THINKING_LEVELS, type Session, type Space, type ThinkingLevel } from '@hyperneo/shared';
+import { type Session, type Space } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
@@ -26,7 +28,7 @@ const SpawnInputSchema = z
     brief: z.string().min(1).max(4000).optional(),
     title: z.string().min(1).max(200).optional(),
     model: z.string().min(1).optional(),
-    thinkingLevel: z.enum(THINKING_LEVELS).optional(),
+    thinkingLevel: ThinkingLevelSchema.optional(),
   })
   .strict();
 
@@ -163,9 +165,9 @@ export async function buildCloneParams(
       (!oxapHarness(parent.config.harness).thinking ||
         thinkingRefusal(parent.config.harness, thinkingLevel, input.model ?? parent.config.model))
         ? {}
-        : { thinkingLevel }),
+        : { thinkingLevel: thinkingLevel == null ? thinkingLevel : storedThinking(thinkingLevel) }),
       ...(input.model ? { model: input.model } : {}),
-      ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel as ThinkingLevel } : {}),
+      ...(input.thinkingLevel ? { thinkingLevel: requireThinking(input.thinkingLevel) } : {}),
     },
   };
 }

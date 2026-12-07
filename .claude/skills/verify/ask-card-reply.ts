@@ -71,7 +71,7 @@ try {
   });
   app.db.updateGlobalSettings({ language: 'en' });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({
+  store.openMatter({
     id: 'a-api', title: 'Draft the iOS API client', request: 'Synthetic ask menu parity',
     sessionId: root, projectId: null, originMessageId: null, createdAt: Date.now(),
   });
@@ -84,7 +84,7 @@ try {
     { stdout: 'inherit', stderr: 'inherit' }
   );
   assert.equal(await child.exited, 0, 'headless ask Reply journey');
-  assert.equal(store.getAsk('a-api')?.status, 'open');
+  assert.equal(store.getMatter('a-api')?.status, 'open');
   evidence.verified = true;
 } finally {
   front.stop(true);

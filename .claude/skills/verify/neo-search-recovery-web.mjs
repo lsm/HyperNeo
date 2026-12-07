@@ -7,7 +7,7 @@ export async function verifySearchRecovery(page, fixture, {phase,evidence,touch=
     const server=ws.connectToServer();
     ws.onMessage(raw=>{
       const request=JSON.parse(String(raw));
-      if(request.type==='REQ' && request.data?.name==='neo.ask.read') {
+      if(request.type==='REQ' && request.data?.name==='neo.matter.read') {
         if(fail){fail=false;ws.send(JSON.stringify({...request,id:randomUUID(),requestId:request.id,type:'RSP',data:undefined,error:'Synthetic retry read failure'}));return;}
         if(hold){held.push(()=>server.send(raw));return;}
       }

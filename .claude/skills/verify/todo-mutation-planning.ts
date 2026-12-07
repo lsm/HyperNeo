@@ -30,7 +30,7 @@ const transport = new WebSocketClientTransport({ createSocket: createLocalSocket
 hub.registerTransport(transport);
 const db = app.db.getDatabase(), store = new NeoAskTodoRepository(db), prepare = db.prepare.bind(db);
 let recording = false, mainSql = 0, announcements = 0;
-db.prepare = ((sql: string) => { if (recording && /neo_todos|neo_asks|neo_questions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
+db.prepare = ((sql: string) => { if (recording && /neo_todos|neo_matters|neo_questions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
 const off = hub.onEvent('neo.changed', () => { announcements++; });
 type Outcome = {ok: false; reason: string} | {ok: true; todo: NeoTodo; patch?: Partial<NeoTodo>; records?: string[]};
 const read: DbOp<{method: string; args: unknown[]}, Outcome> = {
@@ -47,7 +47,7 @@ try {
   const root = 'neo:10000000-0000-4000-8000-000000009015';
   await app.db.createSession({id:root,title:'Synthetic mutation planning',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
-  store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Planning only',request:'Preserve the card',createdAt:1});
+  store.openMatter({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Planning only',request:'Preserve the card',createdAt:1});
   const check = {pack:'coding',kind:'pr_merged',params:{urls:[]}};
   const first = store.addTodo('first','ask',{ approvedAt: 1,title:'Original title',doneWhen:'Merged',check,instruction:'Continue',named:null},1);
   const text = 'Complete stored report 🦊\n'.repeat(20000).trim();

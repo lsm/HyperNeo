@@ -12,16 +12,14 @@ function nextBlock(body: Body) {
   if (!invoke)
     return { type: 'tool_use', id: `toolu_${Date.now()}_search`, name: 'ToolSearch', input: { query: 'select:mcp__hyperneo-operations__invoke', max_results: 1 } };
   const wake = JSON.stringify(messages[wakeAt].content);
-  const [, goalId, runId] = /goalId ([^,]+), runId ([^, .\\"]+)/.exec(wake) ?? [];
+  const [, goalId] = /goalId ([^,]+), runId ([^, .\\"]+)/.exec(wake) ?? [];
   const step = messages.slice(wakeAt).flatMap((message) => (message.role === 'assistant' && Array.isArray(message.content) ? message.content : []))
     .filter((block) => block?.type === 'tool_use' && String(block.name).endsWith('hyperneo-operations__invoke')).length;
   const review = wake.includes('Journal entries since the previous review');
   const [, recipient] = /message\.send to (neo:[^ ,\\"]+)/.exec(wake) ?? [];
   const calls = [
-    { name: 'goal.journal.append', input: { goalId, runId, done: review ? 'Review: three readers arrived' : 'Posted the guide in two forums', effect: review ? 'yes' : 'Three readers arrived', worked: 'Forum posts with one example' } },
     ...(review
       ? [
-          { name: 'goal.session.update', input: { goalId, worksNote: 'Forum posts with one example bring readers.' } },
           ...(recipient ? [{ name: 'message.send', input: { to: recipient, kind: 'done', text: `Review of goal ${goalId}: forum posts with one example worked; three readers arrived.` } }] : [{ name: 'session.clone.return', input: { summary: `Review of goal ${goalId}: forum posts with one example worked; three readers arrived.` } }]),
         ]
       : []),

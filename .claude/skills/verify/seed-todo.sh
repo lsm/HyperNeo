@@ -12,9 +12,9 @@ NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 cat > "$RUN/pr.json" <<JSON
 {"url":"$PR","number":8,"state":"MERGED","createdAt":"$NOW","mergedAt":"$NOW","headRefOid":"aaa111","reviews":[],"statusCheckRollup":[],"title":"Demo"}
 JSON
-sqlite3 "$DB" "INSERT INTO neo_asks (id, session_id, title, request, status, repo, created_at, updated_at)
+sqlite3 "$DB" "INSERT INTO neo_matters (id, session_id, title, request, status, repo, created_at, updated_at)
   VALUES ('ask-verify', '$ROOT', 'Fix the demo loader', 'Fix the demo loader', 'open', $REPO_SQL, $NOW_MS, $NOW_MS);
-INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, state, report, created_at, updated_at, started_at)
+INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, state, report, created_at, updated_at, started_at)
   VALUES ('todo-verify', 'ask-verify', 1, 'Fix the loader', 'PR merged',
     '{\"pack\":\"coding\",\"kind\":\"pr_merged\",\"params\":{\"urls\":[\"$PR\"]}}', 'doing', 'Opened $PR for the loader fix.',
     $NOW_MS, $NOW_MS, $NOW_MS);

@@ -1,11 +1,14 @@
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { OPENCODE_DSH_OVERLAY } from '@hyperneo/shared/types/oxap-harnesses';
+import {
+  COPILOT_ADAPTER_PREFIX,
+  OPENCODE_DSH_OVERLAY,
+} from '@hyperneo/shared/types/oxap-harnesses';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { OpencodeProvider } from '../providers/opencode-provider.ts';
 import { type BinaryIdentity, type PreparedOxapBinary, prepareOxapBinary } from './oxap-binary.ts';
 import { OxapHubClient, type OxapHubClientOptions } from './oxap-hub-client.ts';
-import type { OxapHubConfig } from './oxap-hub-config.ts';
+import { hubRestartKey, type OxapHubConfig } from './oxap-hub-config.ts';
 import { createOxapQueryHub, type OxapQueryHub } from './oxap-query.ts';
 
 export interface OxapEngineOptions {
@@ -17,6 +20,7 @@ export interface OxapEngineOptions {
 
 type Slot = {
   key: string;
+  adapters: readonly string[];
   failed: boolean;
   client?: OxapHubClient;
   binary?: Extract<PreparedOxapBinary, { ok: true }>;
@@ -33,17 +37,15 @@ function validateIdentity(options: OxapEngineOptions): OxapEngineOptions {
 
 function hubLaunch(options: OxapEngineOptions) {
   return {
-    config: { adapters: options.hub.adapters },
-    args: [
-      'serve',
-      '--stdio',
-      '--config',
-      join(options.stateDirectory, 'oap-serve.json'),
-      '--session-history',
-      join(options.stateDirectory, 'session-history.jsonl'),
-      '--session-tool-sources',
-      join(options.stateDirectory, 'session-tool-sources'),
-    ],
+    config: {
+      agent: {
+        stdio: 'multi_session',
+        adapters: options.hub.adapters,
+        session_history: join(options.stateDirectory, 'session-history.jsonl'),
+        session_tool_sources: join(options.stateDirectory, 'session-tool-sources'),
+      },
+    },
+    args: ['serve', '--config', join(options.stateDirectory, 'oap-serve.json')],
     environment: options.hub.environment,
   };
 }
@@ -107,7 +109,7 @@ async function writeConfig(
 ): Promise<{ launch: OxapHubClientOptions; binary: typeof validated.binary }> {
   const { config, binary } = validated;
   try {
-    if (config.config.adapters.deepseek?.model_provider && config.environment.DSH_HOME) {
+    if (config.config.agent.adapters.deepseek?.model_provider && config.environment.DSH_HOME) {
       const home = config.environment.DSH_HOME;
       await mkdir(home, { recursive: true, mode: 0o700 });
       if ((await readdir(home)).includes('.credentials.yaml')) {
@@ -161,6 +163,15 @@ export class OxapEngine {
     return createOxapQueryHub(client, model);
   }
 
+  servesAdapter(name: string): boolean {
+    const slot = this.slot;
+    if (!slot || slot.failed) return true;
+    return (
+      slot.adapters.includes(name) ||
+      !slot.adapters.some((adapter) => adapter.startsWith(COPILOT_ADAPTER_PREFIX))
+    );
+  }
+
   isCurrentHub(client: OxapHubClient): boolean {
     const slot = this.slot;
     return !this.closed && !!slot && !slot.failed && slot.client === client;
@@ -170,12 +181,17 @@ export class OxapEngine {
     if (this.closed) throw new Error('OAP engine is closed');
     const options = await read();
     if (this.closed) throw new Error('OAP engine is closed');
-    const key = JSON.stringify(options);
+    const key = JSON.stringify({ ...options, hub: hubRestartKey(options.hub) });
     const previous = this.slot;
     if (previous && !previous.failed && previous.key === key) return previous.start;
     if (previous) previous.failed = true;
 
-    const slot: Slot = { key, failed: false, start: Promise.resolve(undefined as never) };
+    const slot: Slot = {
+      key,
+      adapters: Object.keys(options.hub.adapters),
+      failed: false,
+      start: Promise.resolve(undefined as never),
+    };
     this.slot = slot;
     slot.start = this.start(slot, options, previous);
     return slot.start;

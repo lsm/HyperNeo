@@ -1,5 +1,5 @@
+import { ThinkingLevelSchema } from './thinking-level-schema.ts';
 import { z } from 'zod';
-import { THINKING_LEVELS } from '@hyperneo/shared';
 import { WorkerIdentitySchema } from '../drivers/worker-identity-schema.ts';
 
 const QuestionResponse = z.object({
@@ -55,7 +55,7 @@ const SessionInfo = z.object({
   config: z.object({
     model: z.string(),
     provider: z.string().optional(),
-    thinkingLevel: z.enum(THINKING_LEVELS).optional(),
+    thinkingLevel: ThinkingLevelSchema.optional(),
   }),
   metadata: z.object({
     pendingModelSwitch: z.object({ model: z.string(), provider: z.string() }).nullable().optional(),

@@ -25,7 +25,7 @@ try{
  await app.db.createSession({id:root,title:'Synthetic settled questions',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  const db=app.db.getDatabase(),repo=new NeoRepository(db);repo.reserveBinding({sessionId:root,kind:'neo',projectId:null});assert.equal(repo.conversationId(),conversationId);
  const store=new NeoAskTodoRepository(db),askId='settled-preview',now=Date.now();
- store.openAsk({id:askId,title:'Synthetic settled questions',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history only',createdAt:now});
+ store.openMatter({id:askId,title:'Synthetic settled questions',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history only',createdAt:now});
  const full='## A settled decision\n\n'+('Synthetic context with **important choices**. ').repeat(60)+'\n\n| Choice | Outcome |\n| --- | --- |\n| Keep | Ready |\n\n[Safe source](https://example.test/decision)\n\n**Final detail 9098**';
  const draft={kind:'reply' as const,text:full,options:null,multiple:false,noLabel:null,yesLabel:null,document:'Literal original versions'};
  const answered=store.askQuestion('answered-long',askId,draft,now);store.answerQuestion(answered,'Keep the decision','chat',now+1);

@@ -464,7 +464,14 @@ test('Neo status facts share the serial metadata reader without transferring ask
       askOrigin: { sessionId: args.sessionId, messageId: 'message-1' },
     },
   ];
-  const facts = [{ sendStatus: 'consumed', processing: null, answered: true, messageDbId: null }];
+  const facts = [
+    {
+      sendStatus: 'consumed',
+      processing: null,
+      replyStatus: 'answered' as const,
+      messageDbId: null,
+    },
+  ];
   const first = reader.read(args),
     next = reader.readNeoMessageStatusFacts(refs);
   await tick();

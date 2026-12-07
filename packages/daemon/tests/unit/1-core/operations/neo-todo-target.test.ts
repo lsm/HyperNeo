@@ -25,7 +25,7 @@ function fixture(
   createTables(db);
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -99,6 +99,7 @@ function fixture(
     const reply = await handler({
       name: 'neo.todo.add',
       input: {
+        plan: false,
         after: [],
         askId: 'ask',
         title: 'Synthetic todo',
@@ -114,10 +115,12 @@ function fixture(
     const reply = await handler({
       name: 'neo.todo.add',
       input: {
+        plan: false,
         after: [],
         askId: 'ask',
         title: 'Running todo',
         check: pendingTodoCheck,
+        instruction: 'Finish the running work.',
         target: { verb: 'bind', ref },
       },
     });
@@ -229,9 +232,9 @@ describe('todo target identity at the MCP add door', () => {
   test('does not add a todo if the ask settles during target lookup', async () => {
     const f = fixture({
       beforeLookup: (todos) => {
-        const ask = todos.getAsk('ask')!;
+        const ask = todos.getMatter('ask')!;
         if (ask.status === 'open')
-          todos.settleAsk(ask, 'done', 'Settled during lookup', Date.now());
+          todos.settleMatter(ask, 'done', 'Settled during lookup', Date.now());
       },
     });
     try {

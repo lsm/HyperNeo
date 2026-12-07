@@ -40,7 +40,7 @@ for _ in $(seq 1 120); do
   sleep 0.25
 done
 rpc rpc:providers.create '{"params":{"providerId":"anthropic","displayName":"Anthropic (mock)","kind":"built_in","authType":"api_key","isEnabled":true,"isDefault":true,"sortOrder":0},"credentials":{"apiKey":"sk-devproxy-test-key"}}' > "$RUN/evidence/provider.json"
-SESSION=$(rpc rpc:session.create "{\"workspacePath\":\"$RUN/home\",\"worktreeMode\":\"direct\"}" | bun -e 'console.log(JSON.parse(await Bun.stdin.text()).reply.sessionId)')
+SESSION=$(rpc rpc:session.create "{\"config\":{\"provider\":\"anthropic\",\"model\":\"sonnet\",\"thinkingLevel\":\"off\"},\"workspacePath\":\"$RUN/home\",\"worktreeMode\":\"direct\"}" | bun -e 'console.log(JSON.parse(await Bun.stdin.text()).reply.sessionId)')
 WAIT=4
 [[ "$MODE" != slow && "$MODE" != timeout ]] || WAIT=47
 rpc rpc:message.send "{\"sessionId\":\"$SESSION\",\"content\":\"hello\"}" "$WAIT" > "$RUN/evidence/send.json"

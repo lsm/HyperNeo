@@ -11,6 +11,15 @@ report text, todo and question rows must come back with their pointer ids,
 the matched field and a snippet, answers must surface through the question
 pointer, and cursor paging must end with a null cursor.
 
+The helper also inserts a standalone card, answers it, and observes the indexed
+answer. The legacy RPC excludes that card from paginated trigram results and
+short-literal results. The matter RPC includes it in both paths, pages over it,
+and returns only its question pointer. `neo.question.get` reads its answer.
+The new matter reader maps nested todo and question identifiers and the old
+reader still returns the original shape. Inserts with no owner, both kinds of owner, or a todo
+on a standalone card must fail. The reproduction fails on the old schema
+because the standalone owner column is missing.
+
 During the searches, preparing card-index SQL on the main connection throws:
 the query must run on the reader thread (`card-search` operation in the SDK
 status worker), never on main. Evidence lands in

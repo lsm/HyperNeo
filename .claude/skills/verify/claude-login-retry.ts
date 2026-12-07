@@ -68,7 +68,7 @@ try {
   for (const server of registry.servers) await hub.request('mcp.registry.setEnabled', { id: server.id, enabled: false });
   const call = (name: string, input = {}) => hub.request<Record<string, unknown>>('operation.invoke', { name, input });
   await call('neo.preferences.set', { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' });
-  const { sessionId } = scenario === 'fail' ? await call('neo.open') : await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'home'), title: 'Claude login recovery proof', config: { model: 'haiku', provider: 'anthropic' } });
+  const { sessionId } = scenario === 'fail' ? await call('neo.open') : await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'home'), title: 'Claude login recovery proof', config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' } });
   assert(typeof sessionId === 'string');
   evidence.sessionId = sessionId; evidence.port = app.server.port;
   const agent = await app.sessionManager.getSessionForControl(sessionId); assert(agent);

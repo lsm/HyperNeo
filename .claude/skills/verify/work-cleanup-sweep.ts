@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
 import { todoEvidenceFile, workerWorkKey } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -54,7 +55,7 @@ try {
     if (key === 'todo') todoWorker = id;
   }
   const todos = new NeoAskTodoRepository(raw);
-  const ask = todos.openAsk({ id: 'sweep-ask', sessionId: root, projectId: null, originMessageId: null,
+  const ask = todos.openMatter({ id: 'sweep-ask', sessionId: root, projectId: null, originMessageId: null,
     title: 'Sweep proof', request: 'Retain active work', createdAt: Date.now() });
   const todo = todos.addTodo('sweep-todo', ask.id, { title: 'Finished worker', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   new NeoTodoSessionRepository(raw).create(todo.id, { verb: 'start', adapter: 'hyperneo' });
@@ -94,15 +95,14 @@ try {
   assert(existsSync(trees.todo), 'an unauthorized caller cannot release the worktree');
   evidence.first = await rpc();
   const first = evidence.first as { reply: { removed: { directory: string; reason: string }[]; kept: Record<string, string[]> } };
-  assert.deepEqual(first.reply.removed.toSorted((a, b) => a.directory.localeCompare(b.directory)), [
-    { directory: trees.todo, reason: 'todo done' },
-  ].toSorted((a, b) => a.directory.localeCompare(b.directory)));
+  assert.deepEqual(first.reply.removed, []);
+  assert(Object.values(first.reply.kept).some((kept) => kept.includes(trees.todo)));
   assert(first.reply.kept.error.includes(broken), 'listing failure is retained without aborting the sweep');
   assert.equal(existsSync(trees.clean), true, JSON.stringify(evidence.first));
   assert(first.reply.kept.not_started_by_us.includes(trees.clean));
-  assert.equal(existsSync(trees.todo), false, JSON.stringify(evidence.first));
+  assert.equal(existsSync(trees.todo), true, JSON.stringify(evidence.first));
   assert(raw.prepare('SELECT released_at FROM work_started_sessions WHERE id = ?').get(todoWorker));
-  assert(raw.prepare("SELECT 1 FROM pack_facts WHERE todo_id = ? AND pack = 'core' AND key = 'released'").get(todo.id));
+  assert.equal(app.db.getSession(todoWorker)?.status, 'archived');
   for (const path of [trees.unsaved, trees.live, unknown, humanCodex, humanClaude]) assert(existsSync(path), path);
   const receipt = JSON.stringify(evidence.first);
   assert(Object.entries(first.reply.kept).some(([reason, kept]) => reason.includes('changes') && kept.includes(trees.unsaved)), receipt);
@@ -112,22 +112,43 @@ try {
   evidence.second = await rpc();
   assert.equal(existsSync(trees.clean), true);
   assert((evidence.second as typeof first).reply.kept.not_started_by_us.includes(trees.clean));
+  const cleanupNotes = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND instr(payload, 'Work cleanup:') > 0");
+  const manualNotes = cleanupNotes.all().length;
+  assert.equal(manualNotes, 2, 'manual sweeps queue a cleanup digest');
   raw.prepare("UPDATE job_queue SET run_at = ? WHERE status = 'pending'").run(Date.now() + 2 * 86400000);
   const job = app.jobQueue.enqueue({ queue: 'work.cleanup.sweep', payload: {}, runAt: Date.now() });
   await app.jobProcessor.tick();
   await app.jobProcessor.stop();
-  evidence.dailyJob = app.jobQueue.getJob(job.id);
-  assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed');
+  const scheduledJob = app.jobQueue.getJob(job.id);
+  evidence.scheduledJob = scheduledJob;
+  assert(scheduledJob?.status === 'completed');
+  const { startedAt, completedAt } = scheduledJob;
+  assert(startedAt !== null && completedAt !== null);
   const next = app.jobQueue.listJobs({ queue: 'work.cleanup.sweep', status: 'pending' });
   assert.equal(next.length, 1);
-  assert(next[0].runAt >= Date.now() + 86300000);
-  evidence.nextDailyAt = next[0].runAt;
+  const nextRunAt = next[0].runAt;
+  const hourMs = 60 * 60 * 1000;
+  evidence.nextRun = { runAt: nextRunAt, delayFromCompletionMs: nextRunAt - completedAt, pendingCount: next.length };
+  assert(nextRunAt >= startedAt + hourMs && nextRunAt <= completedAt + hourMs,
+    `expected one-hour reschedule, got ${nextRunAt - completedAt} ms after the sweep`);
+  const scheduledNotes = cleanupNotes.all().length - manualNotes;
+  evidence.digests = { manual: manualNotes, scheduled: scheduledNotes };
+  assert.equal(scheduledNotes, 0, 'a scheduled sweep with no removals queues no cleanup digest');
+  const diskJob = requestWorkCleanupSweep(app.jobQueue);
+  assert(diskJob);
+  await app.jobProcessor.tick();
+  await app.jobProcessor.stop();
+  assert.equal(app.jobQueue.getJob(diskJob.id)?.status, 'completed');
+  const diskNotes = cleanupNotes.all().length - manualNotes;
+  evidence.digests = { manual: manualNotes, scheduled: scheduledNotes, disk: diskNotes };
+  assert.equal(diskNotes, 1, 'a low-disk sweep queues a cleanup digest');
+  assert.deepEqual(app.jobQueue.listJobs({ queue: 'work.cleanup.sweep', status: 'pending' }).map(({ id }) => id), [next[0].id]);
   for (const file of retainedEvidence) assert.equal(readFileSync(file, 'utf8'), 'Retained completion evidence');
   evidence.retainedEvidence = retainedEvidence;
   evidence.mailbox = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all();
   assert(JSON.stringify(evidence.mailbox).includes('Work cleanup:'), 'cleanup reaches the attention digest');
   evidence.retained = [trees.clean, trees.unsaved, trees.live, unknown, humanCodex, humanClaude].length;
-  console.log('PASS: RPC removed one finished worker worktree; retained an unmarked archived worktree and 5 live, unsaved, unknown or human folders; attention digest delivered; repeat sweep and daily job completed with one next-day run scheduled.');
+  console.log('PASS: the sweep archived a finished worker and retained all legacy checkouts. The scheduled job completed with one run queued an hour later.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/work-cleanup-sweep.json'), JSON.stringify(evidence, null, 2));

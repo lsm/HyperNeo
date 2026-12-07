@@ -108,7 +108,9 @@ describe('neoPlanLines', () => {
     const fitted = fitNeoPlanLines(lines, 400);
     expect(fitted.map((line) => line.id)).toEqual(['topics', ...asks.map((ask) => ask.id)]);
     for (const ask of asks)
-      expect(fitted.find((line) => line.id === ask.id)?.text).toContain(`neo.ask.read ${ask.id}`);
+      expect(fitted.find((line) => line.id === ask.id)?.text).toContain(
+        `neo.matter.read ${ask.id}`
+      );
     expect(lines.filter((line) => line.kind === 'todo')).toHaveLength(12);
   });
   test('retains details under budget and counts encoded bytes', () => {
@@ -132,7 +134,7 @@ describe('planNeoPlanContext', () => {
     const lines = neoPlanLines(asks, [todo('first')], []);
     const fitted = fitNeoPlanLines(lines, 1);
     const delta = planNeoPlanContext(lines, fitted, 'prompt');
-    expect(delta).toContain('neo.ask.read ask-0');
+    expect(delta).toContain('neo.matter.read ask-0');
     expect(delta).not.toContain('no longer open or pending');
   });
 

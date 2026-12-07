@@ -112,6 +112,35 @@ try {
   assert.deepEqual((await find({ id: 'desktop-open', limit: 1 })).map(({ ref }) => ref.id), [
     'desktop-open',
   ]);
+  const transcripts = join(home, '.cursor/projects', folder.slice(1).replace(/[^a-zA-Z0-9_-]/g, '-'), 'agent-transcripts');
+  const chat = join(transcripts, 'desktop-open');
+  mkdirSync(chat, { recursive: true });
+  const rows = [
+    { role: 'user', message: { content: [{ type: 'text', text: 'First question' }] } },
+    { role: 'assistant', message: { content: [{ type: 'text', text: 'First answer' }] } },
+    { role: 'assistant', message: { content: [{ type: 'tool_use', name: 'fixture' }] } },
+    { role: 'user', message: { content: [{ type: 'text', text: 'Second question' }] } },
+    { role: 'assistant', message: { content: [{ type: 'text', text: 'Second answer' }] } },
+  ];
+  const transcript = rows.map((row) => JSON.stringify(row)).join('\n') + '\n';
+  writeFileSync(join(chat, 'desktop-open.jsonl'), transcript);
+  writeFileSync(join(transcripts, 'desktop-child.jsonl'), transcript);
+  type History = Result<{ turns: { role: string; text: string }[]; nextCursor?: object; availability: string }>;
+  const newest = await rpc<History>('work.read', { sessionId: 'desktop-open', before: 1, after: 0 });
+  assert(newest.ok && newest.value.nextCursor, JSON.stringify(newest));
+  assert.deepEqual(newest.value.turns.map(({ role, text }) => [role, text]), [
+    ['user', 'Second question'], ['assistant', 'Second answer'],
+  ]);
+  const older = await rpc<History>('work.read', {
+    sessionId: 'desktop-open', before: 1, after: 0, cursor: newest.value.nextCursor,
+  });
+  assert(older.ok && older.value.availability === 'complete', JSON.stringify(older));
+  assert.deepEqual(older.value.turns.map(({ text }) => text), ['First question', 'First answer']);
+  const missing = await rpc<History>('work.read', { sessionId: 'desktop-archived' });
+  assert(missing.ok && missing.value.availability === 'reply_unavailable', JSON.stringify(missing));
+  const child = await rpc<History>('work.read', { sessionId: 'desktop-child' });
+  assert(!child.ok && child.reason === 'not_found', JSON.stringify(child));
+  assert.equal(readFileSync(join(chat, 'desktop-open.jsonl'), 'utf8'), transcript);
   assert.deepEqual(readFileSync(`${state}-wal`), wal);
   fixture.exec('ALTER TABLE composerHeaders RENAME COLUMN recency TO unused_recency');
   const [broken, unrelated] = await Promise.allSettled([

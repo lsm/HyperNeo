@@ -34,9 +34,10 @@ export interface OxapSettingsDeps {
   readonly writeProvider: (id: string, configJson: string) => Promise<void>;
   readonly key: (providerId: string) => Promise<string | undefined>;
   readonly install: (installed: OxapHubBinary | undefined) => Promise<OxapHubBinary>;
-  readonly engine: Pick<OxapEngine, 'restart'>;
+  readonly engine: Pick<OxapEngine, 'restart' | 'servesAdapter'>;
   readonly stateDirectory: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly copilotModels: () => Promise<readonly string[]>;
 }
 
 type Records = readonly Pick<ProviderRecord, 'providerId' | 'configJson'>[];
@@ -66,7 +67,7 @@ async function isExecutableFile(path: string): Promise<boolean> {
 
 export async function detectOxapExecutable(harness: OxapHarnessId): Promise<string | undefined> {
   const codex = harness === 'oxap-codex';
-  const name = codex ? 'codex' : 'dsh';
+  const name = codex ? 'codex' : harness === 'oxap-copilot' ? 'copilot' : 'dsh';
   const command = codex ? codexCommand() : name;
   for (const path of [
     codex ? process.env.CODEX_CLI_PATH : undefined,
@@ -85,12 +86,14 @@ async function checkExecutable(plan: Plan) {
   if (!executable) return { value: plan };
   const { path, harness } = executable;
   const codex = harness === 'oxap-codex';
-  const label = codex ? 'Codex CLI' : 'DeepSeek harness';
+  const copilot = harness === 'oxap-copilot';
+  const name = codex ? 'codex' : copilot ? 'copilot' : 'dsh';
+  const label = codex ? 'Codex CLI' : copilot ? 'Copilot CLI' : 'DeepSeek harness';
   if (!(await isExecutableFile(path))) {
     return { reason: `${label} path "${path}" must point to an executable file.` };
   }
   const args = codex ? ['app-server', '--help'] : ['--help'];
-  const signature = codex ? /Usage:\s+codex app-server\b/ : /Usage:\s+dsh\b/;
+  const signature = codex ? /Usage:\s+codex app-server\b/ : new RegExp(`Usage:\\s+${name}\\b`);
   try {
     const { stdout } = await probeExecutable(path, args, {
       env: { PATH: process.env.PATH, HOME: process.env.HOME },
@@ -101,7 +104,7 @@ async function checkExecutable(plan: Plan) {
     if (signature.test(stdout)) return { value: plan };
   } catch {}
   return {
-    reason: `"${path}" did not respond as the ${label}. Enter the path to ${codex ? 'codex' : 'dsh'}.`,
+    reason: `"${path}" did not respond as the ${label}. Enter the path to ${name}.`,
   };
 }
 
@@ -144,9 +147,17 @@ function hubOptions(
   deps: OxapSettingsDeps,
   records: Records,
   keys: Record<string, string | undefined>,
-  binary: OxapHubBinary
+  binary: OxapHubBinary,
+  copilotModels: readonly string[]
 ): OxapEngineOptions {
-  const hub = buildHubConfig(records, OXAP_HARNESSES, deps.environment, keys, deps.stateDirectory);
+  const hub = buildHubConfig(
+    records,
+    OXAP_HARNESSES,
+    deps.environment,
+    keys,
+    deps.stateDirectory,
+    copilotModels
+  );
   if ('reason' in hub) throw new Error(hub.reason);
   return {
     binaryPath: binary.path,
@@ -161,7 +172,8 @@ export const readHubOptions = (superpipe({})('oxap.hub.inputs') as PipelineAPI)
   .pipe((deps: OxapSettingsDeps) => deps.records(), 'deps', 'records')
   .pipe(readKeys, ['records', 'deps'], 'keys')
   .pipe(currentBinary, 'deps', 'binary')
-  .pipe(hubOptions, ['deps', 'records', 'keys', 'binary'], 'options')
+  .pipe((deps: OxapSettingsDeps) => deps.copilotModels(), 'deps', 'copilotModels')
+  .pipe(hubOptions, ['deps', 'records', 'keys', 'binary', 'copilotModels'], 'options')
   .endAsync('options') as (deps: OxapSettingsDeps) => Promise<OxapEngineOptions>;
 
 const SaveInput = z.object({
@@ -219,13 +231,18 @@ function planSave(input: Save, records: ProviderRecord[]) {
   return { value: { id: record.id, configJson, next, executable } };
 }
 
-function checkHub(plan: Plan, keys: Record<string, string | undefined>, deps: OxapSettingsDeps) {
+async function checkHub(
+  plan: Plan,
+  keys: Record<string, string | undefined>,
+  deps: OxapSettingsDeps
+) {
   const hub = buildHubConfig(
     plan.next,
     OXAP_HARNESSES,
     deps.environment,
     keys,
-    deps.stateDirectory
+    deps.stateDirectory,
+    await deps.copilotModels()
   );
   return 'reason' in hub ? hub : { value: plan };
 }

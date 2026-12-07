@@ -61,13 +61,21 @@ export const acceptWorkDeliveryInput = defineDbOp({
 export const recordWorkDeliveryOutcome = defineDbOp({
   name: 'work.deliveryInput.recordOutcome',
   mode: 'write',
-  run: (db: Database, { id, outcome, now }: { id: string; outcome: Outcome; now: number }) => {
+  run: (
+    db: Database,
+    { id, outcome, now }: { id: string; outcome: Outcome; now: number },
+    changes
+  ) => {
+    const delivered = 'ref' in outcome;
     const updated = db
-      .prepare(`UPDATE work_delivery_inputs SET outcome = ?, observed_at = ?
+      .prepare(`UPDATE work_delivery_inputs SET outcome = ?, observed_at = ?,
+        change_seq = CASE WHEN ? THEN
+          (SELECT COALESCE(MAX(change_seq), 0) + 1 FROM work_delivery_inputs) END
       WHERE id = ? AND outcome IS NULL`)
-      .run(JSON.stringify(outcome), now, id);
+      .run(JSON.stringify(outcome), now, delivered ? 1 : 0, id);
     if (updated.changes !== 1)
       throw new Error('Delivery input is missing or already acknowledged.');
+    if (delivered) changes.notifyChange('work_delivery_inputs');
   },
 });
 
@@ -110,21 +118,21 @@ export class WorkDeliveryInputRepository {
     return (this.db.prepare(sql).all(...params) as (InputRow & { seq: number })[]).map(readInput);
   }
 
-  queuedFor(todoId: string, message: string, ref: WorkRef) {
-    return gatewayFor(this.db).run(findWorkDeliveryInput, { todoId, message, ref });
+  queuedFor(todoId: string, messages: readonly string[], ref: WorkRef) {
+    return gatewayFor(this.db).run(findWorkDeliveryInput, { todoId, messages, ref });
   }
 
   openWorkerRefs(): { ref: WorkRef; lastActivityAt: number | null }[] {
     const rows = this.db
       .prepare(`WITH workers(ref) AS (
           SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref'))
-            FROM neo_asks a JOIN neo_todos t ON t.ask_id = a.id
+            FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
             JOIN work_delivery_inputs d ON d.todo_id = t.id
             WHERE a.status = 'open'
               AND t.state NOT IN ('done', 'removed')
           UNION
           SELECT s.ref
-            FROM neo_asks a JOIN neo_todos t ON t.ask_id = a.id
+            FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
             JOIN neo_todo_sessions s ON s.todo_id = t.id
             WHERE a.status = 'open'
               AND t.state NOT IN ('done', 'removed')
@@ -150,15 +158,19 @@ export class WorkDeliveryInputRepository {
 export const findWorkDeliveryInput = defineDbOp({
   name: 'work.deliveryInput.find',
   mode: 'read',
-  run: (db: Database, input: { todoId: string; message: string; ref: WorkRef }) =>
-    new WorkDeliveryInputRepository(db)
-      .list(input.todoId)
-      .findLast(
-        (row) =>
-          row.message === input.message.trim() &&
-          row.target.verb === 'send' &&
-          row.target.ref.adapter === input.ref.adapter &&
-          row.target.ref.id === input.ref.id &&
-          row.target.ref.daemon === input.ref.daemon
-      ) ?? null,
+  run: (db: Database, input: { todoId: string; messages: readonly string[]; ref: WorkRef }) => {
+    const messages = input.messages.map((message) => message.trim());
+    return (
+      new WorkDeliveryInputRepository(db)
+        .list(input.todoId)
+        .findLast(
+          (row) =>
+            messages.includes(row.message) &&
+            row.target.verb === 'send' &&
+            row.target.ref.adapter === input.ref.adapter &&
+            row.target.ref.id === input.ref.id &&
+            row.target.ref.daemon === input.ref.daemon
+        ) ?? null
+    );
+  },
 });

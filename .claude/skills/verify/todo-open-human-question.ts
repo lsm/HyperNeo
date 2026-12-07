@@ -42,7 +42,7 @@ try {
   assert(JSON.stringify(questionDescription).includes('an open linked card blocks manual todo completion'));
   evidence.push({ doneDescription, questionDescription });
   const store = service.todos;
-  store.openAsk({ id: 'ask', projectId: null, sessionId: sender, originMessageId: null, title: 'Synthetic question', request: 'Keep the answer visible', createdAt: 1 });
+  store.openMatter({ id: 'ask', projectId: null, sessionId: sender, originMessageId: null, title: 'Synthetic question', request: 'Keep the answer visible', createdAt: 1 });
   for (const id of ['live', 'legacy', 'removed']) store.addTodo(id, 'ask', { title: id, doneWhen: 'Complete', check: null, instruction: null, named: null }, 1);
   const ask = async (todoId: string) => { const result = await rpc('neo.question.ask', { askId: 'ask', todoId, kind: 'reply', text: `Answer ${todoId}?`, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'absent') } } }); assert.equal(result.ok, true, JSON.stringify(result)); return result.question.id as string; };
   const questionId = await ask('live');

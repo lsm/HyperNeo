@@ -179,16 +179,21 @@ at the unchanged deadline. The fixture prints
 attended run.
 The Desktop tests cover refusal while a guardian is active or releasing,
 suppression on a locked launch and after owner input or a crash, and admitting
-workers again after an unlock.
+workers again after an unlock. With an injected idle clock and paused time, they
+also check that owner-input suppression refuses before 600 seconds even when the
+input clock was already idle (an event tap disabled without input), refuses after
+later input until a full 600 idle seconds pass, and then admits a worker without
+a manual unlock. An ordinary locked launch requires both 600 seconds since
+launch and 600 seconds of input idle time. After a guardian crash or a restart
+following an unclean Desktop exit, workers remain refused until manual unlock.
 
 ## Attended signed Desktop checks
 
 Use a signed Apple Silicon build on an Apple Silicon Mac and a signed Intel
 build on an Intel Mac. Run each with the owner present, Locked Use installed
 alongside OpenAI, and Accessibility and Input Monitoring granted. Save the
-active unlock rule before and after. Launch Desktop while unlocked or unlock it
-manually once if it was launched from a locked screen. When inducing owner input,
-use the physical keyboard or pointing device.
+active unlock rule before and after. Start with Desktop open and the Mac
+unlocked. When inducing owner input, use the physical keyboard or pointing device.
 
 Retain the Desktop log entries prefixed `Locked Use`, which include
 `allow_answered`, `owner_input`, the guardian's `ended` reason and suppression
@@ -219,17 +224,30 @@ they never reach the guardian. The diagnostics contain no UI values or input.
    relock while the guardian is still exiting. Use the mouse and one or two
    password characters, first without Return and then with Return. Confirm that
    the guardian disarms and the log records zero further HyperNeo Allow replies
-   until a normal manual unlock. With an external display attached, watch both
+   until both 10 minutes have passed since suppression began and 10 continuous
+   minutes have passed without input. Touch the mouse shortly before the
+   deadline and confirm the wait restarts. After both intervals, a new worker
+   unlocks automatically without a manual password unlock and the log records
+   `Locked Use suppression cleared after idle`. With an external display attached, watch both
    displays from owner input until the lock screen takes over. There should be
    no desktop flash on either display. Check the same handoff for idle expiry
    and for an orderly stop or guardian stdin close.
 3. Request a second worker while the first owns the Mac and again while it is
    releasing. Confirm both requests are refused. Interrupt a session with
    owner input and immediately request another session. Confirm refusal and zero
-   approvals. After manual unlock, run two clean sessions without owner input
+   approvals. After a manual unlock or the idle timeout, run two clean sessions without owner input
    and confirm each works and relocks.
 4. Confirm the full password unlocks normally with Locked Use idle and while
    suppressed, clearing suppression. Confirm OpenAI Locked Use works before a
    HyperNeo session, during HyperNeo suppression and after a HyperNeo session.
    During suppression, confirm there are no HyperNeo Allow replies and that
    OpenAI relocks normally. Compare the saved rule with the active rule.
+5. Quit Desktop normally. With the Mac locked, launch the signed test build
+   without local keyboard or pointer input. Request Calculator through a worker
+   immediately and check for `screen_locked`. Wait for 10 minutes after launch
+   and 10 continuous minutes of physical input idle time. Repeat the Calculator
+   action and read its result through Desktop. Check that the cover appeared,
+   the Mac relocked, and the log records `Locked Use suppression cleared after idle`.
+   On the test instance, repeat after terminating Desktop without shutdown.
+   After both intervals, confirm the same action still returns `screen_locked`.
+   Unlock with the password, lock again, and confirm the Calculator action works.

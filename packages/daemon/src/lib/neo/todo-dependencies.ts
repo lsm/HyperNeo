@@ -11,7 +11,14 @@ import {
 export type NeoTodoEdge = Pick<
   NeoTodo,
   'id' | 'askId' | 'position' | 'dependsOn' | 'state' | 'startedAt' | 'replacedBy'
->;
+> &
+  Partial<Pick<NeoTodo, 'wait'>>;
+
+export function neoTodoWaitsOn(todo: Partial<Pick<NeoTodo, 'wait'>> | null | undefined) {
+  const until = todo?.wait?.until;
+  const id = until?.pack === 'core' && until.kind === 'todo_done' ? until.params?.todoId : null;
+  return typeof id === 'string' && id.trim() ? id : null;
+}
 
 export function neoTodoDependencyNodes(todos: readonly NeoTodoEdge[]): DependencyNode[] {
   return todos.map((todo) => ({ id: todo.id, dependsOn: todo.dependsOn ?? [] }));
@@ -62,9 +69,17 @@ function liveDependencyNodes(
   available: readonly NeoTodoEdge[]
 ): DependencyNode[] {
   const live = new Set(available.map((todo) => todo.id));
-  return neoTodoDependencyNodes(todos)
-    .filter((node) => live.has(node.id))
-    .map((node) => ({ ...node, dependsOn: node.dependsOn?.filter((id) => live.has(id)) }));
+  return todos
+    .filter((todo) => live.has(todo.id))
+    .map((todo) => {
+      const waited = neoTodoWaitsOn(todo);
+      return {
+        id: todo.id,
+        dependsOn: [...(todo.dependsOn ?? []), ...(waited ? [waited] : [])].filter((id) =>
+          live.has(id)
+        ),
+      };
+    });
 }
 
 export const planNeoTodoDependencies = (superpipe({})('neo.todo.plan-dependencies') as PipelineAPI)

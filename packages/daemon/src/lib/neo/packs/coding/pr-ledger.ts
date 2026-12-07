@@ -1,3 +1,4 @@
+import { WorkRefSchema } from '../../../drivers/types.ts';
 import { CODING_DAEMON_MERGE_MAX_ATTEMPTS } from './daemon-merge-attempt.ts';
 import { codingNoChecksNeedsHuman } from './daemon-merge-gates.ts';
 import { codingHumanHandoffs } from './human-merge-notice.ts';
@@ -262,6 +263,57 @@ export type CodingLedgerRow = {
   findings?: string[];
 };
 
+export function settleCodingLedgerRows(input: {
+  rows: readonly CodingLedgerRow[];
+  before: ReadonlyMap<number, CodingPrState>;
+  failedThreads: readonly number[];
+  handedOff: readonly { repo: string; number: number; head: string }[];
+  needsHuman: (repo: string) => boolean;
+}): CodingLedgerRow[] {
+  return input.rows
+    .map((row) => {
+      const prior = input.before.get(row.number);
+      return input.failedThreads.includes(row.number) &&
+        prior &&
+        !['closed', 'merged'].includes(prior) &&
+        !THREAD_STATE_PRECEDENCE.includes(row.state)
+        ? { ...row, state: prior }
+        : row;
+    })
+    .map((row) =>
+      ['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state) &&
+      input.needsHuman(row.repo) &&
+      input.handedOff.some(
+        (prior) => prior.repo === row.repo && prior.number === row.number && prior.head === row.head
+      )
+        ? { ...row, state: 'waiting_human' as const }
+        : row
+    );
+}
+
+export function planCodingTerminalEvents(input: {
+  rows: readonly CodingLedgerRow[];
+  before: ReadonlyMap<number, CodingPrState>;
+  activatedAt: number;
+}): { events: CodingPrTransition[]; transitions: CodingPrTransition[] } {
+  const events: CodingPrTransition[] = [];
+  const transitions: CodingPrTransition[] = [];
+  for (const row of input.rows) {
+    const from = input.before.get(row.number);
+    if (from && from !== row.state) {
+      events.push({ ...row, from });
+      transitions.push({ ...row, from });
+    } else if (
+      !from &&
+      ['merged', 'closed'].includes(row.state) &&
+      row.closedAt !== null &&
+      row.closedAt >= input.activatedAt
+    )
+      events.push({ ...row, from: row.state });
+  }
+  return { events, transitions };
+}
+
 export function planCodingLedgerRead(
   raw: unknown,
   now: number,
@@ -407,6 +459,7 @@ export class CodingPrLedgerRepository {
   daemonMerge(
     change:
       | { kind: 'list' }
+      | { kind: 'merged_head'; url: string }
       | { kind: 'limits' }
       | { kind: 'failures'; url: string; head: string }
       | { kind: 'retry'; url: string; head: string; at: number }
@@ -415,16 +468,20 @@ export class CodingPrLedgerRepository {
       | { kind: 'finish'; url: string; head: string; commit: string; at: number }
       | { kind: 'notified'; url: string; head: string; at: number }
   ) {
-    const target = 'url' in change ? [change.url, change.head] : [];
+    const target = 'head' in change ? [change.url, change.head] : [];
     const attempt = 'actor' in change ? [...target, change.actor, change.at] : [];
     const columns = `url, head, actor, started_at AS startedAt, merge_commit AS mergeCommit, merged_at AS mergedAt, notified_at AS notifiedAt, (SELECT error FROM pack_coding_daemon_merge_failures f WHERE f.url=pack_coding_daemon_merges.url AND f.head=pack_coding_daemon_merges.head AND f.started_at=pack_coding_daemon_merges.started_at) AS error`;
     const failureWindow =
       'confirmed_open=1 AND started_at>COALESCE((SELECT at FROM pack_coding_daemon_merge_retries n WHERE n.url=pack_coding_daemon_merge_failures.url AND n.head=pack_coding_daemon_merge_failures.head),-1)';
     const statement =
-      change.kind === 'list'
+      change.kind === 'list' || change.kind === 'merged_head'
         ? {
-            sql: `SELECT ${columns} FROM pack_coding_daemon_merges WHERE notified_at IS NULL ORDER BY started_at`,
-            args: [],
+            sql: `SELECT ${columns} FROM pack_coding_daemon_merges WHERE ${
+              change.kind === 'list'
+                ? 'notified_at IS NULL ORDER BY started_at'
+                : 'url=? AND merge_commit IS NOT NULL ORDER BY merged_at DESC LIMIT 1'
+            }`,
+            args: change.kind === 'list' ? [] : [change.url.toLowerCase()],
           }
         : change.kind === 'retry'
           ? {
@@ -554,8 +611,19 @@ export class CodingPrLedgerRepository {
   read(method: 'lastReads'): Promise<ReturnType<CodingPrLedgerRepository['lastReads']>>;
   read(method: 'list'): Promise<ReturnType<CodingPrLedgerRepository['list']>>;
   read(method: 'humanHandoffs'): Promise<ReturnType<CodingPrLedgerRepository['humanHandoffs']>>;
-  read(method: 'lastReads' | 'list' | 'humanHandoffs') {
+  read(
+    method: 'finishedWorktreeOwners'
+  ): Promise<ReturnType<CodingPrLedgerRepository['finishedWorktreeOwners']>>;
+  read(method: 'lastReads' | 'list' | 'humanHandoffs' | 'finishedWorktreeOwners') {
     return gatewayFor(this.db).call(codingLedgerReads, method);
+  }
+
+  mergedHead(url: string): string | null {
+    return this.daemonMerge({ kind: 'merged_head', url })[0]?.head ?? null;
+  }
+
+  readMergedHead(url: string) {
+    return gatewayFor(this.db).call(codingLedgerReads, 'mergedHead', url);
   }
 
   recordStage(fact: CodingStageFact, at = Date.now()): boolean {
@@ -713,25 +781,13 @@ export class CodingPrLedgerRepository {
             .all(repo) as { number: number; state: CodingPrState }[]
         ).map((row) => [row.number, row.state])
       );
-      rows = rows.map((row) =>
-        failedThreads.includes(row.number) &&
-        before.has(row.number) &&
-        !['closed', 'merged'].includes(before.get(row.number)!) &&
-        !THREAD_STATE_PRECEDENCE.includes(row.state)
-          ? { ...row, state: before.get(row.number)! }
-          : row
-      );
-      const handedOff = this.humanHandoffs();
-      rows = rows.map((row) =>
-        ['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state) &&
-        codingNoChecksNeedsHuman(this.policy(row.repo), 0) &&
-        handedOff.some(
-          (prior) =>
-            prior.repo === row.repo && prior.number === row.number && prior.head === row.head
-        )
-          ? { ...row, state: 'waiting_human' }
-          : row
-      );
+      rows = settleCodingLedgerRows({
+        rows,
+        before,
+        failedThreads,
+        handedOff: this.humanHandoffs(),
+        needsHuman: (target) => codingNoChecksNeedsHuman(this.policy(target), 0),
+      });
       this.upsert(rows, now, observedAt);
       this.db
         .prepare(
@@ -742,26 +798,18 @@ export class CodingPrLedgerRepository {
       const activation = this.db
         .prepare('SELECT activated_at FROM pack_coding_pr_event_state WHERE id=1')
         .get() as { activated_at: number };
-      for (const row of rows) {
-        const from = before.get(row.number);
-        if (
-          from === row.state ||
-          (!from &&
-            (!['merged', 'closed'].includes(row.state) ||
-              row.closedAt === null ||
-              row.closedAt < activation.activated_at))
-        )
-          continue;
+      const planned = planCodingTerminalEvents({
+        rows,
+        before,
+        activatedAt: activation.activated_at,
+      });
+      for (const event of planned.events)
         this.db
           .prepare(
             'UPDATE pack_coding_pr_ledger SET terminal_event_json = ?, told_at = NULL WHERE repo = ? AND number = ?'
           )
-          .run(JSON.stringify({ ...row, from: from ?? row.state }), row.repo, row.number);
-      }
-      return rows.flatMap((row) => {
-        const from = before.get(row.number);
-        return from && from !== row.state ? [{ ...row, from }] : [];
-      });
+          .run(JSON.stringify(event), event.repo, event.number);
+      return planned.transitions;
     })();
   }
 
@@ -992,6 +1040,20 @@ export class CodingPrLedgerRepository {
     );
   }
 
+  finishedWorktreeOwners() {
+    const rows = this.db
+      .prepare(`SELECT DISTINCT terminal.owner FROM pack_coding_pr_ledger terminal
+      WHERE terminal.state IN ('merged', 'closed') AND terminal.owner IS NOT NULL
+        AND json_extract(terminal.owner, '$.daemon') IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pack_coding_pr_ledger live
+          WHERE live.state NOT IN ('merged', 'closed')
+            AND json_extract(live.owner, '$.adapter') = json_extract(terminal.owner, '$.adapter')
+            AND json_extract(live.owner, '$.id') = json_extract(terminal.owner, '$.id')
+            AND json_extract(live.owner, '$.daemon') IS NULL)`)
+      .all() as { owner: string }[];
+    return rows.map(({ owner }) => WorkRefSchema.parse(JSON.parse(owner)));
+  }
+
   list(): (CodingLedgerRow & { stateSince: number; readAt: number })[] {
     const rows = this.db
       .prepare(
@@ -1177,6 +1239,7 @@ export const codingLedgerReads = defineRepositoryOp(
   [
     'lastReads',
     'list',
+    'finishedWorktreeOwners',
     'humanHandoffs',
     'readHealth',
     'healthDelivery',
@@ -1184,5 +1247,6 @@ export const codingLedgerReads = defineRepositoryOp(
     'readStageFacts',
     'readPostedReview',
     'readReviewCommentHold',
+    'mergedHead',
   ] as const
 );

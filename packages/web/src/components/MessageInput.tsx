@@ -1,3 +1,4 @@
+import { useSignal } from '@preact/signals';
 import { generateUUID } from '@hyperneo/shared';
 import { isOxapHarness, oxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type {
@@ -47,7 +48,16 @@ import {
   putVoiceRecord,
   type VoiceRecordEntry,
 } from '../lib/voice/voice-audio-store.ts';
-import { runVoiceSubmit, type VoiceSubmitResult } from '../lib/voice/voice-submit-pipeline.ts';
+import { t } from '../lib/i18n/index.ts';
+import {
+  disconnectAwareVoiceDelay,
+  VOICE_DISCONNECTED_HANDOFF,
+} from '../lib/voice/voice-reconnect.ts';
+import {
+  requestVoiceTranscription,
+  runVoiceSubmit,
+  type VoiceSubmitResult,
+} from '../lib/voice/voice-submit-pipeline.ts';
 import type { VoiceSubmitMode } from '../lib/voice/voice-submit-routing.ts';
 import {
   enqueueTranscript,
@@ -100,29 +110,6 @@ const COMPOSER_CHAR_LIMIT = 100000;
 const QUEUE_FETCH_LIMIT = 1000;
 const QUEUE_EVENT_REFRESH_DEBOUNCE_MS = 300;
 const QUEUE_FALLBACK_POLL_MS = 5000;
-
-const VOICE_DISCONNECTED_HANDOFF = 'Voice submit handed off to the reconnect outbox';
-
-function disconnectAwareDelay(ms: number): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let unsubscribe: (() => void) | null = null;
-    const settle = (failed: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      unsubscribe?.();
-      if (failed) reject(new Error(VOICE_DISCONNECTED_HANDOFF));
-      else resolve();
-    };
-    const timer = setTimeout(() => settle(false), ms);
-    unsubscribe = connectionState.subscribe((state) => {
-      if (state !== 'connected') settle(true);
-    });
-    if (settled) unsubscribe();
-    if (!connectionManager.getHubIfConnected()) settle(true);
-  });
-}
 
 interface VoicePayloadSnapshot {
   before: string;
@@ -186,6 +173,7 @@ interface MessageInputProps {
     deliveryMode?: MessageDeliveryMode
   ) => Promise<void | boolean>;
   disabled?: boolean;
+  voiceCaptureDisabled?: boolean;
   onOpenTools?: () => void;
   agentMentionCandidates?: Array<{ id: string; name: string }>;
   placeholder?: string;
@@ -213,6 +201,7 @@ export default function MessageInput({
   imagesSupported = !isOxapHarness(harness),
   onSend,
   disabled,
+  voiceCaptureDisabled = disabled,
   onOpenTools,
   coordinatorMode = false,
   coordinatorSwitching = false,
@@ -249,7 +238,13 @@ export default function MessageInput({
     };
   }, []);
 
-  const { content, setContent, clear: clearDraft, holdDraftAdoption } = useInputDraft(sessionId);
+  const {
+    content,
+    setContent,
+    clear: clearDraft,
+    clearSubmitted,
+    holdDraftAdoption,
+  } = useInputDraft(sessionId);
   const contentRef = useRef(content);
   contentRef.current = content;
   const pendingModelSwitch = store?.sessionInfo.value?.metadata?.pendingModelSwitch ?? null;
@@ -260,7 +255,7 @@ export default function MessageInput({
     switching: modelSwitching,
     loading: modelLoading,
     switchModel,
-  } = useModelSwitcher(sessionId, pendingModelSwitch);
+  } = useModelSwitcher(sessionId, pendingModelSwitch, store?.sessionInfo.value?.config);
   const clientName = isOxapHarness(harness) ? oxapHarness(harness).label : 'This client';
   const modelName =
     currentModelInfo?.name || currentModel || store?.sessionInfo.value?.config.model;
@@ -289,12 +284,9 @@ export default function MessageInput({
     handlePaste,
   } = useFileAttachments(sessionId, pendingAttachmentKey);
   const { handleInterrupt } = useInterrupt({ sessionId });
-  const [isTranscribing, setIsTranscribing] = useState(false);
+  const transcribing = useSignal<{ id: string; mode: VoiceSubmitMode }[]>([]);
   const [resendingVoiceRecordId, setResendingVoiceRecordId] = useState<string | null>(null);
-  const [hasPendingAutoSend, setHasPendingAutoSend] = useState(false);
-  const voiceRecorder = useVoiceRecorder(sessionId, {
-    autoAdopt: !isTranscribing && !hasPendingAutoSend,
-  });
+  const voiceRecorder = useVoiceRecorder(sessionId);
   const voiceSettings = globalSettings.value?.voice;
   const voiceEnabled = voiceSettings?.enabled ?? false;
   const voiceConfigured = (() => {
@@ -316,12 +308,9 @@ export default function MessageInput({
       voiceRecorder.durationLimitHit) &&
     voiceTargetReady;
   const voiceSupported = isVoiceRecordingSupported();
+  const showRecordingControls = voiceRecorder.isRecording && !voiceRecorder.isStarting;
   const voiceActive =
-    voiceRecorder.isStarting ||
-    voiceRecorder.isRecording ||
-    isTranscribing ||
-    voiceRecorder.durationLimitHit;
-  const showRecordingControls = voiceActive && !voiceRecorder.isStarting;
+    voiceRecorder.isStarting || voiceRecorder.isRecording || voiceRecorder.durationLimitHit;
 
   useEffect(() => {
     registerDropTarget?.((files) => {
@@ -481,7 +470,6 @@ export default function MessageInput({
   }, [voiceActive]);
 
   const startRecording = useCallback(async () => {
-    if (isTranscribing || resendingVoiceRecordId !== null) return;
     if (!voiceSupported) {
       toast.error('Voice input requires HTTPS or localhost browser access');
       return;
@@ -502,9 +490,8 @@ export default function MessageInput({
         toast.error(error instanceof Error ? error.message : 'Voice input failed to start');
       }
     }
-  }, [isTranscribing, resendingVoiceRecordId, voiceRecorder, voiceSupported, sessionId]);
+  }, [voiceRecorder, voiceSupported, sessionId]);
 
-  const pendingAutoSendRef = useRef<{ sessionId: string; mode: VoiceSubmitMode } | null>(null);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   const recordingSessionRef = useRef<string | null>(null);
@@ -522,7 +509,7 @@ export default function MessageInput({
     }
   });
 
-  const deliverUnmountedTranscript = useCallback(
+  const deliverVoiceTranscript = useCallback(
     async (
       targetSessionId: string,
       transcript: string,
@@ -582,7 +569,7 @@ export default function MessageInput({
       const deliveryMode: MessageDeliveryMode = mode === 'queue' ? 'defer' : 'immediate';
       let sent: void | boolean;
       try {
-        sent = await payload.send(content, payload.images, deliveryMode);
+        sent = await payload.send(content.trim(), payload.images, deliveryMode);
       } catch {
         return stageFallback('Voice send failed — transcript saved to the session draft');
       }
@@ -592,17 +579,7 @@ export default function MessageInput({
       if (payload.images && payload.images.length > 0) {
         removeDeliveredComposerAttachments(targetSessionId, payload.images);
       }
-      if (payload.full.trim().length > 0) {
-        const hub = connectionManager.getHubIfConnected();
-        if (hub) {
-          try {
-            await hub.request('session.clearInputDraftIf', {
-              sessionId: targetSessionId,
-              expected: payload.full,
-            });
-          } catch {}
-        }
-      }
+      await clearSubmitted(targetSessionId, payload.full);
       return {
         ok: true,
         durable: true,
@@ -611,7 +588,7 @@ export default function MessageInput({
           mode === 'queue' ? 'Voice transcript queued for the next turn' : 'Voice transcript sent',
       };
     },
-    []
+    [clearSubmitted]
   );
 
   const interpretVoiceSubmit = useCallback(
@@ -649,27 +626,20 @@ export default function MessageInput({
         return;
       }
       const outcome = result.outcome;
-      if (outcome.kind === 'insert') {
+      if (outcome.kind === 'insert' && !outcome.autoSend) {
         const fullyInserted = insertTranscript(outcome.transcript);
         if (!fullyInserted) {
           toast.info('Composer draft is full — recording kept for resend');
           return;
         }
-        if (outcome.autoSend) {
-          pendingAutoSendRef.current = {
-            sessionId: followUp.targetSessionId,
-            mode: followUp.mode,
-          };
-          setHasPendingAutoSend(true);
-        }
         await deleteVoiceRecord(result.recordId);
         return;
       }
-      if (outcome.kind === 'deliver-unmounted') {
-        const delivered = await deliverUnmountedTranscript(
+      if (outcome.kind === 'deliver-unmounted' || outcome.kind === 'insert') {
+        const delivered = await deliverVoiceTranscript(
           followUp.targetSessionId,
           outcome.transcript,
-          outcome.mode,
+          followUp.mode,
           followUp.payload
         );
         if (delivered.ok) {
@@ -703,7 +673,7 @@ export default function MessageInput({
       }
       toast.info(outcome.reason);
     },
-    [insertTranscript, deliverUnmountedTranscript]
+    [insertTranscript, deliverVoiceTranscript]
   );
 
   const captureVoicePayload = useCallback((): VoicePayloadSnapshot => {
@@ -723,12 +693,12 @@ export default function MessageInput({
 
   const stopAndTranscribe = useCallback(
     async (mode: VoiceSubmitMode = 'stay') => {
-      if (isTranscribing) return;
       if (!voiceRecorder.isRecording && !voiceRecorder.durationLimitHit) return;
       const targetSessionId = recordingSessionRef.current ?? sessionId;
+      recordingSessionRef.current = null;
       const payload = captureVoicePayload();
       const recordId = generateUUID();
-      setIsTranscribing(true);
+      transcribing.value = [...transcribing.peek(), { id: recordId, mode }];
       markVoiceAudioBusy(recordId);
       beginInteractiveVoiceSubmit();
       try {
@@ -742,7 +712,8 @@ export default function MessageInput({
             stopRecording: async () => stoppedRecording,
             deleteRecord: async () => true,
             generateId: () => recordId,
-            delay: disconnectAwareDelay,
+            transcribe: (recording) => requestVoiceTranscription(recording, recordId),
+            delay: disconnectAwareVoiceDelay,
             isMounted: () => mountedRef.current,
             currentSessionId: () => sessionIdRef.current,
           }
@@ -759,18 +730,16 @@ export default function MessageInput({
             'Voice recording saved — transcript will be restored to the draft when reconnected'
           );
         } else {
-          await voiceRecorder.cancel();
           toast.error(error instanceof Error ? error.message : 'Voice transcription failed');
         }
       } finally {
         endInteractiveVoiceSubmit();
         unmarkVoiceAudioBusy(recordId);
-        recordingSessionRef.current = null;
-        setIsTranscribing(false);
+        transcribing.value = transcribing.peek().filter(({ id }) => id !== recordId);
         void refreshPendingVoiceAudio();
       }
     },
-    [captureVoicePayload, interpretVoiceSubmit, isTranscribing, voiceRecorder, sessionId]
+    [captureVoicePayload, interpretVoiceSubmit, voiceRecorder, sessionId, transcribing]
   );
 
   const cancelRecording = useCallback(() => {
@@ -804,7 +773,7 @@ export default function MessageInput({
 
   const handleVoiceAudioResend = useCallback(
     async (entry: VoiceRecordEntry) => {
-      if (resendingVoiceRecordId !== null || isTranscribing) return;
+      if (resendingVoiceRecordId !== null) return;
       if (isVoiceAudioBusy(entry.id)) return;
       const payload = captureVoicePayload();
       const recording = recordingFromEntry(entry);
@@ -819,7 +788,8 @@ export default function MessageInput({
             putRecord: async () => true,
             deleteRecord: async () => true,
             generateId: () => entry.id,
-            delay: disconnectAwareDelay,
+            transcribe: (recording) => requestVoiceTranscription(recording, entry.id),
+            delay: disconnectAwareVoiceDelay,
             isMounted: () => mountedRef.current,
             currentSessionId: () => sessionIdRef.current,
           }
@@ -846,7 +816,7 @@ export default function MessageInput({
         void refreshPendingVoiceAudio();
       }
     },
-    [captureVoicePayload, interpretVoiceSubmit, isTranscribing, resendingVoiceRecordId]
+    [captureVoicePayload, interpretVoiceSubmit, resendingVoiceRecordId]
   );
 
   const handleVoiceAudioDelete = useCallback(async (entry: VoiceRecordEntry) => {
@@ -1039,15 +1009,14 @@ export default function MessageInput({
 
   const handleSubmit = useCallback(
     async (deliveryMode: MessageDeliveryMode = 'immediate') => {
-      if (disabled || (textOnly && attachments.length > 0)) {
+      if (
+        disabled ||
+        (textOnly && attachments.length > 0) ||
+        transcribing.peek().some(({ mode }) => mode !== 'stay')
+      ) {
         return;
       }
-      if (
-        isTranscribing ||
-        voiceRecorder.isRecording ||
-        voiceRecorder.isStarting ||
-        voiceRecorder.durationLimitHit
-      ) {
+      if (voiceRecorder.isRecording || voiceRecorder.isStarting || voiceRecorder.durationLimitHit) {
         return;
       }
       const outgoing = extractOutgoingMessage();
@@ -1099,22 +1068,12 @@ export default function MessageInput({
       agentWorking,
       queuedForNextTurn.length,
       refreshQueuedMessages,
-      isTranscribing,
+      transcribing,
       voiceRecorder.isRecording,
       voiceRecorder.isStarting,
       voiceRecorder.durationLimitHit,
     ]
   );
-
-  useEffect(() => {
-    if (pendingAutoSendRef.current !== null && !voiceActive) {
-      const pending = pendingAutoSendRef.current;
-      pendingAutoSendRef.current = null;
-      setHasPendingAutoSend(false);
-      if (pending.sessionId === sessionId)
-        void handleSubmit(pending.mode === 'queue' ? 'defer' : 'immediate');
-    }
-  }, [voiceActive, handleSubmit, content, sessionId]);
 
   const refHandleKeyDown = referenceAutocomplete.handleKeyDown;
   const cmdHandleKeyDown = commandAutocomplete.handleKeyDown;
@@ -1246,6 +1205,11 @@ export default function MessageInput({
             />
           )}
 
+          {transcribing.value.length > 0 && (
+            <span role="status" data-testid="voice-transcribing" class="text-xs text-fg-muted">
+              {t('composer.transcribing')}
+            </span>
+          )}
           <div class="flex items-end gap-3">
             <InputActionsMenu
               isOpen={actionsMenu.isOpen}
@@ -1288,6 +1252,7 @@ export default function MessageInput({
                 void handleSubmit('immediate');
               }}
               disabled={disabled || voiceRecorder.isStarting}
+              submitDisabled={transcribing.value.some(({ mode }) => mode !== 'stay')}
               placeholder={placeholderProp ?? getPlaceholderForSessionType(sessionType)}
               showAgentMentionAutocomplete={showAgentMentionAutocomplete}
               agentMentionCandidates={filteredAgentMentionCandidates}
@@ -1335,7 +1300,6 @@ export default function MessageInput({
               }
               textareaRef={textareaInputRef}
               transparent={true}
-              transcribing={isTranscribing}
               recordingCursor={
                 voiceActive
                   ? (voiceRecorder.recordingCursor ?? {
@@ -1348,8 +1312,6 @@ export default function MessageInput({
                 showRecordingControls ? (
                   <VoiceWaveform
                     getLevel={voiceRecorder.getLevel}
-                    isRecording={voiceRecorder.isRecording}
-                    isTranscribing={isTranscribing}
                     onCancel={cancelRecording}
                     startedAt={voiceRecorder.recordingStartedAt}
                   />
@@ -1363,7 +1325,6 @@ export default function MessageInput({
                       onClick={() => {
                         void stopAndTranscribe();
                       }}
-                      disabled={isTranscribing || !voiceRecorder.isRecording}
                       aria-label="Stop recording and transcribe"
                       title="Stop recording and transcribe"
                       class="grid h-9 w-9 place-items-center rounded-full bg-danger shadow-[0_2px_10px_rgba(239,68,68,0.4)] hover:bg-danger disabled:cursor-not-allowed disabled:opacity-50"
@@ -1380,7 +1341,6 @@ export default function MessageInput({
                             onClick={() => {
                               void stopAndTranscribe('queue');
                             }}
-                            disabled={isTranscribing || !voiceRecorder.isRecording}
                             aria-label="Stop, transcribe and queue"
                             title="Stop, transcribe and queue for next turn"
                             class="grid h-9 w-9 place-items-center rounded-full border border-blue-400/30 bg-accent/10 text-accent-soft hover:bg-accent/20 hover:text-accent-soft active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1405,7 +1365,6 @@ export default function MessageInput({
                           onClick={() => {
                             void stopAndTranscribe('send');
                           }}
-                          disabled={isTranscribing || !voiceRecorder.isRecording}
                           aria-label="Stop, transcribe and steer"
                           title="Stop, transcribe and steer the current turn"
                           class="grid h-9 w-9 place-items-center rounded-full bg-warning text-on-warning hover:bg-warning active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1431,7 +1390,6 @@ export default function MessageInput({
                         onClick={() => {
                           void stopAndTranscribe('send');
                         }}
-                        disabled={isTranscribing || !voiceRecorder.isRecording}
                         aria-label="Stop, transcribe and send"
                         title="Stop, transcribe and send"
                         class="grid h-9 w-9 place-items-center rounded-full bg-accent text-accent-fg hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1459,9 +1417,7 @@ export default function MessageInput({
                       if (voiceRecorder.isStarting) cancelRecording();
                       else void handleVoiceClick();
                     }}
-                    disabled={
-                      !voiceRecorder.isStarting && (disabled || resendingVoiceRecordId !== null)
-                    }
+                    disabled={!voiceRecorder.isStarting && voiceCaptureDisabled}
                     title={
                       voiceRecorder.isStarting
                         ? 'Cancel microphone startup'

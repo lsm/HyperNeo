@@ -1,4 +1,4 @@
-import type { Session, ThinkingLevel } from '@hyperneo/shared';
+import type { Session, Thinking } from '@hyperneo/shared';
 import { oxapThinkingOptions } from '@hyperneo/shared/types/oxap-harnesses';
 import { findInModels, getAvailableModels } from '../model-service.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -27,8 +27,8 @@ export interface RuntimeSettings {
   readonly queryActive: boolean;
   readonly model: string | null;
   readonly provider: string | null;
-  readonly thinkingLevel: ThinkingLevel | null;
-  readonly thinkingOptions: Array<{ value: ThinkingLevel; label: string }>;
+  readonly thinkingLevel: Thinking | null;
+  readonly thinkingOptions: Array<{ value: Thinking; label: string }>;
 }
 
 export interface RuntimeSettingsReadDependencies {

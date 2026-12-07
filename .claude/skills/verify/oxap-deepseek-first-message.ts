@@ -213,14 +213,14 @@ async function verify() {
     workspacePath: workspace,
     title: 'Synthetic DeepSeek first message',
     ...(go ? { harness } : {}),
-    config: { provider: providerId, model },
+    config: { provider: providerId, model, thinkingLevel: 'off' },
   });
   if (mode === 'routed' || mode === 'routed-with-key') {
     const createSdk = () => hub.request<{ sessionId: string }>('session.create', {
       workspacePath: workspace,
       title: 'Synthetic DeepSeek Claude Code override',
       harness: 'sdk',
-      config: { provider: 'deepseek', model },
+      config: { provider: 'deepseek', model, thinkingLevel: 'off' },
     });
     if (mode === 'routed') {
       await assert.rejects(createSdk(), /Claude Code needs DEEPSEEK_API_KEY/);
@@ -298,7 +298,7 @@ async function verify() {
   const status = await client.request('work.status', { session_id: sessionId });
   if (routed) {
     const document = readFileSync(join(run, 'data/oap/oap-serve.json'), 'utf8');
-    const entry = JSON.parse(document).adapters.deepseek;
+    const entry = JSON.parse(document).agent.adapters.deepseek;
     assert.equal(entry.model_provider, route);
     assert(entry.environment.includes('DSH_HOME'));
     assert(!entry.environment.includes('OPENCODE_API_KEY'));
@@ -309,8 +309,8 @@ async function verify() {
   }
   if (unkeyedRoute) {
     const document = JSON.parse(readFileSync(join(run, 'data/oap/oap-serve.json'), 'utf8'));
-    assert.equal(document.adapters.deepseek, undefined);
-    assert.equal(document.adapters.opencode.provider, 'opencode-go');
+    assert.equal(document.agent.adapters.deepseek, undefined);
+    assert.equal(document.agent.adapters.opencode.provider, 'opencode-go');
     evidence.unkeyedRouteOmitted = true;
   }
   const nativeId = app.db.getSession(sessionId)?.sdkSessionId;

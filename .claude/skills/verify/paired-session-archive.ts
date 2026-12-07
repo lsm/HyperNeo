@@ -1,0 +1,314 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
+import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import type { Result, WorkArchived, WorkUnarchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+const fixtures = join(run, 'fixtures');
+const root = 'neo:archive-proof';
+const desktopId = 'local_archive-proof';
+const desktopUnarchive = process.argv.includes('--desktop-unarchive');
+const ref = (id: string) => ({ adapter: 'hyperneo', id });
+const now = new Date().toISOString();
+const session = {
+  title: 'Archive proof',
+  createdAt: now,
+  lastActiveAt: now,
+  status: 'active' as const,
+  config: { queryMode: 'manual' as const },
+  metadata: { messageCount: 0, totalTokens: 0, totalCost: 0 },
+};
+const start = async () => {
+  const app = await createDaemonApp({
+    config: getConfig({
+      host: '127.0.0.1',
+      port: 0,
+      dbPath: join(run, 'data/daemon.db'),
+      workspaceRoot: run,
+    }),
+    verbose: false,
+  });
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  assert(app.server.port > 0 && app.server.port !== 8399);
+  return app;
+};
+
+function connect(port: number, dir: string) {
+  const url = `ws://127.0.0.1:${port}/ws`;
+  const hub = new MessageHub({ defaultSessionId: 'global' });
+  const transport = new WebSocketClientTransport({
+    url,
+    createSocket: (url) => createLocalSocket(url, join(dir, 'data/local-rpc.credential')),
+    autoReconnect: false,
+  });
+  hub.registerTransport(transport);
+  return {
+    url,
+    open: () => transport.initialize(),
+    rpc: <T>(method: string, input: unknown) => hub.request<T>(method, input),
+    async close() {
+      await transport.close();
+      hub.cleanup();
+    },
+  };
+}
+
+async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
+  const raw = app.db.getDatabase();
+  for (const id of [root, 'doing', 'running', 'unowned'])
+    await app.db.createSession({ ...session, id, workspacePath: run });
+  for (const id of ['doing', 'running', 'finished']) recordWorkerStarted(raw, ref(id));
+  recordWorkerStarted(raw, { adapter: 'claude-desktop', id: desktopId });
+  raw
+    .prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
+    .run(JSON.stringify({ status: 'processing' }), 'running');
+  const todos = new NeoAskTodoRepository(raw);
+  const ask = todos.openMatter({
+    id: 'guard',
+    sessionId: root,
+    projectId: null,
+    originMessageId: null,
+    title: 'Keep working',
+    request: 'Keep working',
+    createdAt: Date.now(),
+  });
+  const todo = todos.addTodo(
+    'guard-todo',
+    ask.id,
+    { title: 'Doing todo', doneWhen: 'Done', instruction: null, named: null, check: null },
+    Date.now()
+  );
+  todos.updateTodo(todo, { state: 'doing' }, Date.now());
+  new NeoTodoSessionRepository(raw).bind(todo.id, ref('doing'), Date.now());
+
+  mkdirSync(fixtures);
+  execFileSync('git', ['init', '-q', '-b', 'dev'], { cwd: fixtures });
+  execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'Fixture'], {
+    cwd: fixtures,
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 'Archive proof',
+      GIT_AUTHOR_EMAIL: 'proof@example.com',
+      GIT_COMMITTER_NAME: 'Archive proof',
+      GIT_COMMITTER_EMAIL: 'proof@example.com',
+    },
+  });
+  const origin = join(run, 'origin.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'dev', origin], { cwd: run });
+  execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: fixtures });
+  execFileSync('git', ['push', '-qu', 'origin', 'dev'], { cwd: fixtures });
+  const worktree = await app.sessionManager.getWorktreeManager().createWorktree({
+    sessionId: 'finished',
+    repoPath: fixtures,
+  });
+  assert(worktree?.worktreePath);
+  writeFileSync(join(worktree.worktreePath, 'draft.txt'), 'Preserve this draft');
+  await app.db.createSession({
+    ...session,
+    id: 'finished',
+    workspacePath: worktree.worktreePath,
+    worktree,
+  });
+  await app.db.saveUserMessage('finished', {
+    type: 'user',
+    uuid: crypto.randomUUID(),
+    session_id: 'finished',
+    parent_tool_use_id: null,
+    inputKind: 'human',
+    message: { role: 'user', content: 'Keep this conversation' },
+  });
+}
+
+if (process.argv.includes('--owner')) {
+  const desktopRecords = join(
+    process.env.HOME!, 'Library/Application Support/Claude/claude-code-sessions/account/scope'
+  );
+  mkdirSync(desktopRecords, { recursive: true });
+  writeFileSync(
+    join(desktopRecords, desktopId + '.json'),
+    JSON.stringify({
+      sessionId: desktopId,
+      title: 'Claude Desktop archive proof',
+      isArchived: desktopUnarchive,
+    })
+  );
+  const owner = await start();
+  try {
+    await seedOwner(owner);
+    const stop = new Promise<void>((done) => process.once('SIGTERM', done));
+    process.send!(owner.server.port);
+    await stop;
+  } finally {
+    await owner.cleanup();
+  }
+  process.exit(0);
+} else {
+  const evidence: Record<string, unknown> = {};
+  mkdirSync(join(run, 'evidence'));
+  writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  writeFileSync(join(run, 'bin/script'), '#!/bin/sh\nsleep 12\nexit 1\n', { mode: 0o700 });
+  writeFileSync(
+    join(run, 'bin/claude'),
+    '#!/bin/sh\ncase "$1" in\nagents) echo "[]"; exit 0 ;;\n-p) exit 0 ;;\nesac\nexit 1\n',
+    { mode: 0o700 }
+  );
+  const dir = join(run, 'b');
+  for (const part of ['data', 'home', 'tmp']) mkdirSync(join(dir, part), { recursive: true });
+  const ownerArgs = [import.meta.path, '--owner', ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
+  const child = spawn(process.execPath, ownerArgs, {
+    env: {
+      ...process.env,
+      HOME: join(dir, 'home'),
+      TMPDIR: join(dir, 'tmp'),
+      HYPERNEO_DATA_DIR: join(dir, 'data'),
+    },
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+  const exited = new Promise((done) => child.once('close', done));
+  let caller: Awaited<ReturnType<typeof start>> | undefined;
+  let local: ReturnType<typeof connect> | undefined;
+  let owner: ReturnType<typeof connect> | undefined;
+  const client = new Client({ name: 'paired-archive-proof', version: '1' });
+  try {
+    const ownerPort = await new Promise<number>((done, fail) => {
+      const timer = setTimeout(() => fail(new Error('Owner startup timed out')), 30_000);
+      child.once('message', (port) => {
+        clearTimeout(timer);
+        done(Number(port));
+      });
+      child.once('close', (code) => {
+        clearTimeout(timer);
+        fail(new Error(`Owner exited with ${code}`));
+      });
+      child.once('error', fail);
+    });
+    caller = await start();
+    await caller.db.createSession({ ...session, id: root, workspacePath: run });
+    new NeoRepository(caller.db.getDatabase()).reserveBinding({
+      sessionId: root,
+      kind: 'neo',
+      projectId: null,
+    });
+    const registry = caller.sessionManager.getOperationRegistry();
+    const server = createOperationMcpServer(
+      () => registry,
+      () => ({ role: 'neo', sessionId: root })
+    );
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.instance.connect(serverTransport);
+    await client.connect(clientTransport);
+    local = connect(caller.server.port, run);
+    owner = connect(ownerPort, dir);
+    await Promise.all([local.open(), owner.open()]);
+    const pairing = await owner.rpc<{ ok: boolean; approval: string; code: string }>(
+      'operation.invoke',
+      {
+        name: 'device.pair.create',
+        input: { kind: 'daemon' },
+      }
+    );
+    assert(pairing.ok && pairing.approval === 'approved');
+    const attached = await local.rpc<{ kind: string }>('operation.invoke', {
+      name: 'daemon.attach',
+      input: { daemonId: 'paired-owner', url: owner.url, code: pairing.code },
+    });
+    assert.equal(attached.kind, 'attached');
+    evidence.attached = attached.kind;
+
+    const call = async <T>(name: string, input: unknown): Promise<T> => {
+      const reply = await client.callTool({ name: 'invoke', arguments: { name, input } });
+      assert(!reply.isError, JSON.stringify(reply));
+      const content = reply.content as { text: string }[];
+      return JSON.parse(content[0].text);
+    };
+    const paired = (id: string) => ({ ...ref(id), daemon: 'paired-owner' });
+    const getStatus = async (id: string) =>
+      (await owner!.rpc<{ session: { status: string } }>('session.get', { sessionId: id })).session
+        .status;
+    const archive = async (id: string) => {
+      const result = await call<Result<WorkArchived>>('neo.session.archive', { ref: paired(id) });
+      evidence[id] = { result, status: await getStatus(id) };
+      return result;
+    };
+    const follow = await call('neo.session.follow', { session: paired('finished') });
+    const stop = await call('work.stop', { ref: paired('finished') });
+    const remoteControl = await call('work.remoteControl', { ref: paired('finished') });
+    evidence.lifecycle = { follow, stop, remoteControl };
+    assert.deepEqual(stop, { ok: true, value: { stopped: false } });
+    assert.equal((remoteControl as { reason: string }).reason, 'unsupported');
+    await assert.rejects(
+      () =>
+        remoteDaemons.invoke('paired-owner', 'neo.session.follow', { session: ref('finished') }),
+      /Operation neo.session.follow is not available to a paired daemon device/
+    );
+    evidence.directPeerFollow = 'forbidden';
+
+    const archived = await archive('finished');
+    assert(archived.ok && archived.value.archived, JSON.stringify(archived));
+    assert.equal(await getStatus('finished'), 'archived');
+    const kept = archived.value.worktree;
+    assert(
+      kept && !kept.removed && kept.reason?.match(/uncommitted changes/i),
+      JSON.stringify(archived)
+    );
+    assert.equal(readFileSync(join(kept.directory, 'draft.txt'), 'utf8'), 'Preserve this draft');
+    const conversation = await owner.rpc('message.sdkMessages', { sessionId: 'finished' });
+    assert(JSON.stringify(conversation).includes('Keep this conversation'));
+    for (const [id, reason] of [
+      ['doing', 'live_todo'],
+      ['running', 'busy'],
+      ['unowned', 'not_started_by_us'],
+    ]) {
+      const result = await archive(id);
+      assert(!result.ok, JSON.stringify(result));
+      assert.equal(result.reason, reason, JSON.stringify(result));
+      assert.equal(await getStatus(id), 'active');
+    }
+    const onward = await remoteDaemons.invoke('paired-owner', 'neo.session.archive', {
+      ref: { ...ref('finished'), daemon: 'another-daemon' },
+    });
+    evidence.onward = onward;
+    assert.equal((onward as { reason: string }).reason, 'invalid_place');
+    const desktop = await call<Result<WorkArchived | WorkUnarchived>>(
+      desktopUnarchive ? 'neo.session.unarchive' : 'neo.session.archive',
+      { ref: { adapter: 'claude-desktop', id: desktopId, daemon: 'paired-owner' } }
+    );
+    evidence.desktopHandoff = desktop;
+    assert(!desktop.ok && desktop.reason === 'not_delivered', JSON.stringify(desktop));
+    assert.match(desktop.detail, /Desktop handoff failed/);
+    console.log(
+      'PASS: one archive receipt, one kept dirty worktree, one retained conversation, and five lifecycle refusals.'
+    );
+  } finally {
+    try {
+      remoteDaemons.forget('paired-owner');
+      await Promise.all([client.close(), local?.close(), owner?.close()]);
+      await caller?.cleanup();
+    } finally {
+      child.kill('SIGTERM');
+      const deadline = setTimeout(() => child.kill('SIGKILL'), 10_000);
+      const exit = await exited;
+      clearTimeout(deadline);
+      evidence.ownerExit = exit;
+      writeFileSync(join(run, 'evidence/archive.json'), JSON.stringify(evidence, null, 2));
+      assert.equal(exit, 0, 'Owner daemon did not stop cleanly');
+    }
+  }
+}

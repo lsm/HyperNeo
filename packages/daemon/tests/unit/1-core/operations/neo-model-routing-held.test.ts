@@ -194,7 +194,7 @@ describe('the attention sweep with model-routing on', () => {
     thinking = undefined;
     runMigrations(db, () => {});
     createTables(db);
-    new NeoAskTodoRepository(db).openAsk({
+    new NeoAskTodoRepository(db).openMatter({
       id: 'ask-1',
       title: 'Cache layer',
       request: 'Build the cache layer',
@@ -335,7 +335,7 @@ describe('the attention sweep with model-routing on', () => {
   });
 
   test('an onHold rule naming the held line with its effort applies to the worker', async () => {
-    thinking = 'think24k';
+    thinking = 'high';
     db.prepare(
       `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
        VALUES ('model-routing', 'global', '', 'onHold', ?, 'human', 1)`

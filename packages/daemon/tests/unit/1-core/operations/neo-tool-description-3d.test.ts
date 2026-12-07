@@ -21,7 +21,7 @@ const moved = [
   {
     file: 'packs/coding/home/github.ts',
     name: 'neo.home.github',
-    text: 'After local setup, propose a private GitHub neo-home once on an open root-Neo ask using askId. Without GitHub it stays local; repeats reuse the stored proposal, including Keep local. To create and push, pass questionId only: requires the human to pick Create private repo on the exact daemon-bound card. External creation is reserved once; creation_unconfirmed needs human reconciliation and never replays. Does not clone or change existing origin. Root Neo or local human only.',
+    text: 'After local setup, propose a private GitHub neo-home once on an open root-Neo matter using askId. Without GitHub it stays local; repeats reuse the stored proposal, including Keep local. To create and push, pass questionId only: requires the human to pick Create private repo on the exact daemon-bound card. External creation is reserved once; creation_unconfirmed needs human reconciliation and never replays. Does not clone or change existing origin. Root Neo or local human only.',
   },
   {
     file: 'home/operations.ts',
@@ -67,12 +67,12 @@ const moved = [
   {
     file: 'packs/coding/pr-file-operation.ts',
     name: 'neo.coding.pr.file',
-    text: 'Attach a complete PR file as an immutable document, never a diff. Owner Neo only. Pass an ask/todo context, GitHub owner/repo#N or PR URL, listed path, current 40-hex headSha and a stable requestId. Reuse the UUID only for identical inputs; a changed head/path/PR needs a fresh UUID. Returns an ArtifactRef usable in neo.question.ask artifacts. Explain changes in card text.',
+    text: 'Attach a complete PR file as an immutable document, never a diff. Owner Neo only. Pass a matter/todo context, GitHub owner/repo#N or PR URL, listed path, current 40-hex headSha and a stable requestId. Reuse the UUID only for identical inputs; a changed head/path/PR needs a fresh UUID. Returns an ArtifactRef usable in neo.question.ask artifacts. Explain changes in card text.',
   },
   {
     file: 'packs/coding/project-tree-operations.ts',
     name: 'neo.project.move',
-    text: 'Move an avatar under another parent or root, preserving its asks and context. Any local session; refuses cycles and stale revisions.',
+    text: 'Move an avatar under another parent or root, preserving its matters and context. Any local session; refuses cycles and stale revisions.',
   },
   {
     file: 'packs/coding/project-tree-operations.ts',
@@ -92,7 +92,7 @@ const moved = [
   {
     file: 'packs/coding/smoke-operation.ts',
     name: 'neo.coding.smoke',
-    text: 'Record the assigned independent QA actor’s post-deploy smoke or explicit inapplicability. Reads actual merged-head and running-build containment facts; a failure is recorded for follow-up without changing the todo’s declared completion check. Does not merge, deploy or restart anything.',
+    text: 'Record the assigned independent QA actor’s post-deploy smoke or explicit inapplicability. Reads actual merged-head and running-build containment facts; when the HyperNeo desktop app runs beside that daemon, its build must contain the merge too (`desktop_app_must_contain_merge` otherwise); a failure is recorded for follow-up without changing the todo’s declared completion check. Does not merge, deploy or restart anything.',
   },
   {
     file: 'peer-operations.ts',
@@ -122,12 +122,12 @@ const moved = [
   {
     file: 'project-forget-operation.ts',
     name: 'neo.project.forget',
-    text: 'Delete a project at the human’s request: its workspace aliases and row go, so its repositories leave the PR ledger. The repository and local folders are untouched; new work in one of its folders creates a project again. Root Neo or the local human only (root_or_human_only). Settled asks move to the root. Refuses the Inbox (project_protected) and a project that still has child sections, cards, open asks, merges or worker bindings (project_in_use); an unknown id is project_missing.',
+    text: 'Delete a project at the human’s request: its workspace aliases and row go, so its repositories leave the PR ledger. The repository and local folders are untouched; new work in one of its folders creates a project again. Root Neo or the local human only (root_or_human_only). Settled asks move to the root. Refuses the Inbox (project_protected) and a project that still has child sections, cards, open matters, merges or worker bindings (project_in_use); an unknown id is project_missing.',
   },
   {
     file: 'publication-operation.ts',
     name: 'neo.publication.publish',
-    text: "Deliver one matter per message in this conversation. Use a new requestId per message and reuse it only to retry that message.\n\n- Use a short bold title line that states the conclusion or decision, then a few bullets or a small table; bold the key choice. Write at most 60 words; put supporting material in details. Before giving a number or internal name, say what it refers to in a few plain words. Use the time zone on the human's messages unless requested otherwise. The server refuses text over 400 characters. It folds details shorter than text into text only if the combined result fits.\n- For a translation, draft or text to paste, set deliverable:true with no details. text is the complete copyable result (at most 64000 characters, exempt from the reply limit); resend the whole text for revisions. Plain text for emails and translations unless Markdown or code is requested. Put any lead-in in a separate normal message or omit it.\n- replyTo contains only the received human message IDs this answers. Omitted or [] answers none. Unknown, foreign, queued or non-human IDs refuse the whole publication.\n- Set session to the exact worker session ID when the message concerns that session. Always set it when the message names a worker session for the human to open or act in: the chat then shows a button that opens that session in Claude or Codex. If omitted, only an unambiguous recorded sender can fill it. session_lookup_failed means retry the same ID and requestId.\n- Link projects only. Artifacts support saved attachments, fixed-head Git references and verified local Markdown/HTML handoff publicReference values. Preserve an existing card-reply handoff when updating artifacts. Unknown session or project IDs and unavailable artifact references refuse the whole publication. Correct rejected fields and retry the same requestId.\n- Speech is not stored in publication history.",
+    text: "Deliver one matter per message in this conversation. Use a new requestId per message and reuse it only to retry that message.\n\n- For answers, use a short bold title line that states the conclusion or decision, then a few bullets or a small table; bold the key choice. Write at most 60 words; put supporting material in details. Before giving a number or internal name, say what it refers to in a few plain words. Use the time zone on the human's messages unless requested otherwise. The server refuses text over 400 characters. It folds details shorter than text into text only if the combined result fits.\n- For a translation, draft or text to paste, set deliverable:true with no details. text is the complete copyable result (at most 64000 characters, exempt from the reply limit); resend the whole text for revisions. Plain text for emails and translations unless Markdown or code is requested. Put any lead-in in a separate normal message or omit it.\n- replyTo contains only the received human message IDs this publication answers or acknowledges. Use progress: true for a brief acknowledgment (at most 150 characters) with exactly one replyTo ID. Omitted or [] links to no message. Unknown, foreign, queued or non-human IDs refuse the whole publication.\n- When the message asks the human to answer or press a card, set `card.questionId` to that open card's ID. The chat shows the card's buttons under the message, so do not repeat the options in text. Name one card only, from this conversation. `unknown_card` or `card_not_open` means drop the field or ask a new card, then retry the same requestId. `card_stale` means the human replied to that card after it was written: ask it again with `replaces` so its text reflects their reply, then retry the same requestId with the new card. If the card cannot be replaced, drop the field and say in the text what changed since the card was written.\n- Set session to the exact worker session ID when the message concerns that session. Always set it when the message names a worker session for the human to open or act in: the chat then shows a button that opens that session in Claude or Codex. If omitted, only an unambiguous recorded sender can fill it. session_lookup_failed means retry the same ID and requestId.\n- Link projects only. Artifacts support saved attachments, fixed-head Git references and verified local Markdown/HTML handoff publicReference values. Preserve an existing card-reply handoff when updating artifacts. Unknown session or project IDs and unavailable artifact references refuse the whole publication. Correct rejected fields and retry the same requestId.\n- Speech is not stored in publication history.",
   },
   {
     file: 'publication-read-operation.ts',
@@ -142,7 +142,7 @@ const moved = [
   {
     file: 'session-archive-operation.ts',
     name: 'neo.session.archive',
-    text: 'Archive a session by its work.find ref through its driver, through the human caller or a bound Neo session. For local sessions, Neo may archive only recorded daemon-started workers; other sessions return not_started_by_us. Refuses sessions a doing todo is working in, running or waiting turns, unsupported drivers and unreadable state. Preserves the conversation. archived false means it was already archived. Managed clean/pushed worktrees are removed after archiving; the optional worktree receipt reports removal or retention with its reason. Changed, unpushed or unverifiable worktrees are kept. An attached daemon must also support this operation.',
+    text: 'Archive a session by its work.find ref through its driver, through the human caller or a bound Neo session. Neo can archive a recorded worker on the daemon that started it, including on a paired daemon. Other sessions return not_started_by_us. List local sessions with that refusal on one neo.question.ask archive card. When the human presses its option, the daemon archives each with that questionId and tells you what it archived or refused. For a paired session with that refusal, tell the human the owning daemon did not start it. Refuses sessions a doing todo is working in, running or waiting turns, unsupported drivers and unreadable state. Preserves the conversation. archived false means it was already archived. Managed clean/pushed worktrees are removed after archiving; the optional worktree receipt reports removal or retention with its reason. Changed, unpushed or unverifiable worktrees are kept. An attached daemon must also support this operation.',
   },
   {
     file: 'speech.ts',

@@ -27,7 +27,7 @@ const prepare=db.prepare.bind(db),read=NeoTodoSessionRepository.prototype.read,r
 let mainSql=0,watch=false,beforeRead=()=>{},beforeStop=()=>{};
 const calls:string[]=[],refused=new Set<string>(),unsupported=new Set<string>(),throwing=new Set<string>();
 const report='Complete stop report 🦊\n'.repeat(20000).trim();
-db.prepare=((sql:string)=>{if(watch && /neo_todos|neo_asks|neo_todo_sessions/.test(sql) && new Error().stack?.includes('/lib/neo/todo-runner.ts:')){mainSql++;throw new Error('Main-thread stop context SQL');}return prepare(sql);}) as typeof db.prepare;
+db.prepare=((sql:string)=>{if(watch && /neo_todos|neo_matters|neo_todo_sessions/.test(sql) && new Error().stack?.includes('/lib/neo/todo-runner.ts:')){mainSql++;throw new Error('Main-thread stop context SQL');}return prepare(sql);}) as typeof db.prepare;
 NeoTodoSessionRepository.prototype.read=(function(method:string,...args:unknown[]){if(method==='stopContext')beforeRead();return Reflect.apply(read,this,[method,...args]);}) as typeof read;
 const scripted=createOperationRegistry(registry.entries.map(entry=>entry.name!=='work.stop'?entry:{...entry,execute:async(input)=>{
  const ref=(input as {ref:{id:string}}).ref;calls.push(ref.id); db.exec('BEGIN');db.exec('ROLLBACK');
@@ -53,7 +53,7 @@ try{
  const root='neo:10000000-0000-4000-8000-000000009077';
  await app.db.createSession({id:root,title:'Synthetic stop context',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
- for(const id of ['ask','settled'])store.openAsk({id,projectId:null,sessionId:root,originMessageId:null,title:id,request:'Keep work',createdAt:1});
+ for(const id of ['ask','settled'])store.openMatter({id,projectId:null,sessionId:root,originMessageId:null,title:id,request:'Keep work',createdAt:1});
  seed('close');watch=true;const closed=await mutate('done','close');watch=false;
  assert(closed.ok && closed.todo.state==='done');assert.equal(closed.todo.report,report);
  assert((await visible()).entry.todos.some(todo=>todo.id==='close' && todo.report===report));result.realClose=true;
@@ -94,7 +94,7 @@ try{
  assert.notEqual((await refresh()).todo!.blockedBy,'needs-human');
  seed('pending-answer');card('pending-answer');store.questionAnswers.bind('pending-answer-card','pending-answer',{adapter:'hyperneo',id:'pending-answer'});store.answerQuestion(store.getQuestion('pending-answer-card')!,'yes','button',22);store.updateTodo(store.getTodo('pending-answer')!,{state:'blocked',blockedBy:'needs-human',blockedReason:'Deliver answer'},23);
  const pending=await app.db.gateway.call(neoTodoRunnerWrites,'recompute','pending-answer',null,{},24,{state:'no_opinion'});assert.equal(pending.todo!.blockedBy,'needs-human');result.needsHumanPreserved=true;
- seed('settled-work','settled');store.settleAsk(store.getAsk('settled')!,'done','Settled',30);const settled=await visible('settled'),count=calls.length;
+ seed('settled-work','settled');store.settleMatter(store.getMatter('settled')!,'done','Settled',30);const settled=await visible('settled'),count=calls.length;
  for(const kind of ['done','remove'] as const){const noop=await mutate(kind,'settled-work');assert(noop.ok && noop.records?.some(line=>line.startsWith('ask_settled:')));}
  assert.deepEqual(await visible('settled'),settled);assert.equal(calls.length,count);result.settledNoops=true;
  assert.equal(mainSql,0);result.stopMainSql=mainSql;result.driverOutsideTransaction=true;result.verified=true;

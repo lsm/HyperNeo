@@ -52,7 +52,7 @@ try {
   const deliveryTodos = new NeoAskTodoRepository(db());
   const deliverySessions = new NeoTodoSessionRepository(db());
   const startedAt = Date.now();
-  deliveryTodos.openAsk({ id: 'queued-follow-up-ask', title: 'Synthetic worker delivery', request: 'Prove worker delivery', sessionId: root, projectId: null, originMessageId: null, createdAt: startedAt });
+  deliveryTodos.openMatter({ id: 'queued-follow-up-ask', title: 'Synthetic worker delivery', request: 'Prove worker delivery', sessionId: root, projectId: null, originMessageId: null, createdAt: startedAt });
   const deliveryTodo = deliveryTodos.addTodo('queued-follow-up-todo', 'queued-follow-up-ask', { title: 'Synthetic worker delivery', doneWhen: 'Both follow-ups reach the worker', instruction: 'Wait for follow-ups', check: null, named: null }, startedAt);
   deliverySessions.bind(deliveryTodo.id, { ...ref, name: 'Synthetic worker', label: 'Synthetic worker', provider: 'Synthetic', link: null }, startedAt);
   deliveryTodos.updateTodo(deliveryTodo, { state: 'doing', startedAt }, startedAt);
@@ -120,7 +120,7 @@ try {
   const todos = new NeoAskTodoRepository(db());
   const sessions = new NeoTodoSessionRepository(db());
   const now = Date.now();
-  todos.openAsk({ id: 'queued-answer-ask', title: 'Synthetic queued answer', request: 'Prove answer admission', sessionId: root, projectId: null, originMessageId: null, createdAt: now });
+  todos.openMatter({ id: 'queued-answer-ask', title: 'Synthetic queued answer', request: 'Prove answer admission', sessionId: root, projectId: null, originMessageId: null, createdAt: now });
   const todo = todos.addTodo('queued-answer-todo', 'queued-answer-ask', { title: 'Synthetic question task', doneWhen: 'The answer is admitted', instruction: 'Wait for the answer', check: null, named: null }, now);
   const source = { ...ref, name: 'Synthetic worker', label: 'Synthetic worker', provider: 'Synthetic', link: null };
   sessions.bind(todo.id, source, now);
@@ -199,7 +199,7 @@ try {
   await app.db.createSession({ id: initialWorker, title: 'Synthetic initial binding', workspacePath: run, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.status', { ref: initialRef }, caller);
   db().prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(JSON.stringify({ status: 'processing' }), initialWorker);
-  bindingTodos.openAsk({ id: 'initial-bind-ask', title: 'Synthetic initial binding', request: 'Bind the queued instruction', sessionId: root, projectId: null, originMessageId: null, createdAt: Date.now() });
+  bindingTodos.openMatter({ id: 'initial-bind-ask', title: 'Synthetic initial binding', request: 'Bind the queued instruction', sessionId: root, projectId: null, originMessageId: null, createdAt: Date.now() });
   const initialTodo = bindingTodos.addTodo('initial-bind-todo', 'initial-bind-ask', { title: 'Synthetic instruction', doneWhen: 'Instruction admitted', instruction: null, approvedAt: Date.now(), check: null, named: null }, Date.now());
   const binding = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.send', { ref: initialRef, todoId: initialTodo.id, message: 'Initial binding proof message' }, caller);
   assert(binding.kind === 'completed');

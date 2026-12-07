@@ -102,17 +102,6 @@ describe('SessionSchedules', () => {
       input: { scheduleId: 's1' },
     });
   });
-  it('opens the linked goal definition with its owner and done-test', async () => {
-    render(<SessionSchedules sessionId="root" />);
-    await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Ship guide' }));
-    await screen.findByText('Guide is public');
-    expect(screen.getByText('Publish for adopters.')).toBeTruthy();
-    expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'goal.session.get',
-      input: { ownerSessionId: 'root', goalId: 'g1' },
-    });
-  });
   it('shows cron timezone, reminder label, unknown source fallback and terminal status', async () => {
     rows = [
       {
@@ -227,14 +216,6 @@ describe('SessionSchedules', () => {
       vi.useRealTimers();
       Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
     }
-  });
-  it('shows a goal read failure without losing schedule controls', async () => {
-    render(<SessionSchedules sessionId="root" />);
-    await open();
-    request.mockResolvedValueOnce({ accepted: false, reason: 'Goal no longer exists' });
-    fireEvent.click(screen.getByRole('button', { name: 'Ship guide' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('Goal no longer exists');
-    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
   });
   it.each([4, 6])('never promises a forced turn after %s quiet wakes', async (dueCount) => {
     rows = [{ ...row, dueCount }];

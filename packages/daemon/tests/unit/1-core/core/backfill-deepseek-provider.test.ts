@@ -23,9 +23,9 @@ describe('backfillDeepSeekProvider', () => {
     await db.initialize(createReactiveDatabase(db));
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try {
-      db?.close();
+      await db?.close();
     } finally {
       rmSync(dirname(dbPath), { recursive: true, force: true });
     }
@@ -62,7 +62,7 @@ describe('backfillDeepSeekProvider', () => {
     await migrateProvidersIfNeeded(db, credentials);
     await backfillDeepSeekProvider(db, credentials);
     for (const provider of db.providers.listProviders()) db.providers.deleteProvider(provider.id);
-    db.close();
+    await db.close();
     db = new Database(dbPath);
     await db.initialize(createReactiveDatabase(db));
     credentials.storeApiKey.mockClear();

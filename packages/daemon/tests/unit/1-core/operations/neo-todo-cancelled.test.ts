@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import { requireAcceptedAsk } from '../../../../src/lib/neo/proposal.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -89,7 +89,7 @@ function setup() {
         project: async (todos) => [...todos],
       }
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -116,7 +116,9 @@ function setup() {
   const step = (title: string, after: (string | number)[] = []) => ({
     check: pendingTodoCheck,
     title,
+    instruction: `Do ${title}.`,
     doneWhen: 'Result verified',
+    plan: false,
     after,
   });
   const target = { verb: 'send' as const, ref: { adapter: 'hyperneo', id: 'w' } };
@@ -177,6 +179,7 @@ describe('cancelled prerequisites', () => {
         const {
           todos: [a, b, replacement],
         } = await invoke('neo.ask.propose', {
+          sourcePlan: null,
           title: 'Claim cancellation',
           request: 'Finish A before B.',
           todos: [step('A', []), { ...step('B', [0]), ...work }, step('Replacement', [])],
@@ -223,6 +226,7 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step, runner, sent, told, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Cancelled prerequisite',
         request: 'Complete A, B, then C.',
         todos: [
@@ -340,6 +344,7 @@ describe('cancelled prerequisites', () => {
     const { db, invoke, step } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'No false cycle',
         request: 'T, R, then X.',
         todos: [step('T', []), step('R', [0]), step('X', [1])],
@@ -363,6 +368,7 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step, runner, sent, told, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Check blocked',
         request: 'A, then D.',
         todos: [
@@ -396,6 +402,7 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step, runner, sent, told, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Replacement chain',
         request: 'A, then D; B and then C replace A.',
         todos: [step('A', []), { ...step('D', [0]), ...work }, step('B', []), step('C', [])],
@@ -417,6 +424,7 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step, runner, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Replacement cycle',
         request: 'A, then D; B replaces A.',
         todos: [step('A', []), { ...step('D', [0]), ...work }, step('B', [])],
@@ -439,6 +447,7 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Two prerequisites',
         request: 'Finish A and B before D.',
         todos: [step('A', []), { ...step('B', []), ...work }, { ...step('D', [0, 1]), ...work }],
@@ -465,6 +474,7 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Two removals',
         request: 'Finish A and B before D.',
         todos: [step('A', []), step('B', []), { ...step('D', [0, 1]), ...work, start: true }],
@@ -486,19 +496,21 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step } = setup();
     try {
       const root = (await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Root',
         request: 'Plan the work.',
       })) as unknown as {
         ask: { id: string; sessionId: string };
       };
       const child = (id: string) =>
-        store.openAsk({
+        store.openMatter({
           id,
           parentId: root.ask.id,
           projectId: null,
           sessionId: root.ask.sessionId,
           originMessageId: null,
           title: id,
+          sourcePlan: null,
           request: 'Filed work',
           createdAt: Date.now(),
         });
@@ -519,7 +531,11 @@ describe('cancelled prerequisites', () => {
     async (mode) => {
       const { db, store, invoke, step, runner, sent, work } = setup();
       try {
-        const plan = { title: 'Human gate', request: 'Finish A, B and X before D.' };
+        const plan = {
+          title: 'Human gate',
+          sourcePlan: null,
+          request: 'Finish A, B and X before D.',
+        };
         const steps = (extra: object) => [
           step('A', []),
           step('B', []),
@@ -552,6 +568,7 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Continue without it',
         request: 'Finish A and B before D.',
         todos: [step('A', []), step('B', []), { ...step('D', [0, 1]), ...work }],
@@ -575,6 +592,7 @@ describe('cancelled prerequisites', () => {
     const { db, store, invoke, step, sent, runner, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Moved step',
         request: 'Finish A before D.',
         todos: [
@@ -603,6 +621,7 @@ describe('unfinished prerequisites of a started step', () => {
     const { db, store, sessions, invoke, step, runner, sent, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Relayed decision',
         request: 'Ask the human',
         todos: [{ ...step('Work'), ...work }],
@@ -627,7 +646,12 @@ describe('unfinished prerequisites of a started step', () => {
       );
       store.updateTodo(
         todo,
-        { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Waiting for the human' },
+        {
+          state: 'blocked',
+          blockedBy: 'waiting',
+          wait: { since: 2 },
+          blockedReason: 'Waiting for the human',
+        },
         Date.now()
       );
       const before = sent.length;
@@ -640,7 +664,7 @@ describe('unfinished prerequisites of a started step', () => {
       expect(store.getQuestion(card.id)?.state).toBe('open');
       expect(
         requireAcceptedAsk(
-          store.getAsk(todo.askId)!,
+          store.getMatter(todo.askId)!,
           null,
           store.listQuestions(todo.askId),
           store.listTodos(todo.askId)
@@ -653,7 +677,7 @@ describe('unfinished prerequisites of a started step', () => {
         Date.now()
       );
       expect(store.getQuestion(card.id)?.state).toBe('open');
-      expect(store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+      expect(store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
       store.answerQuestion(store.getQuestion(card.id)!, ['First'], 'button', Date.now());
       expect(
         (await invoke('neo.todo.continue', { todoId: todo.id, message: 'Follow up' })).ok
@@ -665,6 +689,7 @@ describe('unfinished prerequisites of a started step', () => {
 
   const started = async ({ invoke, runner, store, step, work }: ReturnType<typeof setup>) => {
     const opened = await invoke('neo.ask.propose', {
+      sourcePlan: null,
       title: 'Reopened prerequisite',
       request: 'Finish A before J.',
       todos: [
@@ -725,6 +750,7 @@ describe('unfinished prerequisites of a started step', () => {
     const { db, store, invoke, runner, step, work } = setup();
     try {
       const opened = await invoke('neo.ask.propose', {
+        sourcePlan: null,
         title: 'Bind waits',
         request: 'Finish X before Y.',
         todos: [{ ...step('X', []), ...work }],

@@ -1,4 +1,5 @@
-import type { Provider, Session, ThinkingLevel } from '@hyperneo/shared';
+import { parseThinking } from '@hyperneo/shared/thinking';
+import type { Provider, Session, Thinking } from '@hyperneo/shared';
 import { PROVIDER_THINKING_MODES } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -15,7 +16,6 @@ import {
   thinkingRefusal,
   type SessionEngine,
 } from '../agent/session-engine.ts';
-import { resolveHyperneoThinking } from '../drivers/start-configuration.ts';
 import { matchModelIdOrName, usableModels } from '../usable-models.ts';
 import { getAvailableModels, isCuratedOutModel } from '../model-service.ts';
 import { inferProviderForModel } from '../providers/registry.ts';
@@ -31,7 +31,7 @@ import {
 export async function setSessionThinkingLevel(
   sessions: Pick<SessionManager, 'getOperationRegistry' | 'updateSession'>,
   agent: AgentSession,
-  thinkingLevel: ThinkingLevel,
+  thinkingLevel: Thinking,
   requestedLevel: string = thinkingLevel
 ) {
   const { id, config } = agent.getSessionData();
@@ -71,6 +71,9 @@ export async function setSessionThinkingLevel(
   }
   await sessions.updateSession(id, { config: { ...config, thinkingLevel } });
   await agent.applyThinkingLevel();
+  const pending = agent.getSessionData().metadata?.pendingModelSwitch;
+  if (pending?.thinkingLevel !== undefined && pending.thinkingLevel !== thinkingLevel)
+    await agent.requestModelSwitch(pending.model, pending.provider, undefined, thinkingLevel);
   return { success: true as const, thinkingLevel };
 }
 
@@ -95,7 +98,7 @@ const InputSchema = z.object({
 type Input = z.infer<typeof InputSchema>;
 type ResolvedInput = Omit<Input, 'provider' | 'thinkingLevel'> & {
   provider?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
 };
 type Failure = { ok: false; reason: string; availableModels?: string[] };
 type Target = {
@@ -164,7 +167,7 @@ function gateReady(
 }
 
 function resolveSettings(target: Target, input: Input) {
-  const thinkingLevel = resolveHyperneoThinking(input.thinkingLevel)?.value;
+  const thinkingLevel = parseThinking(input.thinkingLevel);
   if (input.thinkingLevel !== undefined && thinkingLevel === undefined)
     return { reason: { ok: false, reason: 'invalid_thinking_level' } as Failure };
   const available =

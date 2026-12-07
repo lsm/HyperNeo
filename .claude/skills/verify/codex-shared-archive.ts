@@ -1,8 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CodexRequestError,
   connectCodexAppServer,
   startCodexBootstrapServer,
 } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
@@ -11,6 +12,8 @@ import {
   readCodexThread,
 } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { codexStatePath } from '../../../packages/daemon/src/storage/codex-desktop-read.ts';
+import { SDKStatusReader } from '../../../packages/daemon/src/storage/sdk-status-reader.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 
 assert.equal(process.env.NODE_ENV, 'test');
@@ -26,6 +29,7 @@ const daemon = spawn(codex, ['app-server', '--listen', `unix://${socket}`], {
   env,
   stdio: 'ignore',
 });
+const reader = new SDKStatusReader(join(home, 'unused-daemon.db'));
 const exited = new Promise((resolve) => daemon.once('close', resolve));
 
 async function waitForSocket() {
@@ -50,13 +54,27 @@ try {
     assert.deepEqual(loaded, { data: [threadId], nextCursor: null });
     console.log('PASS throwaway thread is open on the shared app-server');
 
+    let blockedReview: string | undefined;
     const adapter = createCodexDesktopAdapter({
       statePath,
+      readApprovalReviews: () => reader.readCodexApprovalReviews(statePath),
       worktreesDir: join(codexHome, 'worktrees'),
       machine: 'synthetic',
       now: Date.now,
       spawn: spawnProcess,
-      appServer: () => connectCodexAppServer(socket),
+      appServer: async () => {
+        const server = await connectCodexAppServer(socket);
+        return {
+          call: async (method, params) => {
+            if (blockedReview && method === 'thread/archive' && params.threadId === blockedReview) {
+              const message = `thread ${blockedReview} already has an active writer`;
+              throw new CodexRequestError(message, { code: -32600, message });
+            }
+            return server.call(method, params);
+          },
+          close: () => server.close(),
+        };
+      },
       bootstrapServer: () => startCodexBootstrapServer(codex),
       prepareDesktopProject: async () => {
         throw new Error('Unexpected project registration');
@@ -70,16 +88,69 @@ try {
       gitCheckout: async () => null,
       newId: () => crypto.randomUUID(),
     });
-    const result = await adapter.archive?.({ adapter: adapter.id, id: threadId }, () => null);
+    const guardian = process.argv.includes('--guardian');
+    const children: { id: string; archived: number }[] = [];
+    if (guardian) {
+      const state = new Database(statePath);
+      try {
+        for (const [parent, complete] of [[threadId, true], [threadId, false], [crypto.randomUUID(), true]] as const) {
+          const { thread: child } = (await desktop.call('thread/start', { cwd: home })) as {
+            thread: { id: string };
+          };
+          await desktop.call('thread/name/set', { threadId: child.id, name: 'Guardian archive fixture' });
+          const detail = readCodexThread(statePath, child.id);
+          assert(detail);
+          const path = detail.thread.rolloutPath;
+          const [first, ...rest] = readFileSync(path, 'utf8').trimEnd().split('\n');
+          const meta = JSON.parse(first!);
+          Object.assign(meta.payload, {
+            parent_thread_id: parent,
+            source: { subagent: { other: 'guardian' } },
+            thread_source: 'guardian_review',
+          });
+          const marker = { timestamp: meta.timestamp, type: 'event_msg',
+            payload: { type: complete ? 'task_complete' : 'task_started', turn_id: crypto.randomUUID() } };
+          writeFileSync(path, [JSON.stringify(meta), ...rest, JSON.stringify(marker), ''].join('\n'));
+          state.prepare("UPDATE threads SET thread_source = 'guardian_review', source = ? WHERE id = ?")
+            .run(JSON.stringify(meta.payload.source), child.id);
+          children.push({ id: child.id, archived: Number(parent === threadId && complete) });
+        }
+      } finally {
+        state.close();
+      }
+    }
+    const archive = () => adapter.archive?.({ adapter: adapter.id, id: threadId }, () => null, undefined,
+      guardian ? () => true : undefined);
+    if (guardian) {
+      blockedReview = children[0]!.id;
+      const blocked = await archive();
+      const parentArchived = readCodexThread(statePath, threadId)?.thread.archived;
+      console.log(JSON.stringify({ reviewArchiveRefusal: blocked, parentArchived }));
+      assert.equal(blocked?.ok === false && blocked.reason, 'busy');
+      assert.equal(parentArchived, 1);
+      blockedReview = undefined;
+    }
+    const result = await archive();
     const archived = readCodexThread(statePath, threadId)?.thread.archived;
     console.log(JSON.stringify({ result, archived }));
-    assert.deepEqual(result, { ok: true, value: { archived: true } });
+    assert.deepEqual(result, { ok: true, value: { archived: !guardian } });
     assert.equal(archived, 1);
     console.log('PASS work archive persists the archived state');
+    if (guardian) {
+      const state = new Database(statePath, { readonly: true });
+      try {
+        const flags = children.map(({ id }) => (state.prepare('SELECT archived FROM threads WHERE id = ?').get(id) as { archived: number }).archived);
+        console.log(JSON.stringify({ guardianArchiveFlags: flags }));
+        assert.deepEqual(flags, children.map(({ archived }) => archived));
+      } finally {
+        state.close();
+      }
+    }
   } finally {
     await desktop.close();
   }
 } finally {
+  await reader.close();
   daemon.kill();
   await exited;
   rmSync(home, { recursive: true, force: true });

@@ -10,12 +10,13 @@ import {
 import type { ScopeContribution } from '../../../daemon/src/lib/briefings/contribution.ts';
 import type { OperationCallerRole } from '../../../daemon/src/lib/operations/registry.ts';
 
-export type SpaceScopeRole = Exclude<OperationCallerRole, 'universal_read' | 'neo'>;
+export type SpaceScopeRole = Exclude<OperationCallerRole, 'universal_read' | 'neo' | 'goal_round'>;
 
 export function spaceScopeRole(role: OperationCallerRole): SpaceScopeRole | null {
   switch (role) {
     case 'universal_read':
     case 'neo':
+    case 'goal_round':
       return null;
     default:
       return role;

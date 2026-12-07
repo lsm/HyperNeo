@@ -1,6 +1,8 @@
 import { isAbsolute, join } from 'node:path';
 import type { ProviderRecord } from '@hyperneo/shared';
 import {
+  COPILOT_ADAPTER_PREFIX,
+  copilotAdapter,
   OXAP_HARNESSES,
   oxapModelProvider,
   type OxapHarness,
@@ -61,7 +63,8 @@ export function buildHubConfig(
   harnesses: Readonly<Record<string, OxapHarness>>,
   environment: Readonly<Record<string, string | undefined>>,
   keys: Readonly<Record<string, string | undefined>>,
-  stateDirectory: string
+  stateDirectory: string,
+  copilotModels: readonly string[] = []
 ): { value: OxapHubConfig } | { reason: string } {
   const config: OxapHubConfig = { adapters: {}, environment: {} };
   const owners: Record<string, string> = {};
@@ -90,7 +93,36 @@ export function buildHubConfig(
       config.environment[keyName] = key;
       if (!modelProvider) names.push(keyName);
     }
-    config.adapters[record.providerId] = row.entry(settings, names, stateDirectory);
+    const entry = row.entry(settings, names, stateDirectory);
+    if (row.adapter !== 'acp') {
+      config.adapters[record.providerId] = entry;
+      continue;
+    }
+    for (const model of copilotModels) {
+      if (!model || /[\u0000-\u001f\u007f]/.test(model)) continue;
+      config.adapters[copilotAdapter(model)] = { ...entry, args: ['--acp', `--model=${model}`] };
+    }
   }
   return { value: config };
+}
+
+export function copilotModelRefusal(
+  model: string,
+  loaded: (adapter: string) => boolean,
+  catalog?: readonly string[]
+): string | undefined {
+  if (catalog?.length && !catalog.includes(model))
+    return `Copilot has no model "${model}". Choose one from the model list.`;
+  if (!loaded(copilotAdapter(model)))
+    return `The running OXAP hub has not loaded Copilot model "${model}". Save Copilot in Settings → Providers or restart HyperNeo to load it.`;
+}
+
+export function hubRestartKey(config: OxapHubConfig) {
+  const names = Object.keys(config.adapters);
+  const kept = names.filter((name) => !name.startsWith(COPILOT_ADAPTER_PREFIX));
+  return {
+    ...config,
+    adapters: Object.fromEntries(kept.map((name) => [name, config.adapters[name]])),
+    copilotModels: kept.length < names.length,
+  };
 }

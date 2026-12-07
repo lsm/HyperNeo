@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionConfig } from '@hyperneo/shared';
-import { isOxapHarness, OXAP_HARNESSES } from '@hyperneo/shared/types/oxap-harnesses';
+import {
+  isOxapHarness,
+  isOxapModelLocked,
+  OXAP_HARNESSES,
+} from '@hyperneo/shared/types/oxap-harnesses';
 import {
   codexSessionRefusal,
   decideOxapOpen,
   decideSwitch,
   effectiveOxapConfig,
   engineForProvider,
+  oxapModelSwitchRefusal,
   sdkFallbackProviders,
   selectSessionEngine,
   thinkingRefusal,
@@ -153,18 +158,18 @@ describe('decideSwitch', () => {
 
 describe('thinkingRefusal', () => {
   it('refuses a thinking level without model support', () => {
-    expect(thinkingRefusal('oxap-codex', 'think16k')).toMatch(/does not publish support/);
-    expect(thinkingRefusal('oxap-deepseek', 'think16k')).toMatch(/does not take a thinking level/);
+    expect(thinkingRefusal('oxap-codex', 'medium')).toMatch(/does not publish support/);
+    expect(thinkingRefusal('oxap-deepseek', 'medium')).toMatch(/does not take a thinking level/);
     expect(thinkingRefusal('oxap-codex', undefined)).toBeUndefined();
     expect(thinkingRefusal('oxap-deepseek', 'off')).toBeUndefined();
-    expect(thinkingRefusal(undefined, 'think16k')).toBeUndefined();
+    expect(thinkingRefusal(undefined, 'medium')).toBeUndefined();
   });
 });
 
 describe('decideOxapOpen', () => {
-  const chat = { harness: 'oxap-codex', provider: 'anthropic-codex' } as Pick<
+  const chat = { harness: 'oxap-codex', provider: 'anthropic-codex', model: 'gpt-5' } as Pick<
     SessionConfig,
-    'harness' | 'provider'
+    'harness' | 'provider' | 'model'
   >;
 
   it('opens on the saved adapter after the provider switches back to Claude Code', () => {
@@ -181,5 +186,30 @@ describe('decideOxapOpen', () => {
     expect(decideOxapOpen(chat, { configJson: '{}' })).toBe(refusal);
     expect(decideOxapOpen(chat, null)).toBe(refusal);
     expect(decideOxapOpen(chat, { configJson: '{' })).toBe(refusal);
+  });
+
+  it('opens a Copilot chat on the adapter for its saved exact model', () => {
+    const record = { configJson: '{"harnessSettings":{"executable":"/copilot"}}' };
+    const copilot = { harness: 'oxap-copilot', provider: 'anthropic-copilot' } as const;
+    expect(decideOxapOpen({ ...copilot, model: 'claude-haiku-4.5' }, record)).toEqual({
+      adapter: 'anthropic-copilot:claude-haiku-4.5',
+    });
+    expect(decideOxapOpen({ ...copilot, model: 'a/b c' }, record)).toEqual({
+      adapter: 'anthropic-copilot:a%2Fb%20c',
+    });
+    expect(decideOxapOpen({ ...copilot, model: '' }, record)).toBe(
+      'This Copilot chat has no model.'
+    );
+  });
+});
+
+describe('oxapModelSwitchRefusal', () => {
+  it('locks a Copilot chat model once its native session exists', () => {
+    const config = { harness: 'oxap-copilot', model: 'claude-haiku-4.5' } as const;
+    expect(oxapModelSwitchRefusal(config, 'acp-session', 'gpt-5')).toBe(
+      'This Copilot thread has a fixed model. Start a new chat to use another model.'
+    );
+    expect(oxapModelSwitchRefusal(config, null, 'gpt-5')).toBeUndefined();
+    expect(isOxapModelLocked('oxap-copilot', null)).toBe(false);
   });
 });

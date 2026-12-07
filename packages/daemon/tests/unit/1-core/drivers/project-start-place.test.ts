@@ -13,6 +13,7 @@ import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
+import { recordWorkerStarted } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -39,7 +40,7 @@ beforeEach(() => {
   projects.reserveBinding({ sessionId, kind: 'neo', projectId: null });
   projects.saveProject({ id: 'project:life', title: 'Life admin', summary: '', context: '' }, 0);
   store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: 'project:life',
     sessionId,
@@ -167,7 +168,7 @@ describe('shared non-coding work.start home', () => {
     });
     expect(existsSync(folder)).toBe(true);
     projects.saveProject({ id: 'project:another', title: 'Another', summary: '', context: '' }, 0);
-    db.prepare('UPDATE neo_asks SET project_id = ? WHERE id = ?').run('project:another', 'ask');
+    db.prepare('UPDATE neo_matters SET project_id = ? WHERE id = ?').run('project:another', 'ask');
     expect(await start()).toMatchObject({ ok: true, value: { place: { folder } } });
     expect(projects.getProject('project:life')?.homePath).toBeNull();
     expect(projects.getProject('project:another')?.homePath).toBeNull();
@@ -262,13 +263,50 @@ describe('shared non-coding work.start home', () => {
   test('coding keeps its explicit repository place', async () => {
     const folder = join(root, 'repo');
     mkdirSync(folder);
-    db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('synthetic/repo', 'ask');
+    db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/repo', 'ask');
     expect(await start(folder, { createFolder: false })).toMatchObject({
       ok: true,
       value: { place: { folder } },
     });
     expect(await start()).toMatchObject({ ok: false, reason: 'invalid_place' });
     expect(existsSync(join(root, 'home/HyperNeo'))).toBe(false);
+  });
+  test('a coding todo whose check names a pull request starts in its repository folder', async () => {
+    const folder = join(root, 'repo');
+    mkdirSync(folder);
+    db.prepare('UPDATE neo_todos SET check_json = ? WHERE id = ?').run(
+      JSON.stringify({
+        pack: 'coding',
+        kind: 'pr_merged',
+        params: { urls: ['https://github.com/synthetic/repo/pull/1'] },
+      }),
+      'todo'
+    );
+    expect(await start(folder, { createFolder: false })).toMatchObject({
+      ok: true,
+      value: { place: { folder } },
+    });
+  });
+  test('a folder where a recorded worker started is not an invented place', async () => {
+    const folder = join(root, 'worked');
+    mkdirSync(folder);
+    expect(await start(folder, { createFolder: false })).toMatchObject({
+      ok: false,
+      reason: 'invalid_place',
+    });
+    recordWorkerStarted(
+      db,
+      { adapter: 'synthetic', id: 'earlier' },
+      { startedBy: sessionId, machine: 'local', folder, harness: 'synthetic' }
+    );
+    expect(await start(folder, { createFolder: false })).toMatchObject({
+      ok: true,
+      value: { place: { folder } },
+    });
+    expect(await start(join(folder, 'invented'), { createFolder: false })).toMatchObject({
+      ok: false,
+      reason: 'invalid_place',
+    });
   });
   test('an existing non-coding place also requires a human-named path', async () => {
     const folder = join(root, 'existing');
@@ -290,7 +328,7 @@ describe('shared non-coding work.start home', () => {
     expect(await start(folder)).toMatchObject({ ok: true, value: { place: { folder } } });
   });
   test('an inbox non-coding ask uses the same shared home', async () => {
-    db.prepare('UPDATE neo_asks SET project_id = NULL WHERE id = ?').run('ask');
+    db.prepare('UPDATE neo_matters SET project_id = NULL WHERE id = ?').run('ask');
     expect(await start()).toMatchObject({
       ok: true,
       value: { place: { folder: join(root, 'workspace') } },
@@ -303,7 +341,7 @@ describe('read checkout placement', () => {
   test('no session starts in the read mirror, even for a coding todo of that repository', async () => {
     execFileSync('git', ['init', '-q', view()]);
     execFileSync('git', ['-C', view(), 'read-tree', '--empty']);
-    db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('synthetic/repo', 'ask');
+    db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/repo', 'ask');
     expect(await start(view(), { createFolder: false })).toMatchObject({
       ok: false,
       reason: 'invalid_place',
@@ -354,7 +392,11 @@ describe('pack-selected start placement', () => {
     const decide = vi.fn(() => 'explicit' as const);
     const resolve = neoStartPlace({ db, machine: 'local', policy: decide });
     expect(await resolve({ ...input, place }, caller)).toEqual({ value: { ...input, place } });
-    expect(decide).toHaveBeenCalledWith(store.getTodo('todo'), store.getAsk('ask'), place.folder);
+    expect(decide).toHaveBeenCalledWith(
+      store.getTodo('todo'),
+      store.getMatter('ask'),
+      place.folder
+    );
   });
 
   test('an explicit-place policy refuses an omitted place', async () => {

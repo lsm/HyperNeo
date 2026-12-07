@@ -13,13 +13,27 @@ import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { SESSION_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 import { isValidCronExpression } from './cron-utils.ts';
 import { nextScheduleRun, requireNextRun } from './session-schedule-cadence.ts';
+import { decideWaitProbe } from '../neo/wait-probe.ts';
+import { workerInputReads } from '../../storage/repositories/worker-input-worker.ts';
+
+export type ScheduleWakeUpdate = { previousNote: string | null; note: string; title: string };
 
 export interface ScheduleSource {
   kind: string;
   alwaysFire?: boolean;
   label?(id: string): string | null;
   dailyRunLimit?(id: string): number | null;
-  facts(id: string): Promise<{ digest: string; summary: string; commit?: () => void } | null>;
+  facts(id: string): Promise<
+    | {
+        digest: string;
+        summary: string;
+        commit?: () => void;
+        wakeUpdate?: ScheduleWakeUpdate;
+        expiresAt?: number;
+      }
+    | 'not_due'
+    | null
+  >;
   message(
     id: string,
     change: { summary: string; nudge: boolean }
@@ -50,7 +64,7 @@ export class SessionScheduler {
   private readonly messageProgress = new Map<string, string | null>();
 
   constructor(
-    private readonly db: BunDatabase,
+    readonly db: BunDatabase,
     private readonly jobQueue: JobQueueRepository
   ) {
     this.repo = new SessionScheduleRepository(db);
@@ -60,6 +74,29 @@ export class SessionScheduler {
       facts: async (id) => {
         const row = this.repo.getBySource('reminder', id);
         return row ? { digest: 'reminder', summary: row.note ?? '' } : null;
+      },
+      message: (_id, change) => change.summary,
+    });
+    this.registerSource({
+      kind: 'self_wake',
+      label: (id) => this.repo.getBySource('self_wake', id)?.note ?? null,
+      dailyRunLimit: () => 1500,
+      facts: async (id) => {
+        const row = this.repo.getBySource('self_wake', id);
+        return row ? { digest: 'self_wake', summary: row.note ?? '' } : null;
+      },
+      message: (_id, change) => change.summary,
+    });
+    this.registerSource({
+      kind: 'wait_probe',
+      dailyRunLimit: () => 1500,
+      facts: async (id) => {
+        const { todo, queued } = await gatewayFor(this.db).call(
+          workerInputReads,
+          'waitProbeFacts',
+          id
+        );
+        return decideWaitProbe(todo, id, queued, Date.now());
       },
       message: (_id, change) => change.summary,
     });
@@ -77,7 +114,7 @@ export class SessionScheduler {
     const source = this.source(schedule.sourceKind);
     if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
     const facts = await source.facts(schedule.sourceId);
-    if (!facts) return null;
+    if (!facts || facts === 'not_due') return facts;
     const progress = this.repo.progressKey(schedule);
     return progress
       ? {
@@ -112,7 +149,7 @@ export class SessionScheduler {
         row: SessionSchedule;
         facts: Awaited<ReturnType<SessionScheduler['facts']>>;
       }) => {
-        if (!facts || facts.digest === row.factsDigest) return false;
+        if (!facts || facts === 'not_due' || facts.digest === row.factsDigest) return false;
         return this.db.transaction(() => {
           const current = this.repo.get(row.id);
           if (

@@ -7,7 +7,6 @@ import { existsSync } from 'node:fs';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { cancelRateLimitDelivery } from '../../../../src/storage/repositories/rate-limit-cancel-write';
 import { stopHyperneoWork } from '../../../../src/lib/drivers/hyperneo-adapter';
-import { WORKTREE_UNVERIFIED } from '../../../../src/lib/drivers/work-placement';
 import { sdkPendingRemoval } from '../../../../src/storage/repositories/sdk-message-transactions';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';
@@ -304,7 +303,7 @@ describe('hyperneoSessionControl interrupt', () => {
 });
 
 describe('hyperneoSessionControl archive', () => {
-  test('an admitted archive retry releases an already archived SDK worker runtime', async () => {
+  test('an admitted archive retry keeps the SDK worker runtime', async () => {
     const root = mkdtempSync(join(tmpdir(), 'archived-runtime-'));
     mkdirSync(join(root, '.git'));
     const env = await prepareWorkerSandbox(root);
@@ -314,6 +313,7 @@ describe('hyperneoSessionControl archive', () => {
         sessionManager: {
           getSessionFromDB: () => ({ id: 'owned', workspacePath: root, status: 'archived' }),
           getCachedSession: () => undefined,
+          cleanupArchivedWorktree: async () => undefined,
           archiveSessionResources: async () => {
             throw new Error('must not archive twice');
           },
@@ -333,8 +333,8 @@ describe('hyperneoSessionControl archive', () => {
         ok: true,
         value: { archived: false },
       });
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
       expect(existsSync(root)).toBe(true);
     } finally {
       await releaseWorkerSandbox(root);
@@ -376,47 +376,11 @@ describe('hyperneoSessionControl archive', () => {
     }
   });
 
-  test.each(['commits', 'status'])(
-    'an archive whose %s check fails keeps the worktree as unverifiable',
-    async (failing) => {
-      const root = mkdtempSync(join(tmpdir(), 'archive-unverifiable-'));
-      const controls = hyperneoSessionControl({
-        deps: {
-          db: { listChildSessions: () => [] },
-          sessionManager: {
-            getSessionFromDB: () => ({
-              id: 'owned',
-              workspacePath: root,
-              status: 'active',
-              worktree: { branch: 'work', worktreePath: root, mainRepoPath: root },
-            }),
-            getWorktreeManager: () => ({
-              getCommitsAhead: async () => {
-                if (failing === 'commits') throw new Error('git log failed');
-                return { hasCommitsAhead: false };
-              },
-            }),
-            getCachedSession: () => undefined,
-            archiveSessionResources: async () => {
-              throw new Error('must not archive');
-            },
-          },
-        },
-      } as never);
-      try {
-        const result = await controls.archive!({ adapter: 'hyperneo', id: 'owned' }, () => null);
-        expect(result).toMatchObject({ ok: false, reason: 'unsupported' });
-        expect((result as { detail: string }).detail.startsWith(WORKTREE_UNVERIFIED)).toBe(true);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    }
-  );
-
   test.each(['idle', 'busy', 'clones', 'late_refusal', 'archived'])(
     'uses the preserving lifecycle only for an admitted idle session (%s)',
     async (state) => {
       const archived: string[] = [];
+      const retried: string[] = [];
       const session = { id: 'session', status: state === 'archived' ? 'archived' : 'active' };
       const controls = hyperneoSessionControl({
         deps: {
@@ -426,6 +390,9 @@ describe('hyperneoSessionControl archive', () => {
             getCachedSession: () => ({
               getProcessingState: () => ({ status: state === 'busy' ? 'processing' : 'idle' }),
             }),
+            cleanupArchivedWorktree: async (id: string) => {
+              retried.push(id);
+            },
             archiveSessionResources: async (id: string, trigger: string) => {
               archived.push(`${id}:${trigger}`);
             },
@@ -437,12 +404,13 @@ describe('hyperneoSessionControl archive', () => {
       );
       expect(result.ok).toBe(state === 'idle' || state === 'archived');
       expect(archived).toEqual(state === 'idle' ? ['session:work_archive'] : []);
+      expect(retried).toEqual(state === 'archived' ? ['session'] : []);
       if (state === 'archived') expect(result).toMatchObject({ value: { archived: false } });
     }
   );
 
   test.each(['worktree', 'base', 'fallback', 'submodule'])(
-    'checks the session checkout (%s)',
+    'archives and leaves unsaved work in the session checkout to the worktree cleanup (%s)',
     async (dirty) => {
       const dir = mkdtempSync(join(tmpdir(), 'archive-worktree-'));
       const repo = join(dir, 'repo');
@@ -532,12 +500,8 @@ describe('hyperneoSessionControl archive', () => {
           },
         } as never);
         const result = await controls.archive!({ adapter: 'hyperneo', id: 'session' }, () => null);
-        expect(result).toMatchObject(
-          dirty === 'base'
-            ? { ok: true, value: { archived: true } }
-            : { ok: false, reason: 'unsupported' }
-        );
-        expect(archived).toEqual(dirty === 'base' ? ['session'] : []);
+        expect(result).toMatchObject({ ok: true, value: { archived: true } });
+        expect(archived).toEqual(['session']);
         expect(await simpleGit(dirtyPath).status()).toMatchObject({ not_added: ['keep.txt'] });
       } finally {
         rmSync(dir, { recursive: true, force: true });
@@ -600,9 +564,14 @@ describe('createDriverSession', () => {
       toolProfile: 'desktop',
       config: {
         sdkToolsPreset: [],
-        allowedTools: ['report', ...desktopCatalog.map(({ name }) => name)].map(
-          (name) => `mcp__desktop__${name}`
-        ),
+        allowedTools: [
+          'report',
+          'blue_pill',
+          'schedule_self_create',
+          'schedule_self_list',
+          'schedule_self_delete',
+          ...desktopCatalog.map(({ name }) => name),
+        ].map((name) => `mcp__desktop__${name}`),
         disallowedTools: expect.arrayContaining(['Bash', 'Write']),
       },
     });
@@ -628,6 +597,24 @@ describe('createDriverSession', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test('starts a session in the requested permission mode', async () => {
+    const { created, manager } = sessionManager(false);
+    await createDriverSession(
+      manager as never,
+      '/notes',
+      'essay',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      undefined,
+      'acceptEdits'
+    );
+    expect(created[0].config).toEqual({ permissionMode: 'acceptEdits' });
   });
 
   test('starts work in a plain folder directly', async () => {
@@ -670,7 +657,7 @@ describe('createDriverSession model', () => {
       'swe-2-high',
       async () => offers(),
       'custom:synthetic',
-      'extra high',
+      'xhigh',
       true
     );
     expect(created).toEqual([
@@ -679,7 +666,7 @@ describe('createDriverSession model', () => {
         title: 'task',
         worktreeMode: 'direct',
         toolProfile: 'worker',
-        config: { model: 'swe-2-high', provider: 'custom:synthetic', thinkingLevel: 'think32k' },
+        config: { model: 'swe-2-high', provider: 'custom:synthetic', thinkingLevel: 'xhigh' },
       },
     ]);
   });
@@ -718,19 +705,26 @@ describe('createDriverSession model', () => {
     expect(created[0].config).toEqual({ model: 'glm-5.3[1m]', provider: 'glm' });
   });
 
-  test('applies effort to session configuration while retaining its default model', async () => {
-    const { created, manager } = sessionManager(false);
-    await createDriverSession(
-      manager as never,
-      '/notes',
-      'task',
-      undefined,
-      async () => offers(),
-      undefined,
-      'high'
-    );
-    expect(created[0].config).toEqual({ thinkingLevel: 'think24k' });
-  });
+  test.each([
+    { effort: 'high', expected: 'high' },
+    { effort: ' HIGH ', expected: 'high' },
+    { effort: 'xhigh', expected: 'xhigh' },
+  ])(
+    'stores $effort as $expected while retaining its default model',
+    async ({ effort, expected }) => {
+      const { created, manager } = sessionManager(false);
+      await createDriverSession(
+        manager as never,
+        '/notes',
+        'task',
+        undefined,
+        async () => offers(),
+        undefined,
+        effort
+      );
+      expect(created[0].config).toEqual({ thinkingLevel: expected });
+    }
+  );
 
   test('preserves the selected provider when another provider offers the same id', async () => {
     const { created, manager } = sessionManager(false);
@@ -739,22 +733,6 @@ describe('createDriverSession model', () => {
       { ...offers()[0], provider: 'custom:other', name: 'Other Model' },
     ]);
     expect(created[0].config).toEqual({ model: 'swe-2-high', provider: 'custom:other' });
-  });
-
-  test('falls back to the newest available model when the default cannot run', async () => {
-    const { created, manager } = sessionManager(false, (params) => !!params.config);
-    const id = await createDriverSession(
-      manager as never,
-      '/notes',
-      'essay',
-      undefined,
-      async () => [model('gpt-5', '2026-01-01'), model('gpt-6', '2026-09-01')]
-    );
-    expect(id).toBe('new');
-    expect(created.map((params): unknown => params.config)).toEqual([
-      undefined,
-      { model: 'gpt-6', provider: 'gpt' },
-    ]);
   });
 
   test('accepts the provider aliases and legacy names session creation resolves', async () => {

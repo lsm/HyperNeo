@@ -1,8 +1,14 @@
+import { parseThinking, thinkingRank } from '@hyperneo/shared/thinking';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
 import type { ModelLimit } from '@hyperneo/shared';
-import { findSameModel, resolveAutoCompactPercent, normalizeThinkingLevel } from '@hyperneo/shared';
+import {
+  findSameModel,
+  neoCompactPercentFor,
+  readThinkingLevel,
+  resolveAutoCompactPercent,
+} from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { getAvailableModels } from '../model-service.ts';
@@ -47,10 +53,13 @@ export function requireNeoPreferenceModel(
           reason: `invalid_model: ${entry.provider}/${entry.model} is not available.`,
         },
       };
+    const thinkingLevel = parseThinking(entry.thinkingLevel);
+    if (thinkingLevel === undefined)
+      return { reason: { ok: false, reason: `unsupported_thinking: ${entry.thinkingLevel}` } };
     entries.push({
       model: model.alias === entry.model ? model.id : entry.model,
       provider: model.provider,
-      thinkingLevel: normalizeThinkingLevel(entry.thinkingLevel),
+      thinkingLevel,
       ...(entry.autoCompactPercent === undefined
         ? {}
         : { autoCompactPercent: entry.autoCompactPercent }),
@@ -64,14 +73,28 @@ export function requireNeoPreferenceModel(
   };
 }
 
-export function neoCompactPercentFor(
-  preference: NeoModelPreference,
-  config: RuntimeConfig
-): number | undefined {
-  const entry = [preference, ...(preference.fallbacks ?? [])].find(
-    (item) => item.model === config.model && item.provider === config.provider
-  );
-  return entry?.autoCompactPercent;
+export function preferenceFromSession(
+  session: {
+    config: RuntimeConfig;
+    metadata: {
+      pendingModelSwitch?: { model: string; provider: string; thinkingLevel?: string } | null;
+      modelLimits?: Readonly<Record<string, unknown>>;
+    };
+  },
+  saved: NeoModelPreference | undefined,
+  pick?: { model: string; provider: string }
+): z.infer<typeof PreferenceInput> | null {
+  const pending = session.metadata.pendingModelSwitch;
+  const limited = saved && session.metadata.modelLimits?.[`${saved.provider}/${saved.model}`];
+  const target = pick ?? pending ?? (limited ? saved : session.config);
+  if (!target.model || !target.provider) return null;
+  const at = { model: target.model, provider: target.provider };
+  const percent = saved ? neoCompactPercentFor(saved, at) : undefined;
+  return {
+    ...at,
+    thinkingLevel: parseThinking(pending?.thinkingLevel ?? session.config.thinkingLevel) ?? 'off',
+    ...(percent === undefined ? {} : { autoCompactPercent: percent }),
+  };
 }
 
 export function effectiveNeoPreference(
@@ -80,12 +103,12 @@ export function effectiveNeoPreference(
   defaultThinking?: string
 ): (NeoModelPreference & { saved: boolean }) | null {
   if (saved)
-    return { ...saved, thinkingLevel: normalizeThinkingLevel(saved.thinkingLevel), saved: true };
+    return { ...saved, thinkingLevel: readThinkingLevel(saved.thinkingLevel), saved: true };
   if (!root?.model || !root.provider) return null;
   return {
     model: root.model,
     provider: root.provider,
-    thinkingLevel: normalizeThinkingLevel(root.thinkingLevel ?? defaultThinking),
+    thinkingLevel: readThinkingLevel(root.thinkingLevel ?? defaultThinking),
     saved: false,
   };
 }
@@ -95,9 +118,26 @@ export function planNeoAlignment(
   preference: NeoModelPreference
 ): { model: boolean; thinking: boolean } | null {
   const model = config.model !== preference.model || config.provider !== preference.provider;
-  const thinking = normalizeThinkingLevel(config.thinkingLevel) !== preference.thinkingLevel;
+  const thinking = thinkingRank(config.thinkingLevel) !== thinkingRank(preference.thinkingLevel);
   return model || thinking ? { model, thinking } : null;
 }
+
+export const isNeoPreferenceLimited = (superpipe({})('neo.preferences.limit') as PipelineAPI)
+  .input(['preference', 'modelLimits', 'now'])
+  .pipe(
+    (
+      preference: NeoModelPreference,
+      modelLimits: Readonly<Record<string, ModelLimit>> | undefined
+    ) => modelLimits?.[`${preference.provider}/${preference.model}`]?.until ?? 0,
+    ['preference', 'modelLimits'],
+    'until'
+  )
+  .pipe((until: number, now: number) => until > now, ['until', 'now'], 'limited')
+  .end('limited') as (
+  preference: NeoModelPreference,
+  modelLimits: Readonly<Record<string, ModelLimit>> | undefined,
+  now: number
+) => boolean;
 
 export function planPreferredReturn(
   config: RuntimeConfig,

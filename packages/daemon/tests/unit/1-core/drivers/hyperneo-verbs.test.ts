@@ -404,7 +404,7 @@ describe('hyperneo adapter send and status', () => {
       expect(handed).toEqual([
         {
           sessionId: id,
-          message: `after this turn\n\nReport milestones with ${sessionReplyCall('sender')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+          message: `after this turn\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('sender')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
           from: 'session:sender',
           messageUuid: expect.any(String),
           deliveryMode: 'defer',
@@ -843,7 +843,7 @@ describe('hyperneo adapter send and status', () => {
       caller: { source: 'rpc' },
     });
     expect(handed[0].message).toBe(
-      `go on\n\nReport milestones with ${sessionReplyCall('daemon:imac::session:neo-root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`
+      `go on\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('daemon:imac::session:neo-root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`
     );
   });
 
@@ -853,13 +853,13 @@ describe('hyperneo adapter send and status', () => {
     expect(handed).toEqual([
       {
         sessionId: 'idle',
-        message: `go on\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+        message: `go on\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
         from: 'session:neo:root',
         messageUuid: expect.any(String),
       },
       {
         sessionId: 'busy',
-        message: `next\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+        message: `next\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
         from: 'session:neo:root',
         messageUuid: expect.any(String),
       },
@@ -873,6 +873,44 @@ describe('hyperneo adapter send and status', () => {
       ok: true,
       value: { delivered: false, receipt: { executionId: 'busy', inputId: handed[1].messageUuid } },
     });
+  });
+
+  test('steer hands the message to the running turn as immediate input', async () => {
+    const driver = adapter();
+    expect(driver.capabilities).toContain('steer');
+    expect(driver.steerBehavior).toBe('best_effort');
+    const steered = await driver.steer!(ref('busy'), 'also check the parser', from);
+    expect(handed).toEqual([
+      {
+        sessionId: 'busy',
+        message: `also check the parser\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
+        from: 'session:neo:root',
+        messageUuid: expect.any(String),
+      },
+    ]);
+    expect(steered).toEqual({
+      ok: true,
+      value: { delivered: false, receipt: { executionId: 'busy', inputId: handed[0].messageUuid } },
+    });
+  });
+
+  test('steer refuses an idle session as not sent and hands nothing over', async () => {
+    expect(await adapter().steer!(ref('idle'), 'steer', from)).toEqual({
+      ok: false,
+      reason: 'not_open',
+      detail: 'Session idle has no running turn to steer.',
+      notSent: true,
+    });
+    expect(handed).toEqual([]);
+  });
+
+  test.each([
+    ['gone', 'not_open'],
+    ['space', 'not_found'],
+    ['missing', 'not_found'],
+  ])('steer refuses a %s session with %s and hands nothing over', async (id, reason) => {
+    expect(await adapter().steer!(ref(id), 'steer', from)).toMatchObject({ ok: false, reason });
+    expect(handed).toEqual([]);
   });
 
   test('send rejects archived sessions and reports a refused handoff', async () => {
@@ -963,7 +1001,7 @@ describe('hyperneo adapter start and stop', () => {
     });
     expect(events).toEqual(['create /focus/repo', 'worktree new', 'announce new']);
     expect(handed).toEqual([
-      `new: make it larger\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+      `new: make it larger\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
     ]);
     expect(result).toMatchObject({
       value: { receipt: { executionId: 'new', inputId: uuids[0] } },
@@ -978,7 +1016,7 @@ describe('hyperneo adapter start and stop', () => {
     expect(events[0]).toBe('create /focus/notes on glm-5.3');
     expect(result).toMatchObject({ ok: true, value: { model: 'glm-5.3' } });
     expect(handed).toEqual([
-      `new: write it\n\nReport milestones with ${sessionReplyCall('neo:root')}, choosing kind done, blocked, question or failed; use done for a PR milestone. Use this operation, not SendMessage.`,
+      `new: write it\n\nUse the report MCP tool for milestones on your assigned todo. If it is unavailable or cannot find your assignment, use ${sessionReplyCall('neo:root')}. Choose kind done, blocked, question or failed. Use done for a PR milestone.`,
     ]);
   });
 
@@ -1006,11 +1044,25 @@ describe('hyperneo adapter start and stop', () => {
     expect(handed).toHaveLength(1);
   });
 
+  test('starts HyperNeo work in a requested permission mode it can apply', async () => {
+    const driver = adapter();
+    expect(driver.permissionModes).toEqual(['bypassPermissions', 'acceptEdits']);
+    const result = await driver.start!(
+      {
+        place: place('/focus/notes'),
+        title: 'task',
+        message: 'write it',
+        permissionMode: 'acceptEdits',
+      },
+      from
+    );
+    expect(result).toMatchObject({ ok: true, value: { permissionMode: 'acceptEdits' } });
+  });
+
   test.each([
     [' high ', 'high'],
-    ['extra  high', 'extra high'],
-    [' THINK24K ', 'high'],
-  ])('normalizes effort %s before applying it', async (effort, confirmed) => {
+    [' XHIGH ', 'xhigh'],
+  ])('reports canonical effort for %s after the worker confirms it', async (effort, confirmed) => {
     const result = await adapter({ effort: () => confirmed }).start!(
       { place: place('/focus/notes'), title: 'task', message: 'write it', effort },
       from
@@ -1028,22 +1080,24 @@ describe('hyperneo adapter start and stop', () => {
     expect(handed).toEqual([]);
   });
 
-  test.each([{ model: 'unavailable' }, { effort: 'unknown' }])(
-    'refuses unsupported configuration before creating a session: %j',
-    async (configuration) => {
-      expect(
-        await adapter().start!(
-          { place: place('/focus/notes'), title: 'essay', message: 'write it', ...configuration },
-          from
-        )
-      ).toMatchObject({
-        ok: false,
-        reason: 'model' in configuration ? 'unsupported_model' : 'unsupported_effort',
-      });
-      expect(events).toEqual([]);
-      expect(handed).toEqual([]);
-    }
-  );
+  test.each([
+    { model: 'unavailable' },
+    { effort: 'unknown' },
+    { effort: 'extra  high' },
+    { effort: ' THINK24K ' },
+  ])('refuses unsupported configuration before creating a session: %j', async (configuration) => {
+    expect(
+      await adapter().start!(
+        { place: place('/focus/notes'), title: 'essay', message: 'write it', ...configuration },
+        from
+      )
+    ).toMatchObject({
+      ok: false,
+      reason: 'model' in configuration ? 'unsupported_model' : 'unsupported_effort',
+    });
+    expect(events).toEqual([]);
+    expect(handed).toEqual([]);
+  });
 
   test.each(['gpt-6-luna', null])(
     'keeps the first message unsent for observed model %s',

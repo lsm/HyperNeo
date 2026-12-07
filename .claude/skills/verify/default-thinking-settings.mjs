@@ -25,7 +25,7 @@ assert(rpc('rpc:providers.create', {
 const catalog = rpc('rpc:models.list', { forceRefresh: true }).models;
 const model = catalog.find((entry) => entry.provider === 'anthropic' && entry.id.includes('sonnet'));
 assert(model, JSON.stringify(catalog));
-rpc('rpc:settings.global.update', { updates: { model: model.id, modelProvider: 'anthropic', thinkingLevel: 'think8k' } });
+rpc('rpc:settings.global.update', { updates: { model: model.id, modelProvider: 'anthropic', thinkingLevel: 'low' } });
 const neoThinkingBefore = rpc('neo.snapshot').preferences?.thinkingLevel ?? null;
 const before = settings();
 const evidence = { model, before, neoThinkingBefore, observations: [] };
@@ -55,36 +55,40 @@ try {
   const select = page.getByLabel('Default thinking', { exact: true });
   await select.waitFor();
   await page.waitForFunction((name) => document.body.innerText.includes(`${name} · `), model.display_name);
-  await valueOf(page, 'think8k');
+  await valueOf(page, 'low');
+  assert.equal(await select.locator('option:checked').textContent(), 'Low');
   assert.equal(await select.locator('option').count(), 7);
   assert(!(await page.locator('body').innerText()).includes('support for this model is unknown'));
   assert.deepEqual(sent, [], 'opening Settings must not write');
   assert.deepEqual(settings(), before);
 
-  await select.selectOption('think24k');
-  for (let i = 0; i < 40 && settings().thinkingLevel !== 'think24k'; i++) await page.waitForTimeout(100);
+  await select.selectOption('high');
+  for (let i = 0; i < 40 && settings().thinkingLevel !== 'high'; i++) await page.waitForTimeout(100);
   const after = settings();
-  assert.equal(after.thinkingLevel, 'think24k');
+  assert.equal(after.thinkingLevel, 'high');
   assert.deepEqual({ ...after, thinkingLevel: before.thinkingLevel }, before, 'only thinkingLevel changed');
   evidence.writes = sent;
   evidence.after = after;
   evidence.neoThinkingAfter = rpc('neo.snapshot').preferences?.thinkingLevel ?? null;
   assert.equal(evidence.neoThinkingAfter, neoThinkingBefore);
 
-  const created = rpc('rpc:session.create', { workspacePath: `${run}/home`, worktreeMode: 'direct' });
-  const config = created.session.config;
-  evidence.newSession = { model: config.model, provider: config.provider, thinkingLevel: config.thinkingLevel };
-  assert.deepEqual(evidence.newSession, { model: model.id, provider: 'anthropic', thinkingLevel: 'think24k' });
+  const sessionsBefore = rpc('rpc:session.list').sessions.length;
+  const refused = JSON.parse(execFileSync('bun', ['.claude/skills/verify/rpc.ts', 'rpc:session.create', JSON.stringify({ workspacePath: `${run}/home`, worktreeMode: 'direct' })], {
+    env: { ...process.env, VERIFY_PORT: port }, encoding: 'utf8',
+  })).reply;
+  evidence.newSession = { error: refused.error, sessionsAdded: rpc('rpc:session.list').sessions.length - sessionsBefore };
+  assert.match(String(refused.error), /^identity_required: .*missing: provider, model, effort/);
+  assert.equal(evidence.newSession.sessionsAdded, 0);
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.reload();
     await select.waitFor();
-    await valueOf(page, 'think24k');
+    await valueOf(page, 'high');
     const box = await select.boundingBox();
     assert(box && box.x >= 0 && box.x + box.width <= width + 1, JSON.stringify(box));
     await page.screenshot({ path: `${run}/evidence/default-thinking-${width}.png`, fullPage: true, animations: 'disabled' });
-    evidence.observations.push({ width, value: 'think24k', box });
+    evidence.observations.push({ width, value: 'high', box });
   }
   writeFileSync(`${run}/evidence/default-thinking-settings.json`, JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify({ ok: true, advancedHasThinking: false, newSession: evidence.newSession, neoThinkingUnchanged: true, writesOnOpen: 0, screenshots: [1280, 390] }));

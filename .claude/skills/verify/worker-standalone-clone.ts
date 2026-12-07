@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -41,7 +42,8 @@ git(remote, 'commit', '-am', 'new base');
 const latest = git(remote, 'rev-parse', 'HEAD');
 writeFileSync(join(source, 'code.txt'), 'human dirty bytes');
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/claude-b1-cli.ts', import.meta.url));
-writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && process.argv[process.argv.indexOf('-n') + 1] !== 'desktop-wake') { writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd()); writeFileSync(${JSON.stringify(join(run, 'evidence/worker-launch.json'))}, JSON.stringify({ settings: process.argv[process.argv.indexOf('--settings') + 1], brief: process.argv[process.argv.indexOf('--append-system-prompt') + 1] })); }\nif (process.argv.includes('--resume') && process.argv[process.argv.indexOf('--resume') + 1] === '0aa00000-0000-4000-8000-000000009105') writeFileSync(${JSON.stringify(join(run, 'evidence/user-resume-args.json'))}, JSON.stringify(process.argv.slice(2)));\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) process.exit(1);\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+const resumeArgs = join(run, 'evidence/resume-args.json');
+writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) { writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd()); writeFileSync(${JSON.stringify(join(run, 'evidence/worker-launch.json'))}, JSON.stringify({ settings: process.argv[process.argv.indexOf('--settings') + 1], brief: process.argv[process.argv.indexOf('--append-system-prompt') + 1] })); }\nif (process.argv.includes('--resume')) writeFileSync(${JSON.stringify(resumeArgs)}, JSON.stringify(process.argv.slice(2)));\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) {\n  if (process.cwd().startsWith(${JSON.stringify(join(run, 'data/claude-worktrees') + '/')})) writeFileSync('failed-start.txt', 'synthetic uncommitted output');\n  process.exit(1);\n}\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/script'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\nif (existsSync(${JSON.stringify(join(run, 'fail-import'))})) { writeFileSync(join(process.cwd(), 'retained-human-note.txt'), 'Synthetic human bytes during handoff'); process.exit(1); }\nprocess.argv.push('--synthetic-desktop-import');\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 for (const name of ['open', 'gh']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const evidence: unknown[] = [];
@@ -50,7 +52,7 @@ let ws: WebSocket | undefined;
 try {
   app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
   assert.notEqual(app.server.port, 8399);
-  ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('connection failed')); });
   const rpc = (name: string, input: unknown) => new Promise<unknown>((done, fail) => {
     const id = crypto.randomUUID();
@@ -64,7 +66,7 @@ try {
       if (reply.error) fail(new Error(JSON.stringify(reply.error))); else done(reply.data);
     };
     ws!.addEventListener('message', receive);
-    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: name.startsWith('rpc:') ? name.slice(4) : 'operation.invoke', data: name.startsWith('rpc:') ? input : { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
   const request = {
     adapter: 'claude-desktop',
@@ -141,7 +143,7 @@ try {
   assert.equal(failedStart.ok, false);
   const failedDirectory = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
   assert.notEqual(failedDirectory, worker);
-  assert.equal(existsSync(failedDirectory), false, 'unconfirmed start releases its private clone');
+  assert.equal(readFileSync(join(failedDirectory, 'failed-start.txt'), 'utf8'), 'synthetic uncommitted output');
   assert.equal(existsSync(worker), true, 'confirmed worker clone is retained');
   const inPlaceDirectory = join(run, 'in-place-workspace');
   mkdirSync(inPlaceDirectory);
@@ -187,10 +189,107 @@ try {
     assert.equal(readFileSync(join(run, 'evidence/worker-cwd'), 'utf8'), before);
     evidence.push({ settingsShape: original, rejected, noChildLaunched: true, sourceUnchanged: true });
   }
+  mkdirSync(join(remote, '.claude'));
+  const settingsFile = '.claude/settings.local.json';
+  const originalSettings = '{ "env": { "PROJECT_SETTING": "retain" } }\n';
+  await rpc('rpc:customEndpoints.add', { endpoint: { id: 'synthetic', name: 'Synthetic', type: 'anthropic-messages', baseUrl: 'http://127.0.0.1:1', models: [{ id: 'synthetic', name: 'Synthetic' }] } });
+  await rpc('rpc:models.list', { forceRefresh: true });
+  const nativeState = join(run, 'evidence/native-sessions.json');
+  for (const target of [settingsFile, 'project-settings.json']) {
+    if (target !== settingsFile) {
+      rmSync(join(remote, settingsFile));
+      symlinkSync('../project-settings.json', join(remote, settingsFile));
+    }
+    writeFileSync(join(remote, target), originalSettings);
+    git(remote, 'add', '-f', ...new Set([settingsFile, target]));
+    git(remote, 'commit', '-m', 'synthetic tracked settings');
+
+    const withTrackedSettings = await rpc('work.start', { ...request, title: `Synthetic tracked settings at ${target}` }) as Result<WorkStarted>;
+    assert(withTrackedSettings.ok, JSON.stringify(withTrackedSettings));
+    const trackedWorker = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
+    const trackedLaunch = JSON.parse(readFileSync(join(run, 'evidence/worker-launch.json'), 'utf8'));
+    const unchanged = readFileSync(join(trackedWorker, target), 'utf8') === originalSettings;
+    const gitStatus = git(trackedWorker, 'status', '--porcelain');
+    const briefHasLocations = trackedLaunch.brief.includes(workerEnv.HYPERNEO_WORKTREES);
+    evidence.push({ target, unchanged, gitStatus, briefHasLocations });
+    assert(unchanged, `environment-only work.start changed tracked ${target}`);
+    assert.equal(gitStatus, '');
+    assert(briefHasLocations);
+
+    const ref = withTrackedSettings.value.ref;
+    const cliId = ref.id.replace(/^local_/, '');
+    const nativeSessions = JSON.parse(readFileSync(nativeState, 'utf8')) as { id: string; pid: number }[];
+    const stopped = nativeSessions.find((session) => session.id === cliId);
+    assert(stopped);
+    stopped.pid = 0;
+    writeFileSync(nativeState, JSON.stringify(nativeSessions));
+    const send = (message: string) => rpc('work.send', { ref, message });
+    const resumed = await send('Resume the unsandboxed worker') as { ok: boolean };
+    assert(resumed.ok, JSON.stringify(resumed));
+    const args = JSON.parse(readFileSync(resumeArgs, 'utf8')) as string[];
+    assert.equal(args[args.indexOf('--resume') + 1], cliId);
+    assert(args.includes('--settings'), 'headless worker resume must carry work locations');
+    assert.deepEqual(JSON.parse(args[args.indexOf('--settings') + 1]).env, JSON.parse(trackedLaunch.settings).env);
+    assert.equal(git(trackedWorker, 'status', '--porcelain'), '');
+    evidence.push({ target, resumed, resumeSettings: JSON.parse(args[args.indexOf('--settings') + 1]) });
+
+    const markerPath = join(trackedWorker, '.git/hyperneo-native-writes.json');
+    writeFileSync(markerPath, JSON.stringify({ roots: [source] }));
+    const legacy = await send('Resume the legacy sandboxed worker') as Result<unknown>;
+    assert(!legacy.ok, 'legacy sandboxed worker with tracked settings must refuse the turn');
+    assert.equal(legacy.reason, 'preparation_failed');
+    assert.match(legacy.detail ?? '', /untracked/i);
+    assert.deepEqual(JSON.parse(readFileSync(resumeArgs, 'utf8')), args, 'no child launched for the refused turn');
+    assert.equal(git(trackedWorker, 'status', '--porcelain'), '');
+    evidence.push({ target, legacy, trackedSettingsUnchanged: readFileSync(join(trackedWorker, target), 'utf8') === originalSettings });
+    rmSync(markerPath);
+
+    await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'always' } });
+    const sandboxed = await rpc('work.start', { ...request, title: `Synthetic sandboxed settings at ${target}` }) as Result<WorkStarted>;
+    evidence.push({ target, sandboxed });
+    assert(!sandboxed.ok, 'sandboxed work.start must refuse a tracked policy target');
+    assert.equal(sandboxed.reason, 'preparation_failed');
+    assert.match(sandboxed.detail ?? '', /tracked.*settings|settings.*tracked/i);
+    assert.equal(readFileSync(join(run, 'evidence/worker-cwd'), 'utf8'), trackedWorker);
+    assert.equal(readFileSync(join(remote, target), 'utf8'), originalSettings);
+    if (target === settingsFile) {
+      const sdkWorker = await rpc('work.start', { ...request, adapter: 'hyperneo', provider: 'custom:synthetic', model: 'synthetic', title: 'Synthetic sandboxed SDK worker' }) as Result<WorkStarted>;
+      evidence.push({ target, sdkWorker });
+      assert(!sdkWorker.ok, 'sandboxed SDK work.start must refuse a tracked policy target');
+      assert.equal(sdkWorker.reason, 'preparation_failed');
+      assert.match(sdkWorker.detail ?? '', /tracked.*settings|settings.*tracked/i);
+    }
+    await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'off' } });
+    if (target === settingsFile) {
+      const gitPath = spawnSync('which', ['git'], { encoding: 'utf8' });
+      assert.equal(gitPath.status, 0, gitPath.stderr);
+      const gitShim = join(run, 'bin/git');
+      writeFileSync(gitShim, `#!/usr/bin/env bun\nimport { spawnSync } from 'node:child_process';\nconst args = process.argv.slice(2);\nif (args[0] === '--literal-pathspecs' && args[1] === 'ls-files') {\n  process.stderr.write('fatal: detected dubious ownership in synthetic checkout\\n');\n  process.exit(128);\n}\nprocess.exit(spawnSync(${JSON.stringify(gitPath.stdout.trim())}, args, { stdio: 'inherit' }).status ?? 1);\n`, { mode: 0o700 });
+      try {
+        const unverified = await rpc('work.start', { ...request, title: 'Synthetic unverified settings' }) as Result<WorkStarted>;
+        assert(unverified.ok, JSON.stringify(unverified));
+        const unverifiedWorker = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
+        const unverifiedLaunch = JSON.parse(readFileSync(join(run, 'evidence/worker-launch.json'), 'utf8'));
+        assert(unverifiedLaunch.brief.includes(workerEnv.HYPERNEO_WORKTREES));
+        assert.equal(readFileSync(join(unverifiedWorker, target), 'utf8'), originalSettings);
+        assert.equal(git(unverifiedWorker, 'status', '--porcelain'), '');
+        await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'always' } });
+        const policyRefused = await rpc('work.start', { ...request, title: 'Synthetic unverified policy' }) as Result<WorkStarted>;
+        assert(!policyRefused.ok);
+        assert.equal(policyRefused.reason, 'preparation_failed');
+        assert.match(policyRefused.detail ?? '', /could not verify.*settings/i);
+        assert.equal(readFileSync(join(run, 'evidence/worker-cwd'), 'utf8'), unverifiedWorker);
+        evidence.push({ gitStatusUnavailable: true, unverified, policyRefused });
+        await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'off' } });
+      } finally {
+        rmSync(gitShim);
+      }
+    }
+  }
   const launchBeforeSettingsRefusal = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
   const clonesBefore = readdirSync(dirname(worker)).sort();
-  mkdirSync(join(remote, '.claude'));
-  writeFileSync(join(remote, '.claude/settings.local.json'), 'synthetic invalid JSON');
+  rmSync(join(remote, settingsFile));
+  writeFileSync(join(remote, settingsFile), 'synthetic invalid JSON');
   git(remote, 'add', '-f', '.claude/settings.local.json');
   git(remote, 'commit', '-m', 'synthetic unsupported worker settings');
   const settingsRefused = await rpc('work.start', request) as { ok: boolean; reason?: string; detail?: string };
@@ -216,21 +315,20 @@ try {
   const userDirectory = join(run, 'user-workspace');
   mkdirSync(userDirectory);
   const userSession = { id: userId, title: 'Synthetic user session', cwd: userDirectory, permissionMode: 'auto', pid: 0, status: 'idle' };
-  const nativeState = join(run, 'evidence/native-sessions.json');
   writeFileSync(nativeState, JSON.stringify([...JSON.parse(readFileSync(nativeState, 'utf8')), userSession]));
   writeFileSync(join(run, 'home/Library/Application Support/Claude/claude-code-sessions/synthetic/account', `local_${userId}.json`), JSON.stringify({ sessionId: `local_${userId}`, cliSessionId: userId, cwd: userDirectory, title: userSession.title, permissionMode: 'auto', lastActivityAt: Date.now() }));
   const sender = '0bb00000-0000-4000-8000-000000009105';
   await app.db.createSession({ id: sender, title: 'Synthetic sender', workspacePath: userDirectory, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, totalCost: 0 } });
   const userSend = await rpc('work.send', { ref: { adapter: 'claude-desktop', id: `local_${userId}` }, from: `session:${sender}`, message: 'Synthetic user-created idle resume' }) as { ok: boolean };
   assert.equal(userSend.ok, true, JSON.stringify(userSend));
-  const userArgs = JSON.parse(readFileSync(join(run, 'evidence/user-resume-args.json'), 'utf8')) as string[];
+  const userArgs = JSON.parse(readFileSync(resumeArgs, 'utf8')) as string[];
   assert(!userArgs.includes('--settings'));
   assert(!userArgs.includes('--append-system-prompt'));
   assert(!userArgs.join(' ').includes('HYPERNEO_'));
   assert.equal(existsSync(join(userDirectory, '.claude')), false);
   evidence.push({ userCreatedIdleResume: userSend, workerFlagsAbsent: true, userProjectSettingsAbsent: true });
-  evidence.push({ port: app.server.port, worker, ownGit: true, independentObjectInodes: true, workerCommitAbsentInSource: true, dirtySourcePreserved: true, localIdentityPreserved: true, targetBranchVerified: true, onlyVerifiedRefRetained: true, lfsExplicitlyRefusedBeforeLaunch: true, failedStartCloneReleased: true, confirmedCloneRetained: true, status, scope: 'actual daemon/RPC/Git; synthetic Claude CLI; no OS sandbox claim in slice 1' });
-  console.log(`PASS prepared standalone clone, independent commit, dirty source preservation and explicit refusal: ${run}/evidence/observed.json`);
+  evidence.push({ port: app.server.port, worker, ownGit: true, independentObjectInodes: true, workerCommitAbsentInSource: true, dirtySourcePreserved: true, localIdentityPreserved: true, targetBranchVerified: true, onlyVerifiedRefRetained: true, lfsExplicitlyRefusedBeforeLaunch: true, failedStartOutputRetained: true, confirmedCloneRetained: true, status, scope: 'actual daemon/RPC/Git; synthetic Claude CLI; no OS sandbox claim in slice 1' });
+  console.log(`PASS prepared standalone clone, independent commit, and project settings preserved; sandboxed Desktop and SDK starts refuse a tracked policy target: ${run}/evidence/observed.json`);
 } finally {
   ws?.close();
   await app?.cleanup();

@@ -16,16 +16,34 @@ Keep one sub-issue per todo and have its PR close that issue. Track deployment o
 smoke separately. Keep the repository's review and merge rules. For a separate
 issue outcome, use {pack:"coding",kind:"issue_closed",params:{issue:"owner/repo#N"}}:
 CLOSED/COMPLETED passes, NOT_PLANNED fails, and open or unreadable stays unmet.
+In a plan, a step that spans several PRs uses issue_closed on its issue; its PRs
+reference the issue and only the last one closes it.
 For release-branch PRs, explicitly link the sub-issue and close it as COMPLETED
 only after the permitted merge.
 
 Example: for a parser PR followed by a caller PR, use the place from work.find:
 - Add "Extract parser" with coding pr_merged, instruction "Extract the parser and open one PR", and target {verb:"start",adapter:"codex-desktop",place}.
-- Add "Update callers" on that ask with coding pr_merged, after:[parserTodoId], instruction "Update callers and open one PR", and the same start target.
+- Add "Update callers" on that matter with coding pr_merged, after:[parserTodoId], instruction "Update callers and open one PR", and the same start target.
 - When the parser PR opens, call neo.todo.edit {todoId:parserTodoId,addUrls:["https://github.com/example/project/pull/123"]}. Its merge completes that todo and the queue starts the caller todo.
 - When the caller PR opens, call neo.todo.edit {todoId:callerTodoId,addUrls:["https://github.com/example/project/pull/124"]}.
 
 For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"https://github.com/example/project/pull/123"}} with neo.todo.add check or neo.question.ask retireWhen. It uses the repository's saved mergePolicy on the PR's current head: review_bot needs that configured reviewBot's latest review decision on that head to be APPROVED (COMMENTED and PENDING reviews do not replace a decision); ci_only needs required CI green; human never passes automatically. A new head needs fresh approval, and failed reads leave the check unmet. Login matching ignores case; a trailing [bot] alias requires a known GitHub Bot actor across approval checks, ledger and merge gates. User accounts or unknown actor types never qualify through a suffix alias. This checks approval only; keep the separate merge and deployment gates. Read GitHub facts through Bash and gh; never ask the human to confirm them.
+
+For a PR merge approval, use neo.question.ask with a button-only choice,
+intent {pack:"coding",kind:"merge_approval"}, and retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
+For an ordinary retirement check, omit head and use the card's own decision options.
+Leave out input, askId and todoId on merge approvals. Exact-head tracking receipts
+select the owning matter. For a PR without a tracking todo, the daemon verifies
+the live head and opens a standalone Inbox card owned by your Neo session.
+If tracking exists but has no current receipt, wait for it to record the head.
+If tracking is ambiguous, reconcile the owning todos before asking again.
+Use only a human button answer for that exact PR and head. Read the current head
+again before acting on the answer and keep all repository merge gates, including
+human sign-off, in effect.
+For a misplaced protected card, the human can choose Remove on the card
+in Neo Web. Direct iOS users to Neo Web for standalone approvals or removal. When the discard
+notice arrives, read the card and reissue for the current head. Discard supplies
+no merge consent.
 Use `gh pr view <url> --json number,title,state,headRefOid,statusCheckRollup,reviews`
 for one pull request and `gh issue view <url> --json number,title,state,closedAt`
 for one issue. Name refs as owner/repo#N. For recent activity, use
@@ -37,7 +55,8 @@ Read one reference by URL and list a repository for time-range questions.
 PR events, owner workers' reports and passing pr_merged/issue_closed checks reach
 you as messages; never sleep or poll gh to wait for review, CI
 or merge.
-Pending CI does not send owner reminders; the sweep still escalates a prolonged wait to Neo.
+Review and pending CI stay quiet. The sweep sends no idle reminders or escalations
+for those waits. Requested changes, failing CI and conflicts can still trigger reminders.
 A daemon merge sends one confirmation to its owner; if delivery fails or the owner changes,
 the merged event remains available to the current owner.
 Coding worker briefs, work goals and PR notifications include repository merge
@@ -160,7 +179,11 @@ work open. Use its returned SHA-pinned command only after re-reading the head
 immediately before the repository-authorized manual merge. Never enable auto-merge.
 After deployment, have the assigned Verify actor smoke the changed behavior and
 relay `neo.coding.smoke` with its actor/ref, merge commit, actual running build and
-evidence; failure keeps the todo open. Non-deployable work records inapplicability
+evidence; failure keeps the todo open. Where the HyperNeo desktop app runs beside
+the daemon, deployed means both run builds containing the merge: `system.health`
+shows the app's `desktopApp` build and whether it matches the daemon. Never call
+work deployed when only the daemon was updated; tell the human the app still needs
+the new build. Non-deployable work records inapplicability
 with a reason. Existing historical outcomes and unassigned legacy todos keep their
 original checks; do not backfill assignments onto completed work.
 

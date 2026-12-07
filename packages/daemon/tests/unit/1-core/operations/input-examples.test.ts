@@ -124,14 +124,14 @@ describe('operation validation examples through MCP', () => {
         () => null
       ).find((op) => op.name === 'neo.todo.add')!;
       const { message } = await failure(operation.inputSchema, {
+        plan: false,
         after: [],
         askId: 'synthetic',
         title: 'Example',
         doneWhen: 'Finished',
         check: { pack: 'coding', kind: 'pr_merged', params: {} },
-        instruction: 'Perform work',
       });
-      expect(message).toContain('needs a target');
+      expect(message).toContain('work_missing');
     } finally {
       db.close();
     }

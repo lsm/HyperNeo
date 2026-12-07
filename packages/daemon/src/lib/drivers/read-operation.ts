@@ -7,10 +7,10 @@ import type { WorkTurn } from '../../storage/work-turns.ts';
 import { defineOperation } from '../operations/registry.ts';
 import type { RemoteDaemons } from './find-operation.ts';
 import { workResultSchema, type Result } from './types.ts';
-import { forwardWork, reject } from './work-operations.ts';
+import { forwardWork, reject, remoteDesktopWorkTimeout } from './work-operations.ts';
 
 const InputIdentity = z.object({
-  adapter: z.enum(['codex-desktop', 'claude-code', 'claude-desktop', 'copilot-cli']),
+  adapter: z.enum(['codex-desktop', 'claude-code', 'claude-desktop', 'copilot-cli', 'hyperneo']),
   marker: z
     .string()
     .min(1)
@@ -22,6 +22,7 @@ export const ReadWorkInputSchema = z
   .object({
     sessionId: z.string().min(1),
     daemon: z.string().min(1).optional(),
+    adapter: z.string().min(1).optional(),
     input: InputIdentity.optional(),
     around: z.string().min(1).optional(),
     cursor: WorkReadCursor.optional(),
@@ -84,26 +85,35 @@ export function routeRead(
   deps: ReadWorkDeps
 ): { value: ReadInput } | { reason: Promise<ReadResult> } {
   if (!input.daemon || input.daemon === deps.daemonName) return { value: input };
-  const { daemon, ...local } = input;
+  const { daemon, adapter, ...local } = input;
+  const timeout =
+    !input.input && adapter === 'antigravity-desktop'
+      ? remoteDesktopWorkTimeout(adapter)
+      : undefined;
   return {
-    reason: forwardWork(daemon, 'work.read', local, ReadWorkResultSchema, deps.remote).then(
-      (result) => {
-        if (
-          input.input &&
-          result.ok &&
-          (result.value.sessionId !== input.sessionId ||
-            result.value.matchedInput?.adapter !== input.input.adapter ||
-            result.value.matchedInput.marker !== input.input.marker)
-        )
-          return reject(
-            'unsupported',
-            'The remote daemon did not acknowledge the exact input lookup.'
-          );
-        return input.cursor && result.ok && !result.value.availability
-          ? reject('unsupported', 'The remote daemon does not support work.read cursors.')
-          : result;
-      }
-    ),
+    reason: forwardWork(
+      daemon,
+      'work.read',
+      local,
+      ReadWorkResultSchema,
+      deps.remote,
+      timeout
+    ).then((result) => {
+      if (
+        input.input &&
+        result.ok &&
+        (result.value.sessionId !== input.sessionId ||
+          result.value.matchedInput?.adapter !== input.input.adapter ||
+          result.value.matchedInput.marker !== input.input.marker)
+      )
+        return reject(
+          'unsupported',
+          'The remote daemon did not acknowledge the exact input lookup.'
+        );
+      return input.cursor && result.ok && !result.value.availability
+        ? reject('unsupported', 'The remote daemon does not support work.read cursors.')
+        : result;
+    }),
   };
 }
 

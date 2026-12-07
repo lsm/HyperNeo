@@ -78,7 +78,7 @@ export function collapseDesktopObservations(body: AnthropicRequest): AnthropicRe
     for (const block of message.content) {
       if (block?.type !== 'tool_use') continue;
       const call = desktopCall(block, batch);
-      if (!call) continue;
+      if (!call || call.name === 'clipboard_status') continue;
       calls.set(block.id, call);
       newestBatch = batch;
     }

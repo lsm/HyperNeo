@@ -4,6 +4,81 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.67.1] - 2026-12-05
+
+This release includes the changes listed in the [v0.67.0 changelog](https://github.com/lsm/HyperNeo/blob/v0.67.0/CHANGELOG.md#0670---2026-12-05).
+
+- Retry the temporary disk image eject during macOS installer packaging, with a force eject limited to the image created by the bundler (#12499).
+- Give todo workers dedicated MCP tools to report to the assigning Neo and inspect available operations and their schemas (#12497).
+- Let waiting desktop workers periodically check conditions only they can see. At the review deadline, Neo takes another look while the worker remains assigned to the wait (#12484, #12492).
+- Accept both thinking-level vocabularies in runtime settings and display the same label for equivalent levels (#12490).
+- Name the unfinished steps when Mark done is refused in web chat, including legacy steps that still block completion (#12486).
+- Document the worker workspace cleanup design, including exclusive ownership and a recorded handoff before deletion (#12489, #12496).
+- API compatibility since v0.67.0. The pinned phone inventory reports 3 breaking, 0 risky, and 0 safe changes. The full report lists 30 breaking, 21 risky, and 9 safe changes. The phone report flags the expanded thinking-level values in `neo.open`, `neo.snapshot`, and `state.session`. Since the last published release, v0.66.0, the phone inventory reports 4 breaking, 1 risky, and 3 safe changes.
+
+## [0.67.0] - 2026-12-05
+
+### Neo chat and Inbox
+
+- Answer standalone questions in the Inbox, including daemon approvals that are not tied to an ask. Finished asks stay in Neo’s conversation so you can return to them (#12356, #12360, #12394, #12286).
+- Open or answer a card directly under the Neo message that refers to it. Answered cards keep their place in web chat, with a short recap of the answer. Neo’s acknowledgment links back to the message you sent, and unanswered messages can prompt a follow-up. Workers can tell where a question’s answer came from (#12270, #12366, #12404, #12411, #12466, #12403, #12424, #12445).
+- Neo can record a clear chat reply as an answer. Protected decisions still require the card’s buttons. Browser pairing requires the human to enter the code (#12338, #12342, #12350, #12330).
+
+### Desktop control and workers
+
+- Desktop setup walks you through the permissions and optional Locked Use setup. Missing setup steps are named, and the Desktop app can open the guide when a worker needs them. When the Mac is unattended, a worker can bring a hidden window forward before reading it, including windows on another macOS Space where the app supports it (#12400, #12415, #12427, #12430, #12472).
+- Desktop action approval cards show the exact action a worker requested. The daemon records what happened to an approval across restarts and records an unknown outcome if it loses the desktop reply (#12449, #12460, #12464, #12474).
+- Linked Claude Desktop sessions can stay available while Neo is using them, even across paired daemons. Remote Control stays on for workers you renamed. Desktop replaces compacted or unresponsive helpers and can open the cleanup helper when slots are full (#12277, #12398, #12406, #12410, #12417, #12423, #12428, #12432, #12434, #12440).
+- Link or follow busy Codex threads by their full ID. A temporarily busy status check preserves the assigned worker and queues new input. Scheduled wakes keep working, and worker archives wait before retrying an undelivered request (#12438, #12447, #12451, #12462).
+
+### Goals and model settings
+
+- Neo asks you to confirm that a goal’s measured result meets the standard you set before completing it (#12351, #12408).
+- Neo keeps your compaction settings when you change models, uses the configured desktop model list for todos, and checks custom endpoints for desktop support. OXAP session details show attached MCP servers, and switching from GLM to Anthropic preserves MCP history (#12328, #12344, #12346, #12347, #12358, #12453).
+
+### Maintenance and API compatibility
+
+- Updated DOMPurify to 3.5.0. The system map shows stages that make decisions or transform data, and pipeline checks track more effects outside pipelines (#12354, #12332, #12336, #12348).
+- Compared with v0.66.0, the pinned phone inventory reports 1 breaking, 3 risky, and 3 safe operation changes. The full report lists 5 breaking, 4 risky, and 32 safe changes. The phone compatibility check flags a changed `neo.question.answer` result for standalone questions. Inbox rows can now omit an ask ID, and conversation reads can report an acknowledged status.
+
+## [0.66.0] - 2026-11-30
+
+- Todos: a started todo can wait for another todo (`core.todo_done`), stuck todos can wait instead of holding, a new CI wait (`coding.checks_passing`), and approval honors cross-model review (#12089, #12082).
+- Workers can schedule their own wake with `schedule.self.create`, `schedule.self.list` and `schedule.self.delete` (#12073).
+- Goals: remove goal schedules, the goal journal writers and cycle prompts; tell Neo to create goals that run in rounds; start a goal step where its ask's coding work started (#12071, #12088, #12069, #12075).
+- Goal rounds: require a planner, a sink and a done test; accept worker handoffs, cite goal events when measuring progress, and require a met reading with no open steps to complete. A round can wait for a slow reading and wake when a new event arrives or the deadline passes (#12247, #12253, #12292, #12311).
+- Desktop control: edit its models in web Settings, and resume Locked Use after ten quiet minutes (#12086, #12081).
+- Claude Desktop: start workers with Remote Control off, free a slot and confirm Remote Control when opening a worker, and turn it off for idle HyperNeo workers. Replace outdated helper briefs when needed, archive replaced helpers, and reuse live ones (#12091, #12093, #12104, #12107, #12137, #12150, #12152, #12154, #12184).
+- Desktop workers: close the Chrome windows a worker opened, allow 1Password fill windows on browser-enabled work, and raise hidden windows for reads while the Mac is unattended (#12157, #12161, #12163).
+- Worker questions: surface pending questions from Claude Code, Codex, Copilot Desktop and CLI, and built-in workers in Neo. Ask Neo before denying Cursor or Antigravity CLI permissions. Apply Copilot Desktop defaults before kickoff and respect managed startup restrictions (#12273, #12284, #12294, #12297, #12299, #12301, #12305, #12307).
+- Worker dispatch: let `work.start` choose permission modes across HyperNeo, Copilot, Codex, Cursor and Antigravity, accept saved repository and worker locations, and page through `work.find` results (#12127, #12131, #12138, #12155, #12136, #12176).
+- Work activity: give deliveries and session changes a position, sync session state across adapters or on demand, and expose changes to paired clients through `work.activity.read` and the `work.activity` event (#12106, #12125, #12128, #12142, #12143, #12144, #12145, #12148, #12149, #12151, #12153).
+- Worker archives: let the human approve an archive by card, retry pending archives and archive reopened workers again. Preserve unsaved work and checkouts in use, unlock idle worktrees for cleanup, and reclaim archived worktrees when generated output or an exact landed squash can be verified (#12141, #12179, #12185, #12188, #12189, #12233, #12291, #12309).
+- Plans and todos: record worker report kinds and remaining work, close an assigned todo after its check passes and its doer reports nothing left, and check plans even without a recorded doer. Record which steps write plans and where asks and questions came from, require step instructions, and finish standalone plans when their design PR merges (#12126, #12130, #12165, #12172, #12174, #12178, #12206, #12207, #12212, #12218, #12255).
+- Neo Inbox: give each open step one of four states, group work waiting on Neo, let cards set and release waits, and surface the turn list in plan context and on a periodic wake. Ask the human when a turn has waited a day (#12169, #12181, #12197, #12200, #12209, #12213, #12215, #12216, #12226, #12248, #12261, #12263, #12290).
+- Usage limits and PR waits: read Claude weekly limits and their reset times, suspend calls and relays on a limited driver, and resume its waiting todos at reset. Keep CI and review waits quiet, refresh blocked merge status, and resume workers after prerequisite PRs merge (#12187, #12195, #12221, #12239, #12242, #12260, #12282).
+- Usage: record Claude and Codex call usage with source attribution, and show the same totals in Settings, `hyperneo usage` and `usage.query` (#12191, #12203, #12220, #12229, #12240).
+- Neo memory: review after every 20 human messages, improve recall from individual sentences and during cold embedding, and limit memory lookup during prompt assembly (#12204, #12217, #12228, #12231, #12245).
+- Chat and web: show card replies inside their cards, keep a choice card open if a reply picks nothing, and stop adding a notice to quoted choice replies. Keep Neo's model and thinking selections in sync, show the Codex context ring for OXAP sessions, and keep focused conversations moving. Voice Retry resends a recording if transcription failed (#12062, #12135, #12170, #12192, #12196, #12202, #12208, #12223, #12225, #12281).
+- Maintenance: update dependencies, refresh verification for desktop control, external replies, queued sends, card waits and compaction, and stop verification services before removing their run data. Document desktop model settings, Locked Use, worker-opened Chrome windows and answered cards (#12077, #12079, #12084, #12094, #12140, #12147, #12159, #12199, #12235, #12238, #12257, #12265, #12267).
+- API: v0.65.0 -> v0.66.0: phone-used operations: 0 breaking, 0 risky, 7 safe. All changes: 38 breaking, 15 risky, 71 safe. Removed `goal.facts`, `goal.journal.append`, and legacy goal scheduling fields. `goal.session.create` requires a planner and sink, and round actions require `measure` in place of `evidence` on completion. Added `goal.step.handoff`, optional `goal.round.wait.until`, `schedule.self.*`, `usage.query`, and the work activity operation and event. Todo creation now requires a plan flag and an instruction.
+
+## [0.65.0] - 2026-11-29
+
+- Goals run in rounds: a planner places goals into rounds, each round runs in its own session and ends when it goes idle, goal steps become Neo todos, and legacy goals migrate into rounds (#12015, #12024, #12009, #12005, #11997, #11984, #12060).
+- Show a goal that waits on the human in Neo's cards and the Goals UI (#12043).
+- Split agent waits from human holds, with a new `neo.todo.wait` and a `waiting` blocker (#12003, #11955, #12054, #12011).
+- Require provider, model and effort on every session start, `work.start` and the new-chat form (#11958, #11972, #11966, #11981, #11988).
+- Antigravity Desktop: start, rename, archive and stop conversations, read their history and report turn facts (#12035, #11982, #11992, #11994, #11977). Antigravity CLI: read history and report turn facts (#12030, #12022).
+- Cursor CLI: steer a running turn and report turn facts (#12033, #12037). Steer a running HyperNeo session (#12027).
+- Copilot: run chats on OXAP with one ACP adapter per model, refuse unloaded models and fail a turn when the model is not available (#12007, #12013, #12021, #12047).
+- Start, stop and archive Claude Code background sessions (#12031). Unarchive sessions by ref on every supporting driver (#11970).
+- Desktop workers: keep Safari and the browser behind the person's work, and send background clicks to controls without pointer events (#12001, #12039, #12050, #12017). Upgrade the guarded Cua driver to 0.67.0 (#11963).
+- Voice: apply the provider preset from the human's choice and refuse stale saves (#11961, #11950).
+- Web: match the question card to the phone's, give each Neo session step its own icon and color, and give each Inbox state one name (#11953, #11951, #11999).
+- Other fixes: coalesce Neo snapshot reads during change bursts, accept Desktop engine 2.1.331 in the mods bridge, and refuse OXAP provider switches before checking the Codex model (#12056, #12040, #11990).
+- API: v0.64.0 -> v0.65.0: phone-used operations: 2 breaking, 3 risky, 0 safe; all changes: 18 breaking, 22 risky, 34 safe. The phone-used breaking flags are `neo.open` and `neo.snapshot`: `humanQueue.counts` keys changed with the Inbox state rename, and the `humanQueue.items` union changed. `neo.todo.hold` drops `until`, `reviewAt` and `standing`; `neo.session.unarchive` takes `ref` instead of `sessionId`.
+
 ## [0.64.0] - 2026-11-28
 
 Changes since v0.63.0 (0.63.1 was bumped but not tagged; its fixes ship here).

@@ -188,7 +188,7 @@ describe('TemplateEditor model configuration', () => {
         displayName: 'Scribe',
         model: 'claude-sonnet-4-6',
         provider: 'anthropic',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
       })
     );
 
@@ -197,7 +197,7 @@ describe('TemplateEditor model configuration', () => {
 
     await waitFor(() => expect(mockUpdateTemplate).toHaveBeenCalledTimes(1));
     const edit = mockUpdateTemplate.mock.calls[0][1];
-    expect(edit.thinkingLevel).toBe('think16k');
+    expect(edit.thinkingLevel).toBe('medium');
     expect(edit).not.toHaveProperty('model');
     expect(edit).not.toHaveProperty('provider');
     expect(edit).not.toHaveProperty('modelPool');

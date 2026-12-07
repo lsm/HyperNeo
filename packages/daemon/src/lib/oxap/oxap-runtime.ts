@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { generateUUID, type ProviderRecord, type Session } from '@hyperneo/shared';
-import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import { isOxapHarness, type OxapChoiceCatalog } from '@hyperneo/shared/types/oxap-harnesses';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { OxapQueryRuntime } from '../agent/query-runner.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
@@ -23,8 +23,11 @@ import {
 import { decideOxapOpen, savedOxapCodexReasoning } from '../agent/session-engine.ts';
 import { canonicalModelId } from '../model-service.ts';
 import { checkCodexLogin } from './oxap-codex-login.ts';
-import { savedOxapAdapter } from './oxap-hub-config.ts';
+import { copilotModelRefusal, savedOxapAdapter } from './oxap-hub-config.ts';
+import { OXAP_ENVELOPE } from './oxap-hub-codec.ts';
+import { MessageDeliveryTerminalTurnError } from '../agent/message-delivery.ts';
 import { recordOxapInit } from './oxap-init.ts';
+import { latestOxapChoices, oxapChoicePayload } from './oxap-tool-choices.ts';
 
 function validateSession(session: Session): { sessionId: string; directory: string } {
   const directory = session.worktree?.worktreePath ?? session.workspacePath ?? process.cwd();
@@ -36,7 +39,8 @@ function openPlan(
   input: { sessionId: string; directory: string },
   id: string,
   open: { adapter: string } | string,
-  session: Session
+  session: Session,
+  catalog: OxapChoiceCatalog | undefined
 ): OxapOpenPlan {
   if (typeof open === 'string') throw new Error(open);
   const { harness, model, thinkingLevel } = session.config;
@@ -48,14 +52,13 @@ function openPlan(
       adapter: open.adapter,
       directory: input.directory,
       request: {
-        protocol: 'open-agent-protocol',
-        version: '0.1',
-        profile: 'open-agent-protocol.agent-control-core',
+        ...OXAP_ENVELOPE,
         type: 'session.open.request',
         id,
         payload: {
           session_id: input.sessionId,
           ...(reasoning ? { reasoning_level: reasoning } : {}),
+          ...oxapChoicePayload(catalog, session.config.toolSelection, 'session'),
         },
       },
     },
@@ -63,15 +66,20 @@ function openPlan(
 }
 
 const prepareOpen = (superpipe({})('oap.runtime.open') as PipelineAPI)
-  .input(['session', 'id', 'record'])
+  .input(['session', 'id', 'record', 'catalog'])
   .pipe(validateSession, 'session', 'placement')
   .pipe(
     (session: Session, record: ProviderRecord | null) => decideOxapOpen(session.config, record),
     ['session', 'record'],
     'open'
   )
-  .pipe(openPlan, ['placement', 'id', 'open', 'session'], 'plan')
-  .end('plan') as (session: Session, id: string, record: ProviderRecord | null) => OxapOpenPlan;
+  .pipe(openPlan, ['placement', 'id', 'open', 'session', 'catalog'], 'plan')
+  .end('plan') as (
+  session: Session,
+  id: string,
+  record: ProviderRecord | null,
+  catalog?: OxapChoiceCatalog
+) => OxapOpenPlan;
 
 type SessionSlot = {
   session: Session;
@@ -194,7 +202,14 @@ export function createOxapRuntime(
       if (!slot || slot.deleted) throw new Error('Codex session was deleted');
     };
     const planFor = (current: Session, record: ProviderRecord | null) => ({
-      ...prepareOpen(current, generateUUID(), record),
+      ...prepareOpen(
+        current,
+        generateUUID(),
+        record,
+        db && current.config.toolSelection
+          ? latestOxapChoices(db.getSDKMessageRepo(), current.id)
+          : undefined
+      ),
       attachOperations: current.config.harness === 'oxap-codex' ? attachOperations : undefined,
     });
     const restoreReasoning = async (client: OxapHubClient) => {
@@ -289,6 +304,10 @@ export function createOxapRuntime(
               .getHub(hubOptions.read)
               .then(async (client) => {
                 if (slot.deleted) throw new Error('Codex session was deleted');
+                const unloaded =
+                  session.config.harness === 'oxap-copilot' &&
+                  copilotModelRefusal(session.config.model, (name) => engine.servesAdapter(name));
+                if (unloaded) throw new MessageDeliveryTerminalTurnError(unloaded);
                 slot.client = client;
                 if (session.config.harness === 'oxap-codex') {
                   const executable = record && savedOxapAdapter(record)?.settings.executable;
@@ -311,6 +330,16 @@ export function createOxapRuntime(
                       db,
                       messageHub,
                       ensureLive
+                    ),
+                  choices: () =>
+                    oxapChoicePayload(
+                      latestOxapChoices(
+                        db.getSDKMessageRepo(),
+                        session.id,
+                        slot.session.sdkSessionId
+                      ),
+                      slot.session.config.toolSelection,
+                      'run'
                     ),
                   id: () => {
                     const model = slot.session.config.model;

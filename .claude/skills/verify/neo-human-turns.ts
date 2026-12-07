@@ -25,6 +25,8 @@ const reply = 'Prepared the blue summary directly for the human.';
 if (copilot) {
   const fixture = new URL('../../../packages/daemon/tests/fixtures/copilot-sdk.ts', import.meta.url).pathname;
   writeFileSync(join(run, 'bin/copilot'), `#!/usr/bin/env bun\nprocess.argv.push('--production-version', '--durable-inputs'); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+  writeFileSync(join(run, 'home/copilot-list.json'), '[]');
+  process.env.COPILOT_CLI_PATH = join(run, 'bin/copilot');
   process.chdir(run);
 }
 const askId = 'human-direct-matter';
@@ -41,8 +43,8 @@ const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   const directReport = last.includes('The human worked directly') && last.includes(human);
   const hasResult = last.includes('tool_result');
   const invoke = body.tools?.find((tool: { name: string }) => tool.name.endsWith('hyperneo-operations__invoke'));
-  const tool = directReport && !hasResult && invoke ? { name: invoke.name, input: { name: 'neo.todo.add', input: { after: [],
-    askId, title: newTitle, check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'blue-summary.txt') } },
+  const tool = directReport && !hasResult && invoke ? { name: invoke.name, input: { name: 'neo.todo.add', input: { plan: false, after: [],
+    askId, title: newTitle, instruction: 'Record the prepared blue summary.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'blue-summary.txt') } },
   } } } : null;
   if (tool) { toolCalls++; reports++; }
   const id = crypto.randomUUID();
@@ -88,10 +90,10 @@ try {
   assert(root.ok);
   const started = copilot ? await hub.request<{ ok: boolean; value: { ref: { adapter: string; id: string } } }>('operation.invoke', { name: 'work.start', input: { adapter: 'copilot-cli', place: { machine: hostname(), folder: run, name: 'Synthetic project' }, title: 'Human direct-work tester', model: 'synthetic-effort-model', effort: 'medium', message: 'human-watch' } }) : null;
   if (started) assert(started.ok, JSON.stringify(started));
-  const worker = started ? { sessionId: started.value.ref.id } : await hub.request<{ sessionId: string }>('session.create', { workspacePath: run, title: 'Human direct-work tester', worktreeMode: 'direct' });
+  const worker = started ? { sessionId: started.value.ref.id } : await hub.request<{ sessionId: string }>('session.create', { workspacePath: run, title: 'Human direct-work tester', worktreeMode: 'direct', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
   const workerRef = { adapter: copilot ? 'copilot-cli' : 'hyperneo', id: worker.sessionId };
   const at = Date.now();
-  todos.openAsk({ id: askId, title: 'Blue summary', request: 'Keep this matter current', projectId: null, sessionId: root.sessionId, originMessageId: null, createdAt: at });
+  todos.openMatter({ id: askId, title: 'Blue summary', sourcePlan: null, request: 'Keep this matter current', projectId: null, sessionId: root.sessionId, originMessageId: null, createdAt: at });
   const todo = todos.addTodo('completed-worker-todo', askId, { title: 'Prior completed work', doneWhen: 'Recorded', instruction: null, named: null, check: null }, at);
   sessions.create(todo.id, { verb: 'adopt', ref: workerRef });
   sessions.recordRef(todo.id, workerRef, at);

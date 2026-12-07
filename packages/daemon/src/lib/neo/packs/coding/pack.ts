@@ -1,10 +1,13 @@
 import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
-import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { readHomeGithubProposal } from './home/github-proposal.ts';
+import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
-import { createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
+import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
+import { parsePrUrl } from '../../../github/parse-pr-url.ts';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { CODING_ATTENTION_KINDS, type CodingAttend, scanCodingIdleOpenPrs } from './attention.ts';
 import { checkCodingPrApproved } from './pr-approved.ts';
 import { deliverCodingReviewAfterApproval } from './review-after-approval.ts';
@@ -17,11 +20,11 @@ import { createCodingPrFileOperation } from './pr-file-operation.ts';
 import { runCodingReview } from './review.ts';
 import { withCodingWorkGoal } from './work-goal.ts';
 import { withCodingWorkerProvenance } from './worker-provenance.ts';
-import { codingAskMatter, type NeoRefStateReader } from './ask-prs.ts';
+import { codingMatterKey, type NeoRefStateReader } from './ask-prs.ts';
 import { createCodingRefReader } from './ref-reader.ts';
 import { NEO_PACK_CODING_INSTRUCTIONS, NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
 import { type CodingTodoPrRepository, createCodingTodoPack } from './todo-prs.ts';
-import type { NeoPack, NeoPackBrief } from '../../pack-contract.ts';
+import type { NeoPack, NeoPackBrief, NeoPlanReadiness } from '../../pack-contract.ts';
 import { prepareCodingExecution } from './prepare-execution.ts';
 import {
   type CodingLedgerRead,
@@ -51,6 +54,8 @@ import { decideCodingSessionTarget } from './session-target.ts';
 import { CODING_WORK_KINDS, type CodingLines } from './stage-lines.ts';
 import { createCodingReviewThreadReader } from './connector-review-thread-reader.ts';
 import { createCodingQuotaReader, runCodingGh } from './ledger-quota.ts';
+import { createCodingPlanFacts } from './plan-facts.ts';
+import { codingMergeCardPolicy } from './merge-card.ts';
 
 export const CODING_PACK_BRIEF: NeoPackBrief = {
   id: 'coding',
@@ -118,12 +123,56 @@ export function createCodingPack(deps: {
     deps.readPrs,
     (url) => deps.prLedger.stateOf(url),
     deps.readRefStates ?? createCodingRefReader(() => deps.prLedger.refFacts),
-    (url) => checkCodingPrApproved(url, (repo) => deps.prLedger.policy(repo)),
+    (url) =>
+      checkCodingPrApproved(
+        url,
+        (repo) => deps.prLedger.policy(repo),
+        undefined,
+        (pr) => deps.prLedger.readStageFacts(pr)
+      ),
     (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
   );
-  const trackerOwners = () => new NeoAskTodoRepository(deps.database());
+  const trackerOwners = () => new NeoMatterRepository(deps.database());
+  const planReady = async (todo: NeoTodo): Promise<NeoPlanReadiness> => {
+    const urls = deps.todoPrs.planUrls(todo);
+    const url = urls[0];
+    const pr = url && parsePrUrl(url);
+    if (todo.check?.kind !== 'pr_merged' || urls.length !== 1 || !pr)
+      return { reason: 'design_pr_missing' };
+    const merged = await deps.prLedger.readMergedHead(url);
+    if (merged) return { ready: true, revision: merged };
+    const repo = deps.prLedger.canonicalRepo(`${pr.owner}/${pr.repo}`);
+    const row = (await deps.prLedger.read('list')).find(
+      (entry) => entry.repo.toLowerCase() === repo.toLowerCase() && entry.number === +pr.number
+    );
+    if (row?.state === 'merged') return { ready: true, revision: row.head };
+    if (row?.state === 'closed') return { reason: 'design_pr_closed', terminal: true };
+    if (
+      !row ||
+      !['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state)
+    )
+      return { reason: row?.state ?? 'design_pr_unobserved' };
+    const { health } = await deps.prLedger.pollContextCurrent(repo);
+    if (health && health.reason !== 'complete') return { reason: health.reason };
+    const facts = await readCodingDaemonMergeFacts(deps.database(), url);
+    if (facts.ok && facts.state === 'CLOSED') return { reason: 'design_pr_closed', terminal: true };
+    const result = admitCodingDaemonMerge(
+      {
+        url,
+        head: row.head,
+        policy: deps.prLedger.policy(repo),
+        ledgerState: row.state,
+        stateSince: row.stateSince,
+        facts,
+      },
+      true
+    );
+    return result.value ? { ready: true, revision: result.value.head } : { reason: result.reason };
+  };
   return {
     ...CODING_PACK_BRIEF,
+    buttonOnlyCard: ({ id }) => readHomeGithubProposal(deps.database())?.question_id === id,
+    cardPolicy: (request) => codingMergeCardPolicy(deps.todoPrs, request),
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,
     recordSmoke: recordCodingSmoke,
@@ -145,8 +194,8 @@ export function createCodingPack(deps: {
         const [, kind, id] = marker.split(':');
         if (!id) return null;
         return (
-          (kind === 'ask' ? trackerOwners().getAsk(id) : trackerOwners().getTodo(id))?.createdAt ??
-          null
+          (kind === 'ask' ? trackerOwners().getMatter(id) : trackerOwners().getTodo(id))
+            ?.createdAt ?? null
         );
       },
       enabled: (repo) =>
@@ -338,10 +387,17 @@ export function createCodingPack(deps: {
     prepareExecution: prepareCodingExecution,
     workerTarget: (todo, target) =>
       decideCodingSessionTarget(deps.database(), todo, target, deps.lines),
-    matter: (ask) => codingAskMatter(ask, ask.projectId ? deps.projectRepos(ask.projectId) : []),
+    matterKey: (matter) =>
+      codingMatterKey(matter, matter.projectId ? deps.projectRepos(matter.projectId) : []),
     review: runCodingReview,
     todos: {
       ...todos,
+      plan: {
+        ready: planReady,
+        breakdownBrief: (todo, revision) =>
+          `Read the design at ${deps.todoPrs.planUrls(todo)[0]} head ${revision}.`,
+      },
+      planFacts: createCodingPlanFacts(),
       schema(db) {
         todos.schema(db);
         initializeCodingWatches(db, []);
@@ -350,6 +406,7 @@ export function createCodingPack(deps: {
     readFacts: todos.readFacts,
     judge: todos.judge,
     attention: { kinds: CODING_ATTENTION_KINDS, scan: scanCodingIdleOpenPrs(deps.todoPrs) },
+    finishedWorktreeOwners: () => deps.prLedger.read('finishedWorktreeOwners'),
     sweep: async (now) => {
       const transitions = await reconcileCodingPrLedger(
         deps.prLedger,

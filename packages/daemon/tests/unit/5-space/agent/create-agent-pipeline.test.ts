@@ -24,7 +24,7 @@ function makeTemplate(overrides: Partial<SpaceAgentTemplate> = {}): SpaceAgentTe
     model: 'claude-opus-5',
     provider: 'anthropic',
     modelPool: MODEL_POOL,
-    thinkingLevel: 'think16k',
+    thinkingLevel: 'medium',
     settingSources: ['user', 'project'],
     tools: ['Read', 'Grep'],
     labels: [],
@@ -282,7 +282,7 @@ describe('createSpaceAgent', () => {
       expect(params.model).toBe('claude-opus-5');
       expect(params.provider).toBe('anthropic');
       expect(params.modelPool).toEqual(MODEL_POOL);
-      expect(params.thinkingLevel).toBe('think16k');
+      expect(params.thinkingLevel).toBe('medium');
       expect(params.settingSources).toEqual(['user', 'project']);
       expect(params.tools).toEqual(['Read', 'Grep']);
     });

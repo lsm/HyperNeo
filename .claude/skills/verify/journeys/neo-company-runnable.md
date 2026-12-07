@@ -20,25 +20,20 @@ The confirmed-save journey proves the separate exact-path/SHA human yes gate,
 paired decision log and trailer still work, including refusal/rollback cases.
 Git identity is synthetic and local; no remote is configured.
 
-Register only the loopback mock provider as in shared setup, then run:
+Then stop the daemon and run the SDK fixture in its own fresh run directory:
 
 ```bash
-bun .claude/skills/verify/goal-schedule.ts 9437 "$RUN"
 .claude/skills/verify/stop.sh "$RUN"
 bash .claude/skills/verify/neo-goal-cycle-sdk.sh /another/fresh/absolute/run-dir
 ```
 
-The first helper waits for the real one-minute verification cadence, observes
-its wake in the actual session transcript and checks goalId/runId, mandate and
-full cycle guidance. The production setup guidance explicitly asks for 15
-minutes and nudgeEvery1-2; those stored values are covered by the focused goal
-operation contract, while runtime defaults stay unchanged. The SDK fixture
-captures an ordinary model-facing request: setup guidance is present and the
-full cycle is absent from its system prompt. It also retains publication/read
-plumbing assertions. SDK evidence does not prove an autonomous model will
-choose to start a goal; Neo and the human perform that real run after deployment.
+The SDK fixture captures an ordinary model-facing request. The setup guidance
+must be present and the full goal cycle absent from its system prompt. It also
+keeps the publication and read plumbing assertions. SDK evidence does not prove
+an autonomous model will choose to start a goal; Neo and the human do that real
+run after deployment.
 
-Retain home save/confirmation and goal-schedule JSON, SDK prompt evidence and
+Retain home save/confirmation JSON, SDK prompt evidence and
 focused test output. Run neo-home-save/setup, neo-prompt, neo-goal-cycle-prompt
 and goal-session-operations tests; existing sync/read contracts must also pass.
 All runs use NODE_ENV=test, isolated HOME/data/DB, fake gh and loopback models;

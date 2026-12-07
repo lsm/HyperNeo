@@ -28,6 +28,8 @@ async function main() {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath,
       config: {
+        provider: 'anthropic',
+        thinkingLevel: 'off',
         model: INITIAL_MODEL,
         permissionMode: 'acceptEdits',
       },

@@ -4,14 +4,19 @@ import type {
   SessionStartHookInput,
   UserPromptSubmitHookInput,
 } from '@anthropic-ai/claude-agent-sdk';
-import { createNeoPlanContext, type NeoPlanFacts } from '../neo/plan-context-pipeline.ts';
+import {
+  createNeoPlanContext,
+  type NeoPlanFacts,
+  type NeoTurnContext,
+} from '../neo/plan-context-pipeline.ts';
+import { withoutReferences } from '../neo/memory-review.ts';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 
 const HUMAN_MESSAGE = /<human-message\b[^>]*>([\s\S]*?)<\/human-message>/g;
 
 export function humanMessageText(prompt: string): string {
   return [...prompt.matchAll(HUMAN_MESSAGE)]
-    .map((match) => match[1].replace(/<reference\b[^>]*>[\s\S]*?<\/reference>/g, '').trim())
+    .map((match) => withoutReferences(match[1]))
     .filter(Boolean)
     .join('\n');
 }
@@ -26,9 +31,10 @@ function memoryContext(memories: readonly NeoMemory[]): string | null {
 
 export function neoPlanContextHooks(
   readFacts: (withUnanswered?: boolean) => Promise<NeoPlanFacts>,
-  searchMemories?: (query: string) => Promise<readonly NeoMemory[]>
+  searchMemories?: (query: string) => Promise<readonly NeoMemory[]>,
+  turns?: NeoTurnContext
 ): Pick<NonNullable<Options['hooks']>, 'SessionStart' | 'UserPromptSubmit'> {
-  const context = createNeoPlanContext(readFacts);
+  const context = createNeoPlanContext(readFacts, 12_000, turns);
   const start: HookCallback = async (input) => {
     const source = (input as SessionStartHookInput).source;
     return {

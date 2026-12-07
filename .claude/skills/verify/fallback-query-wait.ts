@@ -14,7 +14,7 @@ const run = resolve(process.argv.at(-1)!);
 const cancel = process.argv.includes('--cancel');
 const override = process.argv.includes('--override');
 const role = process.argv.includes('--neo') ? 'neo' : process.argv.includes('--front') ? 'front' : null;
-const ownFallback = { provider: 'anthropic', model: 'opus', thinkingLevel: 'think8k' as const };
+const ownFallback = { provider: 'anthropic', model: 'opus', thinkingLevel: 'low' as const };
 let resultAnnounced = false;
 let allowInterrupt = () => {};
 const interruptGate = new Promise<void>((done) => {
@@ -189,10 +189,10 @@ try {
   await app.settingsManager.updateGlobalSettingsAsync({
     modelFallbackMap: {
       [override ? 'anthropic/haiku' : 'anthropic/opus']: [
-        { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'think16k' },
+        { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'medium' },
       ],
     },
-    fallbackModels: [{ provider: 'anthropic', model: 'sonnet', thinkingLevel: 'think24k' }],
+    fallbackModels: [{ provider: 'anthropic', model: 'sonnet', thinkingLevel: 'high' }],
   });
   let roleSessionId: string | undefined;
   if (role) {
@@ -223,7 +223,7 @@ try {
     : await hub.request<{ sessionId: string }>('session.create', {
         workspacePath: join(run, 'workspace'),
         title: 'Synthetic fallback wait',
-        config: { provider: 'anthropic', model: 'haiku' },
+        config: { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off' },
       });
   const read = async () =>
     (await hub.request<{ session: Session }>('session.get', { sessionId })).session;
@@ -281,7 +281,7 @@ try {
     assert(starts[1].model.includes(role ? 'opus' : 'sonnet'));
     assert.equal(
       (evidence.session as Session).config.thinkingLevel,
-      role ? ownFallback.thinkingLevel : override ? 'think16k' : 'think24k'
+      role ? 'low' : override ? 'medium' : 'high'
     );
     assert.equal(consumed.length, 2);
     const content = (value: unknown) =>

@@ -14,7 +14,7 @@ The helper builds `neo.attention.tell` with the production delivery
 (`neoAttentionDelivery`) on the daemon's own database and raises synthetic
 events. Observe `neo-attention-entry.json` and the job queue it was read from:
 
-- a `todo.neo_step` raised twice before its 1 h rung is one mailbox entry for
+- a `todo.stalled` raised twice before its 4 h rung is one mailbox entry for
   the root Neo session; raised twice after the rung it is one more;
 - a `todo.blocked` raised twice is one held note (`neo_notes`) and no wake;
 - the same step under an open card is dropped, logged as `covered by card`, and

@@ -18,19 +18,19 @@ describe('core todo starts respect pack worker exclusions', () => {
     const world = setup();
     try {
       const opened = await world.open();
-      const ask = world.store.listOpenAsks()[0];
+      const ask = world.store.listOpenMatters()[0];
       expect(opened.ok).toBe(true);
       const author = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Author'),
-        instruction: null,
+        instruction: 'Write the change.',
         target: undefined,
       });
       world.bind(author.todo.id, 'author');
       const prior = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Earlier actor'),
-        instruction: null,
+        instruction: 'Write the change.',
         target: undefined,
       });
       world.bind(prior.todo.id, 'prior');
@@ -63,7 +63,7 @@ describe('core todo starts respect pack worker exclusions', () => {
     const world = setup();
     try {
       await world.open();
-      const ask = world.store.listOpenAsks()[0];
+      const ask = world.store.listOpenMatters()[0];
       const result = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Requires identity', ['missing']),
@@ -104,7 +104,7 @@ describe('core todo starts respect pack worker exclusions', () => {
     let adding: ReturnType<typeof world.invoke> | undefined;
     try {
       await world.open();
-      const ask = world.store.listOpenAsks()[0];
+      const ask = world.store.listOpenMatters()[0];
       adding = world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Pending start'),
@@ -129,11 +129,11 @@ describe('core todo starts respect pack worker exclusions', () => {
     const world = setup();
     try {
       await world.open();
-      const ask = world.store.listOpenAsks()[0];
+      const ask = world.store.listOpenMatters()[0];
       const author = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Author'),
-        instruction: null,
+        instruction: 'Write the change.',
         target: undefined,
       });
       const failed = await world.invoke('neo.todo.add', {
@@ -159,7 +159,7 @@ describe('core todo starts respect pack worker exclusions', () => {
     const world = setup({ hook: false });
     try {
       await world.open();
-      const ask = world.store.listOpenAsks()[0];
+      const ask = world.store.listOpenMatters()[0];
       const result = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Unrestricted work'),
@@ -176,7 +176,7 @@ describe('core todo starts respect pack worker exclusions', () => {
     const world = setup();
     try {
       await world.open();
-      const ask = world.store.listOpenAsks()[0];
+      const ask = world.store.listOpenMatters()[0];
       const result = await world.invoke('neo.todo.add', {
         askId: ask.id,
         ...world.draft('Continue work', ['missing']),

@@ -93,7 +93,7 @@ describe('Neo daemon notes', () => {
       .getJobQueueRepo()
       .listActiveByPayload(queue, { 'to.sessionId': rootId })
       .map((job) => job.payload.message as { inputKind?: string; message: { content: string } })
-      .filter((message) => message.message.content.startsWith('Ask: '));
+      .filter((message) => message.message.content.startsWith('Matter: '));
 
   const queued = (messageId: string) =>
     db
@@ -103,7 +103,7 @@ describe('Neo daemon notes', () => {
 
   test('a stalled-ask note waits for the digest as a system input and a finished todo adds no note', async () => {
     const now = Date.now();
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'stalled-synthetic',
       sessionId: rootId,
       projectId: null,
@@ -146,7 +146,7 @@ describe('Neo daemon notes', () => {
         inputKind: 'system',
         message: {
           content:
-            'Ask: Stalled work (stalled-synthetic)\nThis ask has nothing in progress. Add the next todo, or settle it.',
+            'Matter: Stalled work (stalled-synthetic)\nThis matter has nothing in progress. Add the next todo, or settle it.',
         },
       }),
     ]);
@@ -154,9 +154,9 @@ describe('Neo daemon notes', () => {
     expect(JSON.stringify([rows, db.getJobQueueRepo().listJobs({})])).not.toContain('is done');
   });
 
-  test('the last todo finishing is told once by the ask, with no done note', async () => {
+  test('the last todo finishing sends no standalone wake', async () => {
     const now = Date.now();
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'finished-synthetic',
       sessionId: rootId,
       projectId: null,
@@ -199,9 +199,7 @@ describe('Neo daemon notes', () => {
     const finished = Date.now();
     await wakeStalledAsks(service.todos, attention(), finished);
     await wakeStalledAsks(service.todos, attention(), finished + 60_000);
-    expect(told()).toEqual([
-      'Ask: Finished work (finished-synthetic)\nAll todos are finished: write the outcome with neo.ask.settle, or add the next todo.',
-    ]);
+    expect(told()).toEqual([]);
   });
 
   test('wakeNeo keeps structured PR events immediate', async () => {
@@ -258,7 +256,7 @@ describe('Neo daemon notes', () => {
     async (kind) => {
       const now = Date.now();
       const ref = { adapter: 'hyperneo', id: 'discussion' };
-      const ask = service.todos.openAsk({
+      const ask = service.todos.openMatter({
         id: 'focused-ask',
         projectId: null,
         sessionId: rootId,
@@ -268,7 +266,7 @@ describe('Neo daemon notes', () => {
         createdAt: now,
       });
       if (kind !== 'heartbeat')
-        service.todos.focusAsk(
+        service.todos.focusMatter(
           ask.id,
           {
             ...ref,
@@ -388,7 +386,7 @@ describe('Neo daemon notes', () => {
     const now = Date.now();
     const before = now - 60_000;
     const ref = { adapter: 'hyperneo', id: 'replayed-worker' };
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'upgrade-ask',
       projectId: null,
       sessionId: rootId,
@@ -437,7 +435,7 @@ describe('Neo daemon notes', () => {
     expect(told()).toHaveLength(1);
     expect(told()[0]).toContain('Previously handled 19');
     workerStatus = 'done';
-    service.todos.focusAsk(
+    service.todos.focusMatter(
       ask.id,
       {
         ...ref,

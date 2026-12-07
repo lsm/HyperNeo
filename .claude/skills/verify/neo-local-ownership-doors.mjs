@@ -31,6 +31,7 @@ evidence.moveBoundary = moved;
 assert.equal(moved.ok, false, 'the Inbox cannot be nested and refuses by name, not by role');
 
 const goal = rpc('goal.session.create', {
+  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} },
   ownerSessionId: opened.sessionId,
   title: 'Synthetic verification goal',
   doneTest: 'Journey only',

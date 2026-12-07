@@ -1,3 +1,5 @@
+import type { NeoModelPreference } from './types/settings.js';
+
 export type ModelFamily = 'opus' | 'sonnet' | 'haiku' | 'glm' | string;
 
 export interface ModelInfo {
@@ -15,6 +17,7 @@ export interface ModelInfo {
   description: string;
   releaseDate: string;
   available: boolean;
+  desktopControlEligible?: boolean;
   thinkingModes?: 'off' | 'on' | 'granular';
   codexReasoning?: { levels: string[]; defaultLevel: string };
   effortLevels?: Array<'low' | 'medium' | 'high' | 'xhigh' | 'max'>;
@@ -27,6 +30,18 @@ export const AUTO_COMPACT_PERCENT_MAX = 100;
 export function resolveAutoCompactPercent(raw?: number | null): number {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return AUTO_COMPACT_PERCENT_DEFAULT;
   return Math.min(AUTO_COMPACT_PERCENT_MAX, Math.max(AUTO_COMPACT_PERCENT_MIN, Math.floor(raw)));
+}
+
+export function neoCompactPercentFor(
+  preference: NeoModelPreference,
+  active: { model?: string; provider?: string }
+): number | undefined {
+  if (active.model === preference.model && active.provider === preference.provider)
+    return preference.autoCompactPercent;
+  const entry = preference.fallbacks?.find(
+    (item) => item.model === active.model && item.provider === active.provider
+  );
+  return entry?.autoCompactPercent ?? preference.autoCompactPercent;
 }
 
 function baseModelId(id: string): string {

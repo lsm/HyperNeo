@@ -31,7 +31,7 @@ export interface WorkflowTemplateStep {
   systemPrompt?: string;
   model?: string;
   provider?: string;
-  thinkingLevel?: import('@hyperneo/shared').ThinkingLevel;
+  thinkingLevel?: import('@hyperneo/shared').Thinking;
   instructions?: string;
   resetContextPerTurn?: boolean;
   postApproval?: PostApprovalRoute;
@@ -45,7 +45,7 @@ export interface WorkflowTemplateAgentSlot {
   agentId?: string;
   model?: string;
   provider?: string;
-  thinkingLevel?: import('@hyperneo/shared').ThinkingLevel;
+  thinkingLevel?: import('@hyperneo/shared').Thinking;
   systemPrompt?: string;
   instructions?: string;
   resetContextPerTurn?: boolean;

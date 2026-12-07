@@ -1,12 +1,25 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { runMigration478 } from '../../../../src/storage/schema/m478-work-sessions';
 import { runMigration479 } from '../../../../src/storage/schema/m479-work-session-activity';
+import { runMigration554 } from '../../../../src/storage/schema/m554-work-session-change-seq';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { workSessionWrites } from '../../../../src/storage/repositories/work-session-repository';
-import { syncWorkSessions, workSessionRows } from '../../../../src/lib/drivers/work-session-sync';
+import {
+  startWorkSessionSync,
+  syncClaudeOnChange,
+  syncWorkSessions,
+  workSessionRows,
+} from '../../../../src/lib/drivers/work-session-sync';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
+import type { JobHandler } from '../../../../src/storage/job-queue-processor';
+import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import type { WorkAdapter } from '../../../../src/lib/drivers/types';
 import { claudeCodeSessions } from '../../../../src/lib/drivers/claude-code-adapter';
 
@@ -70,6 +83,69 @@ describe('syncWorkSessions', () => {
       { adapter: 'one', id: 'a', name: 'Alpha', status: 'done', lastActivityAt: 1 },
     ]);
   });
+  test('saves a fast adapter before a slow scan returns, so its rows are never stale', async () => {
+    const slow =
+      Promise.withResolvers<
+        { id: string; name: string; status: 'done'; lastActivityAt: number }[]
+      >();
+    const saved: string[] = [];
+    const sync = syncWorkSessions(
+      [
+        adapter('hyperneo', async () => [
+          { id: 'h', name: 'H', status: 'running', lastActivityAt: 1 },
+        ]),
+        adapter('slow', () => slow.promise),
+      ],
+      async (rows) => {
+        saved.push(...rows.map((row) => row.adapter));
+        return rows.length;
+      }
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(saved).toEqual(['hyperneo']);
+    slow.resolve([{ id: 's', name: 'S', status: 'done', lastActivityAt: 1 }]);
+    expect(await sync).toBe(2);
+    expect(saved).toEqual(['hyperneo', 'slow']);
+  });
+});
+
+describe('startWorkSessionSync', () => {
+  test('runs one sync per adapter a second after a verb, and syncs only that adapter', async () => {
+    const db = new Database(':memory:');
+    createTables(db);
+    runMigrations(db, () => {});
+    const handlers = new Map<string, JobHandler>();
+    const scanned: string[] = [];
+    const scan = (id: string) =>
+      adapter(id, async () => {
+        scanned.push(id);
+        return [{ id: `${id}-1`, name: id, status: 'running', lastActivityAt: 1 }];
+      });
+    const before = Date.now();
+    const syncNow = startWorkSessionSync(
+      gatewayFor(db),
+      { register: (queue, handler) => void handlers.set(queue, handler) },
+      () => [scan('one'), scan('two')]
+    );
+    syncNow('one');
+    syncNow('one');
+    syncNow('two');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const jobs = db
+      .prepare(
+        "SELECT payload, run_at AS runAt FROM job_queue WHERE queue = 'work.sessions.sync.adapter' ORDER BY id"
+      )
+      .all() as { payload: string; runAt: number }[];
+    expect(jobs.map((job) => JSON.parse(job.payload).adapter).sort()).toEqual(['one', 'two']);
+    for (const job of jobs) expect(job.runAt).toBeGreaterThanOrEqual(before + 1_000);
+    const run = handlers.get('work.sessions.sync.adapter')!;
+    expect(await run({ payload: { adapter: 'two' } } as unknown as Job)).toEqual({ changed: 1 });
+    expect(scanned).toEqual(['two']);
+    expect(db.prepare('SELECT adapter, id FROM work_sessions').all()).toEqual([
+      { adapter: 'two', id: 'two-1' },
+    ]);
+    db.close();
+  });
 });
 
 describe('saveSessions', () => {
@@ -77,6 +153,7 @@ describe('saveSessions', () => {
     const db = new Database(':memory:');
     runMigration478(db);
     runMigration479(db);
+    runMigration554(db);
     const repository = new workSessionWrites.Repository(db);
     const row = { adapter: 'one', id: 'a', name: 'Alpha', status: 'done', lastActivityAt: 1 };
     expect(repository.saveSessions([row], 1)).toBe(1);
@@ -86,6 +163,81 @@ describe('saveSessions', () => {
       name: 'Beta',
       at: 3,
     });
+    db.close();
+  });
+
+  test('gives each changed row its own number and leaves unchanged rows their number', () => {
+    const db = new Database(':memory:');
+    runMigration478(db);
+    runMigration479(db);
+    runMigration554(db);
+    const repository = new workSessionWrites.Repository(db);
+    const seq = () =>
+      Object.fromEntries(
+        (
+          db.prepare('SELECT id, change_seq, archived FROM work_sessions ORDER BY id').all() as {
+            id: string;
+            change_seq: number;
+            archived: number;
+          }[]
+        ).map((row) => [row.id, [row.change_seq, row.archived]])
+      );
+    const a = { adapter: 'one', id: 'a', name: 'A', status: 'running', lastActivityAt: 1 };
+    const b = { adapter: 'one', id: 'b', name: 'B', status: 'running', lastActivityAt: 1 };
+    const c = { adapter: 'two', id: 'c', name: 'C', status: 'done', lastActivityAt: 1 };
+    expect(repository.saveSessions([a, b, c], 1)).toBe(3);
+    expect(seq()).toEqual({ a: [1, 0], b: [2, 0], c: [3, 0] });
+    expect(repository.saveSessions([a, b, c], 2)).toBe(0);
+    expect(seq()).toEqual({ a: [1, 0], b: [2, 0], c: [3, 0] });
+    expect(repository.saveSessions([a, { ...b, status: 'stopped', archived: true }, c], 3)).toBe(1);
+    expect(seq()).toEqual({ a: [1, 0], b: [5, 1], c: [3, 0] });
+    expect(
+      repository.saveSessions(
+        [
+          { ...c, lastActivityAt: 2 },
+          { ...a, name: 'A2' },
+        ],
+        4
+      )
+    ).toBe(2);
+    expect(seq()).toEqual({ a: [7, 0], b: [5, 1], c: [6, 0] });
+    db.close();
+  });
+
+  test('stops running rows of owned adapters written before startup, each with its own number', () => {
+    const db = new Database(':memory:');
+    runMigration478(db);
+    runMigration479(db);
+    runMigration554(db);
+    const repository = new workSessionWrites.Repository(db);
+    const row = (adapter: string, id: string, status: string) => ({
+      adapter,
+      id,
+      name: id,
+      status,
+      lastActivityAt: 1,
+    });
+    repository.saveSessions(
+      [
+        row('cursor-cli', 'a', 'running'),
+        row('cursor-cli', 'b', 'done'),
+        row('antigravity-cli', 'c', 'running'),
+        row('claude-code', 'd', 'running'),
+      ],
+      1
+    );
+    repository.saveSessions([row('cursor-cli', 'e', 'running')], 5);
+    expect(repository.stopOrphans(['cursor-cli', 'antigravity-cli'], 5, 6)).toBe(2);
+    expect(
+      db.prepare('SELECT id, status, change_seq AS seq FROM work_sessions ORDER BY id').all()
+    ).toEqual([
+      { id: 'a', status: 'stopped', seq: 7 },
+      { id: 'b', status: 'done', seq: 2 },
+      { id: 'c', status: 'stopped', seq: 6 },
+      { id: 'd', status: 'running', seq: 4 },
+      { id: 'e', status: 'running', seq: 5 },
+    ]);
+    expect(repository.stopOrphans(['cursor-cli', 'antigravity-cli'], 5, 7)).toBe(0);
     db.close();
   });
 });
@@ -107,7 +259,7 @@ describe('workerName', () => {
       'INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES (?, ?, ?)'
     );
     const todo = db.prepare(
-      `INSERT INTO neo_todos (id, ask_id, position, title, done_when, created_at, updated_at)
+      `INSERT INTO neo_todos (id, matter_id, position, title, done_when, created_at, updated_at)
        VALUES (?, 'ask', 0, ?, 'Seen', 0, ?)`
     );
     for (const [id, title, at] of [
@@ -143,5 +295,59 @@ describe('workerName', () => {
     expect(repository.workerName(ref)).toBe('Newer todo');
     expect(repository.workerName({ ...ref, daemon: 'other' })).toBeNull();
     db.close();
+  });
+});
+
+describe('syncClaudeOnChange', () => {
+  test('a registration change or a Desktop exchange syncs both Claude adapters until closed', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'claude-registrations-'));
+    const synced: string[] = [];
+    let exchange = () => {};
+    const stop = syncClaudeOnChange((adapter) => synced.push(adapter), dir, {
+      subscribe: (listener) => {
+        exchange = listener;
+        return () => {
+          exchange = () => {};
+        };
+      },
+    });
+    writeFileSync(join(dir, '123.json'), '{}');
+    for (let i = 0; i < 50 && !synced.length; i++) await sleep(20);
+    expect(new Set(synced)).toEqual(new Set(['claude-code', 'claude-desktop']));
+    synced.length = 0;
+    exchange();
+    expect(synced).toEqual(['claude-code', 'claude-desktop']);
+    stop();
+    synced.length = 0;
+    exchange();
+    writeFileSync(join(dir, '456.json'), '{}');
+    await sleep(200);
+    expect(synced).toEqual([]);
+  });
+
+  test('a registrations folder created after start is watched once it appears', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'claude-home-')), 'sessions');
+    const synced: string[] = [];
+    let exchange = () => {};
+    const stop = syncClaudeOnChange(
+      (adapter) => synced.push(adapter),
+      dir,
+      {
+        subscribe: (listener) => {
+          exchange = listener;
+          return () => {};
+        },
+      },
+      20
+    );
+    exchange();
+    expect(synced).toEqual(['claude-code', 'claude-desktop']);
+    synced.length = 0;
+    mkdirSync(dir);
+    await sleep(100);
+    writeFileSync(join(dir, '789.json'), '{}');
+    for (let i = 0; i < 50 && !synced.length; i++) await sleep(20);
+    stop();
+    expect(new Set(synced)).toEqual(new Set(['claude-code', 'claude-desktop']));
   });
 });

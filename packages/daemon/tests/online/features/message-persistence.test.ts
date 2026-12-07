@@ -40,7 +40,12 @@ describe('Message Persistence', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath,
           title: 'Persist Messages Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -67,7 +72,12 @@ describe('Message Persistence', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath,
           title: 'Message Order Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -102,7 +112,12 @@ describe('Message Persistence', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath,
           title: 'Interrupt Persistence Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -139,7 +154,12 @@ describe('Message Persistence', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath,
           title: 'State Consistency Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;
@@ -172,7 +192,12 @@ describe('Message Persistence', () => {
         const createResult = (await daemon.messageHub.request('session.create', {
           workspacePath,
           title: 'Concurrent Messages Test',
-          config: { model: MODEL, permissionMode: 'acceptEdits' },
+          config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
+            model: MODEL,
+            permissionMode: 'acceptEdits',
+          },
         })) as { sessionId: string };
 
         const { sessionId } = createResult;

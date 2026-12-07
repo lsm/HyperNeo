@@ -1,5 +1,8 @@
 # Live transcription language
 
+This journey applies to earlier web builds with live transcription. Current web
+capture uploads only after stop. See [voice capture readiness](voice-capture-readiness.md).
+
 Follow shared setup, isolation and cleanup in SKILL.md. Build the web UI first.
 With two free ports and a fresh absolute run directory, run:
 

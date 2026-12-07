@@ -344,6 +344,7 @@ describe('WebSocket Protocol', () => {
       await waitForWebSocketState(ws, WebSocket.OPEN);
 
       const messageId = sendRPCCall(ws, 'session.create', {
+        config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
         workspacePath: '/test/ws-protocol',
       });
 

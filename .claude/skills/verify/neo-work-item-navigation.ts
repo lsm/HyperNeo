@@ -26,18 +26,18 @@ try{
  await app.db.createSession({id:root,title:'Synthetic All items',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  const db=app.db.getDatabase(),repo=new NeoRepository(db);repo.reserveBinding({sessionId:root,kind:'neo',projectId:null});assert.equal(repo.conversationId(),conversationId);
  const store=new NeoAskTodoRepository(db),now=Date.now(),doneAsk='nav-done',historyAsk='nav-history';
- const open=(id:string,title:string,at=now)=>store.openAsk({id,title,sessionId:root,projectId:null,originMessageId:null,request:'Synthetic navigation only',createdAt:at});
+ const open=(id:string,title:string,at=now)=>store.openMatter({id,title,sessionId:root,projectId:null,originMessageId:null,request:'Synthetic navigation only',createdAt:at});
  open(doneAsk,'Completed navigation card');
  for(let i=1;i<=25;i++){const todo=store.addTodo(`nav-done-${i}`,doneAsk,{title:`Completed navigation step ${i}`,doneWhen:'Observed synthetic result',check:null,instruction:null,named:null},now+i);store.updateTodo(todo,{state:'done',report:`Navigation report ${i}`},now+i);}
  open(historyAsk,'Stored navigation card',now-10000);
  const draft={kind:'reply' as const,options:null,multiple:false,noLabel:null,yesLabel:null};
  const answered=store.askQuestion('nav-answered',historyAsk,{...draft,text:'Saved answered reference'},now-9999);store.answerQuestion(answered,'Saved decision','chat',now-9998);
  const retired=store.askQuestion('nav-retired',historyAsk,{...draft,text:'Saved retired reference'},now-9997);store.retireQuestion(retired,'Context retained',null,now-9996);
- store.settleAsk(store.getAsk(historyAsk)!,'done','Synthetic archived card',now-9995);
- for(let i=0;i<12;i++){const id=`nav-newer-${i}`;open(id,`Newer archived card ${i}`,now+i);store.settleAsk(store.getAsk(id)!,'done','Synthetic newer outcome',now+i);}
+ store.settleMatter(store.getMatter(historyAsk)!,'done','Synthetic archived card',now-9995);
+ for(let i=0;i<12;i++){const id=`nav-newer-${i}`;open(id,`Newer archived card ${i}`,now+i);store.settleMatter(store.getMatter(id)!,'done','Synthetic newer outcome',now+i);}
  const ask=new NeoConversationAskRepository(db),requestId=crypto.randomUUID();assert(ask.append({conversationId,requestId,askOrigin:{sessionId:root,messageId:requestId},content:'Discuss completed work',replyTo:{kind:'todo',id:'nav-done-25',excerpt:'Completed target quote'}}).accepted);
- const publications=[];
- for(const [questionId,title] of [['nav-answered','Saved answered reference'],['nav-retired','Saved retired reference']]){const publicationId=crypto.randomUUID();const item={conversationId,publicationId,shortText:`I replied · View card · ${title}`,fullText:'Synthetic card navigation',links:[],cardReply:{askId:historyAsk,questionId,mutationId:crypto.randomUUID(),sourceMessageIds:[crypto.randomUUID()]}};db.prepare('INSERT INTO neo_publications(conversation_id,publication_id,payload_json,created_at) VALUES (?,?,?,?)').run(conversationId,publicationId,JSON.stringify(item),new Date().toISOString());publications.push(item);}
+ const quotes=[];
+ for(const [questionId,title] of [['nav-answered','Saved answered reference'],['nav-retired','Saved retired reference']]){const quoteId=crypto.randomUUID();assert(ask.append({conversationId,requestId:quoteId,askOrigin:{sessionId:root,messageId:quoteId},content:`About ${title}`,replyTo:{kind:'question',id:questionId,excerpt:title}}).accepted);quotes.push({questionId,requestId:quoteId});}
  const snapshot=await hub.request<{ok:boolean;todoAsks:{ask:{id:string}}[]}>('operation.invoke',{name:'neo.snapshot',input:{}});assert(snapshot.ok && !snapshot.todoAsks.some(entry=>entry.ask.id===historyAsk));
  const exact=await hub.request<{ok:boolean;entry:{ask:{id:string}}}>('operation.invoke',{name:'neo.ask.read',input:{todoId:'nav-done-25'}});assert(exact.ok && exact.entry.ask.id===doneAsk);
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));
@@ -46,7 +46,7 @@ try{
   if(path==='/ws'){if(server.upgrade(request,{data:{connectionSessionId:'global',device:await app.authenticateUpgrade(request,'127.0.0.1')}}))return;return new Response('Upgrade failed',{status:500});}
   const file=Bun.file(join(dist,path==='/neo'?'neo/index.html':path));return await file.exists()?new Response(file):new Response('Not found',{status:404});
  },websocket:createWebSocketHandlers(app.transport,app.sessionManager)});assert.notEqual(front.port,8399);
- writeFileSync(readyPath,JSON.stringify({phase,port:front.port,url:`http://127.0.0.1:${front.port}/neo`,run,pid:process.pid,doneAsk,historyAsk,publications},null,2));
+ writeFileSync(readyPath,JSON.stringify({phase,port:front.port,url:`http://127.0.0.1:${front.port}/neo`,run,pid:process.pid,doneAsk,historyAsk,quotes},null,2));
  console.log(`Ready for attended browser: http://127.0.0.1:${front.port}/neo`);
  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;});
  for(const signal of ['SIGUSR1','SIGINT','SIGTERM'] as const)process.once(signal,release);

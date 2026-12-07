@@ -8,7 +8,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket, readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
-import { OXAP_CODEX_MODEL, oxapCodexProvider, serveLocalRelease } from './oxap-codex-provider.ts';
+import { OXAP_CODEX_MODEL, OXAP_CODEX_THINKING, oxapCodexProvider, publishSyntheticCodexCatalog, serveLocalRelease } from './oxap-codex-provider.ts';
 import { verifyHubLossToast } from './oxap-hub-loss-toast.ts';
 
 const [oxap, version, codex, codexHome] = process.argv.slice(2);
@@ -82,6 +82,7 @@ async function verify() {
     },
   });
   assert.deepEqual(saved, { accepted: true });
+  await publishSyntheticCodexCatalog();
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: workspace,
     title: 'Codex chat telemetry',
@@ -89,6 +90,7 @@ async function verify() {
     config: {
       provider: 'anthropic-codex',
       model: OXAP_CODEX_MODEL,
+      thinkingLevel: OXAP_CODEX_THINKING,
       chatDisplayMode: 'full',
     },
   });
@@ -148,7 +150,7 @@ async function verify() {
           await init.waitFor({ timeout: 5_000 });
           await init.click();
           await page.getByText(/Codex.*OXAP.*on-request/).waitFor({ timeout: 5_000 });
-          await page.locator('[title="Context usage unavailable"]').waitFor({ timeout: 5_000 });
+          await page.locator('[title="Click for context details"]').waitFor({ timeout: 5_000 });
           await result.click();
           await page.getByText('Completed in 1 turn', { exact: true }).waitFor({ timeout: 5_000 });
           assert.equal(await page.getByText('Cost', { exact: true }).count(), 0);

@@ -15,13 +15,13 @@ Asking a distinct question through `neo.question.ask` on the same todo must
 open a second card, with both cards open in the Neo snapshot. Worker repeats
 still reuse the card; explicit replacement is covered by the operation tests.
 After stopping and reopening that daemon's own DB,
-routine activity must leave the todo blocked with its needs-human hold and the
+routine activity must leave the todo blocked with its card wait and the
 card still readable. A passed completion check finishes the todo by design. The free-text answer route
 is the existing card reply control; no new card UI is introduced.
 
 The helper then seeds a persisted human answer without delivering it, attempts
 an ordinary doing update, and restarts again. RPC must show the answered card
-while the todo retains its needs-human hold. This is the staged contract from
+while the todo retains its card wait. This is the staged contract from
 the approved design: answering a card is not acknowledgement that its worker
 received the answer. Slice 1 builds storage only; slice 2 wires reports and
 nudges; #8732 (slice 3) adds retry-safe answer delivery and releases the hold

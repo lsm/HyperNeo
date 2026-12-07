@@ -37,10 +37,13 @@ interface Props {
   inventory: SessionToolInventory | null;
   onApplied: () => void;
 }
-export function SessionToolChoices({ session, skills, servers, inventory, onApplied }: Props) {
+function useSessionToolChoices(
+  sessionId: string,
+  selection: SessionToolSelection | undefined,
+  onApplied?: () => void
+) {
   const choices = useSignal<SessionToolSelection['choices']>({});
   const pending = useSignal<SessionToolChoiceKey | null>(null);
-  const search = useSignal('');
   const notices = useSignal<Partial<Record<SessionToolChoiceKey, string>>>({});
   const active = useRef(true);
   useEffect(() => {
@@ -50,12 +53,12 @@ export function SessionToolChoices({ session, skills, servers, inventory, onAppl
     };
   }, []);
   useEffect(() => {
-    choices.value = session.config.toolSelection?.choices ?? {};
-  }, [session.config.toolSelection]);
+    choices.value = selection?.choices ?? {};
+  }, [selection]);
   const choose = async (key: SessionToolChoiceKey, selected: boolean) => {
     pending.value = key;
     try {
-      const result = await activate({ sessionId: session.id, key, selected });
+      const result = await activate({ sessionId, key, selected });
       if (!active.current) return;
       if (result.ok) {
         choices.value = { ...choices.value, [key]: { ...choices.value[key], selected } };
@@ -63,7 +66,7 @@ export function SessionToolChoices({ session, skills, servers, inventory, onAppl
           ...notices.value,
           [key]: applicationLabels[result.application],
         };
-        onApplied();
+        onApplied?.();
       } else {
         notices.value = {
           ...notices.value,
@@ -77,13 +80,52 @@ export function SessionToolChoices({ session, skills, servers, inventory, onAppl
       if (active.current) pending.value = null;
     }
   };
+  return { choices: choices.value, pending: pending.value, notices: notices.value, choose };
+}
+
+export function OxapToolChoice({
+  sessionId,
+  selection,
+  choiceKey,
+  label,
+}: {
+  sessionId: string;
+  selection?: SessionToolSelection;
+  choiceKey: SessionToolChoiceKey;
+  label: string;
+}) {
+  const { choices, pending, notices, choose } = useSessionToolChoices(sessionId, selection);
+  const selected = choices[choiceKey]?.selected ?? true;
+  return (
+    <>
+      <button
+        type="button"
+        class="ml-2 text-accent"
+        aria-label={`${selected ? 'Stop using here' : 'Use here'}: ${label}`}
+        disabled={pending !== null}
+        onClick={() => void choose(choiceKey, !selected)}
+      >
+        {pending ? 'Saving…' : selected ? 'Stop using here' : 'Use here'}
+      </button>
+      {notices[choiceKey] && <div role="status">{notices[choiceKey]}</div>}
+    </>
+  );
+}
+
+export function SessionToolChoices({ session, skills, servers, inventory, onApplied }: Props) {
+  const { choices, pending, notices, choose } = useSessionToolChoices(
+    session.id,
+    session.config.toolSelection,
+    onApplied
+  );
+  const search = useSignal('');
   const rows = [
     ...servers.map(({ server }) => {
       const wrapper = skills.find(
         (skill) => skill.config.type === 'mcp_server' && skill.config.appMcpServerId === server.id
       );
       const key = `mcp:${server.id}` as const;
-      const aliases = choices.value[key]?.aliases;
+      const aliases = choices[key]?.aliases;
       return {
         key,
         title: wrapper?.displayName ?? server.name,
@@ -124,7 +166,7 @@ export function SessionToolChoices({ session, skills, servers, inventory, onAppl
       {rows
         .filter((row) => row.title.toLowerCase().includes(search.value.trim().toLowerCase()))
         .map((row) => {
-          const selected = choices.value[row.key]?.selected ?? false;
+          const selected = choices[row.key]?.selected ?? false;
           return (
             <div key={row.key} class="rounded-lg bg-surface-raised p-2 space-y-1">
               <div class="flex items-center justify-between gap-2">
@@ -133,21 +175,17 @@ export function SessionToolChoices({ session, skills, servers, inventory, onAppl
                   type="button"
                   class="text-xs text-accent shrink-0"
                   aria-label={`${selected ? 'Stop using here' : 'Use here'}: ${row.title}`}
-                  disabled={pending.value !== null || !session.config.toolSelection}
+                  disabled={pending !== null || !session.config.toolSelection}
                   onClick={() => void choose(row.key, !selected)}
                 >
-                  {pending.value === row.key
-                    ? 'Saving…'
-                    : selected
-                      ? 'Stop using here'
-                      : 'Use here'}
+                  {pending === row.key ? 'Saving…' : selected ? 'Stop using here' : 'Use here'}
                 </button>
               </div>
               <div class="text-xs text-fg-muted">Saved choice: {selected ? 'on' : 'off'}</div>
               <div class="text-xs text-fg-muted break-words">{row.observed}</div>
-              {notices.value[row.key] && (
+              {notices[row.key] && (
                 <div role="status" class="text-xs text-fg-soft break-words">
-                  {notices.value[row.key]}
+                  {notices[row.key]}
                 </div>
               )}
             </div>

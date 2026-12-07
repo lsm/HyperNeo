@@ -6,7 +6,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { checkOxapBinary } from '../../../packages/daemon/src/lib/oxap/oxap-binary.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { MessageHub, WebSocketClientTransport, type Session } from '../../../packages/shared/src/mod.ts';
-import { answerCodexProbeLocally, OXAP_CODEX_MODEL, oxapCodexProvider, serveLocalRelease } from './oxap-codex-provider.ts';
+import { answerCodexProbeLocally, OXAP_CODEX_MODEL, OXAP_CODEX_THINKING, oxapCodexProvider, publishSyntheticCodexCatalog, serveLocalRelease } from './oxap-codex-provider.ts';
 
 const [binary, version, sha256, runArgument] = process.argv.slice(2);
 const run = resolve(runArgument);
@@ -43,8 +43,8 @@ const transport = new WebSocketClientTransport({
   autoReconnect: false,
   createSocket: createLocalSocket,
 });
-const codex = { provider: 'anthropic-codex', model: OXAP_CODEX_MODEL };
-const deepseek = { provider: 'deepseek', model: 'deepseek-v4-pro' };
+const codex = { provider: 'anthropic-codex', model: OXAP_CODEX_MODEL, thinkingLevel: OXAP_CODEX_THINKING };
+const deepseek = { provider: 'deepseek', model: 'deepseek-v4-pro', thinkingLevel: 'off' };
 const evidence: { creations: string[]; refusals: string[]; clones: string[]; cloneRefusals: string[] } = {
   creations: [], refusals: [], clones: [], cloneRefusals: [],
 };
@@ -64,6 +64,7 @@ try {
     assert.deepEqual(await hub.request('operation.invoke', {
       name: 'oxap.settings.save', input: { providerId, harness, settings },
     }), { accepted: true });
+    await publishSyntheticCodexCatalog();
   };
   const create = (title: string, config: object, harness?: string) =>
     hub.request<{ sessionId: string; session: Session }>('session.create', {
@@ -105,7 +106,7 @@ try {
   await refuse('Wrong provider', codex, 'oxap-deepseek', /cannot run on oxap-deepseek/);
   await refuse('Unknown harness', codex, 'unknown', /Unknown session harness/);
   await refuse('Nested harness', { ...codex, harness: 'oxap-codex' }, undefined, /harness/);
-  await refuse('Unpublished OXAP thinking', { ...codex, thinkingLevel: 'think16k' }, 'oxap-codex', /does not publish support for this thinking level/);
+  await refuse('Unpublished OXAP thinking', { ...codex, thinkingLevel: 'max' }, 'oxap-codex', /does not publish support for this thinking level/);
   await refuse('Explicit OXAP restriction', { ...codex, permissionMode: 'plan' }, 'oxap-codex', /this restriction is not supported/);
 
   await refuse('Missing executable settings', deepseek, 'oxap-deepseek', /needs an absolute executable path/);

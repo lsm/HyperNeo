@@ -59,7 +59,7 @@ try {
   await hub.request('providers.create', { params: { providerId: 'anthropic', displayName: 'Synthetic only', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 }, credentials: { apiKey: 'synthetic-never-sent' } });
   const registry = await hub.request<{ servers: { id: string }[] }>('mcp.registry.list', {});
   for (const server of registry.servers) await hub.request('mcp.registry.setEnabled', { id: server.id, enabled: false });
-  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic native consumed failure', config: { model: 'haiku', provider: 'anthropic' } });
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic native consumed failure', config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' } });
   const agent = app.sessionManager.getSession(sessionId)!;
   await app.db.updateSession(sessionId, { metadata: { ...agent.session.metadata, titleGenerated: true, titleSetBy: 'user' } });
   agent.session.metadata.titleGenerated = true;

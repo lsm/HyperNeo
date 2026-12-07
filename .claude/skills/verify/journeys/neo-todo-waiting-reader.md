@@ -12,12 +12,13 @@ The helper owns an ephemeral daemon, two synthetic manual sessions and a GitHub
 stub that refuses external requests. No provider, model, GUI, live data or port
 8399 is involved.
 
-The real scheduled refresh sees an idle stopped worker and a cached OPEN PR.
-No worker reminder or escalation may occur. Changing the synthetic cached PR
-to CLOSED must permit one failed-send escalation; another refresh stays quiet.
-The real WebSocket snapshot must keep the card doing. Instrumentation counts
-main SQL with the waiting-hook call frame; it must become zero. Other coding
-PR reads are reported separately and remain outside this follow-up.
+The real scheduled refresh sees an adopted worker after 61 idle minutes and a
+cached OPEN PR. The public WebSocket snapshot must show the todo doing with no
+nudge claim. Changing the cached PR to CLOSED must permit one stall claim and
+the snapshot must show the todo stalled. Another refresh stays quiet.
+Instrumentation confirms the parked reader ran and counts main SQL from the
+waiting and parked hooks. That count must be zero. Other coding PR reads are
+reported separately.
 
 The helper then holds a synthetic WAL writer lock for 1.2 seconds. The waiting
 predicate must resolve false in under 250 ms on the reader, and health must

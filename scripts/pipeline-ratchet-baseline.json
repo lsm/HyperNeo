@@ -2,5 +2,8 @@
   "missing": 0,
   "misnamed": 0,
   "dynamic": 0,
-  "unreadable": 14
+  "unreadable": 5,
+  "outside": 1279,
+  "shell": 120,
+  "web": 328
 }

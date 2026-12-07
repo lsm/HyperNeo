@@ -39,7 +39,8 @@ try {
   });
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  assert.notEqual(app.server.port, 8399);
+  assert(app.server.port > 0 && app.server.port !== 8399);
+  evidence.port = app.server.port;
   service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
   const db = app.db.getDatabase();
   const root = 'neo:00000000-0000-4000-8000-00000000a771';
@@ -58,7 +59,7 @@ try {
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const { todos, todoSessions } = service;
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: root,
     projectId: null,
@@ -117,7 +118,7 @@ try {
   add('waiting-step', { instruction: null, dependsOn: ['queued-step'] });
   add('failed-step');
   fail('failed-step');
-  const wakes = () =>
+  const mailbox = () =>
     (
       db
         .prepare(
@@ -127,56 +128,35 @@ try {
         )
         .all(root) as { text: string }[]
     ).map((row) => String(row.text));
+  const isList = (text: string) => text.startsWith('Steps waiting on your next move');
   const sweep = async (name: string, hours: number) => {
+    const before = mailbox().length;
     clock = at + hours * HOUR;
     await service!.sweepPacks();
     await service!.sweepPacks();
-    const told = wakes();
-    (evidence.checks as unknown[]).push({ name, hours, told });
+    const fresh = mailbox().slice(before);
+    const told = { lists: fresh.filter(isList), wakes: fresh.filter((text) => !isList(text)) };
+    (evidence.checks as unknown[]).push({ name, hours, ...told });
     return told;
   };
-  const step = (id: string) => `Todo "${id}" (${id}) needs your next step`;
+  const entry = (id: string) => `- Todo "${id}" (${id}): `;
   const first = await sweep('two sweeps at the start', 0);
-  assert.equal(first.length, 1, 'only the failed todo with no card is told, once');
-  assert(first[0]!.startsWith(`${step('failed-step')}: it failed: Synthetic build exited 7.`));
-  const second = await sweep('two sweeps after the 1 h rung', 1);
-  assert.equal(second.length, 2, 'the same step is told once more at its 1 h rung');
+  assert.equal(first.lists.length, 1, 'one list for the pass, not one wake per step');
+  assert.equal(first.wakes.length, 0, 'no per-step wake');
+  assert(first.lists[0]!.includes(`${entry('failed-step')}it failed;`));
+  for (const id of ['covered-step', 'plan-step'])
+    assert(!first.lists[0]!.includes(`(${id})`), `${id} is not Neo's`);
+  const second = await sweep('two sweeps an hour later', 1);
+  assert.equal(second.lists.length, 1, 'the unchanged list returns after 30 minutes');
+  assert.equal(second.wakes.length, 0);
   todos.updateTodo(todos.getTodo('failed-step')!, { state: 'done', finishedAt: clock }, clock);
-  const third = await sweep('after Neo finished the failed todo and it became the last step', 4);
-  assert.equal(third.length, 2, 'a todo that left Neo is no longer told');
-  todos.updateTodo(todos.getTodo('failed-step')!, { state: 'removed', reason: 'Synthetic' }, clock);
-  for (const id of ['covered-step', 'queued-step', 'waiting-step'])
+  const third = await sweep('after Neo finished the failed todo', 4);
+  assert(!third.lists.some((text) => text.includes('(failed-step)')), 'a done step leaves the list');
+  for (const id of ['covered-step', 'queued-step', 'waiting-step', 'failed-step'])
     todos.updateTodo(todos.getTodo(id)!, { state: 'removed', reason: 'Synthetic' }, clock);
   const fourth = await sweep('the plan step is last and nothing follows it', 5);
-  assert.equal(fourth.length, 3, 'the missing follow-up is told through the same entry');
-  assert(fourth[2]!.includes('"plan-step" (plan-step) in ask "Synthetic ask" (ask) finished'));
-  add(
-    'check-step',
-    {
-      instruction: null,
-      dependsOn: ['plan-step'],
-      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-evidence') } },
-    },
-    clock
-  );
-  const checkWakes = (told: string[]) => told.filter((text) => text.startsWith(step('check-step')));
-  assert.equal(
-    checkWakes(await sweep('a check-only todo just before its 24 h deadline', 28.9)).length,
-    0,
-    'a check-only todo is the daemon’s to poll before its deadline'
-  );
-  const overdue = checkWakes(await sweep('the check-only todo at its deadline', 29));
-  assert.equal(overdue.length, 1, 'the overdue check wakes Neo once');
-  assert(
-    overdue[0]!.endsWith(
-      'its check has not passed for 24 hours. Ask whoever it waits on, mark it done, or remove it.'
-    )
-  );
-  assert.equal(
-    checkWakes(await sweep('the overdue check after its 1 h rung', 30)).length,
-    2,
-    'the overdue check is told again on the ladder'
-  );
+  assert.equal(fourth.wakes.length, 0, 'the missing follow-up has no standalone wake');
+  assert(fourth.lists[0]!.includes(`${entry('plan-step')}it has no follow-up todo`));
   const stopped = 'synthetic-stopped-worker';
   db.prepare(
     'INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)'
@@ -194,12 +174,55 @@ try {
     todos.updateTodo(todos.getTodo(id)!, { state: 'blocked', blockedBy: blocker }, clock);
   }
   await service.todoRunner.refresh((message, error) => { throw new Error(message, { cause: error }); });
-  const stoppedWakes = await sweep('after status refresh finds the blocked workers stopped', 30);
-  for (const blocker of ['environment', 'check'])
-    assert.equal(stoppedWakes.filter((text) => text.startsWith(step(`stopped-${blocker}`))).length, 1);
-  assert(!stoppedWakes.some((text) => text.startsWith(step('stopped-held'))));
+  const stoppedTold = await sweep('after status refresh finds the blocked workers stopped', 6);
+  assert.equal(stoppedTold.lists.length, 1);
+  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-environment')}its worker hit an environment blocker;`));
+  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-check')}its pack judged the check blocked;`));
+  assert(!stoppedTold.lists[0]!.includes('(stopped-held)'), 'a held todo is not on the list');
+  add('active-plan', { plan: true }, clock);
+  add('design-only', { plan: true, deliveryScope: 'design' }, clock);
+  const planLine = async (name: string, hours: number, reason: string) => {
+    const told = await sweep(name, hours);
+    assert.equal(told.lists.length, 1);
+    assert.equal(told.wakes.length, 0);
+    const line = told.lists[0]!.split('\n').find((line) => line.startsWith(entry('active-plan')));
+    assert.equal(line?.split(';')[0], `${entry('active-plan')}${reason}`);
+    assert(told.lists[0]!.includes(`${entry('design-only')}it is ready and the daemon cannot start it;`));
+  };
+  await planLine('plan has no steps', 7, 'the plan is missing implementation steps');
+  add('build-step', { dependsOn: ['active-plan'] }, clock);
+  await planLine('steps have no check', 8, 'the current plan steps need a check');
+  db.prepare('UPDATE neo_todos SET plan_check_json = ? WHERE id = ?').run(
+    JSON.stringify({
+      session: 'synthetic-checker',
+      model: 'synthetic-model',
+      stepIds: ['build-step'],
+      anotherModelUsable: false,
+    }),
+    'active-plan'
+  );
+  await planLine('checked steps have no sign-off', 9, 'the current plan steps need human sign-off');
+  todos.askQuestion(
+    'signoff',
+    'ask',
+    {
+      text: 'Sign off on the current plan steps?',
+      kind: 'choice',
+      options: ['Sign off'],
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      cause: 'plan-signoff',
+      todoId: 'active-plan',
+      todos: ['build-step'],
+    },
+    clock
+  );
+  const openSignoff = await sweep('an open sign-off card owns the plan', 10);
+  assert.equal(openSignoff.lists.length, 1);
+  assert(!openSignoff.lists[0]!.includes('(active-plan)'));
   evidence.passed = true;
-  console.log('PASS');
+  console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
   evidence.error = String(error);
   throw error;

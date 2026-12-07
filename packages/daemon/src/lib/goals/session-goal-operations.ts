@@ -1,11 +1,16 @@
-import type {
-  GoalJournalDraft,
-  SessionGoal,
-  SessionGoalPatch,
-} from '@hyperneo/shared/types/session-goal';
+import { parseThinking } from '@hyperneo/shared/thinking';
+import { canonicalNeoTarget } from '../neo/driver-work.ts';
+import type { SessionGoal, SessionGoalPatch } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
+import {
+  applyGoalCardSync,
+  type GoalCardSyncPlan,
+  type GoalCardSyncStore,
+  planGoalCardSync,
+  readGoalCardSyncFacts,
+} from '../neo/goal-sink.ts';
 import {
   defineOperation,
   isAgentSessionCaller,
@@ -15,24 +20,19 @@ import {
 import {
   GOAL_READ_POLICY,
   GOAL_WRITE_POLICY,
+  goalActor,
   GoalMetricsSchema,
   GoalPrioritySchema,
   GoalStatusSchema,
   GoalTypeSchema,
 } from './goal-contract.ts';
-import { SessionScheduleCadenceSchema } from '../scheduler/operations.ts';
-import { requireValidCadence } from '../scheduler/session-schedules.ts';
-import type { SessionGoalSchedules } from './session-goal-schedules.ts';
 import {
   MetricSchema,
   PointSchema,
-  metricEvidence,
   metricFields,
   metricKey,
   readMetric,
   readPoint,
-  reachedTarget,
-  reservedMetricEvidence,
 } from './session-goal-metric.ts';
 
 type Rejection = { accepted: false; reason: string };
@@ -75,24 +75,29 @@ const Fields = {
     .min(1)
     .nullable()
     .optional()
-    .describe('Written test that says when the goal is met. Required when metrics are empty.'),
+    .describe('Written test that says when the goal is met. Required for goals with a planner.'),
   summary: z.string().optional(),
   progress: z.number().int().min(0).max(100).optional(),
-  nextSteps: z.array(z.string()).optional(),
   mandateRef: z
     .string()
     .nullable()
     .optional()
     .describe('Mandate section that defines the goal, e.g. "mandate.md#adoption"'),
   mandateRev: z.string().nullable().optional().describe('Home repo commit the goal matches'),
-  dailyRunLimit: z
-    .number()
-    .int()
-    .min(1)
-    .max(1440)
-    .optional()
-    .describe('Work wakes allowed in any 24 hours; further due times are skipped. Default 24.'),
 };
+
+const Planner = z
+  .object(
+    { provider: z.string().min(1), model: z.string().min(1), effort: z.string().min(1) },
+    { error: (issue) => (issue.input === undefined ? 'Planner is required' : undefined) }
+  )
+  .strict();
+const GoalSinkSchema = z
+  .object(
+    { id: z.string().min(1), settings: z.record(z.string(), z.unknown()) },
+    { error: (issue) => (issue.input === undefined ? 'Sink is required' : undefined) }
+  )
+  .strict();
 
 const Create = z
   .object({
@@ -104,27 +109,27 @@ const Create = z
       .min(1)
       .optional()
       .describe('Open ask that created the goal; its review cards appear there.'),
-    metric: MetricSchema.optional(),
-    cadence: SessionScheduleCadenceSchema.default({ kind: 'every', everyMs: 3_600_000 }),
-    reviewCadence: SessionScheduleCadenceSchema.default({
-      kind: 'every',
-      everyMs: 86_400_000,
-    }),
-    noEffectReviewLimit: z.number().int().min(1).max(100).default(3),
-    nudgeEvery: z
-      .number()
-      .int()
-      .positive()
-      .default(4)
-      .describe('Legacy compatibility only; ignored.'),
-    ownSession: z
-      .boolean()
-      .default(false)
-      .describe(
-        'Start a dedicated session that owns the goal and runs its wakes; it reports reviews to the creating session.'
-      ),
+    planner: Planner.describe('Provider, model and effort for the goal’s round sessions.'),
+    sink: GoalSinkSchema.describe(
+      'Where the goal’s steps go, e.g. { id: "neo.todo", settings: { target } }.'
+    ),
+    ownSession: z.boolean().default(false).describe('Start a dedicated session to own the goal.'),
   })
   .strict();
+function admitGoalThinking(input: z.infer<typeof Create>): Gate<z.infer<typeof Create>> {
+  const effort = parseThinking(input.planner.effort);
+  if (effort === undefined) return refuse('unsupported_thinking');
+  const { sink } = input;
+  const draft = { ...input, planner: { ...input.planner, effort } };
+  const target = sink.settings.target;
+  if (sink.id !== 'neo.todo' || !target || typeof target !== 'object') return { value: draft };
+  const canonical = canonicalNeoTarget(target);
+  if ('reason' in canonical) return refuse('unsupported_thinking');
+  return {
+    value: { ...draft, sink: { ...sink, settings: { ...sink.settings, target: canonical.value } } },
+  };
+}
+
 const Get = z.object({ ...Owner, goalId: z.string().min(1) }).strict();
 const List = z.object({ ...Owner, includeClosed: z.boolean().default(false) }).strict();
 const Update = z
@@ -134,14 +139,6 @@ const Update = z
     goalId: z.string().min(1),
     title: z.string().min(1).optional(),
     status: GoalStatusSchema.optional(),
-    reviewCadence: SessionScheduleCadenceSchema.optional(),
-    noEffectReviewLimit: z.number().int().min(1).max(100).optional(),
-    worksNote: z
-      .string()
-      .optional()
-      .describe(
-        'Rewrite what worked from the journal; retains all entries and advances the compaction cursor.'
-      ),
   })
   .strict();
 
@@ -150,25 +147,6 @@ const Evidence = z.object({
   ref: z.string().min(1),
   note: z.string().optional(),
 });
-const Append = z
-  .object({
-    ...Owner,
-    goalId: z.string().min(1),
-    runId: z
-      .string()
-      .min(1)
-      .optional()
-      .describe(
-        'Scheduler run that woke this cycle; a second entry replaces the first except for measured reviews, which cannot be replaced'
-      ),
-    done: z.string().min(1).describe('What this cycle did'),
-    effect: z.string().min(1).describe('What changed because of it'),
-    evidence: z.array(Evidence).default([]),
-    metricPoint: PointSchema.optional(),
-    worked: z.string().min(1).describe('What to repeat next cycle'),
-    failed: z.string().min(1).optional().describe('What to stop doing'),
-  })
-  .strict();
 const Journal = z
   .object({
     ...Owner,
@@ -212,12 +190,12 @@ const GoalSchema = z.object({
   nextSteps: z.array(z.string()),
   mandateRef: z.string().nullable(),
   mandateRev: z.string().nullable(),
-  dailyRunLimit: z.number(),
-  noEffectReviewLimit: z.number(),
   createdAt: z.number(),
   updatedAt: z.number(),
   completedAt: z.number().nullable(),
   revision: z.number(),
+  planner: Planner.nullable().optional(),
+  sink: GoalSinkSchema.nullable().optional(),
 });
 const RejectionSchema = z.object({ accepted: z.literal(false), reason: z.string() });
 const GoalResult = z.discriminatedUnion('accepted', [
@@ -273,21 +251,19 @@ export function requireGoalAccess(goal: SessionGoal, caller: OperationCaller): G
 
 export function requireGoalDoneTest<T>(
   value: T,
-  goal: { metrics?: Record<string, unknown>; metric?: unknown; doneTest?: string | null }
+  goal: Partial<Pick<SessionGoal, 'doneTest' | 'planner' | 'metrics'>> & { metric?: unknown }
 ): Gate<T> {
+  if (goal.planner)
+    return goal.doneTest?.trim()
+      ? { value }
+      : refuse('done_test_required: give the goal a written doneTest.');
   return goal.doneTest || goal.metric || Object.keys(goal.metrics ?? {}).length
     ? { value }
     : refuse('done_test_required: give the goal metrics or a written doneTest.');
 }
 
 function patchOf(input: z.infer<typeof Update>, goal: SessionGoal): SessionGoalPatch {
-  const {
-    goalId: _goalId,
-    ownerSessionId: _owner,
-    reviewCadence: _reviewCadence,
-    noEffectReviewLimit: _noEffectReviewLimit,
-    ...patch
-  } = input;
+  const { goalId: _goalId, ownerSessionId: _owner, ...patch } = input;
   const result = Object.fromEntries(
     Object.entries(patch).filter(([, value]) => value !== undefined)
   ) as SessionGoalPatch;
@@ -298,27 +274,119 @@ function patchOf(input: z.infer<typeof Update>, goal: SessionGoal): SessionGoalP
 
 export interface SessionGoalDependencies {
   readonly goals: SessionGoalRepository;
-  readonly schedules: SessionGoalSchedules;
+  readonly cardSync: GoalCardSyncStore;
+  readonly askLink: {
+    goalAskProblem(askId: string, owner: string): string | null;
+    linkAsk(askId: string, goalId: string, owner: string): void;
+  };
   readonly sessionExists: (sessionId: string) => boolean;
   readonly parentProblem: (sessionId: string) => Promise<'child' | 'inactive' | null>;
   readonly canReturn: (sessionId: string) => boolean;
   readonly startSession: (parentSessionId: string, title: string) => Promise<string>;
   readonly releaseSession: (sessionId: string) => Promise<void>;
-  readonly neoChanged?: () => void;
-  readonly ensureNeo?: () => Promise<string>;
   readonly audit: (caller: OperationCaller, toolName: string, summary: object) => void;
 }
 
+type GoalUpdate = z.infer<typeof Update>;
+
+function withMetric(goal: SessionGoal) {
+  const { [metricKey]: _metric, ...metrics } = goal.metrics;
+  return { ...goal, metrics, metric: readMetric(goal) };
+}
+
+const done = (goal: SessionGoal) => ({ accepted: true as const, goal: withMetric(goal) });
+
+function requireValidGoalPatch(
+  goal: SessionGoal,
+  patch: SessionGoalPatch,
+  input: GoalUpdate
+): Gate<SessionGoal> {
+  const patched = { ...goal, ...patch };
+  if ((goal.planner || patched.planner) && patch.status === 'completed')
+    return refuse('complete_via_round: complete a planner goal through goal.round.complete.');
+  if (!goal.planner || patch.doneTest !== undefined) {
+    const result = requireGoalDoneTest(goal, {
+      ...patched,
+      planner: patched.planner ?? goal.planner,
+    });
+    if ('reason' in result) return result;
+  }
+  return input.metrics && metricKey in input.metrics
+    ? refuse('reserved_metric_key')
+    : { value: goal };
+}
+
+function syncGoalCards(
+  goal: SessionGoal,
+  patch: SessionGoalPatch,
+  status: SessionGoalPatch['status'],
+  cards: GoalCardSyncPlan,
+  caller: OperationCaller,
+  goals: SessionGoalRepository,
+  cardSync: GoalCardSyncStore,
+  audit: SessionGoalDependencies['audit']
+) {
+  const now = Date.now();
+  audit(caller, 'goal.session.update', { goalId: goal.id, fields: Object.keys(patch) });
+  const updated = goals.update(
+    goal,
+    patch,
+    now,
+    () => applyGoalCardSync(cards, cardSync, now),
+    goalActor(caller)
+  );
+  if (status) cardSync.changed?.(updated);
+  return done(updated);
+}
+
+export const updateSessionGoal = (superpipe({})('goal.session.update') as PipelineAPI)
+  .input(['input', 'caller', 'canOwn', 'sessionExists', 'goals', 'cardSync', 'audit'])
+  .pipe(resolveGoalOwner, ['caller', 'input', 'canOwn'], 'result:outcome')
+  .pipe(
+    (owner: string, sessionExists: SessionGoalDependencies['sessionExists']) =>
+      requireKnownOwner(owner, sessionExists(owner)),
+    ['outcome', 'sessionExists'],
+    'result:outcome'
+  )
+  .pipe(
+    (input: GoalUpdate, goals: SessionGoalRepository) => goals.get(input.goalId),
+    ['input', 'goals'],
+    'goal'
+  )
+  .pipe(requireExistingGoal, 'goal', 'result:outcome')
+  .pipe(requireGoalAccess, ['outcome', 'caller'], 'result:outcome')
+  .pipe(patchOf, ['input', 'outcome'], 'patch')
+  .pipe(requireGoalChange, ['outcome', 'patch'], 'result:outcome')
+  .pipe(requireValidGoalPatch, ['outcome', 'patch', 'input'], 'result:outcome')
+  .pipe(
+    (goal: SessionGoal, patch: SessionGoalPatch) =>
+      patch.status === goal.status ? undefined : patch.status,
+    ['outcome', 'patch'],
+    'status'
+  )
+  .pipe(
+    (goal: SessionGoal, status: SessionGoalPatch['status'], cardSync: GoalCardSyncStore) =>
+      readGoalCardSyncFacts(goal.id, status, cardSync),
+    ['outcome', 'status', 'cardSync'],
+    'cardFacts'
+  )
+  .pipe(planGoalCardSync, ['status', 'cardFacts'], 'cards')
+  .pipe(
+    syncGoalCards,
+    ['outcome', 'patch', 'status', 'cards', 'caller', 'goals', 'cardSync', 'audit'],
+    'outcome'
+  )
+  .end('outcome');
+
 export function createSessionGoalOperations({
   goals,
-  schedules,
+  cardSync,
+  askLink,
   sessionExists,
   parentProblem,
   canReturn,
   startSession,
   releaseSession,
-  neoChanged = () => {},
-  ensureNeo,
   audit,
 }: SessionGoalDependencies) {
   const canOwn = (sessionId: string) =>
@@ -342,32 +410,8 @@ export function createSessionGoalOperations({
       .pipe((input: { goalId: string }) => goals.get(input.goalId), 'input', 'goal')
       .pipe(requireExistingGoal, 'goal', 'result:outcome')
       .pipe(requireGoalAccess, ['outcome', 'caller'], 'result:outcome');
-  const withReviewLimit = (goal: SessionGoal) => {
-    const { [metricKey]: _metric, ...metrics } = goal.metrics;
-    return {
-      ...goal,
-      metrics,
-      metric: readMetric(goal),
-      noEffectReviewLimit: goals.wakeSchedule(goal.id)?.noEffectReviewLimit ?? 3,
-    };
-  };
-  const done = (result: SessionGoal) => ({
-    accepted: true as const,
-    goal: withReviewLimit(result),
-  });
-
   const create = owner(superpipe({})('goal.session.create') as PipelineAPI)
     .pipe(requireGoalDoneTest, ['outcome', 'input'], 'result:outcome')
-    .pipe(
-      (owner: string, input: z.infer<typeof Create>) =>
-        input.metric && !input.ownSession && !schedules.canReview(owner)
-          ? refuse(
-              'metric_review_unavailable: use a goal session or a Neo owner for a structured metric.'
-            )
-          : { value: owner },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
     .pipe(
       (owner: string, input: z.infer<typeof Create>) =>
         input.metrics && metricKey in input.metrics
@@ -377,21 +421,8 @@ export function createSessionGoalOperations({
       'result:outcome'
     )
     .pipe(
-      (owned: string, input: z.infer<typeof Create>) => {
-        const cadence = requireValidCadence(input.cadence);
-        const review = requireValidCadence(input.reviewCadence);
-        return 'reason' in cadence
-          ? refuse(cadence.reason)
-          : 'reason' in review
-            ? refuse(review.reason)
-            : { value: owned };
-      },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
       (parent: string, input: z.infer<typeof Create>) => {
-        const problem = input.askId ? schedules.goalAskProblem(input.askId, parent) : null;
+        const problem = input.askId ? askLink.goalAskProblem(input.askId, parent) : null;
         return problem ? refuse(problem) : { value: parent };
       },
       ['outcome', 'input'],
@@ -406,44 +437,35 @@ export function createSessionGoalOperations({
       'result:outcome'
     )
     .pipe(
-      async (parent: string, input: z.infer<typeof Create>, caller: OperationCaller) => {
-        const {
-          ownerSessionId: _owner,
-          cadence,
-          reviewCadence,
-          noEffectReviewLimit,
-          nudgeEvery,
-          ownSession,
-          metric,
-          askId,
-          ...draft
-        } = input;
+      (parent: string, input: z.infer<typeof Create>) => {
+        const admitted = admitGoalThinking(input);
+        return 'reason' in admitted ? admitted : { value: { parent, draft: admitted.value } };
+      },
+      ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      async (
+        { parent, draft: input }: { parent: string; draft: z.infer<typeof Create> },
+        caller: OperationCaller
+      ) => {
+        const { ownerSessionId: _owner, ownSession, askId, ...draft } = input;
         const owned = ownSession ? await startSession(parent, `Goal: ${input.title}`) : parent;
         let goal: SessionGoal;
         try {
-          goal = goals.create(
-            owned,
-            { ...draft, metrics: { ...draft.metrics, ...(metric ? metricFields(metric) : {}) } },
-            Date.now(),
-            (created) => {
-              if (askId) schedules.linkAsk(askId, created.id, parent);
-              schedules.sync(created, cadence, nudgeEvery, reviewCadence);
-              goals.saveWakeSchedule(created.id, {
-                ...goals.wakeSchedule(created.id)!,
-                noEffectReviewLimit,
-              });
-            }
-          );
+          goal = goals.create(owned, draft, Date.now(), (created) => {
+            if (askId) askLink.linkAsk(askId, created.id, parent);
+          });
         } catch (error) {
           if (ownSession) await releaseSession(owned);
-          const problem = askId ? schedules.goalAskProblem(askId, parent) : null;
+          const problem = askId ? askLink.goalAskProblem(askId, parent) : null;
           if (problem) return refuse(problem).reason;
           throw error;
         }
         audit(caller, 'goal.session.create', { goalId: goal.id, ownerSessionId: owned });
         return done(goal);
       },
-      ['outcome', 'input', 'caller'],
+      ['outcome', 'caller'],
       'outcome'
     )
     .endAsync('outcome');
@@ -456,153 +478,9 @@ export function createSessionGoalOperations({
     .pipe(
       (owned: string, input: z.infer<typeof List>) => ({
         accepted: true as const,
-        goals: goals.list(owned, input.includeClosed).map(withReviewLimit),
+        goals: goals.list(owned, input.includeClosed).map(withMetric),
       }),
       ['outcome', 'input'],
-      'outcome'
-    )
-    .endAsync('outcome');
-
-  const update = owned(superpipe({})('goal.session.update') as PipelineAPI)
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Update>) =>
-        input.reviewCadence || input.noEffectReviewLimit !== undefined
-          ? { value: goal }
-          : requireGoalChange(goal, patchOf(input, goal)),
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Update>) =>
-        requireGoalDoneTest(goal, { ...goal, ...patchOf(input, goal) }),
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Update>) =>
-        input.metrics && metricKey in input.metrics
-          ? refuse('reserved_metric_key')
-          : { value: goal },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Update>) => {
-        const cadence = input.reviewCadence && requireValidCadence(input.reviewCadence);
-        return cadence && 'reason' in cadence ? refuse(cadence.reason) : { value: goal };
-      },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Update>) => {
-        if (input.status !== 'active' || schedules.requireAnsweredReview(goal))
-          return { value: goal };
-        if (schedules.reopenReviewQuestion(goal)) neoChanged();
-        return refuse('review_question_open: wait for the human answer before resuming.');
-      },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Update>, caller: OperationCaller) => {
-        const patch = patchOf(input, goal);
-        audit(caller, 'goal.session.update', {
-          goalId: goal.id,
-          fields: [
-            ...Object.keys(patch),
-            ...(input.reviewCadence ? ['reviewCadence'] : []),
-            ...(input.noEffectReviewLimit !== undefined ? ['noEffectReviewLimit'] : []),
-          ],
-        });
-        return done(
-          goals.update(goal, patch, Date.now(), (updated) => {
-            if (patch.status || input.reviewCadence)
-              schedules.sync(updated, undefined, undefined, input.reviewCadence);
-            if (input.noEffectReviewLimit !== undefined)
-              goals.saveWakeSchedule(goal.id, {
-                ...goals.wakeSchedule(goal.id)!,
-                noEffectReviewLimit: input.noEffectReviewLimit,
-              });
-          })
-        );
-      },
-      ['outcome', 'input', 'caller'],
-      'outcome'
-    )
-    .endAsync('outcome');
-
-  const append = owned(superpipe({})('goal.journal.append') as PipelineAPI)
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Append>) => {
-        const existing = input.runId ? goals.journalEntry(goal.id, { runId: input.runId }) : null;
-        return input.evidence.some((item) => reservedMetricEvidence(item.ref))
-          ? refuse('reserved_metric_evidence: use metricPoint on a review.')
-          : readMetric(goal) && input.runId?.startsWith('goal-review:') && !input.metricPoint
-            ? refuse('metric_point_required: reviews of a metric goal must include metricPoint.')
-            : input.metricPoint && !readMetric(goal)
-              ? refuse('metric_review_required: metric points require a delivered review.')
-              : existing && readPoint(existing)
-                ? refuse('metric_review_recorded: a measured review cannot be replaced.')
-                : { value: goal };
-      },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (goal: SessionGoal, input: z.infer<typeof Append>) =>
-        input.runId?.startsWith('goal-review:') && !['yes', 'no'].includes(input.effect)
-          ? refuse('review_effect_required: use yes or no for a review effect.')
-          : { value: goal },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      async (goal: SessionGoal, input: z.infer<typeof Append>, caller: OperationCaller) => {
-        const { goalId: _goalId, ownerSessionId: _owner, metricPoint, ...draft } = input;
-        if (input.runId?.startsWith('goal-review:') && !goal.ownerSessionId.startsWith('neo:'))
-          await ensureNeo?.();
-        const snapshot = metricPoint ? await goals.metricSnapshot(goal.id, input.runId) : null;
-        if (snapshot && !snapshot.delivered)
-          return refuse('metric_review_required: metric points require a delivered review.').reason;
-        audit(caller, 'goal.journal.append', { goalId: goal.id, runId: input.runId ?? null });
-        const result = schedules.inTransaction(() => {
-          const existing = input.runId ? goals.journalEntry(goal.id, { runId: input.runId }) : null;
-          if (existing && readPoint(existing))
-            return {
-              accepted: false as const,
-              reason: 'metric_review_recorded: a measured review cannot be replaced.',
-            };
-          if (
-            snapshot &&
-            (goals.listJournal(goal.id, null, 1, null)[0]?.id ?? null) !== snapshot.head
-          )
-            return {
-              accepted: false as const,
-              reason: 'metric_review_stale: review changed; retry.',
-            };
-          const metric = metricPoint ? readMetric(goal)! : null;
-          const met = !!metric && !!metricPoint && reachedTarget(metric, metricPoint.value);
-          const entry = goals.appendJournal(
-            goal.id,
-            caller.sessionId ?? null,
-            {
-              ...draft,
-              evidence: [...draft.evidence, ...(metricPoint ? [metricEvidence(metricPoint)] : [])],
-            } as GoalJournalDraft,
-            Date.now()
-          );
-          if (input.runId?.startsWith('goal-review:')) schedules.reviewResult(goals.get(goal.id)!);
-          return {
-            accepted: true as const,
-            entry: { ...entry, metricPoint: readPoint(entry) },
-            metricReached: metricPoint ? met : undefined,
-          };
-        });
-        if (input.runId?.startsWith('goal-review:')) neoChanged();
-        return result;
-      },
-      ['outcome', 'input', 'caller'],
       'outcome'
     )
     .endAsync('outcome');
@@ -629,26 +507,12 @@ export function createSessionGoalOperations({
     )
     .endAsync('outcome');
 
-  const facts = owned(superpipe({})('goal.facts') as PipelineAPI)
-    .pipe(
-      async (goal: SessionGoal) => {
-        const read = await schedules.facts(goal.id);
-        return {
-          accepted: true as const,
-          facts: read ? { digest: read.digest, summary: read.summary, lines: read.lines } : null,
-        };
-      },
-      'outcome',
-      'outcome'
-    )
-    .endAsync('outcome');
-
   type Run = (input: unknown, caller: OperationCaller) => Promise<unknown>;
   return [
     defineOperation({
       name: 'goal.session.create',
       description:
-        'Create a goal with a work schedule and, for Neo-owned goals and goal sessions, a review schedule. Give a structured metric with name, target, direction and baseline, legacy metrics, or a written doneTest. A structured metric requires a Neo owner or a goal session (created with ownSession) and a measured point at every review. Ordinary top-level session owners have no review schedule; reviewCadence has no effect for them. cadence defaults to hourly and reviewCadence to daily. Work wakes are limited by dailyRunLimit (default 24); reviews are independent of that limit. noEffectReviewLimit defaults to 3; consecutive reviews with no effect pause the goal and ask the human. ownSession starts a dedicated goal session that reports reviews using the method named in the wake. Closing the goal stops its schedules. nudgeEvery is accepted for legacy compatibility only.',
+        'Create a goal. A planner (provider, model, effort) and a sink are required so the goal runs in rounds. Give a written doneTest. askId links the open ask the goal works through.',
       policy: OWNER_WRITE_POLICY,
       inputSchema: Create,
       resultSchema: GoalResult,
@@ -676,44 +540,12 @@ export function createSessionGoalOperations({
     defineOperation({
       name: 'goal.session.update',
       description:
-        'Update a session-owned goal, including reviewCadence and noEffectReviewLimit. Structured metrics are set at creation and cannot be changed here. A goal paused for a no-effect review question can resume after the human answers; put their direction in nextSteps. If its question was retired, attempting to resume opens a new question. Ordinary top-level session owners have no review schedule; reviewCadence has no effect for them. Paused pauses its schedules, active resumes them, and completed or archived removes them. worksNote updates the what-works note without deleting journal entries.',
+        'Update a session-owned goal. Structured metrics are set at creation and cannot be changed here. Paused and active pause and resume its rounds; completed or archived close it.',
       policy: OWNER_WRITE_POLICY,
       inputSchema: Update,
       resultSchema: GoalResult,
-      execute: async (input, caller) => (update as Run)(input, caller) as never,
-    }),
-    defineOperation({
-      name: 'goal.facts',
-      description:
-        'Read the same goal facts and changed-line summary as its scheduler, without consuming the changes. Structured metrics show current value, target and change since the preceding review. Closed goals return null facts.',
-      policy: OWNER_READ_POLICY,
-      inputSchema: Get,
-      resultSchema: z.discriminatedUnion('accepted', [
-        z.object({
-          accepted: z.literal(true),
-          facts: z
-            .object({ digest: z.string(), summary: z.string(), lines: z.array(z.string()) })
-            .nullable(),
-        }),
-        RejectionSchema,
-      ]),
-      execute: async (input, caller) => (facts as Run)(input, caller) as never,
-    }),
-    defineOperation({
-      name: 'goal.journal.append',
-      description:
-        'Append one entry to a session goal’s journal at the end of a work cycle: what was done, its effect with evidence, what worked and what to stop. Pass the runId from the wake message. A structured metric requires metricPoint with numeric value and evidence on every delivered review. Points cannot be written outside reviews or replaced. metricReached reports whether the target was met; the goal remains active and no automatic human report is sent. A no-effect review may pause the goal and ask the human.',
-      policy: OWNER_WRITE_POLICY,
-      inputSchema: Append,
-      resultSchema: z.discriminatedUnion('accepted', [
-        z.object({
-          accepted: z.literal(true),
-          entry: EntrySchema,
-          metricReached: z.boolean().optional(),
-        }),
-        RejectionSchema,
-      ]),
-      execute: async (input, caller) => (append as Run)(input, caller) as never,
+      execute: async (input, caller) =>
+        updateSessionGoal(input, caller, canOwn, sessionExists, goals, cardSync, audit) as never,
     }),
     defineOperation({
       name: 'goal.journal.list',

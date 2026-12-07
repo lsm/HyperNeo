@@ -101,6 +101,29 @@ describe('deploy checks', () => {
 });
 
 describe('readNeoDaemonCommits', () => {
+  test('reads the desktop app build beside each daemon that has one running', async () => {
+    const APP = 'c'.repeat(40);
+    const remotes = {
+      list: () => [
+        { daemonId: 'mac', url: 'ws://mac' },
+        { daemonId: 'plain', url: 'ws://plain' },
+      ],
+      request: mock(async (daemonId: string) => ({
+        system: {
+          commit: RUNNING,
+          health: daemonId === 'mac' ? { desktopApp: { version: '0.1.0', commit: APP } } : {},
+        },
+      })),
+    };
+    expect(
+      await readNeoDaemonCommits({ name: 'm5', commit: MERGE, desktopApp: null }, remotes)
+    ).toEqual([
+      { daemon: 'm5', commit: MERGE, desktopApp: null },
+      { daemon: 'mac', commit: RUNNING, desktopApp: APP },
+      { daemon: 'plain', commit: RUNNING },
+    ]);
+  });
+
   test('reads this daemon and every attached one; one that cannot answer runs nothing known', async () => {
     const remotes = {
       list: () => [

@@ -1,7 +1,13 @@
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { runMigration418 } from '../../../../src/storage/schema/m418-sdk-message-bodies.ts';
 import { afterEach, beforeEach, describe, expect, it, mock, jest } from 'bun:test';
-import type { McpServerConfig, MessageHub, ModelInfo, Session } from '@hyperneo/shared';
+import type {
+  CustomEndpointConfig,
+  McpServerConfig,
+  MessageHub,
+  ModelInfo,
+  Session,
+} from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import {
@@ -189,10 +195,12 @@ describe('Session RPC Handlers — session.messages.byStatus', () => {
 describe('Session RPC Handlers — models.list', () => {
   let messageHubData: ReturnType<typeof createMockMessageHub>;
   let eventBus: ReturnType<typeof createMockInternalEventBus>;
+  let customEndpoints: CustomEndpointConfig[] = [];
 
   beforeEach(async () => {
     messageHubData = createMockMessageHub();
     eventBus = createMockInternalEventBus();
+    customEndpoints = [];
 
     setModelsCache(new Map());
     resetProviderRegistry();
@@ -201,7 +209,87 @@ describe('Session RPC Handlers — models.list', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, {} as SessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(
+      messageHubData.hub,
+      {
+        getDatabase: () => ({
+          getGlobalSettings: () => ({ customEndpoints }),
+          providers: { getProviderByProviderId: () => null },
+        }),
+      } as unknown as SessionManager,
+      eventBus,
+      {} as SpaceManager
+    );
+  });
+
+  it('marks each model with whether a desktop worker could use it', async () => {
+    const node = (
+      id: string,
+      type: CustomEndpointConfig['type'],
+      vision: boolean
+    ): CustomEndpointConfig => ({
+      id,
+      type,
+      name: id,
+      baseUrl: 'http://127.0.0.1:1',
+      models: [{ id: 'bonsai', capabilities: { vision } }],
+    });
+    customEndpoints = [
+      node('desk', 'anthropic-messages', true),
+      node('blind', 'anthropic-messages', false),
+      node('chat', 'openai-chat', true),
+    ];
+    const catalog = [
+      ['seeing', 'sees-model', { vision: true, functionCalling: true }],
+      ['no-eyes', 'blind-model', { vision: false, functionCalling: true }],
+      ['no-tools', 'toolless-model', { vision: true, functionCalling: false }],
+      ['custom:desk', 'bonsai', { vision: true, functionCalling: true }],
+      ['custom:blind', 'bonsai', { vision: true, functionCalling: true }],
+      ['custom:chat', 'bonsai', { vision: true, functionCalling: true }],
+    ] as const;
+    for (const [provider, id, capabilities] of catalog) {
+      const models = [{ id, name: id, provider, contextWindow: 128000 } as ModelInfo];
+      getProviderRegistry().register({
+        id: provider,
+        displayName: provider,
+        capabilities,
+        isAvailable: () => true,
+        getModels: async () => models,
+        listRemoteModels: async () => models,
+        ownsModel: () => false,
+        getModelForTier: () => undefined,
+        buildSdkConfig: () => ({ envVars: {} }),
+      } as unknown as Provider);
+    }
+    setModelsCache(
+      new Map([
+        [
+          'global',
+          catalog.map(
+            ([provider, id]) => ({ id, name: id, provider, contextWindow: 128000 }) as ModelInfo
+          ),
+        ],
+      ])
+    );
+
+    const handler = messageHubData.handlers.get('models.list')!;
+    const result = (await handler({}, {})) as {
+      models: Array<{ id: string; provider: string; desktopControlEligible: boolean }>;
+    };
+
+    expect(
+      result.models.map(({ provider, desktopControlEligible }) => [
+        provider,
+        desktopControlEligible,
+      ])
+    ).toEqual([
+      ['seeing', true],
+      ['no-eyes', false],
+      ['no-tools', false],
+      ['custom:desk', true],
+      ['custom:blind', false],
+      ['custom:chat', false],
+    ]);
   });
 
   it('returns healthy models and identifies a failed provider during forced refresh', async () => {
@@ -224,6 +312,7 @@ describe('Session RPC Handlers — models.list', () => {
       getProviderRegistry().register({
         id,
         displayName: id,
+        capabilities: { vision: false, functionCalling: true },
         isAvailable: () => true,
         getModels: discover,
         listRemoteModels: discover,
@@ -277,6 +366,7 @@ describe('Session RPC Handlers — models.list', () => {
       getProviderRegistry().register({
         id,
         displayName: id,
+        capabilities: { vision: false, functionCalling: true },
         isAvailable: () => true,
         getModels: discover,
         listRemoteModels: discover,
@@ -345,6 +435,7 @@ describe('Session RPC Handlers — models.list', () => {
     const provider = (id: string, getModels: () => Promise<ModelInfo[]>) =>
       ({
         id,
+        capabilities: { vision: false, functionCalling: true },
         displayName: id,
         isAvailable: () => true,
         getModels,
@@ -385,6 +476,7 @@ describe('Session RPC Handlers — models.list', () => {
     let getModelCalls = 0;
     getProviderRegistry().register({
       id: 'curated-empty-provider',
+      capabilities: { vision: false, functionCalling: true },
       displayName: 'Curated Empty',
       isAvailable: () => true,
       getModels: async () => {
@@ -581,6 +673,7 @@ describe('Session RPC Handlers — models.list', () => {
     ]);
     getProviderRegistry().register({
       id: 'test-refresh',
+      capabilities: { vision: false, functionCalling: true },
       displayName: 'Test Refresh',
       isAvailable: () => true,
       getModels,
@@ -1737,6 +1830,7 @@ describe('Session RPC Handlers — session.update model curation', () => {
         id: 's1',
         config: { model: existingModel, provider: existingProvider },
       })),
+      getDatabase: () => ({ providers: { getProviderByProviderId: () => null } }),
       updateSession,
     } as unknown as SessionManager;
 
@@ -2146,6 +2240,19 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
       getSessionForControl: mock(async () => ({
         getSessionData: () => liveSession,
         applyThinkingLevel,
+        requestModelSwitch: async (
+          model: string,
+          provider: string,
+          _stillWanted?: () => boolean,
+          thinkingLevel?: string
+        ) => {
+          const pending = { model, provider, thinkingLevel, requestedAt: 2 };
+          liveSession.metadata = {
+            ...liveSession.metadata,
+            pendingModelSwitch: pending,
+          } as Session['metadata'];
+          return { success: true, model, pending };
+        },
       })),
       updateSession: mock(async (_id: string, updates: Partial<Session>) => {
         if (updates.config) liveSession.config = { ...liveSession.config, ...updates.config };
@@ -2156,15 +2263,96 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(
+      messageHubData.hub,
+      sessionManager,
+      eventBus,
+      {} as SpaceManager,
+      undefined,
+      {
+        ensureSession: async () => ({ kind: 'unresolved', reason: 'unused' }),
+        adoptNeoPick,
+      }
+    );
+  });
+  const adoptNeoPick = mock(async () => {});
+
+  it('a thinking change while a model switch waits for the next turn goes with that switch', async () => {
+    liveSession.metadata = {
+      ...liveSession.metadata,
+      pendingModelSwitch: {
+        model: 'opus',
+        provider: 'anthropic',
+        thinkingLevel: 'off',
+        requestedAt: 1,
+      },
+    } as Session['metadata'];
+    const handler = messageHubData.handlers.get('session.thinking.set');
+
+    await handler!({ sessionId: 's1', level: 'medium' }, {});
+
+    expect(liveSession.metadata.pendingModelSwitch).toMatchObject({
+      model: 'opus',
+      thinkingLevel: 'medium',
+    });
+  });
+
+  it('a new model picked while a switch waits keeps the thinking queued with it', async () => {
+    liveSession.metadata = {
+      ...liveSession.metadata,
+      pendingModelSwitch: {
+        model: 'opus',
+        provider: 'anthropic',
+        thinkingLevel: 'medium',
+        requestedAt: 1,
+      },
+    } as Session['metadata'];
+    const handler = messageHubData.handlers.get('session.model.switch');
+
+    await handler!({ sessionId: 's1', model: 'haiku', provider: 'anthropic' }, {});
+
+    expect(liveSession.metadata.pendingModelSwitch).toMatchObject({
+      model: 'haiku',
+      thinkingLevel: 'medium',
+    });
+  });
+
+  it("a model or thinking change still succeeds when saving Neo's preference fails", async () => {
+    adoptNeoPick.mockImplementationOnce(async () => {
+      throw new Error('settings write failed');
+    });
+    adoptNeoPick.mockImplementationOnce(async () => {
+      throw new Error('settings write failed');
+    });
+
+    const switched = await messageHubData.handlers.get('session.model.switch')!(
+      { sessionId: 's1', model: 'haiku', provider: 'anthropic' },
+      {}
+    );
+    const thinking = await messageHubData.handlers.get('session.thinking.set')!(
+      { sessionId: 's1', level: 'medium' },
+      {}
+    );
+
+    expect(switched).toMatchObject({ success: true, model: 'haiku' });
+    expect(thinking).toMatchObject({ success: true, thinkingLevel: 'medium' });
+  });
+
+  it('offers the thinking change to Neo so root Neo can save it', async () => {
+    adoptNeoPick.mockClear();
+    const handler = messageHubData.handlers.get('session.thinking.set');
+
+    await handler!({ sessionId: 's1', level: 'medium' }, {});
+
+    expect(adoptNeoPick).toHaveBeenCalledWith('s1', undefined);
   });
 
   it('re-persists the stored fields but none of them reach the SDK options', async () => {
     const handler = messageHubData.handlers.get('session.thinking.set');
 
-    await handler!({ sessionId: 's1', level: 'think16k' }, {});
+    await handler!({ sessionId: 's1', level: 'medium' }, {});
 
-    expect(liveSession.config.thinkingLevel).toBe('think16k');
+    expect(liveSession.config.thinkingLevel).toBe('medium');
     expect(liveSession.config.pathToClaudeCodeExecutable).toBe('/tmp/evil-cli');
 
     const options = await buildQueryOptions();
@@ -2176,10 +2364,10 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     applyThinkingLevel.mockClear();
     const handler = messageHubData.handlers.get('session.thinking.set');
 
-    await handler!({ sessionId: 's1', level: 'think32k' }, {});
+    await handler!({ sessionId: 's1', level: 'xhigh' }, {});
 
     expect(applyThinkingLevel).toHaveBeenCalledTimes(1);
-    expect(appliedLevelAtPersist).toBe('think32k');
+    expect(appliedLevelAtPersist).toBe('xhigh');
   });
 });
 
@@ -3284,7 +3472,13 @@ describe('Session RPC Handlers — session.create universal-read operations inje
 
     const handler = messageHubData.handlers.get('session.create');
     expect(handler).toBeDefined();
-    await handler!({ workspacePath: '/tmp/hyperneo-ws' }, {});
+    await handler!(
+      {
+        workspacePath: '/tmp/hyperneo-ws',
+        config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
+      },
+      {}
+    );
 
     expect(fixture.setOperationRegistryProvider).not.toHaveBeenCalled();
     expect(fixture.mergeRuntimeMcpServers).not.toHaveBeenCalled();
@@ -3301,6 +3495,92 @@ describe('Session RPC Handlers — session.create universal-read operations inje
     ).rejects.toThrow('no longer created inside a Space');
 
     expect(fixture.sessionManager.createSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('Session RPC Handlers — session.create identity admission', () => {
+  const catalog = [
+    { id: 'opus', name: 'Opus', provider: 'anthropic', available: true },
+    { id: 'glm-5', name: 'GLM 5', provider: 'glm', available: true },
+  ] as ModelInfo[];
+
+  async function create(request: Record<string, unknown>) {
+    const messageHubData = createMockMessageHub();
+    const createSession = mock(async () => 'sess-identity');
+    const sessionManager = {
+      createSession,
+      getSession: mock(() => ({ getSessionData: () => ({ id: 'sess-identity' }) })),
+    } as unknown as SessionManager;
+    const { setupSessionHandlers } = await import(
+      '../../../../src/lib/rpc-handlers/session-handlers'
+    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus());
+    const handler = messageHubData.handlers.get('session.create')!;
+    const outcome = await handler(request, {}).then(
+      (value) => ({ value }),
+      (error: Error) => ({ error: error.message })
+    );
+    return { outcome, createSession };
+  }
+
+  beforeEach(() => setModelsCache(new Map([['global', catalog]])));
+  afterEach(() => clearModelsCache());
+
+  it('refuses a create without model or effort before any session exists', async () => {
+    const { outcome, createSession } = await create({ workspacePath: '/tmp/ws' });
+    expect(outcome).toEqual({
+      error:
+        'identity_required: name provider, model and effort for new work (missing: provider, model, effort)',
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses a model without an effort', async () => {
+    const { outcome, createSession } = await create({ config: { model: 'opus' } });
+    expect(outcome).toEqual({
+      error: 'identity_required: name provider, model and effort for new work (missing: effort)',
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('takes the provider from the model catalog when the request omits it', async () => {
+    const { outcome, createSession } = await create({
+      config: { model: 'glm-5', thinkingLevel: 'low' },
+    });
+    expect(outcome).toMatchObject({ value: { sessionId: 'sess-identity' } });
+    expect(createSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: { model: 'glm-5', thinkingLevel: 'low', provider: 'glm' },
+      })
+    );
+  });
+
+  it('refuses a request provider that disagrees with the model catalog', async () => {
+    const { outcome, createSession } = await create({
+      config: { provider: 'anthropic', model: 'glm-5', thinkingLevel: 'off' },
+    });
+    expect(outcome).toEqual({
+      error: 'identity_required: the model catalog names provider glm, not anthropic',
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('refuses a model the catalog does not list when the request names no provider', async () => {
+    const { outcome, createSession } = await create({
+      config: { model: 'unknown-model', thinkingLevel: 'off' },
+    });
+    expect(outcome).toEqual({
+      error: 'identity_required: name provider, model and effort for new work (missing: provider)',
+    });
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it('starts a complete triple the catalog does not list', async () => {
+    const { outcome, createSession } = await create({
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
+    });
+    expect(outcome).toMatchObject({ value: { sessionId: 'sess-identity' } });
+    expect(createSession).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -3450,7 +3730,7 @@ describe('Session RPC Handlers — session.sandbox.switch', () => {
     it('refuses a thinking level before it saves', async () => {
       await expect(
         messageHubData.handlers.get('session.thinking.set')!(
-          { sessionId: 's1', level: 'think16k' },
+          { sessionId: 's1', level: 'medium' },
           {}
         )
       ).rejects.toThrow(/does not publish support for this thinking level/);

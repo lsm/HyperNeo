@@ -42,8 +42,8 @@ beforeEach(() => {
     message_type TEXT, title TEXT, body TEXT, timestamp INTEGER, UNIQUE (kind, source_id))`);
   db.exec('CREATE TABLE sessions (id TEXT, sdk_session_id TEXT)');
   db.exec('CREATE TABLE neo_todo_sessions (todo_id TEXT PRIMARY KEY, target TEXT, ref TEXT)');
-  db.exec('CREATE TABLE neo_todos (id TEXT, ask_id TEXT, state TEXT)');
-  db.exec('CREATE TABLE neo_asks (id TEXT, status TEXT)');
+  db.exec('CREATE TABLE neo_todos (id TEXT, matter_id TEXT, state TEXT)');
+  db.exec('CREATE TABLE neo_matters (id TEXT, status TEXT)');
   createWorkFeedOffsetsTable(db);
   createFeedTurnIndex(db);
   runMigration455(db);

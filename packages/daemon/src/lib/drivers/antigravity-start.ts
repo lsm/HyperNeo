@@ -3,9 +3,17 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { JsonRpcRequestTimeoutError, ProcessJsonRpcTransport } from '../process-json-rpc.ts';
 import { withOwnReplySender } from '../messaging/session-reply.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
+import {
+  ACP_PERMISSION_HELD,
+  acpPermissionAsk,
+  acpPermissionDecision,
+  AcpPermissionHolds,
+  withPermissionQuestion,
+} from './acp-permission-question.ts';
 import { compactAntigravity } from './antigravity-compact.ts';
 import { antigravityPermissionOutcome } from './antigravity-permission.ts';
 import {
@@ -22,6 +30,7 @@ import type {
   WorkRef,
   Rejected,
   Result,
+  WorkSessionFact,
   WorkStarted,
 } from './types.ts';
 import { reject } from './work-operations.ts';
@@ -48,6 +57,11 @@ const Update = Session.extend({
   }),
 });
 const Completion = z.object({ stopReason: z.string() });
+const NATIVE_MODES: Partial<Record<NeoWorkerPermissionMode, string>> = {
+  default: 'default',
+  acceptEdits: 'accept-edits',
+  auto: 'auto',
+};
 type Gate<Value> = { value: Value } | { reason: Rejected };
 type Receipt = NonNullable<WorkDelivery['receipt']>;
 type StopResult = Result<{ stopped: boolean }>;
@@ -124,7 +138,8 @@ export function createAntigravityStart(
   machine: string,
   adapter: string,
   readOwnedFolder: (id: string) => Promise<string | undefined> = async () => undefined,
-  readTurns?: NonNullable<WorkAdapter['readTurns']>
+  readTurns?: NonNullable<WorkAdapter['readTurns']>,
+  writeSession: (session: WorkSessionFact) => void = () => {}
 ) {
   const running = new Set<ProcessJsonRpcTransport>();
   const compactions = new Map<AbortController, ReturnType<typeof compactAntigravity>>();
@@ -132,7 +147,19 @@ export function createAntigravityStart(
   const sessions = new Map<string, WorkDetail>();
   const completed = new Set<string>();
   const reserved = new Set<string>();
+  const holds = new AcpPermissionHolds();
   let closing = false;
+
+  const showHold = (id: string) => {
+    const work = sessions.get(id);
+    if (work)
+      writeSession({
+        id,
+        name: work.title,
+        status: holds.head(id) ? 'needs_you' : 'running',
+        lastActivityAt: Date.now(),
+      });
+  };
 
   const selectFolder = (request: StartRequest): Gate<string> => {
     const selected = selectLocalStartFolder(
@@ -160,8 +187,13 @@ export function createAntigravityStart(
           ),
         };
 
-  const connect = async (cwd: string, resumeId?: string) => {
+  const connect = async (
+    cwd: string,
+    resumeId?: string,
+    permissionMode?: NeoWorkerPermissionMode
+  ) => {
     let sessionId: string | undefined;
+    let owner: string | undefined;
     let reply = '';
     const transport = new ProcessJsonRpcTransport({
       command: executable,
@@ -172,9 +204,16 @@ export function createAntigravityStart(
       requestTimeoutMs: TURN_TIMEOUT_MINUTES * 60_000,
       onStderr: () => {},
       onRequest: ({ id, method, params }) => {
-        if (method === 'session/request_permission')
-          transport.sendResponse(id, antigravityPermissionOutcome(params));
-        else transport.sendErrorResponse(id, { code: -32601, message: 'Method not supported' });
+        if (method === 'session/request_permission') {
+          const outcome = antigravityPermissionOutcome(params, permissionMode);
+          const ask =
+            owner && outcome.outcome.outcome === 'cancelled'
+              ? acpPermissionAsk(id, params, Date.now())
+              : null;
+          if (!owner || !ask) return transport.sendResponse(id, outcome);
+          holds.hold(owner, ask, (result) => transport.sendResponse(id, result));
+          showHold(owner);
+        } else transport.sendErrorResponse(id, { code: -32601, message: 'Method not supported' });
       },
       onNotification: ({ method, params }) => {
         if (method !== 'session/update') return;
@@ -210,6 +249,7 @@ export function createAntigravityStart(
       return { reason: opened };
     }
     const { id, options } = opened.value;
+    owner = id;
     const collectReply = (collect: boolean) => {
       sessionId = collect ? id : undefined;
     };
@@ -217,10 +257,19 @@ export function createAntigravityStart(
   };
 
   type Opened = NonNullable<Awaited<ReturnType<typeof connect>>['value']>;
-  const configureOpened = async (opened: Opened, request: StartRequest): Promise<Gate<Opened>> => {
-    if (request.model === undefined && request.effort === undefined) return { value: opened };
+  const configureOpened = async (
+    opened: Opened,
+    request: Pick<StartRequest, 'model' | 'effort' | 'permissionMode'>
+  ): Promise<Gate<Opened>> => {
+    const mode = request.permissionMode && NATIVE_MODES[request.permissionMode];
+    if (request.model === undefined && request.effort === undefined && !mode)
+      return { value: opened };
     const configured = await within(
-      configureAntigravity(opened.transport, opened.id, opened.options, request),
+      configureAntigravity(opened.transport, opened.id, opened.options, {
+        model: request.model,
+        effort: request.effort,
+        mode,
+      }),
       START_TIMEOUT_MS,
       'Antigravity session configuration timed out.'
     ).catch(() =>
@@ -252,7 +301,7 @@ export function createAntigravityStart(
 
   const launchTurn = (
     opened: Opened,
-    target: Pick<WorkDetail, 'title' | 'place'>,
+    target: Pick<WorkDetail, 'title' | 'place' | 'permissionMode'>,
     message: string,
     receipt?: Receipt,
     supersededMessage?: string
@@ -265,12 +314,14 @@ export function createAntigravityStart(
       title: target.title,
       place: { ...target.place, folder: cwd },
       execution: { machine, directory: cwd },
+      ...(target.permissionMode ? { permissionMode: target.permissionMode } : {}),
       status: 'running',
       lastActivityAt: Date.now(),
       watchHint: 'Open this session in Antigravity CLI. HyperNeo shows the most recent owned turn.',
     };
     completed.delete(id);
     sessions.set(id, receipt ? { ...work, inputEvidence: { receipt, state: 'pending' } } : work);
+    writeSession({ id, name: work.title, status: 'running', lastActivityAt: work.lastActivityAt });
     let promptEnded = false;
     const isCurrent = () => activePrompts.get(id) === activePrompt;
     const endPrompt = () => {
@@ -280,6 +331,7 @@ export function createAntigravityStart(
     const finish = async (status: WorkDetail['status'], detail: string) => {
       if (!isCurrent()) return;
       endPrompt();
+      holds.cancel(id);
       await close();
       const savedReply =
         steered && supersededMessage !== message && status === 'done'
@@ -319,6 +371,7 @@ export function createAntigravityStart(
         ...(inputEvidence ? { inputEvidence } : {}),
       });
       activePrompts.delete(id);
+      writeSession({ id, name: work.title, status, lastActivityAt: at });
       completed.add(id);
       if (completed.size > RETAINED_TURNS) {
         const oldest = completed.values().next().value!;
@@ -366,6 +419,7 @@ export function createAntigravityStart(
       if (stopResult) return stopResult;
       if (!promptEnded && isCurrent()) {
         transport.sendNotification('session/cancel', { sessionId: id });
+        holds.cancel(id);
       }
       const detail = 'Antigravity did not confirm cancellation. Check work.status before retrying.';
       stopResult = within(promptResult, STOP_TIMEOUT_MS, detail).then(
@@ -412,7 +466,11 @@ export function createAntigravityStart(
       }
       const work = launchTurn(
         configured.value,
-        { title: request.sessionTitle ?? request.title, place: request.place },
+        {
+          title: request.sessionTitle ?? request.title,
+          place: request.place,
+          permissionMode: request.permissionMode,
+        },
         withOwnReplySender(request.message, `${adapter}:${id}`)
       );
       return { ok: true, value: work };
@@ -426,7 +484,11 @@ export function createAntigravityStart(
     .pipe(admitStart, ['request', 'closing'], 'result:started')
     .pipe(selectFolder, 'started', 'result:started')
     .pipe(requireDirectory, 'started', 'result:started')
-    .pipe((cwd: string) => connect(cwd), 'started', 'result:started')
+    .pipe(
+      (cwd: string, request: StartRequest) => connect(cwd, undefined, request.permissionMode),
+      ['started', 'request'],
+      'result:started'
+    )
     .pipe(launch, ['started', 'request'], 'started')
     .endAsync('started') as (
     request: StartRequest,
@@ -459,8 +521,11 @@ export function createAntigravityStart(
   const resume = (ref: WorkRef, cwd: string, message: string) =>
     withIdleWorker<WorkDelivery>(ref.id, async (previous) => {
       const { id } = ref;
-      const opened = await connect(cwd, id);
-      if (!opened.value) return opened.reason;
+      const permissionMode = previous?.permissionMode as NeoWorkerPermissionMode | undefined;
+      const connected = await connect(cwd, id, permissionMode);
+      if (!connected.value) return connected.reason;
+      const opened = await configureOpened(connected.value, { permissionMode });
+      if ('reason' in opened) return opened.reason;
       if (closing) {
         await opened.value.close();
         return reject('unreachable', 'The Antigravity driver is shutting down.', true);
@@ -536,14 +601,32 @@ export function createAntigravityStart(
       (evidence?.receipt.inputId !== receipt.inputId ||
         evidence.receipt.executionId !== receipt.executionId)
     )
-      return { ok: true, value: { ...work, inputEvidence: { receipt, state: 'unavailable' } } };
-    return { ok: true, value: work };
+      return {
+        ok: true,
+        value: withPermissionQuestion(
+          { ...work, inputEvidence: { receipt, state: 'unavailable' } },
+          holds.head(ref.id)
+        ),
+      };
+    return { ok: true, value: withPermissionQuestion(work, holds.head(ref.id)) };
+  };
+
+  const answerHeld = (ref: WorkRef, message: string): Result<WorkDelivery> | null => {
+    if (ref.adapter !== adapter || !holds.head(ref.id)) return null;
+    const decision = acpPermissionDecision(message);
+    if (!decision) return reject('busy', ACP_PERMISSION_HELD, true);
+    holds.answer(ref.id, decision === 'approve');
+    showHold(ref.id);
+    return { ok: true, value: { delivered: true } };
   };
 
   return {
     start: (request: StartRequest) => launchStart(request, closing),
-    send,
+    permissionModes: ['bypassPermissions', 'acceptEdits', 'auto', 'default'] as const,
+    send: async (ref: WorkRef, message: string) => answerHeld(ref, message) ?? send(ref, message),
     async steer(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
+      if (ref.adapter === adapter && holds.head(ref.id))
+        return reject('busy', ACP_PERMISSION_HELD, true);
       const prompt = ref.adapter === adapter ? activePrompts.get(ref.id) : undefined;
       return (
         prompt?.steer(message) ??

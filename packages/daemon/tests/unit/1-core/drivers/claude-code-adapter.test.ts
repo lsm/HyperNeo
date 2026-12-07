@@ -163,6 +163,30 @@ describe('createClaudeCodeAdapter', () => {
     expect(statusRefs).toHaveLength(1);
   });
 
+  test('the session sync reads the fresh listing, so a just-stopped session reads stopped', async () => {
+    const projectsDir = mkdtempSync(join(tmpdir(), 'claude-code-sessions-'));
+    try {
+      mkdirSync(join(projectsDir, '-tmp-x'));
+      writeFileSync(
+        join(projectsDir, '-tmp-x', 'session.jsonl'),
+        '{"type":"user","sessionId":"session","cwd":"/tmp/x","message":{"role":"user","content":"hi"}}\n'
+      );
+      const adapter = createClaudeCodeAdapter({
+        machine: 'laptop',
+        projectsDir,
+        searchChats: async () => [],
+        desktopSessions: async () => new Set(),
+        liveSessions: async () => [],
+        liveSessionsListed: async () => [
+          { sessionId: 'session', pid: 456, owner: 'cli', status: 'busy' },
+        ],
+      });
+      expect(await adapter.sessions!()).toMatchObject([{ id: 'session', status: 'stopped' }]);
+    } finally {
+      rmSync(projectsDir, { recursive: true, force: true });
+    }
+  });
+
   test('work.status reads the fresh listing, not the stale-while-revalidate one', async () => {
     let freshReads = 0;
     let listedReads = 0;
@@ -462,5 +486,127 @@ describe('shareInFlight', () => {
     const next = scan();
     release();
     expect(await next).toBe(2);
+  });
+});
+
+describe('Claude Code archive state', () => {
+  const sessions: Record<string, { archived?: boolean } | Error | undefined> = {
+    'cli-open': { archived: false },
+    'cli-arch': { archived: true },
+    'cli-err': new Error('EACCES'),
+  };
+  function fixture(desktop: { sessionId: string; cliSessionId: string }[] = []) {
+    const dir = mkdtempSync(join(tmpdir(), 'claude-archive-'));
+    mkdirSync(join(dir, 'encoded'));
+    for (const id of ['cli-open', 'cli-arch', 'cli-gone', 'cli-err', 'cli-desk'])
+      writeFileSync(join(dir, 'encoded', `${id}.jsonl`), `${JSON.stringify({ cwd: '/p' })}\n`);
+    const infoReads: string[] = [];
+    const restored: string[] = [];
+    const adapter = createClaudeCodeAdapter({
+      projectsDir: dir,
+      machine: 'laptop',
+      searchChats: async () => ['cli-open', 'cli-arch', 'cli-gone'].map((id) => chat(id, 'task')),
+      desktopSessions: async () => new Set(desktop.map((record) => record.cliSessionId)),
+      desktopRecords: async () => desktop as never,
+      sessionInfo: async (id, workspace) => {
+        infoReads.push(`${id}:${workspace}`);
+        const info = sessions[id];
+        if (info instanceof Error) throw info;
+        return info as never;
+      },
+      unarchiveSession: async (id, workspace) => {
+        restored.push(`${id}:${workspace}`);
+      },
+    });
+    return { dir, adapter, infoReads, restored };
+  }
+  const ref = (id: string) => ({ adapter: 'claude-code', id });
+
+  test('find reports archived and unreadable sessions as closed, never as open', async () => {
+    const f = fixture();
+    try {
+      const work = (await f.adapter.find({ text: 'task', includeClosed: true, limit: 20 })).flatMap(
+        (group) => group.work
+      );
+      const byId = new Map(work.map((item) => [item.ref.id, item]));
+      expect(byId.get('cli-open')).toMatchObject({ status: 'done' });
+      expect(byId.get('cli-open')?.archived).toBeUndefined();
+      expect(byId.get('cli-arch')).toMatchObject({ status: 'stopped', archived: true });
+      expect(byId.get('cli-gone')).toMatchObject({ status: 'stopped' });
+      expect(byId.get('cli-gone')?.archived).toBeUndefined();
+      expect(f.infoReads).toContain('cli-arch:/p');
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an id lookup finds an archived session older than the discovery window', async () => {
+    const f = fixture();
+    try {
+      const old = new Date(Date.now() - 120 * 24 * 60 * 60_000);
+      utimesSync(join(f.dir, 'encoded', 'cli-arch.jsonl'), old, old);
+      const found = await f.adapter.find({ id: 'cli-arch', includeClosed: true, limit: 50 });
+      expect(found.flatMap((group) => group.work)).toMatchObject([
+        { ref: ref('cli-arch'), place: { folder: '/p' }, status: 'stopped', archived: true },
+      ]);
+      expect(await f.adapter.unarchive!(ref('cli-arch'))).toEqual({
+        ok: true,
+        value: { unarchived: true },
+      });
+      expect(f.restored).toEqual(['cli-arch:/p']);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  test('unarchive restores only a found archived record and reports the rest', async () => {
+    const f = fixture();
+    try {
+      expect(f.adapter.capabilities).toContain('unarchive');
+      expect(await f.adapter.unarchive!(ref('cli-open'))).toEqual({
+        ok: true,
+        value: { unarchived: false },
+      });
+      expect(await f.adapter.unarchive!(ref('cli-gone'))).toMatchObject({
+        ok: false,
+        reason: 'not_found',
+      });
+      expect(await f.adapter.unarchive!(ref('cli-err'))).toMatchObject({
+        ok: false,
+        reason: 'unreachable',
+      });
+      const reads = f.infoReads.length;
+      expect(await f.adapter.unarchive!(ref('cli-none'))).toMatchObject({
+        ok: false,
+        reason: 'not_found',
+      });
+      expect(f.infoReads).toHaveLength(reads);
+      expect(f.restored).toEqual([]);
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  test('unarchive refuses Desktop-registered and ambiguous sessions before any change', async () => {
+    const one = fixture([{ sessionId: 'local_d', cliSessionId: 'cli-desk' }]);
+    const two = fixture([
+      { sessionId: 'local_d', cliSessionId: 'cli-desk' },
+      { sessionId: 'local_e', cliSessionId: 'cli-desk' },
+    ]);
+    try {
+      expect(await one.adapter.unarchive!(ref('cli-desk'))).toMatchObject({
+        ok: false,
+        reason: 'unsupported',
+        detail: expect.stringContaining('claude-desktop'),
+      });
+      expect(await two.adapter.unarchive!(ref('cli-desk'))).toMatchObject({
+        ok: false,
+        reason: 'unreachable',
+      });
+      expect([...one.infoReads, ...two.infoReads, ...one.restored, ...two.restored]).toEqual([]);
+    } finally {
+      rmSync(one.dir, { recursive: true, force: true });
+      rmSync(two.dir, { recursive: true, force: true });
+    }
   });
 });

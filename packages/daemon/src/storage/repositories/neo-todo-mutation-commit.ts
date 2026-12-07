@@ -9,6 +9,9 @@ import { NeoAskTodoRepository, type NeoTodoPatch } from './neo-ask-todo-reposito
 import { neoTodoMutationReads } from './neo-todo-mutation-planning.ts';
 import { queueNeoRequestReply } from '../../lib/neo/request-todo.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
+import { neoDoneByDoer } from '../../lib/neo/todo-remaining.ts';
+import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
+import { sessionScheduleCreateWrites } from './session-schedule-create-write.ts';
 
 type Planner = InstanceType<typeof neoTodoMutationReads.Repository>;
 type Plan = Extract<ReturnType<Planner['plan']>, { patch: NeoTodoPatch }>;
@@ -75,6 +78,25 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
     'result:outcome'
   )
   .pipe(
+    (db: Database, plan: Plan, args: Input) => {
+      const facts =
+        args.input.kind !== 'done' && plan.patch.state === 'done'
+          ? new neoPlanCheckReads.Repository(db).remaining(plan.todo.id)
+          : null;
+      return !facts || neoDoneByDoer({ todo: plan.todo, ...facts }).kind === 'done'
+        ? { value: plan }
+        : {
+            reason: {
+              ok: false as const,
+              reason:
+                'remaining_unreported: its check passed, but its doer has not said that nothing in its instruction remains; the doer is asked.',
+            },
+          };
+    },
+    ['db', 'outcome', 'args'],
+    'result:outcome'
+  )
+  .pipe(
     (db: Database, changes: ChangeRecorder) =>
       new NeoAskTodoRepository(
         db,
@@ -94,24 +116,38 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
       args: Input,
       changes: ChangeRecorder
     ): Outcome => {
-      const committed = todos.commitState(
-        plan.todo.id,
-        plan.patch,
-        args.now,
-        { state: 'no_opinion' },
-        args.input.kind === 'done'
-      );
+      const committed = todos.commitState(plan.todo.id, plan.patch, args.now, {
+        state: 'no_opinion',
+      });
+      const wait = committed.todo?.wait;
+      if (wait?.probe && plan.probeTarget)
+        new sessionScheduleCreateWrites.Repository(db).create(
+          {
+            sourceKind: 'wait_probe',
+            sourceId: `${plan.todo.id}:${wait.since}`,
+            cadence: { kind: 'every', everyMs: wait.probe.every * 60_000 },
+            target: plan.probeTarget,
+            note: null,
+            nudgeEvery: 1,
+            createdBySession: todos.getMatter(plan.todo.askId)?.sessionId ?? null,
+          },
+          wait.since
+        );
       for (const { todo, patch } of plan.removal?.writes ?? [])
         todos.updateTodo(todo, patch, args.now);
       if (args.input.kind === 'edit' && args.input.target)
-        new NeoTodoSessionRepository(db, changes).create(plan.todo.id, args.input.target);
+        new NeoTodoSessionRepository(db, changes).create(
+          plan.todo.id,
+          plan.desktopTarget ?? args.input.target,
+          plan.desktopTarget !== undefined
+        );
       if (args.input.kind !== 'edit')
         queueNeoRequestReply(
           db,
           plan.todo,
           committed.todo!,
           args.input.reason,
-          todos.getAsk(plan.todo.askId)?.sessionId ?? null
+          todos.getMatter(plan.todo.askId)?.sessionId ?? null
         );
       return {
         ok: true,

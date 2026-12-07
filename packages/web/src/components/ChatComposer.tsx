@@ -6,7 +6,7 @@ import type {
   SessionConfig,
   SessionFeatures,
   SessionType,
-  ThinkingLevel,
+  Thinking,
 } from '@hyperneo/shared';
 import type { ComponentChildren } from 'preact';
 import MessageInput from './MessageInput.tsx';
@@ -25,7 +25,7 @@ export interface ChatComposerProps {
   imagesSupported?: boolean;
   modelLocked?: boolean;
   provider?: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   isProcessing: boolean;
   currentAction?: string;
   statusActivity?: string;
@@ -55,7 +55,7 @@ export interface ChatComposerProps {
   onOpenTools: () => void;
   agentMentionCandidates?: Array<{ id: string; name: string }>;
   inputPlaceholder?: string;
-  onThinkingLevelChange?: (level: ThinkingLevel) => Promise<void> | void;
+  onThinkingLevelChange?: (level: Thinking) => Promise<void> | void;
   inputLeadingElement?: ComponentChildren;
   inputLeadingPaddingClass?: string;
   onDraftActiveChange?: (hasDraft: boolean) => void;
@@ -193,6 +193,9 @@ export function ChatComposer({
                 modelSwitching ||
                 coordinatorSwitching ||
                 sandboxSwitching
+              }
+              voiceCaptureDisabled={
+                isWaitingForInput || modelSwitching || coordinatorSwitching || sandboxSwitching
               }
               onOpenTools={onOpenTools}
               agentMentionCandidates={agentMentionCandidates}

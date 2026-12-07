@@ -413,21 +413,21 @@ test('Front keeps ordinary model settings and preserves a usable conversation', 
   const ask = { conversationId, askOrigin: { sessionId: root, messageId: root } };
   const first = await frontSession(service, ask, {
     ...model,
-    thinkingLevel: 'think24k',
+    thinkingLevel: 'high',
     autoCompactPercent: 80,
   });
   const sdkSessionId = crypto.randomUUID();
   await db.updateSession(first.id, { sdkSessionId });
   const next = await frontSession(service, ask, {
     ...model,
-    thinkingLevel: 'think24k',
+    thinkingLevel: 'high',
     autoCompactPercent: 80,
   });
   expect(next.sdkSessionId).toBe(sdkSessionId);
   expect(next.config).toMatchObject({
     model: 'fixture',
     provider: 'glm',
-    thinkingLevel: 'think24k',
+    thinkingLevel: 'high',
     autoCompactPercent: 80,
     queryMode: 'immediate',
   });
@@ -521,7 +521,7 @@ test('Front gets the complete quoted question with its options and references', 
   const id = crypto.randomUUID();
   const askId = crypto.randomUUID();
   const questionId = crypto.randomUUID();
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: askId,
     projectId: null,
     sessionId: root,
@@ -613,13 +613,13 @@ test('a todo detail carries the pack rows pinned to it as packFacts', async () =
   const sql = db.getDatabase();
   sql
     .prepare(
-      `INSERT INTO neo_asks (id,session_id,title,request,status,outcome,created_at,updated_at)
+      `INSERT INTO neo_matters (id,session_id,title,request,status,outcome,created_at,updated_at)
        VALUES ('ask-1','synthetic','Ask','Private request','open','',0,10)`
     )
     .run();
   sql
     .prepare(
-      `INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,created_at,updated_at)
+      `INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at)
        VALUES ('todo-1','ask-1',0,'Todo one','Done','doing',0,10),
               ('todo-2','ask-1',1,'Todo two','Done','doing',0,10)`
     )
@@ -660,12 +660,12 @@ test('a front read pages past newer closed items to an older open one', async ()
   const sql = db.getDatabase();
   sql
     .prepare(
-      `INSERT INTO neo_asks (id,session_id,title,request,status,outcome,created_at,updated_at)
+      `INSERT INTO neo_matters (id,session_id,title,request,status,outcome,created_at,updated_at)
        VALUES ('ask-1','synthetic','Ask','Private request','open','',0,10)`
     )
     .run();
   const insert = sql.prepare(
-    `INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,created_at,updated_at)
+    `INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at)
      VALUES (?,'ask-1',?,?,'Done',?,?,10)`
   );
   insert.run('open-old', 0, 'Open todo', 'doing', 0);
@@ -2408,8 +2408,7 @@ test('a dual-mode hand-off keeps the listening fact and carries no acknowledgmen
   const content = service.speech.prepareInput(root, { ...loaded }).content as string;
 
   expect(content).toContain('[listening: no]');
-  expect(content).not.toContain('Before time-consuming work');
-  expect(content).not.toContain('neo.speech.say with one short natural acknowledgment');
+  expect(content).not.toContain('Publish a linked reply to this message');
 });
 
 test('single mode keeps the per-input acknowledgment note', async () => {
@@ -2419,7 +2418,7 @@ test('single mode keeps the per-input acknowledgment note', async () => {
   const content = service.speech.prepareInput(root, { ...loaded }).content as string;
 
   expect(content).toContain('[listening: no]');
-  expect(content).toContain('Before time-consuming work, publish one short reply first');
+  expect(content).toContain('Publish a linked reply to this message in this turn.');
   expect(frontModeNote()).not.toContain('acknowledg');
 });
 
@@ -2780,11 +2779,11 @@ test('retry operation accepts only a failed local input and refuses another retr
   expect(db.getSDKMessageRepo().getUserSendStatus(root, id)).toBe('failed');
 });
 
-test('retry keeps the quoted question, answers it, and gives Neo its reference', async () => {
+test('retry gives Neo the quoted question and leaves it open', async () => {
   const originalId = crypto.randomUUID();
   const askId = crypto.randomUUID();
   const questionId = crypto.randomUUID();
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: askId,
     projectId: null,
     sessionId: root,
@@ -2842,7 +2841,6 @@ test('retry keeps the quoted question, answers it, and gives Neo its reference',
   )) as { accepted: true; requestId: string } | { accepted: false; reason: string };
   expect(retry.accepted).toBe(true);
   if (!retry.accepted) throw new Error(retry.reason);
-  expect(service.todos.getQuestion(questionId)?.state).toBe('answered');
   const ask = service.asks.find(conversationId, retry.requestId)!;
   expect(ask.replyTo).toMatchObject({ kind: 'question', id: questionId });
   expect(await handOffToNeo(service, conversationId, ask, retry.requestId)).toBe('reserved');
@@ -2851,6 +2849,7 @@ test('retry keeps the quoted question, answers it, and gives Neo its reference',
   );
   expect(delivered).toContain('<reference');
   expect(delivered).toContain('Which report?');
+  expect(service.todos.getQuestion(questionId)).toMatchObject({ state: 'open', answer: null });
 });
 
 test('a retried photo keeps the original thumbnail in the public conversation', async () => {

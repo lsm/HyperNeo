@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import {
   type CursorChanges,
   configureCursor,
@@ -11,6 +12,13 @@ import {
   cursorIdentity,
   restoreCursor,
 } from './cursor-configuration.ts';
+import {
+  ACP_PERMISSION_HELD,
+  acpPermissionAsk,
+  acpPermissionDecision,
+  AcpPermissionHolds,
+  withPermissionQuestion,
+} from './acp-permission-question.ts';
 import { withOwnReplySender } from '../messaging/session-reply.ts';
 import { JsonRpcRequestTimeoutError, ProcessJsonRpcTransport } from '../process-json-rpc.ts';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
@@ -23,6 +31,7 @@ import type {
   WorkDelivery,
   WorkDetail,
   WorkRef,
+  WorkSessionFact,
   WorkStarted,
 } from './types.ts';
 import { reject } from './work-operations.ts';
@@ -47,7 +56,7 @@ const Update = Session.extend({
   }),
 });
 const Permission = z.object({
-  toolCall: z.object({ toolCallId: z.string(), kind: z.literal('execute') }),
+  toolCall: z.object({ toolCallId: z.string(), kind: z.string().nullish() }),
   options: z.array(z.object({ optionId: z.string(), kind: z.string() })),
 });
 const ToolCall = z.object({
@@ -61,12 +70,23 @@ const Completion = z.object({ stopReason: z.string() });
 type Gate<Value> = { value: Value } | { reason: Rejected };
 type Receipt = NonNullable<WorkDelivery['receipt']>;
 type StopResult = Result<{ stopped: boolean }>;
+type ActivePrompt = {
+  stop: () => Promise<StopResult>;
+  steer: (message: string) => Result<WorkDelivery>;
+};
 
-export function cursorPermissionOutcome(params: unknown, commands: ReadonlyMap<string, string>) {
+export function cursorPermissionOutcome(
+  params: unknown,
+  commands: ReadonlyMap<string, string>,
+  permissionMode?: NeoWorkerPermissionMode
+) {
   const request = Permission.safeParse(params).data;
+  const kind = request?.toolCall.kind;
   return replyCommandPermission(
     request?.options ?? [],
-    request ? commands.get(request.toolCall.toolCallId) : undefined
+    request && kind === 'execute' ? commands.get(request.toolCall.toolCallId) : undefined,
+    process.platform,
+    permissionMode === 'bypassPermissions' || (permissionMode === 'acceptEdits' && kind === 'edit')
   );
 }
 
@@ -122,14 +142,27 @@ export function createCursorStart(
   executable: string,
   machine: string,
   adapter: string,
-  readOwnedFolder: (id: string) => Promise<string | undefined> = async () => undefined
+  readOwnedFolder: (id: string) => Promise<string | undefined> = async () => undefined,
+  writeSession: (session: WorkSessionFact) => void = () => {}
 ) {
   const running = new Set<ProcessJsonRpcTransport>();
-  const activeStops = new Map<string, () => Promise<StopResult>>();
+  const activePrompts = new Map<string, ActivePrompt>();
   const sessions = new Map<string, WorkDetail>();
   const completed = new Set<string>();
   const reserved = new Set<string>();
+  const holds = new AcpPermissionHolds();
   let closing = false;
+
+  const showHold = (id: string) => {
+    const work = sessions.get(id);
+    if (work)
+      writeSession({
+        id,
+        name: work.title,
+        status: holds.head(id) ? 'needs_you' : 'running',
+        lastActivityAt: Date.now(),
+      });
+  };
 
   const admitStart = (request: StartRequest): Gate<StartRequest> =>
     closing
@@ -157,8 +190,13 @@ export function createCursorStart(
           ),
         };
 
-  const connect = async (cwd: string, resumeId?: string) => {
+  const connect = async (
+    cwd: string,
+    resumeId?: string,
+    permissionMode?: NeoWorkerPermissionMode
+  ) => {
     let collecting: string | undefined;
+    let owner: string | undefined;
     let reply = '';
     const commands = new Map<string, string>();
     const transport: ProcessJsonRpcTransport = new ProcessJsonRpcTransport({
@@ -170,9 +208,16 @@ export function createCursorStart(
       requestTimeoutMs: TURN_TIMEOUT_MINUTES * 60_000,
       onStderr: () => {},
       onRequest: ({ id, method, params }) => {
-        if (method === 'session/request_permission')
-          transport.sendResponse(id, cursorPermissionOutcome(params, commands));
-        else transport.sendErrorResponse(id, { code: -32601, message: 'Method not supported' });
+        if (method === 'session/request_permission') {
+          const outcome = cursorPermissionOutcome(params, commands, permissionMode);
+          const ask =
+            owner && outcome.outcome.outcome === 'cancelled'
+              ? acpPermissionAsk(id, params, Date.now())
+              : null;
+          if (!owner || !ask) return transport.sendResponse(id, outcome);
+          holds.hold(owner, ask, (result) => transport.sendResponse(id, result));
+          showHold(owner);
+        } else transport.sendErrorResponse(id, { code: -32601, message: 'Method not supported' });
       },
       onNotification: ({ method, params }) => {
         if (method !== 'session/update') return;
@@ -204,6 +249,7 @@ export function createCursorStart(
       return { reason: opened };
     }
     const { id, options } = opened.value;
+    owner = id;
     return {
       value: {
         id,
@@ -213,6 +259,7 @@ export function createCursorStart(
         close,
         collect: () => {
           collecting = id;
+          reply = '';
         },
         readReply: () => reply,
       },
@@ -222,9 +269,10 @@ export function createCursorStart(
   type Opened = NonNullable<Awaited<ReturnType<typeof connect>>['value']>;
   const launchTurn = (
     opened: Opened,
-    target: Pick<WorkDetail, 'title' | 'place'>,
+    target: Pick<WorkDetail, 'title' | 'place' | 'permissionMode'>,
     message: string,
-    receipt?: Receipt
+    receipt?: Receipt,
+    steered = false
   ): WorkDetail => {
     const { id, options, cwd, transport, close, collect, readReply } = opened;
     const work: WorkDetail = {
@@ -233,15 +281,20 @@ export function createCursorStart(
       title: target.title,
       place: { ...target.place, folder: cwd },
       execution: { machine, directory: cwd },
+      ...(target.permissionMode ? { permissionMode: target.permissionMode } : {}),
       status: 'running',
       lastActivityAt: Date.now(),
       watchHint: 'Open this session in Cursor CLI. HyperNeo shows the most recent owned turn.',
     };
     completed.delete(id);
     sessions.set(id, receipt ? { ...work, inputEvidence: { receipt, state: 'pending' } } : work);
+    writeSession({ id, name: work.title, status: 'running', lastActivityAt: work.lastActivityAt });
     let promptEnded = false;
+    const isCurrent = () => activePrompts.get(id) === activePrompt;
     const finish = async (status: WorkDetail['status'], detail: string) => {
-      activeStops.delete(id);
+      if (!isCurrent()) return;
+      activePrompts.delete(id);
+      holds.cancel(id);
       await close();
       const at = Date.now();
       const reply = status === 'failed' ? '' : readReply();
@@ -277,6 +330,7 @@ export function createCursorStart(
             }
           : {}),
       });
+      writeSession({ id, name: work.title, status, lastActivityAt: at });
       completed.add(id);
       if (completed.size > RETAINED_TURNS) {
         const oldest = completed.values().next().value!;
@@ -284,7 +338,7 @@ export function createCursorStart(
         sessions.delete(oldest);
       }
     };
-    collect();
+    if (!steered) collect();
     const promptResult = transport
       .sendRequest(
         'session/prompt',
@@ -292,6 +346,7 @@ export function createCursorStart(
         {
           onResponseFrame: () => {
             promptEnded = true;
+            if (!isCurrent()) collect();
           },
         }
       )
@@ -315,9 +370,12 @@ export function createCursorStart(
         )
     );
     let stopResult: Promise<StopResult> | undefined;
-    activeStops.set(id, () => {
+    const cancelPrompt = () => {
       if (stopResult) return stopResult;
-      if (!promptEnded) transport.sendNotification('session/cancel', { sessionId: id });
+      if (!promptEnded && isCurrent()) {
+        transport.sendNotification('session/cancel', { sessionId: id });
+        holds.cancel(id);
+      }
       const detail = 'Cursor CLI did not confirm cancellation. Check work.status before retrying.';
       stopResult = within(promptResult, STOP_TIMEOUT_MS, detail).then(
         (result): StopResult => {
@@ -329,7 +387,21 @@ export function createCursorStart(
         () => reject('unreachable', detail)
       );
       return stopResult;
-    });
+    };
+    const activePrompt: ActivePrompt = {
+      stop: cancelPrompt,
+      steer: (nextMessage) => {
+        if (closing) return reject('unreachable', 'The Cursor CLI driver is shutting down.', true);
+        if (promptEnded || stopResult)
+          return reject('not_open', 'There is no active Cursor CLI prompt to steer.', true);
+        if (steered)
+          return reject('busy', 'A Cursor CLI steering request is already active.', true);
+        const nextReceipt = { executionId: id, inputId: crypto.randomUUID() };
+        launchTurn(opened, target, nextMessage, nextReceipt, true);
+        return { ok: true, value: { delivered: false, unconfirmed: true, receipt: nextReceipt } };
+      },
+    };
+    activePrompts.set(id, activePrompt);
     return work;
   };
 
@@ -366,7 +438,11 @@ export function createCursorStart(
     }
     const work = launchTurn(
       { ...opened, options: configured.value },
-      { title: request.sessionTitle ?? request.title, place: request.place },
+      {
+        title: request.sessionTitle ?? request.title,
+        place: request.place,
+        permissionMode: request.permissionMode,
+      },
       withOwnReplySender(request.message, `${adapter}:${opened.id}`)
     );
     return { ok: true, value: work };
@@ -377,7 +453,11 @@ export function createCursorStart(
     .pipe(admitStart, 'request', 'result:started')
     .pipe(selectFolder, 'started', 'result:started')
     .pipe(requireDirectory, 'started', 'result:started')
-    .pipe((cwd: string) => connect(cwd), 'started', 'result:started')
+    .pipe(
+      (cwd: string, request: StartRequest) => connect(cwd, undefined, request.permissionMode),
+      ['started', 'request'],
+      'result:started'
+    )
     .pipe(launch, ['started', 'request'], 'started')
     .endAsync('started') as (request: StartRequest) => Promise<Result<WorkStarted>>;
 
@@ -400,7 +480,11 @@ export function createCursorStart(
     if (closing) return reject('unreachable', 'The Cursor CLI driver is shutting down.', true);
     reserved.add(id);
     try {
-      const opened = await connect(cwd, id);
+      const opened = await connect(
+        cwd,
+        id,
+        previous?.permissionMode as NeoWorkerPermissionMode | undefined
+      );
       if (!opened.value) return opened.reason;
       if (closing) {
         await opened.value.close();
@@ -427,7 +511,7 @@ export function createCursorStart(
 
   const selectStop = (ref: WorkRef): Gate<(() => Promise<StopResult>) | null> =>
     ref.adapter === adapter && sessions.has(ref.id)
-      ? { value: activeStops.get(ref.id) ?? null }
+      ? { value: activePrompts.get(ref.id)?.stop ?? null }
       : {
           reason: reject(
             'not_found',
@@ -465,13 +549,38 @@ export function createCursorStart(
       (evidence?.receipt.inputId !== receipt.inputId ||
         evidence.receipt.executionId !== receipt.executionId)
     )
-      return { ok: true, value: { ...work, inputEvidence: { receipt, state: 'unavailable' } } };
-    return { ok: true, value: work };
+      return {
+        ok: true,
+        value: withPermissionQuestion(
+          { ...work, inputEvidence: { receipt, state: 'unavailable' } },
+          holds.head(ref.id)
+        ),
+      };
+    return { ok: true, value: withPermissionQuestion(work, holds.head(ref.id)) };
+  };
+
+  const answerHeld = (ref: WorkRef, message: string): Result<WorkDelivery> | null => {
+    if (ref.adapter !== adapter || !holds.head(ref.id)) return null;
+    const decision = acpPermissionDecision(message);
+    if (!decision) return reject('busy', ACP_PERMISSION_HELD, true);
+    holds.answer(ref.id, decision === 'approve');
+    showHold(ref.id);
+    return { ok: true, value: { delivered: true } };
   };
 
   return {
     start: (request: StartRequest) => launchStart(request),
-    send,
+    permissionModes: ['bypassPermissions', 'acceptEdits'] as const,
+    send: async (ref: WorkRef, message: string) => answerHeld(ref, message) ?? send(ref, message),
+    async steer(ref: WorkRef, message: string): Promise<Result<WorkDelivery>> {
+      if (ref.adapter === adapter && holds.head(ref.id))
+        return reject('busy', ACP_PERMISSION_HELD, true);
+      const prompt = ref.adapter === adapter ? activePrompts.get(ref.id) : undefined;
+      return (
+        prompt?.steer(message) ??
+        reject('not_open', 'There is no active Cursor CLI prompt to steer.', true)
+      );
+    },
     status,
     stop,
     async close() {

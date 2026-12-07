@@ -1,6 +1,12 @@
 import { generateUUID } from '@hyperneo/shared';
-import type { SDKMessage, SDKUserMessage, RewindFilesResult } from '@hyperneo/shared/sdk';
+import type {
+  RewindFilesResult,
+  SDKControlGetContextUsageResponse,
+  SDKMessage,
+  SDKUserMessage,
+} from '@hyperneo/shared/sdk';
 import type { QueryLike } from '../agent/query-like.ts';
+import { oxapContextUsage } from './oxap-context-usage.ts';
 import { isDefiniteOxapRefusal, type OxapHubRequestError } from './oxap-hub-client.ts';
 import { mapUserInputRequest } from './oxap-permission-map.ts';
 import { initialOxapTranslatorState, translateOxapEvent } from './oxap-sdk-translator.ts';
@@ -18,6 +24,7 @@ export type OxapQueryHub = {
   ): Promise<{ runId: string }>;
   events(sessionId: string, runId: string, signal: AbortSignal): AsyncIterable<OxapEvent>;
   cancel(sessionId: string, runId: string): Promise<void>;
+  state?(sessionId: string): Promise<unknown>;
   release?(owner?: symbol): void;
   reportAdmissionFailure?(
     message: SDKUserMessage,
@@ -279,6 +286,10 @@ export class OxapQuery implements QueryLike {
     this.closeSignal.abort();
     this.hub.release?.(this.owner);
     void this.cancelActive().catch(() => {});
+  }
+
+  async getContextUsage(): Promise<SDKControlGetContextUsageResponse> {
+    return oxapContextUsage(await this.hub.state?.(this.sessionId));
   }
 
   rewindFiles(): Promise<RewindFilesResult> {

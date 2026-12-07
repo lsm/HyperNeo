@@ -79,7 +79,7 @@ try {
 
   const workspacePath = mkdtempSync(join(tmpdir(), 'hn-session-write-'));
   const creating = performance.now();
-  const created = (await rpc('session.create', { workspacePath, worktreeMode: 'direct' })) as {
+  const created = (await rpc('session.create', { workspacePath, worktreeMode: 'direct', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } })) as {
     sessionId: string;
   };
   const sessionId = created.sessionId;

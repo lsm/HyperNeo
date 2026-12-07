@@ -7,7 +7,7 @@ bash .claude/skills/verify/sdk-auto-compaction.sh /tmp/hyperneo-sdk-compact-fres
 ```
 
 The helper runs a real daemon, real Agent SDK and an ephemeral loopback model,
-for an ordinary session, Neo, the configured/native Opus 1M cases and a 1M Neo at 45%. Only the
+for an ordinary session, Neo, the configured/native Opus 1M cases and a 1M Neo at 35%. Only the
 model catalog is seeded with synthetic 200K/1M capability metadata; SDK context
 usage and compaction are real.
 It uses NODE_ENV=test, fresh HOME/data/DB/SDK config, synthetic provider registration
@@ -27,20 +27,23 @@ tool receipts must succeed, with no user-rejected tool result. Each human input
 must retain one consumed durable row under its original id, and all four queued
 markers must reach an actual model request without another send or restart.
 
-The 45% case first reports 300K, between 45% of the window applied twice (about 208K)
-and the 450K threshold the daemon shows, then 460K. The SDK debug log must name only
-threshold 450000, so the SDK compacts at the threshold the daemon shows.
+The 35% Opus 5.5 case first reports 250K, above the threshold from applying the
+percentage twice and below the intended 350K threshold, then reports 360K.
+The SDK debug log must name only threshold 350000.
 
 The daemon and worker cases cover explicit compaction. In the daemon case,
 disable SDK auto-compaction and report usage above the configured daemon budget.
 In the worker case, complete one turn below budget and call the HyperNeo worker
 compaction adapter on the idle session. Hold the model's summary response while
-a follow-up is sent via RPC. Each case must send the 2,000-token guidance to
-the model, record one manual compact boundary in message history, and then
-deliver the follow-up to the model. The loopback model returns a fixed summary,
-so the run measures delivery of the guidance and the boundary.
+a follow-up is sent via RPC. Read history while the response is held to confirm
+it has no manual compact boundary. Release the response after subscribing to
+the session's SDK message deltas. Wait for both the manual boundary delta and
+the follow-up model request before reading history again. Each case must send
+the 2,000-token guidance to the model and record exactly one manual boundary.
+The loopback model returns a fixed summary, so the run measures delivery of
+the guidance and the boundary.
 
-Evidence: evidence/sdk-auto-compaction-{ordinary,neo,side,opus1m,opus-native,neo45,daemon,worker}.json contains actual model requests, tool
+Evidence: evidence/sdk-auto-compaction-{ordinary,neo,side,opus1m,opus-native,neo35,daemon,worker}.json contains actual model requests, tool
 receipts, SDK messages, built compaction settings and durable input rows;
 evidence/sdk-debug-<case>.log holds each SDK debug log. sdk.log
 contains the run result; the JSON names the isolated run and SDK debug log.

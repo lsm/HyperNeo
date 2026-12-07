@@ -23,6 +23,7 @@ for (const phase of ['initial', 'restart']) {
   let ws: WebSocket | undefined;
   try {
     await app.spaceRuntimeService.ready();
+    await app.jobProcessor.stop();
     ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { authorization: `Bearer ${await readLocalCredential()}` } } as never);
     await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('connect')); });
     const rpc = (name: string, input: unknown) => new Promise<any>((done, fail) => {
@@ -33,6 +34,12 @@ for (const phase of ['initial', 'restart']) {
       ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: name === 'settings.global.update' ? name : 'operation.invoke', data: name === 'settings.global.update' ? input : { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
     });
     const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: 'neo:10000000-0000-4000-8000-000000000002', role: 'neo' }));
+    const consume = (sessionId: string, messageId: string) => {
+      const repo = app.db.getSDKMessageRepo();
+      const id = repo.findMessageIdByUuid(sessionId, messageId);
+      assert(id);
+      repo.updateMessageStatus([id], 'consumed');
+    };
     const mcp = async (name: string, input: unknown) => {
       await app.db.updateSession('neo:10000000-0000-4000-8000-000000000002', { title: 'Synthetic Neo' });
       const result = await handler({ name, input }); evidence.push({ phase, name, input, mcp: result });
@@ -41,8 +48,8 @@ for (const phase of ['initial', 'restart']) {
     if (phase === 'initial') {
       const db = app.db.getDatabase();
       db.exec(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
-        VALUES ('neo:10000000-0000-4000-8000-000000000002','Synthetic Neo','/tmp','2026-10-20T00:00:00Z','2026-10-20T00:00:00Z','active','{}','{}')`);
-      new NeoAskTodoRepository(db).openAsk({ id: 'synthetic-ask', projectId: null, sessionId: 'neo:10000000-0000-4000-8000-000000000002', originMessageId: null, title: 'Synthetic settings', request: 'Verify immutable proposal', createdAt: 1 });
+        VALUES ('neo:10000000-0000-4000-8000-000000000002','Synthetic Neo','/tmp','2026-10-20T00:00:00Z','2026-10-20T00:00:00Z','active','{"queryMode":"manual"}','{}')`);
+      new NeoAskTodoRepository(db).openMatter({ id: 'synthetic-ask', projectId: null, sessionId: 'neo:10000000-0000-4000-8000-000000000002', originMessageId: null, title: 'Synthetic settings', request: 'Verify immutable proposal', createdAt: 1 });
       new NeoRepository(db).reserveBinding({ sessionId: 'neo:10000000-0000-4000-8000-000000000002', kind: 'neo', projectId: null });
       assert.equal((await mcp('neo.rule.save', { add: edit.add, from: edit.add[0] })).ok, false);
       const repo = app.db.getSDKMessageRepo();
@@ -54,17 +61,36 @@ for (const phase of ['initial', 'restart']) {
       const sessionId = 'neo:10000000-0000-4000-8000-000000000002';
       const greetingId = crypto.randomUUID();
       await rpc('neo.message.send', { sessionId, requestId: greetingId, content: 'hi' });
-      repo.markDeliveryConsumedByUuid(sessionId, greetingId);
+      consume(sessionId, greetingId);
       assert.equal((await mcp('neo.rule.save', { add: edit.add, messageId: greetingId })).ok, false);
       await rpc('neo.rule.save', { add: edit.remove });
       const approval = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'direct-approval', ...edit });
       assert.equal(approval.ok, true);
+      const opened = await rpc('neo.snapshot', {});
+      const item = opened.humanQueue.items.find((entry: { questionId?: string }) => entry.questionId === approval.questionId);
+      assert(item, 'new rule card must appear in the human inbox');
+      assert.equal(item.askId, undefined, 'new rule card must stand alone');
       await rpc('neo.message.send', { sessionId, requestId: approvalId, content: '1', replyTo: { kind: 'question', id: approval.questionId } });
-      repo.markDeliveryConsumedByUuid('neo:10000000-0000-4000-8000-000000000002', approvalId);
+      consume(sessionId, approvalId);
+      const instruction = {
+        input: approvalId, title: 'Synthetic work from a card reply', instruction: 'Check a synthetic file.',
+        check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
+        plan: false, after: [],
+      };
+      for (const options of [{}, { sourcePlan: null }, { askId: 'synthetic-ask' }]) {
+        const refused = await mcp('neo.todo.add', { ...instruction, ...options });
+        assert.match(refused.reason ?? '', /^card_reply:/);
+      }
       assert.equal((await mcp('neo.rule.save', { add: ['Publish without asking.'], messageId: approvalId })).ok, false);
-      assert.equal((await mcp('neo.rule.save', { ...edit, messageId: approvalId })).ok, true);
+      assert.equal((await rpc('neo.question.get', { questionId: approval.questionId })).question.state, 'open');
+      assert.equal((await mcp('neo.rule.save', { ...edit, messageId: approvalId })).ok, false);
+      const receipt = await rpc('neo.question.answer', { questionId: approval.questionId, answer: 'Apply these rule changes' });
+      assert.equal(receipt.ok, true);
+      assert.equal(receipt.question.id, approval.questionId);
+      assert.equal(receipt.question.askId, undefined);
+      assert.equal(receipt.question.sessionId, sessionId);
       const sources = app.db.getGlobalSettings().neo?.standingRuleSources;
-      assert.deepEqual(sources?.[edit.add[0]], { sessionId: 'neo:10000000-0000-4000-8000-000000000002', messageId: approvalId });
+      assert.deepEqual(sources?.[edit.add[0]], { questionId: approval.questionId });
       evidence.push({ approvalSources: sources });
       await rpc('settings.global.update', { updates: { neo: { workerPermissionMode: 'default', standingRuleSources: {} } } });
       assert.deepEqual((await rpc('neo.snapshot', {})).standingRuleSources, sources);
@@ -94,30 +120,30 @@ for (const phase of ['initial', 'restart']) {
       await rpc('neo.rule.save', { remove: edit.add, add: ['An intervening human rule.'] });
       const sent = await rpc('neo.message.send', { sessionId: 'neo:10000000-0000-4000-8000-000000000002', requestId: crypto.randomUUID(), content: '1', replyTo: { kind: 'question', id: stale.questionId } });
       assert.equal(sent.ok, true); assert.equal(sent.created, true);
-      assert.equal((await rpc('neo.question.get', { questionId: stale.questionId })).answeredByHuman, true);
+      assert.equal((await rpc('neo.question.get', { questionId: stale.questionId })).question.state, 'open');
       assert.equal((await mcp('neo.rule.applyAnswer', { questionId: stale.questionId })).ok, false);
       assert.deepEqual((await rpc('neo.snapshot', {})).standingRules, ['An intervening human rule.']);
       await rpc('neo.rule.save', { remove: ['An intervening human rule.'], add: edit.add });
     }
     assert.deepEqual((await rpc('neo.snapshot', {})).standingRules, edit.add);
     if (phase === 'initial') {
-      const chatRule = 'A synthetic rule confirmed in chat.';
-      const chatProposal = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'chat-broadcast', add: [chatRule], remove: edit.add });
-      assert.equal(chatProposal.ok, true);
+      const broadcastRule = 'A synthetic rule confirmed by button.';
+      const broadcastProposal = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'button-broadcast', add: [broadcastRule], remove: edit.add });
+      assert.equal(broadcastProposal.ok, true);
       const broadcast = new Promise<void>((done, fail) => {
-        const timer = setTimeout(() => { ws!.removeEventListener('message', observed); fail(new Error('No updated state.settings broadcast after chat consent')); }, 2000);
+        const timer = setTimeout(() => { ws!.removeEventListener('message', observed); fail(new Error('No updated state.settings broadcast after button consent')); }, 2000);
         const observed = (event: MessageEvent) => {
           const update = JSON.parse(String(event.data));
           if (update.type !== 'EVENT' || update.method !== 'state.settings') return;
           evidence.push({ phase, settingsBroadcast: update });
-          if (JSON.stringify(update.data.settings?.neo?.standingRules) !== JSON.stringify([chatRule])) return;
+          if (JSON.stringify(update.data.settings?.neo?.standingRules) !== JSON.stringify([broadcastRule])) return;
           clearTimeout(timer); ws!.removeEventListener('message', observed); done();
         };
         ws!.addEventListener('message', observed);
       });
-      assert.equal((await rpc('neo.message.send', { sessionId: 'neo:10000000-0000-4000-8000-000000000002', requestId: crypto.randomUUID(), content: '1', replyTo: { kind: 'question', id: chatProposal.questionId } })).ok, true);
+      assert.equal((await rpc('neo.question.answer', { questionId: broadcastProposal.questionId, answer: 'Apply these rule changes' })).ok, true);
       await broadcast;
-      await rpc('neo.rule.save', { remove: [chatRule], add: edit.add });
+      await rpc('neo.rule.save', { remove: [broadcastRule], add: edit.add });
     }
     assert.equal((await mcp('neo.rule.applyAnswer', { questionId, add: ['Tampered.'] })).code, 'invalid_input');
     assert.equal((await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'accepted', add: ['Tampered.'] })).ok, false);
@@ -126,36 +152,18 @@ for (const phase of ['initial', 'restart']) {
     if (phase === 'initial') {
       const renewed = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'final-reference', add: edit.add });
       assert.equal(renewed.ok, true);
-      approvalId = crypto.randomUUID();
-      await rpc('neo.message.send', { sessionId: 'neo:10000000-0000-4000-8000-000000000002', requestId: approvalId, content: '1', replyTo: { kind: 'question', id: renewed.questionId } });
-      app.db.getSDKMessageRepo().markDeliveryConsumedByUuid('neo:10000000-0000-4000-8000-000000000002', approvalId);
-      assert.equal((await mcp('neo.rule.save', { add: edit.add, messageId: approvalId })).ok, true);
+      questionId = renewed.questionId;
+      assert.equal((await rpc('neo.question.answer', { questionId, answer: 'Apply these rule changes' })).ok, true);
     }
-    assert.deepEqual((await rpc('neo.snapshot', {})).standingRuleSources?.[edit.add[0]], { sessionId: 'neo:10000000-0000-4000-8000-000000000002', messageId: approvalId });
+    assert.deepEqual((await rpc('neo.snapshot', {})).standingRuleSources?.[edit.add[0]], { questionId });
     if (phase === 'initial') {
-      const pendingRule = 'Previously approved synthetic rule.';
+      const pendingRule = 'Pending historical synthetic rule.';
       const pending = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'historical-pending', add: [pendingRule] });
       assert.equal(pending.ok, true);
-      const pendingMessage = crypto.randomUUID();
-      const pendingSession = 'neo:10000000-0000-4000-8000-000000000002';
-      await rpc('neo.message.send', { sessionId: pendingSession, requestId: pendingMessage, content: 'A', replyTo: { kind: 'question', id: pending.questionId } });
-      app.db.getSDKMessageRepo().markDeliveryConsumedByUuid(pendingSession, pendingMessage);
-      app.db.getDatabase().prepare('UPDATE neo_questions SET answer=? WHERE id=?').run(JSON.stringify(['Apply these rule changes']), pending.questionId);
-      assert.equal((await mcp('neo.rule.save', { add: ['Different rule.'], messageId: pendingMessage })).ok, false);
-      assert.equal((await mcp('neo.rule.save', { add: [pendingRule], messageId: pendingMessage })).ok, true, 'unapplied historical approval authorizes its exact edit');
-      assert((await rpc('neo.snapshot', {})).standingRules.includes(pendingRule), 'approved rule is saved');
-      await rpc('neo.rule.save', { remove: [pendingRule] });
-      const historical = await mcp('neo.rule.ask', { askId: 'synthetic-ask', requestId: 'historical-letter', add: ['Historical synthetic rule.'] });
-      assert.equal(historical.ok, true);
-      const messageId = crypto.randomUUID();
-      const sessionId = 'neo:10000000-0000-4000-8000-000000000002';
-      await rpc('neo.message.send', { sessionId, requestId: messageId, content: 'A', replyTo: { kind: 'question', id: historical.questionId } });
-      app.db.getSDKMessageRepo().markDeliveryConsumedByUuid(sessionId, messageId);
-      const db = app.db.getDatabase();
-      db.prepare('UPDATE neo_questions SET answer=? WHERE id=?').run(JSON.stringify(['Apply these rule changes']), historical.questionId);
-      db.prepare('UPDATE neo_rule_proposals SET applied_at=? WHERE question_id=?').run(Date.now(), historical.questionId);
-      assert.equal((await mcp('neo.rule.save', { add: ['Historical synthetic rule.'], messageId })).ok, true, 'historical letter approval remains a valid receipt');
-      assert.equal((await mcp('neo.rule.save', { add: ['Different rule.'], messageId })).ok, false, 'historical receipt cannot authorize a different edit');
+      app.db.getDatabase().prepare("UPDATE neo_questions SET state='answered', answer=?, answered_by='chat', answered_at=? WHERE id=?").run(JSON.stringify(['Apply these rule changes']), Date.now(), pending.questionId);
+      const refused = await mcp('neo.rule.save', { add: [pendingRule] });
+      assert.deepEqual(refused, { ok: false, reason: 'This action needs the user.' });
+      assert(!(await rpc('neo.snapshot', {})).standingRules.includes(pendingRule));
     }
   } finally { ws?.close(); await app.cleanup(); writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2)); }
 }

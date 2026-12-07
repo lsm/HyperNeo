@@ -32,7 +32,7 @@ type Message = {
   text: string;
 };
 
-function replayWindow(
+export function replayWindow(
   prefix: string,
   sessionId: string,
   around: string | undefined,
@@ -64,12 +64,8 @@ function replayWindow(
     if (messages.length > limit) messages.shift();
   };
 
-  const accept = (params: unknown) => {
-    const parsed = Replay.safeParse(params);
-    if (!parsed.success || parsed.data.sessionId !== sessionId) return;
-    const { sessionUpdate, messageId, content } = parsed.data.update;
-    if (!content.text) return;
-    const role = sessionUpdate === 'user_message_chunk' ? 'user' : 'assistant';
+  const append = (role: Message['role'], text: string, messageId?: string) => {
+    if (!text) return;
     if (
       !current ||
       current.role !== role ||
@@ -87,9 +83,16 @@ function replayWindow(
       };
     }
     const start = Math.max(0, current.offset - current.size);
-    if (start < content.text.length && current.text.length < TEXT_LIMIT)
-      current.text += content.text.slice(start, start + TEXT_LIMIT - current.text.length);
-    current.size += content.text.length;
+    if (start < text.length && current.text.length < TEXT_LIMIT)
+      current.text += text.slice(start, start + TEXT_LIMIT - current.text.length);
+    current.size += text.length;
+  };
+
+  const accept = (params: unknown) => {
+    const parsed = Replay.safeParse(params);
+    if (!parsed.success || parsed.data.sessionId !== sessionId) return;
+    const { sessionUpdate, messageId, content } = parsed.data.update;
+    append(sessionUpdate === 'user_message_chunk' ? 'user' : 'assistant', content.text, messageId);
   };
 
   const page = (): WorkTurnPage => {
@@ -137,7 +140,7 @@ function replayWindow(
       ? { turns, availability: 'incomplete', nextCursor: { sessionId, before: boundary } }
       : { turns, availability: 'complete' };
   };
-  return { accept, page };
+  return { accept, append, page };
 }
 
 export function createAcpReplayHistory(

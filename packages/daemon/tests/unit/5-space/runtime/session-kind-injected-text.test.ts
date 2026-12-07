@@ -378,7 +378,7 @@ describe('session kind injected text', () => {
           '',
           '### Acting in the Space',
           '',
-          'Space work does not go through your local tools. The `hyperneo-operations` MCP server exposes a single tool, `mcp__hyperneo-operations__invoke`, and every Space capability you have is reached through it:',
+          'Use `mcp__hyperneo-operations__invoke` to call Space operations by name.',
           '',
           '- `invoke(name="operations.list")` — lists the operations meant for this session, one line each; add `input={"all":true}` for the full catalog.',
           '- `invoke(name="operations.describe", input={"name":"<operation>"})` — returns that operation\'s input and result schemas.',

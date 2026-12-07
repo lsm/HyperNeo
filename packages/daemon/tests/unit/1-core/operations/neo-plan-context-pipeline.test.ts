@@ -58,10 +58,35 @@ describe('neo.plan.context', () => {
     }, 1);
     const full = await context('startup');
     for (const ask of asks) expect(full).toContain(`Ask ${ask.id} `);
-    expect(full).toContain('neo.ask.read ask-0');
+    expect(full).toContain('neo.matter.read ask-0');
     fail = true;
     await expect(context('prompt')).rejects.toThrow('Synthetic read failed');
     fail = false;
     expect(await context('prompt')).toBe('');
   });
+});
+
+test('shows Neo turns after compaction and on prompts the beat has not covered', async () => {
+  let now = 2_000_000;
+  let toldAt: number | null = null;
+  let entries = [{ id: step.id, title: step.title, reason: 'failed' as const, since: 1 }];
+  const turns = {
+    now: () => now,
+    read: async () => entries,
+    lastShownAt: async () => toldAt,
+  };
+  const context = createNeoPlanContext(
+    async () => ({ asks, todos: [step], questions: [] }),
+    12_000,
+    turns
+  );
+  toldAt = now;
+  expect(await context('compact')).toContain('Steps waiting on your next move');
+  expect(await context('prompt')).not.toContain('Steps waiting on your next move');
+  now += 30 * 60_000;
+  expect(await context('prompt')).toContain('Steps waiting on your next move');
+  expect(await context('prompt')).toContain('Steps waiting on your next move');
+  expect(toldAt).toBe(2_000_000);
+  entries = [];
+  expect(await context('compact')).not.toContain('Steps waiting on your next move');
 });

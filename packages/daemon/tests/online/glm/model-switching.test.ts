@@ -23,9 +23,7 @@ describe('GLM Model Switching', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-switch-to-glm`,
         title: 'Switch to GLM Test',
-        config: {
-          model: 'haiku',
-        },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -52,9 +50,7 @@ describe('GLM Model Switching', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-glm-state-preservation`,
         title: 'GLM State Preservation Test',
-        config: {
-          model: 'haiku',
-        },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -103,9 +99,7 @@ describe('GLM Model Switching', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-rapid-glm-switches`,
         title: 'Rapid GLM Switches Test',
-        config: {
-          model: 'haiku',
-        },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;
@@ -138,9 +132,7 @@ describe('GLM Model Switching', () => {
       const createResult = (await daemon.messageHub.request('session.create', {
         workspacePath: `${TMP_DIR}/test-glm-before-message`,
         title: 'GLM Before Message Test',
-        config: {
-          model: 'haiku',
-        },
+        config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku' },
       })) as { sessionId: string };
 
       const { sessionId } = createResult;

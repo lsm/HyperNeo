@@ -249,6 +249,41 @@ describe('planNeoSessionNotice', () => {
   });
 });
 
+describe.each([
+  ['planNeoSessionNotice', planNeoSessionNotice],
+  ['planNeoSessionRevisit', planNeoSessionRevisit],
+] as const)('%s live Codex waits', (_name, plan) => {
+  test.each([
+    ['the first witnessed boundary after zero', 0, 20, true],
+    ['a different stamp even when lower', 30, 20, true],
+    ['the same boundary', 20, 20, false],
+    ['a zero stamp after restart', 20, 0, false],
+    ['an old seen row without a stamp', undefined, 20, false],
+    ['a question without a stamp', 20, undefined, false],
+  ] as const)('a settled wait with %s', (_label, priorWait, wait, notices) => {
+    const prior: NeoSessionSeen = {
+      listed: 'x',
+      status: 'needs_you',
+      question: 'codex-wait:t',
+      ...(priorWait === undefined ? {} : { wait: priorWait }),
+    };
+    const question: WorkTurnQuestion = {
+      id: 'codex-wait:t',
+      at: now,
+      text: 'Codex is waiting for you in the app.',
+      actions: [],
+      answerInApp: true,
+      ...(wait === undefined ? {} : { wait }),
+    };
+    const next = plan(session, prior, { status: 'needs_you', lastInputAt: null, question }, now);
+    if (notices) {
+      expect(next).toMatchObject({ notice: { kind: 'needs_you', question }, seen: { wait } });
+    } else {
+      expect(next?.notice ?? null).toBeNull();
+    }
+  });
+});
+
 describe('keepNeoSessionNotices', () => {
   test('keeps the most recent notices only', () => {
     const notice = (at: number): NeoSessionNotice => ({ ...session, kind: 'finished', at });

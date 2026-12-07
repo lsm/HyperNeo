@@ -12,21 +12,18 @@ env -i HOME="$RUN/home" PATH="$PATH" NODE_ENV=test \
 
 The helper owns an ephemeral loopback daemon, stops background jobs, refuses all
 GitHub calls with a stub and uses no model or keys. It calls the public WebSocket
-operation door to create and read a goal, retry one journal run, compact ten
-entries, complete and reopen the goal, and read its restored 15-minute cadence
-and nudge interval. It restarts only its own isolated daemon and reads the same
+operation door to create and read a goal, read ten journal rows seeded in its
+synthetic DB, and archive and reopen the goal. It restarts only its own isolated daemon and reads the same
 goal and journal again. One goal-linked ask is a synthetic repository fixture;
 its association must survive the restart. It is not an agent-created ask proof.
 
 Pass: `evidence/neo-standalone-goals.json` retains the RPC receipts, zero Space
-goals/events, ten journal rows, compaction cursor 10, the same reopened goal,
+goals/events, ten journal rows, the same reopened goal,
 retained ask link, and no foreign-key violations. Both daemon instances close in
 finally. Before the fix, the public create succeeds but the storage assertion
 fails with one Space goal/event and no `neo_goals` table.
 
-Run the G8 journey (`goal-what-works-g8.md`) as well: compaction must retain every
-journal entry and confirmed mandate edits must still require the existing human
-path/content-hash gate. No Space event is written by Neo goals.
+No Space event is written by Neo goals.
 
 From `packages/daemon`, run:
 

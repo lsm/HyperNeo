@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
-import { createNeoCardSearchOperation } from '../../../../src/lib/neo/card-search-operation';
+import { createNeoCardSearchOperations } from '../../../../src/lib/neo/card-search-operation';
 import { createNeoConversationReadOperation } from '../../../../src/lib/neo/conversation-read-operation';
 import {
   createNeoConversationAskReadOperation,
@@ -18,7 +18,7 @@ vi.mock('superpipe', async (importOriginal) => {
 const deps = {} as never;
 const caller: OperationCaller = { source: 'rpc', principal: 'local' };
 const operations = [
-  createNeoCardSearchOperation(vi.fn(), vi.fn() as never),
+  createNeoCardSearchOperations(vi.fn(), vi.fn() as never)[1],
   createNeoConversationReadOperation(deps, deps),
   createNeoConversationAskReadOperation(deps, deps),
   createNeoConversationImageReadOperation(deps, deps),

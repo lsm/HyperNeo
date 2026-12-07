@@ -154,7 +154,7 @@ describe('migration 228: workflow agentId refs to templateKey', () => {
       instructions: 'Research base contract',
       autonomyLevel: 4,
       model: 'claude-opus-5',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
       provider: 'anthropic',
       settingSources: '["project"]',
       toolPermissionsJson: '{"tools":["Read","Grep"]}',
@@ -180,7 +180,7 @@ describe('migration 228: workflow agentId refs to templateKey', () => {
     expect(template?.suggestedAutonomyLevel).toBe(4);
     expect(template?.model).toBe('claude-opus-5');
     expect(template?.provider).toBe('anthropic');
-    expect(template?.thinkingLevel).toBe('think8k');
+    expect(template?.thinkingLevel).toBe('low');
     expect(template?.settingSources).toEqual(['project']);
     expect(template?.tools).toEqual(['Read', 'Grep']);
     expect(template?.modelPool).toEqual([
@@ -204,7 +204,7 @@ describe('migration 228: workflow agentId refs to templateKey', () => {
       description: 'Equivalence probe.',
       instructions: 'Registry base contract',
       model: 'claude-opus-5',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
       provider: 'anthropic',
       settingSources: '["user"]',
       toolPermissionsJson: '{"tools":["Read"]}',
@@ -238,7 +238,7 @@ describe('migration 228: workflow agentId refs to templateKey', () => {
       instructions: 'Registry base contract',
       autonomyLevel: null,
       model: 'claude-opus-5',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
       provider: 'anthropic',
       settingSources: ['user'],
       toolPermissions: { tools: ['Read'] },
@@ -279,7 +279,7 @@ describe('migration 228: workflow agentId refs to templateKey', () => {
           agentId: 'agent-gone',
           name: 'ghost',
           model: 'claude-haiku-4-5',
-          thinkingLevel: 'think8k',
+          thinkingLevel: 'low',
           customPrompt: { value: 'Ghost base contract' },
         },
       ],
@@ -296,7 +296,7 @@ describe('migration 228: workflow agentId refs to templateKey', () => {
     expect(template?.handle).toBe('ghost');
     expect(template?.instructions).toBe('');
     expect(template?.model).toBe('claude-haiku-4-5');
-    expect(template?.thinkingLevel).toBe('think8k');
+    expect(template?.thinkingLevel).toBe('low');
 
     const config = readNodeConfig(db, 'node-orphan');
     expect(config.agents).toEqual([
@@ -304,7 +304,7 @@ describe('migration 228: workflow agentId refs to templateKey', () => {
         agentId: 'agent-gone',
         name: 'ghost',
         model: 'claude-haiku-4-5',
-        thinkingLevel: 'think8k',
+        thinkingLevel: 'low',
         customPrompt: { value: 'Ghost base contract' },
         templateKey: 'migrated.agent.agent-gone',
       },

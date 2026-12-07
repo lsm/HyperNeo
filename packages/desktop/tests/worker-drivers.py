@@ -20,7 +20,7 @@ if LEGACY_HOST:
     sys.argv.remove('--legacy-host')
 SIGNED = 'P5R65T296V.io.hyperneo.app' in subprocess.run(
     ['/usr/bin/codesign', '-d', '--entitlements', '-', '--xml', str(RUNNER)], capture_output=True, text=True).stdout
-FAKE = f'#!{sys.executable}\n' + '''import json, os, socket, sys, time
+FAKE = f'#!{sys.executable}\n' + '''import json, os, socket, subprocess, sys, time
 assert sys.argv[1:3] == ['__private-worker', '--generation'] and sys.argv[4:] == ['--transport-fd=3']
 assert 'FIXTURE_PARENT_ONLY' not in os.environ
 assert not any('API_KEY' in key for key in os.environ)
@@ -42,7 +42,7 @@ with channel.makefile('rb') as stream:
             entry += ' ' + name + ' ' + json.dumps(request.get('arguments'))
         log.write(entry + '\\n')
         result = {'ready': True, 'pid': os.getpid(), 'metadata': {
-            'driver_version': '0.55.0', 'contract_version': '0.9.0'},
+            'driver_version': '0.67.0', 'contract_version': '0.9.0'},
             'name': request.get('name'), 'arguments': request.get('arguments')}
         if name is not None and request.get('arguments', {}).get('fixture_error'):
             result = {'isError': True, 'content': [{'type': 'text', 'text': 'Call get_window_state first'}],
@@ -51,16 +51,83 @@ with channel.makefile('rb') as stream:
             result = {'content': [{'type': 'text', 'text': 'every window'}], 'structuredContent': {'windows': [
                 {'pid': pid, 'app_name': 'App', 'title': f'Secret {pid}', 'window_id': pid}
                 for pid in request['arguments']['fixture_windows']]}}
+        stack = os.path.join(os.path.dirname(home), 'windows.json')
+        if name == 'list_windows' and os.path.exists(stack):
+            result = {'structuredContent': {'windows': json.load(open(stack))}}
+        copy_on_list = os.path.join(os.path.dirname(home), 'copy-on-list')
+        if name == 'list_windows' and os.path.exists(copy_on_list):
+            subprocess.run(json.load(open(copy_on_list)), check=True)
+            os.remove(copy_on_list)
+        if name == 'list_windows' and os.path.exists(returning):
+            os.remove(open(returning).read())
         if name is not None and request.get('arguments', {}).get('fixture_locked'):
             if name == 'get_window_state':
                 result = {'structuredContent': {'degraded_reason': 'screen_locked: window is hidden'}}
             else:
                 result = {'isError': True, 'structuredContent': {'code': 'screen_locked', 'effect': 'refused'}}
+        arguments = request.get('arguments') or {}
+        escalated = arguments.get('fixture_effect') and arguments.get('delivery_mode') != 'foreground'
+        if escalated and arguments.get('fixture_background_wait'):
+            open(arguments['fixture_background_wait'], 'w').close()
+            time.sleep(0.5)
+        returning = os.path.join(os.path.dirname(home), 'return-on-list')
+        if escalated and isinstance(arguments.get('fixture_away'), str) and not os.path.exists(returning):
+            os.remove(arguments['fixture_away'])
+        if escalated:
+            result = {'isError': arguments['fixture_effect'] == 'refused', 'content': [{'type': 'text',
+                'text': 'The page did not change. Check the window. Retry with delivery_mode:"foreground" '
+                        'only if the user allows the window to come forward.\\nThe click was sent.'}],
+                'structuredContent': {'effect': arguments['fixture_effect'],
+                    'suggestion': 'Retry this action with delivery_mode:"foreground".',
+                    'hint': 'Retry with delivery_mode:"foreground" if the user allows it.',
+                    'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}}
+        if arguments.get('fixture_result') and arguments.get('delivery_mode') == 'background':
+            result = arguments['fixture_result']
+        if (arguments.get('fixture_copy') and
+                arguments.get('fixture_copy_mode', arguments.get('delivery_mode')) == arguments.get('delivery_mode')):
+            subprocess.run(arguments['fixture_copy'], check=True)
+        if name == 'get_window_state' and arguments.get('fixture_frame'):
+            result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
+                'window_id': arguments['window_id'], 'screenshot_frame_valid': True,
+                'window_bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600},
+                'screenshot_width': 1600, 'screenshot_height': 1200}}
+        if (name == 'get_window_state' and arguments.get('session') == 'hyperneo-aim'
+                and os.path.exists(os.path.join(os.path.dirname(home), 'hold-aim'))):
+            open(os.path.join(os.path.dirname(home), 'aim-reading'), 'w').close()
+            time.sleep(0.5)
+        if name == 'get_window_state' and arguments.get('session') == 'hyperneo-aim':
+            result = {'structuredContent': {
+                'screenshot_frame_valid': True,
+                'window_bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600},
+                'elements': [
+                {'role': 'AXStaticText', 'element_token': 's00000009:3',
+                 'frame': {'x': 200, 'y': 100, 'w': 300, 'h': 20}},
+                {'role': 'AXButton', 'element_token': 's00000009:4',
+                 'frame': {'x': 200, 'y': 130, 'w': 200, 'h': 30}},
+                {'role': 'AXLink', 'element_token': 's00000009:5',
+                 'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
+                {'role': 'AXTextField', 'element_token': 's00000009:6',
+                 'frame': {'x': 200, 'y': 400, 'w': 500, 'h': 30}}]}}
+            if os.path.exists(os.path.join(os.path.dirname(home), 'browser-aim')):
+                result['structuredContent']['elements'] += [
+                    {'role': 'AXButton', 'element_token': 's00000009:7', 'actions': ['AXPress'],
+                     'frame': {'x': 660, 'y': 60, 'w': 30, 'h': 30}},
+                    {'role': 'AXButton', 'element_token': 's00000009:8',
+                     'frame': {'x': 700, 'y': 60, 'w': 30, 'h': 30}},
+                    {'role': 'AXLink', 'element_token': 's00000009:9', 'in_web_content': True,
+                     'frame': {'x': 200, 'y': 500, 'w': 100, 'h': 20}}]
+        if arguments.get('fixture_nudge'):
+            result = {'content': [{'type': 'text', 'text': 'Clicked. Send known next actions in one run_steps call.'}],
+                      'structuredContent': {'effect': 'confirmed', 'hint': 'Send known next actions in one '
+                                            'run_steps call with observe:{} (no separate read).',
+                                            'next_call': {'tool': 'run_steps', 'arguments': {}}}}
         if name is not None and request.get('arguments', {}).get('fixture_large'):
             result = {'content': [{'type': 'image', 'data': 'A' * (3 << 20), 'mimeType': 'image/png'}]}
         if name is not None and request.get('arguments', {}).get('fixture_delay'):
             time.sleep(0.3)
-        timeline = name and request.get('arguments', {}).get('fixture_timeline')
+        if arguments.get('fixture_foreground_delay') and arguments.get('delivery_mode') == 'foreground':
+            time.sleep(0.3)
+        timeline = name and not escalated and request.get('arguments', {}).get('fixture_timeline')
         if timeline:
             open(timeline, 'a').write('begin\\n')
             time.sleep(0.5)
@@ -144,6 +211,32 @@ def finder():
     return int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Finder']).split()[0])
 
 
+def owned_window(pid):
+    graphics = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+    foundation = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+    graphics.CGWindowListCopyWindowInfo.restype = ctypes.c_void_p
+    graphics.CGWindowListCopyWindowInfo.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+    foundation.CFArrayGetCount.argtypes = [ctypes.c_void_p]
+    foundation.CFArrayGetValueAtIndex.restype = ctypes.c_void_p
+    foundation.CFArrayGetValueAtIndex.argtypes = [ctypes.c_void_p, ctypes.c_long]
+    foundation.CFDictionaryGetValue.restype = ctypes.c_void_p
+    foundation.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    foundation.CFNumberGetValue.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+
+    def number(info, key):
+        value = ctypes.c_int64()
+        foundation.CFNumberGetValue(foundation.CFDictionaryGetValue(
+            info, ctypes.c_void_p.in_dll(graphics, key)), 4, ctypes.byref(value))
+        return value.value
+
+    windows = graphics.CGWindowListCopyWindowInfo(0, 0)
+    for index in range(foundation.CFArrayGetCount(windows)):
+        info = foundation.CFArrayGetValueAtIndex(windows, index)
+        if number(info, 'kCGWindowOwnerPID') == pid:
+            return number(info, 'kCGWindowNumber')
+    raise AssertionError(f'no window owned by {pid}')
+
+
 def window_ids():
     graphics = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
     foundation = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
@@ -174,11 +267,13 @@ class WorkerDrivers(unittest.TestCase):
         self.codesign.write_text(CODESIGN)
         self.codesign.chmod(0o700)
         self.path = str(self.bin) + ':/usr/bin:/bin:/usr/sbin:/sbin'
+        self.pasteboard = f'org.hyperneo.verify.{os.getpid()}.{time.monotonic_ns()}'
         self.daemon()
         self.process = subprocess.Popen(
             [str(RUNNER), str(self.root), str(self.binary), self.path],
             env={'HOME': str(self.root), 'PATH': self.path, 'NODE_ENV': 'test', 'FIXTURE_PARENT_ONLY': 'scrub-me',
-                 'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json')},
+                 'FIXTURE_TARGET_BIRTH': str(self.root / 'target-birth.json'),
+                 'FIXTURE_PASTEBOARD': self.pasteboard},
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.addCleanup(self.cleanup)
         ready = select.select([self.process.stdout], [], [], 15)[0]
@@ -207,7 +302,8 @@ class WorkerDrivers(unittest.TestCase):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(30)
             client.connect(str(self.root / 'desktop/control.sock'))
-            client.sendall((json.dumps(dict(action=action, worker=worker, **params)) + '\n').encode())
+            request = dict(action=action, **({} if worker is None else {'worker': worker}), **params)
+            client.sendall((json.dumps(request) + '\n').encode())
             with client.makefile('rb') as stream:
                 return json.loads(stream.readline())
 
@@ -547,8 +643,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.pids.append(driver)
         timeline = self.root / 'timeline'
         with ThreadPoolExecutor(max_workers=1) as pool:
-            pending = pool.submit(self.dispatch, 'click', {'pid': pid, 'fixture_timeline': str(timeline),
-                                                           'delivery_mode': 'foreground'},
+            pending = pool.submit(self.dispatch, 'click', {'pid': pid, 'fixture_timeline': str(timeline)},
                                   workDir=str(self.work))
             wait_until(timeline.exists)
             self.process.send_signal(signal.SIGINT)
@@ -563,7 +658,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.call('status')['result']['state'], 'stopped')
 
     def test_refuses_version_mismatch_before_start(self):
-        self.binary.write_text(FAKE.replace("'driver_version': '0.55.0'", "'driver_version': '0.0.0'"))
+        self.binary.write_text(FAKE.replace("'driver_version': '0.67.0'", "'driver_version': '0.0.0'"))
         result = self.call('start', workDir=str(self.work))
         self.assertFalse(result['ok'], result)
         self.assertIn('version', result['error'])
@@ -808,7 +903,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.call('fixture-slots')['result']['count'], 0)
 
     def test_failed_start_releases_worker_slot(self):
-        incompatible = FAKE.replace("'driver_version': '0.55.0'", "'driver_version': '0.43.0'")
+        incompatible = FAKE.replace("'driver_version': '0.67.0'", "'driver_version': '0.43.0'")
         for signature, binary in (('#!/bin/bash\nexit 1\n', FAKE), (CODESIGN, incompatible)):
             with self.subTest(signature=signature == CODESIGN):
                 self.codesign.write_text(signature)
@@ -1243,6 +1338,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         reply = self.dispatch('kill_app', {}, workDir=str(self.work))['result']
         self.assertNotEqual(reply['reason'], 'desktop_permissions_required')
         self.assertEqual(events.read_text().splitlines(), ['check', 'check', 'check'])
+        self.assertEqual((self.root / 'setup-requests').read_text().splitlines(), ['show', 'show'])
 
     def test_dispatch_refuses_without_starting_a_driver(self):
         pid = finder()
@@ -1285,7 +1381,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         home = next(self.work.glob('d-*'))
         entry = (home.parent / f'log-{home.name}').read_text().splitlines()[-1]
         self.assertTrue(entry.startswith('call click '), entry)
-        self.assertEqual(json.loads(entry[len('call click '):]), {'pid': pid})
+        self.assertEqual(json.loads(entry[len('call click '):]), {'pid': pid, 'delivery_mode': 'background'})
         again = self.dispatch('click', {'pid': pid}, workDir=str(self.work))
         self.assertTrue(again['result']['dispatched'])
         self.assertTrue(alive(record['pid']))
@@ -1382,8 +1478,8 @@ open(sys.argv[2], 'w').write(reply.decode())
         hold = self.work / 'hold-stop'
         hold.touch()
         self.addCleanup(lambda: hold.unlink(missing_ok=True))
-        front = {'delivery_mode': 'foreground'}
-        failed = self.dispatch('click', {'pid': pid, 'fixture_delay': True, 'fixture_close_fails': True,
+        front = {'fixture_effect': 'refused', 'fixture_away': True}
+        failed = self.dispatch('click', {'pid': pid, 'fixture_foreground_delay': True, 'fixture_close_fails': True,
                                          **front}, workDir=str(self.work), todos=['todo-worker-a'])['result']
         self.assertTrue(failed['reason'].startswith('stop_unconfirmed'), failed)
         old = json.loads((self.lifecycle() / 'driver.json').read_text())['pid']
@@ -1396,8 +1492,14 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.dispatch('click', {'pid': pid, 'fixture_deadline': True}, worker='worker-b',
                           workDir=str(other), todos=['todo-worker-b'])['result']['reason'],
             self.dispatch('click', {'pid': dock, 'fixture_deadline': True, **front}, worker='worker-b',
-                          workDir=str(other))['result']['reason'])
-        self.assertEqual(blocked(), ('window_busy', 'foreground_busy'))
+                          workDir=str(other))['result']['reason'],
+            self.dispatch('click', {'pid': dock, 'fixture_deadline': True, 'fixture_away': True},
+                          worker='worker-b', workDir=str(other))['result']['reason'])
+        self.assertEqual(blocked(), ('window_busy', 'driver_error', None))
+        modes = [json.loads(line.split(' ', 2)[2]).get('delivery_mode')
+                 for log in other.glob('log-*') for line in log.read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertNotIn('foreground', modes, modes)
         with ThreadPoolExecutor(max_workers=1) as pool:
             stopping = pool.submit(self.call, 'stop')
             time.sleep(0.5)
@@ -1414,6 +1516,50 @@ open(sys.argv[2], 'w').write(reply.decode())
             reply = self.dispatch('click', args, worker='worker-b', workDir=str(other))['result']
             self.assertTrue(reply['dispatched'], reply)
         print('unconfirmed_stop=live_child_kept window_and_foreground=blocked_until_exit')
+
+    OSASCRIPT = '''#!/bin/sh
+printf '%s %s %s\\n' "$1" "$2" "$4" >> "$(dirname "$0")/../osascript.log"
+case "$4" in
+ *hn-denied*) echo 'execution error: Not authorized to send Apple events to Google Chrome. (-1743)' >&2; exit 1 ;;
+ *hn-failed*) echo 'execution error: Error: Invalid index. (-1719)' >&2; exit 1 ;;
+esac
+'''
+
+    def test_close_ended_closes_only_recorded_tabs_of_ended_todos(self):
+        osascript = self.bin / 'osascript'
+        osascript.write_text(self.OSASCRIPT)
+        osascript.chmod(0o700)
+        events = self.root / 'osascript.log'
+        sweep = lambda: self.call('closeEnded', worker=None, todos=['todo-live'])
+        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 0}})
+        self.assertFalse(events.exists())
+        quit_chrome = subprocess.Popen(['/usr/bin/true'])
+        quit_chrome.wait()
+        chrome = os.getpid()
+        opened = [{'todo': todo, 'pid': pid, 'token': token, 'tab': tab} for todo, pid, token, tab in [
+            ('todo-live', chrome, 'hn-live', 1), ('todo-done', chrome, 'hn-done', 2),
+            ('todo-again', chrome, 'hn-again', '3'), ('todo-denied', chrome, 'hn-denied', 4),
+            ('todo-moved', chrome, 'hn-failed', 5), ('todo-quit', quit_chrome.pid, 'hn-failed', 6)]]
+        self.lifecycle().parent.mkdir(mode=0o700, exist_ok=True)
+        self.lifecycle().mkdir(mode=0o700)
+        (self.lifecycle() / 'opened.json').write_text(json.dumps(opened))
+        broken = self.lifecycle('worker-0') / 'opened.json'
+        broken.parent.mkdir(mode=0o700)
+        broken.write_text('[{"todo": "todo-done", "unknown": 1}]')
+        refused = self.dispatch('click', {'pid': finder()}, apps=[], todo='todo-again', todos=['todo-again'])
+        self.assertEqual(refused['result']['dispatched'], False, refused)
+        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 2}})
+        lines = events.read_text().splitlines()
+        self.assertEqual(lines[0], f'-l JavaScript Application({chrome}).windows.whose({{givenName: "hn-done"}})'
+                                   ".tabs.whose({id: 2}).close(); ''")
+        self.assertEqual([line.split('"')[1] for line in lines], ['hn-done', 'hn-denied', 'hn-failed', 'hn-failed'])
+        kept = lambda: [record['todo'] for record in json.loads((self.lifecycle() / 'opened.json').read_text())]
+        self.assertEqual(kept(), ['todo-live', 'todo-again', 'todo-denied', 'todo-moved'])
+        self.assertEqual(sweep(), {'ok': True, 'result': {'closed': 1}})
+        self.assertIn('tabs.whose({id: "3"})', events.read_text().splitlines()[4])
+        self.assertEqual(kept(), ['todo-live', 'todo-denied', 'todo-moved'])
+        self.assertEqual(broken.read_text(), '[{"todo": "todo-done", "unknown": 1}]')
+        print('closeEnded=ended_todos_only broken_record=skipped redispatched=next_sweep denied=kept chrome_quit=dropped')
 
     def test_workers_take_the_desktop_in_turn_until_the_holders_todo_ends(self):
         dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
@@ -1446,8 +1592,8 @@ open(sys.argv[2], 'w').write(reply.decode())
         for worker in ('worker-b', 'worker-c'):
             places[worker] = self.work / worker
             places[worker].mkdir()
-        turn = lambda worker, live, args=None, **params: self.dispatch(
-            'list_windows', args or {}, worker=worker, workDir=str(places.get(worker, self.work)), todos=live,
+        turn = lambda worker, live, **params: self.dispatch(
+            'list_windows', {}, worker=worker, workDir=str(places.get(worker, self.work)), todos=live,
             **params)['result']
         self.assertTrue(turn('worker-a', todos)['dispatched'])
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
@@ -1457,7 +1603,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.assertEqual(self.call('cancelTurn', 'worker-b', callIds=['waiting']),
                              {'ok': True, 'result': {'state': 'stopped'}})
             self.assertEqual(waiting.result(timeout=5)['reason'], 'turn_stopped')
-        reply = turn('worker-c', todos[1:], {'fixture_deadline': True})
+        reply = turn('worker-c', todos[1:])
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         record = self.lifecycle('worker-c') / 'driver.json'
@@ -1465,7 +1611,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         saved['startedAt']['microseconds'] += 1
         record.write_text(json.dumps(saved))
         self.assertFalse(self.call('stop', 'worker-c')['ok'])
-        reply = turn('worker-a', todos, {'fixture_deadline': True})
+        reply = turn('worker-a', todos)
         self.assertTrue(reply['dispatched'], reply)
         print('cancelled_waiter=left_line unconfirmed_stop=left_line')
 
@@ -1475,8 +1621,8 @@ open(sys.argv[2], 'w').write(reply.decode())
         for worker in ('worker-b', 'worker-c'):
             places[worker] = self.work / worker
             places[worker].mkdir()
-        turn = lambda worker, live, args=None: self.dispatch(
-            'list_windows', args or {}, worker=worker, workDir=str(places[worker]), todos=live)
+        turn = lambda worker, live: self.dispatch(
+            'list_windows', {}, worker=worker, workDir=str(places[worker]), todos=live)
         self.assertTrue(turn('worker-a', todos)['result']['dispatched'])
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         with ThreadPoolExecutor(max_workers=1) as pool:
@@ -1484,7 +1630,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             time.sleep(0.5)
             self.assertTrue(self.call('stop', 'worker-b')['ok'])
             self.assertFalse(waiting.result(timeout=5)['ok'])
-        reply = turn('worker-c', todos[1:], {'fixture_deadline': True})['result']
+        reply = turn('worker-c', todos[1:])['result']
         self.assertTrue(reply['dispatched'], reply)
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         print('stopped_waiter=left_line next_worker=dispatched')
@@ -1606,7 +1752,7 @@ open(sys.argv[2], 'w').write(reply.decode())
                                       todos=['todo-worker-a'])['result']['dispatched'])
         for worker in ('worker-a', 'worker-b'):
             self.pids.append(json.loads((self.lifecycle(worker) / 'driver.json').read_text())['pid'])
-        front = {'delivery_mode': 'foreground'}
+        front = {'fixture_effect': 'refused', 'fixture_away': True}
         lines, replies = self.overlapping(
             lambda timeline: self.dispatch('click', {'pid': pid, 'fixture_timeline': timeline, **front},
                                            workDir=str(self.work)),
@@ -1615,6 +1761,550 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(all(reply['result']['dispatched'] for reply in replies), replies)
         self.assertEqual(lines, ['begin', 'end', 'begin', 'end'])
         print('foreground=serialized')
+
+    def test_host_chooses_the_delivery_mode(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+
+        def click(**arguments):
+            reply = self.dispatch('click', {'pid': pid, **arguments}, workDir=str(self.work))['result']
+            home = next(self.work.glob('d-*'))
+            self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+            calls = [json.loads(line[len('call click '):])
+                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                     if line.startswith('call click ')]
+            return reply, calls
+
+        def modes(calls, count):
+            return [call['delivery_mode'] for call in calls[-count:]]
+
+        reply, calls = click(delivery_mode='foreground')
+        self.assertEqual(modes(calls, 1), ['background'], calls)
+        for effect, away in (('suspected_noop', True), ('unverifiable', True), ('refused', False)):
+            before = len(calls)
+            reply, calls = click(fixture_effect=effect, fixture_away=away)
+            self.assertEqual(len(calls) - before, 1, (effect, calls))
+            self.assertEqual(modes(calls, 1), ['background'], (effect, calls))
+            text = json.dumps([reply.get('content'), reply.get('structuredContent')])
+            self.assertNotIn('foreground', text, (effect, reply))
+            self.assertIn('did not bring the window forward' if effect == 'refused' else 'Check the window',
+                          text, (effect, reply))
+            self.assertNotIn('delivery_mode', text, (effect, reply))
+        for effect, target in (('refused', {}), ('suspected_noop', {'element_token': 's00000001:2',
+                                                                  'repeatable': True})):
+            before = len(calls)
+            reply, calls = click(fixture_effect=effect, fixture_away=True, **target)
+            self.assertEqual(len(calls) - before, 2, (effect, reply, calls))
+            self.assertEqual(modes(calls, 2), ['background', 'foreground'], calls)
+            self.assertTrue(all('repeatable' not in attempt for attempt in calls[-2:]), calls)
+            self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
+        for args in ({'fixture_away': True}, {'fixture_away': False, 'repeatable': True},
+                     {'fixture_away': True, 'repeatable': True, 'action': 'focus'},
+                     {'fixture_away': True, 'repeatable': True, 'button': 'right'}):
+            before = len(calls)
+            reply, calls = click(fixture_effect='suspected_noop', element_token='s00000001:2', **args)
+            self.assertEqual(len(calls) - before, 1, calls)
+            self.assertEqual(reply['structuredContent']['effect'], 'suspected_noop', reply)
+            self.assertNotIn('delivery_mode', json.dumps(reply), reply)
+        returned = self.root / 'away'
+        returned.touch()
+        before = len(calls)
+        reply, calls = click(fixture_effect='refused', fixture_away=str(returned))
+        self.assertEqual(len(calls) - before, 1, calls)
+        self.assertIn('did not bring the window forward', json.dumps(reply.get('content')), reply)
+        print('delivery=host_chosen missed_hint=reworded foreground=refusal_or_missed_press_while_away '
+              'returned=stayed_background')
+
+    def test_a_chromium_key_retries_once_for_a_verified_window_while_away(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='press_key', arguments={'pid': pid})
+        chromium = {'effect': 'unverifiable', 'route': 'synthetic_events',
+                    'delivery': {'mode': 'background'},
+                    'escalation': {'target': 'foreground', 'reason': 'delivery_failed'}}
+        native = {key: value for key, value in chromium.items() if key != 'escalation'}
+
+        def modes(structured, away, repeatable=True, **target):
+            reply = self.dispatch('press_key', {'pid': pid, 'key': 'Return', 'fixture_away': away,
+                                  'repeatable': repeatable,
+                                  'fixture_result': {'structuredContent': structured}, **target},
+                                  workDir=str(self.work))['result']
+            self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
+            self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+            home = next(self.work.glob('d-*'))
+            calls = [json.loads(line[len('call press_key '):])
+                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                     if line.startswith('call press_key ')]
+            self.assertTrue(all('repeatable' not in attempt for attempt in calls), calls)
+            return [attempt['delivery_mode'] for attempt in calls]
+
+        calls = modes(native, True, window_id=window)
+        self.assertEqual(calls, ['background'])
+        self.assertEqual(modes(chromium, False, window_id=window), calls + ['background'])
+        calls += ['background']
+        self.assertEqual(modes(chromium, True), calls + ['background'])
+        calls += ['background']
+        self.assertEqual(modes(chromium, True, repeatable=False, window_id=window), calls + ['background'])
+        calls += ['background']
+        self.assertEqual(modes(chromium, True, window_id=window), calls + ['background', 'foreground'])
+        print('chromium_key=one_foreground_retry native_key=background present=background no_window=background')
+
+    def test_saves_clipboard_to_a_new_private_file_before_clearing(self):
+        writer = self.root / 'seed-clipboard'
+        source = writer.with_suffix('.swift')
+        source.write_text('''import AppKit
+let board = NSPasteboard(name: NSPasteboard.Name(CommandLine.arguments[1]))
+board.clearContents()
+if CommandLine.arguments.count == 2 {
+    precondition(board.setString("fixture é", forType: .string))
+}
+''')
+        subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(writer)], check=True)
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        self.addCleanup(subprocess.run, [str(writer), self.pasteboard, 'clear'], check=True)
+        pid = finder()
+        self.call('fixture-admit', tool='clipboard_status', arguments={'pid': pid})
+
+        def run(tool, **arguments):
+            return self.dispatch(tool, {'pid': pid, **arguments}, workDir=str(self.work))['result']
+
+        def status():
+            return run('clipboard_status')['structuredContent']
+
+        before = status()
+        output = self.work / 'capture.bin'
+        self.call('fixture-dialog', tool='mock-deny')
+        denied = run('clipboard_save', filename=output.name, fixture_away=True)
+        self.assertEqual((denied['reason'], denied['dispatched']), ('owner_declined', False))
+        self.assertFalse(output.exists())
+        self.assertEqual(status(), before)
+        self.call('fixture-dialog', tool='mock-allow')
+        self.assertEqual(run('clipboard_save', filename='../outside')['reason'], 'invalid_filename')
+        existing = self.work / 'exists.bin'
+        existing.write_bytes(b'keep')
+        symlink = self.work / 'link.bin'
+        symlink.symlink_to(self.root / 'missing')
+        for path in [existing, symlink]:
+            refused = run('clipboard_save', filename=path.name)
+            self.assertEqual((refused['reason'], refused['dispatched']), ('destination_exists', False))
+            self.assertEqual(status(), before)
+        self.assertEqual(existing.read_bytes(), b'keep')
+        self.assertFalse(symlink.exists())
+        self.assertTrue(symlink.is_symlink())
+        saved = run('clipboard_save', filename=output.name)
+        self.assertEqual((saved['decision'], saved['reason'], saved['dispatched']), ('allowed', None, True))
+        self.assertEqual(saved['structuredContent'], {'byte_length': 10})
+        self.assertNotIn('content', saved)
+        self.assertEqual(output.read_bytes(), 'fixture é'.encode())
+        self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+        after = status()
+        self.assertGreater(after['change_count'], before['change_count'])
+        self.assertIsNone(after['byte_length'])
+        self.assertIsNone(after['type'])
+        self.assertEqual(run('clipboard_save', filename='empty.bin')['reason'], 'unverifiable')
+        self.assertFalse((self.work / 'empty.bin').exists())
+        self.assertEqual(status(), after)
+        print('clipboard_save=10_bytes mode=0600 clipboard=empty declined=preserved existing=preserved symlink=refused traversal=refused empty=unverifiable')
+
+    def test_copy_counts_a_real_named_pasteboard_change_without_reading_content(self):
+        writer = self.root / 'write-pasteboard'
+        source = writer.with_suffix('.swift')
+        source.write_text('''import AppKit
+let board = NSPasteboard(name: NSPasteboard.Name(CommandLine.arguments[1]))
+board.clearContents()
+if CommandLine.arguments.count == 2 {
+    precondition(board.setString("fixture é", forType: .string))
+}
+''')
+        subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(writer)], check=True)
+        self.addCleanup(subprocess.run, [str(writer), self.pasteboard, 'clear'], check=True)
+        pid = finder()
+        self.call('fixture-admit', tool='clipboard_status', arguments={'pid': pid})
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+
+        def status():
+            reply = self.dispatch('clipboard_status', {'pid': pid}, workDir=str(self.work))['result']
+            self.assertEqual((reply['decision'], reply['reason']), ('allowed', None), reply)
+            self.assertNotIn('content', reply)
+            return reply['structuredContent']
+
+        before = status()
+        self.assertEqual(before, {'change_count': before['change_count'], 'byte_length': None, 'type': None})
+        press = {'pid': pid, 'element_token': 's00000001:2', 'copy_step': 'copy-value',
+                 'fixture_timeline': str(self.root / 'timeline')}
+        result = self.dispatch('click', press, workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        result = self.dispatch('click', dict(press, fixture_copy=[str(writer), self.pasteboard],
+                              fixture_effect='suspected_noop', fixture_away=True, repeatable=True),
+                              workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), True, result)
+        after = status()
+        self.assertGreater(after['change_count'], before['change_count'])
+        self.assertEqual(after, {'change_count': after['change_count'], 'byte_length': 10, 'type': 'text'})
+        refused = self.dispatch('clipboard_clear', {'pid': pid, 'fixture_away': False},
+                                workDir=str(self.work))['result']
+        self.assertEqual((refused['decision'], refused['reason'], refused['dispatched']),
+                         ('refused', 'clipboard_person_present', False), refused)
+        self.assertEqual(status(), after)
+        def clear(**arguments):
+            result = self.dispatch('clipboard_clear', {'pid': pid, **arguments},
+                                   workDir=str(self.work))['result']
+            self.assertEqual((result['decision'], result['reason'], result['dispatched']),
+                             ('allowed', None, True), result)
+            self.assertIsNone(result['structuredContent']['type'])
+            self.assertEqual(status(), result['structuredContent'])
+            return result['structuredContent']
+
+        secret_args = {'pid': pid, 'secret_copy': True, 'fixture_away': False}
+        self.call('fixture-dialog', tool='mock-deny')
+        declined = self.dispatch('clipboard_clear', secret_args, workDir=str(self.work))['result']
+        self.assertEqual(declined['reason'], 'owner_declined', declined)
+        self.assertEqual(status(), after)
+        self.call('fixture-dialog', tool='mock-allow')
+        approved = clear(secret_copy=True, fixture_away=False)
+        self.assertGreater(approved['change_count'], after['change_count'])
+        self.call('fixture-dialog', tool='mock-deny')
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        after = status()
+        refused = self.dispatch('clipboard_clear', {'pid': pid, 'fixture_away': False},
+                                workDir=str(self.work))['result']
+        self.assertEqual(refused['reason'], 'clipboard_person_present', refused)
+        self.assertEqual(status(), after)
+        cleared = clear(fixture_away=True)
+        self.assertGreater(cleared['change_count'], after['change_count'])
+        subprocess.run([str(writer), self.pasteboard], check=True)
+        after = status()
+        home = next(self.work.glob('d-*'))
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([args['delivery_mode'] for args in calls], ['background', 'background'])
+        self.assertTrue(all('copy_step' not in args for args in calls))
+
+        window = owned_window(pid)
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        (self.work / 'windows.json').write_text(json.dumps([{
+            'window_id': window, 'pid': pid, 'z_index': 9, 'is_on_screen': True,
+            'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}]))
+        copy_on_list = self.work / 'copy-on-list'
+        copy_on_list.write_text(json.dumps([str(writer), self.pasteboard]))
+        result = self.dispatch('click', {
+            'pid': pid, 'window_id': window, 'x': 400, 'y': 300, 'copy_step': 'copy-value',
+            'fixture_timeline': str(self.root / 'timeline'), 'fixture_away': True,
+            'fixture_result': {'structuredContent': {
+                'effect': 'refused', 'escalation': {'target': 'foreground'}}},
+        }, workDir=str(self.work))['result']
+        self.assertFalse(copy_on_list.exists())
+        self.assertGreater(status()['change_count'], after['change_count'])
+        self.assertEqual(result['decision'], 'allowed', result)
+        self.assertIs(result.get('clipboard_changed'), False, result)
+
+        clear(fixture_away=True)
+        result = self.dispatch('click', dict(press, fixture_copy=[str(writer), self.pasteboard],
+                              fixture_copy_mode='foreground', fixture_effect='suspected_noop',
+                              fixture_away=True, repeatable=True), workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), True, result)
+        calls = [json.loads(line[len('call click '):])
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual([args['delivery_mode'] for args in calls], ['background'] * 4 + ['foreground'])
+        chromium_copy = dict(press, fixture_copy=[str(writer), self.pasteboard],
+                             fixture_copy_mode='foreground', fixture_copy_bundle='com.google.Chrome',
+                             fixture_result={'structuredContent': {'effect': 'unverifiable'}},
+                             fixture_away=True, repeatable=True)
+        unchanged = clear(fixture_away=True)['change_count']
+        pixel_route = {'structuredContent': {'effect': 'unverifiable', 'escalation': {'target': 'px'}}}
+        for overrides in ({'fixture_away': False}, {'repeatable': False}, {'fixture_result': pixel_route}):
+            result = self.dispatch('click', dict(chromium_copy, **overrides), workDir=str(self.work))['result']
+            self.assertIs(result.get('clipboard_changed'), False, (overrides, result))
+            self.assertEqual(status()['change_count'], unchanged)
+        result = self.dispatch('click', chromium_copy, workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), True, result)
+        self.assertGreater(status()['change_count'], unchanged)
+
+        clear(fixture_away=True)
+        result = self.dispatch('click', dict(chromium_copy, fixture_away=True, fixture_copy_mode='background'),
+                               workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), True, result)
+        unchanged = status()['change_count']
+        result = self.dispatch('click', dict(chromium_copy, fixture_away=True, fixture_copy_bundle='com.apple.Safari'),
+                               workDir=str(self.work))['result']
+        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.assertEqual(status()['change_count'], unchanged)
+
+        attempts = [json.loads(line[len('call click '):])['delivery_mode']
+                    for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                    if line.startswith('call click ')]
+        self.assertEqual(attempts[len(calls):],
+                         ['background'] * 4 + ['foreground', 'background', 'background'])
+        print('chromium_copy=one_foreground_retry present=clipboard_unchanged '
+              'nonrepeatable=no_retry pixel_route=no_retry background_copy=no_retry safari=no_retry')
+
+        unlabeled_copy = dict(chromium_copy)
+        del unlabeled_copy['copy_step']
+        result = self.dispatch('click', unlabeled_copy, workDir=str(self.work))['result']
+        self.assertEqual(result.get('clipboard'), {
+            'changed': False, 'type': None, 'byte_length': None}, result)
+        self.assertEqual(status()['change_count'], unchanged)
+
+        self.call('fixture-admit', tool='press_key', arguments={'pid': pid})
+        for tool, args in [('click', {'element_token': 's00000001:2'}),
+                           ('press_key', {'key': 'Return'})]:
+            action = {'pid': pid, **args, 'fixture_timeline': str(self.root / 'timeline')}
+            overwrite = self.dispatch(tool, dict(action, copy_step='copy-value',
+                                                   fixture_copy=[str(writer), self.pasteboard]),
+                                      workDir=str(self.work))['result']
+            self.assertIs(overwrite.get('clipboard_changed'), False, overwrite)
+            self.assertEqual(overwrite.get('clipboard'), {
+                'changed': True, 'was_empty': False, 'type': 'text', 'byte_length': 10}, overwrite)
+            clear(fixture_away=True)
+            unchanged = self.dispatch(tool, action, workDir=str(self.work))['result']
+            self.assertEqual(unchanged.get('clipboard'), {
+                'changed': False, 'type': None, 'byte_length': None}, unchanged)
+            changed = self.dispatch(tool, dict(action, fixture_copy=[str(writer), self.pasteboard]),
+                                    workDir=str(self.work))['result']
+            self.assertEqual(changed.get('clipboard'), {
+                'changed': True, 'was_empty': True, 'type': 'text', 'byte_length': 10}, changed)
+        print('clipboard_clear=idle_and_approved present=unchanged declined=unchanged overwrite=unverified')
+        print('clipboard_probe=metadata_only unchanged=unverified background=verified '
+              'between_attempts=unverified foreground=verified unlabeled_tools=2 unlabeled_chromium=no_retry')
+
+    def test_a_click_beside_a_control_presses_it(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+
+        def calls(tool):
+            home = next(self.work.glob('d-*'))
+            return [json.loads(line[len(f'call {tool} '):])
+                    for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                    if line.startswith(f'call {tool} ')]
+
+        def click(x, y):
+            reply = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': x, 'y': y},
+                                  workDir=str(self.work))['result']
+            self.assertTrue(reply['dispatched'], reply)
+            return calls('click')[-1]
+
+        self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                                           'delivery_mode': 'background'})
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(calls('get_window_state'), [])
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'element_token': 's00000009:4',
+                                           'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        self.assertEqual(click(400, 300), {'pid': pid, 'window_id': window, 'x': 400, 'y': 300,
+                                           'delivery_mode': 'background'})
+        aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
+        self.assertEqual(len(aim_reads), 2, aim_reads)
+        print('near_miss=pressed_by_token far_click=unchanged')
+
+    def test_a_click_on_a_control_or_field_sends_no_pointer_events(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+
+        def click(x, y):
+            reply = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': x, 'y': y},
+                                  workDir=str(self.work))['result']
+            self.assertTrue(reply['dispatched'], reply)
+            home = next(self.work.glob('d-*'))
+            return [json.loads(line[len('call click '):])
+                    for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                    if line.startswith('call click ')][-1]
+
+        self.assertEqual(click(900, 520), {'pid': pid, 'window_id': window, 'element_token': 's00000009:5',
+                                           'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        self.assertEqual(click(400, 730), {'pid': pid, 'window_id': window, 'x': 400, 'y': 730,
+                                           'action': 'focus', 'delivery_mode': 'background'})
+        print('on_control=pressed_by_token in_field=focused')
+
+    def test_a_browser_button_without_a_press_is_not_clicked_in_the_background(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'browser-aim').touch()
+
+        def click(x, y, **arguments):
+            reply = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': x, 'y': y, **arguments},
+                                  workDir=str(self.work))['result']
+            home = next(self.work.glob('d-*'))
+            return reply, [json.loads(line[len('call click '):])
+                           for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                           if line.startswith('call click ')]
+
+        reply, calls = click(1150, 50)
+        self.assertEqual(calls[-1], {'pid': pid, 'window_id': window, 'element_token': 's00000009:7',
+                                     'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        before = len(calls)
+        reply, calls = click(1230, 50)
+        self.assertEqual(len(calls), before, calls)
+        text = json.dumps(reply.get('content'))
+        self.assertIn('no accessibility press', text, reply)
+        self.assertIn('did not bring the window forward', text, reply)
+        safari = {'window_id': window, 'pid': pid, 'layer': 0, 'z_index': 9, 'is_on_screen': True,
+                  'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}
+        cover = {'window_id': window + 1, 'pid': pid + 1, 'layer': 0, 'z_index': 12, 'is_on_screen': True,
+                 'bounds': {'x': 600, 'y': 40, 'width': 300, 'height': 200}}
+        (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
+        reply, calls = click(1230, 50, fixture_away=True)
+        self.assertEqual(len(calls), before, calls)
+        self.assertIn('did not bring the window forward', json.dumps(reply.get('content')), reply)
+        self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
+                                       'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
+        home = next(self.work.glob('d-*'))
+        doubles = [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                   if line.startswith('call double_click ')]
+        self.assertEqual([json.loads(line[len('call double_click '):])['delivery_mode'] for line in doubles],
+                         ['background'])
+        self.dispatch('drag', {'pid': pid, 'window_id': window, 'from_x': 200, 'from_y': 700, 'to_x': 1230,
+                               'to_y': 50, 'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
+        drags = [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call drag ')]
+        self.assertEqual([json.loads(line[len('call drag '):])['delivery_mode'] for line in drags], ['background'])
+        cover['bounds']['x'] = 750
+        (self.work / 'windows.json').write_text(json.dumps([cover, safari]))
+        reply, calls = click(1230, 50, fixture_away=True)
+        self.assertEqual(calls[before:], [{'pid': pid, 'window_id': window, 'x': 1230, 'y': 50,
+                                           'fixture_away': True, 'delivery_mode': 'foreground'}])
+        print('pressless_toolbar_button=kept_behind covered_and_away=kept_behind away=foreground')
+
+    def test_a_hidden_window_comes_forward_before_a_read_only_while_away(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='get_window_state', arguments={'pid': pid, 'window_id': window})
+        target = {'window_id': window, 'pid': pid, 'layer': 0, 'z_index': 9, 'is_on_screen': True,
+                  'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}
+        cover = {'window_id': window + 1, 'pid': pid + 1, 'layer': 0, 'z_index': 12, 'is_on_screen': True,
+                 'bounds': {'x': 0, 'y': 0, 'width': 1000, 'height': 700}}
+
+        def read(**arguments):
+            reply = self.dispatch('get_window_state', {'pid': pid, 'window_id': window, **arguments},
+                                  workDir=str(self.work))['result']
+            self.assertTrue(reply['dispatched'], reply)
+            home = next(self.work.glob('d-*'))
+            return [line.split(' ', 2)[1] for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                    if line.startswith(('call bring_to_front ', 'call get_window_state '))]
+
+        (self.work / 'windows.json').write_text(json.dumps([cover, target]))
+        calls = read(fixture_away=True)
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(calls, ['bring_to_front', 'get_window_state'])
+        self.assertEqual(read(), calls + ['get_window_state'])
+        cover['bounds']['width'] = 500
+        (self.work / 'windows.json').write_text(json.dumps([cover, target]))
+        before = read()
+        self.assertEqual(read(fixture_away=True), before + ['get_window_state'])
+        target.update(is_on_screen=False, on_current_space=False)
+        (self.work / 'windows.json').write_text(json.dumps([target]))
+        before = read()
+        self.assertEqual(read(fixture_away=True), before + ['bring_to_front', 'get_window_state'])
+        print('hidden_and_away=raised_then_read person_present=read_behind partly_visible=read_behind '
+              'other_space_and_away=raised_then_read')
+
+    def test_a_stop_during_the_aim_read_sends_no_click(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'hold-aim').touch()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.dispatch, 'click', {
+                'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                'fixture_timeline': str(self.root / 'timeline')}, workDir=str(self.work), callId='stop-aim')
+            wait_until((self.work / 'aim-reading').exists)
+            self.cancel_turn('stop-aim')
+            self.assert_turn_stopped(pending.result(timeout=10)['result'])
+        home = next(self.work.glob('d-*'))
+        log = (home.parent / f'log-{home.name}').read_text()
+        self.assertNotIn('call click ', log)
+        print('stop_during_aim_read=no_click')
+
+    def test_a_person_back_during_the_window_listing_keeps_the_background_result(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='double_click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
+                      workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'windows.json').write_text(json.dumps([{
+            'window_id': window, 'pid': pid, 'z_index': 9, 'is_on_screen': True,
+            'bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600}}]))
+        away = self.root / 'away'
+        away.touch()
+        (self.work / 'return-on-list').write_text(str(away))
+        self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                                       'fixture_effect': 'refused', 'fixture_away': str(away)},
+                      workDir=str(self.work))
+        self.assertFalse(away.exists())
+        home = next(self.work.glob('d-*'))
+        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call double_click ')]
+        self.assertEqual(modes, ['background'], modes)
+        print('person_back_during_window_listing=no_foreground_retry')
+
+    def test_a_coordinate_action_without_a_screenshot_frame_stays_in_the_background(self):
+        pid = finder()
+        window = owned_window(pid)
+        self.call('fixture-admit', tool='double_click', arguments={'pid': pid, 'window_id': window})
+        self.dispatch('double_click', {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                                       'fixture_effect': 'refused', 'fixture_away': True}, workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        home = next(self.work.glob('d-*'))
+        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call double_click ')]
+        self.assertEqual(modes, ['background'], modes)
+        self.dispatch('double_click', {'pid': pid, 'x': 400, 'y': 230, 'fixture_effect': 'refused',
+                                       'fixture_away': True}, workDir=str(self.work))
+        modes = [json.loads(line[len('call double_click '):])['delivery_mode']
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call double_click ')]
+        self.assertEqual(modes, ['background', 'background'], modes)
+        print('no_screenshot_frame=no_foreground_retry')
+
+    def test_a_stopped_turn_never_retries_in_the_foreground(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        waiting = self.root / 'background'
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.dispatch, 'click', {
+                'pid': pid, 'fixture_effect': 'refused', 'fixture_away': True,
+                'fixture_background_wait': str(waiting), 'fixture_timeline': str(self.root / 'timeline')},
+                workDir=str(self.work), callId='stop-retry')
+            wait_until(waiting.exists)
+            self.cancel_turn('stop-retry')
+            reply = pending.result(timeout=10)['result']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        home = next(self.work.glob('d-*'))
+        modes = [json.loads(line[len('call click '):])['delivery_mode']
+                 for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                 if line.startswith('call click ')]
+        self.assertEqual(modes, ['background'], modes)
+        self.assertEqual((reply['dispatched'], reply['reason']), (True, 'driver_error'), reply)
+        self.assertFalse((self.root / 'timeline').exists())
+        print('stopped_turn=no_foreground_retry')
+
+    def test_hints_name_only_tools_the_worker_has(self):
+        pid = finder()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        reply = self.dispatch('click', {'pid': pid, 'fixture_nudge': True}, workDir=str(self.work))['result']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(reply['content'], [{'type': 'text', 'text': 'Clicked.'}], reply)
+        self.assertEqual(reply['structuredContent'], {'effect': 'confirmed'}, reply)
+        print('run_steps_hints=dropped')
 
     def test_busy_worker_returns_busy_instead_of_waiting_for_owner(self):
         pid = finder()
@@ -1735,11 +2425,19 @@ open(sys.argv[2], 'w').write(reply.decode())
             first = pool.submit(self.dispatch, 'click', {'pid': pid}, workDir=str(self.work))
             wait_until(lambda: self.dialogs() == before + 1)
             second = pool.submit(self.dispatch, 'type_text', {'pid': pid}, workDir=str(self.work))
-            self.dialogs('mock-allow')
             replies = [first.result(timeout=10)['result'], second.result(timeout=10)['result']]
-        self.assertTrue(all(reply['dispatched'] for reply in replies), replies)
+        for reply in replies:
+            self.assertEqual(reply['reason'], 'waiting_for_owner', reply)
+            self.assertFalse(reply['dispatched'], reply)
         self.assertEqual(self.dialogs(), before + 1)
-        print('simultaneous_classes=one_dialog both_dispatched=1')
+
+        self.dialogs('mock-allow')
+        wait_until(lambda: 'value' in self.resolve('click', {'pid': pid}, action='resolve'))
+        for tool in ('click', 'type_text'):
+            reply = self.dispatch(tool, {'pid': pid}, workDir=str(self.work))['result']
+            self.assertTrue(reply['dispatched'], reply)
+        self.assertEqual(self.dialogs(), before + 1)
+        print('simultaneous_classes=one_dialog pending_refused=2 approved_dispatched=2')
 
     def test_driver_error_reaches_the_caller_with_its_body(self):
         pid = finder()
@@ -1769,6 +2467,36 @@ open(sys.argv[2], 'w').write(reply.decode())
         reply = self.dispatch('get_window_state', {'pid': pid}, workDir=str(self.work))['result']
         self.assertIsNone(reply['reason'])
         print('screen_locked=3 resumed=1')
+
+    def assert_locked_use_refusal(self, refusal, reason):
+        self.turn_guardian()
+        guardian = self.binary.parents[1] / 'Helpers/HyperNeo Locked Use.app/Contents/MacOS/hyperneo-locked-use'
+        guardian.write_text(f"#!/bin/sh\necho 'ended {refusal}'\nexit 2\n")
+        locked = self.dispatch_call('locked-use-setup', fixture_screen_locked=True)
+        self.assertEqual((locked['decision'], locked['reason'], locked['dispatched']),
+                         ('refused', reason, False))
+        self.assertEqual(self.call('status')['result']['state'], 'stopped')
+        setup = self.root / 'setup-requests'
+        if reason == 'screen_locked':
+            self.assertFalse(setup.exists())
+        else:
+            self.assertTrue(setup.exists(), f'{reason} did not request the setup window')
+            self.assertEqual(setup.read_text().splitlines(), ['show'])
+        print(f'{reason}: refused before dispatch, setup_requests={int(setup.exists())}')
+
+    def test_locked_use_reports_missing_plugin(self):
+        self.assert_locked_use_refusal('not_installed accessibility_required input_monitoring_required',
+                                       'locked_use_not_installed')
+
+    def test_locked_use_reports_missing_accessibility(self):
+        self.assert_locked_use_refusal('accessibility_required input_monitoring_required',
+                                       'locked_use_accessibility_required')
+
+    def test_locked_use_reports_missing_input_monitoring(self):
+        self.assert_locked_use_refusal('input_monitoring_required', 'locked_use_input_monitoring_required')
+
+    def test_locked_use_keeps_other_refusals_generic(self):
+        self.assert_locked_use_refusal('untrusted_owner', 'screen_locked')
 
     def test_a_full_window_screenshot_reaches_the_caller(self):
         pid = finder()

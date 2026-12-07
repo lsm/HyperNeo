@@ -1,5 +1,4 @@
 import { ChatErrorMessage, type ChatErrorDetails } from '../components/ChatErrorMessage.tsx';
-import type { NeoCardReply } from '@hyperneo/shared/types/neo-publication';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { SessionStore } from '../lib/session-store.ts';
 import { QuestionPrompt } from '../components/QuestionPrompt.tsx';
@@ -14,7 +13,10 @@ import {
   type NeoSessionMute,
   PendingAsk,
 } from './NeoPublicConversation.tsx';
-import type { NeoPublicConversation as PublicConversation } from './public-conversation.ts';
+import type {
+  NeoPublicationCardLine,
+  NeoPublicConversation as PublicConversation,
+} from './public-conversation.ts';
 
 type QuestionEpoch = Readonly<{ store: SessionStore; sessionId: string; toolUseId: string }>;
 type QuestionFailure = { epoch: QuestionEpoch; message: string };
@@ -36,11 +38,13 @@ export function NeoConversation({
   onOpenWork,
   onOpenSession,
   questions,
+  cardReplyLines,
 }: {
   store: SessionStore;
   questions?: NeoChatQuestionActions;
+  cardReplyLines?: ReadonlyMap<string, NeoPublicationCardLine | null>;
   onQuote?: (quote: NeoQuote) => void;
-  onOpenWork?: (anchor: string, cardReply?: NeoCardReply) => void;
+  onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
   mute?: NeoSessionMute;
   onEditUndelivered?: NeoEditUndelivered;
@@ -107,6 +111,7 @@ export function NeoConversation({
             onOpenWork={onOpenWork}
             onOpenSession={onOpenSession}
             questions={questions}
+            cardReplyLines={cardReplyLines}
           />
         )}
         {pendingAsks

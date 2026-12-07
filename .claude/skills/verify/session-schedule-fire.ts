@@ -12,7 +12,7 @@ async function rpc(name: string, input: unknown) {
   if (await child.exited) throw new Error(`RPC failed: ${name}`);
   return output.reply;
 }
-const created = await rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Scheduled reminder recipient' });
+const created = await rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Scheduled reminder recipient', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
 const sessionId = created.sessionId;
 if (!sessionId) throw new Error(JSON.stringify(created));
 const result = await rpc('schedule.session.create', {

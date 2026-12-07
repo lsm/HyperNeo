@@ -1,4 +1,5 @@
 export const WORK_OPERATION_NAMES = [
+  'work.activity.read',
   'work.adapters',
   'work.cleanup.sweep',
   'work.find',
@@ -7,6 +8,8 @@ export const WORK_OPERATION_NAMES = [
   'work.queue',
   'work.read',
   'work.reconfigure',
+  'work.remoteControl',
+  'work.remoteControl.hold',
   'work.rename',
   'work.send',
   'work.start',

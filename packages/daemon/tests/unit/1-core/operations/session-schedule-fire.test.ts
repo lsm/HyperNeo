@@ -93,7 +93,7 @@ describe('session schedule firing', () => {
         );
       if (history === 'ask' || history === 'todo') {
         const asks = new NeoAskTodoRepository(db);
-        const ask = asks.openAsk({
+        const ask = asks.openMatter({
           id: 'old-ask',
           sessionId: 'recipient',
           originMessageId: null,
@@ -244,7 +244,7 @@ describe('session schedule firing', () => {
       await reset();
     }
     await quiet();
-    const ask = asks.openAsk({
+    const ask = asks.openMatter({
       id: 'new-ask',
       sessionId: 'recipient',
       originMessageId: null,
@@ -314,6 +314,28 @@ describe('session schedule firing', () => {
       lastOutcome: 'source_gone',
     });
     expect(deliveries).toEqual([]);
+  });
+  test('a source that is not due yet skips the check and keeps the normal cadence', async () => {
+    let due = false;
+    scheduler.registerSource({
+      kind: 'waiting',
+      facts: async () => (due ? { digest: 'due', summary: 'Review now' } : 'not_due'),
+      message: (_id, change) => change.summary,
+    });
+    const row = create('waiting');
+    for (let check = 0; check < 3; check++) {
+      const skipped = await fire(row.id);
+      expect(skipped).toMatchObject({
+        status: 'active',
+        lastOutcome: 'skipped_not_due',
+        nextRunAt: now + 60000,
+      });
+      expect(skipped.pendingJobId).not.toBeNull();
+    }
+    expect(deliveries).toEqual([]);
+    due = true;
+    expect(await fire(row.id)).toMatchObject({ status: 'active', lastOutcome: 'fired' });
+    expect(deliveries.map((delivery) => delivery.text)).toEqual(['Review now']);
   });
   test('pause while facts are loading prevents delivery and cannot resurrect the schedule', async () => {
     const row = create();

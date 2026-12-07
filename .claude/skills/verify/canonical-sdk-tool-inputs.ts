@@ -77,7 +77,7 @@ try {
       for (const skill of [wrapper, guide, plugin]) await hub.request('skill.setEnabled', { id: skill.id, enabled: true });
     }
     const alias = name === 'reserved-runtime' ? 'hyperneo-operations' : 'frozen-browser';
-    const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: name, config: { model: 'haiku', provider: 'anthropic', sdkToolsPreset: ['Read'], tools: { disabledSkills: on ? [wrapper.id, guide.id, plugin.id] : [] } } });
+    const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: name, config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off', sdkToolsPreset: ['Read'], tools: { disabledSkills: on ? [wrapper.id, guide.id, plugin.id] : [] } } });
     const selection: SessionToolSelection = { version: 1, choices: { [`mcp:${server.id}`]: { selected: on, aliases: [alias] }, [`skill:${guide.id}`]: { selected: on }, [`skill:${plugin.id}`]: { selected: on } } };
     const snapshot = app.db.captureSessionRuntimeSettings(sessionId)!;
     assert.equal(await app.db.casSessionRuntimeSettings(snapshot, { toolSelection: selection }), 'won');

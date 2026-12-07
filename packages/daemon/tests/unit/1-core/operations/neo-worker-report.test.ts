@@ -33,12 +33,14 @@ import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
+import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expireMailboxEntries } from '../../../../src/lib/mailbox/expire.ts';
 import { MAX_IMAGE_BASE64_SIZE } from '../../../../src/lib/session/message-persistence.ts';
 import { vi } from 'vitest';
+import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 
 async function setup() {
   const db = await createTestDb();
@@ -69,7 +71,7 @@ async function setup() {
     new InternalEventBus<DaemonInternalEventMap>()
   );
   service.repo.reserveBinding({ sessionId: 'neo', projectId: null, kind: 'neo' });
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -289,7 +291,7 @@ test.each(['dead', 'expired', 'cleaned'] as const)(
       expect(recovered).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
       expect(recovered).not.toEqual(first);
       expect(service.todos.listQuestions('ask')).toHaveLength(0);
-      expect(service.todos.getTodo('todo')?.blockedBy).toBe('needs-human');
+      expect(service.todos.getTodo('todo')?.state).toBe('doing');
       expect(jobs.listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })).toHaveLength(1);
       expect(await send(input)).toEqual(recovered);
       const second = jobs.listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })[0];
@@ -377,8 +379,8 @@ test('quiet worker blockers reach Neo, not a card, with one durable wake across 
     expect(first).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
     expect(service.todos.listQuestions('ask')).toHaveLength(0);
     expect(service.todos.getTodo('todo')).toMatchObject({
-      state: 'blocked',
-      blockedBy: 'needs-human',
+      state: 'doing',
+      blockedBy: null,
     });
     const repeats = await Promise.all(
       Array.from({ length: 8 }, () => send({ ...input, text: 'Repeated blocker' }))
@@ -406,7 +408,10 @@ test('only Neo turns a worker question into a card, in its own words, keeping th
   try {
     await send(input);
     expect(service.todos.listQuestions('ask')).toEqual([]);
-    expect(service.todos.getTodo('todo')?.nextAction).toContain('relay the question');
+    expect(service.todos.getTodo('todo')).toMatchObject({
+      state: 'doing',
+      report: 'Original blocker report',
+    });
     const wake = db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo' });
     expect(JSON.stringify(wake)).toContain('neo.question.ask with kind relay');
     const words = { todoId: 'todo', title: 'Deploy where?', options: ['Staging', 'Production'] };
@@ -423,12 +428,16 @@ test('only Neo turns a worker question into a card, in its own words, keeping th
   }
 });
 
-test('a staged question tells a zh-Hans human the next step in Chinese', async () => {
+test('a worker question in the configured locale reaches Neo', async () => {
   const { db, service, send } = await setup();
   try {
     db.updateGlobalSettings({ language: 'zh-Hans' });
-    await send({ ...input, question: { ...input.question, language: 'zh-Hans' } });
-    expect(service.todos.getTodo('todo')?.nextAction).toBe('Neo 需要回复工人,或把问题转给人。');
+    await send({
+      ...input,
+      question: { ...input.question, language: 'zh-Hans' },
+    });
+    const wake = db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo' });
+    expect(JSON.stringify(wake)).toContain(input.question.title);
   } finally {
     service.dispose();
     db.close();
@@ -632,7 +641,7 @@ test('an old open card is reused and a failed wake rolls the new card and hold b
     );
     expect(await send(input)).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
     expect(service.todos.listQuestions('ask').map((q) => q.id)).toEqual([old.id]);
-    expect(service.todos.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(service.todos.getTodo('todo')?.blockedBy).toBe('waiting');
     expect(
       db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })
     ).toHaveLength(1);
@@ -671,7 +680,8 @@ test('a hold arriving during the runner status lookup prevents a stale reminder'
             service.todos.getTodo('todo')!,
             {
               state: 'blocked',
-              blockedBy: 'needs-human',
+              blockedBy: 'waiting',
+              wait: { since: 2 },
               blockedReason: 'Choose',
               nextAction: 'Answer',
             },
@@ -699,7 +709,7 @@ test('a hold arriving during the runner status lookup prevents a stale reminder'
     await runner.refresh((message, error) => {
       throw new Error(`${message}: ${error}`);
     });
-    expect(service.todos.getTodo('todo')?.blockedBy).toBe('needs-human');
+    expect(service.todos.getTodo('todo')?.blockedBy).toBe('waiting');
     expect(sends).toEqual([]);
   } finally {
     service.dispose();
@@ -757,10 +767,11 @@ test('repeating a large ambiguous report shares one wake despite fresh published
   }
 });
 
-test('a question from a session with no open todo becomes a Neo todo that wakes Neo again at 1 h', async () => {
+test('a question from a session with no open todo appears on Neo’s recurring turn list', async () => {
   const { db, service, send } = await setup();
   const now = Date.now();
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+  const gateway = gatewayFor(db.getDatabase());
   const sweep = createNeoAttentionSweep({
     sessions: service.todoSessions,
     packs: () => [],
@@ -779,6 +790,7 @@ test('a question from a session with no open todo becomes a Neo todo that wakes 
     failed: (_event, error) => {
       throw error;
     },
+    turns: neoTurnEffects(service.todos, gateway.run.bind(gateway)),
   });
   const wakes = () =>
     db
@@ -792,21 +804,24 @@ test('a question from a session with no open todo becomes a Neo todo that wakes 
       'stranger'
     );
     expect(sent).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
-    const asks = service.todos.listOpenAsks().filter((ask) => ask.id !== 'ask');
+    const asks = service.todos.listOpenMatters().filter((ask) => ask.id !== 'ask');
     expect(asks).toHaveLength(1);
     const [request] = service.todos.listTodos(asks[0].id);
     expect(request).toMatchObject({ title: 'Close the merged todo', state: 'todo' });
     expect(request.approvedAt).not.toBeNull();
-    await sweep(now + 30 * 60_000);
     const before = wakes().length;
+    await sweep(now + 30 * 60_000);
+    expect(wakes()).toHaveLength(before + 1);
+    expect(wakes().at(-1)).toContain('Steps waiting on your next move');
+    expect(wakes().at(-1)).toContain(`(${request.id}): it is ready and the daemon cannot start it`);
     await sweep(now + 60 * 60_000);
-    expect(wakes().length).toBe(before + 1);
-    expect(wakes().at(-1)).toContain('is a request from session stranger waiting for your answer');
-    expect(wakes().at(-1)).not.toContain('Write the instruction and start it');
+    expect(wakes()).toHaveLength(before + 2);
+    expect(wakes().at(-1)).toContain('Steps waiting on your next move');
+    expect(wakes().at(-1)).toContain(`(${request.id}): it is ready and the daemon cannot start it`);
     expect(
       await send({ to: 'neo', kind: 'question', text: 'Which region should I use?' }, 'worker')
     ).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
-    expect(service.todos.listOpenAsks().filter((ask) => ask.id !== 'ask')).toHaveLength(1);
+    expect(service.todos.listOpenMatters().filter((ask) => ask.id !== 'ask')).toHaveLength(1);
   } finally {
     clock.mockRestore();
     service.dispose();
@@ -823,7 +838,7 @@ test('a request names its ask on the session message, and a worker report on an 
       .map((job) => JSON.stringify(job.payload));
   try {
     await send({ to: 'neo', kind: 'question', text: 'Label the pull request' }, 'stranger');
-    const [ask] = service.todos.listOpenAsks().filter((item) => item.id !== 'ask');
+    const [ask] = service.todos.listOpenMatters().filter((item) => item.id !== 'ask');
     const request = delivered().find((text) => text.includes('Label the pull request'));
     expect(request).toContain(`from-session=\\"stranger\\" ask=\\"${ask.id}\\"`);
     await send({ to: 'neo', kind: 'question', text: 'Which region should I use?' }, 'worker');
@@ -844,7 +859,7 @@ test('a request todo names its sender, and a repeat after Neo closes it records 
   const records = () => ({
     receipts: count('SELECT COUNT(*) AS n FROM message_send_receipts'),
     mailbox: count("SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'mailbox'"),
-    asks: count('SELECT COUNT(*) AS n FROM neo_asks'),
+    asks: count('SELECT COUNT(*) AS n FROM neo_matters'),
     todos: count('SELECT COUNT(*) AS n FROM neo_todos'),
   });
   try {
@@ -859,7 +874,7 @@ test('a request todo names its sender, and a repeat after Neo closes it records 
     const { messageId } = first.value as {
       messageId: `${string}-${string}-${string}-${string}-${string}`;
     };
-    const [ask] = service.todos.listOpenAsks().filter((item) => item.id !== 'ask');
+    const [ask] = service.todos.listOpenMatters().filter((item) => item.id !== 'ask');
     const [todo] = service.todos.listTodos(ask.id);
     expect(todo.named).toEqual({ requestFrom: 'stranger' });
     const job = db.getJobQueueRepo().dequeue('mailbox')[0];
@@ -916,7 +931,7 @@ test('a retried request whose todo failed to record records it on the retry, wak
       kind: 'completed',
       value: { kind: 'accepted' },
     });
-    const asks = service.todos.listOpenAsks().filter((ask) => ask.id !== 'ask');
+    const asks = service.todos.listOpenMatters().filter((ask) => ask.id !== 'ask');
     expect(asks).toHaveLength(1);
     expect(service.todos.listTodos(asks[0].id)).toHaveLength(1);
     expect(wakes()).toHaveLength(1);
@@ -984,7 +999,7 @@ async function replySetup(forward: RemoteSendForwarder) {
       messageId: 'request-message',
       now: 1,
     });
-    const [ask] = service.todos.listOpenAsks();
+    const [ask] = service.todos.listOpenMatters();
     const [todo] = service.todos.listTodos(ask.id);
     const closed = await gatewayFor(db.getDatabase()).run(neoTodoMutations, {
       input: { kind: 'done', todoId: todo.id, reason: 'Merged' },
@@ -1164,7 +1179,7 @@ test('the settle reply keeps its own key apart from the close reply, also throug
       messageId: 'request-message',
       now: 1,
     });
-    const [ask] = service.todos.listOpenAsks();
+    const [ask] = service.todos.listOpenMatters();
     const [request] = service.todos.listTodos(ask.id);
     service.todos.addTodo(
       'label',
@@ -1181,7 +1196,7 @@ test('the settle reply keeps its own key apart from the close reply, also throug
       { state: 'done', reason: 'Labelled', finishedAt: start },
       start
     );
-    service.todos.settleAsk(service.todos.getAsk(ask.id)!, 'done', 'All done', start);
+    service.todos.settleMatter(service.todos.getMatter(ask.id)!, 'done', 'All done', start);
     const queue = db.getJobQueueRepo();
     const deliver = async () => {
       const kinds: string[] = [];
@@ -1226,7 +1241,7 @@ test('seven answers to one sender within a minute all arrive; the rate-limited o
         messageId: `request-message-${i}`,
         now: 1,
       });
-      const ask = service.todos.listOpenAsks().find((item) => item.title === `Request ${i}`)!;
+      const ask = service.todos.listOpenMatters().find((item) => item.title === `Request ${i}`)!;
       const [todo] = service.todos.listTodos(ask.id);
       await gatewayFor(db.getDatabase()).run(neoTodoMutations, {
         input: { kind: 'done', todoId: todo.id, reason: 'Merged' },
@@ -1272,7 +1287,7 @@ test('a lost answer wakes Neo even under an open ask card, and a replayed job wa
       messageId: 'request-message',
       now: 1,
     });
-    const [ask] = service.todos.listOpenAsks();
+    const [ask] = service.todos.listOpenMatters();
     const [todo] = service.todos.listTodos(ask.id);
     service.todos.askQuestion(
       'shared',
@@ -1299,6 +1314,167 @@ test('a lost answer wakes Neo even under an open ask card, and a replayed job wa
     expect(wakes('did not reach session gone')).toHaveLength(1);
   } finally {
     clock.mockRestore();
+    service.dispose();
+    db.close();
+  }
+});
+
+test('a checker pass records the plan check when the plan has no recorded doer', async () => {
+  const { db, service, send } = await setup();
+  try {
+    const plan = service.todos.addTodo(
+      'plan',
+      'ask',
+      {
+        title: 'Plan',
+        doneWhen: 'Planned',
+        instruction: null,
+        check: null,
+        named: null,
+      },
+      3
+    );
+    db.getDatabase().prepare("UPDATE neo_todos SET plan = 1 WHERE id = 'plan'").run();
+    service.todos.addTodo(
+      'step',
+      'ask',
+      {
+        title: 'Step',
+        doneWhen: 'Built',
+        instruction: null,
+        check: null,
+        named: null,
+        dependsOn: [plan.id],
+      },
+      3
+    );
+    const deliveries = new WorkDeliveryInputRepository(db.getDatabase());
+    const checker = await deliveries.accept(
+      plan.id,
+      'session:neo',
+      {
+        verb: 'start',
+        adapter: 'hyperneo',
+        place: { machine: 'test', name: 'Test' },
+        planStepIds: ['step'],
+      },
+      'Check the plan',
+      4
+    );
+    await deliveries.recordOutcome(
+      checker,
+      { ref: { adapter: 'hyperneo', id: 'checker' }, model: 'checker-model' },
+      5
+    );
+
+    await send(
+      {
+        to: 'neo',
+        text: 'Plan passes',
+        check: { verdict: 'pass', stepIds: ['step'] },
+      },
+      'checker'
+    );
+
+    expect(service.todos.getTodo(plan.id)?.planCheck).toMatchObject({
+      session: 'checker',
+      model: 'checker-model',
+      stepIds: ['step'],
+    });
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
+
+test("a done report's remaining lands on the named todo only from that todo's doer", async () => {
+  const { db, service, send } = await setup();
+  try {
+    const sql = db.getDatabase();
+    sql
+      .prepare(
+        "INSERT INTO neo_todo_roles (todo_id, role, adapter, id, at) VALUES ('todo', 'do', 'hyperneo', 'worker', 2)"
+      )
+      .run();
+    service.todos.addTodo(
+      'other',
+      'ask',
+      { title: 'Other', doneWhen: 'Done', instruction: null, check: null, named: null },
+      3
+    );
+    const remaining = (id: string) =>
+      JSON.parse(
+        (
+          sql.prepare('SELECT remaining_json AS json FROM neo_todos WHERE id = ?').get(id) as {
+            json: string | null;
+          }
+        ).json ?? 'null'
+      );
+
+    const stranger = await send(
+      { to: 'neo', kind: 'done', text: 'Done', remaining: { todoId: 'todo', items: [] } },
+      'stranger'
+    );
+    expect(stranger.kind).toBe('completed');
+    expect(remaining('todo')).toBeNull();
+
+    const elsewhere = await send({
+      to: 'peer',
+      kind: 'done',
+      text: 'Done',
+      remaining: { todoId: 'todo', items: [] },
+    });
+    expect(elsewhere.kind).toBe('completed');
+    expect(remaining('todo')).toBeNull();
+
+    const refusedCheck = await send({
+      to: 'neo',
+      kind: 'done',
+      text: 'First PR merged and the plan passes',
+      check: { verdict: 'pass', stepIds: ['step'] },
+      remaining: { todoId: 'todo', items: ['next PR'] },
+    });
+    expect(refusedCheck).toEqual({
+      kind: 'completed',
+      value: { kind: 'rejected', reason: 'no_check_delivery' },
+    });
+    expect(remaining('todo')).toBeNull();
+
+    await send({
+      to: 'neo',
+      kind: 'done',
+      text: 'First PR merged',
+      remaining: { todoId: 'todo', items: ['next PR'] },
+    });
+    expect(remaining('todo')).toMatchObject({ report: { session: 'worker', items: ['next PR'] } });
+    expect(remaining('todo').report.at).toBeNumber();
+    expect(remaining('other')).toBeNull();
+
+    await send({
+      to: 'neo',
+      kind: 'done',
+      text: 'All done',
+      remaining: { todoId: 'todo', items: [] },
+    });
+    expect(remaining('todo')).toMatchObject({ report: { session: 'worker', items: [] } });
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
+
+test('remaining is refused on a report that is not kind done', async () => {
+  const { db, service, send } = await setup();
+  try {
+    const result = await send({
+      to: 'neo',
+      kind: 'blocked',
+      text: 'Stuck',
+      remaining: { todoId: 'todo', items: [] },
+    });
+    expect(result).toMatchObject({ kind: 'failed', code: 'invalid_input' });
+    expect(JSON.stringify(result)).toContain('remaining requires kind done');
+  } finally {
     service.dispose();
     db.close();
   }

@@ -82,6 +82,29 @@ The helper saves coding-daemon-merge-sweep.json and the exact CLI invocation log
 stops its daemon and preserves evidence before the wrapper removes synthetic data.
 No GUI, live GitHub merge or installed daemon deployment is exercised.
 
+Run the helper with `plan-readiness` to verify the coding pack's readiness
+read. It returns the exact head for an open design that is waiting for human
+sign-off under either daemon or owner merge. Missing CI data, a changed head
+and stale bot approval hold readiness. Closing the PR gives a terminal
+reason. After a daemon merge, readiness reads the head from the persisted
+merge receipt even after its notification was sent. Check the invocation
+log for zero merge commands from this journey.
+
+Run the same helper with `plan-breakdown` to verify the automatic breakdown of
+an implementation plan. The design still needs sign-off when the worker starts.
+Replaying the sweep and restarting the daemon with the same database preserve
+one job. A moved head rejects the old worker's report even if the ledger changes
+after readiness was read. The next sweep stops the old worker and starts one
+worker for the new head. Cyclic drafts and drafts with invalid
+completion checks, duplicate PR claims or more than 20 steps or dependencies
+per step are refused in full. A valid draft derives its completion
+criteria from the pack, records its dependencies and finishes the breakdown
+while the design is open. The replacement worker submits the valid draft
+through the CLI session door with `hyperneo send --breakdown`. A step with a PR
+in a different repository keeps that repository for worker placement.
+The scheduler and send operation are real. GitHub and work-driver responses
+are synthetic, so the journey does not run a model.
+
 Add `zero-required` to reproduce repositories whose reported CI is not required.
 The fake CLI must return exit 1, empty stdout, and the exact
 `no required checks reported on the 'fixture' branch` stderr. The real facts
@@ -293,6 +316,14 @@ make no GitHub calls because the ledger's `updatedAt` and state did not change.
 After the synthetic list reports a newer `updatedAt` with the review on the head,
 the next sweep reads fresh facts and merges once. Facts outside the list
 (review threads) are still refreshed after ten minutes.
+
+Run `merge-status-settles` with the same wrapper to reproduce a PR whose ledger
+is already approved and green while GitHub still reports `BLOCKED`. Run again
+with the additional `unknown` argument for `UNKNOWN` merge status with a
+`MERGEABLE` conflict check. The first sweep must hold. Change only GitHub's merge
+status to `CLEAN` and advance one five-minute sweep. The daemon must run one
+SHA-pinned squash, confirm it and preserve preferences even though the head,
+ledger state and update timestamp are unchanged.
 
 Add `label-invalidation-race` to pause a synthetic GitHub label read, remove the
 label through the real human-merge operation, then release the stale read. The

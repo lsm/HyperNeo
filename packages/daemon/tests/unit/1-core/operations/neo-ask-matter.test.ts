@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
-  createNeoAskRecordOperations,
-  neoAskMatterRefusal,
-} from '../../../../src/lib/neo/ask-record-operations.ts';
-import { codingAskMatter } from '../../../../src/lib/neo/packs/coding/ask-prs.ts';
+  createNeoMatterRecordOperations,
+  neoMatterKeyRefusal,
+} from '../../../../src/lib/neo/matter-record-operations.ts';
+import { codingMatterKey } from '../../../../src/lib/neo/packs/coding/ask-prs.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
@@ -25,7 +25,7 @@ function setup() {
   const store = new NeoAskTodoRepository(db);
   const unused = async () => ({ ok: false as const, reason: 'unused' });
   const ops = Object.fromEntries(
-    createNeoAskRecordOperations(
+    createNeoMatterRecordOperations(
       store,
       new NeoTodoSessionRepository(db),
       {
@@ -41,7 +41,7 @@ function setup() {
       () => [],
       () =>
         createTodoCheckPacks(db).map((pack) =>
-          pack.id === 'coding' ? { ...pack, matter: codingAskMatter } : pack
+          pack.id === 'coding' ? { ...pack, matterKey: codingMatterKey } : pack
         ),
       () => null,
       undefined,
@@ -51,20 +51,23 @@ function setup() {
   const call = async (name: string, input: unknown, caller = as('neo-a')) =>
     (await ops[name].execute(ops[name].inputSchema.parse(input), caller)) as Receipt;
   const open = (title: string, request: string, caller?: OperationCaller) =>
-    call('neo.ask.propose', { title, request }, caller);
+    call('neo.ask.propose', { title, sourcePlan: null, request }, caller);
   return { db, store, call, open };
 }
 
-describe('codingAskMatter', () => {
+describe('codingMatterKey', () => {
   test('one pull request or issue is the key, however the ask writes it', () => {
     const key = 'synthetic/proof#7';
-    expect(codingAskMatter({ title: 'Review', request: `Please review ${pull}` })).toBe(key);
-    expect(codingAskMatter({ title: 'Check Synthetic/Proof#7', request: 'Look at it' })).toBe(key);
+    expect(codingMatterKey({ title: 'Review', request: `Please review ${pull}` })).toBe(key);
+    expect(codingMatterKey({ title: 'Check Synthetic/Proof#7', request: 'Look at it' })).toBe(key);
     expect(
-      codingAskMatter({ title: 'Review synthetic/proof#7', request: `It is ${pull} again` })
+      codingMatterKey({
+        title: 'Review synthetic/proof#7',
+        request: `It is ${pull} again`,
+      })
     ).toBe(key);
     expect(
-      codingAskMatter({
+      codingMatterKey({
         title: 'Triage',
         request: 'See https://github.com/synthetic/proof/issues/9',
       })
@@ -72,17 +75,20 @@ describe('codingAskMatter', () => {
   });
 
   test('an ask that names no reference, or several, has no key', () => {
-    expect(codingAskMatter({ title: 'Tidy the notes', request: 'Step #7 is stale' })).toBeNull();
+    expect(codingMatterKey({ title: 'Tidy the notes', request: 'Step #7 is stale' })).toBeNull();
     expect(
-      codingAskMatter({ title: 'Compare', request: `${pull} against synthetic/proof#8` })
+      codingMatterKey({
+        title: 'Compare',
+        request: `${pull} against synthetic/proof#8`,
+      })
     ).toBeNull();
   });
 
   test('a short form names the pull request in the ask’s own repository', () => {
     const repos = ['synthetic/proof'];
     for (const request of ['Review proof#7', 'Merge Proof#7 now', 'Merge #7', 'Look at PR #7'])
-      expect(codingAskMatter({ title: 'Handle it', request }, repos)).toBe('synthetic/proof#7');
-    expect(codingAskMatter({ title: 'Review proof#7', request: `It is ${pull}` }, repos)).toBe(
+      expect(codingMatterKey({ title: 'Handle it', request }, repos)).toBe('synthetic/proof#7');
+    expect(codingMatterKey({ title: 'Review proof#7', request: `It is ${pull}` }, repos)).toBe(
       'synthetic/proof#7'
     );
   });
@@ -90,27 +96,28 @@ describe('codingAskMatter', () => {
   test('a short form with leading zeros is the same pull request as the full form', () => {
     const repos = ['synthetic/proof'];
     for (const request of ['Review proof#007', 'Merge #007', 'Look at PR #007'])
-      expect(codingAskMatter({ title: 'Handle it', request }, repos)).toBe('synthetic/proof#7');
+      expect(codingMatterKey({ title: 'Handle it', request }, repos)).toBe('synthetic/proof#7');
     expect(
-      codingAskMatter({ title: 'Review synthetic/proof#7', request: 'Merge PR #007' }, repos)
+      codingMatterKey({ title: 'Review synthetic/proof#7', request: 'Merge PR #007' }, repos)
     ).toBe('synthetic/proof#7');
   });
 
   test('a short form that fits no project repository, or more than one, has no key', () => {
     const ask = (request: string) => ({ title: 'Handle it', request });
-    expect(codingAskMatter(ask('Merge #7'), [])).toBeNull();
-    expect(codingAskMatter(ask('Merge #7'), ['synthetic/proof', 'synthetic/other'])).toBeNull();
-    expect(codingAskMatter(ask('Review other#7'), ['synthetic/proof'])).toBeNull();
-    expect(codingAskMatter(ask('Review proof#7'), ['synthetic/proof', 'mirror/proof'])).toBeNull();
-    expect(codingAskMatter(ask(`Merge #8 after ${pull}`), ['synthetic/proof'])).toBeNull();
+    expect(codingMatterKey(ask('Merge #7'), [])).toBeNull();
+    expect(codingMatterKey(ask('Merge #7'), ['synthetic/proof', 'synthetic/other'])).toBeNull();
+    expect(codingMatterKey(ask('Review other#7'), ['synthetic/proof'])).toBeNull();
+    expect(codingMatterKey(ask('Review proof#7'), ['synthetic/proof', 'mirror/proof'])).toBeNull();
+    expect(codingMatterKey(ask(`Merge #8 after ${pull}`), ['synthetic/proof'])).toBeNull();
   });
 });
 
-describe('neoAskMatterRefusal', () => {
-  const packs = [{}, { matter: (ask: { title: string }) => ask.title.split(' ')[0] || null }];
+describe('neoMatterKeyRefusal', () => {
+  const packs = [{}, { matterKey: (ask: { title: string }) => ask.title.split(' ')[0] || null }];
   const stored = (id: string, title: string, createdAt: number) => ({
     id,
     title,
+    sourcePlan: null,
     request: 'Synthetic request',
     projectId: null,
     createdAt,
@@ -118,7 +125,7 @@ describe('neoAskMatterRefusal', () => {
 
   test('names the oldest open ask with the same key and its id', () => {
     const open = [stored('late', 'alpha again', 3), stored('first', 'alpha one', 1)];
-    const reason = neoAskMatterRefusal(
+    const reason = neoMatterKeyRefusal(
       { title: 'alpha two', request: 'More', projectId: null },
       open,
       packs
@@ -130,13 +137,13 @@ describe('neoAskMatterRefusal', () => {
   test('a different key, or no pack with a key, refuses nothing', () => {
     const open = [stored('first', 'alpha one', 1)];
     expect(
-      neoAskMatterRefusal({ title: 'beta one', request: 'More', projectId: null }, open, packs)
+      neoMatterKeyRefusal({ title: 'beta one', request: 'More', projectId: null }, open, packs)
     ).toBeNull();
     expect(
-      neoAskMatterRefusal({ title: 'alpha two', request: 'More', projectId: null }, open, [{}])
+      neoMatterKeyRefusal({ title: 'alpha two', request: 'More', projectId: null }, open, [{}])
     ).toBeNull();
     expect(
-      neoAskMatterRefusal({ title: 'alpha two', request: 'More', projectId: null }, [], packs)
+      neoMatterKeyRefusal({ title: 'alpha two', request: 'More', projectId: null }, [], packs)
     ).toBeNull();
   });
 });
@@ -151,18 +158,18 @@ describe('neo.ask.propose', () => {
       ok: false,
       reason: `ask_open: "Review the fix" (${first.ask.id}) is already open for synthetic/proof#7. Add the todos to that ask with neo.todo.add; open another only after it is settled.`,
     });
-    expect(store.listOpenAsks().map((ask) => ask.id)).toEqual([first.ask.id]);
+    expect(store.listOpenMatters().map((ask) => ask.id)).toEqual([first.ask.id]);
   });
 
   test('two asks for the same pull request opened at once leave one open ask', async () => {
     const { call, store } = setup();
     const both = await Promise.all(
       ['Review the fix', 'Deploy the fix'].map((title) =>
-        call('neo.ask.propose', { title, request: `Handle ${pull}` })
+        call('neo.ask.propose', { title, sourcePlan: null, request: `Handle ${pull}` })
       )
     );
-    const [opened] = store.listOpenAsks();
-    expect(store.listOpenAsks()).toHaveLength(1);
+    const [opened] = store.listOpenMatters();
+    expect(store.listOpenMatters()).toHaveLength(1);
     expect(both.map((result) => result.ok).sort()).toEqual([false, true]);
     expect(both.find((result) => !result.ok)).toEqual({
       ok: false,
@@ -184,7 +191,7 @@ describe('neo.ask.propose', () => {
     expect((await open('Review the next', 'Review synthetic/proof#8')).ok).toBe(true);
     expect((await open('Tidy the notes', 'No reference here')).ok).toBe(true);
     expect((await open('Their review', `Review ${pull}`, as('neo-b'))).ok).toBe(true);
-    expect(store.listOpenAsks()).toHaveLength(4);
+    expect(store.listOpenMatters()).toHaveLength(4);
   });
 
   test('the pull request can be asked about again once the first ask is settled', async () => {

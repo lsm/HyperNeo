@@ -166,7 +166,7 @@ describe('Claude Desktop mods runtime', () => {
     await writeFile(`${file}.owner.lock`, '2147483647');
     await writeFile(file, 'stale pointer', { mode: 0o600 });
     runtime = (await createClaudeDesktopModsRuntime(deps))!;
-    expect(await readFile(`${file}.owner.lock`, 'utf8')).toBe(String(process.pid));
+    expect(Number.parseInt(await readFile(`${file}.owner.lock`, 'utf8'), 10)).toBe(process.pid);
     expect((await send()).status).toBe(200);
   });
 

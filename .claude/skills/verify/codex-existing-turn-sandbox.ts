@@ -86,7 +86,7 @@ try {
       newId: () => crypto.randomUUID(), desktopRunning: async () => false,
       spawn: () => { throw new Error('Unexpected offline CLI fallback'); },
     } as unknown as CodexDesktopAdapterDeps;
-    observed.delivery = await queueCodexMessage({ thread: { id, folder: worker, title: 'Synthetic old worker', archived: 0, updatedAt: 1, rolloutPath: started.thread.path }, roots: [] }, 'Run the synthetic probe.', deps, 'queue');
+    observed.delivery = await queueCodexMessage({ thread: { id, folder: worker, title: 'Synthetic old worker', archived: 0, updatedAt: 1, rolloutPath: started.thread.path, approvalMode: 'never' }, roots: [] }, 'Run the synthetic probe.', deps, 'queue');
     assert.equal((observed.delivery as { ok: boolean }).ok, true, JSON.stringify(observed.delivery));
   }
   await wait(() => existsSync(started.thread.path) && readFileSync(started.thread.path, 'utf8').includes('task_complete'));

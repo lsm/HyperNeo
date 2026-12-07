@@ -46,7 +46,7 @@ try {
   const write = createNeoWorkerQuestionWriter(store, sessions, () => 'en', async (ref) => ({ ...ref, name: ref.id, label: ref.id, provider: 'Synthetic', link: null }));
   const seed = async (id: string, adapter: string, worker: string, daemon?: string) => {
     const askId = `synthetic-ask:${id}`;
-    store.openAsk({ id: askId, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: 1 });
+    store.openMatter({ id: askId, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: 1 });
     const todo = store.addTodo(id, askId, { title: id, doneWhen: 'Done', instruction: null, check: null, named: null }, Date.now());
     const ref = { adapter, id: worker, ...(daemon ? { daemon } : {}) };
     sessions.bind(todo.id, ref, Date.now());
@@ -76,8 +76,9 @@ try {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
   assert.equal(first, 'answer-returned', 'an unrelated pending route must not delay this human answer RPC');
   assert.equal(observed.target.answerDelivery[0].state, 'pending');
-  assert.equal(store.getTodo('target')?.blockedBy, 'needs-human');
-  assert.equal(store.getTodo('unrelated')?.blockedBy, 'needs-human');
+  assert.equal(observed.unrelated.answerDelivery[0].receipt, null);
+  assert.equal(store.getTodo('target')?.state, 'doing');
+  assert.equal(store.getTodo('unrelated')?.state, 'doing');
   console.log('PASS: answer RPC returns without starting an unrelated unavailable worker');
 } finally {
   release();

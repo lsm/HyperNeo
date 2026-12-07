@@ -116,4 +116,65 @@ describe('NeoMemoryRepository', () => {
     expect(await repo.read('pr-size')).toBeNull();
     expect(await repo.search('pull request', 3)).toEqual([]);
   });
+
+  test('injection recalls a memory from its closest sentence among the first four', async () => {
+    const db = new Database(':memory:');
+    runMigration542(db);
+    runMigration543(db);
+    const vectors = new NeoMemoryRepository(gatewayFor(db), () => ({
+      model: 'sentences',
+      dimensions: 2,
+      embedQuery: (text) =>
+        new Float32Array(
+          text === '测试！' ? [1, 0] : text === '海洋。' || text.length > 100 ? [0, 1] : [-1, 0]
+        ),
+      embedPassage: (text) => new Float32Array(text.startsWith('ci') ? [1, 0] : [0, 1]),
+    }));
+    await vectors.save({ key: 'ci', content: 'Build checks run remotely.' });
+    await vectors.save({ key: 'sea', content: 'Meet by the coast.' });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const message = '鸟类。测试！软件？雨季。海洋。';
+    const longFirstSentence = `${'鸟类'.repeat(250)}。测试！软件？雨季。海洋。`;
+    for (const query of [message, longFirstSentence]) {
+      expect((await vectors.searchForInjection(query, 3, 300)).map((m) => m.key)).toEqual(['ci']);
+    }
+    expect(await vectors.search(message, 3)).toEqual([]);
+  });
+
+  test('injection waits for a semantic hit past 300 ms', async () => {
+    const db = new Database(':memory:');
+    runMigration542(db);
+    runMigration543(db);
+    const vector = new Float32Array([1, 0]);
+    const slow = new NeoMemoryRepository(gatewayFor(db), () => ({
+      model: 'slow-start',
+      dimensions: 2,
+      embedQuery: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        return vector;
+      },
+      embedPassage: () => vector,
+    }));
+    await slow.save({ key: 'ci', content: 'Build checks run remotely.' });
+    expect((await slow.searchForInjection('测试在哪里跑', 3)).map((m) => m.key)).toEqual(['ci']);
+  });
+
+  test('injection search answers from keywords when the vector arm is slow', async () => {
+    const db = new Database(':memory:');
+    runMigration542(db);
+    runMigration543(db);
+    const slow = new NeoMemoryRepository(gatewayFor(db), () => ({
+      model: 'stuck',
+      dimensions: 4,
+      embedQuery: () => new Promise<Float32Array>(() => {}),
+      embedPassage: () => new Promise<Float32Array>(() => {}),
+    }));
+    await slow.save({ key: 'ci-runs-tests', content: 'Let CI run the daemon tests.' });
+    const started = Date.now();
+    expect(
+      (await slow.searchForInjection('where do daemon tests run', 3, 50)).map((m) => m.key)
+    ).toEqual(['ci-runs-tests']);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
 });

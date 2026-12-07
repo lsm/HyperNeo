@@ -114,6 +114,20 @@ describe('authored publication client', () => {
     });
   });
 
+  it('preserves an optional card reference through the publication reader', async () => {
+    const card = { askId: 'ask-plan', questionId: 'confirm-plan' };
+    const row = { ...item(), card };
+    const io = transport(response([row]));
+    expect(await readNeoPublications({ conversationId, after: 0 }, io.getHub, current)).toEqual({
+      state: 'ready',
+      items: [row],
+      nextAfter: 1,
+    });
+    expect(
+      presentPublicationPage(response([{ ...item(), card: { askId: 'ask-plan' } }]), page)
+    ).toEqual({ reason: { state: 'unavailable' } });
+  });
+
   it('preserves the speaker and rejects an unknown one', () => {
     const row = { ...item(), publishedBy: 'neo' };
     expect(presentPublicationPage(response([row]), page)).toEqual({

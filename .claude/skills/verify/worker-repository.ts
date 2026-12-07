@@ -60,7 +60,7 @@ try {
   db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', ?, '2026-11-08T00:00:00Z', '2026-11-08T00:00:00Z', 'active', '{}', '{}')").run(sender, run);
   new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({ id: 'ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Repository admission', request: 'Use the correct repository', createdAt: 1 });
+  todos.openMatter({ id: 'ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Repository admission', sourcePlan: null, request: 'Use the correct repository', createdAt: 1 });
   const production = app.sessionManager.getOperationRegistry();
   const remoteRef = { adapter: 'claude-desktop', id: 'local_synthetic_worker', daemon: 'synthetic-remote-owner' };
   const remoteFolder = '/synthetic/remote-repository';
@@ -103,9 +103,9 @@ try {
     return result;
   };
   const check = { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/example/repo/pull/1'] } };
-  const dependency = await call('neo.todo.add', { askId: 'ask', title: 'Open prerequisite', after: [], check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic-prerequisite' } } });
+  const dependency = await call('neo.todo.add', { askId: 'ask', title: 'Open prerequisite', plan: false, after: [], check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic-prerequisite' } } });
   assert.equal(dependency.ok, true, JSON.stringify(dependency));
-  const add = (extra: object = {}) => call('neo.todo.add', { askId: 'ask', title: 'Synthetic todo', after: [dependency.todo.id], check, ...extra });
+  const add = (extra: object = {}) => call('neo.todo.add', { askId: 'ask', title: 'Synthetic todo', plan: false, after: [dependency.todo.id], check, ...extra });
   const refusal = (result: { ok: boolean; reason?: string }) => {
     assert.equal(result.ok, false, JSON.stringify(result));
     assert.match(result.reason!, /^worker_repository_mismatch:/);
@@ -126,13 +126,13 @@ try {
     assert.equal(sessions.get(converted.todo.id), null);
     assert.equal(todos.getTodo(converted.todo.id)!.check!.pack, 'core');
     const deferredAsk = `edited-${ref.id}`;
-    todos.openAsk({ id: deferredAsk, sessionId: sender, projectId: null, originMessageId: null, title: 'Edited repository', request: 'Introduce a coding check later', createdAt: 1 });
-    const deferred = await call('neo.todo.add', { after: [], askId: deferredAsk, title: 'Unassigned coding work', check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic-question' } } });
-    assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getAsk(deferredAsk) }), null);
+    todos.openMatter({ id: deferredAsk, sessionId: sender, projectId: null, originMessageId: null, title: 'Edited repository', sourcePlan: null, request: 'Introduce a coding check later', createdAt: 1 });
+    const deferred = await call('neo.todo.add', { plan: false, after: [], askId: deferredAsk, title: 'Unassigned coding work', check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic-question' } } });
+    assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getMatter(deferredAsk) }), null);
     assert.equal((await call('neo.todo.edit', { todoId: deferred.todo.id, check })).ok, true);
-    assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getAsk(deferredAsk) }), 'github.com/example/repo');
+    assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getMatter(deferredAsk) }), 'github.com/example/repo');
     const deferredCount = todos.listTodos(deferredAsk).length;
-    refusal(await call('neo.todo.add', { after: [], askId: deferredAsk, title: 'Bound coding work', check, target: { verb: 'bind', ref } }));
+    refusal(await call('neo.todo.add', { plan: false, after: [], askId: deferredAsk, title: 'Bound coding work', check, target: { verb: 'bind', ref } }));
     assert.equal(todos.listTodos(deferredAsk).length, deferredCount);
     sessions.bind(deferred.todo.id, ref, 1);
     todos.updateTodo(todos.getTodo(deferred.todo.id)!, { state: 'doing', startedAt: 1, approvedAt: 1 }, 1);

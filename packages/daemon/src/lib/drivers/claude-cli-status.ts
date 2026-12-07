@@ -3,6 +3,7 @@ import {
   probeLiveClaudeSessions,
   readClaudeInputEvidence,
   readClaudeTranscript,
+  recordTranscriptLimit,
   type ClaudeLiveSession,
   type ClaudeTranscriptState,
 } from './claude-desktop-adapter.ts';
@@ -11,12 +12,14 @@ import { requireClaudeCliOwner } from './claude-session-owner.ts';
 import type { Rejected, Result, WorkDelivery, WorkDetail, WorkRef, WorkStatus } from './types.ts';
 import { reject } from './work-operations.ts';
 import { withExchange } from './work-messages.ts';
+import type { DriverLimitRecorder } from './driver-limit.ts';
 
 interface ClaudeCliStatusDeps {
   machine: string;
   projectsDir: string;
   liveSessions(): Promise<readonly ClaudeLiveSession[]>;
   folder(sessionId: string): Promise<string | null>;
+  usageLimited?: DriverLimitRecorder;
 }
 
 type LiveWork = { session: ClaudeLiveSession; status: WorkStatus };
@@ -67,6 +70,12 @@ function describeCliWork(
   deps: ClaudeCliStatusDeps
 ): Result<WorkDetail> {
   const { transcript, evidence, folder } = source;
+  const question = live.status === 'done' ? transcript?.question : undefined;
+  const waitingFor = question
+    ? question.text.slice(0, 200)
+    : live.status === 'needs_you'
+      ? live.session.waitingFor
+      : undefined;
   return {
     ok: true,
     value: {
@@ -74,7 +83,9 @@ function describeCliWork(
       ...withClaudeIdentity(transcript),
       title: live.session.name || 'Claude Code session',
       place: { machine: deps.machine, name: 'Claude Code', ...(folder ? { folder } : {}) },
-      status: live.status,
+      status: question ? 'needs_you' : live.status,
+      ...(waitingFor ? { waitingFor } : {}),
+      ...(question ? { turnQuestion: question } : {}),
       lastActivityAt: transcript?.lastAt ?? 0,
       ...(transcript?.turnEnds?.length ? { turnEnds: transcript.turnEnds } : {}),
       ...(transcript?.reply ? { lastReply: transcript.reply } : {}),
@@ -93,6 +104,11 @@ export const readClaudeCliStatus = (superpipe({})('read-claude-cli-status') as P
   .pipe(requireClaudeCliStatus, ['ref', 'outcome'], 'result:outcome')
   .pipe((live: LiveWork) => live, 'outcome', 'live')
   .pipe(readCliSource, ['ref', 'since', 'receipt', 'deps'], 'source')
+  .pipe(
+    (source: Source, deps: ClaudeCliStatusDeps) => recordTranscriptLimit(source.transcript, deps),
+    ['source', 'deps'],
+    'limitRecorded'
+  )
   .pipe(describeCliWork, ['ref', 'live', 'source', 'deps'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,

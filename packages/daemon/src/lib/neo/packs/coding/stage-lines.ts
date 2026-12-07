@@ -1,6 +1,6 @@
 import type { ModelInfo } from '@hyperneo/shared';
 import type { WorkAdapter } from '../../../drivers/types.ts';
-import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { usableModels } from '../../../usable-models.ts';
 import type { NeoLine, NeoLineRanking, NeoLineScope, NeoWorkKind } from '../../pack-contract.ts';
@@ -130,8 +130,8 @@ export async function rankCodingTargets<T extends Candidate>(
 }
 
 export function codingLineScope(db: Database, todoId: string, repo?: string): NeoLineScope {
-  const asks = new NeoAskTodoRepository(db);
+  const asks = new NeoMatterRepository(db);
   const todo = asks.getTodo(todoId);
-  const projectId = todo ? asks.getAsk(todo.askId)?.projectId : null;
+  const projectId = todo ? asks.getMatter(todo.askId)?.projectId : null;
   return { ...(repo ? { repo } : {}), ...(projectId ? { projectId } : {}) };
 }

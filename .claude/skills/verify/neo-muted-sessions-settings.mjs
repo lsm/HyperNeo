@@ -22,7 +22,7 @@ async function control(command) {
   assert(existsSync(`${run}/control.ack`), `daemon ${command} timed out`);
 }
 const muted = () => rpc('neo.snapshot').mutedSessions;
-const created = rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Synthetic login fix' });
+const created = rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Synthetic login fix', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
 const named = `hyperneo::${created.sessionId}`;
 const unnamed = 'hyperneo::synthetic-session-gone';
 const codex = 'codex-desktop:synthetic-mac:thread-42';

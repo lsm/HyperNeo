@@ -2,7 +2,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { isAdvertisedToProfile } from '../tools/session-tool-profiles.ts';
 import { z } from 'zod';
 import { compactNeoDiscovery, CompactDiscoverySchema } from './neo-discovery.ts';
-import { isOperationAdmitted } from './invoke.ts';
+import { isOperationAdmitted, isOperationSourceAdmitted } from './invoke.ts';
 import {
   enabledOperationPacks,
   defineOperation,
@@ -12,24 +12,23 @@ import {
 } from './registry.ts';
 
 const SummarySchema = z.object({ name: z.string(), description: z.string() });
-const ListInputSchema = z
-  .object({
-    all: z.boolean().optional(),
-    query: z.string().optional(),
-    prefix: z
-      .string()
-      .regex(/^[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*\.?$/)
-      .describe('Neo MCP only. Other callers ignore paging and keep the legacy array response.')
-      .optional(),
-    cursor: z
-      .string()
-      .min(1)
-      .describe(
-        'Neo MCP only. Without prefix, Neo returns namespace counts and ignores cursor. Other callers ignore paging and keep the legacy array response.'
-      )
-      .optional(),
-  })
-  .default({});
+export const ListOperationsInputSchema = z.object({
+  all: z.boolean().optional(),
+  query: z.string().optional(),
+  prefix: z
+    .string()
+    .regex(/^[a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)*\.?$/)
+    .describe('Neo MCP only. Other callers ignore paging and keep the legacy array response.')
+    .optional(),
+  cursor: z
+    .string()
+    .min(1)
+    .describe(
+      'Neo MCP only. Without prefix, Neo returns namespace counts and ignores cursor. Other callers ignore paging and keep the legacy array response.'
+    )
+    .optional(),
+});
+export const DescribeOperationInputSchema = z.object({ name: z.string().min(1) });
 const DescriptionSchema = z.discriminatedUnion('found', [
   z.object({
     found: z.literal(true),
@@ -84,7 +83,7 @@ export function listOperationSummaries(
     .map(({ name, description }) => ({ name, description }));
 }
 
-type ListInput = z.infer<typeof ListInputSchema>;
+type ListInput = z.infer<typeof ListOperationsInputSchema>;
 function isNeoDiscovery(caller: OperationCaller): boolean {
   return caller.source === 'mcp' && caller.role === 'neo';
 }
@@ -122,6 +121,7 @@ export function findDescribedOperation(
   const operation = registry.get(name);
   const enabled = caller?.role === 'neo' ? enabledOperationPacks(registry) : [];
   return operation &&
+    isOperationSourceAdmitted(operation, caller) &&
     (!caller ||
       (caller.role !== 'neo' && caller.profile !== 'desktop') ||
       isOperationAdmitted(operation, caller, enabled))
@@ -138,6 +138,7 @@ type JsonSchemaNode = {
   items?: JsonSchemaNode;
   properties?: Record<string, JsonSchemaNode>;
   required?: string[];
+  not?: object;
 };
 
 function signatureType(node: JsonSchemaNode, compact = false): string {
@@ -179,6 +180,7 @@ function signatureType(node: JsonSchemaNode, compact = false): string {
 function signatureFields(node: JsonSchemaNode, compact = false): string {
   const required = new Set(node.required ?? []);
   return Object.entries(node.properties ?? {})
+    .filter(([, child]) => !(child.not && Object.keys(child.not).length === 0))
     .map(
       ([field, child]) =>
         `${field}${required.has(field) ? '' : '?'}${compact && child.type === 'string' && !child.enum && child.const === undefined ? '' : `${compact ? ':' : ': '}${signatureType(child, compact)}`}`
@@ -228,14 +230,14 @@ export function createDiscoveryOperations(
       name: 'operations.list',
       description:
         'List operations available to this caller and advertised by the session tool profile. Pass { all: true } to include eligible operations omitted from the default list. Pass { query } with keywords to keep only operations whose name or description contains every word. Caller and pack restrictions apply even with all: true.',
-      inputSchema: ListInputSchema,
+      inputSchema: ListOperationsInputSchema.default({}),
       resultSchema: z.union([z.array(SummarySchema), CompactDiscoverySchema]),
       execute: async (input, caller) => listOperations(getRegistry(), caller, input),
     }),
     defineOperation({
       name: 'operations.describe',
       description: 'Describe an operation and its input and result schemas.',
-      inputSchema: z.object({ name: z.string().min(1) }),
+      inputSchema: DescribeOperationInputSchema,
       resultSchema: DescriptionSchema,
       execute: async ({ name }, caller) => describeOperation(getRegistry(), name, caller),
     }),

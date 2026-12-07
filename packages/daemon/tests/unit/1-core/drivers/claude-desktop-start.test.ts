@@ -136,6 +136,7 @@ describe('claude-desktop start', () => {
         const cwd = args.includes('--worktree')
           ? join(spawnOptions?.cwd ?? '', '.claude', 'worktrees', worktree)
           : (spawnOptions?.cwd ?? '');
+        if (args.includes('--worktree') && code === 0) mkdirSync(cwd, { recursive: true });
         const transcripts = join(dir, 'projects', cwd.replace(/[/.]/g, '-'));
         mkdirSync(transcripts, { recursive: true });
         const desktop = options.desktop ?? 'imported';
@@ -553,6 +554,15 @@ describe('claude-desktop start', () => {
     expect(spawned[1].slice(4, 7)).toEqual(['--desktop', '--resume', 'u1']);
   });
 
+  test('a requested permission mode replaces the configured one and reports what Desktop applied', async () => {
+    const driver = adapter({ permissionMode: 'auto', importedPermissionMode: 'bypassPermissions' });
+    expect(driver.permissionModes).toEqual(['bypassPermissions', 'auto', 'acceptEdits', 'default']);
+    expect(
+      await driver.start!({ ...request, permissionMode: 'bypassPermissions' }, user)
+    ).toMatchObject({ ok: true, value: { permissionMode: 'bypassPermissions' } });
+    expect(spawned[0].slice(6, 8)).toEqual(['--permission-mode', 'bypassPermissions']);
+  });
+
   test('status finds the started session before Desktop registers it', async () => {
     const driver = adapter({ desktop: 'never' });
     const started = await driver.start?.(request, user);
@@ -627,7 +637,7 @@ describe('claude-desktop start', () => {
   });
 
   test.each([{ exit: 1 }, { silent: true }])(
-    'an unconfirmed Claude start releases its prepared clone: %j',
+    'an unconfirmed Claude start keeps its prepared clone: %j',
     async (failure) => {
       let released = 0;
       const driver = adapter({
@@ -647,7 +657,7 @@ describe('claude-desktop start', () => {
         user
       );
       expect(result.ok).toBe(false);
-      expect(released).toBe(1);
+      expect(released).toBe(0);
     }
   );
 
@@ -907,10 +917,18 @@ describe('claude-desktop start', () => {
   });
 
   test('opens work in a git repo in its own worktree and resumes it there', async () => {
-    await adapter({ checkout: { repo: place.folder, linked: false } }).start?.(request, user);
+    const directory = join(place.folder, '.claude/worktrees/neo-u1');
+    const result = await adapter({ checkout: { repo: place.folder, linked: false } }).start?.(
+      request,
+      user
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: { place, execution: { directory, machine: place.machine } },
+    });
     expect(spawned[0]).toContain('--worktree');
     expect(spawned[0]).toContain('neo-u1');
-    expect(cwds).toEqual([place.folder, join(place.folder, '.claude/worktrees/neo-u1')]);
+    expect(cwds).toEqual([place.folder, directory]);
   });
 
   test('keeps a shared non-coding home in place despite its Git parent', async () => {

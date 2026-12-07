@@ -1,3 +1,9 @@
+import type { NeoPlanSubject } from '@hyperneo/shared/types/neo-ask';
+import { sameEffort } from '@hyperneo/shared/thinking';
+import {
+  EXCLUSIVE_WORKSPACE_REFUSAL,
+  isExclusiveWorkerPath,
+} from './exclusive-worker-workspace.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { WorkerInput } from '../../storage/repositories/worker-input-worker.ts';
 import {
@@ -6,10 +12,14 @@ import {
   type WorkerReuseReason,
 } from './worker-compaction.ts';
 import { withWorkerProvenance } from './worker-provenance.ts';
-import type { DriverHealth } from '@hyperneo/shared/types/settings';
+import { NEO_WORKER_PERMISSION_MODES, type DriverHealth } from '@hyperneo/shared/types/settings';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import {
+  DESKTOP_WORKER_TEMPLATE_KEY,
+  withoutDesktopWorkerEffort,
+} from '../desktop/worker-profile.ts';
 import { RemoteNotSentError } from '../remote-daemons/registry.ts';
 import { qualifyRemoteOrigin } from '../mailbox/address.ts';
 import { selectMessageOrigin, selectSendOrigin } from '../messaging/message-send.ts';
@@ -29,6 +39,7 @@ import type { RemoteDaemons } from './find-operation.ts';
 import { stampWork } from './places.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
+import { RemoteControlWorkValueSchema } from './remote-control-state.ts';
 import {
   reuseWorkerDecision,
   matchingPreparation,
@@ -69,7 +80,9 @@ type RoutedVerb =
   | 'status'
   | 'turns'
   | 'stop'
-  | 'archive';
+  | 'remoteControl'
+  | 'archive'
+  | 'unarchive';
 type Route<Verb extends RoutedVerb> =
   | {
       daemon: string;
@@ -79,6 +92,7 @@ type Route<Verb extends RoutedVerb> =
   | {
       local: NonNullable<WorkAdapter[Verb]>;
       supportsStartPreparation?: boolean;
+      permissionModes?: WorkAdapter['permissionModes'];
       identity?: AdapterIdentity;
     };
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -121,7 +135,7 @@ export interface WorkVerbDeps {
     adapter: string,
     todoId: string | undefined,
     caller: OperationCaller
-  ) => Promise<{ mode: 'long_lived' | 'per_ask' | 'per_todo'; sameAsk: string[] }>;
+  ) => Promise<{ mode: 'long_lived' | 'per_ask' | 'per_todo'; sameMatter: string[] }>;
   roleContext?: (
     todoId: string,
     adapter: string,
@@ -192,6 +206,7 @@ export interface WorkVerbDeps {
   reportUncertain?: (report: WorkSendUncertainty) => Promise<void>;
   preparePlanCheck?: (input: StartInput, caller: OperationCaller) => Promise<Gate<StartInput>>;
   startPlace?: (input: StartDraft, caller: OperationCaller) => Gate<StartInput>;
+  syncSessions?: (adapter: string) => void;
 }
 
 export const WORK_MESSAGE_MAX = 20_000;
@@ -244,11 +259,21 @@ export const StartWorkInputSchema = z.object({
   message: z.string().trim().min(1).max(100_000),
   excludeRefs: z.array(WorkRefSchema).max(WORK_START_EXCLUDE_REFS_MAX).optional(),
   createFolder: z.boolean().optional(),
+  exclusiveWorkspace: z
+    .literal(true)
+    .optional()
+    .describe('Start a new daemon-owned HyperNeo worktree from a source repository.'),
   provenance: z.boolean().optional(),
   preparation: workStartPreparation.schema.optional(),
   model: z.string().trim().min(1).max(200).optional(),
   provider: z.string().trim().min(1).max(200).optional(),
   effort: workStartConfiguration.schema.shape.effort,
+  permissionMode: z
+    .enum(NEO_WORKER_PERMISSION_MODES)
+    .optional()
+    .describe(
+      'How much the new worker may do without asking. Omitted uses the default. An adapter that cannot apply it refuses the start.'
+    ),
   from: ForwardedOriginSchema,
 });
 export const SendWorkInputSchema = z.object({
@@ -316,6 +341,7 @@ export const StartWorkResultSchema = workResultSchema(WorkStartedSchema);
 export const SendWorkResultSchema = workResultSchema(WorkDeliverySchema);
 export const WorkStatusResultSchema = workResultSchema(WorkDetailSchema);
 export const StopWorkResultSchema = workResultSchema(z.object({ stopped: z.boolean() }));
+export const RemoteControlWorkResultSchema = workResultSchema(RemoteControlWorkValueSchema);
 const RenameWorkInputSchema = z.object({
   ref: WorkRefSchema,
   title: z
@@ -342,6 +368,7 @@ const RoutedCapabilitySchema = z.enum([
   'turns',
   'stop',
   'archive',
+  'unarchive',
 ]);
 
 export const WorkDriverHealthSchema = z.object({
@@ -353,6 +380,7 @@ export const WorkDriverHealthSchema = z.object({
   verifiedVersions: z.record(z.string(), z.string()).optional(),
   verifiedAt: z.number().optional(),
   verifiedJourney: z.string().optional(),
+  limitedUntil: z.number().optional(),
 });
 
 export const WorkAdaptersResultSchema = workResultSchema(
@@ -374,7 +402,7 @@ type StartDraft = z.infer<typeof StartWorkInputSchema>;
 type StartInput = StartDraft & { place: z.infer<typeof PlaceSchema> } & Pick<
     StartRequest,
     'inPlace' | 'prepareFolder'
-  > & { planStepIds?: string[] };
+  > & { planStepIds?: string[]; planSubject?: NeoPlanSubject };
 type SendInput = z.infer<typeof SendWorkInputSchema>;
 type WorkTarget = NeoDeliveryTarget;
 type RefInput = z.infer<typeof WorkRefInputSchema>;
@@ -478,6 +506,9 @@ function requireWorkSource<Value>(
 export const isBusyWork = (status: string | undefined) =>
   status === 'running' || status === 'queued';
 
+const isBusyRefusal = (status: StatusResult | null | undefined) =>
+  !!status && !status.ok && status.reason === 'busy';
+
 async function requireFreeWorker<Value>(
   input: QueuedInput,
   caller: OperationCaller,
@@ -491,7 +522,8 @@ async function requireFreeWorker<Value>(
   const status = routeStatus(input, deps);
   if ('reason' in status) return { value: route };
   const worker = await readWorkStatus(status.value, { ref: input.ref }, deps);
-  if (!worker.ok || !isBusyWork(worker.value.status)) return { value: route };
+  if (!isBusyRefusal(worker) && !(worker.ok && isBusyWork(worker.value.status)))
+    return { value: route };
   const queued = await queue.wait(todoId, input.ref, (input as SendInput).message);
   return { reason: reject('worker_busy', WORKER_BUSY_DETAIL[queued], true) };
 }
@@ -501,7 +533,9 @@ const workTarget = (input: StartInput | SendInput): WorkTarget =>
     ? { verb: 'send', ref: input.ref }
     : {
         verb: 'start',
-        ...(input.planStepIds ? { planStepIds: input.planStepIds } : {}),
+        ...(input.planStepIds
+          ? { planStepIds: input.planStepIds, planSubject: input.planSubject }
+          : {}),
         ...(input.place.daemon && !input.checkPlan && (input.role ?? 'do') === 'do'
           ? { role: 'do' as const }
           : {}),
@@ -553,6 +587,15 @@ async function recordWorkOutcome<T extends StartResult | QueuedResult>(
       workTarget(input as StartInput | SendInput),
       outcome as StartResult | SendResult
     );
+  return outcome;
+}
+
+export function syncLocalSessions<T extends { ok: boolean }>(
+  outcome: T,
+  ref: WorkRef | undefined,
+  deps: WorkVerbDeps
+): T {
+  if (outcome.ok && ref && !ref.daemon) deps.syncSessions?.(ref.adapter);
   return outcome;
 }
 
@@ -620,6 +663,7 @@ export function pickRoute<Verb extends RoutedVerb>(
       local,
       identity: adapter.identity,
       supportsStartPreparation: adapter.supportsStartPreparation,
+      permissionModes: adapter.permissionModes,
     },
   };
 }
@@ -654,11 +698,21 @@ function admitRemoteStartIdentity(route: Route<'start'>, input: StartInput): Gat
       };
 }
 
+function usesDesktopWorkerSettings(input: StartInput, caller: OperationCaller): boolean {
+  return (
+    caller.source === 'internal' &&
+    caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY &&
+    input.adapter === 'hyperneo' &&
+    !input.place.daemon
+  );
+}
+
 export function requireStartIdentity(
   route: Route<'start'>,
-  input: StartInput
+  input: StartInput,
+  desktop: boolean
 ): Gate<Route<'start'>> {
-  if (!route.identity) return { value: route };
+  if (!route.identity || desktop) return { value: route };
   const gated = workStartConfiguration.requireIdentity(input, {
     fixedProvider: route.identity.fixedProvider,
     configurable: route.identity.configurable,
@@ -683,6 +737,14 @@ export function admitRemoteCaller<Verb extends RoutedVerb>(
 
 function localRef(ref: WorkRef): WorkRef {
   return { adapter: ref.adapter, id: ref.id };
+}
+
+export function remoteDesktopWorkTimeout(adapter: string): number | undefined {
+  return adapter === 'antigravity-desktop' || adapter === COPILOT_ADAPTER_ID ? 60_000 : undefined;
+}
+
+export function remoteSessionLifecycleTimeout(adapter: string): number | undefined {
+  return adapter === 'claude-desktop' ? 480_000 : remoteDesktopWorkTimeout(adapter);
 }
 
 export async function forwardWork<Result>(
@@ -752,6 +814,42 @@ function admitRemoteCopilotStart(route: Route<'start'>, input: StartInput): Gate
   return { value: route };
 }
 
+function admitPermissionMode(route: Route<'start'>, input: StartInput): Gate<Route<'start'>> {
+  const mode = input.permissionMode;
+  if (!mode || ('local' in route && route.permissionModes?.includes(mode))) return { value: route };
+  return {
+    reason: reject(
+      'unsupported',
+      `The ${input.adapter} adapter${'daemon' in route ? ` on ${route.daemon}` : ''} cannot start work in permission mode ${mode}.`,
+      true
+    ),
+  };
+}
+
+function admitStartWorkspace(
+  route: Route<'start'>,
+  input: StartInput,
+  desktop: boolean
+): Gate<Route<'start'>> {
+  if ('local' in route && input.place.folder && isExclusiveWorkerPath(input.place.folder))
+    return { reason: reject('invalid_place', EXCLUSIVE_WORKSPACE_REFUSAL, true) };
+  if (
+    input.exclusiveWorkspace &&
+    (!('local' in route) ||
+      input.adapter !== 'hyperneo' ||
+      desktop ||
+      input.preparation ||
+      input.createFolder ||
+      input.inPlace ||
+      input.prepareFolder ||
+      input.checkPlan)
+  )
+    return {
+      reason: reject('unsupported', 'Exclusive work needs a new local HyperNeo worktree.', true),
+    };
+  return { value: route };
+}
+
 export async function startWork(
   route: Route<'start'>,
   input: StartInput,
@@ -799,7 +897,12 @@ export async function startWork(
     return result;
   }
   const { daemon: _daemon, ...place } = input.place;
-  const { checkPlan: _checkPlan, planStepIds: _planStepIds, ...forwarded } = input;
+  const {
+    checkPlan: _checkPlan,
+    planStepIds: _planStepIds,
+    planSubject: _planSubject,
+    ...forwarded
+  } = input;
   const result = await forwardWork(
     route.daemon,
     'work.start',
@@ -828,29 +931,90 @@ export async function startWork(
 
 function matchesRequested(
   requested: z.infer<typeof workStartConfiguration.schema> & { provider?: string },
-  identity: { provider?: string; model?: string; effort?: string } | null
+  identity: { provider?: string; model?: string; effort?: string } | null,
+  adapter: string
 ): boolean {
   return (
     !!identity &&
     (requested.provider === undefined || requested.provider === identity.provider) &&
-    workStartConfiguration.confirm(requested, {
-      ...(identity.model ? { model: identity.model } : {}),
-      ...(identity.effort ? { effort: identity.effort } : {}),
-    }).ok
+    (adapter !== 'hyperneo' ||
+      requested.effort === undefined ||
+      sameEffort(requested.effort, identity.effort, adapter)) &&
+    workStartConfiguration.confirm(
+      adapter === 'hyperneo' ? { model: requested.model } : requested,
+      {
+        ...(identity.model ? { model: identity.model } : {}),
+        ...(identity.effort ? { effort: identity.effort } : {}),
+      }
+    ).ok
   );
+}
+
+type WorkIdentity = { provider?: string; model?: string; effort?: string };
+
+function decideRecordedIdentity(
+  ref: WorkRef,
+  adapter: WorkAdapter['identity'],
+  record: WorkIdentity | null,
+  status: WorkIdentity | null
+): { identity: WorkIdentity | null; missing?: string } {
+  if (adapter?.configurable !== false)
+    return {
+      identity:
+        status && adapter?.fixedProvider
+          ? { ...status, provider: status.provider ?? adapter.fixedProvider }
+          : status,
+    };
+  const known = { ...record };
+  const gaps = (['provider', 'model', 'effort'] as const).filter((field) => !known[field]);
+  if (!gaps.length) return { identity: known };
+  if (gaps.length < 3)
+    return {
+      identity: known,
+      missing: `identity_required: incomplete recorded identity for ${ref.adapter}:${ref.id} (missing: ${gaps.join(', ')}); start a fresh worker`,
+    };
+  if (status?.model && status.effort)
+    return {
+      identity: {
+        ...(adapter.fixedProvider ? { provider: adapter.fixedProvider } : {}),
+        model: status.model,
+        effort: status.effort,
+      },
+    };
+  return {
+    identity: null,
+    missing: `identity_required: no recorded identity for ${ref.adapter}:${ref.id}; start a fresh worker`,
+  };
 }
 
 async function recordedIdentity(
   adapter: WorkAdapter,
   ref: WorkRef,
-  status: { provider?: string; model?: string; effort?: string } | null,
+  status: WorkIdentity | null,
   deps: WorkVerbDeps
 ) {
-  return adapter.identity?.configurable === false
-    ? { ...(await deps.startedIdentity?.(ref)) }
-    : status && adapter.identity?.fixedProvider
-      ? { ...status, provider: status.provider ?? adapter.identity.fixedProvider }
-      : status;
+  return decideRecordedIdentity(
+    ref,
+    adapter.identity,
+    adapter.identity?.configurable === false ? ((await deps.startedIdentity?.(ref)) ?? null) : null,
+    status
+  );
+}
+
+type RequestedIdentity = Parameters<typeof matchesRequested>[0];
+
+function identityMatches(
+  requested: RequestedIdentity,
+  decided: Awaited<ReturnType<typeof recordedIdentity>>,
+  adapter: string
+) {
+  return !decided.missing && matchesRequested(requested, decided.identity, adapter);
+}
+
+function knownMismatch(requested: RequestedIdentity, known: WorkIdentity | null) {
+  return (['provider', 'model', 'effort'] as const).some(
+    (field) => !!known?.[field] && !!requested[field] && known[field] !== requested[field]
+  );
 }
 
 async function requireSendIdentity<Value>(
@@ -883,15 +1047,17 @@ async function requireSendIdentity<Value>(
   if (configured && !configured.ok) return { reason: { ...configured, notSent: true } };
   const status = await adapter.status?.(input.ref).catch(() => null);
   const seen = await recordedIdentity(adapter, input.ref, status?.ok ? status.value : null, deps);
-  return matchesRequested({ ...gated, ...configured?.value }, seen)
-    ? { value: route }
-    : {
-        reason: reject(
-          'identity_required',
-          `identity_required: ${adapter.id}:${input.ref.id} does not run provider ${gated.provider}, model ${gated.model}, effort ${gated.effort}; start a fresh worker for new todo work.`,
-          true
-        ),
-      };
+  const requested = { ...gated, ...configured?.value };
+  if (identityMatches(requested, seen, adapter.id)) return { value: route };
+  return {
+    reason: reject(
+      'identity_required',
+      seen.missing && !knownMismatch(requested, seen.identity)
+        ? seen.missing
+        : `identity_required: ${adapter.id}:${input.ref.id} does not run provider ${gated.provider}, model ${gated.model}, effort ${gated.effort}; start a fresh worker for new todo work.`,
+      true
+    ),
+  };
 }
 
 /** @public */
@@ -911,6 +1077,7 @@ export async function reuseIdleWorker(
     !folder ||
     !requestedAdapter?.send ||
     input.createFolder ||
+    input.permissionMode ||
     (input.copilotClient !== undefined && input.copilotClient !== 'auto')
   )
     return null;
@@ -938,9 +1105,15 @@ export async function reuseIdleWorker(
       matchingPreparation(preparation.preparation, input.preparation, priorContext.perRoundFields)
     ) {
       const status = await priorAdapter.status?.({ adapter: assigned.adapter, id: assigned.id });
-      if (status && !status.ok && status.reason !== 'not_found' && status.reason !== 'not_open')
+      if (
+        status &&
+        !status.ok &&
+        status.reason !== 'not_found' &&
+        status.reason !== 'not_open' &&
+        status.reason !== 'busy'
+      )
         return status;
-      if (status?.ok) {
+      if (status?.ok || isBusyRefusal(status)) {
         adapter = priorAdapter;
         context = priorContext;
       }
@@ -972,10 +1145,10 @@ export async function reuseIdleWorker(
     !free?.size &&
     !prior &&
     !context?.roles.some((row) => canShare(row.id)) &&
-    !(policy?.mode === 'per_ask' && policy.sameAsk.length)
+    !(policy?.mode === 'per_ask' && policy.sameMatter.length)
   )
     return null;
-  const sameAsk = (id: string) => !!policy?.sameAsk.includes(id);
+  const sameMatter = (id: string) => !!policy?.sameMatter.includes(id);
   const wanted = !!(input.model || input.effort);
   const configured =
     wanted && adapter.resolveStartConfiguration
@@ -995,6 +1168,14 @@ export async function reuseIdleWorker(
       .status({ adapter: adapter.id, id: prior.id })
       .catch(() => null);
     if (priorStatus?.ok) discovered.push(priorStatus.value);
+    else if (isBusyRefusal(priorStatus))
+      discovered.push({
+        ref: { adapter: adapter.id, id: prior.id },
+        title: prior.id,
+        place: { ...input.place, folder },
+        status: 'running',
+        lastActivityAt: 0,
+      });
   }
   const candidates = discovered.map((work) => ({
     work,
@@ -1003,7 +1184,7 @@ export async function reuseIdleWorker(
       (prior
         ? work.ref.id === prior.id
         : (!!free?.has(work.ref.id) || canShare(work.ref.id)) &&
-          (canShare(work.ref.id) || !policy || sameAsk(work.ref.id)) &&
+          (canShare(work.ref.id) || !policy || sameMatter(work.ref.id)) &&
           !context?.roles.some(
             (row) =>
               row.adapter === work.ref.adapter &&
@@ -1011,10 +1192,10 @@ export async function reuseIdleWorker(
               row.role !== role &&
               !context.shares[role]?.shareWith?.includes(row.role)
           )),
-    sameAskAt: free && 'get' in free ? (free.get(work.ref.id)?.sameAskAt ?? null) : null,
+    sameMatterAt: free && 'get' in free ? (free.get(work.ref.id)?.sameMatterAt ?? null) : null,
     settledAt: free && 'get' in free ? (free.get(work.ref.id)?.settledAt ?? null) : null,
   }));
-  const sameAskCandidates = candidates.filter(
+  const sameMatterCandidates = candidates.filter(
     ({ work }) =>
       matches(work.ref.id) &&
       !context?.roles.some(
@@ -1032,6 +1213,7 @@ export async function reuseIdleWorker(
     const live = await adapter.status?.(existing.work.ref).catch(() => null);
     if (
       reuseHolds.has(key) ||
+      isBusyRefusal(live) ||
       (live?.ok ? isBusyWork(live.value.status) : isBusyWork(existing.work.status))
     ) {
       busyRole = existing;
@@ -1048,9 +1230,9 @@ export async function reuseIdleWorker(
   for (;;) {
     const decision = reuseWorkerDecision(
       candidates,
-      sameAskCandidates,
+      sameMatterCandidates,
       request,
-      policy?.mode === 'per_ask' && input.todoId && deps.todoWorker ? policy.sameAsk : [],
+      policy?.mode === 'per_ask' && input.todoId && deps.todoWorker ? policy.sameMatter : [],
       busyRole
     );
     if (decision.action === 'start') break;
@@ -1094,14 +1276,14 @@ export async function reuseIdleWorker(
     const identity = status?.ok ? status.value : null;
     if (adapter.status && identity?.status !== 'done') {
       reuseHolds.delete(key);
-      if (prior?.id === work.ref.id && identity && todoId) {
+      if (prior?.id === work.ref.id && (identity || isBusyRefusal(status)) && todoId) {
         const queued = (await deps.todoWorker?.wait(todoId, work.ref, input.message)) ?? 'none';
         return reject('worker_busy', WORKER_BUSY_DETAIL[queued], true);
       }
       continue;
     }
     const seen = await recordedIdentity(adapter, work.ref, identity, deps);
-    if (requested && !matchesRequested(requested, seen)) {
+    if (requested && !identityMatches(requested, seen, adapter.id)) {
       reuseHolds.delete(key);
       continue;
     }
@@ -1119,8 +1301,8 @@ export async function reuseIdleWorker(
             work.ref,
             todoId,
             role,
-            seen?.model,
-            seen?.effort,
+            seen.identity?.model,
+            seen.identity?.effort,
             context?.shares[role]?.shareWith
           )
           .catch((error: unknown) => {
@@ -1141,14 +1323,14 @@ export async function reuseIdleWorker(
       named: false,
       started: true,
       remote: false,
-      sameAsk: sameAsk(work.ref.id),
+      sameMatter: sameMatter(work.ref.id),
       released: false,
       otherTodo: false,
       canCompact: !!adapter.compact,
     });
     if (clean.action === 'compact') {
       const confirmed = await compactBeforeReuse(
-        { ref: work.ref, sameAsk: true, compact: adapter.compact },
+        { ref: work.ref, sameMatter: true, compact: adapter.compact },
         caller,
         deps.warn ?? (() => {})
       );
@@ -1166,8 +1348,8 @@ export async function reuseIdleWorker(
         });
       }
       reuseHolds.delete(key);
-      const index = sameAskCandidates.indexOf(chosen);
-      if (index >= 0) sameAskCandidates.splice(index, 1);
+      const index = sameMatterCandidates.indexOf(chosen);
+      if (index >= 0) sameMatterCandidates.splice(index, 1);
       continue;
     }
     if (todoId && caller.sessionId && deps.isOpenTodo?.(todoId, caller.sessionId) === false) {
@@ -1212,9 +1394,10 @@ export async function reuseIdleWorker(
       status?.ok &&
       (isBusyWork(status.value.status) || (!busy.free && status.value.status === 'done')) &&
       (!requested ||
-        matchesRequested(
+        identityMatches(
           requested,
-          await recordedIdentity(adapter, busy.work.ref, status.value, deps)
+          await recordedIdentity(adapter, busy.work.ref, status.value, deps),
+          adapter.id
         ))
     ) {
       const queued = await deps.todoWorker.wait(input.todoId, busy.work.ref, input.message);
@@ -1325,9 +1508,28 @@ export async function readWorkStatus(
       ...(input.receipt ? { receipt: input.receipt } : {}),
     },
     WorkStatusResultSchema,
-    deps.remote
+    deps.remote,
+    remoteDesktopWorkTimeout(input.ref.adapter)
   );
   return result.ok ? { ok: true, value: stampWork(result.value, route.daemon) } : result;
+}
+
+async function remoteControlWork(
+  route: Route<'remoteControl'>,
+  input: RefInput,
+  caller: OperationCaller,
+  deps: WorkVerbDeps
+): Promise<z.infer<typeof RemoteControlWorkResultSchema>> {
+  if ('local' in route)
+    return route.local(input.ref, { from: selectMessageOrigin(caller), caller });
+  return forwardWork(
+    route.daemon,
+    'work.remoteControl',
+    { ref: localRef(input.ref) },
+    RemoteControlWorkResultSchema,
+    deps.remote,
+    REMOTE_SEND_TIMEOUT_MS
+  );
 }
 
 export function routeStop(input: RefInput, deps: WorkVerbDeps): Gate<Route<'stop'>> {
@@ -1347,7 +1549,8 @@ export async function stopWork(
     'work.stop',
     { ref: localRef(input.ref) },
     StopWorkResultSchema,
-    deps.remote
+    deps.remote,
+    remoteDesktopWorkTimeout(input.ref.adapter)
   );
 }
 
@@ -1394,13 +1597,19 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     ['outcome', 'caller', 'deps'],
     'result:outcome'
   )
-  .pipe((resolved: StartInput) => resolved, 'outcome', 'input')
+  .pipe(usesDesktopWorkerSettings, ['outcome', 'caller'], 'desktop')
+  .pipe(
+    (resolved: StartInput, desktop: boolean) =>
+      desktop ? withoutDesktopWorkerEffort(resolved) : resolved,
+    ['outcome', 'desktop'],
+    'input'
+  )
   .pipe(routeStart, ['input', 'deps'], 'result:outcome')
   .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
   .pipe(readRemoteAdapter, ['outcome', 'input', 'deps'], 'result:outcome')
   .pipe(admitRemoteCopilotStart, ['outcome', 'input'], 'result:outcome')
   .pipe(admitRemoteStartIdentity, ['outcome', 'input'], 'result:outcome')
-  .pipe(requireStartIdentity, ['outcome', 'input'], 'result:outcome')
+  .pipe(requireStartIdentity, ['outcome', 'input', 'desktop'], 'result:outcome')
   .pipe(
     (route: Route<'start'>, input: StartInput): Gate<Route<'start'>> => {
       const admitted = workStartPreparation.admit(
@@ -1412,6 +1621,8 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     ['outcome', 'input'],
     'result:outcome'
   )
+  .pipe(admitPermissionMode, ['outcome', 'input'], 'result:outcome')
+  .pipe(admitStartWorkspace, ['outcome', 'input', 'desktop'], 'result:outcome')
   .pipe(selectSendOrigin, ['input', 'caller'], 'from')
   .pipe(acceptWorkInput, ['input', 'from', 'caller', 'deps', 'records'], 'inputId')
   .pipe(workReplyInput, ['input', 'from', 'caller', 'deps'], 'deliveryInput')
@@ -1422,21 +1633,28 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
       from: string,
       caller: OperationCaller,
       deps: WorkVerbDeps,
-      inputId: string | undefined
+      inputId: string | undefined,
+      desktop: boolean
     ) =>
       recordThrownWork(
         async () =>
-          (input.checkPlan
+          (input.checkPlan || desktop || input.exclusiveWorkspace
             ? null
             : await reuseIdleWorker(route, input, from, caller, deps, inputId)) ??
           startWork(route, input, from, caller, deps),
         inputId,
         deps
       ),
-    ['outcome', 'deliveryInput', 'from', 'caller', 'deps', 'inputId'],
+    ['outcome', 'deliveryInput', 'from', 'caller', 'deps', 'inputId', 'desktop'],
     'outcome'
   )
   .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')
+  .pipe(
+    (outcome: StartResult, deps: WorkVerbDeps) =>
+      syncLocalSessions(outcome, outcome.ok ? outcome.value.ref : undefined, deps),
+    ['outcome', 'deps'],
+    'outcome'
+  )
   .pipe(presentWorkIdentity, 'outcome', 'outcome')
   .pipe(withTodoRecords, ['outcome', 'records'], 'outcome')
   .endAsync('outcome') as (
@@ -1497,6 +1715,12 @@ const runSendWork = (superpipe({})('work.send') as PipelineAPI)
     'outcome'
   )
   .pipe(recordWorkOutcome, ['inputId', 'input', 'outcome', 'deps'], 'outcome')
+  .pipe(
+    (outcome: SendResult, input: SendInput, deps: WorkVerbDeps) =>
+      syncLocalSessions(outcome, input.ref, deps),
+    ['outcome', 'input', 'deps'],
+    'outcome'
+  )
   .pipe(reportUncertainWorkSend, ['outcome', 'input', 'from', 'deps'], 'outcome')
   .endAsync('outcome') as (
   input: SendInput,
@@ -1530,7 +1754,8 @@ const runWorkTurns = (superpipe({})('work.turns') as PipelineAPI)
             'work.turns',
             { ...input, ref: localRef(input.ref) },
             WorkTurnsResultSchema,
-            deps.remote
+            deps.remote,
+            remoteDesktopWorkTimeout(input.ref.adapter)
           ),
     ['outcome', 'input', 'deps'],
     'outcome'
@@ -1702,7 +1927,8 @@ const runRenameWork = (superpipe({})('work.rename') as PipelineAPI)
             'work.rename',
             { ...input, ref: localRef(input.ref) },
             RenameWorkResultSchema,
-            deps.remote
+            deps.remote,
+            remoteDesktopWorkTimeout(input.ref.adapter)
           ),
     ['outcome', 'input', 'caller', 'deps'],
     'outcome'
@@ -1718,11 +1944,32 @@ const runStopWork = (superpipe({})('work.stop') as PipelineAPI)
   .pipe(routeStop, ['input', 'deps'], 'result:outcome')
   .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
   .pipe(stopWork, ['outcome', 'input', 'caller', 'deps'], 'outcome')
+  .pipe(
+    (outcome: StopResult, input: RefInput, deps: WorkVerbDeps) =>
+      syncLocalSessions(outcome, input.ref, deps),
+    ['outcome', 'input', 'deps'],
+    'outcome'
+  )
   .endAsync('outcome') as (
   input: RefInput,
   caller: OperationCaller,
   deps: WorkVerbDeps
 ) => Promise<StopResult>;
+
+const runRemoteControlWork = (superpipe({})('work.remoteControl') as PipelineAPI)
+  .input(['input', 'caller', 'deps'])
+  .pipe(
+    (input: RefInput, deps: WorkVerbDeps) => pickRoute('remoteControl', input.ref, deps.adapters()),
+    ['input', 'deps'],
+    'result:outcome'
+  )
+  .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
+  .pipe(remoteControlWork, ['outcome', 'input', 'caller', 'deps'], 'outcome')
+  .endAsync('outcome') as (
+  input: RefInput,
+  caller: OperationCaller,
+  deps: WorkVerbDeps
+) => Promise<z.infer<typeof RemoteControlWorkResultSchema>>;
 
 async function listWorkAdapters(
   daemon: string | undefined,
@@ -1842,6 +2089,14 @@ export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinitio
       resultSchema: StopWorkResultSchema,
       policy: { safetyClass: 'mutate' },
       execute: (input, caller) => runStopWork(input, caller, deps),
+    }),
+    defineOperation({
+      name: 'work.remoteControl',
+      description: neoToolDescription('work.remoteControl'),
+      inputSchema: WorkRefInputSchema,
+      resultSchema: RemoteControlWorkResultSchema,
+      policy: { safetyClass: 'mutate' },
+      execute: (input, caller) => runRemoteControlWork(input, caller, deps),
     }),
   ];
 }

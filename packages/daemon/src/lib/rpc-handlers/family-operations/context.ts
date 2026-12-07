@@ -31,7 +31,6 @@ export interface FamilyOperationContext {
   readonly driverCleanup?: (() => Promise<void>)[];
   readonly sessionScheduler: SessionScheduler;
   readonly startupTasks?: Promise<void>[];
-  readonly goalMandateChange?: (ref: string, revision: string | null) => Promise<string | null>;
   readonly defaultNeoSession?: () => string | undefined;
   readonly neoChanged?: () => void;
   readonly ensureNeo?: () => Promise<string>;

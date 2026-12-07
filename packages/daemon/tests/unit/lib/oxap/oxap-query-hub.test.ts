@@ -21,7 +21,10 @@ const prompt = {
   message: { role: 'user', content: 'synthetic prompt' },
 } as SDKUserMessage;
 
-function fixture(mode: 'text' | 'failed-stream' | 'refused-submit' | 'session-state' = 'text') {
+function fixture(
+  mode: 'text' | 'failed-stream' | 'refused-submit' | 'session-state' = 'text',
+  announce?: string
+) {
   const operations: string[] = [];
   let listener!: Listener;
   const unsubscribe = mock(async () => {});
@@ -35,6 +38,8 @@ function fixture(mode: 'text' | 'failed-stream' | 'refused-submit' | 'session-st
       operations.push(op);
       if (op === 'submit') {
         if (mode === 'refused-submit') throw new Error('synthetic submit refusal');
+        if (announce)
+          listener({ kind: 'event', id: 3, event: announce, data: { id: 3, event: announce } });
         if (mode === 'failed-stream') {
           listener({
             kind: 'event',
@@ -345,9 +350,9 @@ describe('OAP query hub transport', () => {
     expect(host.request).toHaveBeenCalledWith('submit', {
       session_id: 'synthetic-session',
       request: expect.objectContaining({
-        protocol: 'open-agent-protocol',
-        version: '0.1',
-        profile: 'open-agent-protocol.agent-control-core',
+        protocol: 'oxap',
+        version: '0.2',
+        profile: 'oxap.agent-control-core',
         type: 'session.message.submit.request',
         session_id: 'synthetic-session',
         payload: {
@@ -556,6 +561,31 @@ describe('OAP query hub transport', () => {
     await expect(consume()).rejects.toThrow(/stream.failed/i);
     expect(host.operations).toEqual(['events:synthetic-session', 'submit']);
     expect(host.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['oxap-subscribed', ['content.delta', 'run.completed']],
+    ['oap-subscribed', 'OAP hub oap-subscribed'],
+  ])('reads the 0.2 subscription acknowledgement %s', async (announce, expected) => {
+    const host = fixture('text', announce);
+    const hub = createOxapQueryHub(host.client);
+    const { runId } = await hub.submit('synthetic-session', prompt);
+    const received: string[] = [];
+    const consume = async () => {
+      for await (const event of hub.events(
+        'synthetic-session',
+        runId,
+        new AbortController().signal
+      )) {
+        received.push((event as { type: string }).type);
+        if (received.at(-1) === 'run.completed') break;
+      }
+    };
+    if (typeof expected === 'string') await expect(consume()).rejects.toThrow(expected);
+    else {
+      await consume();
+      expect(received).toEqual(expected);
+    }
   });
 
   test('releases the subscription if submission is refused', async () => {

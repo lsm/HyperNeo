@@ -50,7 +50,7 @@ try {
   mkdirSync(workspace, { recursive: true });
   execFileSync('git', ['init', '-q', workspace]);
   execFileSync('git', ['-C', workspace, '-c', 'user.name=Synthetic Proof', '-c', 'user.email=proof@example.invalid', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'Synthetic fixture']);
-  const created = await rpc('session.create', { workspacePath: workspace, worktreeMode: 'worktree', config: { queryMode: 'manual' } }) as { session: { workspacePath: string } };
+  const created = await rpc('session.create', { workspacePath: workspace, worktreeMode: 'worktree', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } }) as { session: { workspacePath: string } };
   const worktrees = execFileSync('git', ['-C', workspace, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
   evidence.isolation = { requestedWorktree: true, workspace, actualWorkspacePath: created.session.workspacePath, worktrees };
   assert.equal(created.session.workspacePath, workspace, 'Disabled worktrees must retain the original workspace');

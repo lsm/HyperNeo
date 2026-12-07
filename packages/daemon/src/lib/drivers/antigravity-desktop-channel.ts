@@ -2,18 +2,19 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { createDesktopAppConnection } from './desktop-app-connection.ts';
 import type { Result } from './types.ts';
 import { reject } from './work-operations.ts';
 
 export const ANTIGRAVITY_DESKTOP_UNAVAILABLE =
-  'Open Antigravity Desktop on this machine to control its conversations.';
+  "Antigravity Desktop's control interface is unavailable on this machine.";
 const SERVICE = 'exa.language_server_pb.LanguageServerService';
 const Advertisement = z.object({
   pid: z.number().int().gt(1),
   httpPort: z.number().int().min(1024).max(65535),
   csrfToken: z.string().regex(/^[\w-]{16,256}$/),
 });
-type Endpoint = z.infer<typeof Advertisement>;
+export type AntigravityDesktopEndpoint = z.infer<typeof Advertisement>;
 
 function readPrivateFile(path: string): string | null {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -43,7 +44,7 @@ function ownsListener(port: number, pid: number) {
   }
 }
 
-export function readAntigravityDesktopEndpoint(home: string): Endpoint | null {
+export function readAntigravityDesktopEndpoint(home: string): AntigravityDesktopEndpoint | null {
   if (process.platform !== 'darwin' && process.platform !== 'linux') return null;
   const directory = join(home, '.gemini', 'antigravity', 'daemon');
   let names: string[];
@@ -52,7 +53,7 @@ export function readAntigravityDesktopEndpoint(home: string): Endpoint | null {
   } catch {
     return null;
   }
-  const live: Endpoint[] = [];
+  const live: AntigravityDesktopEndpoint[] = [];
   for (const name of names) {
     const port = /^hub_(\d+)\.json$/.exec(name)?.[1];
     if (!port) continue;
@@ -70,8 +71,16 @@ export function antigravityDesktopControlAvailable(home: string) {
   return readAntigravityDesktopEndpoint(home) !== null;
 }
 
+export function createAntigravityDesktopConnection(home: string, launcher?: string) {
+  return createDesktopAppConnection(
+    () => readAntigravityDesktopEndpoint(home),
+    'com.google.antigravity',
+    launcher
+  );
+}
+
 export async function callAntigravityDesktop<Value>(
-  endpoint: Endpoint,
+  endpoint: AntigravityDesktopEndpoint,
   method: string,
   body: Record<string, unknown>,
   schema: z.ZodType<Value>,
@@ -92,14 +101,18 @@ export async function callAntigravityDesktop<Value>(
       redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     });
-  } catch {
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ECONNREFUSED')
+      return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE, true);
     return reject('unreachable', `Antigravity Desktop did not answer ${method}.`);
   }
   const reply = await response.json().catch(() => undefined);
+  if (response.status === 401)
+    return reject('unreachable', `Antigravity Desktop refused the ${method} credentials.`, true);
   if (response.status === 404)
-    return reject('not_found', 'Antigravity Desktop conversation not found.', true);
+    return reject('not_found', 'Antigravity Desktop conversation not found.');
   if (!response.ok)
-    return reject('unreachable', `Antigravity Desktop rejected ${method} (${response.status}).`);
+    return reject('unreachable', `Antigravity Desktop failed ${method} (${response.status}).`);
   const parsed = schema.safeParse(reply);
   return parsed.success
     ? { ok: true, value: parsed.data }

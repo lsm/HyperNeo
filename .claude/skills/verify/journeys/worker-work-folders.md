@@ -1,4 +1,4 @@
-# Worker work folders follow their worktree
+# Archive preserves unchecked worker files
 
 Use the shared metadata-only isolated-daemon setup in SKILL.md. No model,
 provider credentials or fixed mock ports are needed. The helper starts an
@@ -13,14 +13,10 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 
 Observe `worker-work-folders.json`:
 
-- `archive` and `delete`: the session's worktree is removed, and its builds,
-  scratch and gh-config folders go with it. Its evidence folder stays.
-- `archive.sibling`: another worker's folders are untouched.
-- `inPlace`: a session whose folder still exists keeps its builds and gh-config
-  folders (scratch release on archive is older behavior).
-- `failure`: a failing folder cleanup keeps that folder, the archive RPC still
-  succeeds and the session row is archived.
-
-Run it on origin/dev's sources to see the gap this covers: the tree is removed
-but its builds and gh-config folders stay. Removal of Desktop and Codex worker
-trees goes through the same shared remover; its focused tests cover that path.
+- `archive`: a published legacy checkout and its nonempty work folders remain.
+  A sibling worker's files remain byte-for-byte intact.
+- `delete`: the legacy checkout retains its local draft and Git branch. Its
+  builds, scratch, GitHub configuration and evidence contents remain intact.
+- `inPlace`: archive preserves the nonempty scratch and the other work folders.
+- `missing`: archive removes the empty builds folder while retaining the
+  nonempty scratch, GitHub configuration and evidence folders.

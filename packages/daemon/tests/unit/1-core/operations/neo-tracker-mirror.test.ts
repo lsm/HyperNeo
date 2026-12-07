@@ -24,7 +24,7 @@ beforeEach(() => {
   createTables(db);
   todos = new NeoAskTodoRepository(db);
   mirrors = new NeoTrackerMirrorRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -96,7 +96,7 @@ test('a late step plans its child on the next sweep', () => {
 
 test('settled ask plans closing its existing parent', () => {
   bindParent();
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   expect(plan()).toMatchObject([{ action: 'close', row: { ref: 'example/repo#1' } }]);
   const row = plan()[0].row;
   mirrors.put({ ...row, state: 'closed' });
@@ -104,7 +104,7 @@ test('settled ask plans closing its existing parent', () => {
 });
 
 test('a settled ask without a mirror creates nothing', () => {
-  db.prepare("UPDATE neo_asks SET status = 'dropped'").run();
+  db.prepare("UPDATE neo_matters SET status = 'dropped'").run();
   expect(plan()).toEqual([]);
 });
 
@@ -118,7 +118,7 @@ test('mirror storage round trips through the registered gateway', async () => {
 });
 
 test('marker survives the tracker body', () => {
-  const owner = { kind: 'ask' as const, ask: todos.getAsk('ask')! };
+  const owner = { kind: 'ask' as const, ask: todos.getMatter('ask')! };
   const marker = neoTrackerMarker(owner);
   expect(marker).toBe('hyperneo:ask:ask');
   expect(plan()[0].item.body).toBe(`Plan\n\n<!-- ${marker} -->`);
@@ -131,7 +131,7 @@ test('a settled ask referenced only by a creating todo mirror remains recoverabl
   adapter.enabled = (owner) => owner.kind === 'todo';
   const row = plan()[0].row;
   mirrors.put(row);
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   expect(mirrors.facts().asks.map((ask) => ask.id)).toEqual(['ask']);
   expect(plan()).toMatchObject([
     { action: 'create', row: { ownerKind: 'todo', ownerId: 'child' } },
@@ -174,10 +174,10 @@ test('facts include closed mirrors only for current owners', () => {
 });
 
 test('a marker-shaped title cannot shadow the appended marker comment', () => {
-  db.prepare("UPDATE neo_asks SET title = 'Follow hyperneo:todo:other'").run();
+  db.prepare("UPDATE neo_matters SET title = 'Follow hyperneo:todo:other'").run();
   expect(readNeoTrackerMarker(plan()[0].item.body)).toBe('hyperneo:ask:ask');
   expect(readNeoTrackerMarker('hyperneo:todo:other')).toBeNull();
-  db.prepare("UPDATE neo_asks SET title = '<!-- hyperneo:todo:other -->'").run();
+  db.prepare("UPDATE neo_matters SET title = '<!-- hyperneo:todo:other -->'").run();
   expect(readNeoTrackerMarker(plan()[0].item.body)).toBe('hyperneo:ask:ask');
 });
 

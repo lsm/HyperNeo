@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sameEffort } from '@hyperneo/shared/thinking';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { StartWorkInputSchema } from '../../../drivers/work-operations.ts';
@@ -112,10 +113,13 @@ export function codingStagePreference(
 
 const fieldValue = (target: Target, field: keyof Preference) =>
   field === 'harness' ? target.adapter : target[field];
+const matches = (target: Target, field: keyof Preference, value: string) =>
+  field === 'effort'
+    ? sameEffort(target.effort, value, target.adapter)
+    : fieldValue(target, field) === value;
 const score = (target: Target, preference: Preference) =>
   (['harness', 'model', 'effort'] as const).reduce(
-    (sum, field) =>
-      sum + (preference[field] && fieldValue(target, field) === preference[field] ? 1 : 0),
+    (sum, field) => sum + (preference[field] && matches(target, field, preference[field]) ? 1 : 0),
     0
   );
 
@@ -163,7 +167,7 @@ export const planCodingStageTarget = (superpipe({})('coding.stage-target') as Pi
         .map(({ target }) => ({
           target,
           fallback: (['harness', 'model', 'effort'] as const).flatMap((field) =>
-            preference[field] && fieldValue(target, field) !== preference[field]
+            preference[field] && !matches(target, field, preference[field])
               ? [
                   `Preferred ${field} ${JSON.stringify(preference[field])} is unavailable for this selection; using ${JSON.stringify(fieldValue(target, field) ?? 'default')}.`,
                 ]

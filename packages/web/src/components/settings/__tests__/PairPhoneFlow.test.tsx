@@ -310,6 +310,18 @@ describe('PairPhoneFlow with pairing v2', () => {
     await screen.findByText('Paired with Kitchen iPhone.');
   });
 
+  it('copies the pairing link for a desktop app to paste', async () => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<PairPhoneFlow pollMs={20} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy link' }));
+    await screen.findByRole('button', { name: 'Copied' });
+    expect(writeText).toHaveBeenCalledWith(
+      'hyperneo://pair2?v=2&t=ticket-abcdefghijklmnop&a=https%3A%2F%2Fmac.tailnet.ts.net%3A8443'
+    );
+  });
+
   it('says a later phone waits for an owner device after it scans', async () => {
     firstDevice = false;
     render(<PairPhoneFlow pollMs={20} />);

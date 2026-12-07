@@ -1,6 +1,110 @@
 import { describe, expect, test } from 'bun:test';
 import { OXAP_HARNESSES, type OxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
-import { buildHubConfig } from '../../../../src/lib/oxap/oxap-hub-config';
+import {
+  buildHubConfig,
+  copilotModelRefusal,
+  hubRestartKey,
+} from '../../../../src/lib/oxap/oxap-hub-config';
+
+describe('copilotModelRefusal', () => {
+  const loaded = (adapter: string) => adapter === 'anthropic-copilot:claude-haiku-4.5';
+
+  test('accepts an exact catalog model the running hub has loaded', () => {
+    expect(copilotModelRefusal('claude-haiku-4.5', loaded, ['claude-haiku-4.5'])).toBeUndefined();
+    expect(copilotModelRefusal('claude-haiku-4.5', loaded)).toBeUndefined();
+  });
+
+  test('does not refuse a model while the catalog has not loaded', () => {
+    expect(copilotModelRefusal('claude-haiku-4.5', loaded, [])).toBeUndefined();
+  });
+
+  test('refuses a model the catalog does not list by its exact id', () => {
+    expect(copilotModelRefusal('copilot-haiku', loaded, ['claude-haiku-4.5'])).toBe(
+      'Copilot has no model "copilot-haiku". Choose one from the model list.'
+    );
+  });
+
+  test('refuses a model the running hub has not loaded', () => {
+    expect(copilotModelRefusal('gpt-5', loaded, ['gpt-5'])).toBe(
+      'The running OXAP hub has not loaded Copilot model "gpt-5". Save Copilot in Settings → Providers or restart HyperNeo to load it.'
+    );
+  });
+});
+
+describe('OXAP Copilot', () => {
+  const copilot = {
+    providerId: 'anthropic-copilot',
+    configJson: JSON.stringify({
+      harness: 'oxap-copilot',
+      harnessSettings: { executable: '/synthetic/bin/copilot' },
+    }),
+  };
+
+  test('registers one ACP adapter per exact model with the model in one argv value', () => {
+    const result = buildHubConfig(
+      [copilot],
+      OXAP_HARNESSES,
+      { HOME: '/h', PATH: '/usr/bin', COPILOT_HOME: '/c' },
+      {},
+      '/synthetic/state',
+      ['claude-haiku-4.5', '--allow-all a/b', 'bad\nmodel']
+    );
+    const entry = {
+      type: 'acp',
+      executable: '/synthetic/bin/copilot',
+      environment: ['HOME', 'PATH', 'COPILOT_HOME'],
+      any_directory: true,
+    };
+    expect(result).toEqual({
+      value: {
+        adapters: {
+          'anthropic-copilot:claude-haiku-4.5': {
+            ...entry,
+            args: ['--acp', '--model=claude-haiku-4.5'],
+          },
+          'anthropic-copilot:--allow-all%20a%2Fb': {
+            ...entry,
+            args: ['--acp', '--model=--allow-all a/b'],
+          },
+        },
+        environment: { HOME: '/h', PATH: '/usr/bin', COPILOT_HOME: '/c' },
+      },
+    });
+  });
+
+  test('keeps model adapters out of the hub restart key', () => {
+    const base = {
+      adapters: { 'anthropic-codex': { type: 'codex' } },
+      environment: { HOME: '/h' },
+    };
+    const expanded = {
+      ...base,
+      adapters: { ...base.adapters, 'anthropic-copilot:gpt-5': { type: 'acp' } },
+    };
+    const more = {
+      ...expanded,
+      adapters: { ...expanded.adapters, 'anthropic-copilot:gpt-5.5': { type: 'acp' } },
+    };
+    expect(hubRestartKey(more)).toEqual(hubRestartKey(expanded));
+    expect(hubRestartKey(expanded)).toEqual({ ...base, copilotModels: true });
+    expect(hubRestartKey(base)).toEqual({ ...base, copilotModels: false });
+  });
+
+  test('reads the exact ACP session id from a canonical link only', () => {
+    const row = OXAP_HARNESSES['oxap-copilot'];
+    expect(row.nativeId('acp://sessions/5f0c-1a')).toBe('5f0c-1a');
+    expect(row.nativeId('acp://sessions/a%2Fb%20c%25d%C3%A9')).toBe('a/b c%dé');
+    for (const link of [
+      'acp://sessions/',
+      'acp://sessions/a%2fb',
+      'acp://sessions/%61',
+      'acp://sessions/a/b',
+      'acp://sessions/%C3',
+      'deepseek://sessions/abc',
+    ])
+      expect(row.nativeId(link)).toBeUndefined();
+  });
+});
 
 const codex = (providerId: string, settings: Record<string, string> = {}) => ({
   providerId,

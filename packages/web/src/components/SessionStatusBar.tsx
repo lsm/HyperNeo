@@ -1,4 +1,5 @@
-import type { ContextInfo, ModelInfo, SessionConfig, ThinkingLevel } from '@hyperneo/shared';
+import { readThinkingLevel } from '@hyperneo/shared';
+import type { ContextInfo, ModelInfo, SessionConfig, Thinking } from '@hyperneo/shared';
 import {
   isOxapHarness,
   oxapCodexDefaultThinking,
@@ -31,8 +32,8 @@ interface SessionStatusBarProps {
   onModelSwitch: (model: ModelInfo) => void;
   harness?: SessionConfig['harness'];
   provider?: string;
-  thinkingLevel?: ThinkingLevel;
-  onThinkingLevelChange?: (level: ThinkingLevel) => Promise<void> | void;
+  thinkingLevel?: Thinking;
+  onThinkingLevelChange?: (level: Thinking) => Promise<void> | void;
   coordinatorSwitching?: boolean;
   isRecovering?: boolean;
 }
@@ -70,14 +71,15 @@ export default function SessionStatusBar({
   const defaultThinking =
     (harness === 'oxap-codex' && oxapCodexDefaultThinking(currentModelInfo)) || 'off';
   const options = oxapThinkingOptions(harness, currentModelInfo);
-  const currentThinking = options.some(({ value }) => value === thinkingLevelProp)
-    ? (thinkingLevelProp ?? defaultThinking)
+  const picked = thinkingLevelProp === undefined ? undefined : readThinkingLevel(thinkingLevelProp);
+  const currentThinking = options.some(({ value }) => value === picked)
+    ? (picked ?? defaultThinking)
     : defaultThinking;
-  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(currentThinking);
+  const [thinkingLevel, setThinkingLevel] = useState<Thinking>(currentThinking);
   useEffect(() => setThinkingLevel(currentThinking), [currentThinking]);
 
   const handleThinkingLevelChange = useCallback(
-    async (level: ThinkingLevel) => {
+    async (level: Thinking) => {
       if (harness === 'oxap-codex') {
         try {
           const result = await callIfConnected<{ success: boolean }>('session.thinking.set', {
@@ -136,7 +138,7 @@ export default function SessionStatusBar({
         <ContextUsageBar
           contextUsage={contextUsage}
           maxContextTokens={maxContextTokens}
-          unavailable={isOxapHarness(harness) && !contextUsage}
+          unavailable={isOxapHarness(harness) && !contextUsage?.totalCapacity}
         />
       </div>
     </ContentContainer>

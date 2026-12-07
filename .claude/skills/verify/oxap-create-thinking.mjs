@@ -137,7 +137,7 @@ try {
       await page.getByText('Synthetic OXAP Codex', { exact: true }).first().click();
       assert.equal(await page.getByLabel('Client', { exact: true }).inputValue(), 'sdk');
       console.log('Invalid executable refused; switching back to Claude Code persisted');
-      const created = JSON.parse(execFileSync('bun', ['.claude/skills/verify/rpc.ts', 'rpc:session.create', JSON.stringify({ title: 'Provider retry proof', workspacePath: `${run}/home`, config: { provider: 'anthropic', model: 'synthetic-sdk', queryMode: 'manual' } })], { encoding: 'utf8', env: { ...process.env, HYPERNEO_DATA_DIR: `${run}/data`, VERIFY_PORT: port } })).reply;
+      const created = JSON.parse(execFileSync('bun', ['.claude/skills/verify/rpc.ts', 'rpc:session.create', JSON.stringify({ title: 'Provider retry proof', workspacePath: `${run}/home`, config: { provider: 'anthropic', model: 'synthetic-sdk', thinkingLevel: 'off', queryMode: 'manual' } })], { encoding: 'utf8', env: { ...process.env, HYPERNEO_DATA_DIR: `${run}/data`, VERIFY_PORT: port } })).reply;
       assert(created.sessionId);
       writeFileSync(`${run}/fail-provider-list`, '');
       await page.goto(`${base}/session/${created.sessionId}`);

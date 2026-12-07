@@ -10,9 +10,9 @@ import type { DbOp } from '../../../../src/storage/db-gateway/db-op.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
 import { choiceCard } from '../../../../src/lib/neo/human-card.ts';
-import { neoFinishedAskUuids, wakeStalledAsks } from '../../../../src/lib/neo/stalled-asks.ts';
+import { neoLegacyFinishedAskUuids } from '../../../../src/lib/neo/stalled-asks.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
-import { neoAskTodosVersion } from '../../../../src/storage/repositories/neo-ask-settlement.ts';
+import { neoMatterTodosVersion } from '../../../../src/storage/repositories/neo-matter-settlement.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -31,7 +31,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     db.prepare(`INSERT INTO sessions
       (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
       VALUES ('neo','Synthetic','general','/synthetic','2026-01-01','2026-01-01','active','{}','{}')`).run();
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -76,10 +76,10 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   };
   const wakeUuid = (askId: string, which = 0) => {
     const row = db
-      .prepare(`SELECT title, (SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_asks.id)
-        AS since FROM neo_asks WHERE id = ?`)
+      .prepare(`SELECT title, (SELECT MAX(updated_at) FROM neo_todos WHERE matter_id = neo_matters.id)
+        AS since FROM neo_matters WHERE id = ?`)
       .get(askId) as { title: string; since: number | null } | undefined;
-    return neoFinishedAskUuids({
+    return neoLegacyFinishedAskUuids({
       id: askId,
       title: row?.title ?? askId,
       since: row?.since ?? 1,
@@ -125,25 +125,25 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   };
   const sweep = async () => {
     const ids = await gateway.run(
-      DB_OPS.get('neo.turnedAskSettleReads') as DbOp<Record<string, never>, string[]>,
+      DB_OPS.get('neo.turnedMatterSettleReads') as DbOp<Record<string, never>, string[]>,
       {}
     );
     return gateway.run(
-      DB_OPS.get('neo.turnedAskSettles') as DbOp<{ now: number; ids: string[] }, string[]>,
+      DB_OPS.get('neo.turnedMatterSettles') as DbOp<{ now: number; ids: string[] }, string[]>,
       { now: 100, ids }
     );
   };
-  const touchAsk = (ms: number) =>
-    db.prepare('UPDATE neo_asks SET updated_at = ? WHERE id = ?').run(ms, 'ask');
+  const touchMatter = (ms: number) =>
+    db.prepare('UPDATE neo_matters SET updated_at = ? WHERE id = ?').run(ms, 'ask');
 
   test('settles done with Neo’s written outcome once the wake turn ends', async () => {
     add('first', 'done');
     add('second', 'removed', { reason: 'Superseded' });
-    store.recordAskOutcome('ask', 'Shipped the work', 3);
+    store.recordMatterOutcome('ask', 'Shipped the work', 3);
     consumedWake('ask');
     expect(await sweep()).toEqual(['ask']);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'done', outcome: 'Shipped the work' });
-    expect(changes).toEqual(['neo_asks']);
+    expect(store.getMatter('ask')).toMatchObject({ status: 'done', outcome: 'Shipped the work' });
+    expect(changes).toEqual(['neo_matters']);
   });
 
   test('skips an ask whose todos changed after the caller checked them', async () => {
@@ -151,15 +151,15 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     add('build', 'done');
     sdk('user', wakeUuid('ask'), 10);
     sdk('result', 'first-result', 11);
-    const write = DB_OPS.get('neo.turnedAskSettles') as DbOp<
+    const write = DB_OPS.get('neo.turnedMatterSettles') as DbOp<
       { now: number; ids: string[]; versions?: Record<string, string> },
       string[]
     >;
-    const checked = { ask: neoAskTodosVersion(store.listTodos('ask')) };
+    const checked = { ask: neoMatterTodosVersion(store.listTodos('ask')) };
     store.updateTodo(store.getTodo('build')!, { state: 'removed', reason: 'Not needed' }, 5);
     expect(await gateway.run(write, { now: 100, ids: ['ask'], versions: checked })).toEqual([]);
-    expect(store.getAsk('ask')?.status).toBe('open');
-    const fresh = { ask: neoAskTodosVersion(store.listTodos('ask')) };
+    expect(store.getMatter('ask')?.status).toBe('open');
+    const fresh = { ask: neoMatterTodosVersion(store.listTodos('ask')) };
     expect(await gateway.run(write, { now: 100, ids: ['ask'], versions: fresh })).toEqual([]);
     sdk('user', wakeUuid('ask'), 12);
     sdk('result', 'second-result', 13);
@@ -192,7 +192,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     ]);
     await sweep();
     expect(replies()).toHaveLength(1);
-    store.openAsk({
+    store.openMatter({
       id: 'lone',
       projectId: null,
       sessionId: 'neo',
@@ -225,7 +225,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     add('delta', 'removed', { reason: 'Failed' });
     consumedWake('ask');
     await sweep();
-    const ask = store.getAsk('ask')!;
+    const ask = store.getMatter('ask')!;
     expect(ask.status).toBe('done');
     expect(ask.outcome).toContain('Step alpha');
     expect(ask.outcome).toContain('Step gamma');
@@ -237,15 +237,15 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     add('broken', 'removed', { reason: 'Failed' });
     consumedWake('ask');
     await sweep();
-    expect(store.getAsk('ask')).toMatchObject({ status: 'dropped' });
-    expect(store.getAsk('ask')!.outcome).toContain('Step gone');
-    expect(store.getAsk('ask')!.outcome).toContain('Step broken');
+    expect(store.getMatter('ask')).toMatchObject({ status: 'dropped' });
+    expect(store.getMatter('ask')!.outcome).toContain('Step gone');
+    expect(store.getMatter('ask')!.outcome).toContain('Step broken');
   });
 
   test('leaves an ask that never had a todo open', async () => {
     consumedWake('ask');
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
   });
 
   test.each(['todo', 'doing', 'blocked'] as const)(
@@ -254,7 +254,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
       add('live', state);
       consumedWake('ask');
       expect(await sweep()).toEqual([]);
-      expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+      expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
       expect(changes).toEqual([]);
     }
   );
@@ -281,7 +281,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     );
     consumedWake('ask');
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
     expect(changes).toEqual([]);
   });
 
@@ -312,19 +312,13 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
         JSON.stringify(hold ? { alternatives } : { alternatives, hold: false }),
         'Choose one of these settings?'
       );
-      const told: string[] = [];
-      await wakeStalledAsks(
-        store,
-        async (event) => {
-          told.push(event.kind);
-        },
-        100
+      expect(store.listStalledMatters(null, false, 'finished').map(({ id }) => id)).toEqual(
+        hold ? [] : ['ask']
       );
-      expect(told).toEqual(hold ? [] : ['ask.finished']);
       sdk('user', wakeUuid('ask'), 10);
       sdk('result', 'wake-result', 11);
       expect(await sweep()).toEqual(hold ? [] : ['ask']);
-      expect(store.getAsk('ask')?.status).toBe(hold ? 'open' : 'done');
+      expect(store.getMatter('ask')?.status).toBe(hold ? 'open' : 'done');
     });
 
   test('a card answered after the wake turn settles the ask once the turn that reads the answer ends', async () => {
@@ -352,7 +346,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     );
     store.answerQuestion(card, true as never, 'button', answeredAt);
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
     sdk('user', 'neo-question:card', 30);
     expect(await sweep()).toEqual([]);
     sdk('result', 'answer-result', 31);
@@ -368,17 +362,17 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     wakeNote('ask', 'unconsumed-batch');
     sdk('user', 'unconsumed-batch', null, 'enqueued');
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
   });
 
   test('a wake consumed mid-turn does not settle until the turn ends', async () => {
     add('finished', 'done');
     consumedWake('ask', false);
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
     sdk('result', 'result-ask', 11);
     expect(await sweep()).toEqual(['ask']);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'done' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'done' });
   });
 
   test('a limit result intercepted for recovery does not end the turn', async () => {
@@ -386,7 +380,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     consumedWake('ask', false);
     sdk('result', 'limited', 11, 'consumed', 1, 0);
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
     sdk('result', 'recovered', 12);
     expect(await sweep()).toEqual(['ask']);
   });
@@ -408,7 +402,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   test('a digest read before the last todo change does not settle the ask', async () => {
     add('removed', 'removed', { reason: 'Not needed' });
     consumedWake('ask');
-    db.prepare('UPDATE neo_todos SET updated_at = ? WHERE ask_id = ?').run(
+    db.prepare('UPDATE neo_todos SET updated_at = ? WHERE matter_id = ?').run(
       new Date('2026-01-02').getTime(),
       'ask'
     );
@@ -422,7 +416,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   test('a wake told before the last todo change does not settle the ask', async () => {
     add('finished', 'done');
     const earlier = wakeUuid('ask');
-    db.prepare('UPDATE neo_todos SET updated_at = 2 WHERE ask_id = ?').run('ask');
+    db.prepare('UPDATE neo_todos SET updated_at = 2 WHERE matter_id = ?').run('ask');
     sdk('user', earlier, 20);
     sdk('result', 'direct-result', 21);
     expect(await sweep()).toEqual([]);
@@ -466,7 +460,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     queue().attach('neo', [], undefined, 'digest-batch');
     sdk('user', 'digest-batch', 10);
     sdk('result', 'digest-result', 11);
-    store.openAsk({
+    store.openMatter({
       id: 'child',
       parentId: 'ask',
       projectId: null,
@@ -482,7 +476,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     const cleaned = await createCleanupHandler(new JobQueueRepository(db))({} as Job);
     now.mockRestore();
     expect(cleaned.deletedJobs).toBe(1);
-    store.settleAsk(store.getAsk('child')!, 'done', 'Child done', 3);
+    store.settleMatter(store.getMatter('child')!, 'done', 'Child done', 3);
     expect(await sweep()).toEqual(['ask']);
   });
 
@@ -498,7 +492,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     queue().attach('coordinator', [], undefined, 'repeat-batch');
     sdk('user', 'repeat-batch', 30, 'consumed', 0, 0, 'coordinator');
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
     sdk('result', 'repeat-result', 31, 'consumed', 0, 0, 'coordinator');
     expect(await sweep()).toEqual(['ask']);
   });
@@ -534,14 +528,17 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     const later = db.prepare(`UPDATE sdk_messages SET timestamp = '2026-01-03T00:00:00.000Z'
       WHERE sdk_uuid = ?`);
     for (const uuid of ['neo-question:card', 'unrelated', 'unrelated-result']) later.run(uuid);
-    const reads = DB_OPS.get('neo.turnedAskSettleReads') as DbOp<Record<string, never>, string[]>;
-    const write = DB_OPS.get('neo.turnedAskSettles') as DbOp<
+    const reads = DB_OPS.get('neo.turnedMatterSettleReads') as DbOp<
+      Record<string, never>,
+      string[]
+    >;
+    const write = DB_OPS.get('neo.turnedMatterSettles') as DbOp<
       { now: number; ids: string[] },
       string[]
     >;
     expect(await gateway.run(reads, {})).toEqual([]);
     expect(await gateway.run(write, { now: 100, ids: ['ask'] })).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
     sdk('result', 'answer-result', 31);
     later.run('answer-result');
     expect(await sweep()).toEqual(['ask']);
@@ -582,15 +579,18 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     const later = db.prepare(`UPDATE sdk_messages SET timestamp = '2026-01-03T00:00:00.000Z'
       WHERE sdk_uuid = ?`);
     for (const uuid of ['unrelated', 'unrelated-result']) later.run(uuid);
-    const reads = DB_OPS.get('neo.turnedAskSettleReads') as DbOp<Record<string, never>, string[]>;
-    const write = DB_OPS.get('neo.turnedAskSettles') as DbOp<
+    const reads = DB_OPS.get('neo.turnedMatterSettleReads') as DbOp<
+      Record<string, never>,
+      string[]
+    >;
+    const write = DB_OPS.get('neo.turnedMatterSettles') as DbOp<
       { now: number; ids: string[] },
       string[]
     >;
     const open = async () => {
       expect(await gateway.run(reads, {})).toEqual([]);
       expect(await gateway.run(write, { now: 100, ids: ['ask'] })).toEqual([]);
-      expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+      expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
     };
     await open();
     sdk('user', note, null, 'enqueued');
@@ -604,6 +604,35 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     expect(await sweep()).toEqual(['ask']);
   });
 
+  test('a Neo-recorded reply lets its ask settle without a relayed-answer note', async () => {
+    coordinator();
+    add('finished', 'done');
+    consumedWake('ask');
+    const card = store.askQuestion(
+      'reply',
+      'ask',
+      {
+        kind: 'reply',
+        text: 'Where?',
+        options: null,
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+      },
+      2
+    );
+    store.answerQuestion(card, 'Staging', 'chat', 3, undefined, {
+      words: 'Staging',
+      via: 'neo-chat',
+      viaName: 'Neo',
+      where: 'message',
+      when: new Date(3).toISOString(),
+      at: 3,
+    });
+    expect(await sweep()).toEqual(['ask']);
+    expect(store.getMatter('ask')).toMatchObject({ status: 'done' });
+  });
+
   test('an unfinished turn in Neo’s session keeps the ask open', async () => {
     coordinator();
     add('finished', 'done');
@@ -615,15 +644,15 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     add('finished', 'done');
     consumedWake('other-ask');
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
   });
 
   test('a change after the wake turn ended keeps the ask open', async () => {
     add('finished', 'done');
     consumedWake('ask');
-    touchAsk(new Date('2026-01-02').getTime());
+    touchMatter(new Date('2026-01-02').getTime());
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
   });
 
   test('a newer consumed input with no terminal result keeps the ask open', async () => {
@@ -631,16 +660,16 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     consumedWake('ask');
     sdk('user', 'new-turn', 30);
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
     sdk('result', 'new-turn-result', 31);
     expect(await sweep()).toEqual(['ask']);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'done' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'done' });
   });
 
   test('an open child ask keeps the parent open', async () => {
     add('finished', 'done');
     consumedWake('ask');
-    store.openAsk({
+    store.openMatter({
       id: 'child',
       parentId: 'ask',
       projectId: null,
@@ -651,17 +680,17 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
       createdAt: 2,
     });
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
-    store.settleAsk(store.getAsk('child')!, 'done', 'Child done', 3);
+    expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
+    store.settleMatter(store.getMatter('child')!, 'done', 'Child done', 3);
     expect(await sweep()).toEqual(['ask']);
   });
 
   test('a settled ask is left alone', async () => {
     add('finished', 'done');
     consumedWake('ask');
-    store.settleAsk(store.getAsk('ask')!, 'dropped', 'Earlier', 4);
+    store.settleMatter(store.getMatter('ask')!, 'dropped', 'Earlier', 4);
     expect(await sweep()).toEqual([]);
-    expect(store.getAsk('ask')).toMatchObject({ status: 'dropped', outcome: 'Earlier' });
+    expect(store.getMatter('ask')).toMatchObject({ status: 'dropped', outcome: 'Earlier' });
   });
 
   test('the sweep stays under 250 ms at live scale', async () => {
@@ -673,7 +702,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
       for (let i = 0; i < 32; i += 1) {
         const id = `bulk-${i}`;
         asks.push(id);
-        store.openAsk({
+        store.openMatter({
           id,
           projectId: null,
           sessionId: 'big',

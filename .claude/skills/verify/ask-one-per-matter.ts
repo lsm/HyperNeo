@@ -19,7 +19,9 @@ const network = globalThis.fetch;
 globalThis.fetch = (() => { throw new Error('External HTTP is disabled'); }) as typeof fetch;
 try {
   const app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
+  const port = app.server.port;
   try {
+    assert.notEqual(port, 8399);
     await app.jobProcessor.stop();
     const db = app.db.getDatabase();
     db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic matter proof', '/tmp', '2026-11-12T00:00:00Z', '2026-11-12T00:00:00Z', 'active', '{}', '{}')").run(sender);
@@ -29,42 +31,46 @@ try {
       const reply = await handler({ name, input });
       const result = JSON.parse(reply.content[0].text);
       evidence.push({ step, name, input, result });
-      console.log(`${step}: ${result.ok ? `ok ask=${result.ask?.id}` : `refused ${result.reason}`}`);
+      console.log(`${step}: ${result.ok ? `ok matter=${result.matter.id}` : `refused ${result.reason}`}`);
       return result;
     };
-    const open = () => db.prepare("SELECT id FROM neo_asks WHERE status = 'open' ORDER BY created_at").all().map((row) => (row as { id: string }).id);
+    const open = () => db.prepare("SELECT id FROM neo_matters WHERE status = 'open' ORDER BY created_at").all().map((row) => (row as { id: string }).id);
 
-    const first = await invoke('first ask for the pull request', 'neo.ask.propose', { title: 'Review the fix', request: `Review ${pull} and merge it` });
+    const first = await invoke('first ask for the pull request', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
     assert.equal(first.ok, true, JSON.stringify(first));
-    const second = await invoke('second ask for the same pull request', 'neo.ask.propose', { title: 'Deploy the fix', request: 'Deploy synthetic/proof#7 once it is merged' });
+    const second = await invoke('second ask for the same pull request', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(second.ok, false);
     assert(second.reason.startsWith('ask_open:'), second.reason);
-    assert(second.reason.includes(`(${first.ask.id})`), second.reason);
-    assert.deepEqual(open(), [first.ask.id]);
-    const retry = await invoke('retry with the first title', 'neo.ask.propose', { title: 'Review the fix', request: `Review ${pull} and merge it` });
-    assert.equal(retry.ask.id, first.ask.id);
-    const other = await invoke('ask for another pull request', 'neo.ask.propose', { title: 'Review the next', request: 'Review synthetic/proof#8' });
+    assert(second.reason.includes(`(${first.matter.id})`), second.reason);
+    assert.deepEqual(open(), [first.matter.id]);
+    const retry = await invoke('retry with the first title', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
+    assert.equal(retry.matter.id, first.matter.id);
+    const other = await invoke('ask for another pull request', 'neo.matter.propose', { title: 'Review the next', sourcePlan: null, request: 'Review synthetic/proof#8' });
     assert.equal(other.ok, true, JSON.stringify(other));
-    const plain = await invoke('ask that names no pull request', 'neo.ask.propose', { title: 'Tidy the notes', request: 'No reference here' });
+    const plain = await invoke('ask that names no pull request', 'neo.matter.propose', { title: 'Tidy the notes', sourcePlan: null, request: 'No reference here' });
     assert.equal(plain.ok, true, JSON.stringify(plain));
-    assert.deepEqual(open(), [first.ask.id, other.ask.id, plain.ask.id]);
-    const settled = await invoke('settle the first ask', 'neo.ask.settle', { askId: first.ask.id, status: 'dropped', outcome: 'Synthetic: not needed' });
+    assert.deepEqual(open(), [first.matter.id, other.matter.id, plain.matter.id]);
+    const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: first.matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
-    const again = await invoke('ask for the pull request after the first is settled', 'neo.ask.propose', { title: 'Deploy the fix', request: 'Deploy synthetic/proof#7 once it is merged' });
+    const again = await invoke('ask for the pull request after the first is settled', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(again.ok, true, JSON.stringify(again));
-    assert.notEqual(again.ask.id, first.ask.id);
+    assert.notEqual(again.matter.id, first.matter.id);
 
     const project = new NeoRepository(db).saveProject({ id: 'synthetic-proof', title: 'Synthetic proof', summary: '', context: '' }, 0);
     assert(project);
     db.prepare('INSERT INTO neo_project_workspaces (alias, project_id) VALUES (?, ?)').run('repo:synthetic/proof', project.id);
-    const full = await invoke('project ask for the full form', 'neo.ask.propose', { projectId: project.id, title: 'Review nine', request: 'Review https://github.com/synthetic/proof/pull/9' });
+    const full = await invoke('project ask for the full form', 'neo.matter.propose', { projectId: project.id, title: 'Review nine', sourcePlan: null, request: 'Review https://github.com/synthetic/proof/pull/9' });
     assert.equal(full.ok, true, JSON.stringify(full));
     for (const request of ['Merge PR #9 once green', 'Deploy proof#9', 'Deploy Proof#9', 'Merge #009', 'Deploy proof#009'])
-      assert.match((await invoke(`project ask for "${request}"`, 'neo.ask.propose', { projectId: project.id, title: `Short ${request}`, request })).reason, new RegExp(`^ask_open: .*\\(${full.ask.id}\\) is already open for synthetic/proof#9`));
-    const unbound = await invoke('ask with no project for "#9"', 'neo.ask.propose', { title: 'Loose nine', request: 'Merge #9' });
+      assert.match((await invoke(`project ask for "${request}"`, 'neo.matter.propose', { projectId: project.id, title: `Short ${request}`, sourcePlan: null, request })).reason, new RegExp(`^ask_open: .*\\(${full.matter.id}\\) is already open for synthetic/proof#9`));
+    const unbound = await invoke('ask with no project for "#9"', 'neo.matter.propose', { title: 'Loose nine', sourcePlan: null, request: 'Merge #9' });
     assert.equal(unbound.ok, true, JSON.stringify(unbound));
-    const next = await invoke('project ask for "#10"', 'neo.ask.propose', { projectId: project.id, title: 'Ten', request: 'Merge #10' });
+    const next = await invoke('project ask for "#10"', 'neo.matter.propose', { projectId: project.id, title: 'Ten', sourcePlan: null, request: 'Merge #10' });
     assert.equal(next.ok, true, JSON.stringify(next));
-  } finally { await app.cleanup(); }
+  } finally {
+    await app.cleanup();
+    await assert.rejects(network(`http://127.0.0.1:${port}`));
+    console.log(`Closed daemon port ${port}`);
+  }
   console.log('PASS: the real daemon refuses a second open ask for the same pull request with the first ask’s id, also when it is written proof#N, #N, PR #N or with leading zeros in a project bound to that repository, and opens it once the first is settled.');
 } finally { globalThis.fetch = network; writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2)); }

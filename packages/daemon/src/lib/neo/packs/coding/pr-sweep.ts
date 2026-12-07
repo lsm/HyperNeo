@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { codingRepoWatched } from './watched-repos.ts';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
@@ -13,6 +14,7 @@ import { CodingStageFactsRepository, codingCrossModelFindings } from './stage-fa
 import { readCodingReviewThreads } from './connector-review-thread-reader.ts';
 
 export const CODING_PR_FRESH_MS = 15 * 60_000;
+const CODING_CI_STALL_MS = 45 * 60_000;
 export const CODING_PR_REMINDERS = NUDGE_STEPS - 1;
 export const CODING_MANUAL_MERGE_NEXT_STEP =
   'Complete all required merge gates, re-read the head, then squash-merge manually with --match-head-commit and the full approved head SHA.';
@@ -57,31 +59,50 @@ export const STATE_TEXT: Partial<Record<CodingPrState, string>> = {
   waiting_cross_review: 'waiting for a cross-model review',
 };
 
+const codingPrAwaitsCi = (state: CodingPrState | null) =>
+  state === 'waiting_ci' || state === 'approved_pending';
+
+const codingPrAwaitsReviewOrCi = (state: CodingPrState | null) =>
+  state === 'waiting_review' || codingPrAwaitsCi(state);
+
 export const codingPrStillChased = (state: CodingPrState | null, nudges: number) =>
-  state !== null && !!STATE_TEXT[state] && nudges < NUDGE_STEPS;
+  state !== null &&
+  !!STATE_TEXT[state] &&
+  (codingPrAwaitsReviewOrCi(state) || nudges < NUDGE_STEPS);
+
+const CI_STALLED_NEXT_STEP =
+  'No CI result has arrived for this head. Read its workflow runs: if a run failed to start or sits queued, push an empty commit to start CI again; if CI is still running, leave it.';
 
 const NEXT_STEP: Partial<Record<CodingPrState, string>> = {
   approved_green: CODING_MANUAL_MERGE_NEXT_STEP,
   dirty: 'Merge the base branch in, resolve the conflicts and push.',
   failing: 'Fix the failing CI and push.',
   changes_requested: 'Address the review and push.',
-  waiting_review: 'Get it reviewed; re-request the review bot if its review stalled.',
-  waiting_ci: 'CI is still running; fix it if it fails.',
-  approved_pending: 'CI is still running; fix it if it fails.',
+  waiting_ci: CI_STALLED_NEXT_STEP,
+  approved_pending: CI_STALLED_NEXT_STEP,
 };
 
-export function planCodingPrNudge(
-  row: CodingSweepRow,
-  now: number
-): { kind: 'remind' | 'escalate'; nudges: number } | null {
-  if (row.state === 'approved_green' && row.mergeBy === 'daemon') return null;
-  if (!STATE_TEXT[row.state] || now - row.readAt > CODING_PR_FRESH_MS) return null;
-  if (!row.owner && row.state !== 'waiting_cross_review') return null;
-  const nudge = planNudge({ since: row.stateSince, nudges: row.nudges }, now);
-  return nudge?.kind === 'remind' && ['waiting_ci', 'approved_pending'].includes(row.state)
-    ? null
-    : nudge;
+function admitCodingPrNudge(row: CodingSweepRow, now: number) {
+  return row.state === 'waiting_review' ||
+    (row.state === 'approved_green' && row.mergeBy === 'daemon') ||
+    !STATE_TEXT[row.state] ||
+    now - row.readAt > CODING_PR_FRESH_MS ||
+    (!row.owner && row.state !== 'waiting_cross_review')
+    ? { reason: null }
+    : { value: row };
 }
+
+function dueCodingPrNudge(row: CodingSweepRow, now: number) {
+  const since = row.stateSince + (codingPrAwaitsCi(row.state) ? CODING_CI_STALL_MS : 0);
+  const nudge = planNudge({ since, nudges: row.nudges }, now);
+  return nudge ? { value: nudge } : { reason: null };
+}
+
+export const planCodingPrNudge = (superpipe({})('coding.plan-pr-nudge') as PipelineAPI)
+  .input(['row', 'now'])
+  .pipe(admitCodingPrNudge, ['row', 'now'], 'result:nudge')
+  .pipe(dueCodingPrNudge, ['nudge', 'now'], 'result:nudge')
+  .end('nudge') as (row: CodingSweepRow, now: number) => ReturnType<typeof planNudge>;
 
 const minutesSince = (row: CodingSweepRow, now: number) =>
   Math.round((now - row.stateSince) / 60_000);
@@ -125,7 +146,7 @@ export const codingFailingText = (
 ) =>
   `${row.repo}#${row.number} "${row.title}" has failing CI on head ${row.head.slice(0, 7)}. Fix it and push.`;
 
-export function codingPrNudgeText(row: CodingSweepRow, now: number): string {
+function codingPrNudgeText(row: CodingSweepRow, now: number): string {
   return `${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} for ${minutesSince(row, now)} min on head ${row.head.slice(0, 7)}. ${NEXT_STEP[row.state] ?? ''}`;
 }
 
@@ -133,6 +154,8 @@ export function codingPrEscalationText(row: CodingSweepRow): string {
   const since = new Date(row.stateSince).toISOString();
   if (row.state === 'waiting_cross_review')
     return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state]} since ${since} on head ${row.head.slice(0, 7)}. Assign a Review by a different model than its Agent line (a non-Claude reviewer for a Claude author) with neo.coding.assign.`;
+  if (codingPrAwaitsCi(row.state))
+    return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state]} since ${since} on head ${row.head.slice(0, 7)} with no CI result, and its owner ${owned(row.owner!)} could not be reached or did not restart CI. Read the head's workflow runs; if a run failed to start or sits queued, have its owner push an empty commit to start CI again. Reassign it only if its owner is gone.`;
   return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} since ${since} on head ${row.head.slice(0, 7)}, and its owner ${owned(row.owner!)} could not be reached or has made no progress. Reassign it to a free session.${row.state === 'approved_green' ? ' If its owner is gone, complete the required merge gates before a SHA-pinned manual merge.' : ''}`;
 }
 

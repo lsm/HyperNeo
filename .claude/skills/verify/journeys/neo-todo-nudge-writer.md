@@ -11,14 +11,14 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 The helper owns an ephemeral daemon, two manual synthetic sessions and its
 GitHub stub. No provider, model turn, GUI, live data or port 8399 is involved.
 
-The real scheduled refresh sees an idle stopped worker that cannot receive
-messages. Refusing admission with a trigger must send no reminder or notice.
-After removing the trigger, the reminder's failed delivery must escalate once;
-repeated refreshes stay quiet and the real WebSocket snapshot keeps the card
-doing. Main instrumentation must see zero reminder bookkeeping queries.
+The real scheduled refresh sees an adopted worker after 61 idle minutes.
+Refusing the claim write with a trigger must keep the public WebSocket snapshot
+doing. After removing the trigger, the snapshot must show the todo stalled.
+Repeated refreshes must leave the incident alone. Main instrumentation must see
+zero queries from the claim, its facts read or the worker status write.
 The separate neo-todo-waiting-reader journey covers the coding pack waiting
 hook. This count does not cover its SQL or the rest of the refresh.
-Two actual writer claims must reserve one reminder only, and late completion
+Two writer claims with the same observed facts must reserve one reminder only. Late completion
 must preserve a newer activity incident. Runner tests retain successful
 delivery at 20/40 minutes and escalation at 60, pack waiting and adopted cards.
 
@@ -29,10 +29,8 @@ This contention phase drives the command boundary directly; preceding phases
 use the real scheduled job and snapshot. Queue, SQL and clone stages are not
 separately attributed.
 
-On the test-first pre-fix commit in the same checkout use `before` and another
-evidence directory. It records reminder SQL on main and health stalled over 1 s.
 The wrapper saves JSON and logs before deleting each run's temporary daemon data.
-The failing runner reproductions show duplicate reminders during a pending send
-and loss of newer activity when an old delivery completes.
+The runner reproductions pin suppression of duplicate reminders during a pending
+send and preservation of newer activity when an old delivery completes.
 
 Run the runner, todo-gateway and settlement tests, source types and repository checks.

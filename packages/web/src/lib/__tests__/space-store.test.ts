@@ -3992,7 +3992,7 @@ describe('SpaceStore — template CRUD methods', () => {
         displayName: 'Reviewer',
         model: 'glm-4.7',
         provider: 'zai',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
       }),
     ];
 
@@ -4005,7 +4005,7 @@ describe('SpaceStore — template CRUD methods', () => {
     const reviewer = spaceStore.agentTemplates.value[1];
     expect(reviewer.model).toBe('glm-4.7');
     expect(reviewer.provider).toBe('zai');
-    expect(reviewer.thinkingLevel).toBe('think16k');
+    expect(reviewer.thinkingLevel).toBe('medium');
     expect(reviewer.suggestedAutonomyLevel).toBe(3);
     expect(reviewer.suggestedEventSubscriptions).toEqual([]);
     expect(reviewer.reminderDefaults).toEqual([]);

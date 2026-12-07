@@ -121,7 +121,7 @@ describe('ArchiveConfirmDialog', () => {
       );
 
       expect(container.textContent).toContain(
-        'These commits will be lost when the worktree is removed'
+        'Archiving keeps unpublished commits in the worktree'
       );
     });
   });
@@ -432,7 +432,7 @@ describe('ArchiveConfirmDialog', () => {
 
       const warning = container.querySelector('.text-warning');
       expect(warning).toBeTruthy();
-      expect(warning?.textContent).toContain('lost');
+      expect(warning?.textContent).toContain('keeps unpublished commits');
     });
   });
 

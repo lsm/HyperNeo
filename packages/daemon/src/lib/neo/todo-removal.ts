@@ -32,16 +32,22 @@ const REMOVED_EN = {
 type Row = NeoTodoEdge & Pick<NeoTodo, 'title'>;
 type Write<T> = { todo: T; patch: NeoTodoPatch };
 
+export function neoTodosAfterWrites(
+  family: readonly NeoTodo[],
+  writes: readonly Write<NeoTodo>[]
+): NeoTodo[] {
+  const patches = new Map(writes.map(({ todo, patch }) => [todo.id, patch]));
+  return family.map((todo) => ({ ...todo, ...patches.get(todo.id) }));
+}
+
 export function neoPlanStepLoss(
   family: readonly NeoTodo[],
-  writes: readonly Write<NeoTodo>[],
-  packPlans: readonly string[] = []
+  writes: readonly Write<NeoTodo>[]
 ): string | null {
-  const patches = new Map(writes.map(({ todo, patch }) => [todo.id, patch]));
-  const after = family.map((todo) => ({ ...todo, ...patches.get(todo.id) }));
+  const after = neoTodosAfterWrites(family, writes);
   for (const todo of after) {
-    if (todo.state === 'removed' || (!todo.plan && !packPlans.includes(todo.id))) continue;
-    const facts = neoRecordedPlanFacts(todo, after, [], packPlans.includes(todo.id));
+    if (todo.state === 'removed' || !todo.plan) continue;
+    const facts = neoRecordedPlanFacts(todo, after, []);
     if (!facts.steps.length && livePlanSteps(todo.id, family).length) {
       const reason = neoPlanRefusal(facts, 'steps');
       if (reason) return reason;
@@ -184,6 +190,7 @@ export function planNeoRemovedPrerequisiteAnswer<T extends Row>(
   question: Pick<NeoQuestion, 'cause' | 'todos'>,
   family: readonly T[],
   answer: NeoQuestionAnswer,
+  by: 'button' | 'chat',
   now: number
 ): Write<T>[] {
   if (question.cause !== NEO_REMOVED_PREREQUISITE) return [];
@@ -191,7 +198,7 @@ export function planNeoRemovedPrerequisiteAnswer<T extends Row>(
   const held = family.filter(
     (todo) => question.todos.includes(todo.id) && live(todo) && todo.startedAt === null
   );
-  if (picked === NEO_REMOVED_PREREQUISITE_OPTIONS[1])
+  if (picked === NEO_REMOVED_PREREQUISITE_OPTIONS[1] && by === 'button')
     return removeLine(
       family,
       held,

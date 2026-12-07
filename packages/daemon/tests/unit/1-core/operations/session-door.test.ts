@@ -181,14 +181,18 @@ describe('the session door', () => {
       'device.pair.create',
       'device.pair.pending',
       'device.pair.approve',
+      'device.pair.join.approve',
+      'device.pair.join.pending',
       'device.pair.terminal_approval.get',
       'device.pair.terminal_approval.set',
       'device.pair.reset_lockout',
+      'device.setup.link',
       'device.list',
       'device.revoke',
       'device.reset_human',
       'device.unpaired.list',
       'device.would_refuse.list',
+      'usage.query',
     ]);
     for (const name of [...OPERATION_NAMES, 'system.health', 'unknown.operation']) {
       if (allowed.has(name)) continue;

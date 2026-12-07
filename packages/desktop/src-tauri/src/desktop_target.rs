@@ -86,10 +86,11 @@ pub(super) fn screen_lock_state() -> Option<bool> {
 
 pub(super) fn class(tool: &str) -> Option<&'static str> {
     Some(match tool {
-        "list_windows" | "get_window_state" | "zoom" => "observe",
+        "list_windows" | "get_window_state" | "clipboard_status" | "zoom" => "observe",
         "launch_app" => "launch",
         "click" | "double_click" | "right_click" | "drag" | "scroll" => "pointer",
-        "type_text" | "press_key" | "set_value" => "keyboard",
+        "type_text" | "press_key" | "set_value" | "open_tab" | "clipboard_clear"
+        | "clipboard_save" => "keyboard",
         _ => return None,
     })
 }

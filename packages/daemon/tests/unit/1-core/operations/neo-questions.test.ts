@@ -10,7 +10,11 @@ import { addNeoTodo, NeoTodoDraftSchema } from '../../../../src/lib/neo/todo-ope
 import { neoTodoWaitReason } from '../../../../src/lib/neo/todo-start-gate.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import type { ArtifactRefReader } from '../../../../src/lib/artifacts/read-operations.ts';
-import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry.ts';
+import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -34,7 +38,7 @@ function setup(
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo-a',
@@ -78,6 +82,7 @@ function setup(
   const asked = async (input: Record<string, unknown>) => {
     const receipt = await call('neo.question.ask', { askId: 'ask', ...input });
     if (!receipt.ok) throw new Error(receipt.reason);
+    if (receipt.question.askId === undefined) throw new Error('Expected an attached question');
     return receipt.question;
   };
   const seeded = (text: string, todoId?: string) =>
@@ -99,6 +104,96 @@ function setup(
 }
 
 describe('neo.question operations', () => {
+  test('only the owning Neo can retire or record a reply to a standalone card', async () => {
+    const h = setup();
+    try {
+      const questionId = 'standalone';
+      const sessionId = 'neo:standalone-owner';
+      h.db
+        .prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+        VALUES (?, ?, 'Still needed?', 'reply', 1)`)
+        .run(questionId, sessionId);
+      const registry = createOperationRegistry(Object.values(h.ops));
+      const owningNeo = { ...owner, sessionId };
+      const retire = (caller: OperationCaller) =>
+        invokeOperation(
+          registry,
+          'neo.question.retire',
+          { questionId, reason: 'Superseded' },
+          caller
+        );
+      const record = (caller: OperationCaller) =>
+        invokeOperation(
+          registry,
+          'neo.question.recordReply',
+          { questionId, messageId: crypto.randomUUID(), answer: 'No' },
+          caller
+        );
+      const hold = (held: boolean) =>
+        invokeOperation(
+          registry,
+          'neo.question.hold',
+          { questionId, held, requestId: crypto.randomUUID() },
+          human
+        );
+      const refused = (reason: RegExp) => ({
+        kind: 'completed',
+        value: { ok: false, reason: expect.stringMatching(reason) },
+      });
+      expect(await retire(owner)).toMatchObject(refused(/^other_session:/));
+      expect(await record(owner)).toMatchObject(refused(/^other_session:/));
+      expect(await hold(true)).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { id: questionId, sessionId, heldAt: expect.any(Number) } },
+      });
+      expect(await retire(owningNeo)).toMatchObject(refused(/^question_held:/));
+      expect(await record(owningNeo)).toMatchObject(refused(/^question_held:/));
+      expect(await hold(false)).toMatchObject({ kind: 'completed', value: { ok: true } });
+      const retired = await retire(owningNeo);
+      expect(retired).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { id: questionId, state: 'retired', sessionId } },
+      });
+      expect(retired).not.toHaveProperty('value.question.askId');
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('a standalone button answer notifies the recorded owner and returns its receipt', async () => {
+    const h = setup();
+    try {
+      const questionId = 'standalone';
+      const sessionId = 'neo:standalone-owner';
+      h.db
+        .prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
+        VALUES (?, ?, 'Proceed?', 'yesno', 1)`)
+        .run(questionId, sessionId);
+      const notes: { recipient: string; note: string }[] = [];
+      const registry = createOperationRegistry(
+        createNeoQuestionOperations(h.store, async (recipient, _question, note) => {
+          notes.push({ recipient, note });
+        })
+      );
+      const receipt = await invokeOperation(
+        registry,
+        'neo.question.answer',
+        { questionId, answer: 'yes' },
+        human
+      );
+      expect(receipt).toMatchObject({
+        kind: 'completed',
+        value: {
+          ok: true,
+          question: { id: questionId, state: 'answered', sessionId, answer: 'yes' },
+        },
+      });
+      expect(notes).toEqual([{ recipient: sessionId, note: expect.stringContaining('Proceed?') }]);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('a relay returns its outcome without entering the manual question route', async () => {
     const h = setup();
     try {
@@ -412,7 +507,7 @@ describe('neo.question operations', () => {
           focused: true,
         });
         await reading;
-        f.store.settleAsk(f.store.getAsk('ask')!, 'dropped', 'No longer needed', 2);
+        f.store.settleMatter(f.store.getMatter('ask')!, 'dropped', 'No longer needed', 2);
         release({
           adapter: 'codex-desktop',
           id: 'worker',
@@ -423,7 +518,7 @@ describe('neo.question operations', () => {
         });
         expect(await pending).toEqual({ ok: false, reason: 'ask_settled: this ask is dropped.' });
         expect(f.store.listQuestions('ask').filter((q) => q.state === 'open')).toEqual([]);
-        expect(f.store.getAsk('ask')).not.toHaveProperty('focusedSession');
+        expect(f.store.getMatter('ask')).not.toHaveProperty('focusedSession');
       } finally {
         f.db.close();
       }
@@ -451,7 +546,7 @@ describe('neo.question operations', () => {
     const { asked, call, store } = setup();
     const sourceSession = { adapter: 'codex-desktop', id: 'discussion' };
     const ordinary = await asked({ kind: 'reply', text: 'Ordinary report?', sourceSession });
-    expect(store.getAsk('ask')).not.toHaveProperty('focusedSession');
+    expect(store.getMatter('ask')).not.toHaveProperty('focusedSession');
     const ready = await asked({
       kind: 'reply',
       text: 'Prepared discussion?',
@@ -460,7 +555,7 @@ describe('neo.question operations', () => {
       replaces: ordinary.id,
     });
     const captured = ready.sourceSession;
-    expect(store.getAsk('ask')).toMatchObject({ focusedSession: captured });
+    expect(store.getMatter('ask')).toMatchObject({ focusedSession: captured });
     await call('neo.question.retire', { questionId: ready.id, reason: 'Discuss directly' });
     await call('neo.question.retire', { questionId: ordinary.id, reason: 'Superseded' });
     await asked({
@@ -468,9 +563,9 @@ describe('neo.question operations', () => {
       text: 'Unrelated worker?',
       sourceSession: { ...sourceSession, id: 'other' },
     });
-    expect(store.getAsk('ask')).toMatchObject({ focusedSession: captured });
-    expect(store.getAsks(['ask'])[0]).toMatchObject({ focusedSession: captured });
-    expect(store.listAsks(undefined, 10)[0]).toMatchObject({ focusedSession: captured });
+    expect(store.getMatter('ask')).toMatchObject({ focusedSession: captured });
+    expect(store.getMatters(['ask'])[0]).toMatchObject({ focusedSession: captured });
+    expect(store.listMatters(undefined, 10)[0]).toMatchObject({ focusedSession: captured });
   });
 
   test('refuses a focused card without a single readable session', async () => {
@@ -487,7 +582,7 @@ describe('neo.question operations', () => {
       ).toMatchObject({ ok: false });
     }
     expect(store.listQuestions('ask')).toEqual([]);
-    expect(store.getAsk('ask')).not.toHaveProperty('focusedSession');
+    expect(store.getMatter('ask')).not.toHaveProperty('focusedSession');
   });
 
   test('retains one explicit source session through read, answer and list payloads', async () => {
@@ -509,7 +604,7 @@ describe('neo.question operations', () => {
     ).toMatchObject({
       question: { state: 'answered', answer: ['Approve'], sourceSession: source },
     });
-    expect(store.listQuestionsForAsks(['ask'])).toEqual(
+    expect(store.listQuestionsForMatters(['ask'])).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: question.id,
@@ -703,7 +798,7 @@ describe("Neo's start question", () => {
   test('an old answered start row reads as the multiple choice it was', async () => {
     const { db, store, call } = setup();
     db.prepare(
-      `INSERT INTO neo_questions (id, ask_id, text, kind, options, multiple, todos, state, answer, answered_by, answered_at, created_at)
+      `INSERT INTO neo_questions (id, matter_id, text, kind, options, multiple, todos, state, answer, answered_by, answered_at, created_at)
        VALUES ('old', 'ask', 'Start these 2?', 'start', NULL, 0, '["t1","t2"]', 'answered', '["t1"]', 'button', 2, 2)`
     ).run();
     expect(store.getQuestion('old')).toMatchObject({
@@ -797,6 +892,9 @@ describe('neoQuestionAnsweredNote', () => {
       createdAt: 1,
     };
     expect(neoQuestionAnsweredNote(card)).toBe('The human answered "Send it?": yes.');
+    expect(neoQuestionAnsweredNote({ ...card, answeredBy: 'chat' })).toBe(
+      'The human replied in chat to "Send it?"; it was recorded as yes.'
+    );
     expect(neoQuestionAnsweredNote({ ...card, answer: 'no' })).toBe(
       'The human answered "Send it?": no.'
     );
@@ -807,6 +905,77 @@ describe('neoQuestionAnsweredNote', () => {
 });
 
 describe('neo.question.retire and replaces', () => {
+  test('a standalone replacement keeps its owner and refuses linked todos', () => {
+    const { db, store } = setup();
+    try {
+      const sessionId = 'neo:standalone-owner';
+      const draft = {
+        text: 'Proceed?',
+        kind: 'yesno' as const,
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+      };
+      const card = store.askQuestion('standalone', { sessionId }, draft, 1);
+      for (const link of [{ todoId: 't1' }, { todos: ['t1'] }]) {
+        expect(() => store.replaceQuestion(card, 'invalid', { ...draft, ...link }, 2)).toThrow(
+          'A standalone question cannot link todos.'
+        );
+        expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', sessionId });
+        expect(store.getQuestion('invalid')).toBeNull();
+      }
+      expect(store.replaceQuestion(card, 'replacement', draft, 2)).toMatchObject({
+        sessionId,
+        todos: [],
+      });
+      expect(store.getQuestion(card.id)).toMatchObject({
+        state: 'retired',
+        replacedBy: 'replacement',
+      });
+      expect(store.getQuestion('replacement')).not.toHaveProperty('askId');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a button-only question stays open until the human answers it', async () => {
+    const { db, call, asked } = setup();
+    try {
+      const input = { kind: 'choice', text: 'Apply?', options: ['Apply'], buttonOnly: true };
+      const card = await asked(input);
+      expect(card.cause).toBe('card-button-only');
+      const refused = { ok: false, reason: expect.stringContaining('human_decision_required:') };
+      expect(
+        await call('neo.question.ask', { ...input, askId: 'ask', replaces: card.id })
+      ).toMatchObject(refused);
+      expect(
+        await call('neo.question.retire', { questionId: card.id, reason: 'Superseded' })
+      ).toMatchObject(refused);
+      expect(
+        await call('neo.question.answer', { questionId: card.id, answer: ['Apply'] }, human)
+      ).toMatchObject({ ok: true, question: { state: 'answered', answeredBy: 'button' } });
+    } finally {
+      db.close();
+    }
+  });
+
+  test.each(['reply', 'signoff'])('refuses buttonOnly on a %s card', async (kind) => {
+    const { db, call } = setup();
+    try {
+      expect(
+        await call('neo.question.ask', {
+          askId: 'ask',
+          text: 'Apply?',
+          ...(kind === 'reply' ? { kind } : { kind: 'choice', signoff: true, options: ['Apply'] }),
+          buttonOnly: true,
+        })
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('button_only_kind:') });
+    } finally {
+      db.close();
+    }
+  });
+
   test.each(['proposal', 'relay'] as const)(
     'the human can still answer a %s work decision after Neo tries to retire or replace it',
     async (kind) => {
@@ -850,23 +1019,17 @@ describe('neo.question.retire and replaces', () => {
       }
     }
   );
-  test('a card on a todo waiting for the human closes only with its todo', async () => {
+  test('Neo can retire a regular card using the human’s words', async () => {
     const { store, call, asked, fix: todo } = setup();
     const card = await asked({ kind: 'reply', text: 'Approve the merge?', todoId: todo.id });
-    store.updateTodo(
-      store.getTodo(todo.id)!,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Awaiting approval' },
-      Date.now()
-    );
-    expect(await call('neo.question.retire', { questionId: card.id, reason: 'merged' })).toEqual({
-      ok: false,
-      reason: expect.stringContaining('todo_waiting'),
-    });
-    expect(store.getQuestion(card.id)?.state).toBe('open');
-    store.updateTodo(store.getTodo(todo.id)!, { state: 'removed' }, Date.now());
+    expect(store.getTodo(todo.id)?.blockedBy).toBe('waiting');
     expect(
-      await call('neo.question.retire', { questionId: card.id, reason: 'merged' })
+      await call('neo.question.retire', {
+        questionId: card.id,
+        reason: 'The human said the decision is no longer needed.',
+      })
     ).toMatchObject({ ok: true, question: { state: 'retired' } });
+    expect(store.getTodo(todo.id)).toMatchObject({ state: 'todo', blockedBy: null });
   });
 
   test('a card on a todo with no work and no check closes only with its todo', async () => {
@@ -952,7 +1115,7 @@ describe('neo.question.retire and replaces', () => {
 
   test("never replaces another ask's question or a missing one, and asks nothing then", async () => {
     const { store, call, asked } = setup();
-    store.openAsk({
+    store.openMatter({
       id: 'other',
       projectId: null,
       sessionId: 'neo-a',
@@ -1012,7 +1175,7 @@ describe('question reference gates warn or omit instead of refusing', () => {
         replyTo: [stale],
         replaces: mixed.ok ? mixed.question.id : undefined,
       });
-      expect(onlyStale).toMatchObject({ ok: true, question: { state: 'open', replyTo: [] } });
+      expect(onlyStale).toMatchObject({ ok: true, question: { state: 'open', replyTo: [valid] } });
       expect(store.listQuestions('ask')).toHaveLength(2);
     } finally {
       db.close();
@@ -1105,7 +1268,7 @@ describe('todo-owned question cards', () => {
   test('records a foreign or settled reference while opening an ask-level question', async () => {
     const h = setup();
     try {
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'foreign',
         projectId: null,
         sessionId: 'neo-a',
@@ -1115,7 +1278,7 @@ describe('todo-owned question cards', () => {
         createdAt: 1,
       });
       h.store.updateTodo(h.fix, { state: 'removed' }, 3);
-      h.db.prepare('UPDATE neo_todos SET ask_id = ? WHERE id = ?').run('foreign', h.rows.id);
+      h.db.prepare('UPDATE neo_todos SET matter_id = ? WHERE id = ?').run('foreign', h.rows.id);
       for (const todoId of ['unknown', h.fix.id, h.rows.id]) {
         const result = await h.call('neo.question.ask', {
           askId: 'ask',

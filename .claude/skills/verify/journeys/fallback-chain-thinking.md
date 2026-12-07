@@ -14,7 +14,7 @@ It checks, in Settings > Models against a real isolated daemon:
 
 - A saved row shows its level, and an unset row shows Use default.
 - Opening the page sends no `settings.global.update` frame.
-- Choosing a level changes only that row and only `fallbackModels`.
+- Choosing a level stores its canonical name in that row of `fallbackModels`.
 - Move down carries model, provider and thinking together.
 - Use default removes the saved level instead of writing one.
 - In an override's editor, Cancel writes nothing and Save writes only that

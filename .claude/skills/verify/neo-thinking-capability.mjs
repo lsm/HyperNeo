@@ -37,8 +37,8 @@ assert(primary && fallback, JSON.stringify(catalog));
 const preferences = {
   model: primary.id,
   provider: 'anthropic',
-  thinkingLevel: 'think32k',
-  fallbacks: [{ model: fallback.id, provider: 'anthropic', thinkingLevel: 'think24k' }],
+  thinkingLevel: 'xhigh',
+  fallbacks: [{ model: fallback.id, provider: 'anthropic', thinkingLevel: 'high' }],
 };
 const capabilities = {
   [primary.id]: { effortLevels: ['low', 'high'] },
@@ -97,15 +97,14 @@ try {
   await row(1).waitFor();
   assert.deepEqual(sent, [], 'opening Settings must not write');
   assert.deepEqual(saved(), before);
-  await page.getByText('Advanced', { exact: true }).click();
   await row(2).waitFor();
   await page.waitForFunction(
     () => document.querySelectorAll('select[aria-label="Neo model 2 thinking"] option').length === 2
   );
-  assert.deepEqual(await options(2), ['off', 'think24k']);
-  assert.equal(await row(2).inputValue(), 'think24k');
-  assert.deepEqual(await options(1), ['off', 'think8k', 'think24k', 'think32k']);
-  assert.equal(await row(1).inputValue(), 'think32k');
+  assert.deepEqual(await options(2), ['off', 'high']);
+  assert.equal(await row(2).inputValue(), 'high');
+  assert.deepEqual(await options(1), ['off', 'low', 'high', 'xhigh']);
+  assert.equal(await row(1).inputValue(), 'xhigh');
   assert.equal(await page.getByText('Saved level is not supported by this model.').count(), 2);
   assert.deepEqual(sent, [], 'opening Settings must not write');
   assert.deepEqual(saved(), before);
@@ -126,10 +125,9 @@ try {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.reload();
-    await page.getByText('Advanced', { exact: true }).click();
     await row(2).waitFor();
-    assert.equal(await row(1).inputValue(), 'think32k');
-    assert.equal(await row(2).inputValue(), 'think24k');
+    assert.equal(await row(1).inputValue(), 'xhigh');
+    assert.equal(await row(2).inputValue(), 'high');
     assert.equal(await page.getByText('Saved level is not supported by this model.').count(), 2);
     const box = await row(2).boundingBox();
     assert(box && box.x >= 0 && box.x + box.width <= width + 1, JSON.stringify(box));

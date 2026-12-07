@@ -12,7 +12,7 @@ function setup() {
   createTables(db);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -75,7 +75,7 @@ test('assignment is revalidated after source lookup and the card/hold commit tog
       async () => ({ ...ref, name: 'Worker', label: 'Worker', provider: 'Test', link: null })
     );
     db.exec(
-      "CREATE TRIGGER refuse_hold BEFORE UPDATE ON neo_todos WHEN NEW.blocked_by = 'needs-human' BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END"
+      "CREATE TRIGGER refuse_hold BEFORE UPDATE ON neo_todos WHEN NEW.blocked_by = 'waiting' BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END"
     );
     await expect(atomic(ref, report)).rejects.toThrow('synthetic write failure');
     expect(store.listQuestions('ask')).toHaveLength(0);
@@ -110,10 +110,9 @@ test('worker reports reuse the card only for the same report and keep a durable 
     expect(store.listQuestions('ask').filter((q) => q.state === 'open')).toHaveLength(1);
     store.updateTodo(store.getTodo('todo')!, { state: 'doing', report: 'Routine activity' }, 4);
     await store.recompute(store.getTodo('todo')!, {}, 5, { state: 'no_opinion' }, async () => {});
-    expect(store.getTodo('todo')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(store.getTodo('todo')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     store.answerQuestion(first.question, ['Use staging'], 'button', 6);
-    store.updateTodo(store.getTodo('todo')!, { state: 'doing' }, 7);
-    expect(store.getTodo('todo')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(store.getTodo('todo')).toMatchObject({ state: 'doing', blockedBy: null });
   } finally {
     db.close();
   }

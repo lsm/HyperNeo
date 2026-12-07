@@ -342,7 +342,7 @@ async function checkSwitch() {
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: workspace,
     title: 'Synthetic Anthropic login',
-    config: { provider: 'anthropic', model: 'haiku' },
+    config: { provider: 'anthropic', model: 'haiku', thinkingLevel: 'off' },
   });
   await sendAndRead(sessionId, 'system');
   provider.setCredentials(original);

@@ -52,6 +52,14 @@ const workspaceRoot = join(run, 'workspace');
 const evidence = join(run, 'evidence');
 mkdirSync(workspaceRoot);
 mkdirSync(evidence);
+const external = '6f1c2a5e-8b7d-4c3e-9a10-2b4d6e8f0a12';
+const externalFolder = join(run, 'external');
+const conversations = join(run, 'home/.gemini/antigravity-cli/conversations');
+if (mode === 'history') {
+  mkdirSync(externalFolder);
+  mkdirSync(conversations, { recursive: true });
+  writeFileSync(join(conversations, `${external}.db`), '');
+}
 const bin = join(run, 'home/.local/bin');
 mkdirSync(bin, { recursive: true });
 const executable = join(bin, 'agy');
@@ -94,7 +102,8 @@ if (process.argv[2] === '--sandbox') {
 const discovery = !process.argv.includes('--sandbox');
 assert.deepEqual(process.argv.slice(2), discovery
   ? ['acp', '--disable-telemetry'] : ['acp', '--sandbox', '--disable-telemetry']);
-assert.equal(process.cwd(), discovery ? process.env.HOME : ${JSON.stringify(workspaceRoot)});
+assert(discovery ? process.cwd() === process.env.HOME
+  : ${JSON.stringify([workspaceRoot, externalFolder])}.includes(process.cwd()));
 let sessionId = 'owned-1';
 let replacement = false;
 const emit = (...messages) => process.stdout.write(messages.map(message => JSON.stringify({jsonrpc: '2.0', ...message}) + '\\n').join(''));
@@ -126,6 +135,7 @@ for await (const line of createInterface({input: process.stdin})) {
   else if (method === 'session/list') emit({id,result:{sessions:[
     {sessionId,cwd:process.cwd(),title:'Owned fixture'},
     {sessionId:'foreign',cwd:process.cwd(),title:'External fixture'},
+    ...(${mode === 'history'} ? [{sessionId:${JSON.stringify(external)},cwd:${JSON.stringify(externalFolder)}}] : []),
   ]}});
   else if (method === 'session/new') {
     assert.deepEqual(params,{cwd:${JSON.stringify(workspaceRoot)},mcpServers:[]});
@@ -133,7 +143,7 @@ for await (const line of createInterface({input: process.stdin})) {
       sessionId = 'owned-2';
       replacement = true;
     }
-    emit({id,result:{sessionId,configOptions:${configFixture} ? configOptions() : undefined}});
+    emit({id,result:{sessionId,configOptions:configOptions()}});
   } else if (method === 'session/set_config_option') {
     assert(${configFixture});
     assert.equal(params.sessionId,sessionId);
@@ -153,6 +163,11 @@ for await (const line of createInterface({input: process.stdin})) {
     note(sessionId,'Replayed history');
     emit({id,result:{}});
   } else if (method === 'session/load') {
+    if (params.sessionId === ${JSON.stringify(external)}) {
+      assert.deepEqual(params,{sessionId:${JSON.stringify(external)},cwd:${JSON.stringify(externalFolder)},mcpServers:[]});
+      emit(chunk(params.sessionId,'Asked in a terminal','user'),chunk(params.sessionId,'Answered there'),{id,result:{}});
+      continue;
+    }
     assert.deepEqual(params,{sessionId,cwd:${JSON.stringify(workspaceRoot)},mcpServers:[]});
     if (${steerFixture}) {
       emit(
@@ -287,7 +302,7 @@ try {
   const registered = catalog.value.find((entry) => entry.id === adapter);
   results.catalog = registered ?? null;
   if (mode === 'absent') assert.equal(registered, undefined);
-  else assert.deepEqual(registered?.capabilities, ['find', 'start', 'status', 'send', 'steer', 'stop']);
+  else assert.deepEqual(registered?.capabilities, ['find', 'start', 'status', 'send', 'steer', 'stop', 'turns']);
 
   let operations = 1;
   if (mode === 'fixture') {
@@ -568,6 +583,17 @@ try {
         ];
         assert.deepEqual(historyRequests.slice(-expected.length).map(({ method }) => method), expected);
         results.history = { messages: latest.value.turns.length, availability: latest.value.availability };
+        if (!longHistory) {
+          const outside = await read({ sessionId: external, before: 5 });
+          assert(outside.ok && outside.value.availability === 'complete', JSON.stringify(outside));
+          assert.deepEqual(outside.value.turns.map(({ role, text }) => [role, text]), [
+            ['user', 'Asked in a terminal'], ['assistant', 'Answered there'],
+          ]);
+          const outsideRequests = readFileSync(journal, 'utf8').trim().split('\n').slice(-4)
+            .map((line) => JSON.parse(line).method);
+          assert.deepEqual(outsideRequests, ['initialize', 'session/list', 'initialize', 'session/load']);
+          results.outsideHistory = { messages: outside.value.turns.length };
+        }
       }
       const stop = (id: string) => rpc<Result<{stopped: boolean}>>('work.stop', { ref: { adapter, id } });
       if (stopFixture) {

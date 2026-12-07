@@ -129,7 +129,7 @@ describe('coding pack newly unowned PR notifications', () => {
 
   const markWorkerRunning = (db: Database, state: 'doing' | 'blocked') => {
     const store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -347,7 +347,7 @@ describe('coding pack newly unowned PR notifications', () => {
           .run(JSON.stringify(worker));
       } else {
         const store = new NeoAskTodoRepository(f.db);
-        store.openAsk({
+        store.openMatter({
           id: 'claim-ask',
           sessionId: 'neo',
           projectId: null,
@@ -385,7 +385,7 @@ describe('coding pack newly unowned PR notifications', () => {
         todo = store.updateTodo(todo, { check }, 2);
         if (claim === 'removed') store.updateTodo(todo, { state: 'removed' }, 3);
         if (claim === 'closed-ask')
-          store.settleAsk(store.getAsk('claim-ask')!, 'done', 'Closed', 3);
+          store.settleMatter(store.getMatter('claim-ask')!, 'done', 'Closed', 3);
         expect(
           f.db.prepare("SELECT owner FROM pack_coding_pr_ledger WHERE repo='synthetic/a'").get()
         ).toEqual({ owner: null });
@@ -404,7 +404,7 @@ describe('coding pack newly unowned PR notifications', () => {
     const f = setup();
     try {
       const store = new NeoAskTodoRepository(f.db);
-      store.openAsk({
+      store.openMatter({
         id: 'fresh-ask',
         sessionId: 'neo',
         projectId: null,

@@ -11,6 +11,17 @@ use tokio::{
     time::timeout,
 };
 
+/// macOS has no atomic close-on-exec socketpair, so a process spawned
+/// between a driver's socketpair and its spawn would inherit the host end and
+/// hold the channel open after we close ours. Driver launches, the
+/// long-lived Locked Use guardian and its installer prompt spawn under this
+/// lock. Short-lived helper spawns outside it can delay EOF only until they
+/// exit.
+pub(crate) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const TRANSPORT_FD: i32 = 3;
 
@@ -25,6 +36,7 @@ pub(super) struct Channel {
 
 impl Channel {
     pub(super) async fn open(binary: &Path, environment: &[(&str, &str)]) -> Result<Self> {
+        let launch = spawn_lock();
         let (host, inherited) = std::os::unix::net::UnixStream::pair()?;
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
         let generation = format!("{}-{}", std::process::id(), clock.as_nanos());
@@ -53,6 +65,7 @@ impl Channel {
         }
         let child = command.spawn()?;
         drop(inherited);
+        drop(launch);
         host.set_nonblocking(true)?;
         let pid = child.id().ok_or("Driver exited at launch")?;
         let mut channel = Self {
@@ -85,7 +98,7 @@ impl Channel {
         .await
         .unwrap_or_else(|_| Err("Driver startup timed out".into()));
         let ready = ready.and_then(|ready| {
-            if ready["metadata"]["driver_version"] == "0.55.0" {
+            if ready["metadata"]["driver_version"] == "0.67.0" {
                 Ok(())
             } else {
                 Err("Driver version validation failed".into())

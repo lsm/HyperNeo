@@ -34,7 +34,7 @@ afterEach(() => {
 });
 function ask(id: string, state = 'open', project = 'a', at = 0) {
   db.getDatabase()
-    .prepare(`INSERT INTO neo_asks
+    .prepare(`INSERT INTO neo_matters
     (id,project_id,session_id,title,request,status,created_at,updated_at)
     VALUES (?,?,'synthetic',?,'Synthetic request',?,?,?)`)
     .run(id, project, id, state, at, at);
@@ -71,7 +71,7 @@ test.each(['todo', 'doing', 'blocked'])(
     ask('attention', 'done', 'a', -1);
     db.getDatabase()
       .prepare(`INSERT INTO neo_todos
-      (id,ask_id,position,title,done_when,state,created_at,updated_at)
+      (id,matter_id,position,title,done_when,state,created_at,updated_at)
       VALUES ('attention-todo','attention',0,'Needs attention','Observed outcome',?,-1,-1)`)
       .run(state);
     const view = await snapshot();
@@ -88,7 +88,7 @@ test('history pages preserve same-time ordering, project scope, summaries and re
   ask('waiting', 'done', 'a', -1);
   db.getDatabase()
     .prepare(`INSERT INTO neo_questions
-    (id,ask_id,text,kind,state,created_at) VALUES ('q','waiting','What next?','reply','open',-1)`)
+    (id,matter_id,text,kind,state,created_at) VALUES ('q','waiting','What next?','reply','open',-1)`)
     .run();
   const first = await snapshot('a');
   expect(
@@ -125,10 +125,10 @@ test("snapshot asks carry their project's topic, else Neo's pick, else the other
   ask('picked');
   ask('plain');
   db.getDatabase()
-    .prepare("UPDATE neo_asks SET topic = 'OAP' WHERE id IN ('in-project', 'picked')")
+    .prepare("UPDATE neo_matters SET topic = 'OAP' WHERE id IN ('in-project', 'picked')")
     .run();
   db.getDatabase()
-    .prepare("UPDATE neo_asks SET project_id = NULL WHERE id IN ('picked', 'plain')")
+    .prepare("UPDATE neo_matters SET project_id = NULL WHERE id IN ('picked', 'plain')")
     .run();
   const view = await snapshot();
   const topic = (id: string) => {

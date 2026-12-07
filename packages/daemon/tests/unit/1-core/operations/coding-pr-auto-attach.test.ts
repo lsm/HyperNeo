@@ -25,7 +25,7 @@ beforeEach(() => {
   createTables(db);
   createCodingPackTables(db);
   todos = new NeoAskTodoRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -179,5 +179,5 @@ test('attachment announces the todo and ask changes through the existing writer'
   const changes = new ChangeRecorder();
   codingLedgerWrites.run(db, { method: 'assignOwners', args: [] }, changes);
   expect(changes.changes.map(({ table }) => table)).toContain('neo_todos');
-  expect(changes.changes.map(({ table }) => table)).toContain('neo_asks');
+  expect(changes.changes.map(({ table }) => table)).toContain('neo_matters');
 });

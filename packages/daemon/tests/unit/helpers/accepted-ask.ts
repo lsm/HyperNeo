@@ -2,8 +2,8 @@ import type { NeoAskTodoRepository } from '../../../src/storage/repositories/neo
 
 export function historicalAsk(store: NeoAskTodoRepository, sessionId: string, title: string) {
   return (
-    store.findAsk(sessionId, null, title, null) ??
-    store.openAsk({
+    store.findMatter(sessionId, null, title, null) ??
+    store.openMatter({
       id: crypto.randomUUID(),
       sessionId,
       projectId: null,

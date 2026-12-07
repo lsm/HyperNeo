@@ -41,7 +41,7 @@ try {
     .run(root, 'Synthetic Neo', 'general', join(run, 'home'), iso, iso, 'active', '{}', '{}');
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(raw);
-  todos.openAsk({ id: 'evidence-ask', sessionId: root, projectId: null, originMessageId: null,
+  todos.openMatter({ id: 'evidence-ask', sessionId: root, projectId: null, originMessageId: null,
     title: 'Evidence proof', request: 'Age evidence', createdAt: now });
   const folder = (name: string) => join(run, 'data/work/evidence', name);
   const todo = (id: string, finishedAt: number) => {

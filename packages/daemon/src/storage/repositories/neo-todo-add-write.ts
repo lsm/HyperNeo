@@ -1,3 +1,4 @@
+import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoEvidencePathRefusal } from '../../lib/neo/core-todo-checks.ts';
@@ -46,7 +47,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       new NeoAskTodoRepository(
         db,
         () => {
-          changes.notifyChange('neo_asks');
+          changes.notifyChange('neo_matters');
           changes.notifyChange('neo_todos');
         },
         undefined,
@@ -62,7 +63,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       store: NeoAskTodoRepository,
       input: Input
     ): { value: Plan } | { reason: Receipt } => {
-      const open = requireNeoTodoAddAsk(store.getAsk(input.askId));
+      const open = requireNeoTodoAddAsk(store.getMatter(input.askId));
       if ('reason' in open) return open;
       const ask = open.value;
       const policies = neoTodoPolicies(db);
@@ -96,6 +97,11 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       const dependsOn = planNeoTodoDependencies(family, input.todoId, plan.draft.after.map(String));
       if (typeof dependsOn === 'string')
         return { reason: { ok: false, reason: neoTodoDependencyRefusal(dependsOn) } };
+      const unplanned = neoSourcePlanRefusal(plan.ask, [
+        ...store.listTodos(plan.ask.id),
+        { id: input.todoId, state: 'todo', dependsOn, plan: plan.draft.plan },
+      ]);
+      if (unplanned) return { reason: { ok: false, reason: unplanned } };
       const unfinished = neoTodoBindRefusal(plan.draft.target, family, dependsOn);
       return unfinished
         ? { reason: { ok: false, reason: unfinished } }
@@ -128,7 +134,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       return {
         ok: true,
         todo,
-        ...(todo.instruction ? { start: todo.id } : {}),
+        ...(draft.target && draft.target.verb !== 'bind' ? { start: todo.id } : {}),
         ...(draft.records ? { records: draft.records } : {}),
       };
     },

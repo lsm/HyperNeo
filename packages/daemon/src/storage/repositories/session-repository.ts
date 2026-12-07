@@ -7,6 +7,7 @@ import type {
   SkillEnablementOverride,
 } from '@hyperneo/shared';
 import { initialSessionToolSelection } from './session-initial-tool-selection.ts';
+import { claimExclusiveWorkspace } from './work-started-sessions-worker.ts';
 import type { SessionUpdate } from './session-status-write.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { SQLiteValue } from '../types.ts';
@@ -58,7 +59,10 @@ export interface SessionCreationOptions {
   enforceWorkspaceOwnership?: boolean;
   ownershipPath?: string;
   initialSkillOverrides?: SkillEnablementOverride[];
+  exclusiveWorkspace?: { folder: string; identity: string };
 }
+
+export class ExclusiveWorkspaceCreationRejected extends Error {}
 
 export class SessionRepository {
   constructor(
@@ -134,16 +138,24 @@ export class SessionRepository {
 
   createSessionWithToolDefaults(session: Session, options?: SessionCreationOptions) {
     const selection = initialSessionToolSelection(this.db, session, options?.initialSkillOverrides);
-    this.createSession(
-      { ...session, config: { ...session.config, toolSelection: selection } },
-      options
-    );
-    return selection;
+    try {
+      this.createSession(
+        { ...session, config: { ...session.config, toolSelection: selection } },
+        options
+      );
+      return { selection };
+    } catch (error) {
+      if (error instanceof ExclusiveWorkspaceCreationRejected) return { rejected: error.message };
+      throw error;
+    }
   }
 
   createSession(
     session: Session,
-    options?: { enforceWorkspaceOwnership?: boolean; ownershipPath?: string }
+    options?: Pick<
+      SessionCreationOptions,
+      'enforceWorkspaceOwnership' | 'ownershipPath' | 'exclusiveWorkspace'
+    >
   ): void {
     const stmt = this.db.prepare(
       `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata, is_worktree, worktree_path, main_repo_path, worktree_branch, git_branch, sdk_session_id, acp_session_id, sdk_origin_path, available_commands, processing_state, archived_at, type, session_context, parent_id)
@@ -176,19 +188,23 @@ export class SessionRepository {
 
     const spaceId = session.context?.spaceId;
     const ownershipPath = options?.ownershipPath;
-    if (
-      options?.enforceWorkspaceOwnership &&
-      spaceId &&
-      ownershipPath &&
-      this.workspaceTablesExist()
-    ) {
-      const tx = this.db.transaction(() => {
-        this.guardSpaceWorkspaceOwnership(spaceId, ownershipPath);
-        stmt.run(...values);
-      });
-      tx();
-    } else {
+    const claim = options?.exclusiveWorkspace;
+    const guardWorkspace =
+      options?.enforceWorkspaceOwnership && spaceId && ownershipPath && this.workspaceTablesExist();
+    const insert = () => {
+      if (guardWorkspace) this.guardSpaceWorkspaceOwnership(spaceId, ownershipPath);
+      if (claim) claimExclusiveWorkspace(this.db, session.id, claim.folder, claim.identity);
       stmt.run(...values);
+    };
+    try {
+      if (guardWorkspace || claim) this.db.transaction(insert)();
+      else insert();
+    } catch (error) {
+      if (claim)
+        throw new ExclusiveWorkspaceCreationRejected(
+          error instanceof Error ? error.message : String(error)
+        );
+      throw error;
     }
     this.changes?.notifyChange('sessions', {
       sessionId: session.id,

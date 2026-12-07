@@ -11,7 +11,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 type Receipt = { recovery: { todo: NeoTodo; ask: NeoAsk } | null; changed: boolean };
-const reason = 'Start was interrupted; a session may have started without being recorded.';
+const ref = { adapter: 'hyperneo', id: 'recovered-worker' };
 describe('Atomic interrupted-start recovery build', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
@@ -30,7 +30,7 @@ describe('Atomic interrupted-start recovery build', () => {
     gateway.onChanges = (events) => {
       changes.push(...events.map((event) => event.table));
     };
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -73,11 +73,11 @@ describe('Atomic interrupted-start recovery build', () => {
   const recover = (id = 'todo', now = 10) =>
     gateway.run(DB_OPS.get('neo.todoRunnerWrites') as DbOp<unknown, Receipt>, {
       method: 'recover',
-      args: [id, now],
+      args: [id, 2, { ref }, now],
     });
   const snapshot = () => ({
     todo: store.getTodo('todo'),
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     cards: store.listQuestions('ask'),
     interrupted: sessions.readStartInterrupted('todo'),
   });
@@ -105,41 +105,42 @@ describe('Atomic interrupted-start recovery build', () => {
     );
   };
 
-  test('the committed receipt retains the entire report and marks only the interrupted start', async () => {
+  test('the committed receipt retains the entire report and records the recovered worker', async () => {
     const report = 'Complete report 🦊\n'.repeat(20000);
     store.updateTodo(store.getTodo('todo')!, { report }, 3);
     startCard();
     const receipt = await recover();
     expect(receipt).toMatchObject({
       recovery: {
-        todo: { state: 'blocked', blockedBy: 'failure', blockedReason: reason, report },
+        todo: { state: 'doing', blockedBy: null, blockedReason: null, report },
         ask: { id: 'ask' },
       },
       changed: true,
     });
-    expect(sessions.readStartInterrupted('todo')).toBe(true);
+    expect(sessions.readStartInterrupted('todo')).toBe(false);
+    expect(sessions.readRef('todo')).toEqual(ref);
     expect(store.getQuestion('start')?.state).toBe('retired');
     expect(changes).toContain('neo_todo_sessions');
     expect(changes).toContain('neo_todos');
     expect(changes).toContain('neo_questions');
   });
 
-  test('an ask-stamp failure rolls back the interruption flag, state and cards together', async () => {
+  test('an ask-stamp failure rolls back the worker ref, state and cards together', async () => {
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(recover()).rejects.toThrow('synthetic rollback');
     expect(snapshot()).toEqual(before);
     expect(changes).toEqual([]);
   });
 
-  test('a failure writing the interruption flag leaves work unchanged', async () => {
+  test('a failure recording the worker leaves work unchanged', async () => {
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_flag BEFORE UPDATE OF start_interrupted ON neo_todo_sessions BEGIN SELECT RAISE(ABORT, 'synthetic flag failure'); END"
+      "CREATE TRIGGER refuse_flag BEFORE UPDATE OF ref ON neo_todo_sessions BEGIN SELECT RAISE(ABORT, 'synthetic flag failure'); END"
     );
     await expect(recover()).rejects.toThrow('synthetic flag failure');
     expect(snapshot()).toEqual(before);
@@ -179,23 +180,32 @@ describe('Atomic interrupted-start recovery build', () => {
     expect(changes).toHaveLength(prior);
   });
 
-  test('a repeated interruption reason blocks the todo with that reason', async () => {
-    store.updateTodo(store.getTodo('todo')!, { reason }, 3);
-    expect(await recover()).toMatchObject({
-      recovery: {
-        todo: { state: 'blocked', blockedBy: 'failure', blockedReason: reason },
+  test('an old interruption is cleared when the worker is recovered', async () => {
+    store.updateTodo(
+      store.getTodo('todo')!,
+      {
+        state: 'blocked',
+        blockedBy: 'failure',
+        blockedReason: 'Start was interrupted; a session may have started without being recorded.',
       },
+      3
+    );
+    sessions.recordStartInterrupted('todo');
+    expect(await recover()).toMatchObject({
+      recovery: { todo: { state: 'doing', blockedBy: null, blockedReason: null } },
       changed: true,
     });
+    expect(sessions.readStartInterrupted('todo')).toBe(false);
+    expect(sessions.readRef('todo')).toEqual(ref);
   });
 
   test('a settled ask keeps the existing removal semantics', async () => {
-    db.prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+    db.prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
     expect(await recover()).toMatchObject({
       recovery: { todo: { state: 'removed' }, ask: { status: 'done' } },
       changed: true,
     });
-    expect(sessions.readStartInterrupted('todo')).toBe(true);
+    expect(sessions.readStartInterrupted('todo')).toBe(false);
   });
 
   test('a missing candidate is a quiet no-op', async () => {

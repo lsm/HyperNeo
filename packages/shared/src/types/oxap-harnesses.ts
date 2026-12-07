@@ -1,10 +1,29 @@
 import type { ModelInfo } from '../models.ts';
-import { THINKING_OPTIONS, type ThinkingLevel } from '../types.ts';
+import { THINKING_OPTIONS, type Thinking } from '../types.ts';
+import { parseThinking, supportedThinking, toNative } from '../thinking.ts';
+import type { SessionToolChoiceKey } from './session-tool-choice.ts';
+
+export type OxapSkill = { name: string; description: string; enabled: boolean };
+export type OxapPartialCatalog = { reason?: string };
+export type OxapChoiceCatalog = Partial<
+  Record<
+    'tool' | 'skill',
+    {
+      scope: 'session' | 'run';
+      degradedFeature?: string;
+      entries: { key: SessionToolChoiceKey; names: string[] }[];
+    }
+  >
+>;
 
 export type OxapInitDetails = {
   client: string;
   version: string;
   contextWindow?: number;
+  toolsPartial?: OxapPartialCatalog;
+  skills?: OxapSkill[];
+  skillsPartial?: OxapPartialCatalog;
+  choices?: OxapChoiceCatalog;
 };
 
 export type OxapHarness = {
@@ -32,6 +51,34 @@ function deepSeekNativeId(link: string): string | undefined {
   return link.startsWith(DEEPSEEK_SESSION_PREFIX)
     ? link.slice(DEEPSEEK_SESSION_PREFIX.length)
     : undefined;
+}
+
+const ACP_SESSION_PREFIX = 'acp://sessions/';
+export const COPILOT_ADAPTER_PREFIX = 'anthropic-copilot:';
+
+function percentEncode(value: string): string {
+  return Array.from(new TextEncoder().encode(value), (byte) => {
+    const char = String.fromCharCode(byte);
+    return /[A-Za-z0-9._~-]/.test(char)
+      ? char
+      : `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+  }).join('');
+}
+
+function acpNativeId(link: string): string | undefined {
+  if (!link.startsWith(ACP_SESSION_PREFIX)) return undefined;
+  const encoded = link.slice(ACP_SESSION_PREFIX.length);
+  if (!/^(?:[A-Za-z0-9._~-]|%[0-9A-F]{2})+$/.test(encoded)) return undefined;
+  try {
+    const id = decodeURIComponent(encoded);
+    return percentEncode(id) === encoded ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function copilotAdapter(model: string): string {
+  return `${COPILOT_ADAPTER_PREFIX}${percentEncode(model)}`;
 }
 
 export function oxapModelProvider(settings: Readonly<Record<string, string>>): string | undefined {
@@ -101,6 +148,21 @@ export const OXAP_HARNESSES = {
     }),
     nativeId: deepSeekNativeId,
   },
+  'oxap-copilot': {
+    label: 'OXAP Copilot',
+    adapter: 'acp',
+    providers: ['anthropic-copilot'],
+    thinking: false,
+    settings: ['executable'],
+    environment: ['HOME', 'PATH', 'COPILOT_HOME'],
+    entry: (settings: Readonly<Record<string, string>>, environment: readonly string[]) => ({
+      type: 'acp',
+      executable: settings.executable,
+      environment,
+      any_directory: true,
+    }),
+    nativeId: acpNativeId,
+  },
 } as const satisfies Record<string, OxapHarness>;
 
 export type OxapHarnessId = keyof typeof OXAP_HARNESSES;
@@ -132,34 +194,33 @@ export function isOxapModelLocked(
   harness: unknown,
   nativeSessionId: string | null | undefined
 ): boolean {
-  return !!nativeSessionId && isOxapHarness(harness) && oxapHarness(harness).adapter === 'deepseek';
+  if (!nativeSessionId || !isOxapHarness(harness)) return false;
+  const { adapter } = oxapHarness(harness);
+  return adapter === 'deepseek' || adapter === 'acp';
 }
-
-const codexEfforts: Partial<Record<ThinkingLevel, string>> = {
-  off: 'none',
-  think8k: 'low',
-  think16k: 'medium',
-  think24k: 'high',
-  think32k: 'xhigh',
-  think48k: 'max',
-};
 
 export function oxapThinkingOptions(harness: unknown, model: ModelInfo | null | undefined) {
   if (!isOxapHarness(harness)) return THINKING_OPTIONS;
   if (harness !== 'oxap-codex') return [];
-  return THINKING_OPTIONS.flatMap(({ value }) => {
-    const label = codexEfforts[value];
-    return label && model?.codexReasoning?.levels.includes(label) ? [{ value, label }] : [];
-  });
+  return supportedThinking({ harness, publishedEfforts: model?.codexReasoning?.levels }).map(
+    (level) => ({ value: level, label: level === 'off' ? 'none' : level })
+  );
 }
 
-export function oxapCodexReasoning(level: ThinkingLevel | undefined): string | undefined {
-  const effort = level && codexEfforts[level];
-  return effort === 'none' ? 'off' : effort;
+export function oxapCodexReasoning(level: Thinking | undefined): string | undefined {
+  const thinking = parseThinking(level);
+  return (
+    thinking &&
+    toNative(thinking, {
+      harness: 'oxap-codex',
+      reopening: true,
+      ...(thinking === 'off' ? { publishedEfforts: ['none'] } : {}),
+    })
+  );
 }
 
 export function oxapCodexDefaultThinking(model: ModelInfo | null | undefined) {
   return oxapThinkingOptions('oxap-codex', model).find(
-    ({ value }) => codexEfforts[value] === model?.codexReasoning?.defaultLevel
+    ({ label }) => label === model?.codexReasoning?.defaultLevel
   )?.value;
 }

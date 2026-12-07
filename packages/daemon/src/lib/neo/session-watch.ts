@@ -74,6 +74,7 @@ export interface NeoSessionSeen {
   listed: string;
   status: WorkStatus;
   question?: string;
+  wait?: number;
 }
 
 export const neoSessionKey = (ref: WorkRef) => `${ref.adapter}:${ref.daemon ?? ''}:${ref.id}`;
@@ -131,6 +132,14 @@ export function planNeoSessionWatch(
 export const neoHumanInSession = (lastInputAt: number | null, now: number) =>
   lastInputAt != null && now - lastInputAt < NEO_SESSION_HUMAN_MS;
 
+const sessionQuestionAsked = (question: WorkTurnQuestion | undefined, prior: NeoSessionSeen) =>
+  !!question &&
+  (question.id !== prior.question ||
+    (question.wait !== undefined &&
+      question.wait !== 0 &&
+      prior.wait !== undefined &&
+      question.wait !== prior.wait));
+
 export function planNeoSessionNotice(
   session: NeoListedSession,
   prior: NeoSessionSeen,
@@ -143,9 +152,10 @@ export function planNeoSessionNotice(
     listed: fingerprint(session),
     status,
     ...(detail.question ? { question: detail.question.id } : {}),
+    ...(detail.question?.wait === undefined ? {} : { wait: detail.question.wait }),
   };
   const human = neoHumanInSession(detail.lastInputAt, now);
-  const asked = !!detail.question && detail.question.id !== prior.question;
+  const asked = sessionQuestionAsked(detail.question, prior);
   const kind: NeoSessionNoticeKind | null =
     status === 'needs_you' && (prior.status !== 'needs_you' || asked)
       ? 'needs_you'
@@ -177,7 +187,13 @@ export const neoTurnQuestionLine = (question: WorkTurnQuestion) =>
 
 export function neoSessionQuestionNote(notice: NeoSessionNotice): string {
   const question = notice.question ? neoTurnQuestionLine(notice.question) : '';
-  return `Session "${notice.title}" (${notice.ref.adapter}:${notice.ref.id}) ended its turn with a question: ${question} It has no todo. Relay it to the human with neo.question.ask {kind:relay,session:${JSON.stringify(notice.key)},text,options}.`;
+  const state = notice.question?.answerInApp
+    ? 'is paused on a native question that the human answers in the app'
+    : 'ended its turn with a question';
+  const options = notice.question?.answerInApp
+    ? ' Use [] for options if the prompt offers none.'
+    : '';
+  return `Session "${notice.title}" (${notice.ref.adapter}:${notice.ref.id}) ${state}: ${question} It has no todo. Relay it to the human with neo.question.ask {kind:relay,session:${JSON.stringify(notice.key)},text,options}.${options}`;
 }
 
 export function planNeoSessionRevisit(
@@ -186,7 +202,7 @@ export function planNeoSessionRevisit(
   detail: Parameters<typeof planNeoSessionNotice>[2],
   now: number
 ): ReturnType<typeof planNeoSessionNotice> | null {
-  return detail?.question && detail.question.id !== prior.question
+  return sessionQuestionAsked(detail?.question, prior)
     ? planNeoSessionNotice(session, prior, detail, now)
     : null;
 }

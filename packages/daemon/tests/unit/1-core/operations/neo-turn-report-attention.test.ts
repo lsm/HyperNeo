@@ -43,7 +43,7 @@ describe('worker turn reports through the attention entry', () => {
   ) =>
     deliverNeoTurnReport(
       {
-        ...store.getAsk('ask-1')!,
+        ...store.getMatter('ask-1')!,
         ...(focused
           ? {
               focusedSession: {
@@ -72,7 +72,7 @@ describe('worker turn reports through the attention entry', () => {
     runMigrations(db, () => {});
     createTables(db);
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask-1',
       sessionId: 'neo',
       projectId: null,

@@ -17,7 +17,7 @@ import {
   openArtifactPreview,
 } from '../../lib/artifact-preview-store.ts';
 import { NeoLive } from '../NeoLive.tsx';
-import { testAskEntry, testTodo } from './neo-test-views.ts';
+import { testAskEntry, testMatterEntry, testMatterOwner, testTodo } from './neo-test-views.ts';
 
 const useNeoMock = vi.hoisted(() => vi.fn());
 vi.mock('../useNeo.ts', () => ({ useNeo: useNeoMock }));
@@ -35,12 +35,16 @@ vi.mock('../NeoConversation.tsx', () => ({
     publicConversation?: Parameters<typeof NeoPublicConversation>[0]['conversation'];
     onOpenWork?: Parameters<typeof NeoPublicConversation>[0]['onOpenWork'];
     replyLabels?: Parameters<typeof NeoPublicConversation>[0]['replyLabels'];
+    questions?: Parameters<typeof NeoPublicConversation>[0]['questions'];
+    cardReplyLines?: Parameters<typeof NeoPublicConversation>[0]['cardReplyLines'];
   }) =>
     props.publicConversation ? (
       <NeoPublicConversation
         conversation={props.publicConversation}
         onOpenWork={props.onOpenWork}
         replyLabels={props.replyLabels}
+        questions={props.questions}
+        cardReplyLines={props.cardReplyLines}
       />
     ) : (
       <p>Durable fictional answer</p>
@@ -51,7 +55,7 @@ vi.mock('../../islands/ToastContainer.tsx', () => ({ default: () => null }));
 beforeEach(() => {
   vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
     request: vi.fn(async (_method: string, params: { name: string }) => {
-      if (params.name === 'neo.ask.search') return { ok: true, results: [] };
+      if (params.name === 'neo.matter.search') return { ok: true, results: [] };
       throw new Error('Synthetic unavailable');
     }),
   } as never);
@@ -75,12 +79,80 @@ afterEach(() => {
 const root = 'neo:550e8400-e29b-41d4-a716-446655440000';
 
 describe('Work search input and retry', () => {
+  it.each(['open', 'answered', 'retired'] as const)(
+    'opens a standalone search result using its current %s state',
+    async (state) => {
+      locale.value = 'en';
+      const question = {
+        id: 'standalone',
+        sessionId: root,
+        text: 'Standalone preference',
+        kind: 'yesno',
+        state,
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: 'Keep preference',
+        todos: [],
+        answer: state === 'answered' ? 'Saved preference' : null,
+        answeredBy: null,
+        answeredAt: null,
+        retiredReason: state === 'retired' ? 'Preference was superseded' : null,
+        replacedBy: null,
+        createdAt: 1,
+      } satisfies NeoQuestionEntry;
+      const request = vi.fn(async (_method: string, params: { name: string }) => {
+        if (params.name === 'neo.matter.search')
+          return {
+            ok: true,
+            results: [{ questionId: question.id, snippet: 'Preference match' }],
+            nextCursor: null,
+          };
+        if (params.name === 'neo.question.get') return { ok: true, question };
+        return { schedules: [] };
+      });
+      vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+      const { model } = mount(true, true);
+      act(() => {
+        model.value = {
+          ...model.value,
+          snapshot: {
+            ...model.value.snapshot,
+            ...({
+              standaloneQuestions: [{ ...question, state: 'open' }],
+              humanQueue: {
+                counts: {},
+                items: [{ step: 'you', questionId: question.id, text: question.text, todos: [] }],
+              },
+            } satisfies Partial<NeoSnapshot>),
+          },
+        };
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Search work', exact: true }));
+      fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'Preference' } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Preference match' }));
+      if (state === 'open') {
+        const inbox = await screen.findByRole('button', { name: 'Keep preference' });
+        expect(inbox.closest('[data-human-queue]')).toBeTruthy();
+        expect(screen.queryByRole('searchbox')).toBeNull();
+      } else {
+        const answer = state === 'answered' ? 'Saved preference' : 'Preference was superseded';
+        const dialog = await screen.findByRole('dialog', {
+          name: state === 'answered' ? 'Answered' : 'No longer needed',
+        });
+        expect(await within(dialog).findByText(question.text)).toBeTruthy();
+        expect(within(dialog).getByText(answer)).toBeTruthy();
+        expect(within(dialog).queryByRole('button', { name: 'Keep preference' })).toBeNull();
+      }
+    }
+  );
+
   it.each(['to do', 'ok?'])(
     'keeps short local query %s usable without a false server error',
     async (query) => {
       locale.value = 'en';
       const request = vi.fn(async (_method: string, params: { name: string }) => {
-        if (params.name === 'neo.ask.search')
+        if (params.name === 'neo.matter.search')
           throw Object.assign(new Error('query_too_short'), { code: 'INVALID_PARAMS' });
         return { schedules: [] };
       });
@@ -104,7 +176,7 @@ describe('Work search input and retry', () => {
   it('clears the search and filters when a card topic is tapped in the results', async () => {
     locale.value = 'en';
     const request = vi.fn(async (_method: string, params: { name: string }) => {
-      if (params.name === 'neo.ask.search')
+      if (params.name === 'neo.matter.search')
         throw Object.assign(new Error('query_too_short'), { code: 'INVALID_PARAMS' });
       return { schedules: [] };
     });
@@ -164,9 +236,9 @@ describe('Work search input and retry', () => {
     remote.ask.topic = 'OAP';
     remote.ask.topicKey = 'pick:oap';
     const request = vi.fn(async (_method: string, params: { name: string }) => {
-      if (params.name === 'neo.ask.search')
-        return { ok: true, results: [{ askId: remote.ask.id }], nextCursor: null };
-      if (params.name === 'neo.ask.read') return { ok: true, entry: remote };
+      if (params.name === 'neo.matter.search')
+        return { ok: true, results: [{ matterId: remote.ask.id }], nextCursor: null };
+      if (params.name === 'neo.matter.read') return { ok: true, entry: testMatterEntry(remote) };
       return { schedules: [] };
     });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
@@ -187,19 +259,19 @@ describe('Work search input and retry', () => {
     const old = testAskEntry('old-page-two', '网页修两处', { state: 'done' });
     const request = vi.fn(
       async (_method: string, params: { name: string; input: { cursor?: string } }) => {
-        if (params.name === 'neo.ask.search')
+        if (params.name === 'neo.matter.search')
           return params.input.cursor
             ? {
                 ok: true,
-                results: [{ askId: old.ask.id }, { askId: old.ask.id }],
+                results: [{ matterId: old.ask.id }, { matterId: old.ask.id }],
                 nextCursor: null,
               }
             : {
                 ok: true,
-                results: Array.from({ length: 50 }, () => ({ askId: 'waiting' })),
+                results: Array.from({ length: 50 }, () => ({ matterId: 'waiting' })),
                 nextCursor: '50',
               };
-        if (params.name === 'neo.ask.read') return { ok: true, entry: old };
+        if (params.name === 'neo.matter.read') return { ok: true, entry: testMatterEntry(old) };
         return { schedules: [] };
       }
     );
@@ -241,7 +313,7 @@ describe('Work search input and retry', () => {
       .mockRejectedValueOnce(new Error('Synthetic unavailable'))
       .mockReturnValue(pending);
     const request = vi.fn((_method: string, input: { name: string }) =>
-      input.name === 'neo.ask.read'
+      input.name === 'neo.matter.read'
         ? read()
         : Promise.resolve({ ok: true, results: [], schedules: [] })
     );
@@ -270,10 +342,10 @@ describe('Work search input and retry', () => {
       expect(
         screen.queryByText('Could not search work. Close and reopen search to retry.')
       ).toBeNull();
-      release({ ok: true, entry: full });
+      release({ ok: true, entry: testMatterEntry(full) });
       await screen.findByRole('heading', { name: 'Fictional retry work' });
     } finally {
-      release({ ok: true, entry: full });
+      release({ ok: true, entry: testMatterEntry(full) });
       hub.mockRestore();
     }
   });
@@ -414,9 +486,9 @@ describe('Neo public work scenes', () => {
     const history = vi
       .fn()
       .mockRejectedValueOnce(new Error('History unavailable'))
-      .mockResolvedValue({ ok: true, entries: [old], nextCursor: null });
+      .mockResolvedValue({ ok: true, entries: [testMatterEntry(old)], nextCursor: null });
     const request = vi.fn((_method: string, input: { name: string }) =>
-      input.name === 'neo.ask.history'
+      input.name === 'neo.matter.history'
         ? history()
         : Promise.resolve({ ok: true, results: [], schedules: [] })
     );
@@ -444,7 +516,7 @@ describe('Neo public work scenes', () => {
       expect(request).toHaveBeenCalledWith(
         'operation.invoke',
         expect.objectContaining({
-          name: 'neo.ask.history',
+          name: 'neo.matter.history',
           input: { before: { updatedAt: 100, id: 'last-recent' } },
         })
       );
@@ -452,13 +524,13 @@ describe('Neo public work scenes', () => {
       hub.mockRestore();
     }
   });
-  it('shows older outcomes under All work while the queue is showing', async () => {
+  it('shows older outcomes under All while the queue is showing', async () => {
     const old = testAskEntry('older', 'Older completed work', { state: 'done' });
     old.ask.status = 'done';
     const request = vi.fn((_method: string, input: { name: string }) =>
       Promise.resolve(
-        input.name === 'neo.ask.history'
-          ? { ok: true, entries: [old], nextCursor: null }
+        input.name === 'neo.matter.history'
+          ? { ok: true, entries: [testMatterEntry(old)], nextCursor: null }
           : { ok: true, results: [], schedules: [] }
       )
     );
@@ -473,20 +545,24 @@ describe('Neo public work scenes', () => {
           humanQueue: {
             items: [
               {
-                state: 'waiting',
+                step: 'you',
                 askId: 'waiting',
                 questionId: 'q-open',
                 text: 'Open card',
                 todos: [],
               },
             ],
-            counts: { waiting: { waiting: 1, held: 0, progress: 0 } },
+            counts: { waiting: { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         } as never,
       };
     });
     const queue = container.querySelector('[data-human-queue]') as HTMLElement;
-    fireEvent.click(within(queue).getByRole('button', { name: /^All work/ }));
+    fireEvent.click(
+      within(within(queue).getByRole('group', { name: 'State' })).getByRole('button', {
+        name: /^All /,
+      })
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Show older outcomes' }));
     await waitFor(() => expect(container.querySelector('[data-ask="older"]')).toBeTruthy());
   });
@@ -625,9 +701,9 @@ describe('Neo public work scenes', () => {
       state: 'waiting',
       questions: [{ ...card('doc', 'ask-doc', 50), document: `${'x'.repeat(2000)}TAIL-OF-REPORT` }],
     });
-    const hub = vi
-      .spyOn(connectionManager, 'getHub')
-      .mockResolvedValue({ request: vi.fn(async () => ({ ok: true, entry: full })) } as never);
+    const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request: vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) })),
+    } as never);
     try {
       act(() => {
         model.value = {
@@ -691,7 +767,7 @@ describe('Neo public work scenes', () => {
   });
 
   const waits = (id: string, askId: string, held = false) => ({
-    state: held ? ('held' as const) : ('waiting' as const),
+    step: held ? ('held' as const) : ('you' as const),
     askId,
     questionId: id,
     text: `Card ${id}`,
@@ -730,7 +806,6 @@ describe('Neo public work scenes', () => {
               waits('a10', 'ask-a'),
               waits('a-held', 'ask-a', true),
               {
-                state: 'progress',
                 askId: 'ask-a',
                 todoId: 'a-step',
                 title: 'A step',
@@ -738,7 +813,6 @@ describe('Neo public work scenes', () => {
                 step: 'working',
               },
               {
-                state: 'progress',
                 askId: 'running',
                 todoId: 'run-step',
                 title: 'Run step',
@@ -747,9 +821,9 @@ describe('Neo public work scenes', () => {
               },
             ],
             counts: {
-              'ask-a': { waiting: 2, held: 1, progress: 1 },
-              'ask-b': { waiting: 1, held: 0, progress: 0 },
-              running: { waiting: 0, held: 0, progress: 1 },
+              'ask-a': { you: 2, working: 1, waiting: 0, held: 1 },
+              'ask-b': { you: 1, working: 0, waiting: 0, held: 0 },
+              running: { you: 0, working: 1, waiting: 0, held: 0 },
             },
           },
         } as never,
@@ -757,7 +831,7 @@ describe('Neo public work scenes', () => {
     });
     const queue = container.querySelector('[data-human-queue]') as HTMLElement;
     const seen: string[] = [];
-    for (const name of [/^Waiting on you/, /^Held/, /^In progress/]) {
+    for (const name of [/^Waiting on you/, /^On hold/, /^Working/]) {
       fireEvent.click(within(queue).getByRole('button', { name }));
       seen.push(
         ...[...container.querySelectorAll('[id^="neo-ref-question-"], [data-ask-todo]')].map(
@@ -790,9 +864,9 @@ describe('Neo public work scenes', () => {
             items: [
               waits('a-open', 'ask-a'),
               waits('a-held', 'ask-a', true),
-              { state: 'progress', askId: 'ask-a', todoId: 'a-step', title: 'A step', owner: null },
+              { askId: 'ask-a', todoId: 'a-step', title: 'A step', owner: null },
             ],
-            counts: { 'ask-a': { waiting: 1, held: 1, progress: 1 } },
+            counts: { 'ask-a': { you: 1, working: 1, waiting: 0, held: 1 } },
           },
         } as never,
       };
@@ -807,11 +881,15 @@ describe('Neo public work scenes', () => {
       );
     expect(shown()).toEqual(['ask-a', 'a-open']);
     expect(scenes.querySelector('[data-scene-group]')).toBeNull();
-    fireEvent.click(within(scenes).getByRole('button', { name: /^Held/ }));
+    fireEvent.click(within(scenes).getByRole('button', { name: /^On hold/ }));
     expect(shown()).toEqual(['ask-a', 'a-held']);
-    fireEvent.click(within(scenes).getByRole('button', { name: /^In progress/ }));
+    fireEvent.click(within(scenes).getByRole('button', { name: /^Working/ }));
     expect(shown()).toEqual([]);
-    fireEvent.click(within(scenes).getByRole('button', { name: /^All work/ }));
+    fireEvent.click(
+      within(within(scenes).getByRole('group', { name: 'State' })).getByRole('button', {
+        name: /^All /,
+      })
+    );
     expect(shown()).toEqual(['ask-a', 'a-open', 'a-held', 'a-step', 'running', 'run-step', 'done']);
   });
 
@@ -823,7 +901,7 @@ describe('Neo public work scenes', () => {
       questions: [{ ...card('doc', 'ask-doc', 50), document: `${'x'.repeat(2000)}TAIL-OF-REPORT` }],
     });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
-      request: vi.fn(async () => ({ ok: true, entry: full })),
+      request: vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) })),
     } as never);
     act(() => {
       model.value = {
@@ -844,7 +922,7 @@ describe('Neo public work scenes', () => {
           ],
           humanQueue: {
             items: [waits('doc', 'ask-doc')],
-            counts: { 'ask-doc': { waiting: 1, held: 0, progress: 0 } },
+            counts: { 'ask-doc': { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         } as never,
       };
@@ -857,13 +935,13 @@ describe('Neo public work scenes', () => {
     expect(document.querySelectorAll('[id="neo-ref-question-doc"]')).toHaveLength(1);
   });
 
-  it('keeps a queued card answerable under All work once its ask is read', async () => {
+  it('keeps a queued card answerable under All once its ask is read', async () => {
     const { model } = mount(true, true);
     const full = testAskEntry('ask-q', 'Ask with a card', {
       state: 'waiting',
       questions: [card('q-all', 'ask-q', 50)],
     });
-    const request = vi.fn(async () => ({ ok: true, entry: full }));
+    const request = vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) }));
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
     act(() => {
       model.value = {
@@ -883,13 +961,17 @@ describe('Neo public work scenes', () => {
           ],
           humanQueue: {
             items: [waits('q-all', 'ask-q')],
-            counts: { 'ask-q': { waiting: 1, held: 0, progress: 0 } },
+            counts: { 'ask-q': { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         } as never,
       };
     });
     const scenes = screen.getByRole('region', { name: 'Work scenes' });
-    fireEvent.click(within(scenes).getByRole('button', { name: /^All work/ }));
+    fireEvent.click(
+      within(within(scenes).getByRole('group', { name: 'State' })).getByRole('button', {
+        name: /^All /,
+      })
+    );
     await waitFor(() => expect(request).toHaveBeenCalled());
     await act(async () => {
       await request.mock.results[0]?.value;
@@ -986,6 +1068,7 @@ function mountCard(state: NeoQuestionEntry['state'] = 'open', replacement = fals
     answeredAt: null,
     retiredReason: 'No longer needed',
     replacedBy: replacement ? 'q2' : null,
+    replyTo: ['30000000-0000-4000-8000-000000000001'],
     createdAt: 1,
   };
   const publication: NeoPublication = {
@@ -1017,34 +1100,34 @@ function mountCard(state: NeoQuestionEntry['state'] = 'open', replacement = fals
         ]
       : []),
   ];
+  const entry = testAskEntry('waiting', 'Sign-off card', { questions });
+  const open = questions.find((item) => item.state === 'open');
   act(() => {
     view.model.value = {
       ...view.model.value,
-      snapshot: {
-        ...view.model.value.snapshot,
-        todoAsks: [testAskEntry('waiting', 'Sign-off card', { questions })],
-      },
+      snapshot: { ...view.model.value.snapshot, todoAsks: [entry] },
       viewPublicConversation: {
         ...view.model.value.viewPublicConversation!,
-        entries: [{ kind: 'publication', key: 'card-reply', publication, replyTo: null }],
+        entries: [
+          { kind: 'publication', key: 'card-reply', publication, replyTo: null },
+          ...(open
+            ? [{ kind: 'question' as const, key: 'card', at: 2, entry, question: open }]
+            : []),
+        ],
       },
     };
   });
   return view;
 }
 
-describe('card reply notice navigation', () => {
-  it('clears a Work filter when opening a linked settled question', async () => {
-    mountCard('answered');
-    fireEvent.click(screen.getByRole('button', { name: 'Search work', exact: true }));
-    fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'missingword999' } });
-    await screen.findByText('No matching work');
-    fireEvent.click(screen.getByRole('button', { name: /I replied · View card/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Sign-off card' });
-    expect(await within(dialog).findByText('Choose a sign-off')).toBeTruthy();
-    expect(screen.queryByRole('searchbox')).toBeNull();
-  });
+const openChatCard = () =>
+  fireEvent.click(
+    within(document.querySelector<HTMLElement>('[data-chat-question]')!).getByRole('button', {
+      name: 'Sign-off card',
+    })
+  );
 
+describe('card reply notice navigation', () => {
   it.each([true, false])('opens the exact paged done todo with owner loaded=%s', async (loaded) => {
     const { model } = mount();
     const todos = Array.from({ length: 25 }, (_, index) =>
@@ -1057,12 +1140,12 @@ describe('card reply notice navigation', () => {
     });
     const request = vi.fn(
       async (_method: string, params: { name: string; input: { offset?: number } }) => {
-        if (params.name === 'neo.ask.read') return { ok: true, entry: full };
-        if (params.name === 'neo.ask.doneTodos') {
+        if (params.name === 'neo.matter.read') return { ok: true, entry: testMatterEntry(full) };
+        if (params.name === 'neo.matter.doneTodos') {
           const offset = params.input.offset ?? 0;
           return {
             ok: true,
-            todos: todos.slice(offset, offset + 20),
+            todos: todos.slice(offset, offset + 20).map(testMatterOwner),
             doneCount: 25,
             nextOffset: offset === 0 ? 20 : null,
           };
@@ -1113,7 +1196,7 @@ describe('card reply notice navigation', () => {
       expect(dialog.contains(document.activeElement)).toBe(true);
       expect(
         request.mock.calls
-          .filter(([, params]) => params.name === 'neo.ask.doneTodos')
+          .filter(([, params]) => params.name === 'neo.matter.doneTodos')
           .map(([, params]) => params.input.offset)
       ).toEqual([0, 20]);
     } finally {
@@ -1122,17 +1205,20 @@ describe('card reply notice navigation', () => {
   });
 
   it.each([
-    ['an uncovered todo in progress', 'garage', 'In progress 1'],
+    ['an uncovered todo in progress', 'garage', 'Working 1'],
     ['a finished todo of an open ask', 'oil', null],
   ])('opens a quoted reference to %s from the queue', async (_name, todoId, chip) => {
     const { model } = mount();
     const oil = testTodo('oil', { title: 'Fictional oil', state: 'done' });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request: vi.fn(async (_method: string, params: { name: string }) =>
-        params.name === 'neo.ask.doneTodos'
-          ? { ok: true, todos: [oil], doneCount: 1, nextOffset: null }
-          : params.name === 'neo.ask.read'
-            ? { ok: true, entry: testAskEntry('tax', 'Fictional tax', { state: 'waiting' }) }
+        params.name === 'neo.matter.doneTodos'
+          ? { ok: true, todos: [testMatterOwner(oil)], doneCount: 1, nextOffset: null }
+          : params.name === 'neo.matter.read'
+            ? {
+                ok: true,
+                entry: testMatterEntry(testAskEntry('tax', 'Fictional tax', { state: 'waiting' })),
+              }
             : { ok: true, results: [], schedules: [] }
       ),
     } as never);
@@ -1151,14 +1237,13 @@ describe('card reply notice navigation', () => {
           humanQueue: {
             items: [
               {
-                state: 'waiting',
+                step: 'you',
                 askId: 'tax',
                 questionId: 'qt',
                 text: 'Fictional tax?',
                 todos: [],
               },
               {
-                state: 'progress',
                 askId: 'car',
                 todoId: 'garage',
                 title: 'Fictional garage',
@@ -1167,8 +1252,8 @@ describe('card reply notice navigation', () => {
               },
             ],
             counts: {
-              tax: { waiting: 1, held: 0, progress: 0 },
-              car: { waiting: 0, held: 0, progress: 1 },
+              tax: { you: 1, working: 0, waiting: 0, held: 0 },
+              car: { you: 0, working: 1, waiting: 0, held: 0 },
             },
           },
         } as never,
@@ -1198,7 +1283,7 @@ describe('card reply notice navigation', () => {
       expect(screen.getByRole('button', { name: chip }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(
       within(screen.getByRole('group', { name: 'State' })).getByRole('button', {
-        name: 'In progress 1',
+        name: 'Working 1',
       })
     );
     for (const id of ['neo-ref-ask-car', 'neo-ref-todo-garage', `neo-ref-todo-${todoId}`])
@@ -1210,8 +1295,8 @@ describe('card reply notice navigation', () => {
     const oil = testTodo('oil', { title: 'Fictional oil', state: 'done' });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request: vi.fn(async (_method: string, params: { name: string }) =>
-        params.name === 'neo.ask.doneTodos'
-          ? { ok: true, todos: [oil], doneCount: 1, nextOffset: null }
+        params.name === 'neo.matter.doneTodos'
+          ? { ok: true, todos: [testMatterOwner(oil)], doneCount: 1, nextOffset: null }
           : { ok: true, results: [], schedules: [] }
       ),
     } as never);
@@ -1229,8 +1314,8 @@ describe('card reply notice navigation', () => {
             }),
           ],
           humanQueue: {
-            items: [{ state: 'waiting', askId: 'car', questionId: 'qc', text: 'Car?', todos: [] }],
-            counts: { car: { waiting: 1, held: 0, progress: 0 } },
+            items: [{ step: 'you', askId: 'car', questionId: 'qc', text: 'Car?', todos: [] }],
+            counts: { car: { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         } as never,
         viewPublicConversation: {
@@ -1271,7 +1356,6 @@ describe('card reply notice navigation', () => {
     tax.ask.topic = 'Money';
     tax.ask.topicKey = 'Money';
     const progress = (askId: string) => ({
-      state: 'progress' as const,
       askId,
       todoId: `${askId}-step`,
       title: `${askId} step`,
@@ -1290,8 +1374,8 @@ describe('card reply notice navigation', () => {
               : {
                   items: [progress('trip'), progress('tax')],
                   counts: {
-                    trip: { waiting: 0, held: 0, progress: 1 },
-                    tax: { waiting: 0, held: 0, progress: 1 },
+                    trip: { you: 0, working: 1, waiting: 0, held: 0 },
+                    tax: { you: 0, working: 1, waiting: 0, held: 0 },
                   },
                 },
         } as never,
@@ -1384,14 +1468,14 @@ describe('card reply notice navigation', () => {
             humanQueue: {
               items: [
                 {
-                  state: 'waiting',
+                  step: 'you',
                   askId: 'trip',
                   questionId: 'qp',
                   text: 'Parent card?',
                   todos: [{ id: 'hotel', title: 'Fictional hotel' }],
                 },
               ],
-              counts: { trip: { waiting: 1, held: 0, progress: 0 } },
+              counts: { trip: { you: 1, working: 0, waiting: 0, held: 0 } },
             },
           } as never,
           viewPublicConversation: {
@@ -1467,16 +1551,16 @@ describe('card reply notice navigation', () => {
           ],
           humanQueue: {
             items: [
-              { state: 'held', askId: 'trip', questionId: 'qh', text: 'Held question?', todos: [] },
+              { step: 'held', askId: 'trip', questionId: 'qh', text: 'Held question?', todos: [] },
               {
-                state: 'waiting',
+                step: 'you',
                 askId: 'trip',
                 questionId: 'qw',
                 text: 'Waiting question?',
                 todos: [],
               },
             ],
-            counts: { trip: { waiting: 1, held: 1, progress: 0 } },
+            counts: { trip: { you: 1, working: 0, waiting: 0, held: 1 } },
           },
         },
       } as never;
@@ -1519,13 +1603,15 @@ describe('card reply notice navigation', () => {
     });
     vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request: vi.fn(async (_method: string, params: { name: string }) =>
-        params.name === 'neo.ask.read'
+        params.name === 'neo.matter.read'
           ? {
               ok: true,
-              entry: testAskEntry('trip', 'Fictional trip', {
-                state: 'waiting',
-                questions: [card('answered') as never],
-              }),
+              entry: testMatterEntry(
+                testAskEntry('trip', 'Fictional trip', {
+                  state: 'waiting',
+                  questions: [card('answered') as never],
+                })
+              ),
             }
           : { ok: true, results: [], schedules: [] }
       ),
@@ -1548,9 +1634,9 @@ describe('card reply notice navigation', () => {
           ],
           humanQueue: {
             items: [
-              { state: 'waiting', askId: 'trip', questionId: 'q1', text: 'Stale card?', todos: [] },
+              { step: 'you', askId: 'trip', questionId: 'q1', text: 'Stale card?', todos: [] },
             ],
-            counts: { trip: { waiting: 1, held: 0, progress: 0 } },
+            counts: { trip: { you: 1, working: 0, waiting: 0, held: 0 } },
           },
         },
       } as never;
@@ -1580,7 +1666,6 @@ describe('card reply notice navigation', () => {
           humanQueue: {
             items: [
               {
-                state: 'progress',
                 askId: 'trip',
                 todoId: 'hotel',
                 title: 'Fictional hotel',
@@ -1588,14 +1673,14 @@ describe('card reply notice navigation', () => {
                 step: 'working',
               },
             ],
-            counts: { trip: { waiting: 0, held: 0, progress: 1 } },
+            counts: { trip: { you: 0, working: 1, waiting: 0, held: 0 } },
           },
         } as never,
       };
     });
-    fireEvent.click(screen.getByRole('button', { name: 'In progress 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Working 1' }));
     const queue = screen.getByRole('region', { name: 'Fictional trip' });
-    expect(within(queue).getByRole('button', { name: 'Ask actions' })).toBeTruthy();
+    expect(within(queue).getByRole('button', { name: 'Matter actions' })).toBeTruthy();
     expect(
       within(queue).getByRole('button', { name: 'Step actions: Fictional hotel' })
     ).toBeTruthy();
@@ -1615,7 +1700,6 @@ describe('card reply notice navigation', () => {
           humanQueue: {
             items: [
               {
-                state: 'progress',
                 askId: 'tax',
                 todoId: 'tax-step',
                 title: 'tax step',
@@ -1623,14 +1707,16 @@ describe('card reply notice navigation', () => {
                 step: 'working',
               },
             ],
-            counts: { tax: { waiting: 0, held: 0, progress: 1 } },
+            counts: { tax: { you: 0, working: 1, waiting: 0, held: 0 } },
           },
         } as never,
       };
     });
     expect(document.querySelector('[data-ask="empty"]')).toBeNull();
     expect(document.querySelector('article[data-ask="tax"]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /^All work/ }));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'State' })).getByRole('button', { name: /^All / })
+    );
     expect(document.querySelector('[data-ask="empty"]')).toBeTruthy();
   });
 
@@ -1646,7 +1732,6 @@ describe('card reply notice navigation', () => {
     tax.ask.topic = 'Money';
     tax.ask.topicKey = 'Money';
     const progress = (askId: string) => ({
-      state: 'progress' as const,
       askId,
       todoId: `${askId}-step`,
       title: `${askId} step`,
@@ -1662,8 +1747,8 @@ describe('card reply notice navigation', () => {
           humanQueue: {
             items: [progress('trip'), progress('tax')],
             counts: {
-              trip: { waiting: 0, held: 0, progress: 1 },
-              tax: { waiting: 0, held: 0, progress: 1 },
+              trip: { you: 0, working: 1, waiting: 0, held: 0 },
+              tax: { you: 0, working: 1, waiting: 0, held: 0 },
             },
           },
         } as never,
@@ -1671,66 +1756,14 @@ describe('card reply notice navigation', () => {
     });
     expect(container.querySelector('[data-topic-chips]')).toBeNull();
     const states = within(screen.getByRole('group', { name: 'State' }));
-    const asks = within(screen.getByRole('group', { name: 'Ask' }));
-    fireEvent.click(states.getByRole('button', { name: 'In progress 2' }));
+    const asks = within(screen.getByRole('group', { name: 'Matter' }));
+    fireEvent.click(states.getByRole('button', { name: 'Working 2' }));
     const badge = screen.getByRole('button', { name: 'Travel', exact: true }) as HTMLButtonElement;
     expect(badge.disabled).toBe(true);
     expect(screen.getByRole('region', { name: 'Fictional tax' })).toBeTruthy();
     fireEvent.click(asks.getByRole('button', { name: 'Fictional trip 1' }));
     expect(screen.getByRole('region', { name: 'Fictional trip' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Fictional tax' })).toBeNull();
-  });
-
-  it.each(['answered', 'retired'] as const)(
-    'loads an off-window %s question into All',
-    async (state) => {
-      const { model } = mountCard(state);
-      const full = model.value.snapshot.todoAsks[0];
-      const request = vi.fn(async () => ({ ok: true, entry: full }));
-      const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
-      try {
-        act(() => {
-          model.value = { ...model.value, snapshot: { ...model.value.snapshot, todoAsks: [] } };
-        });
-        fireEvent.click(screen.getByRole('button', { name: /I replied · View card/ }));
-        const dialog = await screen.findByRole('dialog', { name: 'Sign-off card' });
-        await waitFor(() => expect(document.activeElement?.id).toBe('neo-ref-question-q1'));
-        expect(dialog.contains(document.activeElement)).toBe(true);
-        expect(screen.queryByRole('button', { name: /^A.*Approve/ })).toBeNull();
-      } finally {
-        hub.mockRestore();
-      }
-    }
-  );
-
-  it('does not open a late reference after returning to chat', async () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
-    const { model } = mountCard('answered');
-    fireEvent.click(screen.getByRole('button', { name: 'Close work list' }));
-    const full = model.value.snapshot.todoAsks[0];
-    let finish!: (value: unknown) => void;
-    const request = vi.fn((_method: string, params: { name: string }) =>
-      params.name === 'neo.ask.read'
-        ? new Promise((resolve) => {
-            finish = resolve;
-          })
-        : Promise.resolve({ ok: true, results: [], schedules: [] })
-    );
-    const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
-    try {
-      act(() => {
-        model.value = { ...model.value, snapshot: { ...model.value.snapshot, todoAsks: [] } };
-      });
-      fireEvent.click(screen.getByRole('button', { name: /I replied · View card/ }));
-      await screen.findByText('Opening work…');
-      await waitFor(() => expect(finish).toBeTypeOf('function'));
-      fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
-      await act(async () => finish({ ok: true, entry: full }));
-      expect(screen.queryByRole('dialog', { name: 'Sign-off card' })).toBeNull();
-      expect(screen.queryByRole('article', { name: 'Sign-off card' })).toBeNull();
-    } finally {
-      hub.mockRestore();
-    }
   });
 
   it.each(['pending', 'failed'])(
@@ -1744,7 +1777,7 @@ describe('card reply notice navigation', () => {
       });
       const read = vi.fn(() => pending);
       const request = vi.fn((_method: string, params: { name: string }) =>
-        params.name === 'neo.ask.read'
+        params.name === 'neo.matter.read'
           ? read()
           : Promise.resolve({ ok: true, results: [], schedules: [] })
       );
@@ -1765,6 +1798,7 @@ describe('card reply notice navigation', () => {
                 },
               ],
             },
+            viewPublicConversation: { ...model.value.viewPublicConversation!, entries: [] },
           };
         });
         fireEvent.click(container.querySelector('[data-ask="waiting"] [data-ask-details-toggle]')!);
@@ -1780,7 +1814,7 @@ describe('card reply notice navigation', () => {
         });
         expect(read).toHaveBeenCalledTimes(1);
         if (state === 'pending') {
-          await act(async () => resolve({ ok: true, entry: full }));
+          await act(async () => resolve({ ok: true, entry: testMatterEntry(full) }));
           expect(await screen.findByRole('button', { name: /Approve/ })).toBeTruthy();
         } else expect(screen.getByText('Full card unavailable')).toBeTruthy();
       } finally {
@@ -1836,9 +1870,9 @@ describe('card reply notice navigation', () => {
   it('opens full question details from a wake link into a summarized card', async () => {
     const { model } = mountCard('open');
     const full = model.value.snapshot.todoAsks[0];
-    const hub = vi
-      .spyOn(connectionManager, 'getHub')
-      .mockResolvedValue({ request: vi.fn(async () => ({ ok: true, entry: full })) } as never);
+    const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request: vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) })),
+    } as never);
     try {
       act(() => {
         model.value = {
@@ -1885,7 +1919,7 @@ describe('card reply notice navigation', () => {
       await waitFor(() =>
         expect(document.querySelector('[data-card-reply-focus]')?.id).toBe('neo-ref-question-q1')
       );
-      expect(screen.getByRole('button', { name: /Approve/ })).toBeTruthy();
+      expect(screen.getAllByRole('button', { name: /Approve/ }).length).toBeGreaterThan(0);
     } finally {
       hub.mockRestore();
     }
@@ -1915,7 +1949,7 @@ describe('card reply notice navigation', () => {
         );
         const preview = screen.getByRole('dialog');
         expect(work.hidden).toBe(width < 2400);
-        fireEvent.click(screen.getByRole('button', { name: /I replied · View card/ }));
+        openChatCard();
         await waitFor(() => expect(document.activeElement?.id).toBe('neo-ref-question-q1'));
         expect(work.hidden).toBe(false);
         if (reference || width >= 2400)
@@ -1926,7 +1960,7 @@ describe('card reply notice navigation', () => {
           expect(
             screen.getByRole('tab', { name: 'Your work · 1' }).getAttribute('aria-selected')
           ).toBe('true');
-        expect(screen.getByRole('button', { name: /Approve/ })).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: /Approve/ }).length).toBeGreaterThan(0);
         const back = screen.queryByRole('button', { name: 'Back to chat' });
         expect(!!back).toBe(reference && width < 2400);
         if (back) {
@@ -1947,12 +1981,9 @@ describe('card reply notice navigation', () => {
     if (!desktop) fireEvent.click(screen.getByRole('button', { name: 'Close work list' }));
     const rail = container.querySelector<HTMLElement>(desktop ? '.neo-chat-rail' : '.neo-scroll')!;
     rail.scrollTop = 175;
-    const notice = screen.getByRole('button', { name: /I replied · View card/ });
-    expect(notice.textContent).toContain('Choose a sign-off');
-    expect(notice.textContent).not.toContain('Approve');
-    fireEvent.click(notice);
+    openChatCard();
     await waitFor(() => expect(document.activeElement?.id).toBe('neo-ref-question-q1'));
-    expect(screen.getByRole('button', { name: /Approve/ })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Approve/ }).length).toBeGreaterThan(0);
     expect(container.querySelector('[data-card-reply-focus]')).toBeTruthy();
     if (desktop) {
       expect(screen.queryByRole('button', { name: 'Back to chat' })).toBeNull();
@@ -1962,84 +1993,66 @@ describe('card reply notice navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to chat' }));
     await waitFor(() => expect(rail.scrollTop).toBe(175));
   });
-  it('localizes a saved English notice into Chinese without copying options', () => {
+  it('shows the open card once in Chinese, quoting the message, with no notice', () => {
     const previous = locale.value;
     try {
       locale.value = 'zh-Hans';
-      mountCard();
-      const notice = screen.getByRole('button', { name: /我给你回了 · 查看卡片/ });
-      expect(notice.textContent).toContain('Choose a sign-off');
-      expect(notice.textContent).not.toContain('Approve');
-      expect(notice.textContent).not.toContain('I replied');
+      const { container } = mountCard();
+      const row = container.querySelector<HTMLElement>('[data-chat-question="q1"]')!;
+      expect(row.textContent).toContain('回复：你的消息');
+      expect(container.textContent).not.toContain('我给你回了');
+      expect(container.textContent).not.toContain('I replied');
+      expect(container.querySelector('[data-card-reply-line]')).toBeNull();
     } finally {
       locale.value = previous;
     }
   });
 
-  it('re-focuses a repeated click and shows unavailable if an open target disappears', async () => {
-    const { model } = mountCard();
-    const notice = screen.getByRole('button', { name: /I replied · View card/ });
-    fireEvent.click(notice);
-    await waitFor(() => expect(document.activeElement?.id).toBe('neo-ref-question-q1'));
-    notice.focus();
-    fireEvent.click(notice);
-    await waitFor(() => expect(document.activeElement?.id).toBe('neo-ref-question-q1'));
-    act(() => {
-      model.value = { ...model.value, snapshot: { ...model.value.snapshot, todoAsks: [] } };
-    });
-    expect(await screen.findByText('This card is no longer available.')).toBeTruthy();
-  });
-
-  it('resolves a retired question to its replacement', async () => {
-    mountCard('retired', true);
-    fireEvent.click(screen.getByRole('button', { name: /I replied · View card/ }));
-    await waitFor(() => expect(document.activeElement?.id).toBe('neo-ref-question-q2'));
-    expect(screen.getByRole('button', { name: /Approve/ })).toBeTruthy();
-  });
-  it.each(['answered', 'retired'] as const)(
-    'opens %s details rather than asking again',
-    async (state) => {
-      mountCard(state);
-      fireEvent.click(screen.getByRole('button', { name: /I replied · View card/ }));
-      await waitFor(() => expect(document.activeElement?.id).toBe('neo-ref-question-q1'));
-      expect(screen.queryByRole('button', { name: /^A.*Approve/ })).toBeNull();
+  it('re-reads the card when its question leaves the snapshot and shows the choice', async () => {
+    const { model, container } = mountCard();
+    const answered = {
+      ...model.value.snapshot.todoAsks[0],
+      questions: model.value.snapshot.todoAsks[0].questions.map((question) => ({
+        ...question,
+        state: 'answered' as const,
+        answer: ['Approve'],
+        answeredBy: 'button' as const,
+      })),
+    };
+    const request = vi.fn(async (_method: string, params: { name: string }) =>
+      params.name === 'neo.matter.read'
+        ? { ok: true, entry: testMatterEntry(answered) }
+        : { ok: true, results: [], schedules: [] }
+    );
+    const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    try {
+      act(() => {
+        model.value = {
+          ...model.value,
+          snapshot: { ...model.value.snapshot, todoAsks: [] },
+          viewPublicConversation: {
+            ...model.value.viewPublicConversation!,
+            entries: model.value.viewPublicConversation!.entries.filter(
+              (entry) => entry.kind !== 'question'
+            ),
+          },
+        };
+      });
+      expect(container.querySelector('[data-card-reply-line]')?.textContent).toBe(
+        'Asked: Choose a sign-off'
+      );
+      await waitFor(() =>
+        expect(
+          [...container.querySelector('[data-card-reply-line]')!.children].map(
+            (part) => part.textContent
+          )
+        ).toEqual(['Asked: Choose a sign-off', 'You chose: Approve'])
+      );
       expect(
-        within(document.activeElement as HTMLElement).getByText(
-          state === 'answered' ? /Approve/ : /No longer needed/
-        )
-      ).toBeTruthy();
+        request.mock.calls.filter(([, params]) => params.name === 'neo.matter.read')
+      ).toHaveLength(1);
+    } finally {
+      hub.mockRestore();
     }
-  );
-  it.each(['missing', 'cycle'])('shows unavailable for a %s replacement link', async (broken) => {
-    const { model } = mountCard('retired', true);
-    const entry = model.value.snapshot.todoAsks[0];
-    act(() => {
-      model.value = {
-        ...model.value,
-        snapshot: {
-          ...model.value.snapshot,
-          todoAsks: [
-            {
-              ...entry,
-              questions: entry.questions.map((q) => ({
-                ...q,
-                replacedBy: q.id === 'q1' ? (broken === 'cycle' ? 'q2' : 'gone') : 'q1',
-              })),
-            },
-          ],
-        },
-      };
-    });
-    fireEvent.click(screen.getByRole('button', { name: /I replied · View card/ }));
-    expect(await screen.findByText('This card is no longer available.')).toBeTruthy();
-  });
-
-  it('shows an explicit unavailable state when the target is missing', async () => {
-    const { model } = mountCard();
-    act(() => {
-      model.value = { ...model.value, snapshot: { ...model.value.snapshot, todoAsks: [] } };
-    });
-    fireEvent.click(screen.getByRole('button', { name: /I replied · View card/ }));
-    expect(await screen.findByText('This card is no longer available.')).toBeTruthy();
   });
 });

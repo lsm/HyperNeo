@@ -42,7 +42,7 @@ function setup() {
   createTables(db);
   createCodingPackTables(db);
   const todos = new NeoAskTodoRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: 'synthetic',
     projectId: null,

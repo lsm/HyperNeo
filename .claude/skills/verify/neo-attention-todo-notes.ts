@@ -58,7 +58,7 @@ try {
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const { todos, todoSessions } = service;
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: root,
     projectId: null,
@@ -106,7 +106,7 @@ try {
   };
 
   add('unapproved-step', { approvedAt: null });
-  todos.openAsk({
+  todos.openMatter({
     id: 'finished-ask',
     sessionId: root,
     projectId: null,
@@ -159,24 +159,19 @@ try {
   );
   assert.deepEqual(runner, { wakes: [], digest: [] }, 'the runner itself sends Neo nothing');
 
-  const finished =
-    'Ask: Finished ask (finished-ask)\nAll todos are finished: write the outcome with neo.ask.settle, or add the next todo.';
+  const finished = '- Ask "Finished ask" (finished-ask): all todos are finished';
   const driver = await pass('two driver refreshes after the last todo finished', 0, () =>
     service!.refreshDriverWork()
   );
-  assert.deepEqual(driver, { wakes: [finished], digest: [] }, 'the finished ask is one wake');
+  assert.deepEqual(driver, { wakes: [], digest: [] }, 'driver refresh sends no standalone wake');
 
   const unapproved =
     'Todo "unapproved-step" (unapproved-step) cannot start: it was not approved. Review it with neo.todo.read.';
   const first = await pass('two sweeps at the start', 0, () => service!.sweepPacks());
-  const steps = first.wakes.filter((text) => text !== finished);
-  assert.equal(steps.length, 1, 'the failed start is one wake');
-  assert.equal(first.wakes.length, 2, 'the finished ask is not told again');
-  assert(
-    steps[0]!.startsWith(
-      'Todo "interrupted-step" (interrupted-step) needs your next step: it failed: Start was interrupted'
-    )
-  );
+  assert.equal(first.wakes.length, 1, 'the finished ask and the failed start share one list');
+  assert(first.wakes[0]!.startsWith('Steps waiting on your next move (2):'));
+  assert(first.wakes[0]!.includes(finished));
+  assert(first.wakes[0]!.includes('- Todo "interrupted-step" (interrupted-step): it failed;'));
   assert.deepEqual(first.digest, [unapproved], 'the unapproved todo is one digest line');
   assert(![...first.wakes, ...first.digest].some((text) => text.includes('confirmed-step')));
 
@@ -187,7 +182,9 @@ try {
     [unapproved, unapproved],
     'and one more line a day later'
   );
-  assert.equal(later.wakes.length, 2, 'a removed todo is no longer told');
+  assert.equal(later.wakes.length, 2, 'the finished ask returns on the next list');
+  assert(later.wakes[1]!.includes(finished));
+  assert(!later.wakes[1]!.includes('interrupted-step'));
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {

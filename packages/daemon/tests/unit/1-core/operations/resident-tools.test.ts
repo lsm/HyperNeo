@@ -11,10 +11,10 @@ import { neoReadTools } from '../../../../src/lib/neo/session-config';
 
 const families = {
   neo_work: ['work', ['send', 'find', 'status', 'rename', 'adapters', 'read']],
-  neo_todo: ['neo.todo', ['add', 'continue', 'edit', 'remove', 'hold', 'done']],
+  neo_todo: ['neo.todo', ['add', 'continue', 'edit', 'remove', 'hold', 'wait', 'done']],
   neo_publish: ['neo.publication', ['publish']],
-  neo_ask: ['neo.ask', ['read', 'settle', 'propose', 'topic', 'search', 'outcome']],
-  neo_question: ['neo.question', ['ask', 'get', 'retire']],
+  neo_matter: ['neo.matter', ['read', 'settle', 'propose', 'topic', 'search', 'outcome']],
+  neo_question: ['neo.question', ['ask', 'get', 'retire', 'recordReply']],
   neo_session: ['neo.session', ['archive']],
   neo_speech: ['neo.speech', ['say']],
 } as const;
@@ -82,7 +82,9 @@ describe('resident family tools', () => {
       }
       expect(neoReadTools().allowedTools).toContain(`mcp__hyperneo-operations__${name}`);
     }
-    expect(calls).toHaveLength(24);
+    expect(calls).toHaveLength(
+      Object.values(families).flatMap(([, actions]) => [...actions]).length
+    );
   });
 
   test('single-action tools reject an action before dispatch', async () => {
@@ -161,6 +163,39 @@ describe('resident family tools', () => {
       { operation: 'neo.todo.add', reason: 'not_allowed' },
     ]);
     expect(executions).toBe(1);
+  });
+
+  test('shows each action input fields and types in the tool description', () => {
+    const registry = createOperationRegistry([
+      defineOperation({
+        name: 'neo.todo.wait',
+        description: 'Wait on a todo.',
+        inputSchema: z.object({
+          todoId: z.string(),
+          reviewAt: z.number().optional(),
+          place: z.object({ machine: z.string(), name: z.string() }).optional(),
+        }),
+        resultSchema: z.unknown(),
+        execute: async () => ({}),
+      }),
+      defineOperation({
+        name: 'neo.speech.say',
+        description: 'Say it.',
+        inputSchema: z.object({ text: z.string() }),
+        resultSchema: z.unknown(),
+        execute: async () => ({}),
+      }),
+    ]);
+    const server = createOperationMcpServer(registry, () => ({ role: 'neo' }), undefined, 'neo');
+    const tools = (
+      server.instance as unknown as {
+        _registeredTools: Record<string, { description: string }>;
+      }
+    )._registeredTools;
+    expect(tools.neo_todo.description).toContain(
+      '### wait {todoId: string, reviewAt?: number, place?: {machine: string, name: string}}\nWait on a todo.'
+    );
+    expect(tools.neo_speech.description).toBe('input {text: string}\nSay it.');
   });
 
   test('keeps non-Neo sessions on the invoke tool', async () => {

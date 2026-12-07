@@ -6,6 +6,7 @@ real session's desktop MCP server against a fake desktop host. The
 session keeps the daemon's own caller role, as a todo worker Neo starts does. It
 routes the template turn to a scripted loopback model and sends no real GUI input. Worktrees are disabled in
 the daemon config, and the job processor is stopped before fixture seeding.
+The isolated daemon's desktop model list selects the loopback endpoint.
 
 ```bash
 TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
@@ -36,10 +37,13 @@ recorded approval must refuse capture before dispatch. Pass prints `desktop work
 `desktop-worker-template.json`. The signed host and its dialogs remain a separate journey.
 The desktop session has no second system prompt stored in its configuration.
 
-The runner also captures a non-desktop worker request. Compare
-`ordinary-worker-brief.txt` from the baseline and changed runs with `cmp`.
-The capture normalizes the generated IDs and fixture directory and omits the
-SDK's environment disclosure. The remaining task brief must match byte for byte.
+The runner first starts a non-desktop todo with Coordinator mode off. Its brief
+explains `report`, `operations_list`, `operations_describe`, and `invoke`. The
+scripted model selects the three dedicated tools via ToolSearch and uses each
+one. Inspect `ordinary-worker-results.json` and `ordinary-worker-brief.txt`.
+The brief capture normalizes generated IDs and paths and omits the SDK's
+environment disclosure. The runner enables Coordinator mode before starting
+the desktop todo to check that the desktop template ignores it.
 
 Pass `--long-brief` to the helper to send an oversized task with a configured
 payment preference and a seeded previous worker report. The provider must
@@ -49,7 +53,7 @@ task. Pass prints `long desktop brief PASS preferences=6 delegation_guidance=6
 completion=1 previous_report=1`.
 
 Pass prints `desktop.call journey PASS host_requests=11 no_scope_refused=1 sibling_isolated=1 sibling_own_scope=1 host_busy=1 host_timeout=1 host_locked=1 resumed=1 initial_audit_rows=2
-blocked_allowed=1 pending_allowed=1 current_preferred=1 ambiguous_refused=1 blocked_with_queued_allowed=1 finished_refused=1 driver_error_body=1 refused_paths=5 described_tools=12`: operations.describe lists every catalog tool.
+blocked_allowed=1 pending_allowed=1 current_preferred=1 ambiguous_refused=1 blocked_with_queued_allowed=1 finished_refused=1 driver_error_body=1 refused_paths=5 described_tools=16`: operations.describe lists every catalog tool, including clipboard_save and its filename argument.
 The saturated host, expired request and locked screen reach the worker as
 `desktop_busy`, `desktop_timeout` and `screen_locked` without input; the next call after
 unlock dispatches.
@@ -77,6 +81,19 @@ session dispatches. The legacy-host fixture rejects the new stop command and
 accepts the existing dispatch shape. Native Stop still succeeds in that case.
 Pass prints `work.stop journey PASS` and writes
 `evidence/desktop-turn-stop.json`.
+
+Last, the todo's only app becomes Firefox. Its next dispatch must carry
+Firefox and 1Password, so the host lists and admits 1Password's fill windows
+for a browser todo; the Calculator and fixture dispatches above still carry
+only their own app. Pass prints
+`browser helper journey PASS apps=org.mozilla.firefox,com.1password.1password`
+and writes `evidence/desktop-browser-helper.json`.
+
+Then the peer reads one click and closes without replying. The worker gets an
+MCP error and the audit adds one row keyed by the sent call ID, with
+`dispatched: "unknown"` and the connection error. No response body or input
+arguments reach the audit. Keep `desktop-dispatch-unknown.json` and the wrapper
+exit status alongside the redaction evidence above.
 
 Run the desktop-call operation contracts with Node 24 Vitest for the inactive,
 ambiguous and remote binding cases, host refusals, sent errors, worktree path and

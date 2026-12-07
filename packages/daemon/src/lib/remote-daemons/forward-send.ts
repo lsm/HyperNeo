@@ -14,6 +14,8 @@ export function createRemoteSendForwarder(
         message: input.message,
         ...(input.kind ? { kind: input.kind } : {}),
         ...(input.check ? { check: input.check } : {}),
+        ...(input.steps ? { steps: input.steps } : {}),
+        ...(input.remaining ? { remaining: input.remaining } : {}),
         ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
         ...(input.deliveryMode === undefined ? {} : { deliveryMode: input.deliveryMode }),
         from: qualifyRemoteOrigin(origin, daemonName),

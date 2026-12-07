@@ -100,7 +100,7 @@ runMigrations(db, () => {}); createTables(db); createCodingPackTables(db);
 db.prepare("INSERT INTO neo_conversation (singleton,id,created_at) VALUES (1,'proof-conversation',0)").run();
 const store = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
 const ledger = new CodingPrLedgerRepository(db), todoPrs = new CodingTodoPrRepository(db);
-store.openAsk({ id: 'proof-ask', projectId: null, sessionId: 'proof-neo', originMessageId: 'proof-message', title: 'Worker ownership proof', request: 'Synthetic native proof', createdAt: Date.now() });
+store.openMatter({ id: 'proof-ask', projectId: null, sessionId: 'proof-neo', originMessageId: 'proof-message', title: 'Worker ownership proof', request: 'Synthetic native proof', createdAt: Date.now() });
 const caller: OperationCaller = { source: 'internal', role: 'neo', sessionId: 'proof-neo' };
 let native: Awaited<ReturnType<typeof startCodexBootstrapServer>> | undefined;
 try {

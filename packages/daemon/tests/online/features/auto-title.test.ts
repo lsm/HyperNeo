@@ -84,7 +84,7 @@ describe('Auto-Title Generation', () => {
 
     const createResult = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      config: { model: 'haiku-4.5' },
+      config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku-4.5' },
     })) as { sessionId: string };
 
     const { sessionId } = createResult;
@@ -121,7 +121,7 @@ describe('Auto-Title Generation', () => {
 
     const createResult = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      config: { model: 'haiku-4.5' },
+      config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku-4.5' },
     })) as { sessionId: string };
 
     const { sessionId } = createResult;
@@ -170,7 +170,7 @@ describe('Auto-Title Generation', () => {
 
     const createResult = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      config: { model: 'haiku-4.5' },
+      config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku-4.5' },
     })) as { sessionId: string };
 
     const { sessionId } = createResult;
@@ -195,7 +195,7 @@ describe('Auto-Title Generation', () => {
 
     const createResult = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      config: { model: 'haiku-4.5' },
+      config: { provider: 'anthropic', thinkingLevel: 'off', model: 'haiku-4.5' },
     })) as { sessionId: string };
 
     const { sessionId } = createResult;

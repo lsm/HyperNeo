@@ -9,6 +9,8 @@ import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/r
 import { QueryOptionsBuilder } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
 import { request } from 'node:http';
 import { sessionDoorPath } from '../../../packages/daemon/src/lib/messaging/session-door.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -23,11 +25,11 @@ let modelTurns = 0;
 const realNow = Date.now;
 const coordinatorBodies: string[] = [];
 let requests = 0;
-const model = Bun.serve({ hostname: '127.0.0.1', port: 8000, async fetch(request) {
+const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (new URL(request.url).pathname !== '/v1/messages') return Response.json({ data: [], has_more: false });
   const body = await request.json();
   writeFileSync(join(run, `evidence/model-${++requests}.json`), JSON.stringify(body, null, 2));
-  if (JSON.stringify(body.system).includes('You are Neo, the human')) { modelTurns++; coordinatorBodies.push(JSON.stringify(body)); }
+  if (JSON.stringify(body.system).includes('You are Neo, talking with the human, coordinating work.')) { modelTurns++; coordinatorBodies.push(JSON.stringify(body)); }
   const start = { id: `msg_${requests}`, type: 'message', role: 'assistant', content: [], model: 'claude-sonnet-4-6', stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } };
   const events = [
     ['message_start', { type: 'message_start', message: start }],
@@ -39,6 +41,10 @@ const model = Bun.serve({ hostname: '127.0.0.1', port: 8000, async fetch(request
   ];
   return new Response(events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
 } });
+const modelPort = model.port;
+process.env.HYPERNEO_USE_DEV_PROXY = '1';
+process.env.VERIFY_MOCK_PORT = String(modelPort);
+process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${modelPort}`;
 const build = QueryOptionsBuilder.prototype.build;
 QueryOptionsBuilder.prototype.build = async function (...args) {
   return { ...await build.apply(this, args), sandbox: { enabled: false } };
@@ -58,7 +64,7 @@ async function rpc(name: string, input: unknown) {
 }
 async function workerSend(input: unknown) {
   const result = await new Promise<{ kind: string; value?: unknown }>((resolve, reject) => {
-    const call = request({ socketPath: sessionDoorPath(), path: '/', method: 'POST', agent: false, headers: { 'content-type': 'application/json', connection: 'close' } }, (response) => {
+    const call = request({ socketPath: sessionDoorPath(), path: '/', method: 'POST', agent: false, headers: { authorization: `Bearer ${readLocalCredential()}`, 'content-type': 'application/json', connection: 'close' } }, (response) => {
       let body = '';
       response.on('data', (chunk) => { body += chunk; });
       response.on('end', () => {
@@ -88,38 +94,70 @@ try {
   let store = new NeoAskTodoRepository(app.db.getDatabase());
   const links = new NeoTodoSessionRepository(app.db.getDatabase());
   const ref = { adapter: 'hyperneo', id: 'synthetic-worker' };
-  store.openAsk({ id: 'synthetic-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: Date.now() });
+  store.openMatter({ id: 'synthetic-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: Date.now() });
   const todo = store.addTodo('synthetic-todo', 'synthetic-ask', { title: 'Build', doneWhen: 'Built', instruction: 'Stay quiet except blockers.', check: null, named: null }, Date.now());
   links.create(todo.id, { verb: 'start', adapter: 'hyperneo', place: { machine: 'test', name: 'Synthetic' } });
   links.recordRef(todo.id, ref, Date.now());
   store.updateTodo(todo, { state: 'doing', startedAt: Date.now() }, Date.now());
+  const neo = (name: string, input: unknown) =>
+    invokeOperation(app.sessionManager.getOperationRegistry(), name, input, {
+      source: 'mcp', role: 'neo', sessionId: root,
+    });
   const report = async (title: string) => {
-    const result = await workerSend({ to: root, kind: 'blocked', text: 'Need a decision', question: { todoId: todo.id, title, options: ['Staging', 'Production'], language: 'en' } });
+    const options = ['Staging', 'Production'];
+    const result = await workerSend({ to: root, kind: 'blocked', text: 'Need a decision', question: { todoId: todo.id, title, options, language: 'en' } });
     assert.equal(result.kind, 'accepted');
-    return store.listQuestions(todo.askId).find((question) => question.state === 'open')!;
+    const relay = await neo('neo.question.ask', { kind: 'relay', todoId: todo.id, text: title, options });
+    assert(relay.kind === 'completed' && (relay.value as { ok: boolean }).ok, JSON.stringify(relay));
+    const card = store.listQuestions(todo.askId).find((question) => question.state === 'open');
+    assert(card, 'Neo must relay the worker report as an open card');
+    const step = store.getTodo(todo.id);
+    assert.equal(step?.state, 'blocked');
+    assert.equal(step?.blockedBy, 'waiting');
+    assert.deepEqual(step.wait, { since: card.createdAt });
+    return card;
   };
+  const secondCard = (id: string) => store.askQuestion(id, todo.askId, {
+    text: 'Keep the previous deployment available?', kind: 'reply', options: null, multiple: false,
+    noLabel: null, yesLabel: null, todos: [todo.id],
+  }, Date.now());
+  const workerAnswers = (text: string) => app.db.getSDKMessageRepo().getUserMessages(ref.id)
+    .filter(({ content }) => content.includes('[worker-answer:') && content.includes(`"${text}"`));
+  const refresh = () => app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
   const question = await report('Choose a destination');
+  const other = secondCard('synthetic-second-card');
   const answer = await rpc('neo.question.answer', { questionId: question.id, answer: ['Staging'] });
   assert.equal(answer.ok, true);
   let button = await rpc('neo.question.get', { questionId: question.id });
   writeFileSync(join(run, 'evidence/button.json'), JSON.stringify({ button, todo: store.getTodo(todo.id) }, null, 2));
   assert.equal(button.answerDelivery[0].state, 'pending');
-  assert.equal(store.getTodo(todo.id)?.blockedBy, 'needs-human');
+  assert.equal(button.answerDelivery[0].receipt, null);
+  assert.equal(store.getTodo(todo.id)?.blockedBy, 'waiting');
+  assert.equal(workerAnswers(question.text).length, 0);
+  assert.equal((await rpc('neo.question.answer', { questionId: other.id, answer: 'Yes' })).ok, true);
+  assert.equal(store.getTodo(todo.id)?.state, 'doing');
+  assert.equal(workerAnswers(question.text).length, 0);
+  refresh();
   app.jobProcessor.start();
-  await until(() => links.inputs.list(todo.id).some((input) => input.message.includes(`[worker-answer:${button.answerDelivery[0].receipt}]`) && input.outcome && 'ref' in input.outcome), 'the button answer must obtain native admission');
+  await until(() => workerAnswers(question.text).length === 1, 'refresh must send the deferred answer once');
   app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
   await until(async () => (await rpc('neo.question.get', { questionId: question.id })).answerDelivery[0].state === 'accepted', 'the button answer must be confirmed by refresh');
   button = await rpc('neo.question.get', { questionId: question.id });
   assert.equal(store.getTodo(todo.id)?.state, 'doing');
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, button.answerDelivery[0].receipt) === 'consumed', 'the worker SDK must consume the button answer');
+  const buttonNote = workerAnswers(question.text)[0]?.content;
+  assert(buttonNote?.includes('The human pressed Staging on the card'), `worker button note: ${buttonNote}`);
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
   const chatQuestion = await report('Choose a preview');
   const requestId = crypto.randomUUID();
   const input = { sessionId: root, requestId, content: 'Use preview build 42.', replyTo: { kind: 'question', id: chatQuestion.id } };
   assert.equal((await rpc('neo.message.send', input)).ok, true);
+  const recordedChat = await neo('neo.question.recordReply', { questionId: chatQuestion.id, messageId: requestId });
+  assert(recordedChat.kind === 'completed' && (recordedChat.value as { ok: boolean }).ok, JSON.stringify(recordedChat));
   const pendingChat = await rpc('neo.question.get', { questionId: chatQuestion.id });
   assert.equal(pendingChat.answerDelivery[0].state, 'pending');
+  assert.equal(pendingChat.question.answerProvenance.words, 'Use preview build 42.');
   app.jobProcessor.start();
   await until(() => links.inputs.list(todo.id).some((input) => input.message.includes(`[worker-answer:${pendingChat.answerDelivery[0].receipt}]`) && input.outcome && 'ref' in input.outcome), 'the chat answer must obtain native admission');
   app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
@@ -127,45 +165,76 @@ try {
   const chat = await rpc('neo.question.get', { questionId: chatQuestion.id });
   assert.equal(chat.answerDelivery[0].answeredBy, 'chat');
   assert.equal(store.getTodo(todo.id)?.state, 'doing');
-  app.jobProcessor.start();
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, chat.answerDelivery[0].receipt) === 'consumed', 'the worker SDK must consume the chat answer');
+  const chatNote = workerAnswers(chatQuestion.text)[0]?.content;
+  assert(chatNote?.includes('The human replied in chat') && chatNote.includes('Use preview build 42.'), `worker chat note: ${chatNote}`);
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
-  const failedQuestion = await report('Confirm the next destination');
-  await app.db.updateSession(ref.id, { status: 'archived' });
-  assert.equal((await rpc('neo.question.answer', { questionId: failedQuestion.id, answer: ['Production'] })).ok, true);
-  const failed = await rpc('neo.question.get', { questionId: failedQuestion.id });
-  assert.equal(failed.answerDelivery[0].state, 'pending');
-  assert.equal(store.getTodo(todo.id)?.blockedBy, 'needs-human');
+  const restartQuestion = await report('Confirm the next destination');
+  const restartOther = secondCard('synthetic-restart-card');
+  assert.equal((await rpc('neo.question.answer', { questionId: restartQuestion.id, answer: ['Production'] })).ok, true);
+  assert.equal((await rpc('neo.question.answer', { questionId: restartOther.id, answer: 'Yes' })).ok, true);
+  const beforeRestart = await rpc('neo.question.get', { questionId: restartQuestion.id });
+  assert.equal(beforeRestart.answerDelivery[0].state, 'pending');
+  assert.equal(beforeRestart.answerDelivery[0].receipt, null);
+  assert.equal(store.getTodo(todo.id)?.state, 'doing');
+  assert.equal(workerAnswers(restartQuestion.text).length, 0);
+  refresh();
   await app.cleanup();
   app = await createDaemonApp({ config, verbose: false });
   await app.spaceRuntimeService.ready();
   store = new NeoAskTodoRepository(app.db.getDatabase());
-  await app.db.updateSession(ref.id, { status: 'active' });
-  app.db.getDatabase().prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending'").run(Date.now());
   app.jobProcessor.start();
-  await until(async () => (await rpc('neo.question.get', { questionId: failedQuestion.id })).answerDelivery[0].state === 'accepted', 'restart must retry the unavailable worker through the real refresh job');
-  const recovered = await rpc('neo.question.get', { questionId: failedQuestion.id });
+  const restartedLinks = new NeoTodoSessionRepository(app.db.getDatabase());
+  await until(() => restartedLinks.inputs.list(todo.id).some(({ message, outcome }) =>
+    message.includes('[worker-answer:') && message.includes(`"${restartQuestion.text}"`) && outcome && 'ref' in outcome
+  ), 'the recovered answer must obtain native admission');
+  app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
+  await until(async () => (await rpc('neo.question.get', { questionId: restartQuestion.id })).answerDelivery[0].state === 'accepted', 'restart must deliver the unclaimed route through the saved refresh job');
+  const recovered = await rpc('neo.question.get', { questionId: restartQuestion.id });
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, recovered.answerDelivery[0].receipt) === 'consumed', 'the recovered answer must reach the worker SDK');
+  await Bun.sleep(1000);
+  await app.jobProcessor.stop();
+  const resolvedQuestion = await report('Choose a recovery region');
+  assert(store.retireQuestion(resolvedQuestion, 'The plan specifies staging.', null, Date.now()));
+  app.db.getDatabase().prepare('UPDATE neo_questions SET answer = ?, answered_at = ? WHERE id = ?')
+    .run(JSON.stringify(['Staging']), Date.now(), resolvedQuestion.id);
+  refresh();
+  app.jobProcessor.start();
+  await until(() => restartedLinks.inputs.list(todo.id).some(({ message, outcome }) =>
+    message.includes(`Neo resolved "${resolvedQuestion.text}"`) && outcome && 'ref' in outcome
+  ), 'the historical Neo resolution must obtain native admission');
+  refresh();
+  await until(async () => (await rpc('neo.question.get', { questionId: resolvedQuestion.id })).answerDelivery[0].state === 'accepted', 'the historical Neo resolution must reach the worker');
+  const resolved = await rpc('neo.question.get', { questionId: resolvedQuestion.id });
+  assert.equal(resolved.answerDelivery[0].answeredBy, 'agent');
+  await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, resolved.answerDelivery[0].receipt) === 'consumed', 'the worker SDK must consume the Neo resolution');
+  const neoNote = workerAnswers(resolvedQuestion.text)[0]?.content;
+  assert(neoNote?.includes('Neo resolved "Choose a recovery region": 1 (Staging). The plan specifies staging.'), `worker Neo note: ${neoNote}`);
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
   assert.equal((await rpc('neo.message.send', input)).ok, true);
   assert.equal((await rpc('neo.question.answer', { questionId: question.id, answer: ['Production'] })).ok, false);
-  const delivered = [button, chat, recovered].map((read) => read.answerDelivery[0]);
+  const delivered = [button, chat, recovered, resolved].map((read) => read.answerDelivery[0]);
   const counts = delivered.map((route) => app.db.getDatabase().prepare("SELECT COUNT(*) AS count FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ? AND message_type = 'user'").get(ref.id, route.receipt));
   assert(counts.every((row) => row.count === 1), JSON.stringify(counts));
   assert.equal(store.getTodo(todo.id)?.state, 'doing');
   assert(coordinatorBodies.some((body) => body.includes('The human answered') && body.includes('Staging')));
-  assert(coordinatorBodies.some((body) => body.includes('Use preview build 42.')));
-  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, button, chat, failed, recovered, delivered, counts, hold: store.getTodo(todo.id), modelTurns, restartRetained: true }, null, 2));
-  console.log('PASS: button/chat answers consumed once by worker SDK; failed delivery stays held; restart retries and resumes; Neo sees answers');
+  const unanswered = await report('Choose a rollout window');
+  const continued = await neo('neo.todo.continue', { todoId: todo.id, message: 'Use the rollout window in the release plan.' });
+  assert(continued.kind === 'completed' && (continued.value as { ok: boolean }).ok, JSON.stringify(continued));
+  app.jobProcessor.start();
+  await until(async () => (await rpc('neo.question.get', { questionId: unanswered.id })).question.state === 'retired', 'continuing the worker must retire its unanswered card');
+  await app.jobProcessor.stop();
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, button, buttonNote, chat, chatNote, beforeRestart, recovered, resolved, neoNote, delivered, counts, todo: store.getTodo(todo.id), modelTurns }, null, 2));
+  console.log(`PASS: named three answer sources and consumed ${counts.length} answers once each; deferred delivery, restart and continue work`);
 } finally {
   const ownPort = app.server.port;
   await app.cleanup();
   model.stop(true);
   QueryOptionsBuilder.prototype.build = build;
   Date.now = realNow;
-  for (const port of [ownPort, 8000]) {
+  for (const port of [ownPort, modelPort]) {
     const probe = Bun.serve({ hostname: '127.0.0.1', port, fetch: () => new Response('closed listener check') });
     probe.stop(true);
   }

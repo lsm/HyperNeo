@@ -13,7 +13,7 @@ Measured against `dev` @ `319964ec3` (2026-09-18) by scanning every `.onRequest(
 method name rather than matching a string literal. That is 216 call sites, two of which are
 not hub registrations: `lib/acp/acp-transport.ts:215` invokes an ACP transport option, and
 `lib/external-events/extension-manager.ts:137` is the tracking proxy that forwards an
-extension's own registration. The remaining 214 are the methods counted below.
+extension's own registration. Of the 214 measured methods, the tables omit the retired usage RPC.
 
 To reproduce the count, a scan has to survive four registration forms. The first defeats a
 line-anchored scan; the last three defeat any scan that reads the first argument as a string
@@ -65,7 +65,7 @@ its own issue, and it is not a reason to move `liveQuery` into either other buck
 
 ## The count
 
-**214 methods across 39 namespaces**, one of which (`operation.invoke`) *is* the door.
+**213 methods across 38 namespaces**, one of which (`operation.invoke`) *is* the door.
 
 Two earlier figures were both too small, each missing a different one of the forms above.
 148/30 came from a line-anchored scan (form 1) and hid 30 methods, including the whole
@@ -78,7 +78,7 @@ string literals inside `rpc-handlers/` (forms 2–4) and hid 36 more: 15 `space.
 | Bucket | Methods |
 | --- | --- |
 | Door-bound | 108 |
-| Stays outside | 103 |
+| Stays outside | 102 |
 | Subscription plane | 2 |
 | The door itself (`operation.invoke`) | 1 |
 
@@ -128,7 +128,6 @@ per-method breakdown follows the table. Every other namespace takes one verdict.
 | `settings` | 1 | Stays outside | Writes the global settings file and moves the voice API key into the keychain. |
 | `system` | 1 | Stays outside | Daemon health and uptime. |
 | `tools` | 1 | Stays outside | Per-session tool allowlist — the same self-grant objection as `mcp`. |
-| `usage` | 1 | Stays outside | Cost and token aggregates for the local usage dashboard. |
 | `liveQuery` | 2 | Subscription plane | Subscribe/unsubscribe with a per-client lifetime and delta delivery; not a call/result contract. |
 | `operation` | 1 | — | `operation.invoke` is the door. |
 
@@ -235,10 +234,6 @@ Four calls could reasonably go the other way, and would change the denominator b
   tool-use id right now.
 - **`rewind` (4)** — called stays-outside for the same reason, and would move if rewinding a
   stuck worker ever becomes a supervisor's job.
-
-`usage.calculate` is a near-miss in the other direction: it is a read-only aggregate that a
-budget-aware long-horizon agent would plausibly want, filed outside because its only consumer
-is the local dashboard.
 
 ## References
 

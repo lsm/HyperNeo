@@ -2,7 +2,10 @@
 Run `.claude/skills/verify/with-run.sh bash -c '.claude/skills/verify/card-todos-upgrade.sh "$RUN" 9367'`
 (set `VERIFY_MOCK_PORT` when 8000 is busy). The script starts an isolated daemon,
 stops it, rewrites its database to the shape before cards had a `todos` list
-(three legacy cards, no column, migration 502 unmarked) and starts it again.
+(three legacy cards, no `todos` column, and historical `ask_id` references)
+and starts it again. The fixture removes the standalone-card constraints that
+depend on `todos`. The runner restores those constraints and the `matter_id`
+columns after the historical migrations read the fixtures.
 
 End state, printed by the script:
 

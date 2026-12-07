@@ -18,7 +18,7 @@ mkdirSync(data); mkdirSync(workspace);
 const db = new Database(join(data, 'html.db'));
 runMigrations(db, () => {}); createTables(db);
 const work = new NeoAskTodoRepository(db);
-work.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: 'm', title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+work.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: 'm', title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
 work.addTodo('todo', 'ask', { title: 'todo', doneWhen: '', check: null, instruction: '', named: null }, 1);
 const sessions = new NeoTodoSessionRepository(db);
 sessions.create('todo', { verb: 'start', adapter: 'hyperneo', place: { machine: 'local', name: 'Synthetic', folder: workspace } });

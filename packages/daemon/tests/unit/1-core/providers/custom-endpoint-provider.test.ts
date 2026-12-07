@@ -827,7 +827,7 @@ describe('CustomEndpointProvider', () => {
       p.buildSdkConfig('qwen2.5-7b');
       await p.ensureBridgeStarted('qwen2.5-vl-7b');
       p.buildSdkConfig('qwen2.5-vl-7b');
-      p.setSessionThinkingConfig('sess-1', 'think8k');
+      p.setSessionThinkingConfig('sess-1', 'low');
       expect(fake.thinkingConfigs).toHaveLength(2);
       expect(fake.thinkingConfigs[0]).toMatchObject({
         sessionId: 'sess-1',
@@ -949,9 +949,26 @@ describe('desktop observation collapse setting', () => {
       },
     ],
   });
+  const clipboardResult = [
+    {
+      type: 'text',
+      text: '{"ok":true,"structuredContent":{"change_count":4,"byte_length":10,"type":"text"}}',
+    },
+  ];
   const messages = [
     tool('read', 'get_window_state', { pid: 1, window_id: 2 }),
     observation('read'),
+    tool('clipboard', 'clipboard_status', { pid: 1 }),
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'clipboard',
+          content: clipboardResult,
+        },
+      ],
+    },
     tool('click', 'click', { x: 3, y: 4 }),
     observation('click'),
   ];
@@ -992,6 +1009,7 @@ describe('desktop observation collapse setting', () => {
       enabled = true;
       expect(p.collapseDesktopObservations).toBe(true);
       expect(await send()).toBe('get_window_state pid=1 window_id=2 ok');
+      expect(upstream.at(-1)!.messages[3]!.content[0]!.content).toEqual(clipboardResult);
 
       enabled = false;
       expect(JSON.stringify(await send())).toContain('AX window');

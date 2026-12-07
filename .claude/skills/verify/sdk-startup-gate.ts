@@ -56,7 +56,7 @@ try {
   const registry = await hub.request<{ servers: { id: string }[] }>('mcp.registry.list', {});
   for (const server of registry.servers) await hub.request('mcp.registry.setEnabled', { id: server.id, enabled: false });
   for (let index = 0; index < 3; index++) {
-    const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'home'), title: `Hung startup ${index}`, config: { model: 'haiku', provider: 'anthropic' } });
+    const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'home'), title: `Hung startup ${index}`, config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' } });
     (evidence.workers as unknown[]).push({ sessionId, phase: index < 2 ? 'provider_environment' : 'sdk_first_message' });
     if (index < 2) blocked.add(sessionId);
     else {

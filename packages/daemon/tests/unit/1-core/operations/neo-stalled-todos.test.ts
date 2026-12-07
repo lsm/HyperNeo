@@ -28,7 +28,7 @@ beforeEach(async () => {
     (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES ('neo','Synthetic','general','/synthetic',?,?, 'active','{}','{}')`)
     .run(new Date(clock).toISOString(), new Date(clock).toISOString());
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -221,7 +221,7 @@ test('a stalled-only ask gets one todo reminder while the daily inventory still 
   await service.refreshDriverWork();
   expect(notes()).toHaveLength(1);
   expect(notes()[0].message.message.content).toContain('stuck');
-  expect(service.todos.listStalledAsks(clock - 2 * hour)).toHaveLength(1);
+  expect(service.todos.listStalledMatters(clock - 2 * hour)).toHaveLength(1);
 });
 
 test('a delayed refresh measures the repeat from consumption, not the later observation', async () => {
@@ -326,7 +326,7 @@ test('removing an admitted pending input does not freeze its stalled todo remind
   expect(notes()[1].deliveryMode).toBe('immediate');
 });
 
-test('environment blockers remind Neo with the reason while needs-human cards stay quiet', async () => {
+test('environment blockers remind Neo with the reason while card waits stay quiet', async () => {
   const environment = add('environment');
   service.todos.updateTodo(
     environment!,
@@ -336,7 +336,7 @@ test('environment blockers remind Neo with the reason while needs-human cards st
   const human = add('human');
   service.todos.updateTodo(
     human!,
-    { blockedBy: 'needs-human', blockedReason: 'Approval needed' },
+    { blockedBy: 'waiting', wait: { since: 2 }, blockedReason: 'Approval needed' },
     clock
   );
   clock += 2 * hour;
@@ -394,7 +394,7 @@ test.each([
   if (scenario === 'new-owner') {
     db.getDatabase().exec(`INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
         SELECT 'other-neo',title,type,workspace_path,created_at,last_active_at,status,config,metadata FROM sessions WHERE id='neo';
-        UPDATE neo_asks SET session_id='other-neo' WHERE id='ask'`);
+        UPDATE neo_matters SET session_id='other-neo' WHERE id='ask'`);
   }
   if (scenario === 'closed') service.todos.retireQuestion(question, 'Resolved', null, clock);
   if (scenario === 'changed') {

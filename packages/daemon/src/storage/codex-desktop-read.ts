@@ -70,7 +70,8 @@ export function readCodexSnapshot(
   statePath: string,
   includeClosed: boolean,
   idPrefix = '',
-  fullTitles = false
+  fullTitles = false,
+  indexedOpenIds: readonly string[] = []
 ): CodexSnapshot {
   const columns = fullTitles
     ? `id, COALESCE(NULLIF(name, ''), NULLIF(title, ''), NULLIF(substr(first_user_message, 1, 200), ''), 'Untitled thread') AS title,
@@ -104,17 +105,23 @@ export function readCodexSnapshot(
       () =>
         db
           .prepare(
-            `SELECT * FROM (
-             SELECT ${columns} FROM threads WHERE ${OWN_THREADS} AND COALESCE(archived, 0) = 0
-               AND substr(id, 1, length(?2)) = ?2
-             UNION ALL
-             SELECT * FROM (SELECT ${columns} FROM threads
+            `WITH recent_closed AS (
+               SELECT ${columns} FROM threads
                WHERE ${OWN_THREADS} AND ?1 = 1 AND COALESCE(archived, 0) != 0
                  AND substr(id, 1, length(?2)) = ?2
-               ORDER BY updatedAt DESC LIMIT ${CLOSED_THREADS}))
-           ORDER BY updatedAt DESC`
+               ORDER BY updatedAt DESC LIMIT ${CLOSED_THREADS}
+             )
+             SELECT ${columns} FROM threads WHERE ${OWN_THREADS} AND COALESCE(archived, 0) = 0
+               AND substr(id, 1, length(?2)) = ?2
+             UNION ALL SELECT * FROM recent_closed
+             UNION ALL
+             SELECT ${columns} FROM threads WHERE ${OWN_THREADS} AND ?1 = 1
+               AND COALESCE(archived, 0) != 0 AND substr(id, 1, length(?2)) = ?2
+               AND id IN (SELECT value FROM json_each(?3))
+               AND NOT EXISTS (SELECT 1 FROM recent_closed WHERE recent_closed.id = threads.id)
+             ORDER BY updatedAt DESC`
           )
-          .all(includeClosed ? 1 : 0, idPrefix) as CodexThreadRow[]
+          .all(includeClosed ? 1 : 0, idPrefix, JSON.stringify(indexedOpenIds)) as CodexThreadRow[]
     ),
   }));
 }

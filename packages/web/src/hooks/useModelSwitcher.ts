@@ -65,6 +65,7 @@ export interface RawModelEntry {
   effortLevels?: ModelInfo['effortLevels'];
   codexReasoning?: ModelInfo['codexReasoning'];
   available?: boolean;
+  desktopControlEligible?: boolean;
 }
 
 export function mapRawModelsToModelInfos(models: RawModelEntry[]): ModelInfo[] {
@@ -103,6 +104,7 @@ export function mapRawModelsToModelInfos(models: RawModelEntry[]): ModelInfo[] {
       description: m.description || '',
       releaseDate: '',
       available: m.available !== false,
+      ...(m.desktopControlEligible ? { desktopControlEligible: true } : {}),
       thinkingModes: m.thinkingModes,
       effortLevels: m.effortLevels,
       codexReasoning: m.codexReasoning,
@@ -233,7 +235,8 @@ export function filterModelsBySearch(models: ModelInfo[], searchQuery: string): 
 
 export function useModelSwitcher(
   sessionId: string | null,
-  pendingSwitch: PendingModelSwitch | null = null
+  pendingSwitch: PendingModelSwitch | null = null,
+  live: { model?: string; provider?: string } | null = null
 ): UseModelSwitcherResult {
   const [currentModel, setCurrentModel] = useState<string>('');
   const [currentModelInfo, setCurrentModelInfo] = useState<ModelInfo | null>(null);
@@ -298,11 +301,12 @@ export function useModelSwitcher(
   }, [sessionId]);
 
   const isConnected = connectionState.value === 'connected';
+  const liveModel = live ? `${live.provider}/${live.model}` : '';
   useEffect(() => {
     if (isConnected) {
       loadModelInfo();
     }
-  }, [loadModelInfo, isConnected]);
+  }, [loadModelInfo, isConnected, liveModel]);
 
   useEffect(() => {
     const hub = connectionManager.getHubIfConnected();

@@ -70,7 +70,12 @@ describe('Consumed startup timeout reaches the shared failure cap', () => {
     const { sessionId } = await daemon.messageHub.request<{ sessionId: string }>('session.create', {
       workspacePath: process.cwd(),
       title: 'Synthetic consumed startup failure',
-      config: { model: 'haiku', permissionMode: 'acceptEdits' },
+      config: {
+        provider: 'anthropic',
+        thinkingLevel: 'off',
+        model: 'haiku',
+        permissionMode: 'acceptEdits',
+      },
     });
     daemon.trackSession(sessionId);
     await daemon.messageHub.request('message.send', {

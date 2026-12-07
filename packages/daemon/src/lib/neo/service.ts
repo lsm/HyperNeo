@@ -1,3 +1,10 @@
+import {
+  neoTurnLastShown,
+  neoUnresolvedHumanInputs,
+} from '../../storage/repositories/neo-turn-list-worker.ts';
+import { neoInputWords } from './input-matter.ts';
+import type { NeoTurnEntry } from './attention/turn-list.ts';
+import { registerNeoTurnContext } from './turn-context.ts';
 import { getAvailableModels } from '../model-service.ts';
 import { chooseLine } from './pack-selection.ts';
 import {
@@ -13,17 +20,19 @@ import type { NeoWorkerNameSource } from './worker-name.ts';
 import { sweepNeoTrackerMirrors } from './tracker-mirror.ts';
 import { createQuestionRetirement } from './question-retirement.ts';
 import { neoStallReminderWrite } from '../../storage/repositories/neo-stall-reminder-write.ts';
+import { neoCardActionWrites } from '../../storage/repositories/neo-card-action-worker.ts';
 import { NeoSpeech } from './speech.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoSessionTrackWrites } from '../../storage/repositories/neo-session-track-write.ts';
 import {
-  neoAskSettlementWrites,
-  neoAskTurnedSettleReads,
-  neoAskTurnedSettleWrites,
-  neoAskTodosVersion,
-} from '../../storage/repositories/neo-ask-settlement.ts';
+  neoMatterSettlementWrites,
+  neoMatterTurnedSettleReads,
+  neoMatterTurnedSettleWrites,
+  neoMatterTodosVersion,
+} from '../../storage/repositories/neo-matter-settlement.ts';
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
+import { applyWorkerCardAction } from './worker-card-action.ts';
 import { wakeFailedHyperneoSession } from './query-failure.ts';
 import type { UUID } from 'node:crypto';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
@@ -42,8 +51,14 @@ import { requireHumanCard } from './human-card.ts';
 import {
   createNeoWorkerQuestionWriter,
   expectedReportLanguage,
+  NO_STAGED_WORKER_QUESTION,
   stageNeoWorkerQuestion,
 } from './question-operations.ts';
+import {
+  type StagedWorkerQuestion,
+  type TurnQuestionStage,
+  turnQuestionStage,
+} from '../work-queue/follow-through.ts';
 import {
   sessionSender,
   type SessionReportHandler,
@@ -61,6 +76,8 @@ import {
   neoRequestAskId,
   recordNeoRequestTodo,
 } from './request-todo.ts';
+import { decideRequestReplyOutcome } from './request-reply-outcome.ts';
+import { planRequestReplyRoute } from './request-reply-route.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import {
   workCleanupReads,
@@ -68,16 +85,22 @@ import {
 } from '../../storage/repositories/work-cleanup-worker.ts';
 import { statfs } from 'node:fs/promises';
 import { getDataDir } from '../data-dir.ts';
+import { closeEndedDesktopTabs } from '../desktop/close-ended.ts';
+import { desktopCallAuditWrite } from '../desktop/call-audit.ts';
+import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
+import { readWorkerActionTarget } from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
 import { receivedNeoHumanInput } from './human-input.ts';
 import { parseProcessingState } from '../session/space-session-reads.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { z } from 'zod';
 import { readNeoSessionSource } from './session-open-source.ts';
+import { SessionLinkRetry } from './session-link-retry.ts';
 import { presentNeoPublications } from './publication-presentation.ts';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { fillPrompt, NEO_PREFERENCE_CHANGED, NEO_SESSION_TRACK } from '@hyperneo/prompts';
 import { listDeclaredPackPreferences, type PackPreferenceChange } from './preference-operations.ts';
+import { neoCompactPercentFor } from '@hyperneo/shared';
 import type {
   GlobalSettings,
   MessageHub,
@@ -95,7 +118,7 @@ import {
 } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import {
   NeoPublicationRepository,
@@ -106,6 +129,7 @@ import { NeoSessionSeenRepository } from '../../storage/repositories/neo-session
 import {
   NeoTodoSessionRepository,
   neoTodoSessionReads,
+  neoWorkerKey,
 } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { createArtifactRefReader } from '../artifacts/read-operations.ts';
 import { sessionWorkerRef } from './worker-identity.ts';
@@ -119,26 +143,43 @@ import type { MailboxMessageContent } from '../mailbox/entry.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
 import { invokeOperation } from '../operations/invoke.ts';
 import { onHumanDevicesReset } from '../pairing/human-device-reset.ts';
+import { remoteDaemons } from '../remote-daemons/registry.ts';
+import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import type { SessionManager } from '../session/session-manager.ts';
-import { driverWorkCaller, readDriverOutcome } from './driver-work.ts';
+import { driverWorkCaller, readDriverLive, readDriverOutcome } from './driver-work.ts';
 import { WorkDeliveryInputRepository } from '../../storage/repositories/work-delivery-input-repository.ts';
 import { catchUpWorkerTurns, planTurnCatchUp, recordWorkerTurns } from './turn-recording.ts';
 import { neoFolderPath, neoUserFolder } from './folder.ts';
+import { isNeoButtonOnlyCard } from './button-only-card.ts';
 import { openNeoDefaultSession } from './inbox.ts';
 import {
   effectiveNeoPreference,
-  neoCompactPercentFor,
+  isNeoPreferenceLimited,
   planNeoAlignment,
   planPreferredReturn,
+  preferenceFromSession,
+  requireNeoPreferenceModel,
 } from './model-preference.ts';
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
-import type { NeoPack, NeoPackBrief, NeoPackRuntime } from './pack-contract.ts';
+import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
-import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
+import {
+  createNeoAttentionSweep,
+  neoStepOwners,
+  neoTurnListOf,
+  readNeoSteps,
+} from './attention/sweep.ts';
+import { neoTurnEffects } from './attention/turn-beat.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
-import { neoAskPlanGap } from './todo-follow-up.ts';
+import {
+  decidePlanCheck,
+  neoAskPlanGap,
+  type PlanCheckRefusal,
+  type PlanCheckScope,
+} from './todo-follow-up.ts';
+import { planNeoRemainingRecord, type NeoRemainingReport } from './todo-remaining.ts';
 import { neoTodoCovered } from './todo-state.ts';
 import { neoPromptTools, planNeoSessionConfig } from './session-config.ts';
 import { changeSessionToolChoice } from '../tools/change-session-tool-choice.ts';
@@ -152,6 +193,9 @@ import {
 import { NeoSessionWatcher } from './session-watcher.ts';
 import { findNeoSessionNotice } from './session-track.ts';
 import { createNeoTodoRunner, type NeoTodoRunner } from './todo-runner.ts';
+import { breakdownPolicy, planBreakdownSteps } from './plan-breakdown.ts';
+import { neoEvidencePathRefusal } from './core-todo-checks.ts';
+import { neoTodoPlaceRefusal, planNeoTodoDraft } from './todo-operations.ts';
 import { neoWorkingKey, readNeoWorking } from './working.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { resolveSpeechPart, savedVoiceKeys } from '../voice/voice-parts.ts';
@@ -163,6 +207,21 @@ const MODEL_CHANGE_SOURCES = new Set([
   'runtime-settings',
 ]);
 
+type RemainingFacts = {
+  todo: Parameters<typeof planNeoRemainingRecord>[0];
+  sender: Parameters<typeof planNeoRemainingRecord>[1];
+  report: Parameters<typeof planNeoRemainingRecord>[2];
+};
+
+type WorkerQuestionRelay = { todoId: string; title: string; options: string[] };
+type WorkerQuestionRelayFacts = {
+  staged: StagedWorkerQuestion;
+  ref: WorkRef;
+  sessionId: string;
+  turnId: string | undefined;
+  stage: TurnQuestionStage | null;
+};
+
 export class NeoService {
   readonly repo: NeoRepository;
   readonly speech: NeoSpeech;
@@ -170,7 +229,7 @@ export class NeoService {
   readonly asks: NeoConversationAskRepository;
   readonly publish: ReturnType<typeof createNeoPublicationOperation>['publish'];
   readonly publicationOperation: ReturnType<typeof createNeoPublicationOperation>['operation'];
-  readonly todos: NeoAskTodoRepository;
+  readonly todos: NeoMatterRepository;
   readonly todoSessions: NeoTodoSessionRepository;
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
@@ -199,6 +258,7 @@ export class NeoService {
 
   readonly sessionWatcher: NeoSessionWatcher;
   private watching: Promise<unknown> | null = null;
+  private closingTabs: Promise<unknown> | null = null;
   private disposed = false;
   private diskHold: string | null = null;
   private catchingUpTurns = false;
@@ -211,10 +271,25 @@ export class NeoService {
   private readonly noteWorking: () => void;
   private workingKey = '';
   readonly notifyPublicationsChanged: (conversationId: string) => void;
+  private readonly notifySessionLinkChanged: (ref: WorkRef) => void;
+  private readonly warmingSessionLinks = new Set<string>();
+  private readonly sessionLinkRetry = new SessionLinkRetry(
+    (ref) => this.hasLinkedClaudeSession(ref),
+    async (ref) => {
+      const { source } = await this.resolveSessionSource(
+        ref,
+        true,
+        this.defaultSessionId() ?? undefined
+      );
+      return typeof source?.remoteControl === 'string' ? source.remoteControl : undefined;
+    },
+    (error) => this.log.warn('Could not retry a linked Desktop session', error)
+  );
   private triggerTimer?: ReturnType<typeof setTimeout>;
   private readonly triggerDeliveryRetryAt = new Map<string, number>();
   private opening: Promise<string> | null = null;
   private readonly deliveries = new Map<string, Promise<void>>();
+  private cardActionRecovery?: Promise<void>;
   private readonly log = new Logger('Neo');
   private readonly unsubscribe: () => void;
 
@@ -225,7 +300,8 @@ export class NeoService {
     hub: MessageHub,
     readonly events: InternalEventBus<DaemonInternalEventMap>,
     readonly publishSettings?: (settings: GlobalSettings) => void,
-    readonly userFolder = neoUserFolder()
+    readonly userFolder = neoUserFolder(),
+    private readonly checkedDesktopLinks = false
   ) {
     this.runDbOp = gatewayFor(db.getDatabase()).run.bind(gatewayFor(db.getDatabase()));
     this.notifyChanged = () => {
@@ -235,6 +311,7 @@ export class NeoService {
     this.notifyPublicationsChanged = (conversationId) => {
       hub.event('neo.publications.changed', { conversationId });
     };
+    this.notifySessionLinkChanged = (ref) => hub.event('neo.session.link.changed', ref);
     this.sessionWatcher = new NeoSessionWatcher({
       db,
       defaultSessionId: () => this.defaultSessionId(),
@@ -342,7 +419,7 @@ export class NeoService {
     );
     this.publications = new NeoPublicationRepository(db.getDatabase());
     this.asks = new NeoConversationAskRepository(db.getDatabase());
-    this.todos = new NeoAskTodoRepository(db.getDatabase(), this.notifyChanged, (setting) => {
+    this.todos = new NeoMatterRepository(db.getDatabase(), this.notifyChanged, (setting) => {
       if (setting === 'preferences') {
         void this.refreshPackPreferences();
         return;
@@ -429,6 +506,8 @@ export class NeoService {
       })),
       failed: (event, error) =>
         this.log.warn(`Attention ${event.kind} ${event.subject.id} pending`, error),
+      turns: neoTurnEffects(this.todos, this.runDbOp),
+      messages: (now) => this.waitingMessages(now),
     });
     const runtime = composePacks(this);
     this.builtinPacks = runtime.packs;
@@ -489,8 +568,14 @@ export class NeoService {
       hasProject: (id) => !!this.repo.getProject(id),
       publication: (conversation, id) => this.publications.get(conversation, id),
       lookupSession: async (id) => (await this.resolveSessionSource(id)).status,
-      append: (input, speaker) =>
-        this.db.gateway.call(neoPublicationWrites, 'append', input, speaker),
+      append: async (input, speaker, cardQuestionId) => {
+        const saved = await this.db.gateway.call(neoPublicationWrites, 'append', input, speaker, {
+          cardQuestionId,
+        });
+        if (saved.accepted && (saved.created || saved.versionCreated))
+          this.warmLinkedSession(saved.publication.session);
+        return saved;
+      },
       speech: (sessionId, version, text) => this.speech.publish(sessionId, version, text),
       notify: notifyPublication,
       artifact: createArtifactRefReader(() => this.db.getDatabase()),
@@ -548,7 +633,11 @@ export class NeoService {
         if (sessionId !== this.defaultSessionId()) return;
         const preferences = this.db.getGlobalSettings().neo?.preferences;
         if (!preferences) return;
-        await this.applyCompactPercentNow(sessionId, preferences).catch((error) =>
+        const apply =
+          source === 'model-refusal-fallback'
+            ? this.applyCompactPercent(sessionId, preferences)
+            : this.applyCompactPercentNow(sessionId, preferences);
+        await apply.catch((error) =>
           this.log.warn('Neo auto-compact percentage not applied', error)
         );
       },
@@ -612,6 +701,7 @@ export class NeoService {
   }
 
   async saveModelPreference(preferences: NeoModelPreference): Promise<NeoModelPreference> {
+    const previous = this.db.getGlobalSettings().neo?.preferences?.thinkingLevel;
     const updated = await gatewayFor(this.db.getDatabase()).call(
       globalSettingsWrites,
       'neoPreferences',
@@ -621,12 +711,52 @@ export class NeoService {
     this.publishSettings?.(updated);
     const root = this.repo.defaultBinding();
     if (!root) return saved;
+    const session = this.db.getSession(root.sessionId);
+    if (
+      session &&
+      previous !== saved.thinkingLevel &&
+      isNeoPreferenceLimited(saved, session.metadata.modelLimits, Date.now())
+    )
+      await this.sessions.updateSession(root.sessionId, {
+        config: { ...session.config, thinkingLevel: saved.thinkingLevel },
+      });
     await this.alignModelPreference(root.sessionId).catch((error) => {
       this.log.warn('Neo model preference not applied', error);
     });
     await this.applyCompactPercent(root.sessionId, saved);
     return saved;
   }
+
+  readonly adoptSessionPick = (superpipe({})('neo.preferences.adoptSessionPick') as PipelineAPI)
+    .input(['sessionId', 'pick'])
+    .pipe(
+      (sessionId: string, pick: Parameters<typeof preferenceFromSession>[2]) => {
+        const session =
+          this.repo.defaultBinding()?.sessionId === sessionId && this.db.getSession(sessionId);
+        if (!session) return { reason: 'not_root_session' };
+        const preference = preferenceFromSession(
+          session,
+          this.db.getGlobalSettings().neo?.preferences,
+          pick
+        );
+        return preference ? { value: preference } : { reason: 'no_model_preference' };
+      },
+      ['sessionId', 'pick'],
+      'result:admission'
+    )
+    .pipe(() => ({ models: getAvailableModels('global') }), 'admission', 'catalog')
+    .pipe(requireNeoPreferenceModel, ['admission', 'catalog'], 'result:admission')
+    .pipe(
+      async (preference: NeoModelPreference) => {
+        await this.saveModelPreference(preference);
+      },
+      'admission',
+      'done'
+    )
+    .endAsync('done') as (
+    sessionId: string,
+    pick?: { model: string; provider: string }
+  ) => Promise<void>;
 
   private async applyCompactPercent(
     sessionId: string,
@@ -673,36 +803,30 @@ export class NeoService {
     preference: NeoModelPreference | null = this.modelPreference(),
     stillWanted?: () => boolean
   ): Promise<'deferred' | undefined> {
-    const config = this.db.getSession(sessionId)?.config;
-    const plan = preference && config ? planNeoAlignment(config, preference) : null;
+    const stored = this.db.getSession(sessionId);
+    const plan = preference && stored ? planNeoAlignment(stored.config, preference) : null;
     if (!preference || !plan) return;
+    if (plan.model && isNeoPreferenceLimited(preference, stored?.metadata.modelLimits, Date.now()))
+      return 'deferred';
     const live = await this.sessions.getSessionForControl(sessionId);
     if (!live) return 'deferred';
     if (live.isLimitRecoveryPending?.() || live.getRateLimitWatchdogState?.().lastUserMessage)
       return 'deferred';
     if (stillWanted && !stillWanted()) return;
-    const previousThinking = live.getSessionData().config.thinkingLevel;
-    if (plan.thinking)
+    if (!plan.model) {
       await this.sessions.updateSession(sessionId, {
         config: { ...live.getSessionData().config, thinkingLevel: preference.thinkingLevel },
       });
-    if (!plan.model) return;
-    let restored = false;
-    try {
-      const switched = await live.requestModelSwitch(
-        preference.model,
-        preference.provider,
-        stillWanted
-      );
-      restored = switched.success && !switched.pending;
-      if (!switched.success)
-        this.log.warn(`Neo session ${sessionId} keeps its model: ${switched.error ?? ''}`);
-    } finally {
-      if (!restored && plan.thinking)
-        await this.sessions.updateSession(sessionId, {
-          config: { ...live.getSessionData().config, thinkingLevel: previousThinking },
-        });
+      return;
     }
+    const switched = await live.requestModelSwitch(
+      preference.model,
+      preference.provider,
+      stillWanted,
+      preference.thinkingLevel
+    );
+    if (!switched.success)
+      this.log.warn(`Neo session ${sessionId} keeps its model: ${switched.error ?? ''}`);
   }
 
   async returnToPreferredModels(now = Date.now()): Promise<void> {
@@ -735,6 +859,7 @@ export class NeoService {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.sessionLinkRetry.dispose();
     this.unsubscribe();
     if (this.triggerTimer) clearTimeout(this.triggerTimer);
     this.triggerTimer = undefined;
@@ -750,17 +875,118 @@ export class NeoService {
     return workerIdentity(ref, await this.db.gateway.call(neoTodoSessionReads, 'workerName', ref));
   }
 
-  resolveSessionSource(session: string | WorkRef) {
-    return readNeoSessionSource(
+  async resolveSessionSource(session: string | WorkRef, follow = false, sessionId?: string) {
+    const result = await readNeoSessionSource(
       session,
       (id) => this.db.getSession(id),
       (name, input) =>
-        invokeOperation(this.sessions.getOperationRegistry(), name, input, { source: 'internal' })
+        invokeOperation(this.sessions.getOperationRegistry(), name, input, {
+          source: 'internal',
+          sessionId,
+        }),
+      follow,
+      undefined,
+      this.checkedDesktopLinks
+    );
+    const source = result.source;
+    if (
+      this.checkedDesktopLinks &&
+      follow &&
+      !this.disposed &&
+      source?.adapter === 'claude-desktop' &&
+      typeof source.remoteControl === 'string'
+    ) {
+      const { adapter, id, daemon } = source;
+      const ref = { adapter, id, ...(daemon ? { daemon } : {}) };
+      this.sessionLinkRetry.observe(ref, source.remoteControl);
+      this.notifySessionLinkChanged(ref);
+    }
+    return result;
+  }
+
+  private async hasLinkedClaudeSession(ref: WorkRef) {
+    const { gateway } = this.db;
+    if (await gateway.call(workStartedSessionReads, 'openClaudeCard', ref)) return true;
+    const now = Date.now();
+    if (!ref.daemon)
+      return gateway.call(workStartedSessionReads, 'linkedClaudeSession', ref.id, now);
+    const links = await gateway.call(workStartedSessionReads, 'attachedClaudeLinks', now);
+    return links.some(
+      (row) =>
+        neoWorkerKey(row.ref ?? sessionWorkerRef(row.publication, false)) === neoWorkerKey(ref)
     );
   }
 
   async readQuestionSource(ref: WorkRef): Promise<NeoQuestionSource | null> {
-    return (await this.resolveSessionSource(ref)).source;
+    const { source } = await this.resolveSessionSource(ref);
+    if (!source) return null;
+    const { remoteControl: _remoteControl, ...saved } = source;
+    return saved;
+  }
+
+  private async renewAttachedClaudeLinkHolds(only?: WorkRef) {
+    if (!remoteDaemons.list().length) return;
+    const rows = await this.db.gateway.call(
+      workStartedSessionReads,
+      'attachedClaudeLinks',
+      Date.now()
+    );
+    const holds = new Map<string, { daemon: string; id: string; until: number }>();
+    for (const row of rows) {
+      const ref = row.ref ?? sessionWorkerRef(row.publication, false);
+      if (ref.adapter !== 'claude-desktop' || !ref.daemon || !remoteDaemons.has(ref.daemon))
+        continue;
+      if (only && (only.daemon !== ref.daemon || only.id !== ref.id)) continue;
+      const key = JSON.stringify([ref.daemon, ref.id]);
+      if (row.until > (holds.get(key)?.until ?? 0))
+        holds.set(key, { daemon: ref.daemon, id: ref.id, until: row.until });
+    }
+    await Promise.all(
+      [...holds.values()].map(({ daemon, id, until }) =>
+        remoteDaemons
+          .invoke(
+            daemon,
+            'work.remoteControl.hold',
+            {
+              ref: { adapter: 'claude-desktop', id },
+              until,
+            },
+            { timeoutMs: 4_000 }
+          )
+          .catch((error) => this.log.warn('Could not renew an attached Desktop link hold', error))
+      )
+    );
+  }
+
+  warmLinkedSession(session: string | WorkRef | undefined) {
+    if (!session || (typeof session !== 'string' && session.adapter !== 'claude-desktop')) return;
+    const ref = typeof session === 'string' ? sessionWorkerRef(session, false) : session;
+    if (ref.adapter === 'claude-desktop' && ref.daemon)
+      void this.renewAttachedClaudeLinkHolds(ref).catch((error) =>
+        this.log.warn('Could not read attached Desktop links', error)
+      );
+    void this.resolveSessionSource(session)
+      .then(async ({ source }) => {
+        if (
+          this.disposed ||
+          source?.adapter !== 'claude-desktop' ||
+          !source.link ||
+          source.remoteControl !== false
+        )
+          return;
+        const { adapter, id, daemon } = source;
+        const ref = { adapter, id, ...(daemon ? { daemon } : {}) };
+        const key = JSON.stringify(ref);
+        if (this.warmingSessionLinks.has(key)) return;
+        this.warmingSessionLinks.add(key);
+        try {
+          await this.resolveSessionSource(ref, true, this.defaultSessionId() ?? undefined);
+        } finally {
+          this.warmingSessionLinks.delete(key);
+          if (!this.disposed) this.notifySessionLinkChanged(ref);
+        }
+      })
+      .catch((error) => this.log.warn('Could not warm a linked Desktop session', error));
   }
 
   presentPublications(items: NeoPublication[]) {
@@ -774,7 +1000,9 @@ export class NeoService {
     ref: WorkRef,
     report: unknown,
     stored?: (question: NeoQuestion) => void,
-    cause?: string
+    cause?: string,
+    answerInApp = false,
+    turnStage?: TurnQuestionStage
   ) {
     return createNeoWorkerQuestionWriter(
       this.todos,
@@ -782,38 +1010,137 @@ export class NeoService {
       () => this.db.getGlobalSettings().language,
       (source) => this.readQuestionSource(source),
       stored,
-      cause
+      cause,
+      answerInApp,
+      (source) => this.warmLinkedSession(source),
+      turnStage
     )(ref, report);
   }
 
-  async relayWorkerQuestion(
-    input: { todoId: string; title: string; options: string[] },
+  readonly relayWorkerQuestion = (superpipe({})('neo.question.relayWorker') as PipelineAPI)
+    .input(['input', 'sessionId', 'cause'])
+    .pipe(
+      ({ todoId }: WorkerQuestionRelay, sessionId: string | undefined) => {
+        const todo = this.todos.getTodo(todoId);
+        const incident = this.todoSessions.readNudge(todoId);
+        const staged = incident?.workerQuestion;
+        const ref = this.todoSessions.readRef(todoId);
+        return todo &&
+          staged &&
+          ref &&
+          sessionId &&
+          this.todos.getMatter(todo.askId)?.sessionId === sessionId
+          ? {
+              value: {
+                staged,
+                ref,
+                sessionId,
+                turnId: incident.turnQuestion,
+                stage: staged.fromTurn ? turnQuestionStage(incident) : null,
+              },
+            }
+          : { reason: { ok: false, reason: NO_STAGED_WORKER_QUESTION } };
+      },
+      ['input', 'sessionId'],
+      'result:outcome'
+    )
+    .pipe((facts: WorkerQuestionRelayFacts) => facts, 'outcome', 'facts')
+    .pipe(
+      async (
+        { stage, ref, sessionId }: WorkerQuestionRelayFacts,
+        { todoId }: WorkerQuestionRelay
+      ) => {
+        if (!stage) return { value: null };
+        const outcome = await invokeOperation(
+          this.sessions.getOperationRegistry(),
+          'work.status',
+          { ref },
+          driverWorkCaller({ originSessionId: sessionId })
+        );
+        const live = readDriverLive(outcome);
+        if (!live)
+          return {
+            reason: {
+              ok: false,
+              reason: 'worker_status_unavailable: retry when the worker status can be confirmed.',
+            },
+          };
+        if (live.status !== 'needs_you' || live.turnQuestion?.id !== stage.id) {
+          const ended = await this.todoSessions.write(
+            'endTurnQuestion',
+            todoId,
+            ref,
+            stage,
+            Date.now()
+          );
+          if (ended === 'retired') this.notifyChanged();
+          return { reason: { ok: false, reason: NO_STAGED_WORKER_QUESTION } };
+        }
+        if (
+          neoWorkerKey(this.todoSessions.readRef(todoId)) !== neoWorkerKey(ref) ||
+          !this.todoSessions.matchesTurnQuestionStage(todoId, stage)
+        )
+          return { reason: { ok: false, reason: NO_STAGED_WORKER_QUESTION } };
+        const recorded = this.todoSessions.readNudge(todoId)?.turnQuestionCard;
+        const card =
+          recorded?.questionId === stage.id ? this.todos.getQuestion(recorded.cardId) : null;
+        return {
+          value:
+            card?.state === 'open' &&
+            card.todoId === todoId &&
+            neoWorkerKey(card.sourceSession) === neoWorkerKey(ref)
+              ? card
+              : null,
+        };
+      },
+      ['facts', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      (
+        existing: NeoQuestion | null,
+        { staged, ref, turnId, stage }: WorkerQuestionRelayFacts,
+        input: WorkerQuestionRelay,
+        cause?: string
+      ) => {
+        if (existing) return { ok: true as const, question: existing };
+        const setting = this.db.getGlobalSettings().language;
+        if (!staged.action) {
+          const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
+          if ('reason' in card) return card.reason;
+        }
+        const language = expectedReportLanguage(setting);
+        const { fromTurn, answerInApp, ...report } = staged;
+        return this.storeWorkerQuestion(
+          ref,
+          { ...report, ...(report.action ? { todoId: input.todoId } : input), language },
+          (question) => {
+            const current = this.todoSessions.readNudge(input.todoId);
+            if (
+              current &&
+              current.turnQuestion === turnId &&
+              JSON.stringify(current.workerQuestion) === JSON.stringify(staged)
+            )
+              this.todoSessions.recordNudge(input.todoId, {
+                ...current,
+                workerQuestion: undefined,
+                ...(fromTurn &&
+                  turnId && { turnQuestionCard: { questionId: turnId, cardId: question.id } }),
+              });
+          },
+          cause,
+          answerInApp,
+          stage ?? undefined
+        );
+      },
+      ['outcome', 'facts', 'input', 'cause'],
+      'outcome'
+    )
+    .endAsync('outcome') as (
+    input: WorkerQuestionRelay,
     sessionId: string | undefined,
     cause?: string
-  ) {
-    const todo = this.todos.getTodo(input.todoId);
-    const staged = this.todoSessions.readNudge(input.todoId)?.workerQuestion;
-    const ref = this.todoSessions.readRef(input.todoId);
-    if (!todo || !staged || !ref || this.todos.getAsk(todo.askId)?.sessionId !== sessionId)
-      return {
-        ok: false,
-        reason: 'no_worker_question: this todo has no worker question to relay.',
-      };
-    const setting = this.db.getGlobalSettings().language;
-    const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
-    if ('reason' in card) return card.reason;
-    const language = expectedReportLanguage(setting);
-    const result = await this.storeWorkerQuestion(
-      ref,
-      { ...staged, ...input, language },
-      undefined,
-      cause
-    );
-    const current = this.todoSessions.readNudge(input.todoId);
-    if (result.ok && current && JSON.stringify(current.workerQuestion) === JSON.stringify(staged))
-      this.todoSessions.recordNudge(input.todoId, { ...current, workerQuestion: undefined });
-    return result;
-  }
+  ) => Promise<{ ok: true; question: NeoQuestion } | { ok: false; reason: string }>;
 
   readonly relaySessionQuestion = (superpipe({})('neo.question.relaySession') as PipelineAPI)
     .input(['input', 'sessionId', 'now'])
@@ -882,10 +1209,10 @@ export class NeoService {
         } finally {
           if (!relayed?.ok) {
             await gatewayFor(this.db.getDatabase()).call(
-              neoAskSettlementWrites,
+              neoMatterSettlementWrites,
               'settle',
               {
-                askId: tracked.ask.id,
+                matterId: tracked.ask.id,
                 status: 'dropped',
                 outcome: 'The question card could not open.',
               },
@@ -904,65 +1231,184 @@ export class NeoService {
     now: number
   ) => Promise<unknown>;
 
-  private async recordPlanCheck(
-    input: Parameters<SessionReportHandler>[0],
-    sender: string
-  ): Promise<void> {
-    if (input.check?.verdict !== 'pass') return;
+  private senderRef(sender: string): WorkRef {
     const remote = parseRemoteAddress(sender);
     const local = sessionWorkerRef(remote?.sessionId ?? sender, !!this.db.getSession(sender));
-    const ref = remote ? { ...local, daemon: remote.daemonId } : local;
-    const deliveries = await this.db.gateway.call(neoPlanCheckReads, 'deliveries', ref);
-    const delivery = deliveries.findLast(
-      ({ target, originSessionId }) =>
-        target.verb === 'start' &&
-        target.planStepIds &&
-        sessionSender(originSessionId) === input.sessionId
-    );
-    if (!delivery?.todoId || delivery.target.verb !== 'start') return;
-    const model = delivery.outcome && 'ref' in delivery.outcome && delivery.outcome.model;
-    const todo = this.todos.getCheckable(delivery.todoId);
-    const stepIds = input.check.stepIds;
-    const offered = delivery.target.planStepIds;
-    if (
-      !model ||
-      !todo ||
-      !offered ||
-      stepIds.length !== offered.length ||
-      new Set(stepIds).size !== offered.length ||
-      !offered.every((id) => stepIds.includes(id))
-    )
-      return;
-    const doer = await this.db.gateway.call(neoPlanCheckReads, 'doer', todo.id);
-    if (
-      !doer?.model ||
-      (doer.ref.adapter === ref.adapter && doer.ref.id === ref.id && doer.ref.daemon === ref.daemon)
-    )
-      return;
-    const alternatives = getAvailableModels('global')
-      .filter((line) => line.available && line.id !== doer.model)
-      .map(({ id, provider }) => ({ model: id, provider }));
-    const ranking = await chooseLine(this.packs(), 'plan-check', alternatives, {
-      projectId: this.todos.getAsk(todo.askId)?.projectId ?? undefined,
-    });
-    const anotherModelUsable = ranking.ranked.length > 0;
-    if (anotherModelUsable && model === doer.model) return;
-    const recorded = await this.db.gateway.call(neoPlanCheckWrites, 'record', todo.id, {
-      session: sender,
-      model,
-      anotherModelUsable,
-      stepIds,
-    });
-    if (recorded) this.notifyChanged();
+    return remote ? { ...local, daemon: remote.daemonId } : local;
   }
+
+  private readonly recordPlanCheck = (superpipe({})('neo.planCheck.record') as PipelineAPI)
+    .input(['sessionId', 'sender', 'check'])
+    .pipe(
+      async (sessionId: string, sender: string) => {
+        const ref = this.senderRef(sender);
+        const scope = await this.db.gateway.call(neoPlanCheckReads, 'checkScope', ref, sessionId);
+        return { ...scope, ref };
+      },
+      ['sessionId', 'sender'],
+      'scope'
+    )
+    .pipe(
+      async (
+        scope: PlanCheckScope & { ref: WorkRef },
+        sender: string,
+        check: NonNullable<Parameters<SessionReportHandler>[0]['check']>
+      ) => {
+        const { todo, delivery, doer } = scope;
+        const alternatives =
+          todo && delivery?.model && (!doer || doer.model)
+            ? getAvailableModels('global')
+                .filter((line) => line.available && line.id !== doer?.model)
+                .map(({ id, provider }) => ({ model: id, provider }))
+            : [];
+        const ranking = alternatives.length
+          ? await chooseLine(this.packs(), 'plan-check', alternatives, {
+              projectId: todo?.projectId ?? undefined,
+            })
+          : null;
+        return { ...scope, sender, ...check, anotherModelUsable: !!ranking?.ranked.length };
+      },
+      ['scope', 'sender', 'check'],
+      'facts'
+    )
+    .pipe(decidePlanCheck, 'facts', 'result:receipt')
+    .pipe(
+      async ({
+        todoId,
+        check,
+      }: Extract<ReturnType<typeof decidePlanCheck>, { value: object }>['value']) => {
+        if (!(await this.db.gateway.call(neoPlanCheckWrites, 'record', todoId, check)))
+          return { reason: { kind: 'rejected' as const, reason: 'steps_changed' } };
+        this.notifyChanged();
+        return { value: null };
+      },
+      'receipt',
+      'result:receipt'
+    )
+    .endAsync('receipt') as (
+    sessionId: string,
+    sender: string,
+    check: NonNullable<Parameters<SessionReportHandler>[0]['check']>
+  ) => Promise<PlanCheckRefusal | null>;
 
   readonly handleWorkerQuestion = (superpipe({})('neo.workerQuestionReport') as PipelineAPI)
     .input(['input', 'origin', 'retry'])
     .pipe(
       async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        if (!input.steps) return { value: null };
+        const reject = (reason: string) => ({ reason: { kind: 'rejected', reason } });
         const sender = sessionSender(origin);
-        if (input.check && sender && this.repo.getBindingBySession(input.sessionId)?.kind === 'neo')
-          await this.recordPlanCheck(input, sender);
+        if (!sender || this.repo.getBindingBySession(input.sessionId)?.kind !== 'neo')
+          return reject('breakdown_worker_required');
+        const ref = this.senderRef(sender);
+        const bound = this.todoSessions.doingTodoOn(ref, null, ['doing', 'blocked']);
+        const job = bound && this.todos.getCheckable(bound.id);
+        const ask = job && this.todos.getMatter(job.askId);
+        if (!job?.breakdown || ask?.sessionId !== input.sessionId)
+          return reject('no_live_breakdown');
+        const plan = this.todos.getCheckable(job.breakdown.planId);
+        const packs = this.packs();
+        const policy = breakdownPolicy(plan, packs);
+        const ready = plan && policy && (await policy.ready(plan));
+        if (!plan || !ready || !('ready' in ready) || ready.revision !== job.breakdown.revision)
+          return reject('breakdown_revision_changed');
+        const steps = planBreakdownSteps(job.id, plan.id, input.steps);
+        if (!steps.value) return reject(steps.reason);
+        const peers: NeoTodoCheckPeer[] = await this.todos.read('listFamilyTodos', plan.askId);
+        const drafts = [];
+        for (const step of steps.value) {
+          const refused =
+            neoTodoPlaceRefusal(step, packs, { ask }) ??
+            neoEvidencePathRefusal(step.check, null, getDataDir());
+          if (refused) return reject(refused);
+          const admitted = planNeoTodoDraft(step, packs, peers);
+          if ('reason' in admitted) return reject(admitted.reason.reason);
+          drafts.push(admitted.value);
+          peers.push({ ...admitted.value, state: 'todo' });
+        }
+        const stored = await this.todos.write(
+          'recordBreakdown',
+          job.id,
+          plan.updatedAt,
+          ref,
+          drafts,
+          Date.now()
+        );
+        if (!stored) return reject('breakdown_changed_or_steps_exist');
+        this.notifyChanged();
+        return { reason: { kind: 'recorded', todoId: job.id } };
+      },
+      ['input', 'origin'],
+      'result:receipt'
+    )
+    .pipe(
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        const sender = sessionSender(origin);
+        const refusal =
+          input.check && sender && this.repo.getBindingBySession(input.sessionId)?.kind === 'neo'
+            ? await this.recordPlanCheck(input.sessionId, sender, input.check)
+            : null;
+        return refusal ? { reason: refusal } : { value: null };
+      },
+      ['input', 'origin'],
+      'result:receipt'
+    )
+    .pipe(
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        const sender = sessionSender(origin);
+        if (
+          !input.remaining ||
+          !sender ||
+          this.repo.getBindingBySession(input.sessionId)?.kind !== 'neo'
+        )
+          return { facts: null };
+        const todo = await this.db.gateway.call(
+          neoPlanCheckReads,
+          'remaining',
+          input.remaining.todoId
+        );
+        return {
+          facts: todo && {
+            todo,
+            sender: { session: sender, ref: this.senderRef(sender) },
+            report: input.remaining,
+          },
+        };
+      },
+      ['input', 'origin'],
+      'remainingFacts'
+    )
+    .pipe(
+      ({ facts }: { facts: RemainingFacts | null }) => ({
+        report: facts && planNeoRemainingRecord(facts.todo, facts.sender, facts.report, Date.now()),
+      }),
+      ['remainingFacts'],
+      'remainingRecord'
+    )
+    .pipe(
+      async (
+        { report }: { report: NeoRemainingReport | null },
+        input: Parameters<SessionReportHandler>[0]
+      ) => {
+        if (
+          report &&
+          input.remaining &&
+          (await this.db.gateway.call(
+            neoPlanCheckWrites,
+            'recordRemaining',
+            input.remaining.todoId,
+            report
+          ))
+        )
+          this.notifyChanged();
+        return true;
+      },
+      ['remainingRecord', 'input'],
+      'remainingRecorded'
+    )
+    .pipe(
+      (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        const sender = sessionSender(origin);
         if (
           !sender ||
           !['question', 'blocked'].includes(input.kind ?? '') ||
@@ -1082,21 +1528,39 @@ export class NeoService {
           return receipt;
         }
         const todo = this.todos.getTodo(input.question.todoId);
-        if (!todo || this.todos.getAsk(todo.askId)?.sessionId !== input.sessionId)
+        if (!todo || this.todos.getMatter(todo.askId)?.sessionId !== input.sessionId)
           return {
             kind: 'rejected',
             reason: 'report_assignment: choose a todo owned by the receiving Neo.',
           };
-        const result = stageNeoWorkerQuestion(
+        const result = await stageNeoWorkerQuestion(
           this.todos,
           this.todoSessions,
           sessionWorkerRef(sender, !!this.db.getSession(sender)),
           { ...input.question, kind: input.kind, report: text },
           this.db.getGlobalSettings().language,
+          async (todoId, action) => {
+            const rows = await this.runDbOp(desktopTodosRead, {});
+            const worker = this.db.getSession(sender);
+            return readWorkerActionTarget(
+              action,
+              rows.find((row) => row.id === todoId && row.worker === sender),
+              worker?.worktree?.worktreePath ?? worker?.workspacePath ?? null,
+              liveDesktopTodos(rows, (id) => this.db.getSession(id)),
+              getDataDir(),
+              (entry) =>
+                this.runDbOp(desktopCallAuditWrite, {
+                  ...entry,
+                  spaceId: worker?.context?.spaceId,
+                })
+            );
+          },
           (staged, question, reportId) =>
             wake(
               reportId,
-              `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`
+              question.action
+                ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card records the decision. Leave any execution to the human.`
+                : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`
             )
         );
         return result.ok ? receipt : { kind: 'rejected', reason: result.reason };
@@ -1328,6 +1792,12 @@ export class NeoService {
   }
 
   async recover(): Promise<void> {
+    this.cardActionRecovery ??= this.db.gateway
+      .call(neoCardActionWrites, 'recoverCardActions')
+      .catch((error) =>
+        this.log.warn('Interrupted desktop approvals could not be recovered', error)
+      );
+    await this.cardActionRecovery;
     await this.prepareFront().catch((error) =>
       this.log.warn('Front session not prepared during recovery', error)
     );
@@ -1335,6 +1805,7 @@ export class NeoService {
     const id = this.defaultSessionId();
     if (id) await this.alignCoordinatorConfig(id);
     if (id && this.db.getSession(id)) await this.alignNeoSkills(id);
+    const preferences = this.db.getGlobalSettings().neo?.preferences;
     const session = id ? this.db.getSession(id) : null;
     const metadata = session?.metadata as
       | (NonNullable<typeof session>['metadata'] & { neoAutoCompactPercent?: number })
@@ -1342,9 +1813,16 @@ export class NeoService {
     if (session && metadata?.neoAutoCompactPercent !== undefined) {
       const ordinaryMetadata = { ...metadata, neoAutoCompactPercent: undefined };
       await this.sessions.updateSession(session.id, {
-        config: { ...session.config, autoCompactPercent: metadata.neoAutoCompactPercent },
+        config: {
+          ...session.config,
+          autoCompactPercent: preferences
+            ? neoCompactPercentFor(preferences, session.config)
+            : metadata.neoAutoCompactPercent,
+        },
         metadata: ordinaryMetadata,
       });
+    } else if (id && preferences) {
+      await this.applyCompactPercent(id, preferences);
     }
   }
 
@@ -1381,64 +1859,48 @@ export class NeoService {
 
   async deliverRequestReply(job: Job): Promise<Record<string, unknown>> {
     const reply = job.payload as NeoRequestReply;
-    const remote = parseRemoteAddress(reply.to);
-    const ref = sessionWorkerRef(remote?.sessionId ?? reply.to, false);
-    const workRef =
-      ref.id &&
-      (ref.adapter === 'claude-code' || ref.adapter === 'claude-desktop') &&
-      (remote || !this.db.getSession(reply.to))
-        ? { ...ref, ...(remote ? { daemon: remote.daemonId } : {}) }
-        : null;
-    const idempotencyKey = reply.key ?? `neo-request-reply:${reply.todoId}`;
+    const route = planRequestReplyRoute(reply, !!this.db.getSession(reply.to));
     const sent = await invokeOperation(
       this.sessions.getOperationRegistry(),
-      workRef ? 'work.send' : 'message.send',
-      workRef
-        ? { ref: workRef, notice: true, message: reply.text, idempotencyKey }
-        : {
-            sessionId: reply.to,
-            idempotencyKey,
-            message: { type: 'user', message: { content: reply.text }, parent_tool_use_id: null },
-          },
+      route.verb,
+      route.input,
       { source: 'internal', sessionId: reply.from ?? undefined, role: 'neo' }
     ).catch((error: unknown) => ({ kind: 'failed' as const, message: String(error) }));
-    if (sent.kind === 'failed' && job.retryCount < job.maxRetries) throw new Error(sent.message);
-    let result: { kind: string; reason?: string };
-    if (sent.kind === 'failed') {
-      result = {
-        kind: 'failed',
-        reason: `${sent.message} (gave up after ${job.retryCount + 1} attempts)`,
-      };
-    } else if (workRef) {
-      const work = readDriverOutcome({ verb: 'send', ref: workRef }, sent);
-      result =
-        'failure' in work ? { kind: 'rejected', reason: work.failure } : { kind: 'accepted' };
-    } else {
-      result = sent.value as z.infer<typeof SendMessageResultSchema>;
-    }
-    const deferred = reply.deferred ?? 0;
-    if (/^(rate_limited|duplicate):/.test(result.reason ?? '') && deferred < 10) {
+    const work =
+      sent.kind === 'completed' && route.verb === 'work.send'
+        ? readDriverOutcome({ verb: 'send', ref: route.ref }, sent)
+        : undefined;
+    const outcome = decideRequestReplyOutcome({
+      sent,
+      viaWork: route.verb === 'work.send',
+      workFailure: work && 'failure' in work ? work.failure : undefined,
+      retryCount: job.retryCount,
+      maxRetries: job.maxRetries,
+      deferred: reply.deferred ?? 0,
+    });
+    if (outcome.action === 'retry') throw new Error(outcome.error);
+    if (outcome.action === 'defer') {
       this.db.getJobQueueRepo().enqueue({
         queue: NEO_REQUEST_REPLY,
-        payload: { ...reply, deferred: deferred + 1 } satisfies NeoRequestReply,
+        payload: { ...reply, deferred: outcome.deferred } satisfies NeoRequestReply,
         runAt: Date.now() + 10 * 60_000,
         maxRetries: job.maxRetries,
       });
       return { kind: 'deferred' };
     }
-    if (result.kind !== 'accepted')
+    if (outcome.attentionReason !== undefined)
       await this.attention(
         {
           kind: 'request.reply_failed',
           subject: { type: 'request_reply', id: reply.todoId },
           since: job.createdAt,
           facts: {
-            text: `Your answer to request todo ${reply.todoId} did not reach session ${reply.to}: ${result.reason ?? result.kind}. Tell it yourself with ${workRef ? 'work.send with notice: true' : 'message.send'}.`,
+            text: `Your answer to request todo ${reply.todoId} did not reach session ${reply.to}: ${outcome.attentionReason}. Tell it yourself with ${route.verb === 'work.send' ? 'work.send with notice: true' : 'message.send'}.`,
           },
         },
         Date.now()
       );
-    return { kind: result.kind };
+    return { kind: outcome.kind };
   }
 
   async sweepPacks(): Promise<void> {
@@ -1492,14 +1954,18 @@ export class NeoService {
 
   async deliverQuestionAnswers(questionId?: string): Promise<void> {
     const warn = (error: unknown) => this.log.warn('Worker answer delivery pending', error);
+    await this.cardActionRecovery;
     await createNeoQuestionAnswerDelivery(
       this.todos,
       this.todoSessions,
       (caller, name, input) =>
         invokeOperation(this.sessions.getOperationRegistry(), name, input, caller),
       this.deliverForward.bind(this),
-      this.todoRunner.recompute,
-      warn
+      warn,
+      (card) =>
+        applyWorkerCardAction(card, this.db.gateway, () => ({
+          refused: 'desktop_action_unavailable',
+        }))
     )(questionId).catch(warn);
     if (questionId) await this.todoRunner.advance().catch(warn);
     if (questionId)
@@ -1509,29 +1975,40 @@ export class NeoService {
   }
 
   async refreshDriverWork(): Promise<void> {
+    await this.renewAttachedClaudeLinkHolds().catch((error) =>
+      this.log.warn('Could not read attached Desktop links', error)
+    );
     await this.deliverQuestionAnswers();
     await this.db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue, { flush: Date.now() });
     await runLagPhase('neo:driver:todo_refresh', () =>
       this.todoRunner.refresh((message, error) => this.log.warn(message, error))
     );
+    this.closingTabs ??= closeEndedDesktopTabs(
+      () => this.runDbOp(desktopTodosRead, {}),
+      (id) => this.db.getSession(id),
+      getDataDir()
+    )
+      .catch((error) => this.log.warn('Desktop tab cleanup pending', error))
+      .finally(() => {
+        this.closingTabs = null;
+      });
     if (this.watching || this.disposed) return;
     this.watching = runLagPhase('neo:driver:session_watch', async () => {
       await this.runDbOp(neoStallReminderWrite, { now: Date.now() }).catch((error) =>
         this.log.warn('Stalled todo reminders pending', error)
       );
-      const settleReady = await this.runDbOp(neoAskTurnedSettleReads, {}).catch((error) => {
+      const settleReady = await this.runDbOp(neoMatterTurnedSettleReads, {}).catch((error) => {
         this.log.warn('Ask auto-settle pending', error);
         return null;
       });
       const versions: Record<string, string> = {};
       for (const id of settleReady ?? []) {
         const family = await this.todos.read('listFamilyTodos', id);
-        if (!(await neoAskPlanGap(id, family, this.installedPacks())))
-          versions[id] = neoAskTodosVersion(family);
+        if (!neoAskPlanGap(id, family)) versions[id] = neoMatterTodosVersion(family);
       }
       const settleIds = Object.keys(versions);
       if (settleIds.length)
-        await this.runDbOp(neoAskTurnedSettleWrites, {
+        await this.runDbOp(neoMatterTurnedSettleWrites, {
           now: Date.now(),
           ids: settleIds,
           versions,
@@ -1576,6 +2053,8 @@ export class NeoService {
   }
 
   readonly enabledOperationPackIds = () => this.packs().map((pack) => pack.id);
+  readonly buttonOnlyCard = (question: NeoQuestion) =>
+    isNeoButtonOnlyCard(question, this.todos, this.installedPacks());
 
   packs(): NeoPack[] {
     return neoPacks({
@@ -1588,7 +2067,57 @@ export class NeoService {
     });
   }
 
-  async humanQueue() {
+  private unresolvedMessages(now: number, acknowledged: boolean) {
+    const conversationId = this.repo.conversationId();
+    const sessionId = this.defaultSessionId();
+    return conversationId && sessionId
+      ? this.runDbOp(neoUnresolvedHumanInputs, { conversationId, sessionId, now, acknowledged })
+      : Promise.resolve([]);
+  }
+
+  private async waitingMessages(now: number): Promise<NeoTurnEntry[]> {
+    const sessionId = this.defaultSessionId();
+    if (!sessionId) return [];
+    return (await this.unresolvedMessages(now, true)).map(({ id, createdAt, payload }) => ({
+      id,
+      sessionId,
+      title:
+        neoInputWords(JSON.parse(payload).content).replace(/\s+/g, ' ').trim().slice(0, 100) ||
+        'Human message',
+      since: Date.parse(createdAt),
+      reason: 'message_unanswered',
+    }));
+  }
+
+  registerTurnContext() {
+    registerNeoTurnContext(this.db, {
+      now: Date.now,
+      missedReplies: async (now) =>
+        (await this.unresolvedMessages(now, false)).slice(-20).map(({ id }) => id),
+      read: async (now) => {
+        const facts = await this.todoSessions.read('neoStepFacts', { includeFinishedAsks: true });
+        const steps = await readNeoSteps(
+          facts,
+          {
+            packs: () => this.installedPacks(),
+            limits: () => ({
+              ...neoTodoLimits(this.db.getGlobalSettings?.().neo),
+              hold: this.diskHold,
+            }),
+          },
+          now
+        ).catch((error) => {
+          this.log.warn('Neo turn list pack waits failed', error);
+          return null;
+        });
+        const messages = await this.waitingMessages(now);
+        return steps ? neoTurnListOf(steps, facts, now, messages) : messages;
+      },
+      lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
+    });
+  }
+
+  async humanQueue(standaloneQuestions: readonly NeoQuestion[] = []) {
     const facts = await this.todoSessions.read('neoStepFacts');
     const steps = await readNeoSteps(
       facts,
@@ -1604,14 +2133,22 @@ export class NeoService {
       this.log.warn('Human queue pack waits failed', error);
       return null;
     });
-    return steps
-      ? neoHumanQueue({
-          questions: facts.cards,
-          todos: steps.map((row) => row.todo),
-          owners: neoStepOwners(steps),
-          now: Date.now(),
-        })
-      : null;
+    if (!steps) return null;
+    const packs = this.installedPacks();
+    const todos = new Map(steps.map((row) => [row.todo.id, row.todo]));
+    return neoHumanQueue({
+      questions: [...facts.cards, ...standaloneQuestions],
+      todos: steps.map((row) => row.todo),
+      owners: neoStepOwners(steps, facts.cards),
+      packStatus: (todoId) => {
+        const todo = todos.get(todoId);
+        return (
+          (todo &&
+            packs.find((pack) => pack.id === todo.check?.pack)?.todos?.statusLine(todo)?.status) ??
+          null
+        );
+      },
+    });
   }
 
   installedPacks(): NeoPack[] {

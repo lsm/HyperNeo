@@ -1,4 +1,4 @@
-import type { SessionReuseFacts } from '../../storage/repositories/neo-ask-input-worker.ts';
+import type { SessionReuseFacts } from '../../storage/repositories/neo-matter-input-worker.ts';
 import type { NeoPackPreferenceDeclaration } from './pack-contract.ts';
 
 export const SESSION_REUSE_VALUES = ['long_lived', 'per_ask', 'per_todo'] as const;
@@ -38,4 +38,14 @@ export function sessionReuseQuestion(facts: SessionReuseFacts) {
       { pack: 'core', scope: facts.scope, key: 'sessionReuse', value },
     ]),
   };
+}
+
+export function planSessionReuse(facts: SessionReuseFacts | null) {
+  if (!facts) return { policy: { mode: 'per_todo' as const, sameMatter: [] as string[] } };
+  const policy = { mode: facts.mode, sameMatter: facts.sameMatter };
+  return facts.saved ? { policy } : { policy, ask: sessionReuseQuestion(facts) };
+}
+
+export function shouldOpenReuseQuestion(state: string | null | undefined) {
+  return !state || state === 'retired';
 }

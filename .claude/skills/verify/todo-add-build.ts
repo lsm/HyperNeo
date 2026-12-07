@@ -23,7 +23,7 @@ writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const network=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
 let record=false,mainSql=0;
 const sqlitePrepare=SQLite.prototype.prepare,sqliteExec=SQLite.prototype.exec;
-const targetSql=/neo_asks|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
+const targetSql=/neo_matters|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
 SQLite.prototype.prepare=function(...args){
  const statement=Reflect.apply(sqlitePrepare,this,args);
  if(!targetSql.test(args[0]))return statement;
@@ -51,7 +51,7 @@ try{
  const root='neo:todo-add-build';
  await app.db.createSession({id:root,title:'Synthetic todo add',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
- store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Build whole todo add',request:'Preserve work',createdAt:1});
+ store.openMatter({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Build whole todo add',request:'Preserve work',createdAt:1});
  const cached=db.prepare('SELECT COUNT(*) AS count FROM neo_todos');cached.get();record=true;assert.throws(()=>cached.get(),/Todo add SQL executed on daemon main/);record=false;assert.equal(mainSql,1);mainSql=0;result.cachedSqlGuardVerified=true;
  const before=await visible();
  db.exec("CREATE TRIGGER refuse_start BEFORE INSERT ON neo_todo_sessions BEGIN SELECT RAISE(ABORT,'synthetic late add rollback'); END");

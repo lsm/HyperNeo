@@ -1,5 +1,4 @@
 import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree';
-import { vi } from 'vitest';
 import * as sandbox from '../../../../src/lib/drivers/worker-sandbox';
 import { prepareWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
 import { existsSync } from 'node:fs';
@@ -130,6 +129,19 @@ describe('claude-desktop adapter against the app session records', () => {
   let clock = 0;
   let appArchives: string[] = [];
   let appArchiveRefusal: { ok: false; reason: 'not_delivered'; detail: string } | null = null;
+  let appUnarchives: string[] = [];
+  async function unarchiveLikeTheApp(target: { sessionId: string }) {
+    appUnarchives.push(target.sessionId);
+    const cache: ClaudeRecordCache = new Map();
+    await readClaudeDesktopRecords(dir, cache);
+    for (const [path, entry] of cache)
+      if (entry.records.some((record) => record.sessionId === target.sessionId))
+        writeFileSync(
+          path,
+          JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), isArchived: false })
+        );
+    return { ok: true as const, value: { unarchived: true } };
+  }
   async function archiveLikeTheApp(target: { sessionId: string }) {
     appArchives.push(target.sessionId);
     if (appArchiveRefusal) return appArchiveRefusal;
@@ -169,8 +181,10 @@ describe('claude-desktop adapter against the app session records', () => {
     clock = 0;
     appArchives = [];
     appArchiveRefusal = null;
+    appUnarchives = [];
     return createClaudeDesktopAdapter({
       archiveInApp: archiveLikeTheApp,
+      unarchiveInApp: unarchiveLikeTheApp,
       sendInbox,
       readInput,
       admitInbox: sendInbox
@@ -644,8 +658,8 @@ describe('claude-desktop adapter against the app session records', () => {
       isArchived: true,
       archiveSetAtMs: 1,
     });
-    expect(existsSync(env.TMPDIR)).toBe(false);
-    expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+    expect(existsSync(env.TMPDIR)).toBe(true);
+    expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
     expect(existsSync(root)).toBe(true);
     expect(await driver.archive!(ref, () => null)).toEqual({
       ok: true,
@@ -658,8 +672,24 @@ describe('claude-desktop adapter against the app session records', () => {
     ).not.toContain(ref.id);
   });
 
+  test('unarchives through the app and leaves an open session alone', async () => {
+    const driver = adapter([]);
+    const ref = { adapter: driver.id, id: 'local_a1' };
+    expect(driver.capabilities).toContain('unarchive');
+    expect(await driver.unarchive!(ref)).toEqual({ ok: true, value: { unarchived: false } });
+    expect(appUnarchives).toEqual([]);
+    await driver.archive!(ref, () => null);
+    expect(await driver.unarchive!(ref)).toEqual({ ok: true, value: { unarchived: true } });
+    expect(appUnarchives).toEqual(['local_a1']);
+    expect(
+      (await driver.find({ includeClosed: false, limit: 20 }))
+        .flatMap((group) => group.work)
+        .map((work) => work.ref.id)
+    ).toContain(ref.id);
+  });
+
   test.each(['clean', 'dirty', 'unpushed'])(
-    'archives Claude while removing only a clean pushed native worktree: %s',
+    'archives Claude and keeps the legacy native worktree: %s',
     async (state) => {
       const { repo, git } = createPushedWorkerRepo(dir);
       const folder = join(repo, '.claude', 'worktrees', 'worker');
@@ -677,16 +707,16 @@ describe('claude-desktop adapter against the app session records', () => {
       );
       expect(result).toMatchObject({
         ok: true,
-        value: { archived: true, worktree: { directory: folder, removed: state === 'clean' } },
+        value: { archived: true, worktree: { directory: folder, removed: false } },
       });
-      expect(existsSync(folder)).toBe(state !== 'clean');
+      expect(existsSync(folder)).toBe(true);
       expect(JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(true);
       if (state !== 'clean')
         expect(JSON.stringify(result)).toMatch(state === 'dirty' ? /changes/ : /unpushed/);
     }
   );
 
-  test('archive removes the prepared Claude Desktop folder', async () => {
+  test('archive keeps the prepared Claude Desktop folder', async () => {
     const { repo, git } = createPushedWorkerRepo(dir);
     const folder = join(workerDataDir, 'claude-worktrees', 'repo', 'local_a1');
     mkdirSync(dirname(folder), { recursive: true });
@@ -701,11 +731,11 @@ describe('claude-desktop adapter against the app session records', () => {
       { adapter: 'claude-desktop', id: 'local_a1' },
       () => null
     );
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: true,
-      value: { archived: true, worktree: { directory: folder, removed: true } },
+      value: { archived: true, worktree: { directory: folder, removed: false } },
     });
-    expect(existsSync(folder)).toBe(false);
+    expect(existsSync(folder)).toBe(true);
   });
 
   test('asks the app to archive and leaves the record and worktree alone when it does not', async () => {
@@ -767,22 +797,7 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(readFileSync(path, 'utf8')).toBe(before);
   });
 
-  test('keeps the Claude record unarchived when runtime removal fails', async () => {
-    const path = join(dir, 'acct-a/scope-1/local_a1.json');
-    const failure = vi
-      .spyOn(sandbox, 'releaseWorkerSandbox')
-      .mockRejectedValue(new Error('synthetic EBUSY'));
-    try {
-      await expect(
-        adapter([]).archive!({ adapter: 'claude-desktop', id: 'local_a1' }, () => null)
-      ).rejects.toThrow('synthetic EBUSY');
-      expect(JSON.parse(readFileSync(path, 'utf8')).isArchived).not.toBe(true);
-    } finally {
-      failure.mockRestore();
-    }
-  });
-
-  test('retries runtime release for an already archived Claude session', async () => {
+  test('keeps runtime files for an already archived Claude session', async () => {
     const path = join(dir, 'acct-a/scope-1/local_a1.json');
     const root = join(dir, 'prepared');
     mkdirSync(join(root, '.git'), { recursive: true });
@@ -800,8 +815,8 @@ describe('claude-desktop adapter against the app session records', () => {
       expect(
         await adapter([]).archive!({ adapter: 'claude-desktop', id: 'local_a1' }, () => null)
       ).toEqual({ ok: true, value: { archived: false } });
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
     } finally {
       await sandbox.releaseWorkerSandbox(root);
     }
@@ -1255,6 +1270,17 @@ describe('claude-desktop adapter against the app session records', () => {
       });
       expect(await adapter([], 1).send?.(ref, 'run the audit', context)).toMatchObject({
         ok: false,
+      });
+    });
+
+    test('a resume refused on a usage limit keeps the provider text and its reset', async () => {
+      const limit = "You've hit your weekly limit · resets 8am (America/New_York)";
+      const limited = adapter([], 1, undefined, { stderr: limit });
+      expect(await limited.send?.(ref, 'run the audit', context)).toEqual({
+        ok: false,
+        reason: 'usage_limited',
+        detail: limit,
+        retryAt: Date.UTC(1970, 0, 1, 13),
       });
     });
 
@@ -2004,6 +2030,8 @@ describe('native Desktop message confirmation', () => {
         message,
         deps
       );
+      if (!sent.ok || !sent.value.receipt) throw new Error('Missing queued receipt');
+      const receipt = { ...sent.value.receipt };
       expect(sent).toMatchObject({
         ok: true,
         value: {
@@ -2013,9 +2041,7 @@ describe('native Desktop message confirmation', () => {
         },
       });
       expect(elapsed).toBeGreaterThanOrEqual(28_000);
-      if (!sent.ok || !sent.value.receipt) throw new Error('Missing queued receipt');
       expect(sent.value.confirmedAt).toBeUndefined();
-      const receipt = sent.value.receipt;
       for (const [from, text] of [
         ['local_other', message],
         ['local_helper', 'Synthetic queued task\nDifferent tail'],

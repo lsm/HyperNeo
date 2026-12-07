@@ -1,5 +1,9 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
+import {
+  exclusiveWorkerRoot,
+  isExclusiveWorkerPath,
+} from '../drivers/exclusive-worker-workspace.ts';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -8,8 +12,13 @@ import {
   workCleanupWrites,
 } from '../../storage/repositories/work-cleanup-worker.ts';
 import { neoTodoSessionWrites } from '../../storage/repositories/neo-todo-session-repository.ts';
+import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { getDataDir } from '../data-dir.ts';
-import { folderInUse, worktreeKeptUnsaved } from '../drivers/work-placement.ts';
+import {
+  folderInUse,
+  prunePublishedWorkerHistory,
+  worktreeKeptUnsaved,
+} from '../drivers/work-placement.ts';
 import { workerWorkKey } from '../work-locations.ts';
 import { codexWorkerHome, copilotWorkerDirectory } from '../drivers/worker-directories.ts';
 import { WorkSummarySchema, type WorkRef } from '../drivers/types.ts';
@@ -31,6 +40,7 @@ import {
 import { releaseWorkCleanup } from './release.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
+const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const caller = { source: 'internal', role: 'neo', principal: NEO_TODO_RELEASE_PRINCIPAL } as const;
 const canonical = (path: string) => (existsSync(path) ? realpathSync(path) : path);
 const readDisk = (data: string) => statfs(data);
@@ -57,10 +67,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   const { db, jobQueue, jobProcessor, sessionManager, config } = context.deps;
   const invoke = (name: string, input: Record<string, unknown>) =>
     invokeOperation(sessionManager.getOperationRegistry(), name, input, caller);
-  const readOwners = (refs?: WorkRef[], folder?: string) =>
-    refs
-      ? db.gateway.call(workCleanupReads, 'owners', refs, folder)
-      : db.gateway.call(workCleanupReads, 'owners');
+  const readOwners = (refs?: WorkRef[], folder?: string, finished?: readonly WorkRef[]) =>
+    db.gateway.call(workCleanupReads, 'owners', refs, folder, finished);
+  const readFinished = async () =>
+    (
+      await Promise.all(context.neoPacks().map((pack) => pack.finishedWorktreeOwners?.() ?? []))
+    ).flat();
   type Owners = Awaited<ReturnType<typeof readOwners>>;
   const resolveOwners = async (
     owners: Owners,
@@ -71,7 +83,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       rows.push(
         ...(await Promise.all(
           owners.slice(offset, offset + 4).map(async (row) => {
-            if (row.path) return { ...row, readable: true };
+            const desktopWorker =
+              row.owner.kind === 'finished_worker' &&
+              (row.ref.adapter === 'codex-desktop' || row.ref.adapter === 'claude-desktop');
+            if (row.path && !desktopWorker) return { ...row, readable: true };
             const key = JSON.stringify([row.ref.adapter, row.ref.id]);
             if (!statuses.has(key)) statuses.set(key, invoke('work.status', { ref: row.ref }));
             const result = await statuses.get(key)!;
@@ -97,14 +112,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
   };
   const prepareSweep = (
     data: string,
-    before: Awaited<ReturnType<typeof readDisk>>
+    before: Awaited<ReturnType<typeof readDisk>>,
+    reportWithoutRemovals: boolean
   ): WorkCleanupDependencies => {
     const errors = new Set<string>();
     const list = (root: string) => children(root, errors);
-    const refs = new Map<string, WorkRef>();
+    const selected = new Map<string, { ref: WorkRef; owner: WorkOwner }>();
     const todos = new Map<string, string[]>();
     const statuses = new Map<string, ReturnType<typeof invoke>>();
     let initial: Awaited<ReturnType<typeof resolveOwners>> = [];
+    let finished: WorkRef[] = [];
     const read = new Set<string>();
     const evidenceRoot = join(data, 'work', 'evidence');
     const worktrees = new Map<string, string[]>();
@@ -172,7 +189,10 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
               [
                 ...(await readOwners(
                   matched.map(({ ref }) => ref),
-                  folder
+                  folder,
+                  matched.some(({ owner }) => owner.kind === 'finished_worker')
+                    ? await readFinished()
+                    : finished
                 )),
                 ...bound.flatMap(({ ref, todoId, state }) =>
                   ref
@@ -202,7 +222,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       read.add(folder);
       const row = owners.find(isLive) ?? owners[0];
       if (!row) return { owner: null, inUse: false, unsaved: false };
-      refs.set(folder, row.ref);
+      selected.set(folder, row);
       todos.set(
         folder,
         owners.flatMap(({ todoId }) => (todoId ? [todoId] : []))
@@ -210,11 +230,23 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       if (!row.readable) return { owner: 'unreadable', inUse: false, unsaved: false };
       const facts = { owner: row.owner, inUse: false, unsaved: false };
       if ('keep' in planWorkRelease(facts, Date.now()) || !existsSync(folder)) return facts;
+      if (row.ref.adapter === 'hyperneo' && isExclusiveWorkerPath(folder)) {
+        const claim = await db.gateway.call(
+          workStartedSessionReads,
+          'exclusiveWorkspace',
+          row.ref.id
+        );
+        if (claim?.folder === canonical(folder)) return facts;
+      }
       return { ...facts, inUse: await folderInUse(folder).catch(() => 'unreadable' as const) };
     };
     return {
       list: async () => {
-        const owned = await resolveOwners(await readOwners(), statuses);
+        finished = await readFinished();
+        const owned = await resolveOwners(
+          await readOwners(undefined, undefined, finished),
+          statuses
+        );
         initial = owned;
         const repos = [...new Set(owned.flatMap((row) => (row.repo ? [row.repo] : [])))];
         const shared = [
@@ -225,15 +257,24 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         const claude = await list(join(data, 'claude-worktrees'));
         const codex = await list(shared[0]);
         const copilot = await list(join(copilotWorkerDirectory(config.dbPath), 'worktrees'));
+        const exclusive = exclusiveWorkerRoot(data);
         const roots = [
           join(data, 'worktrees'),
+          exclusive,
           ...projects.map((project) => join(project, 'worktrees')),
           ...claude,
           ...codex,
           ...copilot,
           ...shared.slice(1),
         ];
-        const folders = (await Promise.all(roots.map(list))).flat();
+        const folders = [
+          ...(await Promise.all(roots.map(list))).flat().filter((folder) => folder !== exclusive),
+          ...owned
+            .filter(
+              ({ owner, path }) => owner.kind === 'finished_worker' && path && existsSync(path)
+            )
+            .flatMap(({ path }) => (path ? [path] : [])),
+        ];
         for (const path of [
           ...folders,
           ...owned.flatMap((row) => (row.path ? [row.path] : [])),
@@ -272,12 +313,46 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             await db.gateway.call(workCleanupWrites, 'forgetGone', [basename(folder)]);
           return true;
         }
-        const ref = refs.get(folder);
-        if (!ref) return { keep: 'unknown' };
+        const worker = selected.get(folder);
+        if (!worker) return { keep: 'unknown' };
+        const { ref, owner } = worker;
+        const session = ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
+        if (
+          session?.status !== 'archived' &&
+          owner.kind === 'finished_worker' &&
+          (owner.wasArchived ||
+            !(await readFinished()).some(
+              (finished) => finished.adapter === ref.adapter && finished.id === ref.id
+            ))
+        ) {
+          if (ref.adapter === 'hyperneo') return { keep: 'live' };
+          const outcome = await invoke('work.status', { ref });
+          const status =
+            outcome.kind === 'completed'
+              ? z.object({ ok: z.literal(true), value: WorkSummarySchema }).safeParse(outcome.value)
+              : null;
+          if (!status?.success || status.data.value.archived !== true) return { keep: 'live' };
+        }
+        if (
+          session?.status === 'archived' &&
+          session.metadata.worktreeCleanup?.removed === false &&
+          (todos.get(folder)?.length ?? 0) === 0
+        ) {
+          const receipt = await sessionManager.cleanupArchivedWorktree(ref.id);
+          return receipt?.removed ? true : { keep: receipt?.reason ?? 'archive_kept' };
+        }
         return releaseWorkCleanup(
           folder,
           todos.get(folder) ?? [],
           async () => {
+            const current =
+              ref.adapter === 'hyperneo' ? sessionManager.getSessionFromDB(ref.id) : null;
+            if (
+              current &&
+              current.status !== 'archived' &&
+              (current.metadata?.archivedWorktree || current.metadata?.worktreeCleanup)
+            )
+              return false;
             const result = await db.gateway.call(
               neoTodoSessionWrites,
               'fenceWorkerRelease',
@@ -293,6 +368,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
       },
       tell: async (digest) => {
+        const projects = await db.gateway.call(workCleanupReads, 'reclaimedProjects');
+        for (let offset = 0; offset < projects.length; offset += 4)
+          await Promise.allSettled(
+            projects.slice(offset, offset + 4).map(prunePublishedWorkerHistory)
+          );
         const after = await statfs(data);
         const now = Date.now();
         const unsaved = Object.entries(digest.kept).flatMap(([reason, folders]) =>
@@ -323,14 +403,16 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         );
         for (const folder of unsaved)
           await db.gateway.call(workCleanupWrites, 'markGone', `unsaved:${folder}`, now);
-        await context.workCleanupAttention?.({
-          kind: 'work.cleanup',
-          subject: { type: 'work_cleanup', id: 'local' },
-          since: now,
-          facts: {
-            text: `Work cleanup: removed ${digest.removed.length} folders; volume available-space change: ${(after.bavail - before.bavail) * after.bsize} bytes. Kept by reason: ${JSON.stringify(digest.kept)}.`,
-          },
-        });
+        if (reportWithoutRemovals || digest.removed.length > 0) {
+          await context.workCleanupAttention?.({
+            kind: 'work.cleanup',
+            subject: { type: 'work_cleanup', id: 'local' },
+            since: now,
+            facts: {
+              text: `Work cleanup: removed ${digest.removed.length} folders; volume available-space change: ${(after.bavail - before.bavail) * after.bsize} bytes. Kept by reason: ${JSON.stringify(digest.kept)}.`,
+            },
+          });
+        }
         for (const folder of unsaved) {
           const since = rows.get(`unsaved:${folder}`);
           if (since === undefined || now - since < 3 * DAY || rows.has(`told:${folder}`)) continue;
@@ -351,7 +433,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     };
   };
   const sweep = (superpipe({})('work.cleanup.sweep') as PipelineAPI)
-    .input('user')
+    .input(['user', 'reportWithoutRemovals'])
     .pipe(
       (user: OperationCaller | undefined) => {
         if (!user) return { value: true };
@@ -367,10 +449,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     )
     .pipe(getDataDir, undefined, 'data')
     .pipe(readDisk, 'data', 'before')
-    .pipe(prepareSweep, ['data', 'before'], 'dependencies')
+    .pipe(prepareSweep, ['data', 'before', 'reportWithoutRemovals'], 'dependencies')
     .pipe(sweepWorkCleanup, 'dependencies', 'outcome')
     .endAsync('outcome') as (
-    user?: OperationCaller
+    user: OperationCaller | undefined,
+    reportWithoutRemovals: boolean
   ) => Promise<
     Awaited<ReturnType<typeof sweepWorkCleanup>> | { accepted: false; reason: 'human_or_neo_only' }
   >;
@@ -381,11 +464,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       payload: {},
       matchPayload: {},
       activeStatuses: ['pending'],
-      runAt: Date.now() + DAY,
+      runAt: Date.now() + SWEEP_INTERVAL_MS,
     });
-  jobProcessor.register(queue, async () => {
+  jobProcessor.register(queue, async (job) => {
     try {
-      return await sweep();
+      return await sweep(undefined, job.payload.reason === 'disk');
     } finally {
       schedule();
     }
@@ -403,6 +486,6 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
       z.object({ accepted: z.literal(false), reason: z.literal('human_or_neo_only') }),
     ]),
     policy: { safetyClass: 'mutate', roles: ['neo'] },
-    execute: async (_input, user) => sweep(user),
+    execute: async (_input, user) => sweep(user, true),
   });
 }

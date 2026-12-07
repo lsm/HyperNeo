@@ -32,7 +32,7 @@ for (const llamaCppThinkingOff of [false, true]) {
       const { envVars } = provider.buildSdkConfig(model, session);
       const formatOptions = format ? { format } : undefined;
       const outputConfig = { effort: 'high', ...formatOptions };
-      for (const level of ['off', 'think24k', 'auto']) {
+      for (const level of ['off', 'high', 'auto']) {
         provider.setSessionThinkingConfig(session.sessionId, level);
         const response = await fetch(`${envVars.ANTHROPIC_BASE_URL}/v1/messages`, {
           method: 'POST',

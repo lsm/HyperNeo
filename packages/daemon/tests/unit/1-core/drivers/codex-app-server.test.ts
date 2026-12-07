@@ -16,6 +16,7 @@ import {
   connectRecoveredCodexAppServer,
   connectCodexAppServer,
   startCodexBootstrapServer,
+  syncOnCodexTurns,
 } from '../../../../src/lib/drivers/codex-app-server';
 
 describe('connectCodexAppServer', () => {
@@ -76,6 +77,24 @@ describe('connectCodexAppServer', () => {
         clientInfo: { name: 'hyperneo', title: 'HyperNeo', version: '1' },
         capabilities: { experimentalApi: true },
       });
+    } finally {
+      client.close();
+    }
+  });
+
+  test('syncOnCodexTurns syncs on turn start and completion while connected', async () => {
+    const { path } = await listen();
+    let syncs = 0;
+    const client = syncOnCodexTurns(await connectCodexAppServer(path), () => syncs++);
+    try {
+      for (const method of ['turn/started', 'item/completed', 'turn/completed'])
+        for (const peer of sockets.clients)
+          peer.send(JSON.stringify({ method, params: { threadId: 'th1', turn: { id: 't1' } } }));
+      const deadline = Date.now() + 1000;
+      while (syncs < 2 && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(syncs).toBe(2);
     } finally {
       client.close();
     }
@@ -211,6 +230,92 @@ describe('connectCodexAppServer', () => {
       off();
       configureLogger(config);
     }
+  });
+
+  test('hands a server request that reuses a pending call id to request listeners', async () => {
+    const { path } = await listen();
+    sockets.removeAllListeners('connection');
+    sockets.on('connection', (socket) => {
+      socket.on('message', (data) => {
+        const message = JSON.parse(String(data));
+        if (message.id === undefined) return;
+        if (message.method === 'thread/start')
+          socket.send(
+            JSON.stringify({
+              id: message.id,
+              method: 'item/tool/requestUserInput',
+              params: { threadId: 'th1', questions: [] },
+            })
+          );
+        socket.send(
+          JSON.stringify({
+            id: message.id,
+            result: message.method === 'thread/start' ? { thread: { id: 'th1' } } : {},
+          })
+        );
+      });
+    });
+    const client = await connectCodexAppServer(path);
+    const requests: unknown[] = [];
+    const notifications: unknown[] = [];
+    client.onRequest?.((request) => requests.push(request));
+    client.onNotification?.((notification) => notifications.push(notification));
+    try {
+      expect(await client.call('thread/start', { cwd: '/focus' })).toEqual({
+        thread: { id: 'th1' },
+      });
+      expect(requests).toEqual([
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'item/tool/requestUserInput',
+          params: { threadId: 'th1', questions: [] },
+        },
+      ]);
+      expect(notifications).toEqual([]);
+    } finally {
+      client.close();
+    }
+  });
+
+  test('an abort closes the socket and rejects a connect stuck in initialize', async () => {
+    const { path, seen } = await listen();
+    sockets.removeAllListeners('connection');
+    sockets.on('connection', (socket) => {
+      socket.on('message', (data) => seen.push(JSON.parse(String(data))));
+    });
+    const controller = new AbortController();
+    const connecting = connectCodexAppServer(path, undefined, { signal: controller.signal });
+    while (!seen.length) await new Promise((resolve) => setTimeout(resolve, 5));
+    controller.abort(new Error('observer closed'));
+    await expect(connecting).rejects.toThrow('observer closed');
+    const deadline = Date.now() + 500;
+    while (sockets.clients.size && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(sockets.clients.size).toBe(0);
+  });
+
+  test('an already aborted signal never opens a socket', async () => {
+    const { path } = await listen();
+    let connections = 0;
+    sockets.on('connection', () => connections++);
+    await expect(
+      connectCodexAppServer(path, undefined, { signal: AbortSignal.abort(new Error('gone')) })
+    ).rejects.toThrow('gone');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(connections).toBe(0);
+  });
+
+  test('reports a dropped connection to onClose', async () => {
+    const { path } = await listen();
+    let closes = 0;
+    const client = await connectCodexAppServer(path, undefined, { onClose: () => closes++ });
+    expect(closes).toBe(0);
+    for (const peer of sockets.clients) peer.terminate();
+    const deadline = Date.now() + 500;
+    while (!closes && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(closes).toBe(1);
+    client.close();
   });
 
   test('fails to connect when nothing listens on the socket', async () => {
@@ -364,6 +469,46 @@ describe('connectRecoveredCodexAppServer', () => {
     failures = [new Error('initialize failed')];
     await expect(connect()).rejects.toThrow('initialize failed');
     expect(recoveries).toBe(3);
+  });
+
+  test('passes the signal to each attempt and stops after an abort', async () => {
+    const controller = new AbortController();
+    const signals: Array<AbortSignal | undefined> = [];
+    let recoveries = 0;
+    const failure = connectRecoveredCodexAppServer(
+      async (signal) => {
+        signals.push(signal);
+        controller.abort(new Error('observer closed'));
+        throw new CodexConnectError('down');
+      },
+      async () => {
+        recoveries++;
+        return true;
+      },
+      controller.signal
+    );
+    await expect(failure).rejects.toThrow('observer closed');
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(recoveries).toBe(0);
+  });
+
+  test('gives up at the deadline while recovery stalls', async () => {
+    const signals: AbortSignal[] = [];
+    let attempts = 0;
+    const failure = connectRecoveredCodexAppServer(
+      async (signal) => {
+        attempts++;
+        if (signal) signals.push(signal);
+        throw new CodexConnectError('down');
+      },
+      () => new Promise<boolean>(() => {}),
+      undefined,
+      30
+    );
+    await expect(failure).rejects.toThrow('timed out');
+    expect(attempts).toBe(1);
+    expect(signals[0]?.aborted).toBe(true);
   });
 });
 

@@ -84,12 +84,12 @@ export class SessionScheduleRepository {
       .get(sourceKind, sourceId, since) as { fired: number; noticed: number };
   }
 
-  listRuns(scheduleId: string, limit: number): SessionScheduleRun[] {
+  listRuns(scheduleId: string, limit: number, outcome: string | null = null): SessionScheduleRun[] {
     return (
       this.db
         .prepare(`SELECT due_at, fired_at, outcome, message_id FROM session_schedule_runs
-        WHERE schedule_id = ? ORDER BY id DESC LIMIT ?`)
-        .all(scheduleId, limit) as {
+        WHERE schedule_id = ?1 AND (?2 IS NULL OR outcome = ?2) ORDER BY id DESC LIMIT ?3`)
+        .all(scheduleId, outcome, limit) as {
         due_at: number | null;
         fired_at: number;
         outcome: string;
@@ -104,10 +104,22 @@ export class SessionScheduleRepository {
     }));
   }
 
+  replaceNote(id: string, previous: string | null, note: string): boolean {
+    return (
+      this.db.run(
+        'UPDATE session_schedules SET note = ?, updated_at = ? WHERE id = ? AND note IS ?',
+        note,
+        Date.now(),
+        id,
+        previous
+      ).changes > 0
+    );
+  }
+
   recordWake(
     sessionId: string,
     messageId: string,
-    metadata: { scheduleId: string; sourceKind: string; sourceId: string },
+    metadata: { scheduleId: string; sourceKind: string; sourceId: string; title?: string | null },
     firedAt: number
   ): void {
     this.db.run(
@@ -248,12 +260,12 @@ export class SessionScheduleRepository {
       WHERE session_id = ? AND message_type = 'user' AND input_kind IN ('human', 'task')`)
       .get(target.id) as { seq: number | null };
     const asks = this.db
-      .prepare(`SELECT id, title, request, status, outcome FROM neo_asks
+      .prepare(`SELECT id, title, request, status, outcome FROM neo_matters
       WHERE session_id = ? ORDER BY id`)
       .all(target.id);
     const todos = this.db
       .prepare(`SELECT t.id, t.title, t.state, t.done_when, t.check_json
-      FROM neo_todos t JOIN neo_asks a ON a.id = t.ask_id WHERE a.session_id = ? ORDER BY t.id`)
+      FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id WHERE a.session_id = ? ORDER BY t.id`)
       .all(target.id);
     return input.seq || asks.length || todos.length
       ? JSON.stringify([input.seq, asks, todos])

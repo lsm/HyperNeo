@@ -34,9 +34,9 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   for (const id of ['open', 'closed', 'foreign']) {
-    const ask = store.openAsk({ id, projectId: null, sessionId: id === 'foreign' ? worker : root, originMessageId: null, title: 'Synthetic ask', request: 'Synthetic admission proof', createdAt: Date.now() });
+    const ask = store.openMatter({ id, projectId: null, sessionId: id === 'foreign' ? worker : root, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Synthetic admission proof', createdAt: Date.now() });
     store.addTodo(id + '-todo', ask.id, { title: 'Synthetic todo', doneWhen: 'Tracked', instruction: null, named: null, check: null }, Date.now());
-    if (id === 'closed') store.settleAsk(ask, 'done', 'Synthetic closure', Date.now());
+    if (id === 'closed') store.settleMatter(ask, 'done', 'Synthetic closure', Date.now());
   }
   const registry = app.sessionManager.getOperationRegistry();
   const caller = { sessionId: root, role: 'neo' as const };
@@ -56,7 +56,7 @@ try {
   untracked.push(await call('work.queue', { ref, message: 'Untracked next-turn work' }));
   const start = await call('work.start', { adapter: 'hyperneo', place: { machine: 'fixture', folder: join(run, 'workspace'), name: 'Synthetic' }, title: 'Synthetic new work', message: 'Synthetic work' });
   const followUp = await call('work.send', { ref, message: 'More context for the existing todo', todoId: 'open-todo' });
-  const runner = await call('neo.todo.add', { after: [], askId: 'open', title: 'Synthetic runner work', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/result.json') } }, instruction: 'Synthetic opening task', target: { verb: 'send', ref } });
+  const runner = await call('neo.todo.add', { plan: false, after: [], askId: 'open', title: 'Synthetic runner work', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/result.json') } }, instruction: 'Synthetic opening task', target: { verb: 'send', ref } });
   const continued = await call('neo.todo.continue', { todoId: runner.todo?.id, message: 'Additional synthetic context' });
   const internal = await invokeOperation(registry, 'work.send', { ref, message: 'Trusted daemon notification' }, { ...caller, source: 'internal' });
   evidence.receipts = receipts;

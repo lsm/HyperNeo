@@ -27,7 +27,7 @@ try{
  await app.db.createSession({id:root,title:'Synthetic All items',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  const db=app.db.getDatabase(),repo=new NeoRepository(db);repo.reserveBinding({sessionId:root,kind:'neo',projectId:null});assert.equal(repo.conversationId(),conversationId);
  const store=new NeoAskTodoRepository(db),askId='all-items',now=Date.now();
- store.openAsk({id:askId,title:'Synthetic All items',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history only',createdAt:now});
+ store.openMatter({id:askId,title:'Synthetic All items',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history only',createdAt:now});
  const full='## A settled decision\n\n'+('Synthetic context with **important choices**. ').repeat(60)+'\n\n| Choice | Outcome |\n| --- | --- |\n| Keep | Ready |\n\n[Safe source](https://example.test/decision)\n\n**Final detail 9098**';
  const draft={kind:'reply' as const,text:full,options:null,multiple:false,noLabel:null,yesLabel:null,document:'Literal original versions'};
  const answered=store.askQuestion('answered-long',askId,draft,now);store.answerQuestion(answered,'Keep the decision','chat',now+1);
@@ -42,8 +42,8 @@ try{
  const links=new NeoTodoSessionRepository(db);links.bind('all-todo-25',{adapter:'hyperneo',id:'all-worker'},now);links.recordRef('all-todo-25',{adapter:'hyperneo',id:'all-worker'},now,'/session/all-worker');
  const removed=store.addTodo('all-removed',askId,{title:'Removed All step',doneWhen:'Synthetic removal',check:null,instruction:null,named:null},now);
  store.updateTodo(removed,{state:'removed',reason:'Synthetic retired work'},now);
- db.prepare('UPDATE neo_asks SET outcome=? WHERE id=?').run('## Final outcome\n\nOutcome sentinel',askId);
- const history='all-history';store.openAsk({id:history,title:'Synthetic finished history',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history outside the queue',createdAt:now});
+ db.prepare('UPDATE neo_matters SET outcome=? WHERE id=?').run('## Final outcome\n\nOutcome sentinel',askId);
+ const history='all-history';store.openMatter({id:history,title:'Synthetic finished history',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history outside the queue',createdAt:now});
  for(let i=1;i<=4;i++){const todo=store.addTodo(`history-todo-${i}`,history,{title:`Finished history step ${i}`,doneWhen:'Observed synthetic result',check:null,instruction:null,named:null},now+i);store.updateTodo(todo,{state:'done',report:`History report ${i}`},now+i);}
  const past=store.askQuestion('history-answered',history,{...draft,text:'**Past question**',document:undefined},now+7);store.answerQuestion(past,'Past answer','chat',now+8);
  const entry=await hub.request<{ok:boolean;entry:{questions:{id:string;text:string}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});assert(entry.ok && entry.entry.questions.some(q=>q.id==='answered-long' && q.text===full));

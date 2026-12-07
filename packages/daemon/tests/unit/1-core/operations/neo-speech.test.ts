@@ -165,11 +165,11 @@ describe('spoken replies separate from publications', () => {
       sendStatus: 'enqueued',
     };
     expect(speech.prepareInput(sessionId, loaded).content).toBe(
-      'Check the synthetic task\n\n[listening: no]\nBefore time-consuming work, publish one short reply first: what you will do, plus a line or two of what you already know. Answer a quick question directly instead. Then continue.'
+      'Check the synthetic task\n\n[listening: no]\nPublish a linked reply to this message in this turn. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.'
     );
   });
 
-  test("a human input while listening keeps today's speech-only acknowledgment line", async () => {
+  test('a human input while listening asks for a linked reply with spoken', async () => {
     await listen();
     const loaded = {
       inputKind: 'human',
@@ -177,7 +177,7 @@ describe('spoken replies separate from publications', () => {
       sendStatus: 'enqueued',
     };
     expect(speech.prepareInput(sessionId, loaded).content).toBe(
-      'Check the synthetic task\n\n[listening: yes]\nHuman input while listening: before time-consuming work, call neo.speech.say with one short natural acknowledgment. For a quick answer, publish with spoken instead of a separate say. Then continue.'
+      'Check the synthetic task\n\n[listening: yes]\nPublish a linked reply to this message in this turn with spoken. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.'
     );
   });
 

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { getDataDir } from '../../../../src/lib/data-dir.ts';
 import { workerWritableRoots } from '../../../../src/lib/drivers/worker-sandbox.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { neoEvidencePathRefusal } from '../../../../src/lib/neo/core-todo-checks.ts';
 import { todoEvidenceFile } from '../../../../src/lib/work-locations.ts';
 import {
@@ -30,16 +30,17 @@ function setup(repository: string | null, seedPeer = true) {
   createCodingPackTables(db);
   const packs = createTodoCheckPacks(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo-a',
     originMessageId: 'm1',
     title: 'Ship it',
+    sourcePlan: null,
     request: 'Ship it',
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run(repository, 'ask');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run(repository, 'ask');
   if (repository && seedPeer)
     store.addTodo(
       'repo-context',
@@ -87,7 +88,7 @@ function setup(repository: string | null, seedPeer = true) {
   );
   const add = operations.find((op) => op.name === 'neo.todo.add')!;
   const edit = operations.find((op) => op.name === 'neo.todo.edit')!;
-  const open = createNeoAskRecordOperations(
+  const open = createNeoMatterRecordOperations(
     store,
     new NeoTodoSessionRepository(db),
     controls,
@@ -112,9 +113,11 @@ function setup(repository: string | null, seedPeer = true) {
     add: async (params: Record<string, unknown>) =>
       (await add.execute(
         add.inputSchema.parse({
+          plan: false,
           after: [],
           askId: 'ask',
           title: 'Prove it',
+          instruction: 'Do the step.',
           check: { pack: 'core', kind: 'evidence', params },
         }),
         owner
@@ -182,10 +185,18 @@ describe('neo.todo.add evidence paths', () => {
     });
     const result = await open({
       title: 'New work',
+      sourcePlan: null,
       request: 'New work',
       todos: [
-        { after: [], title: 'First', check: evidence({ path: '/visible/result.md' }) },
         {
+          plan: false,
+          after: [],
+          title: 'First',
+          instruction: 'Do the step.',
+          check: evidence({ path: '/visible/result.md' }),
+        },
+        {
+          plan: false,
           after: [],
           title: 'Second',
           check: evidence({ path: join(userFolder, 'proof.md') }),
@@ -206,7 +217,7 @@ describe('neo.todo.add evidence paths', () => {
     const count = (table: string) =>
       (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
     expect(result.ok).toBe(false);
-    expect(count('neo_asks')).toBe(1);
+    expect(count('neo_matters')).toBe(1);
     expect(count('neo_todos')).toBe(0);
   });
 

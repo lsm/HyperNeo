@@ -279,7 +279,7 @@ describe('migration 289 accepted ask durability', () => {
         .getDatabase()
         .prepare('DELETE FROM migration_markers WHERE key = ?')
         .run('migration_289');
-      daemon.close();
+      await daemon.close();
       daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
       await daemon.initialize(createReactiveDatabase(daemon));
       expect(
@@ -293,7 +293,7 @@ describe('migration 289 accepted ask durability', () => {
         content: [photo],
       });
       expect(first.accepted).toBe(true);
-      daemon.close();
+      await daemon.close();
       daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
       await daemon.initialize(createReactiveDatabase(daemon));
       const repo = new NeoConversationAskRepository(daemon.getDatabase());
@@ -302,7 +302,7 @@ describe('migration 289 accepted ask durability', () => {
       );
       expect(repo.append({ ...input(), content: [photo] })).toEqual({ ...first, created: false });
     } finally {
-      daemon?.close();
+      await daemon?.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
