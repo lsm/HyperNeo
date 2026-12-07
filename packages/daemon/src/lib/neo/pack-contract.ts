@@ -158,13 +158,19 @@ export type NeoCardPolicyRequest =
         confirm?: unknown;
         archive?: unknown;
         retireWhen?: NeoTodoCheck;
+        askId?: string;
+        todoId?: string;
+        input?: string;
       };
     }
   | { kind: 'answer' | 'sweep' | 'discard'; question: NeoQuestion };
 
+export type NeoCardPolicyRejection = { kind: 'reject'; reason: string; retire?: true };
+
 export type NeoCardPolicyDecision =
   | { kind: 'scope'; askId: string; todoId: string }
-  | { kind: 'reject'; reason: string; retire?: true }
+  | { kind: 'standalone'; verify: () => Promise<NeoCardPolicyRejection | null> }
+  | NeoCardPolicyRejection
   | { kind: 'discard' };
 
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
