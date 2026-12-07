@@ -589,7 +589,9 @@ pub fn run() {
 			let hide_item = MenuItem::with_id(app, "hide", "Hide HyperNeo", true, None::<&str>)?;
 			let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
 
-			let menu = Menu::with_items(app, &[&show_item, &hide_item, &quit_item])?;
+			let servers = desktop_join::server_menu(app.handle())?;
+			let menu = Menu::with_items(app, &[&show_item, &hide_item, &servers, &quit_item])?;
+			app.manage(desktop_join::ServerMenu(servers));
 			#[cfg(all(target_os = "macos", not(debug_assertions)))]
 			if let Ok(settings) = &settings {
 				let setup = MenuItem::with_id(app, "desktop_setup", "Set up desktop control…", true, None::<&str>)?;
@@ -653,6 +655,7 @@ pub fn run() {
 						kill_sidecar(app);
 						app.exit(0);
 					}
+					id if id.starts_with("server:") => desktop_join::switch(app, id),
 					_ => {}
 				})
 				.on_tray_icon_event(|tray, event| {
