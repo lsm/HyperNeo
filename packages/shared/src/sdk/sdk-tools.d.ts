@@ -274,6 +274,8 @@ export type ArtifactOutput =
       faviconSent?: true;
       iconDropped?: true;
       audience?: string;
+      folder_audience?: "others" | "unknown";
+      outsiders_invited?: true;
       seq?: number;
       unchanged?: true;
       liveSubscription?: string;
@@ -285,10 +287,12 @@ export type ArtifactOutput =
         url: string;
         favicon?: string;
         updatedAt?: string;
+        lastViewedAt?: string;
         rel?: "mine" | "shared";
         external?: true;
         role?: "editor" | "commenter" | "reader" | "viewer";
         outsidersMayHaveWritten?: true;
+        listedKind?: string;
         pinned?: boolean;
       }[];
       truncated?: boolean;
@@ -506,7 +510,6 @@ export type ProjectsOutput =
   | {
       method: "project_info";
       notice?: string;
-      local_file?: string;
       name: string;
       description: string;
       instructions: string;
@@ -690,6 +693,7 @@ export interface ReportFindingsInput {
     short_summary?: string;
     failure_scenario: string;
     category?: string;
+    severity?: "important" | "pre_existing" | "nit";
     verdict?: "CONFIRMED" | "PLAUSIBLE";
     outcome?: "fixed" | "skipped" | "no_change_needed";
   }[];
@@ -1644,6 +1648,7 @@ export interface BashOutput {
         | "draft"
         | "auto-merge-enabled"
         | "auto-merge-disabled";
+      changed?: boolean;
     };
   };
 }
@@ -1736,6 +1741,7 @@ export interface TaskStopOutput {
 export interface NotebookEditOutput {
   new_source: string;
   old_source?: string;
+  old_cell_type?: "code" | "markdown" | "raw";
   cell_id?: string;
   cell_type: "code" | "markdown";
   language: string;
@@ -1772,6 +1778,7 @@ export interface ReportFindingsOutput {
     short_summary?: string;
     failure_scenario: string;
     category?: string;
+    severity?: "important" | "pre_existing" | "nit";
     verdict?: "CONFIRMED" | "PLAUSIBLE";
     outcome?: "fixed" | "skipped" | "no_change_needed";
   }[];
@@ -1977,6 +1984,7 @@ export interface MonitorOutput {
   taskId: string;
   timeoutMs: number;
   persistent?: boolean;
+  keptInSandboxByCheck?: boolean;
 }
 export interface ProposeSkillsOutput {
   proposalCount: number;
@@ -2007,6 +2015,12 @@ export interface CronCreateOutput {
   recurring: boolean;
   durable?: boolean;
   nextFireAt?: number;
+  maxAgeMs?: number;
+  otherOneShots?: {
+    id: string;
+    humanSchedule: string;
+    prompt: string;
+  }[];
 }
 export interface CronDeleteOutput {
   id: string;
