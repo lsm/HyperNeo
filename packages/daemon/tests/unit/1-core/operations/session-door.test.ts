@@ -181,6 +181,8 @@ describe('the session door', () => {
       'device.pair.create',
       'device.pair.pending',
       'device.pair.approve',
+      'device.pair.join.approve',
+      'device.pair.join.pending',
       'device.pair.terminal_approval.get',
       'device.pair.terminal_approval.set',
       'device.pair.reset_lockout',

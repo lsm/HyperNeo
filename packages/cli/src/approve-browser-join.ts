@@ -1,3 +1,5 @@
+import { normalizeConfirmCode, PAIR_CONFIRM_ALPHABET } from '@hyperneo/shared/pair-confirm-code';
+
 type PendingJoin = {
   requestId: string;
   browser: string | null;
@@ -7,6 +9,8 @@ type PendingJoin = {
 type Refused = { accepted: false; reason: string };
 type PendingReply = { accepted: true; pending: PendingJoin[] } | Refused;
 type ApprovalReply = { accepted: true } | Refused;
+
+const matchCodeShape = new RegExp(`^[${PAIR_CONFIRM_ALPHABET}]{4}$`);
 
 const terminalText = (value: string | null, fallback: string) =>
   value?.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim() || fallback;
@@ -44,9 +48,14 @@ export async function approveBrowserJoin(
     console.error('Approval cancelled.');
     return 1;
   }
+  const normalizedCode = normalizeConfirmCode(matchCode);
+  if (!matchCodeShape.test(normalizedCode)) {
+    console.error('Enter the four letters shown on the browser. No approval was submitted.');
+    return 1;
+  }
   const approved = (await call('device.pair.join.approve', {
     requestId: selected.requestId,
-    matchCode,
+    matchCode: normalizedCode,
   })) as ApprovalReply;
   if (!approved.accepted) {
     console.error(approved.reason);

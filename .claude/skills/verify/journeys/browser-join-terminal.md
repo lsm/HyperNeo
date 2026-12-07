@@ -16,10 +16,11 @@ No model mock or web bundle is needed for this terminal journey.
 Check that the CLI lists the active requests with browser, address and seconds
 left. Expired browser joins and phone requests stay off the list. Cancelling
 leaves the request pending. Selecting the second request and typing its code
-exits 0. Only that requester can finish, and its new credential opens the
-daemon WebSocket. A wrong code exits 1 and denies the request. An empty list
-exits 0. With terminal approval off, the command exits 1 and the request stays
-pending.
+in lowercase with a hyphen exits 0. Only that requester can finish, and its new
+credential opens the daemon WebSocket. Malformed input exits 1 and leaves the
+request pending. A wrong code in the expected format exits 1 and denies the
+request. An empty list exits 0. With terminal approval off, the command exits 1
+and the request stays pending.
 
 Expect exit 0, `passed: true` and `daemonStopped: true` in
 `browser-join-terminal.json`. The wrapper removes the synthetic data and
