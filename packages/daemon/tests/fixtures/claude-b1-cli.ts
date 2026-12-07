@@ -203,10 +203,25 @@ if (process.argv.includes('--bg')) {
     if (text.startsWith('Please archive')) {
       target.pid = 0;
       save();
-      writeFileSync(
-        recordPath(target),
-        JSON.stringify({ ...record, isArchived: true, archiveSetAtMs: Date.now() })
-      );
+      if (fault() === `delay-archive:${id}`) {
+        Bun.spawn(
+          [
+            process.execPath,
+            '-e',
+            `await Bun.sleep(6000); await Bun.write(process.argv[1], JSON.stringify({
+            ...JSON.parse(process.argv[2]), isArchived: true, archiveSetAtMs: Date.now()
+          }));`,
+            recordPath(target),
+            JSON.stringify(record),
+          ],
+          { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }
+        ).unref();
+      } else {
+        writeFileSync(
+          recordPath(target),
+          JSON.stringify({ ...record, isArchived: true, archiveSetAtMs: Date.now() })
+        );
+      }
       log({ kind: 'archive', target: id });
       process.exit(0);
     }

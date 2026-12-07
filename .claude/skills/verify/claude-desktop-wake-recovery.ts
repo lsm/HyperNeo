@@ -11,7 +11,6 @@ import {
 } from '../../../packages/daemon/src/lib/drivers/claude-desktop-adapter.ts';
 import {
   desktopHelperTitle,
-  runClaudeHelperArchive,
   runClaudeHelperUnarchive,
 } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
@@ -178,10 +177,13 @@ try {
   const replacementId = replacements[0].id!;
   const lifecycleEventsStart = readEvents().length;
   stopSession(replacementId);
-  assert.deepEqual(await runClaudeHelperArchive(lifecycleTarget, deps), {
+  const archiveRef = { adapter: 'claude-desktop', id: lifecycleTarget.sessionId };
+  writeFileSync(join(evidence, 'fault'), `delay-archive:${lifecycle}`);
+  assert.deepEqual(await rpc('neo.session.archive', archiveRef), {
     ok: true, value: { archived: true },
   });
-  assert.equal(record(lifecycle).isArchived, true);
+  const archived = await rpc<Result<WorkDetail>>('work.status', archiveRef);
+  assert(archived.ok && archived.value.archived === true, JSON.stringify(archived));
   stopSession(replacementId);
   assert.deepEqual(await runClaudeHelperUnarchive(lifecycleTarget, deps), {
     ok: true, value: { unarchived: true },
