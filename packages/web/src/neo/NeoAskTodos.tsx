@@ -778,7 +778,7 @@ export function QuestionBox({
             disabled={disabled}
             onClick={() => setConfirmDiscard(true)}
           >
-            {discard.label}
+            {t('question.daemonRemove')}
           </button>
         )}
         {discard && confirmDiscard && (
@@ -789,9 +789,9 @@ export function QuestionBox({
               setConfirmDiscard(false);
               onDiscard();
             }}
-            title={discard.label}
-            message={discard.message}
-            confirmText={discard.label}
+            title={t('question.daemonRemove')}
+            message={t('question.retired', { question: neoQuestionText(question) })}
+            confirmText={t('question.confirm')}
             cancelText={t('question.cancel')}
             isLoading={disabled}
           />

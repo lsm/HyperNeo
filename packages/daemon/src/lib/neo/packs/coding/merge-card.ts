@@ -4,18 +4,29 @@ import type { NeoCardPolicyDecision, NeoCardPolicyRequest } from '../../pack-con
 import { codingPrKey } from './pr-key.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
 
-const isMergeCheck = (check?: NeoTodoCheck | null) =>
+const isMergeCheck = (check?: NeoTodoCheck): check is NeoTodoCheck =>
   check?.pack === 'coding' && check.kind === 'pr_merged';
 
-const mergeCardCheck = (question: NeoQuestion) =>
-  question.kind === 'choice' &&
-  question.cause === NEO_BUTTON_ONLY &&
-  !question.confirm &&
-  !question.archive &&
-  !question.action &&
-  isMergeCheck(question.retireWhen)
-    ? question.retireWhen
-    : undefined;
+const hasMergeOption = (options?: readonly string[] | null) =>
+  options?.some((option) =>
+    /^(merge( now| this (pr|pull request))?|approve (the )?merge)$/i.test(option.trim())
+  );
+
+function mergeCardCheck(question: NeoQuestion) {
+  const check = question.retireWhen;
+  if (
+    question.kind !== 'choice' ||
+    question.cause !== NEO_BUTTON_ONLY ||
+    question.confirm ||
+    question.archive ||
+    question.action ||
+    !isMergeCheck(check)
+  )
+    return undefined;
+
+  const legacyApproval = !question.todoId && hasMergeOption(question.options);
+  return Object.hasOwn(check.params, 'head') || legacyApproval ? check : undefined;
+}
 
 type Scope = { askId: string; todoId: string };
 type Rejection = Extract<NeoCardPolicyDecision, { kind: 'reject' }>;
@@ -50,24 +61,25 @@ function mergeConfirmation(check: NeoTodoCheck): MergeConfirmation | null {
 const missingIdentity = reject(
   'merge_card_identity: supply one pull request URL and its full head SHA in retireWhen.params.'
 );
-const discardAction = {
-  label: 'Discard misplaced card',
-  message:
-    'Neo will be asked to reissue this card. The pull request will still require its normal approvals.',
-};
-
 export function codingMergeCardPolicy(
   tracking: Pick<CodingTodoPrRepository, 'mergeCardReceipts' | 'stageFacts'>,
   request: NeoCardPolicyRequest
 ): NeoCardPolicyDecision | null {
   if (request.kind === 'open') {
-    const { proposal, linkedCheck } = request;
-    const check = proposal.retireWhen ?? (proposal.buttonOnly ? linkedCheck : null);
-    if (proposal.kind !== 'choice' || proposal.confirm || proposal.archive || !isMergeCheck(check))
+    const { proposal } = request;
+    const check = proposal.retireWhen;
+    if (
+      proposal.kind !== 'choice' ||
+      proposal.confirm ||
+      proposal.archive ||
+      !isMergeCheck(check) ||
+      (!Object.hasOwn(check.params, 'head') &&
+        !(proposal.buttonOnly && hasMergeOption(proposal.options)))
+    )
       return null;
     if (!proposal.buttonOnly)
       return reject('button_required: a pull request approval needs a button-only choice.');
-    const identity = proposal.retireWhen && mergeConfirmation(proposal.retireWhen);
+    const identity = mergeConfirmation(check);
     return identity
       ? uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head))
       : missingIdentity;
@@ -76,7 +88,7 @@ export function codingMergeCardPolicy(
   const { question } = request;
   const check = mergeCardCheck(question);
   if (!check) return null;
-  if (request.kind === 'discard') return { kind: 'discard', action: discardAction };
+  if (request.kind === 'discard') return { kind: 'discard' };
   const identity = mergeConfirmation(check);
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
   const current = tracking.stageFacts.readHead(identity.url)?.head;

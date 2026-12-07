@@ -249,7 +249,7 @@ export function useNeo() {
       questionId,
       'neo.question.discard',
       { questionId, reason: 'Discard requested from the card' },
-      'That card could not be discarded.'
+      t('todo.controlFailed')
     );
   }
 

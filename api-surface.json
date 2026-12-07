@@ -25323,20 +25323,8 @@
                             "type": "number"
                           },
                           "discardAction": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "label": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "label",
-                              "message"
-                            ],
-                            "type": "object"
+                            "const": true,
+                            "type": "boolean"
                           },
                           "document": {
                             "type": [
@@ -28238,20 +28226,8 @@
                           "type": "number"
                         },
                         "discardAction": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "label": {
-                              "type": "string"
-                            },
-                            "message": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "label",
-                            "message"
-                          ],
-                          "type": "object"
+                          "const": true,
+                          "type": "boolean"
                         },
                         "document": {
                           "type": [
@@ -35646,20 +35622,8 @@
                       "type": "number"
                     },
                     "discardAction": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "label": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "label",
-                        "message"
-                      ],
-                      "type": "object"
+                      "const": true,
+                      "type": "boolean"
                     },
                     "document": {
                       "type": [
@@ -36441,20 +36405,8 @@
                             "type": "number"
                           },
                           "discardAction": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "label": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "label",
-                              "message"
-                            ],
-                            "type": "object"
+                            "const": true,
+                            "type": "boolean"
                           },
                           "document": {
                             "type": [
@@ -40346,20 +40298,8 @@
                         "type": "number"
                       },
                       "discardAction": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "label": {
-                            "type": "string"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "message"
-                        ],
-                        "type": "object"
+                        "const": true,
+                        "type": "boolean"
                       },
                       "document": {
                         "type": [
@@ -40919,20 +40859,8 @@
                         "type": "number"
                       },
                       "discardAction": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "label": {
-                            "type": "string"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "message"
-                        ],
-                        "type": "object"
+                        "const": true,
+                        "type": "boolean"
                       },
                       "document": {
                         "type": [
@@ -42185,20 +42113,8 @@
                     "type": "number"
                   },
                   "discardAction": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "label": {
-                        "type": "string"
-                      },
-                      "message": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "message"
-                    ],
-                    "type": "object"
+                    "const": true,
+                    "type": "boolean"
                   },
                   "document": {
                     "type": [
@@ -42838,20 +42754,8 @@
                     ]
                   },
                   "discardAction": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "label": {
-                        "type": "string"
-                      },
-                      "message": {
-                        "type": "string"
-                      }
-                    },
-                    "required": [
-                      "label",
-                      "message"
-                    ],
-                    "type": "object"
+                    "const": true,
+                    "type": "boolean"
                   },
                   "document": {
                     "type": [
@@ -43422,20 +43326,8 @@
                         "type": "number"
                       },
                       "discardAction": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "label": {
-                            "type": "string"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "message"
-                        ],
-                        "type": "object"
+                        "const": true,
+                        "type": "boolean"
                       },
                       "document": {
                         "type": [
@@ -43995,20 +43887,8 @@
                         "type": "number"
                       },
                       "discardAction": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "label": {
-                            "type": "string"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "message"
-                        ],
-                        "type": "object"
+                        "const": true,
+                        "type": "boolean"
                       },
                       "document": {
                         "type": [
@@ -44730,20 +44610,8 @@
                         "type": "number"
                       },
                       "discardAction": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "label": {
-                            "type": "string"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "message"
-                        ],
-                        "type": "object"
+                        "const": true,
+                        "type": "boolean"
                       },
                       "document": {
                         "type": [
@@ -45303,20 +45171,8 @@
                         "type": "number"
                       },
                       "discardAction": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "label": {
-                            "type": "string"
-                          },
-                          "message": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "label",
-                          "message"
-                        ],
-                        "type": "object"
+                        "const": true,
+                        "type": "boolean"
                       },
                       "document": {
                         "type": [
@@ -47888,20 +47744,8 @@
                       "type": "number"
                     },
                     "discardAction": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "label": {
-                          "type": "string"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "label",
-                        "message"
-                      ],
-                      "type": "object"
+                      "const": true,
+                      "type": "boolean"
                     },
                     "document": {
                       "type": [
@@ -48683,20 +48527,8 @@
                             "type": "number"
                           },
                           "discardAction": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "label": {
-                                "type": "string"
-                              },
-                              "message": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "label",
-                              "message"
-                            ],
-                            "type": "object"
+                            "const": true,
+                            "type": "boolean"
                           },
                           "document": {
                             "type": [

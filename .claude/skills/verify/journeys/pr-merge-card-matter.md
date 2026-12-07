@@ -12,9 +12,10 @@ The helper starts an isolated daemon on a free port, seeds a protected legacy
 card on a foreign matter with no tracking receipt. The public card projection
 provides the discard action, and the human answer operation refuses a legacy
 card without a bound head. Neo's normal retirement and attempted discard both
-refuse. A paired browser shows Discard on the legacy card. A second protected
-card has no Discard control, and the discard operation refuses it. The browser
-cancels discard once on the eligible card, then confirms it. The open card disappears. The public question reader shows the human
+refuse. A paired browser shows the localized Remove action on the legacy card. A second protected
+card has no Remove control, and the discard operation refuses it. Ordinary
+choices with headless or linked PR retirement conditions still accept answers. The browser
+cancels removal in English, then confirms it in Simplified Chinese. The open card disappears. The public question reader shows the human
 discard reason and no answer. Exactly one reissue notice is queued. The
 production merge decision still returns `needs_human_signoff` for the synthetic
 `human-merge` label and saved policy.
@@ -34,7 +35,7 @@ guard still protects it. A later head change retires that card on the sweep
 without a button press. Only the decision on the exact current tracked head is
 recorded. The merge gate still requires its saved human sign-off.
 
-Keep `receipts.json`, `discard-dialog.png`, `proof.log` and `run-status.json`.
+Keep `receipts.json`, `discard-dialog-*.png`, `proof.log` and `run-status.json`.
 Omit `--web` for the same discard through authenticated human RPC with no
 browser. The wrapper stops the daemon and removes its synthetic data. GitHub
 and provider calls are isolated. The browser exercise covers desktop web.

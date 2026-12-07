@@ -17,7 +17,5 @@ export function projectNeoCardActions<T extends NeoQuestion>(
   packs: readonly Pick<NeoPack, 'cardPolicy'>[]
 ): T {
   const decision = question.state === 'open' && neoCardPolicy(packs, { kind: 'discard', question });
-  return decision && decision.kind === 'discard'
-    ? { ...question, discardAction: decision.action }
-    : question;
+  return decision && decision.kind === 'discard' ? { ...question, discardAction: true } : question;
 }

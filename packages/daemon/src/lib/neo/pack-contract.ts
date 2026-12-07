@@ -153,19 +153,19 @@ export type NeoCardPolicyRequest =
       kind: 'open';
       proposal: {
         kind: NeoQuestion['kind'];
+        options?: readonly string[];
         buttonOnly?: boolean;
         confirm?: unknown;
         archive?: unknown;
         retireWhen?: NeoTodoCheck;
       };
-      linkedCheck?: NeoTodoCheck | null;
     }
   | { kind: 'answer' | 'sweep' | 'discard'; question: NeoQuestion };
 
 export type NeoCardPolicyDecision =
   | { kind: 'scope'; askId: string; todoId: string }
   | { kind: 'reject'; reason: string; retire?: true }
-  | { kind: 'discard'; action: NonNullable<NeoQuestion['discardAction']> };
+  | { kind: 'discard' };
 
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   buttonOnlyCard?(question: NeoQuestion): boolean;

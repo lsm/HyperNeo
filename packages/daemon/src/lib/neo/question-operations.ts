@@ -511,7 +511,7 @@ const AnswerDelivery = z.object({
 });
 
 export const NeoQuestionSchema = z.object({
-  discardAction: z.object({ label: z.string(), message: z.string() }).optional(),
+  discardAction: z.literal(true).optional(),
   retireWhen: TodoCheck.optional(),
   sourceSession: WorkerIdentitySchema.extend({
     provider: z.string(),
@@ -905,7 +905,6 @@ export function createNeoQuestionOperations(
     neoCardPolicy(policies(), {
       kind: 'open',
       proposal: input,
-      linkedCheck: !input.retireWhen && input.todoId ? store.getTodo(input.todoId)?.check : null,
     });
   const ask = (superpipe({ isRelay })('neo.question.ask') as PipelineAPI)
     .input(['input', 'caller'])

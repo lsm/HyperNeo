@@ -92,7 +92,7 @@ try {
     );
     const discardInput = { questionId: legacy.id, reason: 'Misplaced pull request approval card' };
     const shown = (await rpc('neo.ask.read', { askId: 'ask' })).entry?.questions.find((question) => question.id === legacy.id);
-    assert.equal(shown?.discardAction?.label, 'Discard misplaced card', 'the server must declare the discard action');
+    assert.equal(shown?.discardAction, true, 'the server must declare the discard action');
     const unboundAnswer = await rpc('neo.question.answer', { questionId: legacy.id, answer: 'Merge' });
     assert.match(unboundAnswer.reason ?? '', /merge_card_identity/);
     const agentDiscard = await mcp({ name: 'neo.question.discard', input: discardInput });
@@ -180,6 +180,8 @@ try {
 
     const withoutHead = await rpc('neo.question.ask', { ...input, retireWhen: oldCheck });
     assert.match(withoutHead.reason ?? '', /merge_card_identity/);
+    const invalidHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'invalid' } } });
+    assert.match(invalidHead.reason ?? '', /merge_card_identity/);
     const wrongHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'b'.repeat(40) } } });
     assert.match(wrongHead.reason ?? '', /merge_card_untracked/);
     tracking.record(waiting.id, [{ ...pr, blockers: [] }], at + 3);
@@ -217,7 +219,7 @@ try {
     assert.deepEqual(accepted.question.answer, ['Merge']);
     assert.equal(accepted.question.retireWhen?.params.head, currentHead);
     assert.deepEqual(gate(), gateBefore);
-    console.log('PASS: Web shows discard only for the eligible card, the server refuses discard on the other protected card, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
+    console.log('PASS: ordinary headless and linked choices accept answers; Web shows discard only for the eligible card, the server refuses discard on the other protected card, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);

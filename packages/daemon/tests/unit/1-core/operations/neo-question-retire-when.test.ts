@@ -740,7 +740,7 @@ test('merge approval operations enforce the tracked head and retire without cons
     );
     expect(await call('neo.question.get', { questionId: legacy.id })).toMatchObject({
       kind: 'completed',
-      value: { question: { discardAction: { label: 'Discard misplaced card' } } },
+      value: { question: { discardAction: true } },
     });
     expect(
       await call('neo.question.answer', { questionId: legacy.id, answer: 'Merge' }, human)
@@ -811,6 +811,33 @@ test('merge approval operations enforce the tracked head and retire without cons
       kind: 'completed',
       value: { ok: true, question: { askId: 'pr-matter', state: 'open', answer: null } },
     });
+    const ordinary = {
+      askId: 'pr-matter',
+      kind: 'choice',
+      text: 'Keep the existing note?',
+      options: ['Keep note'],
+    };
+    for (const input of [
+      { ...ordinary, retireWhen: { ...check, params: { urls: [url] } } },
+      { ...ordinary, retireWhen: { ...check, params: { urls: [url] } }, buttonOnly: true },
+      { ...ordinary, todoId: tracked.id, buttonOnly: true },
+    ]) {
+      expect(await call('neo.question.ask', input)).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { askId: 'pr-matter', state: 'open' } },
+      });
+      const question = store.listQuestions('pr-matter').at(-1)!;
+      expect(await call('neo.question.get', { questionId: question.id })).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: expect.not.objectContaining({ discardAction: true }) },
+      });
+      expect(
+        await call('neo.question.answer', { questionId: question.id, answer: 'Keep note' }, human)
+      ).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { answer: ['Keep note'] } },
+      });
+    }
   } finally {
     db.close();
   }
