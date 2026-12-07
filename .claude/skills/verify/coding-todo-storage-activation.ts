@@ -79,7 +79,7 @@ async function phase(reopen:boolean){
   assert.deepEqual(db.prepare('SELECT repo FROM neo_matters WHERE id=?').get('work'),{repo:null});
   const reads=[
    await method<NeoTodo>('neo.todoReads','read','getTodo',[first.id]),
-   (await method<{todos:NeoTodo[]}>('neo.askSettlementReads','read','snapshot',['work'])).todos.find(t=>t.id===first.id)!,
+   (await method<{todos:NeoTodo[]}>('neo.matterSettlementReads','read','snapshot',['work'])).todos.find(t=>t.id===first.id)!,
    (await method<{todo:NeoTodo}>('neo.todoMutationReads','read','plan',[{kind:'edit',todoId:first.id,title:'Updated'},10,[]])).todo,
    (await method<{todo:NeoTodo}>('neo.todoSessionReads','read','stopContext',[first.id])).todo,
    (await method<{todo:NeoTodo}>('neo.todoRunnerWrites','write','recompute',[first.id,first.check,{},10,{state:'no_opinion'}])).todo,

@@ -221,7 +221,7 @@ test('a stalled-only ask gets one todo reminder while the daily inventory still 
   await service.refreshDriverWork();
   expect(notes()).toHaveLength(1);
   expect(notes()[0].message.message.content).toContain('stuck');
-  expect(service.todos.listStalledAsks(clock - 2 * hour)).toHaveLength(1);
+  expect(service.todos.listStalledMatters(clock - 2 * hour)).toHaveLength(1);
 });
 
 test('a delayed refresh measures the repeat from consumption, not the later observation', async () => {

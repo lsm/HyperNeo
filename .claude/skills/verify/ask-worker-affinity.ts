@@ -102,10 +102,10 @@ try {
 
   const oldAsk = await open();
   await bind(oldAsk, 'borrow-oldest', 70);
-  world.store.settleAsk(world.store.getAsk(oldAsk)!, 'done', 'Observed', 100);
+  world.store.settleMatter(world.store.getAsk(oldAsk)!, 'done', 'Observed', 100);
   const recentAsk = await open();
   await bind(recentAsk, 'borrow-recent', 80);
-  world.store.settleAsk(world.store.getAsk(recentAsk)!, 'done', 'Observed', 200);
+  world.store.settleMatter(world.store.getAsk(recentAsk)!, 'done', 'Observed', 200);
   const newAsk = await open();
   candidates = ['borrow-recent', 'borrow-oldest'].map(worker);
   await start(newAsk, 'New matter', 'fresh-0');

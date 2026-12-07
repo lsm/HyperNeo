@@ -445,7 +445,7 @@ test.each([3, 4, 20, 21])(
         );
         service.todos.updateTodo(todo, { state: 'done', report: 'x'.repeat(500) }, i);
       }
-      if (i === 0) service.todos.settleAsk(ask, 'done', 'Synthetic outcome', i);
+      if (i === 0) service.todos.settleMatter(ask, 'done', 'Synthetic outcome', i);
     }
     const [rpc, mcp] = (
       await Promise.all([

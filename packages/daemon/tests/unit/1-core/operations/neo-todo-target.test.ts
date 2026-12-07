@@ -234,7 +234,7 @@ describe('todo target identity at the MCP add door', () => {
       beforeLookup: (todos) => {
         const ask = todos.getAsk('ask')!;
         if (ask.status === 'open')
-          todos.settleAsk(ask, 'done', 'Settled during lookup', Date.now());
+          todos.settleMatter(ask, 'done', 'Settled during lookup', Date.now());
       },
     });
     try {

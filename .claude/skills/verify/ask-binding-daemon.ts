@@ -155,7 +155,7 @@ try {
     const claim = NeoAskTodoRepository.prototype.claimNeoInputMatter;
     NeoAskTodoRepository.prototype.claimNeoInputMatter = async function(request) {
       if (request.matterId === askId) {
-        if (kind === 'settled') store.settleAsk(store.getAsk(askId)!, 'dropped', 'Synthetic settlement', Date.now());
+        if (kind === 'settled') store.settleMatter(store.getAsk(askId)!, 'dropped', 'Synthetic settlement', Date.now());
         if (kind === 'missing') db.prepare('DELETE FROM neo_matters WHERE id = ?').run(askId);
         if (kind === 'foreign') db.prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?').run('neo:synthetic-other', askId);
       }

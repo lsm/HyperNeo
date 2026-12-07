@@ -203,7 +203,7 @@ describe('Atomic todo mutation commits', () => {
   test.each(['done', 'dropped'] as const)(
     'a %s ask returns an unchanged successful receipt',
     async (status) => {
-      store.settleAsk(store.getAsk('ask')!, status, 'Human settled it', 2);
+      store.settleMatter(store.getAsk('ask')!, status, 'Human settled it', 2);
       const before = snapshot();
       expect(await commit({ kind: 'edit', todoId: 'first', title: 'Ignored' })).toMatchObject({
         ok: true,

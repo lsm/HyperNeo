@@ -9,7 +9,7 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
-type Snapshot = { ask: NeoAsk; todos: NeoTodo[] };
+type Snapshot = { matter: NeoAsk; todos: NeoTodo[] };
 type Receipt =
   | { ok: false; reason: string }
   | ({ ok: true; refs: { todoId: string; ref: WorkRef | null }[]; records?: string[] } & Snapshot);
@@ -66,9 +66,9 @@ describe('Data-only atomic ask settlement', () => {
   });
   const run = <T>(name: string, method: string, args: unknown[]) =>
     gateway.run(DB_OPS.get(name) as DbOp<unknown, T>, { method, args });
-  const settle = (status: 'done' | 'dropped' = 'done', askId = 'ask') =>
-    run<Receipt>('neo.askSettlementWrites', 'settle', [
-      { askId, status, outcome: 'Closed by the human' },
+  const settle = (status: 'done' | 'dropped' = 'done', matterId = 'ask') =>
+    run<Receipt>('neo.matterSettlementWrites', 'settle', [
+      { matterId, status, outcome: 'Closed by the human' },
       10,
     ]);
   const snapshot = () => ({
@@ -120,7 +120,7 @@ describe('Data-only atomic ask settlement', () => {
   test('a todo added after the snapshot prevents done inside the writer transaction', async () => {
     for (const todo of store.listTodos('ask'))
       store.updateTodo(todo, { state: 'done', evidence: 'Observed' }, 3);
-    await run<Snapshot>('neo.askSettlementReads', 'snapshot', ['ask']);
+    await run<Snapshot>('neo.matterSettlementReads', 'snapshot', ['ask']);
     store.addTodo(
       'late',
       'ask',
@@ -143,8 +143,8 @@ describe('Data-only atomic ask settlement', () => {
     const report = 'Entire work 🦊\n'.repeat(20000);
     store.updateTodo(store.getTodo('first')!, { report }, 3);
     const before = snapshot();
-    expect(await run<Snapshot>('neo.askSettlementReads', 'snapshot', ['ask'])).toMatchObject({
-      ask: { status: 'open' },
+    expect(await run<Snapshot>('neo.matterSettlementReads', 'snapshot', ['ask'])).toMatchObject({
+      matter: { status: 'open' },
       todos: [{ id: 'first', report }, {}],
     });
     expect(snapshot()).toEqual(before);
@@ -176,7 +176,7 @@ describe('Data-only atomic ask settlement', () => {
       for (const todo of store.listTodos('ask'))
         store.writeTodo(todo, { state, reason: 'Explicitly ended', evidence: 'Recorded' }, 3);
       const before = store.listTodos('ask');
-      expect(await settle()).toMatchObject({ ok: true, ask: { status: 'done' }, todos: before });
+      expect(await settle()).toMatchObject({ ok: true, matter: { status: 'done' }, todos: before });
       expect(store.listTodos('ask')).toEqual(before);
       expect(store.getQuestion('card')?.state).toBe('retired');
     }
@@ -205,7 +205,7 @@ describe('Data-only atomic ask settlement', () => {
     }
   );
   test('the writer checks current state instead of an earlier snapshot', async () => {
-    await run<Snapshot>('neo.askSettlementReads', 'snapshot', ['ask']);
+    await run<Snapshot>('neo.matterSettlementReads', 'snapshot', ['ask']);
     store.updateTodo(store.getTodo('first')!, { state: 'done', evidence: 'New evidence' }, 4);
     const before = snapshot();
     const result = await settle();
@@ -215,8 +215,8 @@ describe('Data-only atomic ask settlement', () => {
     expect(changes).toEqual([]);
   });
   test('a settled ask rejects a stale plan without changing its existing outcome', async () => {
-    await run<Snapshot>('neo.askSettlementReads', 'snapshot', ['ask']);
-    store.settleAsk(store.getAsk('ask')!, 'dropped', 'Earlier decision', 4);
+    await run<Snapshot>('neo.matterSettlementReads', 'snapshot', ['ask']);
+    store.settleMatter(store.getAsk('ask')!, 'dropped', 'Earlier decision', 4);
     const before = snapshot();
     expect(await settle()).toEqual({ ok: false, reason: 'ask_settled: this ask is dropped.' });
     expect(snapshot()).toEqual(before);
@@ -272,7 +272,7 @@ describe('Data-only atomic ask settlement', () => {
     expect(store.getTodo('second')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     expect(await settle()).toMatchObject({
       ok: true,
-      ask: { status: 'done', outcome: 'Closed by the human' },
+      matter: { status: 'done', outcome: 'Closed by the human' },
       todos: [],
       refs: [],
     });

@@ -87,7 +87,7 @@ try {
     'SELECT ref,actual_model,sent_opening FROM neo_todo_sessions WHERE todo_id=?'
   );
   const receipt = readReceipt.get(todoId);
-  assert(dispatched.askOpen);
+  assert(dispatched.matterOpen);
   assert.equal(dispatched.todo?.id, todoId);
   assert.equal(JSON.parse(String(receipt?.ref)).id, 'bun-worker');
   assert.equal(receipt?.actual_model, 'synthetic-model');

@@ -743,7 +743,7 @@ describe('Writer-backed todo operation activation', () => {
   });
 
   test('a settled ask stays a successful no-op without stop, announce or dispatch', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'done', 'Human settled it', 2);
+    store.settleMatter(store.getAsk('ask')!, 'done', 'Human settled it', 2);
     expect(await call('neo.todo.done', { todoId: 'first', reason: 'Ignored' })).toMatchObject({
       ok: true,
       todo: { worker: null },

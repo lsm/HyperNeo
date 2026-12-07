@@ -306,7 +306,7 @@ describe('Runtime runner commits before external effects', () => {
   });
 
   test('a settled ask returns a successful no-op receipt without dispatch or notice', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'done', 'Settled', 2);
+    store.settleMatter(store.getAsk('ask')!, 'done', 'Settled', 2);
     const before = snapshot();
     expect(await runner.start('first')).toEqual({
       ok: true,

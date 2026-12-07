@@ -46,11 +46,11 @@ import { taskSchedulePauseWrites } from '../repositories/task-schedule-pause-wri
 import { taskScheduleDeleteWrites } from '../repositories/task-schedule-delete-write.ts';
 import { neoPublicationWrites } from '../repositories/neo-publication-repository.ts';
 import {
-  neoAskSettlementReads,
-  neoAskSettlementWrites,
-  neoAskTurnedSettleReads,
-  neoAskTurnedSettleWrites,
-} from '../repositories/neo-ask-settlement.ts';
+  neoMatterSettlementReads,
+  neoMatterSettlementWrites,
+  neoMatterTurnedSettleReads,
+  neoMatterTurnedSettleWrites,
+} from '../repositories/neo-matter-settlement.ts';
 import { neoTodoMutationReads } from '../repositories/neo-todo-mutation-planning.ts';
 import { neoTodoMutations } from '../repositories/neo-todo-mutation-commit.ts';
 import { neoTodoRunnerWrites } from '../repositories/neo-todo-runner-state.ts';
@@ -290,10 +290,10 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     oxapSessionModelReads,
     workerOwnershipFacts,
     workerOwnershipWrites,
-    neoAskSettlementReads,
-    neoAskSettlementWrites,
-    neoAskTurnedSettleReads,
-    neoAskTurnedSettleWrites,
+    neoMatterSettlementReads,
+    neoMatterSettlementWrites,
+    neoMatterTurnedSettleReads,
+    neoMatterTurnedSettleWrites,
     desktopTodosRead,
     desktopContextHandoffReads,
     desktopContextHandoffWrites,

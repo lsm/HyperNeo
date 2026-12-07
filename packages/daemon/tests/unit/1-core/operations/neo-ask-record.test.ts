@@ -363,7 +363,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const question = store.listQuestions(opened.ask.id)[0];
     store.answerQuestion(question, 'yes', 'button', 2);
     store.openAsk({ ...opened.ask, id: 'settled-proposal-child', parentId: opened.ask.id });
-    store.settleAsk(store.getAsk(opened.ask.id)!, 'done', 'Finished', 3);
+    store.settleMatter(store.getAsk(opened.ask.id)!, 'done', 'Finished', 3);
     const retry = await call('neo.ask.propose', { ...input, todos: opening.todos }, turn('retry'));
     expect(retry).toMatchObject({ ok: true, records: [expect.stringContaining('ask_settled:')] });
     expect(store.listTodos(opened.ask.id)).toEqual([]);
@@ -676,7 +676,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     ] as OperationCaller[])
       expect(await h.legacyCall('neo.ask.outcome', input, caller)).toMatchObject({ ok: false });
     expect(h.store.getAsk(opened.ask.id)?.outcome).toBeNull();
-    h.store.settleAsk(h.store.getAsk(opened.ask.id)!, 'done', 'Finished', 3);
+    h.store.settleMatter(h.store.getAsk(opened.ask.id)!, 'done', 'Finished', 3);
     expect(await h.legacyCall('neo.ask.outcome', input, turn('m3'))).toMatchObject({ ok: false });
     expect(h.store.getAsk(opened.ask.id)?.outcome).toBe('Finished');
   });
@@ -977,7 +977,7 @@ describe('ask topics', () => {
         { source: 'mcp', role: 'neo', sessionId: 'neo-other' }
       )
     ).toMatchObject({ ok: false });
-    h.store.settleAsk(h.store.getAsk(opened.ask.id)!, 'done', 'Sent', 4);
+    h.store.settleMatter(h.store.getAsk(opened.ask.id)!, 'done', 'Sent', 4);
     expect(
       await h.call('neo.ask.topic', { askId: opened.ask.id, topic: '邮件' }, turn('m4'))
     ).toEqual({ ok: false, reason: 'ask_settled: this ask is done.' });
@@ -1000,7 +1000,7 @@ describe('ask topics', () => {
     const lower = await open('k ids', 'm2');
     const settled = await open('Kids', 'm3');
     const home = await open('Home', 'm4');
-    h.store.settleAsk(h.store.getAsk(settled.id)!, 'done', 'Done', 5);
+    h.store.settleMatter(h.store.getAsk(settled.id)!, 'done', 'Done', 5);
     const before = h.store.getAsk(settled.id)!.updatedAt;
 
     expect(
