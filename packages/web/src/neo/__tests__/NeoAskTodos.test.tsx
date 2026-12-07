@@ -2,9 +2,9 @@ import type { NeoAskEntry, NeoQuestionEntry, NeoTodoEntry } from '@hyperneo/shar
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectionManager } from '../../lib/connection-manager.ts';
-import { locale } from '../../lib/i18n/index.ts';
+import { locale, t } from '../../lib/i18n/index.ts';
 import * as clipboard from '../../lib/utils.ts';
-import { NeoAskTodos, neoQuestionAnswerLabel } from '../NeoAskTodos.tsx';
+import { NeoAskTodos, QuestionBox, neoQuestionAnswerLabel } from '../NeoAskTodos.tsx';
 import { neoAskEntriesInOrder, neoAskEntryGroup, neoDonePageMerge } from '../neo-asks.ts';
 import { neoRelativeTime } from '../neo-time.ts';
 import guidanceQuestions from './fixtures/question-guidance.json';
@@ -1469,6 +1469,37 @@ describe('neoQuestionAnswerLabel', () => {
 });
 
 describe('NeoAskTodos open cards', () => {
+  it('localizes the discard capability declared by the server', () => {
+    const protectedChoice = question('protected', {
+      kind: 'choice',
+      options: ['Keep working'],
+      cause: 'button-only',
+    });
+    const onDiscard = vi.fn();
+    const view = render(
+      <QuestionBox question={protectedChoice} onAnswer={vi.fn()} onDiscard={onDiscard} />
+    );
+    const remove = t('question.daemonRemove');
+    expect(view.getByRole('button', { name: 'Keep working' })).toBeDefined();
+    expect(view.queryByRole('button', { name: remove })).toBeNull();
+
+    view.rerender(
+      <QuestionBox
+        question={{ ...protectedChoice, discardAction: true }}
+        onAnswer={vi.fn()}
+        onDiscard={onDiscard}
+      />
+    );
+    fireEvent.click(view.getByRole('button', { name: remove }));
+    const dialog = view.getByRole('dialog', { name: remove });
+    expect(
+      within(dialog).getByText(t('question.retired', { question: protectedChoice.text }))
+    ).toBeDefined();
+    expect(onDiscard).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: t('question.confirm') }));
+    expect(onDiscard).toHaveBeenCalledOnce();
+  });
+
   it('shows the newest unanswered card first and held cards last', () => {
     const app = render(
       <NeoAskTodos

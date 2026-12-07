@@ -22,6 +22,10 @@ export function dialableHost(bindHost: string): string {
   return bindHost;
 }
 
+export function runtimeUrl(bindHost: string, port: number): string {
+  return `http://${dialableHost(bindHost)}:${port}`;
+}
+
 function descriptorFilePath(dataDir: string): string {
   return join(dataDir, 'runtime.json');
 }
@@ -71,7 +75,7 @@ export function writeRuntimeDescriptor(
     pid: process.pid,
     host,
     port,
-    url: `http://${host}:${port}`,
+    url: runtimeUrl(bindHost, port),
     version: BUILD_METADATA.version,
     startedAt: Date.now(),
   };

@@ -27,6 +27,14 @@ const app = await createDaemonApp({
   verbose: false,
 });
 const evidence: Record<string, unknown> = { passed: false, port: app.server.port };
+const base = `http://127.0.0.1:${app.server.port}`;
+const post = (path: string, body: unknown) =>
+  fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: base },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(5_000),
+  });
 const cli = async (input: string, ...args: string[]) => {
   const child = Bun.spawn([process.execPath, 'packages/cli/main.ts', 'devices', ...args], {
     stdin: new TextEncoder().encode(input),
@@ -56,47 +64,59 @@ try {
     const key = Buffer.from(publicKey.export({ type: 'spki', format: 'der' }))
       .subarray(-32)
       .toString('base64url');
-    const request = async (browser: string, address: string, at = Date.now()) => {
-      const made = await app.db.gateway.call(browserJoinWrites, 'create', key, address, browser, at);
-      assert(made.ok);
-      return made;
+    type Join = { requestId: string; bindNonce: string; matchCode: string };
+    const request = async (browser: string) => {
+      const response = await post('/join/request', { browserKey: key, browser });
+      assert.equal(response.status, 200);
+      return (await response.json()) as Join;
     };
-    const complete = (made: Awaited<ReturnType<typeof request>>) => {
+    const complete = (made: Join) => {
       const secret = randomBytes(32).toString('base64url');
       const message = joinCompleteMessage(made.requestId, made.bindNonce, secretHash(secret));
       const signature = sign(null, Buffer.from(message), privateKey).toString('base64url');
-      return app.db.gateway.call(browserJoinWrites, 'complete', made.requestId, secret, signature, Date.now());
+      return post('/join/complete', { requestId: made.requestId, secret, signature });
+    };
+    const refusedCompletion = async (made: Join, error: string) => {
+      const response = await complete(made);
+      assert.equal(response.status, 403);
+      assert.equal(response.headers.has('set-cookie'), false);
+      assert.deepEqual(await response.json(), { error });
     };
 
-    const firefox = await request('Firefox on Linux', '192.0.2.10', now - 1_000);
-    const safari = await request('Safari on macOS', '192.0.2.11', now);
-    const expired = await request('Expired browser', '192.0.2.12', now - 91_000);
+    const firefox = await request('Firefox on Linux');
+    const safari = await request('Safari on macOS');
+    const expired = await app.db.gateway.call(browserJoinWrites, 'create', key, '192.0.2.12', 'Expired browser', now - 91_000);
+    assert(expired.ok);
     const phone = await app.db.gateway.call(pairingRequestWrites, 'createRequest', Date.now());
     const bound = await app.db.gateway.call(pairingRequestWrites, 'bindTicket', phone.ticket, key, 'Phone fixture', Date.now());
     assert(bound.ok);
     const cancelled = await cli('', 'approve');
     evidence.cancelledExit = cancelled.exit;
     assert.equal(cancelled.exit, 1);
-    assert.match(cancelled.out, /1\. Firefox on Linux.*192\.0\.2\.10.*s left/);
-    assert.match(cancelled.out, /2\. Safari on macOS.*192\.0\.2\.11.*s left/);
+    assert.match(cancelled.out, /^[12]\. Firefox on Linux from 127\.0\.0\.1 .*s left/m);
+    const selection = /^([12])\. Safari on macOS from 127\.0\.0\.1 .*s left/m.exec(cancelled.out)?.[1];
+    assert(selection);
     assert(!cancelled.out.includes('Expired browser'));
     for (const made of [firefox, safari, expired]) {
       assert(!cancelled.out.includes(made.matchCode));
       assert(!cancelled.out.includes(made.bindNonce));
     }
     assert(!cancelled.out.includes('Phone fixture'));
-    assert.deepEqual(await complete(safari), { ok: false, reason: 'not_approved' });
+    await refusedCompletion(safari, 'not_approved');
 
     const letters = safari.matchCode.toLowerCase();
-    const approved = await cli(`2\n${letters.slice(0, 2)}-${letters.slice(2)}\n`, 'approve');
+    const approved = await cli(`${selection}\n${letters.slice(0, 2)}-${letters.slice(2)}\n`, 'approve');
     evidence.approvedExit = approved.exit;
     assert.equal(approved.exit, 0);
     assert.match(approved.out, /Browser join approved/);
-    assert.deepEqual(await complete(firefox), { ok: false, reason: 'not_approved' });
+    await refusedCompletion(firefox, 'not_approved');
     const joined = await complete(safari);
-    assert(joined.ok, 'the selected browser can finish joining');
+    assert.equal(joined.status, 200);
+    const cookie = joined.headers.get('set-cookie');
+    assert(cookie?.includes('HttpOnly'), 'join completion must set an HttpOnly cookie');
+    evidence.joinCookieSet = true;
     const socket = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`, {
-      headers: { Authorization: `Bearer ${joined.credential}` },
+      headers: { Origin: base, Cookie: cookie.split(';')[0] },
     });
     try {
       await new Promise<void>((resolve, reject) => {
@@ -112,7 +132,7 @@ try {
     const malformed = await cli('invalid input\n', 'approve');
     evidence.malformedExit = malformed.exit;
     assert.equal(malformed.exit, 1);
-    assert.deepEqual(await complete(firefox), { ok: false, reason: 'not_approved' });
+    await refusedCompletion(firefox, 'not_approved');
     assert.match(malformed.error, /No approval was submitted/);
 
     const wrong = firefox.matchCode === 'BBBB' ? 'CCCC' : 'BBBB';
@@ -120,20 +140,20 @@ try {
     evidence.deniedExit = denied.exit;
     assert.equal(denied.exit, 1);
     assert.match(denied.error, /did not match.*denied/);
-    assert.deepEqual(await complete(firefox), { ok: false, reason: 'denied' });
+    await refusedCompletion(firefox, 'denied');
 
     const empty = await cli('', 'approve');
     evidence.emptyExit = empty.exit;
     assert.equal(empty.exit, 0);
     assert.match(empty.out, /No pending browser join requests/);
 
-    const disabled = await request('Blocked browser', '192.0.2.13');
+    const disabled = await request('Blocked browser');
     await devices.setTerminalApprovalAsync(false, 'fixture', Date.now());
     const refused = await cli(`${disabled.matchCode}\n`, 'approve');
     evidence.disabledExit = refused.exit;
     assert.equal(refused.exit, 1);
     assert.match(refused.error, /Terminal approval is off/);
-    assert.deepEqual(await complete(disabled), { ok: false, reason: 'not_approved' });
+    await refusedCompletion(disabled, 'not_approved');
     evidence.passed = true;
   } finally {
     fixture.close();

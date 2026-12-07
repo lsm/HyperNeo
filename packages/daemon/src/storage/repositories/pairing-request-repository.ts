@@ -432,6 +432,7 @@ export const pairingRequestReads = defineRepositoryOp(
     'firstDeviceOpen',
     'setupWindow',
     'pendingForApproval',
+    'joinRow',
     'terminalPendingJoins',
   ] as const
 );

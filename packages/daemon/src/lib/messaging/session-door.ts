@@ -25,6 +25,7 @@ const DOOR_OPERATIONS = new Set([
   'device.pair.terminal_approval.get',
   'device.pair.terminal_approval.set',
   'device.pair.reset_lockout',
+  'device.setup.link',
   'device.list',
   'device.revoke',
   'device.reset_human',

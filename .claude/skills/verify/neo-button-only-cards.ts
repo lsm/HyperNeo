@@ -154,7 +154,7 @@ try {
   const homeRepo = seed('legacy-home-repository');
   db.prepare("INSERT INTO neo_home_github (id, question_id, state) VALUES (1, ?, 'proposed')").run(homeRepo.id);
   const marked = await neo('neo.question.ask', { ...input, buttonOnly: true });
-  assert.equal(marked.question?.cause, 'button-only');
+  assert.equal(marked.question?.cause, 'card-button-only');
   const rule = await neo('neo.rule.ask', { requestId: 'rule', add: ['Synthetic rule.'] });
   const setting = { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/example' }, key: 'mergePolicy' };
   const proposal = {
