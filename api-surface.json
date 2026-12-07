@@ -25229,6 +25229,22 @@
                             },
                             "provider": {
                               "type": "string"
+                            },
+                            "remoteControl": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "on",
+                                    "off",
+                                    "connecting",
+                                    "refused"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -25871,6 +25887,22 @@
                               },
                               "provider": {
                                 "type": "string"
+                              },
+                              "remoteControl": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "connecting",
+                                      "refused"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -26548,6 +26580,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -27558,6 +27606,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -28153,6 +28217,22 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -28795,6 +28875,22 @@
                             },
                             "provider": {
                               "type": "string"
+                            },
+                            "remoteControl": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "on",
+                                    "off",
+                                    "connecting",
+                                    "refused"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -29600,6 +29696,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -30192,6 +30304,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -34804,6 +34932,22 @@
                             },
                             "provider": {
                               "type": "string"
+                            },
+                            "remoteControl": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "on",
+                                    "off",
+                                    "connecting",
+                                    "refused"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -35443,6 +35587,22 @@
                               },
                               "provider": {
                                 "type": "string"
+                              },
+                              "remoteControl": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "connecting",
+                                      "refused"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -36120,6 +36280,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -37130,6 +37306,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -37728,6 +37920,22 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -38367,6 +38575,22 @@
                             },
                             "provider": {
                               "type": "string"
+                            },
+                            "remoteControl": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "on",
+                                    "off",
+                                    "connecting",
+                                    "refused"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -39205,6 +39429,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -39797,6 +40037,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -42282,6 +42538,22 @@
                         },
                         "provider": {
                           "type": "string"
+                        },
+                        "remoteControl": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "on",
+                                "off",
+                                "connecting",
+                                "refused"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -42448,6 +42720,22 @@
                             },
                             "provider": {
                               "type": "string"
+                            },
+                            "remoteControl": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "on",
+                                    "off",
+                                    "connecting",
+                                    "refused"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -43093,6 +43381,22 @@
                               },
                               "provider": {
                                 "type": "string"
+                              },
+                              "remoteControl": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "connecting",
+                                      "refused"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -47014,6 +47318,22 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -47578,6 +47898,22 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -48875,6 +49211,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -49142,6 +49494,22 @@
                         },
                         "provider": {
                           "type": "string"
+                        },
+                        "remoteControl": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "on",
+                                "off",
+                                "connecting",
+                                "refused"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -49475,6 +49843,22 @@
                       },
                       "provider": {
                         "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -50087,6 +50471,22 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -50651,6 +51051,22 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -51371,6 +51787,22 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -51935,6 +52367,22 @@
                           },
                           "provider": {
                             "type": "string"
+                          },
+                          "remoteControl": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -54542,6 +54990,22 @@
                         },
                         "provider": {
                           "type": "string"
+                        },
+                        "remoteControl": {
+                          "anyOf": [
+                            {
+                              "enum": [
+                                "on",
+                                "off",
+                                "connecting",
+                                "refused"
+                              ],
+                              "type": "string"
+                            },
+                            {
+                              "type": "boolean"
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -54708,6 +55172,22 @@
                             },
                             "provider": {
                               "type": "string"
+                            },
+                            "remoteControl": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "on",
+                                    "off",
+                                    "connecting",
+                                    "refused"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -55353,6 +55833,22 @@
                               },
                               "provider": {
                                 "type": "string"
+                              },
+                              "remoteControl": {
+                                "anyOf": [
+                                  {
+                                    "enum": [
+                                      "on",
+                                      "off",
+                                      "connecting",
+                                      "refused"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  }
+                                ]
                               }
                             },
                             "required": [

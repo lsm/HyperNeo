@@ -1,14 +1,13 @@
 import {
   REMOTE_CONTROL_STATES,
+  isClaudeRemoteControlUrl,
   type RemoteControlState,
 } from '@hyperneo/shared/types/remote-control';
 import { hasNativeSessionLinkOpener, openNativeSessionLink } from '../lib/runtime-capabilities.ts';
 
 type FollowedSession =
-  | { adapter: string; link: string | null; remoteControl?: RemoteControlState }
+  | { adapter: string; link: string | null; remoteControl?: RemoteControlState | boolean }
   | { ok: false };
-
-const claudeBridge = /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]+$/;
 
 export async function openCheckedClaudeSession(
   follow: () => Promise<FollowedSession>
@@ -27,7 +26,7 @@ export async function openCheckedClaudeSession(
       state =
         REMOTE_CONTROL_STATES.find((candidate) => candidate === result.remoteControl) ??
         'unavailable';
-    if (state !== 'on' || !('link' in result) || !result.link || !claudeBridge.test(result.link))
+    if (state !== 'on' || !('link' in result) || !isClaudeRemoteControlUrl(result.link))
       return { state, opened };
     if (native) {
       const handoff = openNativeSessionLink(result.link);

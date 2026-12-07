@@ -82,7 +82,8 @@ try {
     assert(!reply.isError, JSON.stringify(reply));
     return JSON.parse(reply.content[0].text);
   };
-  new NeoAskTodoRepository(app.db.getDatabase()).openMatter({
+  const store = new NeoAskTodoRepository(app.db.getDatabase());
+  store.openMatter({
     id: 'source-ask', sessionId, projectId: null, originMessageId: null,
     title: 'Worker question', request: 'Find the linked worker', createdAt: Date.now(),
   });
@@ -118,8 +119,14 @@ try {
   assert.equal(followed.link, bridge);
   assert.equal(followed.remoteControl, 'on');
   assert.equal(requests.length, 3);
-  Object.assign(observed, { published, asked, link, refused, followed });
-  console.log('Writes completed before activation: 2. Background requests: 2. URL-free link reads: 2. New follow with confirmed URL: 1.');
+  store.questionAnswers.bind(asked.question.id, 'synthetic-todo', {
+    ...asked.question.sourceSession, remoteControl: true,
+    link: 'https://claude.ai/code/session_RetainedStale',
+  });
+  const savedCard = await invoke('neo.question.get', { questionId: asked.question.id });
+  assert.equal(savedCard.answerDelivery[0].sourceSession.link, null);
+  Object.assign(observed, { published, asked, link, refused, followed, savedCard });
+  console.log('Writes completed before activation: 2. Background requests: 2. URL-free link reads: 2. Fresh follow: 1. Stale answer route URL withheld: 1.');
 } finally {
   release.resolve();
   await app.cleanup();

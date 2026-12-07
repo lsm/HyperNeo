@@ -159,10 +159,14 @@ try {
       askId: ref.id, kind: 'reply', text: 'What should the worker do?', sourceSession: ref,
       retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
     });
-    assert(saved.ok && saved.question.sourceSession.link, JSON.stringify(saved));
+    assert(saved.ok && saved.question.sourceSession.link === null, JSON.stringify(saved));
     db.prepare('UPDATE neo_questions SET created_at = ? WHERE id = ?')
       .run(now - age * minute, saved.question.id);
     if (ref === closedCard) assert(store.answerQuestion(saved.question, 'Continue', 'chat', now));
+  }
+  for (const ref of [publication, oldPublication, card, oldCard, closedCard]) {
+    const followed = await invoke('neo.session.follow', { session: ref });
+    assert.equal(followed.remoteControl, 'on');
   }
   let sweepAt = now;
   const deps: ClaudeDesktopAdapterDeps = {
@@ -189,8 +193,10 @@ try {
     assert(result.kind === 'completed', JSON.stringify(result));
     const status = result.value as Result<WorkDetail>;
     assert(status.ok, JSON.stringify(status));
-    outcomes.push({ title: status.value.title, remoteControl: status.value.remoteControl });
-    assert.equal(status.value.remoteControl, remoteControl, status.value.title);
+    assert.equal(status.value.remoteLink, undefined);
+    const record = JSON.parse(readFileSync(join(sessionsDir, 'synthetic/account', `${ref.id}.json`), 'utf8'));
+    outcomes.push({ title: status.value.title, remoteControl: record.remoteControlUserEnabled });
+    assert.equal(record.remoteControlUserEnabled, remoteControl, status.value.title);
   }
   for (const [ref, remoteControl] of [[attachedCard, true], [attachedPublication, true], [attachedOldCard, false], [attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const)
     await observeStatus(ref, remoteControl);

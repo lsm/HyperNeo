@@ -445,7 +445,6 @@ class WorkStartedSessionReads {
            AND json_extract(source_session_json, '$.adapter') = 'claude-desktop'
            AND json_extract(source_session_json, '$.id') = ?2
            AND json_extract(source_session_json, '$.daemon') IS NULL
-           AND json_extract(source_session_json, '$.link') <> ''
          LIMIT 1`
       )
       .get(new Date(now - LINKED_PUBLICATION_MS).toISOString(), id, now - OPEN_LINKED_CARD_CAP_MS);
@@ -466,8 +465,7 @@ class WorkStartedSessionReads {
          FROM neo_questions
          WHERE state = 'open' AND created_at > ?2
            AND json_extract(source_session_json, '$.adapter') = 'claude-desktop'
-           AND json_extract(source_session_json, '$.daemon') <> ''
-           AND json_extract(source_session_json, '$.link') <> ''`
+           AND json_extract(source_session_json, '$.daemon') <> ''`
       )
       .all(new Date(now - LINKED_PUBLICATION_MS).toISOString(), now - OPEN_LINKED_CARD_CAP_MS) as (
       | { kind: 'publication'; publication: string; createdAt: string }

@@ -24,6 +24,8 @@ import {
 } from '../src/lib/drivers/work-operations.ts';
 import { invokeOperation } from '../src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../src/lib/operations/registry.ts';
+import { SessionLinkRetry } from '../src/lib/neo/session-link-retry.ts';
+import { readNeoSessionSource } from '../src/lib/neo/session-open-source.ts';
 import reconnect from '../tests/fixtures/claude-remote-control-native/reconnect-records.json';
 import turns from '../tests/fixtures/claude-remote-control-native/turns.json';
 
@@ -258,3 +260,118 @@ console.log(
     deliveryState: 'on',
   })
 );
+
+for (const viaPeer of [false, true]) {
+  for (const blocker of ['outside-turn', 'no-slot']) {
+    const work = {
+      sessionId: record.cliSessionId,
+      status: 'idle',
+      pid: 2,
+      name: target.title,
+    } as const;
+    const held = { sessionId: 'unmanaged', owner: 'desktop', status: 'waiting', pid: 3 } as const;
+    const localDeps: ClaudeDesktopAdapterDeps = {
+      ...ensureDeps,
+      processCap: 2,
+      liveSessions: async () => [
+        ...live,
+        ...(outside ? [{ ...work, owner: 'cli' as const }] : []),
+        ...(blocked ? [held] : []),
+        ...(woke ? [{ ...work, owner: 'desktop' as const }] : []),
+      ],
+      sendInbox: async (id, message) => {
+        assert.equal(id, helper.cliSessionId);
+        if (message.includes('<native_forward_request>')) {
+          assert(!outside && !blocked && !woke);
+          woke = true;
+          calls.push('wake');
+          return { ok: true, value: { delivered: true } };
+        }
+        assert(woke);
+        assert.match(message, /mcp__ccd_session_mgmt__get_session/);
+        calls.push('read');
+        writeRows(turns.on.rows, 'a');
+        return { ok: true, value: { delivered: true, receipt: turns.on.receipt } };
+      },
+    };
+    let outside = blocker === 'outside-turn';
+    let blocked = blocker === 'no-slot';
+    let woke = false;
+    const calls: string[] = [];
+    const adapter = withCheckedClaudeRemoteControl(
+      createClaudeDesktopAdapter(localDeps),
+      localDeps
+    );
+    const ownerDeps = {
+      adapters: () => [adapter],
+      daemonName: 'probe-owner',
+      remote: {
+        list: () => [],
+        invoke: async () => {
+          throw new Error('Unexpected owner forwarding');
+        },
+      },
+    };
+    const registry = createOperationRegistry(createWorkVerbOperations(ownerDeps));
+    const client = viaPeer
+      ? createOperationRegistry(
+          createWorkVerbOperations({
+            ...ownerDeps,
+            adapters: () => [],
+            daemonName: 'probe-attached',
+            remote: {
+              list: () => [{ daemonId: 'probe-owner' }],
+              invoke: (_peer, name, input) => invoke(registry, name, input),
+            },
+          })
+        )
+      : registry;
+    const worker = viaPeer ? { ...ref, daemon: 'probe-owner' } : ref;
+    const read: Parameters<typeof readNeoSessionSource>[2] = (name, input) =>
+      invokeOperation(client, name, input, context.caller);
+    const follow = async () =>
+      (await readNeoSessionSource(worker, () => null, read, true, undefined, true)).source;
+    writeRows([]);
+    const initial = await follow();
+    assert.equal(initial?.remoteControl, 'connecting');
+    assert.equal(initial.link, null);
+    assert.deepEqual(calls, []);
+    outside = false;
+    blocked = false;
+    const recovered = Promise.withResolvers<Awaited<ReturnType<typeof follow>>>();
+    const watchdog = setTimeout(() => recovered.reject(new Error('Retry did not run')), 3_000);
+    const retry = new SessionLinkRetry(
+      async () => true,
+      async () => {
+        const result = await follow();
+        recovered.resolve(result);
+        return result?.remoteControl === 'on' ? 'on' : 'connecting';
+      },
+      recovered.reject,
+      () => 20
+    );
+    try {
+      retry.observe(worker, 'connecting');
+      const result = await recovered.promise;
+      assert.equal(
+        result?.remoteControl,
+        'on',
+        JSON.stringify({ viaPeer, blocker, calls, result })
+      );
+      assert.equal(result.link, 'https://claude.ai/code/session_Probe2');
+      assert.deepEqual(calls, ['wake', 'read']);
+      console.log(
+        JSON.stringify({
+          route: viaPeer ? 'attached' : 'local',
+          blocker,
+          before: 'connecting',
+          after: 'on',
+          calls,
+        })
+      );
+    } finally {
+      clearTimeout(watchdog);
+      retry.dispose();
+    }
+  }
+}

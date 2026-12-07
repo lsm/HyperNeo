@@ -686,27 +686,34 @@ export function QuestionBox({
       <div class="neo-time-line neo-question-time">
         <span>{t((hold ? hold.held : question.heldAt) ? 'queue.onHold' : 'time.waiting')}</span>
         <NeoTime at={question.createdAt} />
-        {question.sourceSession?.link && onOpen && (
-          <span class="ml-auto flex" data-question-source>
-            {question.sourceSession.adapter === 'claude-desktop' ? (
-              <NeoPublicationSession session={question.sourceSession} onOpen={onOpen} />
-            ) : (
-              <button
-                type="button"
-                class={neoSecondaryClass}
-                aria-label={t('question.openSessionTitle', {
-                  name: question.sourceSession.name ?? question.sourceSession.id,
-                })}
-                onClick={() => onOpen(question.sourceSession!.link!, question.sourceSession!.label)}
-              >
-                <NeoSessionMark
-                  kind={neoSessionKind(question.sourceSession.adapter, question.sourceSession.link)}
-                />
-                {t('question.open')}
-              </button>
-            )}
-          </span>
-        )}
+        {question.sourceSession &&
+          (question.sourceSession.link || question.sourceSession.adapter === 'claude-desktop') &&
+          onOpen && (
+            <span class="ml-auto flex" data-question-source>
+              {question.sourceSession.adapter === 'claude-desktop' ? (
+                <NeoPublicationSession session={question.sourceSession} onOpen={onOpen} />
+              ) : (
+                <button
+                  type="button"
+                  class={neoSecondaryClass}
+                  aria-label={t('question.openSessionTitle', {
+                    name: question.sourceSession.name ?? question.sourceSession.id,
+                  })}
+                  onClick={() =>
+                    onOpen(question.sourceSession!.link!, question.sourceSession!.label)
+                  }
+                >
+                  <NeoSessionMark
+                    kind={neoSessionKind(
+                      question.sourceSession.adapter,
+                      question.sourceSession.link
+                    )}
+                  />
+                  {t('question.open')}
+                </button>
+              )}
+            </span>
+          )}
       </div>
       {question.action ? (
         <QuestionAction question={question} />
@@ -1048,13 +1055,21 @@ export function NeoAskTodos({
   }, [open, focusedItem, focusedQuestionState, focusedTodoState, knownDone.length]);
   const listed = live;
   const focused = ask.focusedSession;
+  const focusedDesktop = focused?.adapter === 'claude-desktop';
   const focusedFallback =
-    focused?.link &&
+    focused &&
+    (focused.link || focusedDesktop) &&
     onOpen &&
     !entry.questions.some(
-      (question) => question.state === 'open' && question.sourceSession?.link === focused.link
+      ({ state, sourceSession: source }) =>
+        state === 'open' &&
+        (focusedDesktop
+          ? source?.adapter === focused.adapter &&
+            source.id === focused.id &&
+            source.daemon === focused.daemon
+          : source?.link === focused.link)
     ) &&
-    !listed.some((todo) => todo.link === focused.link)
+    !listed.some((todo) => focused.link && todo.link === focused.link)
       ? focused
       : null;
   const removed = todos.filter((todo) => todo.state === 'removed');
@@ -1240,17 +1255,23 @@ export function NeoAskTodos({
       )}
       {focusedFallback && onOpen && (
         <div class="mt-3 flex justify-end" data-ask-session-open>
-          <button
-            type="button"
-            class={neoSecondaryClass}
-            aria-label={t('question.openSessionTitle', {
-              name: focusedFallback.name ?? focusedFallback.id,
-            })}
-            onClick={() => onOpen(focusedFallback.link!, focusedFallback.label)}
-          >
-            <NeoSessionMark kind={neoSessionKind(focusedFallback.adapter, focusedFallback.link)} />
-            {t('question.open')}
-          </button>
+          {focusedDesktop ? (
+            <NeoPublicationSession session={focusedFallback} onOpen={onOpen} />
+          ) : (
+            <button
+              type="button"
+              class={neoSecondaryClass}
+              aria-label={t('question.openSessionTitle', {
+                name: focusedFallback.name ?? focusedFallback.id,
+              })}
+              onClick={() => onOpen(focusedFallback.link!, focusedFallback.label)}
+            >
+              <NeoSessionMark
+                kind={neoSessionKind(focusedFallback.adapter, focusedFallback.link)}
+              />
+              {t('question.open')}
+            </button>
+          )}
         </div>
       )}
       {open && (

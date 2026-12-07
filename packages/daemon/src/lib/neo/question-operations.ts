@@ -4,7 +4,7 @@ import { planNeoTodoDraft, type NeoTodoPolicy } from './todo-operations.ts';
 import { isNeoTodoStalledCard } from './todo-state.ts';
 import { openHumanCard, replaceHumanCard, requireHumanCard } from './human-card.ts';
 import { neoDerivedId } from './derived-id.ts';
-import { WorkerIdentitySchema } from '../drivers/worker-identity-schema.ts';
+import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
 import { WorkerActionSchema, type WorkerAction } from '../desktop/worker-action.ts';
 import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
@@ -312,8 +312,7 @@ export function createNeoWorkerQuestionWriter(
           stored(card);
           return card;
         });
-        if (question?.id === id && question.sourceSession?.link)
-          linkCreated(question.sourceSession);
+        if (question?.id === id && question.sourceSession) linkCreated(question.sourceSession);
         return question
           ? { ok: true as const, question }
           : { ok: false as const, reason: rejection };
@@ -525,7 +524,7 @@ const AnswerDelivery = z.object({
   id: z.string(),
   questionId: z.string(),
   todoId: z.string(),
-  sourceSession: WorkerIdentitySchema.extend({ provider: z.string(), link: z.string().nullable() }),
+  sourceSession: WorkerOpenSourceSchema,
   answer: z.union([z.string(), z.array(z.string())]).nullable(),
   answeredBy: z.enum(['button', 'chat', 'agent']).nullable(),
   answeredAt: z.number().nullable(),
@@ -537,10 +536,7 @@ const AnswerDelivery = z.object({
 export const NeoQuestionSchema = z.object({
   discardAction: z.literal(true).optional(),
   retireWhen: TodoCheck.optional(),
-  sourceSession: WorkerIdentitySchema.extend({
-    provider: z.string(),
-    link: z.string().nullable(),
-  }).optional(),
+  sourceSession: WorkerOpenSourceSchema.optional(),
   artifacts: QuestionOutputArtifacts,
   todoId: z.string().nullable().optional(),
   document: z.string().nullable().optional(),
@@ -1286,7 +1282,7 @@ export function createNeoQuestionOperations(
             : openHumanCard(store, id, plan.ask.id, plan.draft, Date.now());
         });
         if (question && reply.context) publicationChanged(reply.context.conversationId);
-        if (question?.sourceSession?.link) linkCreated(question.sourceSession);
+        if (question?.sourceSession) linkCreated(question.sourceSession);
         return question
           ? {
               ok: true,

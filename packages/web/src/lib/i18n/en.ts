@@ -514,6 +514,9 @@ export const en = {
   'session.loadFailed': 'This chat didn’t open.',
   'session.followReady': 'Remote Control is on. Tap Open again.',
   'session.remoteControlOff': 'Open · Remote Control off',
+  'session.remoteControlConnecting': 'Open · Connecting',
+  'session.remoteControlRefused':
+    'Claude Desktop refused to turn on Remote Control for this session. Turn it on there.',
   'session.openExternalFailed': 'Could not open the session link.',
   'session.loadEarlierFailed': 'Couldn’t load earlier messages. Try again',
   'composer.stop': 'Stop',

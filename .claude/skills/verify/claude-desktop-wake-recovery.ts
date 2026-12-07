@@ -47,12 +47,13 @@ for (const [name, code] of [['gh', 1], ['ps', 0]]) {
 }
 
 const scope = join(home, 'Library/Application Support/Claude/claude-code-sessions/synthetic/account');
-function stopSession(id: string) {
+function setSession(id: string, patch: { pid?: number; remoteActive?: boolean }) {
   const statePath = join(evidence, 'native-sessions.json');
   const sessions: { id: string; pid: number }[] = JSON.parse(readFileSync(statePath, 'utf8'));
-  sessions.find((session) => session.id === id)!.pid = 0;
+  Object.assign(sessions.find((session) => session.id === id)!, patch);
   writeFileSync(statePath, JSON.stringify(sessions));
 }
+const stopSession = (id: string) => setSession(id, { pid: 0, remoteActive: false });
 
 function seed(title: string, text: string, state: 'running' | 'stopped' | 'remote', id = crypto.randomUUID()) {
   for (const [command, ...args] of [
@@ -113,17 +114,21 @@ try {
         sessionId: 'global',
         version: '1.0.0',
         timestamp: new Date().toISOString(),
-      data: { name, input: { ref: work } },
+        data: { name, input: name === 'neo.session.follow' ? { session: work } : { ref: work } },
       }));
     });
   const before = await rpc<Result<WorkDetail>>('work.status');
-  assert(before.ok && before.value.remoteControl === false, JSON.stringify(before));
-  const opened = await rpc<Result<{ delivered: boolean }>>('work.remoteControl');
-  assert(opened.ok && opened.value.delivered, JSON.stringify(opened));
+  assert(before.ok && !before.value.remoteControl && !before.value.remoteLink, JSON.stringify(before));
+  const unavailable = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
+  assert.equal(unavailable.remoteControl, 'connecting');
+  assert.equal(unavailable.link, null);
+  const opened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
+  assert.equal(opened.remoteControl, 'on');
+  assert.equal(opened.link, 'https://claude.ai/code/session_SyntheticNativeB1');
   const after = await rpc<Result<WorkDetail>>('work.status');
-  assert(after.ok && after.value.remoteControl && after.value.remoteLink, JSON.stringify(after));
+  assert(after.ok && after.value.remoteControl === 'on' && !after.value.remoteLink, JSON.stringify(after));
 
-  const readEvents = (): { kind: string; id?: string; helper?: string; text?: string }[] =>
+  const readEvents = (): { kind: string; id?: string; helper?: string; text?: string; target?: string }[] =>
     readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').trim().split('\n')
       .map((line) => JSON.parse(line));
   const events = readEvents();
@@ -142,12 +147,11 @@ try {
   console.log('Wake refusals: 1. Fresh helpers: 1. Confirmed forwards: 1. Remote Control: on.');
   const headless = seed('Worker resumed outside Desktop', 'Competing headless start', 'stopped');
   writeFileSync(join(evidence, 'fault'), 'wake-headless');
-  const refused = await rpc<Result<{ delivered: boolean }>>('work.remoteControl', {
+  const refused = await rpc<Result<{ delivered: boolean; state: string }>>('work.remoteControl', {
     ...ref,
     id: `local_${headless}`,
   });
-  assert(!refused.ok && refused.reason === 'not_delivered', JSON.stringify(refused));
-  assert.match(refused.detail, /outside Claude Desktop/);
+  assert.deepEqual(refused, { ok: true, value: { delivered: false, state: 'connecting' } });
   const helperRecord = JSON.parse(
     readFileSync(join(scope, `local_${replacements[0].id}.json`), 'utf8')
   );
@@ -195,16 +199,18 @@ try {
   assert.deepEqual(actions.map((event) => event.helper), [replacementId, replacementId]);
   console.log('Retired helpers: 4. Worker archived and reopened at the estimated cap using the same replacement.');
 
-  stopSession(target);
+  setSession(target, { remoteActive: false });
   const eventsBeforeQuitRequest = readEvents().length;
   const afterQuit = await rpc<Result<WorkDetail>>('work.status');
-  assert(afterQuit.ok && afterQuit.value.remoteControl === true);
-  assert.equal(afterQuit.value.remoteLink, after.value.remoteLink);
-  const staleRequest = await rpc<Result<{ delivered: boolean }>>('work.remoteControl');
-  assert.deepEqual(staleRequest, { ok: true, value: { delivered: false } });
-  const newNativeEvents = readEvents().length - eventsBeforeQuitRequest;
-  assert.equal(newNativeEvents, 0);
-  console.log(`Quit case: stale Remote Control link returned. Native requests: ${newNativeEvents}.`);
+  assert(afterQuit.ok && afterQuit.value.remoteControl === 'on');
+  assert.equal(afterQuit.value.remoteLink, undefined);
+  const reopened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
+  assert.equal(reopened.remoteControl, 'on');
+  assert.equal(reopened.link, 'https://claude.ai/code/session_SyntheticNativeB2');
+  const afterDisconnect = readEvents().slice(eventsBeforeQuitRequest).filter(({ target: id }) => id === target);
+  assert.deepEqual(afterDisconnect.map(({ kind }) => kind), ['rc-read', 'rc-request', 'rc-read']);
+  assert.deepEqual(record(target).bridgeSessionIds, ['session_SyntheticNativeB1', 'session_SyntheticNativeB2']);
+  console.log('Same-process disconnect: 2 fresh reads, 1 switch, old bridge retained, new bridge returned.');
 } finally {
   socket.close();
   await app.cleanup();

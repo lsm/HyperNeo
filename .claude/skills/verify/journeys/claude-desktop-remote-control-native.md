@@ -52,8 +52,10 @@ despite the retained bridge ID, expect one switch, a follow-up native read,
 and the newly appended bridge URL through the attached `work.remoteControl`
 route. `work.status` starts with unknown state and reports on after the ensure.
 Status and work delivery never expose a bridge URL in the prepared adapter.
-The proof creates no Desktop sessions or provider turns. The Open operation
-still uses its existing reader.
+The proof creates no Desktop sessions or provider turns. It also checks that
+local and attached workers stay `connecting` when blocked by an outside turn or
+a full process estimate, then recover with one wake and one read after the
+block clears.
 
 ## Exercise the checked Open action in Chromium
 
@@ -72,5 +74,7 @@ An off reply carrying a stale URL closes the reserved tab without navigating.
 A blocked popup preserves the confirmed on state and reports that no tab opened.
 A simulated native bridge gets one handoff after the check and opens no
 popup. The proof intercepts the synthetic bridge URL inside Chromium and
-records the results in `open.json`. The Neo card uses its existing action
-until the wiring slice.
+records the results in `open.json`. The same journey mounts the production
+publication control with synthetic operation replies. The first click checks
+and opens a confirmed link. A second click with a retained stale source still
+checks, closes the reserved tab on `connecting`, and never follows the stale URL.

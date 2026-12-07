@@ -111,7 +111,7 @@ import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
   startClaudeRemoteControlIdleSweep,
-  withClaudeRemoteControl,
+  withCheckedClaudeRemoteControl,
 } from '../../drivers/claude-remote-control.ts';
 import {
   createClaudeDesktopLinkHoldOperation,
@@ -550,7 +550,7 @@ function claudeDesktopAdapters(
     archiveInApp: (target) => runClaudeHelperArchive(target, deps),
     unarchiveInApp: (target) => runClaudeHelperUnarchive(target, deps),
   });
-  return [withClaudeRemoteControl(adapter, deps)];
+  return [withCheckedClaudeRemoteControl(adapter, deps)];
 }
 
 function copilotAdapters(
