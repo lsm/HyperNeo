@@ -60,6 +60,7 @@ import {
 } from './todo-dependencies.ts';
 import { isNeoTodoStartable, neoTodoFailed } from './todo-runner.ts';
 import { NEO_TODO_HOLD_RELEASED, neoTodoCovered } from './todo-state.ts';
+import { neoDesignScopeRefusal } from './todo-follow-up.ts';
 
 type Rejection = { ok: false; reason: string };
 type Gate<T> = { value: T } | { reason: Rejection };
@@ -911,6 +912,18 @@ export function createNeoTodoOperations(
           input,
           (input.hold ?? input.wait) != null ? todos.todoCards(todo) : []
         ),
+      ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      (todo: NeoTodo, input: EditPlan) => {
+        const refused = neoDesignScopeRefusal(
+          todo,
+          input.deliveryScope,
+          todos.listQuestions(todo.askId)
+        );
+        return refused ? fail(refused) : { value: todo };
+      },
       ['outcome', 'input'],
       'result:outcome'
     )

@@ -7,7 +7,11 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import { neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
-import { neoPlanCompletion, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
+import {
+  neoDesignScopeRefusal,
+  neoPlanCompletion,
+  neoRecordedPlanFacts,
+} from '../../lib/neo/todo-follow-up.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import {
   neoPlanStepLoss,
@@ -149,6 +153,16 @@ class NeoTodoMutationPlanner {
           input.kind === 'edit' && (input.hold ?? input.wait) != null
             ? requireNeoHoldCardClear(todo, input, todos.todoCards(todo))
             : { value: todo },
+        ['outcome', 'input'],
+        'result:outcome'
+      )
+      .pipe(
+        (todo: NeoTodo, input: Input) => {
+          const refused =
+            input.kind === 'edit' &&
+            neoDesignScopeRefusal(todo, input.deliveryScope, todos.listQuestions(todo.askId));
+          return refused ? { reason: { ok: false as const, reason: refused } } : { value: todo };
+        },
         ['outcome', 'input'],
         'result:outcome'
       )

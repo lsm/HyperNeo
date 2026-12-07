@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  NEO_PLAN_DESIGN_SCOPE,
   NEO_PLAN_SIGNOFF,
   neoAskPlanGap,
+  neoDesignScopeRefusal,
   neoPackPlanFacts,
   neoPlanCheckBrief,
   neoPlanCompletion,
@@ -153,7 +155,7 @@ describe('delivery scope of a merged plan with no steps', () => {
 });
 
 describe('plans recorded before delivery scope existed', () => {
-  test('a design-only plan is corrected by edit while an implementation plan stays open', () => {
+  test('only a human button press lets a legacy plan become design-only; an implementation plan stays open', () => {
     const h = setup();
     const other = h.store.openAsk({
       id: 'ask-2',
@@ -184,9 +186,35 @@ describe('plans recorded before delivery scope existed', () => {
 
     const legacy = h.store.getTodo(design.id)!;
     expect(legacy.deliveryScope).toBe('implementation');
-    const edited = planNeoTodoEdit(legacy, { todoId: design.id, deliveryScope: 'design' }, 3);
+    const cards = () => h.store.listQuestions(h.ask.id);
+    expect(neoDesignScopeRefusal(legacy, 'design', cards())).toContain('design_scope_unconfirmed');
+    const confirm = (id: string) =>
+      h.store.askQuestion(
+        id,
+        h.ask.id,
+        {
+          text: 'Is the design the whole outcome?',
+          kind: 'choice',
+          options: ['Design only'],
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          todoId: design.id,
+          cause: NEO_PLAN_DESIGN_SCOPE,
+        },
+        3
+      );
+    h.store.answerQuestion(confirm('scope-chat'), 'Design only', 'chat', 4);
+    expect(neoDesignScopeRefusal(legacy, 'design', cards())).toContain('design_scope_unconfirmed');
+    h.store.answerQuestion(confirm('scope-button'), 'Design only', 'button', 5);
+    expect(neoDesignScopeRefusal(legacy, 'design', cards())).toBeNull();
+    expect(
+      neoDesignScopeRefusal(h.store.getTodo(build.id)!, 'design', h.store.listQuestions(other.id))
+    ).toContain('design_scope_unconfirmed');
+    expect(neoDesignScopeRefusal(legacy, 'implementation', [])).toBeNull();
+    const edited = planNeoTodoEdit(legacy, { todoId: design.id, deliveryScope: 'design' }, 6);
     if ('reason' in edited) throw new Error(edited.reason.reason);
-    h.store.updateTodo(legacy, edited.value.patch, 3);
+    h.store.updateTodo(legacy, edited.value.patch, 6);
 
     expect(h.store.getTodo(design.id)?.deliveryScope).toBe('design');
     expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();

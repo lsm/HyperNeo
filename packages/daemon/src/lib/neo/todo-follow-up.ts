@@ -3,6 +3,30 @@ import type { NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
 import type { WorkRef } from '../drivers/types.ts';
 
 export const NEO_PLAN_SIGNOFF = 'plan-signoff';
+export const NEO_PLAN_DESIGN_SCOPE = 'plan-design-scope';
+
+export function neoDesignScopeRefusal(
+  todo: NeoTodo,
+  scope: NeoTodo['deliveryScope'] | undefined,
+  cards: readonly NeoQuestion[]
+): string | null {
+  if (scope !== 'design' || todo.deliveryScope === 'design') return null;
+  const confirmed = cards.some((card) => {
+    const picked = [card.answer].flat();
+    return (
+      card.cause === NEO_PLAN_DESIGN_SCOPE &&
+      card.todoId === todo.id &&
+      card.state === 'answered' &&
+      card.answeredBy === 'button' &&
+      card.options?.length === 1 &&
+      picked.length === 1 &&
+      picked[0] === card.options[0]
+    );
+  });
+  return confirmed
+    ? null
+    : `design_scope_unconfirmed: only the human can make plan ${todo.id} design-only. Ask with neo.question.ask designScope:true todoId:"${todo.id}" and one option, then edit after they press it.`;
+}
 
 type PlanFacts = {
   todo: NeoTodo;
@@ -131,7 +155,7 @@ export function neoPlanRefusal(
     if (todo.state !== 'done') return 'plan_steps_missing: Add the plan steps as dependent todos.';
     return todo.deliveryScope === 'design'
       ? null
-      : `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done. If the human confirms the design is the whole outcome, set neo.todo.edit deliveryScope:"design"; otherwise settle dropped.`;
+      : `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; after they press it, set neo.todo.edit deliveryScope:"design". Otherwise settle dropped.`;
   }
   if (through === 'steps' || todo.state === 'done') return null;
   if (!currentPlanCheck(todo, steps))

@@ -153,6 +153,17 @@ try {
         assert.equal(refused.ok, false, JSON.stringify(refused));
         assert.match(String(refused.reason), /^successor_missing/);
         if (item.legacy) {
+          const unconfirmed = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
+          assert.match(String(unconfirmed.reason), /^design_scope_unconfirmed/, JSON.stringify(unconfirmed));
+          assert.equal(store.getTodo(item.id)?.deliveryScope, 'implementation');
+          const asked = await rpc('neo.question.ask', { askId: item.id, todoId: item.id, kind: 'choice', designScope: true, options: ['Design only'], text: 'Is the merged design the whole outcome?' });
+          assert.equal(asked.ok, true, JSON.stringify(asked));
+          const card = (asked.question as { id: string; cause?: string });
+          assert.equal(card.cause, 'plan-design-scope');
+          const retired = await rpc('neo.question.retire', { questionId: card.id, reason: 'Neo decides' });
+          assert.match(String(retired.reason), /^human_decision_required/, JSON.stringify(retired));
+          const pressed = await rpc('neo.question.answer', { questionId: card.id, answer: 'Design only' });
+          assert.equal(pressed.ok, true, JSON.stringify(pressed));
           const corrected = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
           assert.equal(corrected.ok, true, JSON.stringify(corrected));
           assert.equal(store.getTodo(item.id)?.deliveryScope, 'design');
@@ -184,7 +195,7 @@ try {
   await refresh();
   assert.deepEqual(cases.filter(item => item.done && !item.legacy).map(item => store.getTodo(item.id)), observed.filter(item => { const entry = cases.find(entry => entry.id === item.id)!; return entry.done && !entry.legacy; }).map(item => item.todo));
   console.log(process.argv.includes('plan')
-    ? 'PASS: merged design-only plan settled; merged implementation plan finished its design step, refused settle with successor_missing, waited on the successor step and settled once it finished; an upgraded unscoped design plan refused settle until neo.todo.edit set deliveryScope design; exit_code=0'
+    ? 'PASS: merged design-only plan settled; merged implementation plan finished its design step, refused settle with successor_missing, waited on the successor step and settled once it finished; an upgraded unscoped design plan refused settle and an unconfirmed scope edit, Neo could not retire the scope card, and the human button press let the edit and settle pass; exit_code=0'
     : process.argv.includes('named')
     ? `PASS: named_pr_todos=${cases.length} incidental_unknown_prs=1 owned_replacements=1 public_rpc_done=${cases.length} repeat_refresh_stable=1 exit_code=0`
     : 'PASS: scheduled refresh and real RPC show passed checks as done despite old gates, while a legacy done+failed result remains failed.');

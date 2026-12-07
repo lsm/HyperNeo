@@ -41331,6 +41331,11 @@
                     ],
                     "type": "object"
                   },
+                  "designScope": {
+                    "const": true,
+                    "description": "Ask the human to confirm the plan todoId is design-only; only their button press lets neo.todo.edit set deliveryScope design.",
+                    "type": "boolean"
+                  },
                   "details": {
                     "additionalProperties": {
                       "minLength": 1,
