@@ -29,7 +29,10 @@ import { workerEngine, workerIdentity } from '@hyperneo/shared/types/worker-iden
 import { NEO_WORKER_BLOCKER, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import type { NeoAttentionEvent } from '../../../../src/lib/neo/attention/decide.ts';
+import {
+  neoAttentionUuid,
+  type NeoAttentionEvent,
+} from '../../../../src/lib/neo/attention/decide.ts';
 import type { NeoPack, NeoTodoCheckResult } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   createNeoTodoRunner,
@@ -177,6 +180,7 @@ function setup(
     if (
       'latestAt' in event.facts ||
       'focused' in event.facts ||
+      typeof event.facts.wakeKey === 'string' ||
       event.facts.cardWaitProgress === true
     )
       return reports.attend(event);
@@ -2828,6 +2832,36 @@ describe('neoTurnQuestionDue', () => {
   ])('%s', (_label, given, due) => {
     expect(neoTurnQuestionDue(question, given, 960_000)).toBe(due);
   });
+
+  test.each([
+    ['a first wait before the anchor', undefined, 0, undefined, true],
+    ['a wait after its first zero stamp', 't', 1, 0, true],
+    ['an unchanged wait', 't', 1, 1, false],
+    ['a wait rediscovered after restart', 't', 0, 1, false],
+    ['a wait after a clock change', 't', 1, 2, true],
+    ['a wait for a legacy incident', 't', 1, undefined, false],
+  ])('%s', (_label, noted, wait, notedWait, due) => {
+    const incident = { ...facts, noted, notedWait, anchor: 200, lastInputAt: 900_000 };
+    expect(neoTurnQuestionDue({ ...question, answerInApp: true, wait }, incident, 960_000)).toBe(
+      due
+    );
+  });
+});
+
+describe('native prompt wake identity', () => {
+  test('two boundaries at the same time have distinct mailbox identities', () => {
+    const event: NeoAttentionEvent = {
+      kind: 'turn.report',
+      subject: { type: 'todo', id: 'todo' },
+      since: 100,
+      facts: { question: true, text: 'Review the Codex prompt' },
+    };
+    const first = { ...event, facts: { ...event.facts, wakeKey: 'codex-wait:turn:100' } };
+    const next = { ...event, facts: { ...event.facts, wakeKey: 'codex-wait:turn:101' } };
+    const id = (wake: NeoAttentionEvent) => neoAttentionUuid(wake, 0, String(wake.facts.text));
+    expect(id(first)).not.toBe(id(next));
+    expect(id(first)).toBe(id(structuredClone(first)));
+  });
 });
 
 describe('neoTurnQuestionGone', () => {
@@ -2843,6 +2877,44 @@ describe('neoTurnQuestionGone', () => {
 
 describe('a todo session waiting on the human', () => {
   const warn = () => {};
+
+  test('a wait stamped zero after restart retries the durable wake without adding a mailbox entry', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      const question = {
+        id: 'codex-wait:turn',
+        at: 2_000,
+        wait: 2_000,
+        text: 'Review the Codex prompt',
+        actions: [],
+        answerInApp: true as const,
+      };
+      const event = {
+        kind: 'turn.report',
+        subject: { type: 'todo', id: todo.id },
+        since: question.at,
+        facts: { question: true, text: question.text, wakeKey: 'codex-wait:turn:2000' },
+      };
+      h.sessions.stageTurnQuestion(todo.id, question, 2_000, event);
+      await h.reports.attend(event);
+      h.setStatus({
+        ok: true,
+        value: {
+          status: 'needs_you',
+          lastActivityAt: 3_000,
+          turnQuestion: { ...question, at: 3_000, wait: 0 },
+        },
+      });
+      await h.runner.refresh(warn);
+      await h.runner.refresh(warn);
+      expect(h.events.filter(({ kind }) => kind === 'turn.report')).toEqual([event]);
+      expect(h.reports.wakes()).toEqual([event.facts.text]);
+    } finally {
+      h.db.close();
+    }
+  });
 
   test.each([false, true])(
     'tells Neo once with the link, holds sends, and clears when the session runs again (card %s)',

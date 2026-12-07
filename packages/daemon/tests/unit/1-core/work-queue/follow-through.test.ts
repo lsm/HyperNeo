@@ -41,4 +41,43 @@ describe('advanceFollowThrough', () => {
     expect(fresh.incident).toEqual({ since: 55 * MIN, nudges: 0, redispatched: true });
     expect(fresh.plan).toBeNull();
   });
+
+  test('a native prompt stays staged through fresh activity and a redispatch claim', () => {
+    const stage = {
+      turnQuestion: 'codex-wait:turn',
+      turnQuestionWait: 0,
+      turnQuestionWake: {
+        kind: 'turn.report',
+        subject: { type: 'todo', id: 'todo' },
+        since: 0,
+        facts: { text: 'Review the Codex prompt' },
+      },
+      turnQuestionCard: { questionId: 'codex-wait:turn', cardId: 'card' },
+      workerQuestion: {
+        kind: 'question',
+        title: 'Review the Codex prompt',
+        options: [],
+        language: 'en',
+        report: 'Review the Codex prompt',
+        fromTurn: true,
+        answerInApp: true,
+      } as const,
+    };
+    const prior = {
+      ...stage,
+      workerQuestion: { ...stage.workerQuestion, options: [] },
+      since: 0,
+      nudges: 0,
+    };
+    const fresh = advanceFollowThrough(
+      prior,
+      { since: MIN, live: 'running', idle: false },
+      MIN,
+      follow
+    );
+    expect(fresh.next).toMatchObject(stage);
+    const moving = advanceFollowThrough(fresh.next, idle(MIN), 61 * MIN, follow);
+    expect(moving.plan?.kind).toBe('redispatch');
+    expect(moving.next).toMatchObject(stage);
+  });
 });

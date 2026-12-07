@@ -119,5 +119,6 @@ export const neoAttentionUuid = (event: NeoAttentionEvent, step: number, text: s
       event.since,
       step,
       event.identityText ?? text,
+      ...(typeof event.facts.wakeKey === 'string' ? [event.facts.wakeKey] : []),
     ])
   );

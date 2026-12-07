@@ -34,7 +34,7 @@ import { PublicHandoffReference } from '../handoffs/outbox.ts';
 import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
-import type { StagedWorkerQuestion } from '../work-queue/follow-through.ts';
+import type { StagedWorkerQuestion, TurnQuestionStage } from '../work-queue/follow-through.ts';
 import {
   isNeoButtonOnlyAnswer,
   isNeoButtonOnlyCard,
@@ -163,6 +163,9 @@ export async function stageNeoWorkerQuestion(
   });
 }
 
+export const NO_STAGED_WORKER_QUESTION =
+  'no_worker_question: this todo has no worker question to relay.';
+
 export function createNeoWorkerQuestionWriter(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
@@ -171,7 +174,8 @@ export function createNeoWorkerQuestionWriter(
   stored: (question: NeoQuestion) => void = () => {},
   cause?: string,
   answerInApp = false,
-  linkCreated: (source: NeoQuestionSource) => void = () => {}
+  linkCreated: (source: NeoQuestionSource) => void = () => {},
+  turnStage?: TurnQuestionStage
 ) {
   const schema = answerInApp
     ? WorkerQuestion.extend({ options: z.array(ReportLine).max(6) })
@@ -217,6 +221,10 @@ export function createNeoWorkerQuestionWriter(
         let rejection = 'report_assignment: choose a current todo assigned to this worker.';
         const id = crypto.randomUUID();
         const question = store.writeCardReply(null, id, () => {
+          if (turnStage && !sessions.matchesTurnQuestionStage(input.todoId, turnStage)) {
+            rejection = NO_STAGED_WORKER_QUESTION;
+            return null;
+          }
           const todo = store.getTodo(input.todoId);
           const assigned = sessions.readRef(input.todoId);
           if (

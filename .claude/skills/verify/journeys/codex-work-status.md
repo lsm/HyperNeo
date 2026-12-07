@@ -33,5 +33,49 @@ the daemon must:
   reconnect between the settled reads;
 - read `done` once the turn completes, though the rollout still shows it open.
 
-`codex-work-status.json` records every read and the app-server traffic.
-Without live question publication the first settled wait has no `turnQuestion`.
+The isolated Neo follows the same thread from a todo anchored after the first
+settled wait. Its first refresh queues one native prompt wake. Relay that wake
+at mailbox handoff through `neo.question.ask` and observe an open card. After
+two prompt boundaries between reads, refresh once. Observe just the latest
+boundary being considered and dropped as covered, with the original card and
+mailbox count unchanged.
+
+Observe another boundary while the wake is held. As the signed design
+requires, the same turn still retries the stored event. Answer the card with
+`neo.question.answer` while Codex waits. With the same synced worker row,
+the next refresh sends the held event unchanged. The next status read sends
+a distinct wake for the newer boundary.
+Make Neo unavailable on a later wait while the synced row shows new activity
+and the direct status still shows `needs_you`. The ladder starts a fresh
+incident. Restore Neo and interrupt once after mailbox handoff. The original
+event is sent again with the same identity and adds only one mailbox entry.
+The helper also refreshes once while Neo remains unavailable and confirms that
+the unchanged worker row still retries the stored event.
+
+Finally let the synced row look idle long enough for redispatch. The synthetic
+Codex peer acknowledges the stop request and still reports `needs_you`. Neo
+observes a stalled todo with its original worker. When Neo becomes available,
+refresh replays the staged wake through the unchanged worker row and relay
+still opens its linked card. Repeat with `--refuse-stop` after the helper path
+and a fresh evidence directory to verify the same outcome when Codex refuses
+the stop request.
+
+The helper pauses relay after reading its source. While it waits, the runner
+sees settled `running` and clears the stage. The relay must refuse with
+`no_worker_question` when it resumes. In the reverse order, pause the runner's
+status read, commit the card through relay, then release the settled read.
+The runner must retire that card.
+
+Repeat with `--confirm-stop` and a fresh evidence directory. Codex confirms
+that the old turn is done, and the runner must clear the stage before it
+dispatches. The helper supplies the replacement worker receipt at the
+`work.start` boundary. Relay for the reassigned todo must refuse.
+Repeat with `--race-stop` to stage a new boundary during confirmation. The
+todo stays with its worker, preserves the newer stage, and reports that the
+stop was confirmed and the stage changed.
+
+`codex-work-status.json` records the RPC reads, app-server traffic, attention
+outcomes and relay result. Without the due gate, Neo misses the pre-anchor wait.
+Without staging before delivery, the relay at handoff finds no staged question.
+Without stored replay, acknowledging the first card leaves the mailbox at one
+wake.
