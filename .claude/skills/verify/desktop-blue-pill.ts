@@ -34,7 +34,7 @@ const startDaemon = () => createDaemonApp({
 });
 let app = await startDaemon();
 const mode = process.argv.at(-2);
-assert(mode === 'turn-end' || mode === 'restart-before' || mode === 'restart-after' || mode === 'missing');
+assert(mode && ['turn-end', 'restart-before', 'restart-after', 'missing', 'interrupt', 'reset'].includes(mode));
 
 const model = 'blue-pill-proof';
 const task = 'Inspect the support queue window for the red badge.';
@@ -189,7 +189,26 @@ try {
   evidence.queuedInput = follow;
   assert(!modelLog.some(({ last }) => last.includes(followUp)));
 
-  if (mode === 'restart-before') {
+  if (mode === 'interrupt') {
+    const interrupted = Promise.withResolvers<void>();
+    const unsubscribe = app.internalEventBus.subscribe(
+      'agent.interrupted',
+      () => interrupted.resolve(),
+      { sessionId: worker.id, subscriberName: 'verify.blue-pill-interrupt' }
+    );
+    try {
+      const result = await hub.request<{ accepted: boolean }>('client.interrupt', { sessionId: worker.id });
+      assert(result.accepted);
+      let finished = false;
+      void interrupted.promise.then(() => { finished = true; });
+      await until('interrupt completion', () => finished);
+    } finally {
+      unsubscribe();
+    }
+  } else if (mode === 'reset') {
+    const result = await hub.request<{ success: boolean }>('session.resetQuery', { sessionId: worker.id });
+    assert(result.success, JSON.stringify(result));
+  } else if (mode === 'restart-before') {
     await restart();
     finishOldTurn.resolve();
   } else {

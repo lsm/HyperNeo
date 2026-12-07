@@ -8,7 +8,7 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
   /absolute/fresh/evidence .claude/skills/verify/desktop-blue-pill.ts turn-end
 ```
 
-Run again with `missing`, `restart-before`, and `restart-after`. The helper
+Run again with `missing`, `interrupt`, `reset`, `restart-before`, and `restart-after`. The helper
 drives the real desktop worker SDK and operation against a scripted model on
 a free loopback port. It approves a synthetic ask, dispatches its todo and
 holds a deferred message while the model hands off. No desktop action runs.
@@ -18,6 +18,9 @@ holds a deferred message while the model hands off. No desktop action runs.
   follows the resume in the same worker and todo.
 - `missing` removes the dispatch receipt before the tool call. The model sees
   the refusal and the queued input arrives in the original SDK conversation.
+- `interrupt` and `reset` use the public RPCs after the note is saved while the
+  old model turn is still held. The worker resumes once ahead of the queued input
+  in the same daemon.
 - `restart-before` restarts the daemon with the saved handoff before the old
   turn ends. The same worker resumes once before receiving the queued input.
 - `restart-after` temporarily prevents metadata settlement, restarts the
