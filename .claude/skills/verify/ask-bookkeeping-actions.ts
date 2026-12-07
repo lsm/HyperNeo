@@ -10,8 +10,8 @@ import { recordOperationRefusal } from '../../../packages/daemon/src/storage/rep
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { createNeoAskRecordOperations } from '../../../packages/daemon/src/lib/neo/ask-record-operations.ts';
 import { createNeoWorkerQuestionWriter, createNeoQuestionOperations } from '../../../packages/daemon/src/lib/neo/question-operations.ts';
-import { createNeoAskReadOperation, createNeoDoneTodosOperation, createNeoTodoReadOperation } from '../../../packages/daemon/src/lib/neo/ask-entries.ts';
-import { createOperationRegistry, type OperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { createNeoAskReadOperations, createNeoDoneTodosOperations, createNeoTodoReadOperation } from '../../../packages/daemon/src/lib/neo/ask-entries.ts';
+import { createOperationRegistry, type OperationCaller, type OperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createDiscoveryOperations } from '../../../packages/daemon/src/lib/operations/discovery.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createNeoTodoOperations, type NeoTodoControls } from '../../../packages/daemon/src/lib/neo/todo-operations.ts';
@@ -42,7 +42,7 @@ for (const phase of ['initial', 'reopen']) {
       stop: async () => null,
       recompute: async (todo, patch) => store.updateTodo(todo, patch, Date.now()),
     };
-    const admit = (caller: Parameters<typeof createNeoAskReadOperation>[2] extends (arg: infer T) => unknown ? T : never) => ({ value: caller });
+    const admit = (caller: OperationCaller) => ({ value: caller });
     const project = async <T,>(items: readonly T[]) => [...items];
     const registry: OperationRegistry = createOperationRegistry([
       ...createDiscoveryOperations(() => registry),
@@ -54,8 +54,8 @@ for (const phase of ['initial', 'reopen']) {
 ),
       ...createNeoQuestionOperations(store, unexpected),
       ...createNeoTodoOperations(store, sessions, controls, () => packs, () => null),
-      createNeoAskReadOperation(store, () => [], admit, project),
-      createNeoDoneTodosOperation(store, sessions, () => [], admit, project),
+      ...createNeoAskReadOperations(store, () => [], admit, project),
+      ...createNeoDoneTodosOperations(store, sessions, () => [], admit, project),
       createNeoTodoReadOperation(store, sessions, admit, project),
     ]);
     const handler = createOperationMcpHandler(registry, () => ({ sessionId: 'neo', role: 'neo' }), (refusal) => gatewayFor(db).run(recordOperationRefusal, { refusal, sessionId: 'neo', at: Date.now() }));
@@ -72,7 +72,7 @@ for (const phase of ['initial', 'reopen']) {
       const mixed = await call('neo.matter.propose', {
         title: 'One cross-repo request', sourcePlan: null, request: 'Keep both repositories together',
         todos: ['first', 'second'].map((repo) => ({ plan: false, after: [],
-          title: `Work in ${repo}`, check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/synthetic/${repo}/pull/1`] } },
+          title: `Work in ${repo}`, instruction: `Check the work in ${repo}.`, check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/synthetic/${repo}/pull/1`] } },
         })),
       });
       mixedAskId = mixed.matter.id;
@@ -115,7 +115,7 @@ for (const phase of ['initial', 'reopen']) {
       store.updateTodo(unfinished, { state: 'doing', startedAt: 2 }, 2);
       const writer = createNeoWorkerQuestionWriter(store, sessions, () => 'en', async () => ({ ...ref, name: 'Worker', label: 'HyperNeo · Worker', provider: 'HyperNeo', link: null }));
       const workerQuestion = await writer(ref, { todoId: unfinished.id, kind: 'question', title: 'Which target?', options: ['First', 'Second'], language: 'en', report: 'Synthetic human decision required.' });
-      assert(workerQuestion.ok); assert.equal(store.getTodo(unfinished.id)?.blockedBy, 'needs-human');
+      assert(workerQuestion.ok); assert.equal(store.getTodo(unfinished.id)?.blockedBy, 'waiting');
       evidence.push({ beforeSettlement: store.getTodo(unfinished.id), workerQuestion });
       const closed = store.addTodo('closed', ask.id, { title: 'Closed work', doneWhen: 'Checked', instruction: null, check: null, named: null }, 1);
       const failed = store.addTodo('failed', ask.id, { title: 'Failed work', doneWhen: 'Build observed', instruction: null, check: null, named: null }, 1);
@@ -135,7 +135,7 @@ for (const phase of ['initial', 'reopen']) {
       store.openAsk({ id: 'child', parentId: ask.id, projectId: null, sessionId: ask.sessionId, originMessageId: null, title: 'Child card', sourcePlan: null, request: 'Filed work', createdAt: 1 });
       db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'child');
       store.addTodo('legacy-child-todo', 'child', { title: 'Existing child work', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/child');
-      const retry = await call('neo.matter.propose', { title: ask.title, sourcePlan: null, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
+      const retry = await call('neo.matter.propose', { title: ask.title, sourcePlan: null, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', instruction: 'Write the follow-up evidence.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
       assert.equal(retry.matter.id, ask.id); assert.equal(retry.todos.length, 4);
       assert(retry.records[0].includes('Open a new ask for it with a different title'));
 
