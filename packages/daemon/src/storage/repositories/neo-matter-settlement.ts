@@ -8,7 +8,7 @@ import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { readOpenMatterLifecycleFacts } from './neo-matter-lifecycle-facts.ts';
-import { NEO_ANSWER_NOTE, NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import { NEO_ANSWER_NOTE, NeoMatterRepository } from './neo-matter-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { neoNoteBatches } from './neo-wake-queue-repository.ts';
@@ -40,19 +40,19 @@ type Changes = Pick<ReactiveDatabase, 'notifyChange'> | undefined;
 const snapshot = (superpipe({})('neo.matter.settlement-snapshot') as PipelineAPI)
   .input(['store', 'id'])
   .pipe(
-    (store: NeoAskTodoRepository, id: string) => requireNeoOpenAsk(store.getMatter(id)),
+    (store: NeoMatterRepository, id: string) => requireNeoOpenAsk(store.getMatter(id)),
     ['store', 'id'],
     'result:outcome'
   )
   .pipe(
-    (store: NeoAskTodoRepository, matter: NeoAsk) => ({
+    (store: NeoMatterRepository, matter: NeoAsk) => ({
       matter,
       todos: store.listTodos(matter.id),
     }),
     ['store', 'outcome'],
     'outcome'
   )
-  .end('outcome') as (store: NeoAskTodoRepository, id: string) => Snapshot | Rejection;
+  .end('outcome') as (store: NeoMatterRepository, id: string) => Snapshot | Rejection;
 
 export function requireNeoMatterSettlement(
   current: Snapshot | Rejection,
@@ -78,13 +78,13 @@ export function requireNeoMatterSettlement(
 const settle = (superpipe({})('neo.matter.commit-settlement') as PipelineAPI)
   .input(['store', 'sessions', 'input', 'now', 'changes'])
   .pipe(
-    (store: NeoAskTodoRepository, input: Input) =>
+    (store: NeoMatterRepository, input: Input) =>
       requireNeoMatterSettlement(snapshot(store, input.matterId), input),
     ['store', 'input'],
     'result:outcome'
   )
   .pipe(
-    (store: NeoAskTodoRepository, current: Snapshot, input: Input) =>
+    (store: NeoMatterRepository, current: Snapshot, input: Input) =>
       input.todosVersion === undefined ||
       neoMatterTodosVersion(store.listFamilyTodos(input.matterId)) === input.todosVersion
         ? { value: current }
@@ -94,7 +94,7 @@ const settle = (superpipe({})('neo.matter.commit-settlement') as PipelineAPI)
   )
   .pipe(
     (
-      store: NeoAskTodoRepository,
+      store: NeoMatterRepository,
       sessions: NeoTodoSessionRepository,
       current: Snapshot,
       input: Input,
@@ -122,7 +122,7 @@ const settle = (superpipe({})('neo.matter.commit-settlement') as PipelineAPI)
     'outcome'
   )
   .end('outcome') as (
-  store: NeoAskTodoRepository,
+  store: NeoMatterRepository,
   sessions: NeoTodoSessionRepository,
   input: Input,
   now: number,
@@ -130,13 +130,13 @@ const settle = (superpipe({})('neo.matter.commit-settlement') as PipelineAPI)
 ) => Receipt | Rejection;
 
 class NeoMatterSettlement {
-  private readonly store: NeoAskTodoRepository;
+  private readonly store: NeoMatterRepository;
   private readonly sessions: NeoTodoSessionRepository;
   constructor(
     db: Database,
     private readonly changes: Changes = undefined
   ) {
-    this.store = new NeoAskTodoRepository(db, undefined, undefined, undefined, changes);
+    this.store = new NeoMatterRepository(db, undefined, undefined, undefined, changes);
     this.sessions = new NeoTodoSessionRepository(db, changes);
   }
   snapshot(id: string) {
@@ -345,7 +345,7 @@ export function requireNeoMatterTurnedSettle(
 const turnedSettle = (superpipe({})('neo.matter.turned-settle') as PipelineAPI)
   .input(['store', 'id', 'now', 'changes'])
   .pipe(
-    (store: NeoAskTodoRepository, id: string) => {
+    (store: NeoMatterRepository, id: string) => {
       const current = snapshot(store, id);
       return 'ok' in current
         ? current
@@ -360,7 +360,7 @@ const turnedSettle = (superpipe({})('neo.matter.turned-settle') as PipelineAPI)
   )
   .pipe(
     (
-      store: NeoAskTodoRepository,
+      store: NeoMatterRepository,
       current: TurnedSnapshot,
       now: number,
       changes: Changes
@@ -379,7 +379,7 @@ const turnedSettle = (superpipe({})('neo.matter.turned-settle') as PipelineAPI)
     'outcome'
   )
   .end('outcome') as (
-  store: NeoAskTodoRepository,
+  store: NeoMatterRepository,
   id: string,
   now: number,
   changes: Changes
@@ -400,7 +400,7 @@ export const neoMatterTurnedSettleWrites = defineDbOp<
   name: 'neo.turnedMatterSettles',
   mode: 'write',
   run(db, { now, ids, versions }, changes) {
-    const store = new NeoAskTodoRepository(db, undefined, undefined, undefined, changes);
+    const store = new NeoMatterRepository(db, undefined, undefined, undefined, changes);
     if (!ids.length) return [];
     const matters = ids.flatMap((id) => {
       const row = db.prepare(`${CANDIDATE_SELECT} WHERE id = ?`).get(id) as

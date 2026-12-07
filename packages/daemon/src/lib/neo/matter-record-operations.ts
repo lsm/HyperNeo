@@ -8,7 +8,7 @@ import { getDataDir } from '../data-dir.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import {
   defineOperation,
@@ -171,7 +171,7 @@ export function requireNeoMatterOwner(
 }
 
 export function createNeoMatterRecordOperations(
-  store: NeoAskTodoRepository,
+  store: NeoMatterRepository,
   sessions: NeoTodoSessionRepository,
   controls: NeoTodoControls,
   resolveProject: (projectId: string) => string | null,

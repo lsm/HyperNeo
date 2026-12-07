@@ -7,8 +7,8 @@ import { WorkRefSchema } from '../drivers/types.ts';
 import type { StagedImages } from '../rpc-handlers/attachment-upload-route.ts';
 import {
   NEO_ANSWER_NOTE,
-  type NeoAskTodoRepository,
-} from '../../storage/repositories/neo-ask-todo-repository.ts';
+  type NeoMatterRepository,
+} from '../../storage/repositories/neo-matter-repository.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { createPeerOperations } from './peer-operations.ts';
 import { neoSessionTrackRootRead } from '../../storage/repositories/neo-session-track-write.ts';
@@ -417,7 +417,7 @@ type ReadSnapshot = (
 
 type SessionSource = Awaited<ReturnType<NeoService['resolveSessionSource']>>['source'];
 type HistoryInput = { projectId?: string; before: z.infer<typeof HistoryCursor> };
-type MatterPage = ReturnType<NeoAskTodoRepository['snapshot']>;
+type MatterPage = ReturnType<NeoMatterRepository['snapshot']>;
 type MatterHistoryResult = {
   ok: true;
   entries: ReturnType<typeof summarizeNeoMatterEntry>[];
