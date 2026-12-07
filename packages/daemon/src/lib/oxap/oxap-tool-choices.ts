@@ -88,22 +88,10 @@ export function oxapChoicePayload(
     const disallowed = choices.entries.flatMap(({ key, names }) =>
       selection?.choices[key]?.selected === false ? names : []
     );
+    if (!disallowed.length) continue;
     payload[`${family}_choice`] = { disallowed: [...new Set(disallowed)] };
     if (choices.degradedFeature) degraded.push(choices.degradedFeature);
   }
   if (degraded.length) payload.allow_degraded_features = degraded;
   return payload;
-}
-
-export function oxapOpenChoices(
-  payload: Record<string, unknown>,
-  catalog: OxapChoiceCatalog | undefined,
-  selection: SessionToolSelection | undefined
-) {
-  const message = payload.message as Record<string, unknown> | undefined;
-  return {
-    ...payload,
-    ...oxapChoicePayload(catalog, selection, 'session'),
-    ...(message && { message: { ...message, ...oxapChoicePayload(catalog, selection, 'run') } }),
-  };
 }

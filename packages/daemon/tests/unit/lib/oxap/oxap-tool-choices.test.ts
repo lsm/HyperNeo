@@ -1,10 +1,6 @@
 import type { SessionToolSelection } from '@hyperneo/shared/types/session-tool-choice';
 import { describe, expect, it } from 'vitest';
-import {
-  oxapChoiceCatalog,
-  oxapChoicePayload,
-  oxapOpenChoices,
-} from '../../../../src/lib/oxap/oxap-tool-choices';
+import { oxapChoiceCatalog, oxapChoicePayload } from '../../../../src/lib/oxap/oxap-tool-choices';
 
 describe('OXAP tool and skill choices', () => {
   const catalog = oxapChoiceCatalog(
@@ -55,22 +51,10 @@ describe('OXAP tool and skill choices', () => {
     expect(oxapChoicePayload(catalog, enabled, 'session')).toEqual({});
   });
 
-  it('puts session choices on open and run choices on a message carried by open', () => {
-    const message = { delivery: 'auto', messages: [{ role: 'user', content: 'Hello' }] };
-    const open = { session_id: 'session' };
-    const sessionChoice = {
-      ...open,
+  it('sends only session-scoped choices when opening the session', () => {
+    expect(oxapChoicePayload(catalog, selection, 'session')).toEqual({
       skill_choice: { disallowed: ['draft'] },
       allow_degraded_features: ['session.skill_selection'],
-    };
-    expect(oxapOpenChoices(open, catalog, selection)).toEqual(sessionChoice);
-    expect(oxapOpenChoices({ ...open, message }, catalog, selection)).toEqual({
-      ...sessionChoice,
-      message: {
-        ...message,
-        tool_choice: { disallowed: ['mcp.local.lookup', 'mcp.local.edit'] },
-        allow_degraded_features: ['run.tool_selection'],
-      },
     });
   });
 });

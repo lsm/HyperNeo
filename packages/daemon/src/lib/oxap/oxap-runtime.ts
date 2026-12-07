@@ -27,7 +27,7 @@ import { copilotModelRefusal, savedOxapAdapter } from './oxap-hub-config.ts';
 import { OXAP_ENVELOPE } from './oxap-hub-codec.ts';
 import { MessageDeliveryTerminalTurnError } from '../agent/message-delivery.ts';
 import { recordOxapInit } from './oxap-init.ts';
-import { latestOxapChoices, oxapChoicePayload, oxapOpenChoices } from './oxap-tool-choices.ts';
+import { latestOxapChoices, oxapChoicePayload } from './oxap-tool-choices.ts';
 
 function validateSession(session: Session): { sessionId: string; directory: string } {
   const directory = session.worktree?.worktreePath ?? session.workspacePath ?? process.cwd();
@@ -55,14 +55,11 @@ function openPlan(
         ...OXAP_ENVELOPE,
         type: 'session.open.request',
         id,
-        payload: oxapOpenChoices(
-          {
-            session_id: input.sessionId,
-            ...(reasoning ? { reasoning_level: reasoning } : {}),
-          },
-          catalog,
-          session.config.toolSelection
-        ),
+        payload: {
+          session_id: input.sessionId,
+          ...(reasoning ? { reasoning_level: reasoning } : {}),
+          ...oxapChoicePayload(catalog, session.config.toolSelection, 'session'),
+        },
       },
     },
   };

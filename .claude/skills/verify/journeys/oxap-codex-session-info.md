@@ -23,9 +23,12 @@ The first Codex turn uses the full catalog. In the expanded details, turn
 off `hyperneo-operations` and `draft` and check both receipts say the
 choice applies to the next query. `session-choices.png` captures the
 receipts. On the second turn the synthetic Codex server must receive
-overrides excluding `verify_lookup` and `draft`. See
-`native-turns.jsonl`. Append `--choices-rpc` after RELEASE-NAME to run the
-same delivery check through the public RPC without a browser.
+overrides excluding `verify_lookup` and `draft`. Then restore both
+choices. The third turn must use the full catalog, and its submission
+must omit both choice fields and the degradation opt-in. See
+`native-turns.jsonl` and `submissions.json`. Append `--choices-rpc` after
+RELEASE-NAME to run the same delivery check through the public RPC without
+a browser.
 
 The proof also checks the tool row, the run's token totals and the context
 ring at 42%. The ring uses the window Codex reports, not the catalog's.
