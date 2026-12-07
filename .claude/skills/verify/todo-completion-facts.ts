@@ -53,8 +53,9 @@ const cases = [
   { id: 'failed-preserved', kind: 'pr_merged', state: 'blocked', blocker: 'failure', done: false },
   { id: 'merged-failed', kind: 'pr_merged', state: 'blocked', blocker: 'failure', done: true },
   { id: 'named-replacement', kind: 'pr_merged', state: 'doing', done: true },
-  { id: 'merged-plan', kind: 'pr_merged', state: 'doing', done: true, plan: true },
-].filter(item => process.argv.includes('plan') ? item.id === 'merged-plan' :
+  { id: 'merged-plan', kind: 'pr_merged', state: 'doing', done: true, plan: true, designOnly: true },
+  { id: 'build-plan', kind: 'pr_merged', state: 'doing', expected: 'blocked', done: false, plan: true },
+].filter(item => process.argv.includes('plan') ? item.plan :
   !process.argv.includes('named') || ['merged-delivery', 'named-replacement'].includes(item.id));
 const evidence: unknown[] = [];
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
@@ -81,7 +82,7 @@ try {
     store.openAsk({ id: item.id, title: item.id, request: 'Observe completion', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
     const url = `https://github.com/synthetic/facts/pull/${item.id === 'named-replacement' ? 11 : index + 1}`;
     const todo = store.addTodo(item.id, item.id, { title: item.id, doneWhen: 'Declared check passes', instruction: null, named: null,
-      ...(item.plan ? { plan: true } : {}),
+      ...(item.plan ? { plan: true } : {}), ...(item.designOnly ? { producesFollowUp: false } : {}),
       check: { pack: item.kind === 'conflicting' ? 'synthetic-legacy' : 'coding', kind: item.kind, params: item.kind === 'pr_merged' ? { urls: [url] } : { issue: 'synthetic/facts#219' } } }, 1);
     db.prepare('UPDATE neo_todos SET state=?, blocked_by=?, blocked_reason=?, next_action=?, report=? WHERE id=?')
       .run(item.state, item.blocker ?? null, item.blocker ? 'Old blocker' : null, item.blocker ? 'Answer' : null, 'Preserve the complete worker report', todo.id);
@@ -143,12 +144,20 @@ try {
     assert.equal(todo?.state, item.expected ?? (item.done ? 'done' : item.state), item.id);
     if (item.plan) {
       assert.equal(todo?.plan, true);
-      assert.match(todo?.evidence ?? '', /^#\d+ merged$/);
+      if (!item.designOnly) {
+        assert.match(store.getTodo(item.id)?.blockedReason ?? '', /^plan_steps_missing/);
+        const refused = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+        assert.equal(refused.ok, false, JSON.stringify(refused));
+        const edited = await rpc('neo.todo.edit', { todoId: item.id, producesFollowUp: false });
+        assert.equal(edited.ok, true, JSON.stringify(edited));
+        await refresh();
+        assert.equal(store.getTodo(item.id)?.state, 'done');
+      } else assert.match(todo?.evidence ?? '', /^#\d+ merged$/);
       const settled = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
       assert.equal(settled.ok, true, JSON.stringify(settled));
     }
   }
-  for (const item of cases) {
+  for (const item of cases.filter(item => item.done || !item.plan)) {
     const todo = store.getTodo(item.id)!;
     assert.equal(todo.state, item.expected ?? (item.done ? 'done' : item.state), item.id);
     if (item.expected === 'blocked') assert.equal(todo.blockedReason, 'Observed failure');
@@ -163,7 +172,7 @@ try {
   await refresh();
   assert.deepEqual(cases.filter(item => item.done).map(item => store.getTodo(item.id)), observed.filter(item => cases.find(entry => entry.id === item.id)!.done).map(item => item.todo));
   console.log(process.argv.includes('plan')
-    ? 'PASS: merged plan todo completed and its ask settled without dependent steps; exit_code=0'
+    ? 'PASS: merged design-only plan settled; merged build plan stayed blocked and refused settle until declared design-only; exit_code=0'
     : process.argv.includes('named')
     ? `PASS: named_pr_todos=${cases.length} incidental_unknown_prs=1 owned_replacements=1 public_rpc_done=${cases.length} repeat_refresh_stable=1 exit_code=0`
     : 'PASS: scheduled refresh and real RPC show passed checks as done despite old gates, while a legacy done+failed result remains failed.');
