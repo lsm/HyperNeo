@@ -1,5 +1,6 @@
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createPairWaits } from '../../../../src/lib/pairing/pair-waits.ts';
+import { createDeviceRenameOperation } from '../../../../src/lib/pairing/device-rename.ts';
 import { describe, expect, test } from 'bun:test';
 import { createPairingLimiter } from '../../../../src/lib/pairing/pairing-limiter.ts';
 import { createPairRoute } from '../../../../src/lib/pairing/pair-route.ts';
@@ -31,13 +32,16 @@ function setup(start = 1_000_000) {
   const limiter = createPairingLimiter();
   const route = createPairRoute({ waits: createPairWaits(), repo, limiter, now: clock.now });
   const revoked: string[] = [];
-  const ops = createDevicePairingOperations({
-    waits: createPairWaits(),
-    repo: () => repo,
-    limiter,
-    now: clock.now,
-    revoked: (deviceId) => revoked.push(deviceId),
-  });
+  const ops = [
+    ...createDevicePairingOperations({
+      waits: createPairWaits(),
+      repo: () => repo,
+      limiter,
+      now: clock.now,
+      revoked: (deviceId) => revoked.push(deviceId),
+    }),
+    createDeviceRenameOperation(() => db),
+  ];
   const call = (name: string, input: unknown, caller: OperationCaller) => {
     const op = ops.find((item) => item.name === name)!;
     return op.execute(op.inputSchema.parse(input), caller) as Promise<Record<string, any>>;
