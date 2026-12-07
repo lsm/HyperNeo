@@ -20,15 +20,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-release=hyperneo-cua-driver-v0.67.0-3
-archive=hyperneo-cua-driver-0.67.0-3-darwin-universal
-curl -fsSL --retry 3 -o "$root/driver.tgz" \
-    "https://github.com/lsm/cua/releases/download/$release/$archive.tar.gz"
+release=hyperneo-cua-driver-v0.73.3-1
+archive=hyperneo-cua-driver-0.73.3-1-darwin-universal
+driver_archive="${VERIFY_DRIVER_ARCHIVE:-$root/driver.tgz}"
+if [[ -z "${VERIFY_DRIVER_ARCHIVE:-}" ]]; then
+    curl -fsSL --retry 3 -o "$driver_archive" \
+        "https://github.com/lsm/cua/releases/download/$release/$archive.tar.gz"
+fi
 cargo rustc --locked --quiet --manifest-path "$desktop/tests/driver-host/Cargo.toml" \
     --bin desktop-driver-fixture -- --cfg test
 app="$root/Fixture.app/Contents/MacOS"
 mkdir -p "$app" "$root/work"
-tar -xzf "$root/driver.tgz" -C "$root" --strip-components 1 '*/cua-driver'
+tar -xzf "$driver_archive" -C "$root" --strip-components 1 '*/cua-driver'
 mv "$root/cua-driver" "$app/cua-driver"
 bash "$desktop/prepare-cua-driver.sh" --verify "$app/cua-driver"
 cp "$desktop/tests/driver-host/target/debug/desktop-driver-fixture" "$app/hyperneo-desktop"
@@ -37,7 +40,7 @@ codesign --force --sign "$identity" --timestamp=none --options runtime --identif
 codesign --force --sign "$identity" --timestamp=none --options runtime \
     --identifier io.hyperneo.app "$app/hyperneo-desktop"
 
-env -i HOME="$root" PATH=/usr/bin:/bin:/usr/sbin:/sbin NODE_ENV=test \
+env -i HOME="$root" PATH=/usr/bin:/bin:/usr/sbin:/sbin NODE_ENV=test FIXTURE_REAL_DESKTOP=1 \
     "$app/hyperneo-desktop" "$root" "$app/cua-driver" /usr/bin:/bin:/usr/sbin:/sbin \
     > "$evidence/host.log" 2>&1 &
 host_pid=$!
@@ -94,15 +97,10 @@ report['visible_sibling_window_ids'] = visible
 if require_sibling:
     assert visible, f'no visible {app_name} sibling on the target display'
 report['space_before'] = active_space()
-raise_read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id'],
-                                           'fixture_away': True, 'capture_mode': 'vision'})
-# The fixture build forwards fixture_away to the real driver, which refuses it: read the raised
-# window again right away, as production reads right after bring_to_front.
 started = time.monotonic()
 read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id']})
 report['read_ms'] = round((time.monotonic() - started) * 1000)
 report['space_after'] = active_space()
-report['raise_read_reason'] = raise_read.get('reason')
 after = dispatch('list_windows', {'pid': pid}).get('structuredContent', {}).get('windows', [])
 report['target_on_current_space_after'] = next(
     (w.get('on_current_space') for w in after if w['window_id'] == target['window_id']), None)

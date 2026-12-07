@@ -2,7 +2,8 @@
 
 Run this on an unlocked Mac with the Developer ID identity of team P5R65T296V in
 its keychain, where the app's window sits on another desktop (Space) than the
-current one. Do not touch the keyboard or mouse while it runs. It quits no app.
+current one. Leave the keyboard and mouse idle for at least five seconds before
+the read and throughout the run. It quits no app.
 
 ```bash
 swift .claude/skills/verify/desktop-spaces.swift "Google Chrome"
@@ -18,14 +19,14 @@ window from the same app on the active desktop of the target display before the 
 The helper fails this precondition if the driver omits the target display's active
 Space ID.
 
+Set `VERIFY_DRIVER_ARCHIVE` to a local candidate archive for pre-release proof.
+The extracted driver must match the SHA-256 in the current checkout's pin.
+
 The helper signs a copy of the fixture host and the pinned driver as in the
 desktop-driver-private-channel journey, lists the app's windows through the
 host, and reads the chosen window whose `on_current_space` is false while the
-host treats the person as away. Pass prints `desktop off-space read PASS
-space_switched=True on_current_space_after=True`: the active Space changed and
-the window is now on it. The fixture build forwards `fixture_away` to the real
-driver, which refuses that read, so the helper reads the raised window again
-for `read.png`. The freshly signed driver copy has no Screen Recording grant
-unless the Mac gave it one; then `image=False` and `screenshot_error` in
-`desktop-off-space.json` says so. The JSON also keeps the windows, Spaces and
-replies.
+Mac is idle. The fixture uses the production idle check and read deadline.
+Pass requires a Space switch and a populated accessibility tree for the exact
+target from that same read. The helper writes `read.png` when macOS permits
+capture, and records the screenshot error otherwise. Timing, element count and
+the Space observations are in `desktop-off-space.json`.
