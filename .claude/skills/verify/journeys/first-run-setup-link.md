@@ -49,7 +49,8 @@ cannot read a link over WebSocket.
 
 With an owner, `hyperneo open --print` returns a fresh 60-second device link.
 Chromium follows it and signs in as one more non-owner human; a second browser
-on the same link sees the expired-link wording with no cookie. An unused link
+on the same link sees the expired-link wording and Request to join, with no
+cookie. An unused link
 answers `401` after 61 seconds. With terminal approval turned off through the
 local credential, the CLI refuses and a link minted before that answers `401`.
 The device token never appears in the daemon output. Reset voiding the link is

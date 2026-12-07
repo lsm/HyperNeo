@@ -5,8 +5,7 @@ import { useProviderSignIn } from '../settings/useProviderSignIn.tsx';
 import { Button } from '../ui/Button.tsx';
 import { FormField, formControlClass } from '../ui/FormField.tsx';
 import { BrowserJoinPage } from './BrowserJoinPage.tsx';
-import { PairPage } from './PairPage.tsx';
-import { redeemSetupLink, renameSetupDevice, type SetupRefusal } from './setup-client.ts';
+import { redeemSetupLink, renameSetupDevice } from './setup-client.ts';
 
 type Step = 'opening' | 'name' | 'provider' | 'phone';
 
@@ -47,7 +46,7 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
 
 export function SetupPage({ resuming = false }: { resuming?: boolean }) {
   const [step, setStep] = useState<Step>(resuming ? 'name' : 'opening');
-  const [refusal, setRefusal] = useState<SetupRefusal | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [naming, setNaming] = useState(false);
   const [nameError, setNameError] = useState(false);
@@ -90,8 +89,7 @@ export function SetupPage({ resuming = false }: { resuming?: boolean }) {
     }
   };
 
-  if (refusal?.hasOwner) return <BrowserJoinPage setupNotice={refusal.notice} />;
-  if (refusal) return <PairPage notice={refusal.notice} />;
+  if (refusal) return <BrowserJoinPage setupNotice={refusal} />;
   return (
     <main class="flex min-h-screen items-center justify-center bg-bg px-4 py-6 text-fg">
       <div class="w-full max-w-md space-y-5 rounded-lg border border-line bg-surface p-6">

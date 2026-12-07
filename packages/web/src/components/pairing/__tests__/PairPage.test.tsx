@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PairPage } from '../PairPage.tsx';
 
@@ -25,11 +25,11 @@ describe('PairPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('fills the code from the link, pairs this browser, and drops the code from the address', async () => {
+  it('pairs from the link without a code field and drops the code from the address', async () => {
     const fetchMock = answer(200, { deviceId: 'device-1', kind: 'human' });
     const view = openPairPage('#ABCDE23456', fetchMock);
     const rewrite = vi.spyOn(history, 'replaceState');
-    expect((view.getByLabelText('Pairing code') as HTMLInputElement).value).toBe('ABCDE23456');
+    expect(view.queryByLabelText('Pairing code')).toBeNull();
     fireEvent.input(view.getByLabelText('Name for this browser'), {
       target: { value: 'Work laptop' },
     });
@@ -55,13 +55,19 @@ describe('PairPage', () => {
     expect(view.getByRole('link', { name: 'Open HyperNeo' }).getAttribute('href')).toBe('/');
   });
 
-  it('takes a new code from a later link in the same tab, and shows a mangled one as typed', async () => {
-    const view = openPairPage('#%GG', answer(200, {}));
-    const code = () => (view.getByLabelText('Pairing code') as HTMLInputElement).value;
-    expect(code()).toBe('%GG');
-    location.hash = '#NEWCODE234';
-    dispatchEvent(new HashChangeEvent('hashchange'));
-    await waitFor(() => expect(code()).toBe('NEWCODE234'));
+  it('pairs from a later link opened in the same tab', async () => {
+    const fetchMock = answer(200, {});
+    const view = openPairPage('#%GG', fetchMock);
+    act(() => {
+      location.hash = '#NEWCODE234';
+      dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    pressPair(view);
+    await view.findByText('This browser is paired.');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/pair',
+      expect.objectContaining({ body: expect.stringContaining('"code":"NEWCODE234"') })
+    );
   });
 
   it('pairs on plain HTTP, where crypto.randomUUID is missing', async () => {

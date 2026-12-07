@@ -37,7 +37,8 @@ native iOS integration proof; label those unverified without an attended run.
 For attended browser checks only, build the web bundle, then use the existing
 `web-pairing.sh` / `web-pairing-view.mjs` with the human present, never an unattended
 GUI test. At 1280 and 390 check the form, wrong/expired message,
-waiting status and Stop waiting. Have another paired client Allow the code and
+waiting status and Stop waiting. Open a pairing link to reach the confirmation
+form, which does not have a code field. Have another paired client Allow the code and
 watch automatic completion. Check the HttpOnly, SameSite Strict cookie, no raw
 credential in browser JSON, no code in daemon logs and no fragment after submit.
 Mask every live code in captures. Never port 8399 or the live daemon.
