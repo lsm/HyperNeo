@@ -1,3 +1,4 @@
+mod desktop_join;
 mod desktop_permissions;
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
 mod permissions_page;
