@@ -43,6 +43,7 @@
     "@huggingface/transformers": "4.2.0",
     "@hyperneo/prompts": "workspace:*",
     "@hyperneo/shared": "workspace:*",
+    "@microsoft/copilot-sdk": "2.0.9",
     "@modelcontextprotocol/sdk": "1.32.2",
     "croner": "11.0.1",
     "hast-util-from-parse5": "8.0.4",

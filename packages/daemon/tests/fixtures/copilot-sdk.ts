@@ -17,6 +17,17 @@ const sdkCliVersion: string = JSON.parse(
 ).copilotCliVersion;
 
 const protocolFour = process.argv.includes('--protocol-four');
+const version = protocolFour
+  ? '1.0.114'
+  : process.argv.includes('--wrong-version')
+    ? 'unsupported-fixture'
+    : process.argv.includes('--production-version')
+      ? sdkCliVersion
+      : 'fixture-1';
+if (process.argv.includes('--version')) {
+  process.stdout.write(`GitHub Copilot CLI ${version}.\n`);
+  process.exit(0);
+}
 if (protocolFour && process.argv.includes('--no-remote')) {
   process.stderr.write('error: --no-remote was removed.\n');
   process.exit(1);
@@ -95,13 +106,7 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
     }
     case 'status.get':
       reply({
-        version: protocolFour
-          ? '1.0.114'
-          : process.argv.includes('--wrong-version')
-            ? 'unsupported-fixture'
-            : process.argv.includes('--production-version')
-              ? sdkCliVersion
-              : 'fixture-1',
+        version,
         protocolVersion: protocolFour ? 4 : 3,
       });
       break;
@@ -161,7 +166,9 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
     case 'session.create':
       sessionId = String(msg.params?.sessionId);
       sessionModel = msg.params?.model;
-      sessionEffort = msg.params?.reasoningEffort;
+      sessionEffort = protocolFour
+        ? (msg.params?.inference as { reasoningEffort?: unknown } | undefined)?.reasoningEffort
+        : msg.params?.reasoningEffort;
       if (process.argv.includes('--durable-inputs')) writeFileSync(fixtureState(), '0');
       reply({ sessionId });
       break;

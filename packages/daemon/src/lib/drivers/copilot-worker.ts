@@ -1,7 +1,12 @@
 import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import { workInput } from './work-messages.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
-import { CopilotClient, RuntimeConnection, type SessionEvent } from '@github/copilot-sdk';
+import type { ModelInfo, SessionEvent as LegacyEvent } from '@github/copilot-sdk';
+import {
+  CopilotClient as ProtocolFourClient,
+  type Model,
+  type SessionEvent as CurrentEvent,
+} from '@microsoft/copilot-sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { isAbsolute } from 'node:path';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
@@ -9,6 +14,7 @@ import { workStartConfiguration } from './start-configuration.ts';
 import { isReplyCommand } from './reply-command-permission.ts';
 import type { WorkDelivery } from './types.ts';
 import { projectCopilotPrompts } from './copilot-prompts.ts';
+import { copilotCliVersion, copilotRuntimeClient } from './copilot-runtime-client.ts';
 export class CopilotModelUnavailableError extends Error {}
 export class CopilotEffortUnavailableError extends Error {}
 export class CopilotPermissionModeError extends Error {}
@@ -32,10 +38,11 @@ type WorkerState = {
   inputs: Record<string, InputState>;
   prompts?: ReturnType<typeof projectCopilotPrompts>;
 };
-type Session = Awaited<ReturnType<CopilotClient['createSession']>>;
+type Session = Awaited<ReturnType<ReturnType<typeof copilotRuntimeClient>['createSession']>>;
+type SessionEvent = LegacyEvent | CurrentEvent;
 export interface CopilotWorkerConfig {
   cliPath: string;
-  expectedVersion: string;
+  expectedVersion?: string;
   sessionId: string;
   cwd: string;
   stateDirectory: string;
@@ -99,7 +106,7 @@ function projectEvent(state: WorkerState, event: SessionEvent): WorkerState {
       const data = event.data;
       if (
         !data.interactionId ||
-        data.parentToolCallId ||
+        ('parentToolCallId' in data && data.parentToolCallId) ||
         data.toolRequests?.length ||
         (data.phase && data.phase !== 'final_answer')
       )
@@ -168,17 +175,19 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
   if (![config.cliPath, config.cwd, config.stateDirectory].every(isAbsolute))
     throw new Error('Copilot worker paths must be absolute');
   const timeoutMs = config.timeoutMs ?? 10_000;
-  const client = new CopilotClient({
-    connection: RuntimeConnection.forStdio({
-      path: config.cliPath,
-      args: ['--no-remote', '--no-remote-export', '--no-custom-instructions'],
-      env: { ...buildSafeProcessEnv(config.env), ...workerWorkEnvironment(config.cwd) },
-    }),
-    mode: 'empty',
-    baseDirectory: config.stateDirectory,
-    workingDirectory: config.cwd,
-    logLevel: 'error',
-  });
+  const env = { ...buildSafeProcessEnv(config.env), ...workerWorkEnvironment(config.cwd) };
+  const version =
+    config.expectedVersion ?? (await copilotCliVersion(config.cliPath, env, timeoutMs));
+  const client = copilotRuntimeClient(
+    version,
+    config.cliPath,
+    env,
+    config.stateDirectory,
+    config.cwd
+  );
+  const expectedVersion =
+    config.expectedVersion ??
+    (client instanceof ProtocolFourClient ? version : COPILOT_CLI_VERSION);
   let closing: Promise<void> | undefined;
   let unsubscribe = () => {};
   let closed = false;
@@ -245,18 +254,19 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
       }
     })());
   let session: Session;
+  let listen: (handler: (event: SessionEvent) => void) => () => void;
   try {
     await bounded(client.start(), timeoutMs);
     const status = await bounded(client.getStatus(), timeoutMs);
-    if (status.version !== config.expectedVersion)
+    if (status.version !== expectedVersion)
       throw new Error('Unsupported Copilot worker runtime version');
     if (!(await bounded(client.getAuthStatus(), timeoutMs)).isAuthenticated)
       throw new Error('Copilot login required: run copilot login in your terminal.');
-    const model = (await bounded(client.listModels(), timeoutMs)).find(
+    const model = (await bounded<(ModelInfo | Model)[]>(client.listModels(), timeoutMs)).find(
       (model) => model.id === config.model
     );
     if (!model) throw new CopilotModelUnavailableError('Unsupported Copilot model ID.');
-    const effort = model.capabilities.supports.reasoningEffort
+    const effort = model.capabilities?.supports?.reasoningEffort
       ? model.supportedReasoningEfforts?.find((effort) => effort === config.effort)
       : undefined;
     if (config.effort !== undefined && effort === undefined)
@@ -267,17 +277,36 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
       systemMessage: { content: workerWorkLocationsBrief(config.cwd) },
       workingDirectory: config.cwd,
       model: config.model,
-      reasoningEffort: effort,
-      availableTools: ['bash', 'ask_user'],
-      onPermissionRequest: (request: unknown) =>
-        sendsReply(request) ? { kind: 'approve-once' as const } : { kind: 'no-result' as const },
     };
-    session = await bounded(
-      config.resume
-        ? client.resumeSession(config.sessionId, { ...policy, continuePendingWork: false })
-        : client.createSession({ ...policy, sessionId: config.sessionId }),
-      timeoutMs
-    );
+    const availableTools = ['bash', 'ask_user'];
+    const onPermissionRequest = (request: unknown) =>
+      sendsReply(request) ? { kind: 'approve-once' as const } : { kind: 'no-result' as const };
+    if (client instanceof ProtocolFourClient) {
+      const options = {
+        ...policy,
+        inference: { reasoningEffort: effort },
+        tools: { availableTools },
+        permissions: { onRequest: onPermissionRequest },
+      };
+      const opened = await bounded(
+        config.resume
+          ? client.resumeSession(config.sessionId, { ...options, continuePendingWork: false })
+          : client.createSession({ ...options, sessionId: config.sessionId }),
+        timeoutMs
+      );
+      session = opened;
+      listen = (handler) => opened.on(handler);
+    } else {
+      const options = { ...policy, reasoningEffort: effort, availableTools, onPermissionRequest };
+      const opened = await bounded(
+        config.resume
+          ? client.resumeSession(config.sessionId, { ...options, continuePendingWork: false })
+          : client.createSession({ ...options, sessionId: config.sessionId }),
+        timeoutMs
+      );
+      session = opened;
+      listen = (handler) => opened.on(handler);
+    }
     if (effort !== undefined) {
       const observed = await bounded(session.rpc.model.getCurrent(), timeoutMs);
       const confirmed = workStartConfiguration.confirm(
@@ -324,7 +353,7 @@ export async function openCopilotWorker(config: CopilotWorkerConfig) {
     flush = () => {
       for (const event of pending.splice(0)) receive(event);
     };
-    unsubscribe = session.on((event) => {
+    unsubscribe = listen((event) => {
       if (
         ![
           'user.message',
