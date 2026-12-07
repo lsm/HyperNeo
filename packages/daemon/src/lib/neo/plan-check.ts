@@ -95,7 +95,7 @@ export function createNeoPlanChecker(
     .pipe(
       async (todoId: string, sessionId?: string) => {
         const todo = store.getCheckable(todoId);
-        const ask = todo && store.getAsk(todo.askId);
+        const ask = todo && store.getMatter(todo.askId);
         if (
           !todo?.plan ||
           !ask ||

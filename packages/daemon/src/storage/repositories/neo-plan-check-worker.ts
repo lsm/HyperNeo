@@ -38,7 +38,7 @@ class NeoPlanCheckWorker {
           model: model ?? null,
           stepIds: facts.steps.map(({ id }) => id),
         },
-        todo: { projectId: store.getAsk(todo.askId)?.projectId ?? null },
+        todo: { projectId: store.getMatter(todo.askId)?.projectId ?? null },
         doer: this.doer(todo.id),
       };
     }
