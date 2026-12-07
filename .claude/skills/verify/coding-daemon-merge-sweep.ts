@@ -192,7 +192,7 @@ try{
      } } : entry
    )));
    installWorkerFixture();
-   neo.todos.openAsk({ id: 'check-ask', projectId: null, sessionId: root, originMessageId: null,
+   neo.todos.openMatter({ id: 'check-ask', projectId: null, sessionId: root, originMessageId: null,
      title: 'Implement the design', request: 'Implement after sign-off', createdAt: tick });
    neo.todos.addTodo('check-plan', 'check-ask', {
      title: 'Design work', doneWhen: 'Design PR merges', instruction: 'Write the design',
@@ -349,7 +349,7 @@ try{
    })));
    }
    installWorkerFixture();
-   neo.todos.openAsk({ id: 'breakdown-ask', projectId: null, sessionId: root, originMessageId: null,
+   neo.todos.openMatter({ id: 'breakdown-ask', projectId: null, sessionId: root, originMessageId: null,
      title: 'Implement the design', request: 'Implement the design after sign-off', createdAt: tick });
    neo.todos.addTodo('breakdown-plan', 'breakdown-ask', {
      title: 'Design work', doneWhen: 'Design PR merges', instruction: 'Write the design',

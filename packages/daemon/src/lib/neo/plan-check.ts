@@ -4,12 +4,15 @@ import {
   neoPlanCheckReads,
   neoPlanCheckWrites,
 } from '../../storage/repositories/neo-plan-check-worker.ts';
+import { StartWorkResultSchema } from '../drivers/work-operations.ts';
+import type { OperationOutcome } from '../operations/invoke.ts';
 import { getAvailableModels } from '../model-service.ts';
 import { driverWorkCaller } from './driver-work.ts';
 import { chooseLine } from './pack-selection.ts';
 import { breakdownPolicy } from './plan-breakdown.ts';
 import { currentPlanAttempt, currentPlanCheck, type PlanFacts } from './todo-follow-up.ts';
 import type { NeoTodoRunnerDeps } from './todo-runner.ts';
+import { planNeoWorkerName } from './worker-name.ts';
 import type { NeoPack } from './pack-contract.ts';
 
 const NEO_PLAN_CHECK_DEADLINE_MS = 30 * 60_000;
@@ -36,7 +39,6 @@ export async function rankPlanCheckAlternates(
 
 type CheckFacts = PlanFacts & { subject: NeoPlanSubject };
 const unavailable = { accepted: false, reason: 'plan_check_unavailable' } as const;
-const notRetryable = { accepted: false, reason: 'plan_check_not_retryable' } as const;
 
 function planNeoCheckAttempt(
   facts: CheckFacts,
@@ -67,8 +69,25 @@ function planNeoCheckAttempt(
   };
 }
 
+type CheckerStart = { started: true } | { refused: string } | { uncertain: true };
+
+function checkerStartResult(outcome: OperationOutcome): CheckerStart {
+  if (outcome.kind === 'failed') {
+    if (outcome.code !== 'execution_failed' && outcome.code !== 'invalid_result')
+      return { refused: outcome.message || outcome.code };
+    return { uncertain: true };
+  }
+  const result = StartWorkResultSchema.safeParse(outcome.value);
+  if (!result.success) return { uncertain: true };
+  if (result.data.ok) return { started: true };
+  const { reason, detail, notSent } = result.data;
+  return notSent || (reason !== 'unreachable' && reason !== 'not_delivered')
+    ? { refused: detail || reason }
+    : { uncertain: true };
+}
+
 export function createNeoPlanChecker(
-  { store, write, invoke, attend, changed }: NeoTodoRunnerDeps,
+  { store, write, invoke, attend, changed, workerNames }: NeoTodoRunnerDeps,
   packs: NeoTodoRunnerDeps['packs']
 ) {
   return (superpipe({})('neo.plan.check') as PipelineAPI)
@@ -111,6 +130,8 @@ export function createNeoPlanChecker(
             return { accepted: false, reason: 'plan_check_changed' };
           changed();
         }
+        let terminal = attempt ?? currentPlanAttempt(facts);
+        let refusal = 'plan_check_not_retryable';
         if (attempt?.outcome === null) {
           const doer = (await write(neoPlanCheckReads, {
             method: 'doer',
@@ -132,8 +153,11 @@ export function createNeoPlanChecker(
               model: fallback.id,
               effort: fallback.effortLevels?.[0] ?? 'medium',
             });
-          if (identity)
-            await invoke(
+          const adapter = 'hyperneo';
+          const names = workerNames?.();
+          const start = async () => {
+            const naming = await names?.(adapter);
+            return invoke(
               {
                 ...driverWorkCaller({ originSessionId: ask.sessionId }),
                 planCheckAttempt: attempt.id,
@@ -141,19 +165,54 @@ export function createNeoPlanChecker(
               'work.start',
               {
                 ...identity,
-                adapter: 'hyperneo',
+                adapter,
                 role: 'check',
                 todoId: todo.id,
-                title: 'Check the plan',
+                title: planNeoWorkerName(adapter, naming?.place, naming?.taken ?? []),
                 message:
                   breakdownPolicy(todo, packs())?.breakdownBrief?.(todo, attempt.key.revision) ??
                   todo.title,
                 checkPlan: true,
               }
             );
-          return { accepted: true };
+          };
+          const dispatch = identity
+            ? checkerStartResult(
+                await (names ? names.withStart(adapter, undefined, start) : start())
+              )
+            : { refused: 'No usable checker model is available.' };
+          if ('started' in dispatch) return { accepted: true };
+          refusal = !identity
+            ? 'plan_check_model_unavailable'
+            : 'refused' in dispatch
+              ? 'plan_check_start_refused'
+              : 'plan_check_start_unconfirmed';
+          if ('refused' in dispatch) {
+            const silent = {
+              ...attempt,
+              outcome: 'silent' as const,
+              notes: dispatch.refused,
+              at: Date.now(),
+            };
+            if (
+              await write(neoPlanCheckWrites, {
+                method: 'updateAttempt',
+                args: [todo.id, { attempt }, silent],
+              })
+            ) {
+              terminal = silent;
+              changed();
+            }
+          }
+          const live = store.getCheckable(todo.id)?.planCheck;
+          if (
+            live &&
+            'attempt' in live &&
+            live.attempt.id === attempt.id &&
+            (live.attempt.outcome === 'pass' || live.attempt.outcome === 'fail')
+          )
+            return { accepted: true };
         }
-        const terminal = attempt ?? currentPlanAttempt(facts);
         if (terminal && (terminal.outcome === 'fail' || terminal.outcome === 'silent'))
           await attend({
             kind: 'plan.check_terminal',
@@ -164,7 +223,7 @@ export function createNeoPlanChecker(
               text: `plan_check_${terminal.outcome === 'fail' ? 'failed' : 'silent'}: ${todo.title} (${todo.id}). ${terminal.notes ?? ''} For a transient failure, retry with neo.plan.recheck.`,
             },
           });
-        return notRetryable;
+        return { accepted: false, reason: refusal };
       },
       ['check', 'attempt'],
       'check'
