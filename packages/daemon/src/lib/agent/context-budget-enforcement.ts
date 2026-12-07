@@ -107,9 +107,15 @@ function applyDesktopBudgetDecision(ctx: ContextBudgetEnforcementCtx): ContextBu
   if (state && ctx.decision?.action === 'gate') state.gated = true;
   if (state && ctx.decision?.action === 'notice') {
     state.noticed = true;
-    void ctx.messageQueue.enqueue(DESKTOP_CONTEXT_NOTICE, true).catch((error) => {
-      ctx.logger.warn(`desktop context notice enqueue failed for session ${ctx.sessionId}:`, error);
-    });
+    void ctx.messageQueue
+      .enqueue(DESKTOP_CONTEXT_NOTICE, true, { durable: true })
+      .catch((error) => {
+        state.noticed = false;
+        ctx.logger.warn(
+          `desktop context notice enqueue failed for session ${ctx.sessionId}:`,
+          error
+        );
+      });
   }
   return ctx;
 }
