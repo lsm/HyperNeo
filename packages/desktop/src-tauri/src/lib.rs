@@ -212,6 +212,15 @@ impl DesktopSettings {
 		self.data_dir.join("runtime.json")
 	}
 
+	fn has_local_data(&self) -> bool {
+		let database = self
+			.daemon_env
+			.get("DB_PATH")
+			.map(PathBuf::from)
+			.unwrap_or_else(|| self.data_dir.join("data/daemon.db"));
+		self.runtime_descriptor_path().exists() || database.exists()
+	}
+
 	fn sidecar_args(&self) -> [String; 4] {
 		[
 			"--port".into(),
@@ -499,14 +508,18 @@ pub fn run() {
 	#[cfg(not(all(target_os = "macos", not(debug_assertions))))]
 	let builder = builder.invoke_handler(tauri::generate_handler![
 		desktop_permissions::desktop_permission_status,
-		desktop_permissions::open_desktop_permission_settings
+		desktop_permissions::open_desktop_permission_settings,
+		desktop_join::run_here,
+		desktop_join::connect_server
 	]);
 	#[cfg(all(target_os = "macos", not(debug_assertions)))]
 	let builder = builder.invoke_handler(tauri::generate_handler![
 		desktop_permissions::open_desktop_permission_settings,
 		permissions_page::desktop_setup_status,
 		permissions_page::setup_locked_use,
-		permissions_page::finish_desktop_setup
+		permissions_page::finish_desktop_setup,
+		desktop_join::run_here,
+		desktop_join::connect_server
 	]);
 	let app = builder
 		.plugin(tauri_plugin_shell::init())
@@ -517,6 +530,7 @@ pub fn run() {
 			child: Default::default(),
 		})
 		.manage(StartupState::default())
+		.manage(desktop_join::ChoiceGate(Default::default()))
 		.setup(|app| {
 			// Setup logging.
 			app.handle().plugin(
@@ -702,6 +716,27 @@ pub fn run() {
 				tauri::async_runtime::spawn(async move {
 					let startup = app_handle.state::<StartupState>();
 					let client = health_client();
+
+					let joined = desktop_join::store_path().and_then(|path| desktop_join::last_joined(&path));
+					match desktop_join::decide_startup(settings.has_local_data(), joined) {
+						desktop_join::Startup::Local => {}
+						desktop_join::Startup::Joined(server) => {
+							if let Err(error) = desktop_join::open(&window, &server) {
+								log::error!("Could not open the joined HyperNeo: {error}");
+							}
+							return;
+						}
+						desktop_join::Startup::Ask => {
+							let (choice, chosen) = tokio::sync::oneshot::channel();
+							if let Ok(mut pending) = app_handle.state::<desktop_join::ChoiceGate>().0.lock() {
+								*pending = Some(choice);
+							}
+							desktop_join::ask(&window);
+							if chosen.await.is_err() {
+								return;
+							}
+						}
+					}
 
 					// 1. Prefer a daemon that is already running, so the desktop app
 					// shares one dataset with a CLI or launchd daemon.
