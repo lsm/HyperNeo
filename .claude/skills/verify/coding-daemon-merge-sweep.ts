@@ -109,7 +109,47 @@ try{
  const runSweep=()=>pack.sweep!(tick+=61_000);
  const mergeCalls=()=>readFileSync(join(run,'evidence/gh.jsonl'),'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(args=>args[0]==='pr'&&args[1]==='merge');
  const seedStoppedBudget=async()=>{for(let i=0;i<3;i++){const[receipt]=await ledger.write('daemonMerge',{kind:'begin',url,head,actor:'daemon:coding-sweep',at:tick+i});assert(receipt);await ledger.write('daemonMerge',{...receipt,kind:'failed',error:'The base branch policy prohibits the merge.',at:receipt.startedAt});await ledger.write('daemonMerge',{...receipt,kind:'void',at:receipt.startedAt});}};
- if (process.argv.includes('label-invalidation-race')) {
+ if (process.argv.includes('plan-readiness')) {
+   rejectSignoff = false;
+   const store = new NeoAskTodoRepository(db);
+   db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(root,run);
+   store.openAsk({ id: 'plan-ask', projectId: null, sessionId: root, originMessageId: null,
+     title: 'Implement the design', request: 'Implement after sign-off', createdAt: tick });
+   const plan = store.addTodo('plan', 'plan-ask', {
+     title: 'Design work', doneWhen: 'Design PR merges', instruction: 'Write the design',
+     check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+     named: null, plan: true, approvedAt: tick,
+   }, tick);
+   new CodingTodoPrRepository(db).record('plan', [
+     { url, head, state: 'OPEN', checks: 'passing', review: 'approved' },
+   ], tick);
+   const ready = () => pack.todos?.plan?.ready(plan);
+   await runSweep();
+   assert.equal(ledger.list()[0]?.head, head);
+   assert.equal(mergeCalls().length, 0, 'the design still needs human sign-off');
+   const open = await ready();
+   assert.deepEqual(open, { ready: true, revision: head }, 'a ready design is usable before merge');
+   publish({ checksError: 'Synthetic required checks unavailable' });
+   assert.match((await ready()).reason, /required_checks/);
+   publish({ finalHead: 'b'.repeat(40) });
+   assert.match((await ready()).reason, /head_base_or_state_changed/);
+   publish({ reviews: [[{ ...review, commit_id: 'b'.repeat(40) }]] });
+   assert.deepEqual(await ready(), { reason: 'matching_head_bot_approval_required' });
+   publish({ pr: { ...pr, state: 'CLOSED' } });
+   assert.deepEqual(await ready(), { reason: 'design_pr_closed', terminal: true });
+   publish();
+   assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key:'mergeBy',value:'owner'})).ok);
+   assert.deepEqual(await ready(), open);
+   assert.equal(mergeCalls().length, 0);
+   const mergeHead = 'b'.repeat(40);
+   const [attempt] = await ledger.write('daemonMerge', { kind: 'begin', url, head: mergeHead, actor: 'daemon:fixture', at: tick });
+   await ledger.write('daemonMerge', { ...attempt, kind: 'finish', commit: 'c'.repeat(40), at: tick + 1 });
+   await ledger.write('daemonMerge', { ...attempt, kind: 'notified', at: tick + 2 });
+   const merged = await ready();
+   assert.deepEqual(merged, { ready: true, revision: mergeHead });
+   evidence.planReadiness = { open, merged, mergeCalls: mergeCalls().length };
+   evidence.verified = true;
+ } else if (process.argv.includes('label-invalidation-race')) {
    rejectSignoff = false;
    publish({ labelRace: true });
    const pending = runSweep();
