@@ -193,6 +193,8 @@ import { NeoSessionWatcher } from './session-watcher.ts';
 import { findNeoSessionNotice } from './session-track.ts';
 import { createNeoTodoRunner, type NeoTodoRunner } from './todo-runner.ts';
 import { breakdownPolicy, planBreakdownSteps } from './plan-breakdown.ts';
+import { neoEvidencePathRefusal } from './core-todo-checks.ts';
+import { neoTodoPlaceRefusal, planNeoTodoDraft } from './todo-operations.ts';
 import { neoWorkingKey, readNeoWorking } from './working.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { resolveSpeechPart, savedVoiceKeys } from '../voice/voice-parts.ts';
@@ -1257,21 +1259,34 @@ export class NeoService {
         const ref = this.senderRef(sender);
         const bound = this.todoSessions.doingTodoOn(ref, null, ['doing', 'blocked']);
         const job = bound && this.todos.getCheckable(bound.id);
-        if (!job?.breakdown || this.todos.getAsk(job.askId)?.sessionId !== input.sessionId)
+        const ask = job && this.todos.getAsk(job.askId);
+        if (!job?.breakdown || ask?.sessionId !== input.sessionId)
           return reject('no_live_breakdown');
         const plan = this.todos.getCheckable(job.breakdown.planId);
-        const policy = breakdownPolicy(plan, this.packs());
+        const packs = this.packs();
+        const policy = breakdownPolicy(plan, packs);
         const ready = plan && policy && (await policy.ready(plan));
         if (!plan || !ready || !('ready' in ready) || ready.revision !== job.breakdown.revision)
           return reject('breakdown_revision_changed');
         const steps = planBreakdownSteps(job.id, plan.id, input.steps);
         if (!steps.value) return reject(steps.reason);
+        const peers = await this.todos.read('listFamilyTodos', plan.askId);
+        const drafts = [];
+        for (const step of steps.value) {
+          const refused =
+            neoTodoPlaceRefusal(step, packs, { ask }) ??
+            neoEvidencePathRefusal(step.check, null, getDataDir());
+          if (refused) return reject(refused);
+          const admitted = planNeoTodoDraft(step, packs, peers);
+          if ('reason' in admitted) return reject(admitted.reason.reason);
+          drafts.push(admitted.value);
+        }
         const stored = await this.todos.write(
           'recordBreakdown',
           job.id,
           plan.updatedAt,
           ref,
-          steps.value,
+          drafts,
           Date.now()
         );
         if (!stored) return reject('breakdown_changed_or_steps_exist');
