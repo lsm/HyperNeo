@@ -1023,7 +1023,10 @@ export class NeoAskTodoRepository {
     jobId: string,
     expectedPlanAt: number,
     sender: WorkRef,
-    steps: readonly (NeoTodoDraft & { id: string })[],
+    steps: readonly (Pick<
+      NeoTodoDraft,
+      'title' | 'instruction' | 'doneWhen' | 'check' | 'named' | 'dependsOn'
+    > & { id: string })[],
     now: number
   ) {
     if (steps.length === 0) return false;
@@ -1040,8 +1043,13 @@ export class NeoAskTodoRepository {
         !needsPlanBreakdown(plan, this.listFamilyTodos(plan.askId))
       )
         return false;
-      for (const { id, ...step } of steps)
-        this.addTodo(id, plan.askId, { ...step, approvedAt: now }, now);
+      for (const { id, title, instruction, doneWhen, check, named, dependsOn } of steps)
+        this.addTodo(
+          id,
+          plan.askId,
+          { title, instruction, doneWhen, check, named, dependsOn, approvedAt: now },
+          now
+        );
       this.updateTodo(
         job,
         { state: 'done', finishedAt: now, evidence: 'Implementation steps recorded.' },
@@ -1274,8 +1282,8 @@ export class NeoAskTodoRepository {
       this.db
         .prepare(
           `${TODO_SELECT} WHERE state IN ('todo', 'doing', 'blocked')
-             AND ((?3 AND breakdown_json IS NOT NULL) OR (NOT ?3
              AND matter_id IN (SELECT id FROM neo_matters WHERE status = 'open')
+             AND ((?3 AND breakdown_json IS NOT NULL) OR (NOT ?3
              AND (?1 IS NULL OR (((state = 'blocked' AND blocked_by IN ('stalled', 'environment') AND updated_at <= ?1)
                OR (state = 'todo' AND created_at <= ?2 AND check_json IS NOT NULL AND COALESCE(TRIM(instruction), '') = ''))
                AND matter_id IN (SELECT a.id FROM neo_matters a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))))`
