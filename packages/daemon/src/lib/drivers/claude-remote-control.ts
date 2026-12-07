@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
+import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
 import {
   type ClaudeDesktopAdapterDeps,
   type ClaudeDesktopRecord,
@@ -29,7 +30,8 @@ import {
   waitUntilLive,
   withRemoteControl,
 } from './claude-desktop-adapter.ts';
-import type { Result, WorkAdapter, WorkCallContext, WorkDelivery } from './types.ts';
+import type { Result, WorkAdapter, WorkCallContext, WorkDelivery, WorkSummary } from './types.ts';
+import type { RemoteControlWorkValue } from './remote-control-state.ts';
 import {
   awaitClaudeRemoteControlSwitch,
   probeClaudeRemoteControl,
@@ -1055,7 +1057,12 @@ export const runClaudeHelperUnarchive = (
 export function withClaudeRemoteControl(
   adapter: WorkAdapter,
   deps: ClaudeDesktopAdapterDeps,
-  request: typeof runClaudeRemoteControlRequest = runClaudeRemoteControlRequest,
+  request: (
+    target: RemoteControlTarget,
+    deps: ClaudeDesktopAdapterDeps,
+    cache: ClaudeRecordCache,
+    context?: WorkCallContext
+  ) => Promise<Result<RemoteControlWorkValue>> = runClaudeRemoteControlRequest,
   wake: typeof runClaudeDesktopWake = runClaudeDesktopWake
 ): WorkAdapter {
   const start = adapter.start;
@@ -1117,6 +1124,43 @@ export function withClaudeRemoteControl(
     steer: (ref, message, context) =>
       wake({ sessionId: ref.id, title: ref.id }, message, deps, context),
   };
+}
+
+export function withCheckedClaudeRemoteControl(
+  adapter: WorkAdapter,
+  deps: ClaudeDesktopAdapterDeps,
+  wake: typeof runClaudeDesktopWake = runClaudeDesktopWake
+): WorkAdapter {
+  const states = new Map<string, RemoteControlState>();
+  const project = <T extends WorkSummary>(value: T): T => ({
+    ...value,
+    remoteLink: undefined,
+    remoteControl: states.get(value.ref.id),
+  });
+  const projectResult = <T extends WorkSummary>(result: Result<T>): Result<T> =>
+    result.ok ? { ok: true, value: project(result.value) } : result;
+  const { status, start } = adapter;
+  return withClaudeRemoteControl(
+    {
+      ...adapter,
+      find: async (query) =>
+        (await adapter.find(query)).map((group) => ({ ...group, work: group.work.map(project) })),
+      status: status && (async (...args) => projectResult(await status(...args))),
+      start: start && (async (...args) => projectResult(await start(...args))),
+    },
+    deps,
+    async (target, deps, cache, context) => {
+      const value = await runClaudeRemoteControlEnsure(target, deps, cache, context);
+      states.set(target.sessionId, value.state);
+      return { ok: true, value };
+    },
+    async (...args) => {
+      const result = await wake(...args);
+      return result.ok
+        ? { ok: true, value: { ...result.value, remoteControl: states.get(args[0].sessionId) } }
+        : result;
+    }
+  );
 }
 
 const holdsRemoteControl = (record: ClaudeDesktopRecord) =>

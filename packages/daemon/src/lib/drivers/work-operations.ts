@@ -39,6 +39,7 @@ import type { RemoteDaemons } from './find-operation.ts';
 import { stampWork } from './places.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
+import { RemoteControlWorkValueSchema } from './remote-control-state.ts';
 import {
   reuseWorkerDecision,
   matchingPreparation,
@@ -340,7 +341,7 @@ export const StartWorkResultSchema = workResultSchema(WorkStartedSchema);
 export const SendWorkResultSchema = workResultSchema(WorkDeliverySchema);
 export const WorkStatusResultSchema = workResultSchema(WorkDetailSchema);
 export const StopWorkResultSchema = workResultSchema(z.object({ stopped: z.boolean() }));
-const RemoteControlWorkResultSchema = workResultSchema(z.object({ delivered: z.boolean() }));
+export const RemoteControlWorkResultSchema = workResultSchema(RemoteControlWorkValueSchema);
 const RenameWorkInputSchema = z.object({
   ref: WorkRefSchema,
   title: z
