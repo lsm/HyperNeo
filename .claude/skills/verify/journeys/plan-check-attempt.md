@@ -23,4 +23,6 @@ The worker proof runs the actual start operation and uses the resulting
 worker session to send the verdict through the CLI. Its daemon and model
 provider are isolated. After a step edit, the manual start is refused before
 another worker starts, and the refusal to sign off tells Neo to wait for the
-daemon. Keep both evidence directories and their exit codes.
+daemon. The work queue still shows the daemon as the owner. A verdict missing
+its attempt ID is refused as a plan-attempt error. Keep both evidence
+directories and their exit codes.

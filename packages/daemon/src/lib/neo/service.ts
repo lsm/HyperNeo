@@ -1301,13 +1301,14 @@ export class NeoService {
               at: Date.now(),
             }
           : undefined;
-        if (!(await this.db.gateway.call(neoPlanCheckWrites, 'record', todoId, check, report)))
-          return {
-            reason: {
-              kind: 'rejected' as const,
-              reason: report ? 'plan_check_attempt_closed' : 'steps_changed',
-            },
-          };
+        const reason = await this.db.gateway.call(
+          neoPlanCheckWrites,
+          'record',
+          todoId,
+          check,
+          report
+        );
+        if (reason) return { reason: { kind: 'rejected' as const, reason } };
         this.notifyChanged();
         return report ? { reason: { kind: 'recorded', todoId } } : { value: null };
       },

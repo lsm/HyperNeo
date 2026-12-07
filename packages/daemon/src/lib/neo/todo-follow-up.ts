@@ -258,13 +258,14 @@ export function neoPlanAttention(
 ): NeoLivePlanGap | PlanCheckAttention | 'signoff_open' | null {
   if (!facts.plan) return null;
   const gap = neoLivePlanGap(facts);
-  const attempt = currentPlanAttempt(facts);
-  if (gap === 'plan_check_missing' && attempt)
-    return attempt.outcome === 'fail'
+  if (gap === 'plan_check_missing' && recordedPlanAttempt(facts.todo)) {
+    const outcome = currentPlanAttempt(facts)?.outcome;
+    return outcome === 'fail'
       ? 'plan_check_failed'
-      : attempt.outcome === 'silent'
+      : outcome === 'silent'
         ? 'plan_check_silent'
         : 'plan_check_running';
+  }
   if (
     gap === 'plan_signoff_missing' &&
     facts.cards.some(

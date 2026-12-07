@@ -8,6 +8,7 @@ import {
   type RecordedPlanCheck,
   samePlanSteps,
   type PlanCheckScope,
+  type PlanCheckRefusal,
 } from '../../lib/neo/todo-follow-up.ts';
 import { parseAddress } from '../../lib/mailbox/address.ts';
 import type { NeoRemaining, NeoRemainingReport } from '../../lib/neo/todo-remaining.ts';
@@ -158,27 +159,29 @@ class NeoPlanCheckWorker {
     todoId: string,
     check: RecordedPlanCheck,
     report?: { attempt: string; notes: string | null; at: number }
-  ): boolean {
+  ): PlanCheckRefusal['reason'] | null {
     return this.db.transaction(() => {
       const store = new NeoAskTodoRepository(this.db);
       const todo = store.getCheckable(todoId);
-      if (!todo || !check.stepIds.length || (report && todo.blockedBy === 'failure')) return false;
+      const refusal = report ? 'plan_check_attempt_closed' : 'steps_changed';
+      if (!todo || !check.stepIds.length || (report && todo.blockedBy === 'failure'))
+        return refusal;
+      if (!report && recordedPlanAttempt(todo)) return 'plan_check_attempt_closed';
       const facts = store.planFacts(todo);
       const { steps, subject } = facts;
       if (
         !samePlanSteps(check.stepIds, steps) ||
         (check.subject && !matchesPlanSubject(check.subject, subject))
       )
-        return false;
+        return refusal;
       if (report) {
         const attempt = currentPlanAttempt(facts);
         if (attempt?.id !== report.attempt || attempt.outcome !== null || !check.verdict)
-          return false;
+          return refusal;
         const verdict = { ...attempt, outcome: check.verdict, notes: report.notes, at: report.at };
-        return this.save(todoId, { attempt: verdict }, attempt.id);
+        return this.save(todoId, { attempt: verdict }, attempt.id) ? null : refusal;
       }
-      if (recordedPlanAttempt(todo)) return false;
-      return this.save(todoId, check);
+      return this.save(todoId, check) ? null : refusal;
     })();
   }
 }
