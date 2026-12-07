@@ -103,7 +103,7 @@ try {
   });
   hub.registerTransport(socket);
   await socket.connect();
-  type Detail = { ok: boolean; reason?: string; value?: { status: string } };
+  type Detail = { ok: boolean; reason?: string; value?: { status: string; waitingFor?: string } };
   type Place = { work: { ref: { id: string }; status: string; lastActivityAt: number }[] };
   type Groups = { places?: Place[]; value?: { places: Place[] } };
   const ref = { adapter: 'codex-desktop', id: 'synthetic' };
@@ -131,6 +131,31 @@ try {
   const waiting = await until('a settled wait', read('wait settled'), (value) => statusOf(value) === 'needs_you');
   assert.equal(waiting.row?.status, 'needs_you');
   assert(waiting.row!.lastActivityAt > THREAD_TIME, 'a changed listing moves lastActivityAt');
+  assert.equal(waiting.detail.value?.waitingFor, 'Codex is waiting for you in the app.');
+
+  const command = `bun test ${'x'.repeat(300)}`;
+  traffic.push({ from: 'codex', method: 'item/commandExecution/requestApproval' });
+  sockets.at(-1)!.send(
+    JSON.stringify({
+      id: 9001,
+      method: 'item/commandExecution/requestApproval',
+      params: { threadId: 'synthetic', turnId: 'turn-1', command, reason: 'run tests' },
+    })
+  );
+  const prompted = await until(
+    'the recorded prompt',
+    read('prompt recorded'),
+    (value) => value.detail.value?.waitingFor !== 'Codex is waiting for you in the app.'
+  );
+  assert.equal(prompted.detail.value?.waitingFor, `Approve command: ${command}`.slice(0, 200));
+  sockets.at(-1)!.send(
+    JSON.stringify({ method: 'serverRequest/resolved', params: { threadId: 'synthetic', requestId: 9001 } })
+  );
+  await until(
+    'the generic text after the prompt resolves',
+    read('prompt resolved'),
+    (value) => value.detail.value?.waitingFor === 'Codex is waiting for you in the app.'
+  );
 
   edge({ type: 'active', activeFlags: [] });
   await until('a settled running turn', read('wait cleared'), (value) => statusOf(value) === 'running');
@@ -141,7 +166,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS work.status refused busy until the observer settled, then read needs_you, running and done; work.find tracked it with a newer lastActivityAt. ${run}/evidence/codex-work-status.json`
+    `PASS work.status refused busy until the observer settled, then read needs_you with the recorded prompt as waitingFor (200 chars, generic once resolved), running and done; work.find tracked it with a newer lastActivityAt. ${run}/evidence/codex-work-status.json`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic }, null, 2));

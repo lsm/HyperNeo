@@ -15,7 +15,11 @@ the daemon must:
 - refuse `work.status` with `busy` while the resume is held, and list the
   thread as `running` in `work.find`;
 - read `needs_you` once the resume settles a waiting turn, with `work.find`
-  showing `needs_you` and a `lastActivityAt` above the thread time;
+  showing `needs_you` and a `lastActivityAt` above the thread time, and
+  `waitingFor` the generic "Codex is waiting for you in the app.";
+- show a command approval the app-server then asks as `waitingFor`
+  (`Approve command: ...`, cut to 200 characters), and the generic text again
+  after `serverRequest/resolved`;
 - read `running` after the wait clears;
 - read `done` once the turn completes, though the rollout still shows it open.
 

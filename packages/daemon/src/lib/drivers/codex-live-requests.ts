@@ -1,4 +1,4 @@
-import type { JsonRpcNotification } from '@hyperneo/shared';
+import type { JsonRpcNotification, JsonRpcRequest } from '@hyperneo/shared';
 import { Logger } from '../logger.ts';
 import { CodexRequestError, type CodexAppServer } from './codex-app-server.ts';
 import { readOpenCodexTurn } from './codex-desktop-adapter.ts';
@@ -15,9 +15,15 @@ export interface CodexLiveFact {
   settled: boolean;
 }
 
+export interface CodexPrompt {
+  turnId: string;
+  text: string;
+}
+
 export interface CodexThreadFacts {
   live?: CodexLiveFact;
   terminal: ReadonlySet<string>;
+  prompts: readonly CodexPrompt[];
   reconciling: boolean;
 }
 
@@ -46,6 +52,8 @@ interface ThreadState {
   marked: boolean;
   rolloutTurn?: string;
   subscribed: boolean;
+  recording: boolean;
+  prompts: Map<unknown, CodexPrompt>;
   running: boolean;
   retryMs: number;
   cancelRetry?: () => void;
@@ -81,6 +89,41 @@ function terminalTurns(turns: readonly WireTurn[]): string[] {
 function openTurn(turns: readonly WireTurn[]): string | undefined {
   const turn = turns.findLast((entry) => entry.status === 'inProgress');
   return typeof turn?.id === 'string' ? turn.id : undefined;
+}
+
+const nonEmpty = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+
+function approval(head: string, reason: unknown) {
+  const why = nonEmpty(reason);
+  return why ? `${head} — ${why}` : head;
+}
+
+interface WireQuestion {
+  header?: unknown;
+  question?: unknown;
+  isSecret?: unknown;
+}
+
+const PROMPT_TEXT: Record<string, (params: Record<string, unknown>) => string | undefined> = {
+  'item/tool/requestUserInput': (params) =>
+    (Array.isArray(params.questions) ? (params.questions as WireQuestion[]) : [])
+      .flatMap((entry) => nonEmpty(entry.isSecret ? entry.header : entry.question) ?? [])
+      .join(' ') || undefined,
+  'item/commandExecution/requestApproval': (params) => {
+    const command = nonEmpty(params.command);
+    return approval(command ? `Approve command: ${command}` : 'Approve command', params.reason);
+  },
+  'item/fileChange/requestApproval': (params) => approval('Approve file changes', params.reason),
+  'item/permissions/requestApproval': (params) => approval('Approve permissions', params.reason),
+  'mcpServer/elicitation/request': (params) =>
+    nonEmpty(params.message) ?? `${nonEmpty(params.serverName) ?? 'An MCP server'} needs input`,
+};
+
+export function codexPromptText(
+  method: string,
+  params: Record<string, unknown>
+): string | undefined {
+  return PROMPT_TEXT[method]?.(params);
 }
 
 function reconciled(state: ThreadState): boolean {
@@ -165,6 +208,8 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
         edges: 0,
         marked: false,
         subscribed: false,
+        recording: false,
+        prompts: new Map(),
         running: false,
         retryMs: FIRST_RETRY_MS,
       };
@@ -183,12 +228,15 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
   const attach = async (connection: Connection, server: CodexAppServer, threadId: string) => {
     const state = thread(connection, threadId);
     const sentAt = state.edges;
+    state.recording = false;
     try {
       const response = (await server.call('thread/resume', { threadId })) as {
         thread?: { status?: WireStatus; turns?: unknown };
       } | null;
       if (current !== connection) return false;
       state.subscribed = true;
+      state.prompts.clear();
+      state.recording = true;
       applyResume(state, sentAt, response?.thread ?? {});
     } catch (error) {
       if (ambiguous(server, 'thread/resume', threadId, error)) return false;
@@ -205,6 +253,8 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
 
   const detach = async (connection: Connection, server: CodexAppServer, threadId: string) => {
     const state = thread(connection, threadId);
+    state.recording = false;
+    state.prompts.clear();
     try {
       await server.call('thread/unsubscribe', { threadId });
     } catch (error) {
@@ -249,14 +299,25 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
 
   const notify = (connection: Connection, message: JsonRpcNotification) => {
     const params = message.params as
-      | { threadId?: unknown; status?: WireStatus; turn?: WireTurn }
+      | { threadId?: unknown; status?: WireStatus; turn?: WireTurn; requestId?: unknown }
       | undefined;
     if (current !== connection || typeof params?.threadId !== 'string') return;
     const state = thread(connection, params.threadId);
-    if (message.method === 'thread/status/changed') {
+    if (message.method === 'serverRequest/resolved') state.prompts.delete(params.requestId);
+    else if (message.method === 'thread/status/changed') {
       applyEdge(state, params.status);
       kick(connection, params.threadId);
     } else applyTurn(state, message.method, params.turn);
+  };
+
+  const record = (connection: Connection, request: JsonRpcRequest) => {
+    const params = (request.params ?? {}) as Record<string, unknown>;
+    if (current !== connection || typeof params.threadId !== 'string') return;
+    const state = thread(connection, params.threadId);
+    const text = codexPromptText(request.method, params);
+    if (!state.recording || typeof params.turnId !== 'string' || text === undefined) return;
+    state.prompts.delete(request.id);
+    state.prompts.set(request.id, { turnId: params.turnId, text });
   };
 
   const markLoaded = async (connection: Connection, server: CodexAppServer) => {
@@ -304,6 +365,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
           connection.server = server;
           connectDelay = FIRST_RETRY_MS;
           server.onNotification?.((message) => notify(connection, message));
+          server.onRequest?.((request) => record(connection, request));
           try {
             await markLoaded(connection, server);
           } catch (error) {
@@ -328,6 +390,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
       return {
         ...(state?.live ? { live: { ...state.live } } : {}),
         terminal: new Set(state?.terminal),
+        prompts: [...(state?.prompts.values() ?? [])],
         reconciling: state?.marked ?? false,
       };
     },

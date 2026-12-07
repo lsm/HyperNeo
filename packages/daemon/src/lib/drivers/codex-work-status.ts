@@ -28,6 +28,14 @@ function liveCodexStatus(
   return settled.waiting ? 'needs_you' : 'running';
 }
 
+const GENERIC_WAIT = 'Codex is waiting for you in the app.';
+
+function codexWaitingFor(rollout: CodexRolloutTurn, facts: CodexThreadFacts): string {
+  const turnId = rollout.state === 'open' ? rollout.turnId : facts.live?.turnId;
+  const prompt = facts.prompts.findLast((entry) => entry.turnId === turnId);
+  return (prompt?.text ?? GENERIC_WAIT).slice(0, 200);
+}
+
 export function decideCodexStatus(
   outcome: Result<WorkDetail>,
   rollout: CodexRolloutTurn,
@@ -40,7 +48,8 @@ export function decideCodexStatus(
     return { busy: rollout.state === 'open' ? { rolloutTurn: rollout.turnId } : {} };
   const status = live ?? outcome.value.status;
   const reported = compacting && (status === 'running' || status === 'done') ? 'running' : status;
-  return { outcome: { ok: true, value: { ...outcome.value, status: reported } } };
+  const waitingFor = live === 'needs_you' ? { waitingFor: codexWaitingFor(rollout, facts) } : {};
+  return { outcome: { ok: true, value: { ...outcome.value, status: reported, ...waitingFor } } };
 }
 
 export function admitCodexStatus(
