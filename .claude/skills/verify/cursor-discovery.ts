@@ -11,7 +11,7 @@ import type { z } from 'zod';
 const [portText, mode, executable, run] = process.argv.slice(2);
 const port = Number(portText);
 assert(run && Number.isInteger(port) && port > 0 && port !== 8399);
-assert(mode === 'fixture' || mode === 'signed-out');
+assert(mode === 'fixture' || mode === 'signed-out' || mode === 'long-archive');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -34,7 +34,16 @@ for await (const line of createInterface({ input: process.stdin })) {
     initialized = true;
   } else if (initialized && method === 'session/list') {
     const alpha = { sessionId: 'cursor-alpha', cwd: '/synthetic/alpha', title: 'Alpha session', updatedAt: '2026-11-19T15:00:00Z' };
-    if (params.cwd === '/synthetic/repeated') result = { sessions: [], nextCursor: 'repeat' };
+    if (${mode === 'long-archive'}) {
+      const archived = Array.from({ length: 11 }, (_, index) => ({
+        sessionId: 'cursor-archive-' + index, cwd: '/synthetic/long', title: 'Old session',
+      }));
+      const open = { sessionId: 'cursor-open-tail', cwd: '/synthetic/long', title: 'Open session' };
+      const index = Number(params.cursor ?? 0);
+      result = !params.cwd ? { sessions: [...archived, open] }
+        : index < archived.length ? { sessions: [archived[index]], nextCursor: String(index + 1) }
+        : { sessions: [open] };
+    } else if (params.cwd === '/synthetic/repeated') result = { sessions: [], nextCursor: 'repeat' };
     else if (params.cursor === undefined) result = {
       sessions: [alpha].filter(session => !params.cwd || session.cwd === params.cwd), nextCursor: 'next',
     };
@@ -137,6 +146,15 @@ try {
     assert.deepEqual(await rpc('neo.session.unarchive', { ref }), { ok: true, value: { unarchived: true } });
     assert.deepEqual(await rpc('neo.session.unarchive', { ref }), { ok: true, value: { unarchived: false } });
     assert.equal((await find({ id: ref.id })).sessions[0]?.archived, undefined);
+  } else if (mode === 'long-archive') {
+    for (let index = 0; index < 11; index++) {
+      const ref = { adapter, id: `cursor-archive-${index}` };
+      assert.deepEqual(await rpc('neo.session.archive', { ref }), { ok: true, value: { archived: true } });
+    }
+    const result = await find({ folder: '/synthetic/long', limit: 1 });
+    assert.deepEqual(result.unreachable, []);
+    assert.deepEqual(result.sessions.map(({ ref }) => ref.id), ['cursor-open-tail']);
+    console.log('PASS: found one open session after eleven archived-only pages.');
   } else {
     assert.equal(all.sessions.length, 0);
     assert.deepEqual(all.unreachable, [
