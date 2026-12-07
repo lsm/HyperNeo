@@ -224,7 +224,7 @@ async function checkShortTopics(context, theme) {
         document.documentElement.dataset.topicProofScoped = '1';
         message = JSON.stringify(request);
       }
-      if (request?.data?.name === 'neo.ask.read' && request.data.input.askId === 'pay-sender')
+      if (request?.data?.name === 'neo.matter.read' && request.data.input.matterId === 'pay-sender')
         document.documentElement.dataset.topicProofLoadedSender = '1';
       send.call(this, message);
     };

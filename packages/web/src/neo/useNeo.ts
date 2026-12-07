@@ -6,7 +6,8 @@ import type {
   NeoWorkingEvent,
   NeoWorkingSession,
 } from '@hyperneo/shared/types/neo-snapshot';
-import type { NeoAskEntry, NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { MatterEntry } from './matter-client.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
@@ -155,17 +156,17 @@ export function useNeo() {
     setError('');
     try {
       const hub = await connectionManager.getHub();
-      const result = await invokeOperation<NeoResult<{ ok: true }>>(hub, 'neo.ask.settle', {
-        askId,
+      const result = await invokeOperation<NeoResult<{ ok: true }>>(hub, 'neo.matter.settle', {
+        matterId: askId,
         status,
         outcome: status === 'done' ? 'Closed by the user.' : 'Dropped by the user.',
       });
       if (!result.ok) {
         if (!result.reason.startsWith('todos_unfinished:')) throw new Error(result.reason);
-        const read = await invokeOperation<NeoResult<{ ok: true; entry: NeoAskEntry }>>(
+        const read = await invokeOperation<NeoResult<{ ok: true; entry: MatterEntry }>>(
           hub,
-          'neo.ask.read',
-          { askId }
+          'neo.matter.read',
+          { matterId: askId }
         ).catch(() => null);
         const titles = read?.ok
           ? read.entry.todos

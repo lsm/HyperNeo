@@ -49,7 +49,7 @@ try {
       });
       await card.waitFor({ state: 'visible' });
       const label = language === 'en' ? 'Copy link' : '复制链接';
-      await card.getByRole('button', { name: language === 'en' ? 'Ask actions' : '更多操作' }).click();
+      await card.getByRole('button', { name: language === 'en' ? 'Matter actions' : '更多操作' }).click();
       await page.getByRole('menuitem', { name: label, exact: true }).waitFor();
       await page.waitForFunction(() => !document.getAnimations().some(animation =>
         animation.playState === 'running' && animation.effect?.getComputedTiming().endTime !== Infinity));
