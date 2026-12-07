@@ -16,12 +16,18 @@ the daemon must:
   thread as `running` in `work.find`;
 - read `needs_you` once the resume settles a waiting turn, with `work.find`
   showing `needs_you` and a `lastActivityAt` above the thread time, and
-  `waitingFor` the generic "Codex is waiting for you in the app.";
+  a generic `answerInApp` question with a daemon timestamp and a zero wait stamp;
 - show a command approval the app-server then asks as `waitingFor`
-  (`Approve command: ...`, cut to 200 characters), and the generic text again
-  after `serverRequest/resolved`;
-- read `running` after the wait clears;
+  (`Approve command: ...`, cut to 200 characters) while keeping the same question;
+- keep the question and its stamp across a reconnect where another prompt
+  arrives and resolves before the original is replayed, and across overlapping
+  prompts;
+- advance the stamp and the listing's `lastActivityAt` when fresh prompts
+  follow resolutions between reads, while keeping the question id, and retain
+  the advanced stamp across another reconnect;
+- read `running` without a question after the wait clears, then advance the
+  stamp on a new settled wait in the same turn;
 - read `done` once the turn completes, though the rollout still shows it open.
 
 `codex-work-status.json` records every read and the app-server traffic.
-Without the status stages the first `busy` check fails.
+Without live question publication the first settled wait has no `turnQuestion`.

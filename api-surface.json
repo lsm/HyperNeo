@@ -35141,6 +35141,10 @@
                               },
                               "text": {
                                 "type": "string"
+                              },
+                              "wait": {
+                                "description": "Opt-in stamp for the latest observed wait boundary in this turn.",
+                                "type": "number"
                               }
                             },
                             "required": [
@@ -35278,6 +35282,10 @@
                         },
                         "text": {
                           "type": "string"
+                        },
+                        "wait": {
+                          "description": "Opt-in stamp for the latest observed wait boundary in this turn.",
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -47301,6 +47309,10 @@
                               },
                               "text": {
                                 "type": "string"
+                              },
+                              "wait": {
+                                "description": "Opt-in stamp for the latest observed wait boundary in this turn.",
+                                "type": "number"
                               }
                             },
                             "required": [
@@ -47438,6 +47450,10 @@
                         },
                         "text": {
                           "type": "string"
+                        },
+                        "wait": {
+                          "description": "Opt-in stamp for the latest observed wait boundary in this turn.",
+                          "type": "number"
                         }
                       },
                       "required": [
@@ -70197,6 +70213,10 @@
                       },
                       "text": {
                         "type": "string"
+                      },
+                      "wait": {
+                        "description": "Opt-in stamp for the latest observed wait boundary in this turn.",
+                        "type": "number"
                       }
                     },
                     "required": [

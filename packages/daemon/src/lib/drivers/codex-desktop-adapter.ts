@@ -2010,15 +2010,15 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
   const compactions = new Map<string, Promise<Result<{ compacted: boolean }>>>();
   const admit = deps.admitWork ?? (<T>(send: () => Promise<T>) => send());
   const listing = createCodexListing();
-  const list: CodexListThread = (thread) =>
-    listing.publish(
+  const list: CodexListThread = (thread) => {
+    const facts = deps.liveRequests?.facts(thread.id) ?? NO_CODEX_FACTS;
+    return listing.publish(
       thread.id,
-      listedCodexStatus(
-        codexStatus(thread, deps.now()),
-        deps.liveRequests?.facts(thread.id) ?? NO_CODEX_FACTS
-      ),
-      thread.updatedAt
+      listedCodexStatus(codexStatus(thread, deps.now()), facts),
+      thread.updatedAt,
+      facts.waitBoundary?.wait
     );
+  };
   const deliver = async (
     ref: WorkRef,
     message: string,

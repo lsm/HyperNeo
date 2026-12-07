@@ -138,6 +138,7 @@ try {
   await until('a held connect-time resume', async () => held.length, (count) => count > 0);
   const unconfirmed = await read('resume held')();
   assert.equal(statusOf(unconfirmed), 'busy', 'an open turn with no settled live fact refuses busy');
+  assert.equal(unconfirmed.detail.value?.turnQuestion, undefined);
   assert.equal(unconfirmed.row?.status, 'running', 'the listing reads running while reconciliation is pending');
 
   holdResume = false;
@@ -202,7 +203,12 @@ try {
   assert.equal(latestQuestion?.id, initial.id);
   assert(latestQuestion && latestQuestion.wait > initial.wait);
   assert(latest.row!.lastActivityAt > overlap.row!.lastActivityAt);
-  resolvePrompt(9005);
+
+  const nextConnection = sockets.length;
+  sockets.at(-1)!.terminate();
+  await until('a second reconnect', async () => sockets.length, (count) => count > nextConnection);
+  const retained = await until('the second reconnect settled', read('retained stamp'), (value) => statusOf(value) === 'needs_you');
+  assert.deepEqual(retained.detail.value?.turnQuestion, latestQuestion);
 
   edge({ type: 'active', activeFlags: [] });
   const cleared = await until('a settled running turn', read('wait cleared'), (value) => statusOf(value) === 'running');
