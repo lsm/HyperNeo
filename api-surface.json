@@ -25375,6 +25375,10 @@
                           "createdAt": {
                             "type": "number"
                           },
+                          "discardAction": {
+                            "const": true,
+                            "type": "boolean"
+                          },
                           "document": {
                             "type": [
                               "string",
@@ -28273,6 +28277,10 @@
                         },
                         "createdAt": {
                           "type": "number"
+                        },
+                        "discardAction": {
+                          "const": true,
+                          "type": "boolean"
                         },
                         "document": {
                           "type": [
@@ -35666,6 +35674,10 @@
                     "createdAt": {
                       "type": "number"
                     },
+                    "discardAction": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "document": {
                       "type": [
                         "string",
@@ -36444,6 +36456,10 @@
                           },
                           "createdAt": {
                             "type": "number"
+                          },
+                          "discardAction": {
+                            "const": true,
+                            "type": "boolean"
                           },
                           "document": {
                             "type": [
@@ -40334,6 +40350,10 @@
                       "createdAt": {
                         "type": "number"
                       },
+                      "discardAction": {
+                        "const": true,
+                        "type": "boolean"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -40891,6 +40911,10 @@
                       "createdAt": {
                         "type": "number"
                       },
+                      "discardAction": {
+                        "const": true,
+                        "type": "boolean"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -41345,6 +41369,25 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "intent": {
+                    "additionalProperties": false,
+                    "description": "The pack and kind of the approval this card asks for.",
+                    "properties": {
+                      "kind": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "pack": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "pack",
+                      "kind"
+                    ],
+                    "type": "object"
+                  },
                   "kind": {
                     "const": "choice",
                     "type": "string"
@@ -41650,6 +41693,25 @@
                     "description": "The id on the `<human-message>` tag of the human message this question serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.",
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "intent": {
+                    "additionalProperties": false,
+                    "description": "The pack and kind of the approval this card asks for.",
+                    "properties": {
+                      "kind": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "pack": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "pack",
+                      "kind"
+                    ],
+                    "type": "object"
                   },
                   "kind": {
                     "const": "reply",
@@ -42141,6 +42203,10 @@
                   "createdAt": {
                     "type": "number"
                   },
+                  "discardAction": {
+                    "const": true,
+                    "type": "boolean"
+                  },
                   "document": {
                     "type": [
                       "string",
@@ -42346,6 +42412,63 @@
             "required": [
               "ok",
               "question"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "questionId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "questionId",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "neo.question.discard",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
             ],
             "type": "object"
           }
@@ -42720,6 +42843,10 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "discardAction": {
+                    "const": true,
+                    "type": "boolean"
                   },
                   "document": {
                     "type": [
@@ -43289,6 +43416,10 @@
                       "createdAt": {
                         "type": "number"
                       },
+                      "discardAction": {
+                        "const": true,
+                        "type": "boolean"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -43845,6 +43976,10 @@
                       },
                       "createdAt": {
                         "type": "number"
+                      },
+                      "discardAction": {
+                        "const": true,
+                        "type": "boolean"
                       },
                       "document": {
                         "type": [
@@ -44565,6 +44700,10 @@
                       "createdAt": {
                         "type": "number"
                       },
+                      "discardAction": {
+                        "const": true,
+                        "type": "boolean"
+                      },
                       "document": {
                         "type": [
                           "string",
@@ -45121,6 +45260,10 @@
                       },
                       "createdAt": {
                         "type": "number"
+                      },
+                      "discardAction": {
+                        "const": true,
+                        "type": "boolean"
                       },
                       "document": {
                         "type": [
@@ -47691,6 +47834,10 @@
                     "createdAt": {
                       "type": "number"
                     },
+                    "discardAction": {
+                      "const": true,
+                      "type": "boolean"
+                    },
                     "document": {
                       "type": [
                         "string",
@@ -48469,6 +48616,10 @@
                           },
                           "createdAt": {
                             "type": "number"
+                          },
+                          "discardAction": {
+                            "const": true,
+                            "type": "boolean"
                           },
                           "document": {
                             "type": [
