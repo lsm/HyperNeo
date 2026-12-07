@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 const run = process.argv.at(-1)!;
 const legacySource = process.argv.length > 3 ? resolve(process.argv[2]) : undefined;
 const data = join(run, 'data');
+assert.equal(process.platform, 'darwin', 'The legacy lock recovery proof requires macOS');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, data);

@@ -20,6 +20,9 @@ and `foreign_keys=ON`. It holds an exclusive SQLite transaction on `<db>.lock.sq
 Leave that file in place between runs so every daemon locks the same file.
 `<db>.lock` coordinates with older daemons and offline rebuilds. The daemon
 uses `<db>.lock.takeover` only while publishing that compatibility record.
+The same locking code leaves an owner lease beside the runtime descriptor and
+desktop connection file, and one per project beside the Codex state database.
+These companion files persist after the lock is released.
 A clean shutdown runs `PRAGMA optimize` followed by `wal_checkpoint(TRUNCATE)`, so the `-wal`
 file is normally empty or absent while the daemon is stopped.
 
@@ -61,12 +64,15 @@ before offline maintenance.
 
 When upgrading on macOS, the daemon can reclaim a previous-boot PID record
 if the OS confirms that the live process started after the record was written.
-It can also reclaim an empty record that predates the current boot. An empty
-record from the current boot can still belong to an older daemon starting up.
-On Linux and Windows, an old PID-only record naming another live process still
-blocks startup. Confirm that the old daemon and any offline rebuild are stopped
-before removing the stale `<db>.lock` record. Once the newer daemon has started,
-its SQLite lock releases automatically at process exit on all three platforms.
+It can also reclaim an empty record that predates the current boot. On Linux
+and Windows, empty legacy records and PID-only records naming another live
+process block startup. On macOS, an empty record from the current boot can
+still belong to an older daemon starting up.
+
+To clear an ambiguous record, confirm that the old daemon and any offline
+rebuild are stopped. Remove the stale `<db>.lock` record and restart the daemon.
+Leave `<db>.lock.sqlite` in place. Its exclusive lock releases automatically at
+process exit on all three platforms.
 
 ### 2) Check free disk space
 

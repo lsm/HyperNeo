@@ -1,12 +1,13 @@
 # Daemon startup after a stale database lock
 
-Use the shared isolation and resource setup in [Verify](../SKILL.md).
+Run this journey on macOS. Use the shared isolation and resource setup in
+[Verify](../SKILL.md).
 
 ```sh
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/database-lock-startup.ts
 ```
 
-On macOS, the helper seeds a fresh database directory with a previous-boot lock
+The helper seeds a fresh database directory with a previous-boot lock
 pointing to the system's PID 1, which usually has a different UID. It starts the
 source daemon with an ephemeral loopback port, isolated home and no provider
 configuration. The baseline exits before listening and reports that another

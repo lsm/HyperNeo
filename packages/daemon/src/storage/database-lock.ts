@@ -171,10 +171,14 @@ export class DatabaseLock {
         file.mtimeMs < bootedAt && (pidAlive || raw === '')
           ? readProcessStartedAt(raw === '' ? 1 : pid)
           : null;
-      if (legacyLockBlocks(raw, file.mtimeMs, bootedAt, pidAlive, startedAt))
-        throw this.lockedError(
-          raw === '' ? `Cannot verify an empty legacy lock at ${path}.` : `Legacy lock PID: ${pid}.`
+      if (legacyLockBlocks(raw, file.mtimeMs, bootedAt, pidAlive, startedAt)) {
+        if (raw !== '') throw this.lockedError(`Legacy lock PID: ${pid}.`);
+        throw new Error(
+          `[Daemon] Cannot verify an empty legacy lock at ${path}.\n` +
+            '  Confirm that the older daemon and any offline rebuild are stopped, ' +
+            'then remove the empty lock and retry.'
         );
+      }
       const current = lstatSync(path, { throwIfNoEntry: false });
       if (!current) return;
       if (current.dev !== file.dev || current.ino !== file.ino) throw this.lockedError();
