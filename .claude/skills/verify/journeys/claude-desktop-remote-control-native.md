@@ -45,6 +45,9 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 ```
 
 Expect two read requests, an on result for a matching tool call, unavailable
-for the mismatched late result, and accepted and refused switch results. The
-proof creates no Desktop sessions or provider turns. The Open operation still
-uses its existing reader in this slice.
+for the mismatched late result, and accepted and refused switch results.
+The owner-side ensure shares a concurrent request, then checks the same
+Desktop process again on the next request. When the native read says off
+despite the retained bridge ID, expect one switch, a follow-up native read,
+and the newly appended bridge URL. The proof creates no Desktop sessions
+or provider turns. The Open operation still uses its existing reader.
