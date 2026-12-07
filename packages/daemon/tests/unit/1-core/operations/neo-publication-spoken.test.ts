@@ -45,6 +45,7 @@ describe('publication speech follows the committed version', () => {
     runMigration283(mailbox.db);
     runMigration288(mailbox.db);
     runMigration387(mailbox.db);
+    mailbox.db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
     mailbox.db.exec(
       'CREATE TABLE operation_refusals(operation TEXT,reason TEXT,session_id TEXT,at INTEGER,accepted INTEGER)'
     );
