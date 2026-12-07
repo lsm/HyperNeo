@@ -81,8 +81,10 @@ nothing, so the server decides the transport from the connection and one setting
   (`daemon/src/lib/pairing/origin-host.ts`) only records a disallowed Host today, so the
   join routes cannot rely on it alone.
 
-Over refused plain HTTP the page explains that the address needs HTTPS and points to
-`hyperneo open` and the terminal path.
+Over refused plain HTTP no join request exists, so `hyperneo devices approve` has nothing to
+approve. The page says to open HyperNeo on its HTTPS address, or, with terminal access to
+the daemon's machine, to run `hyperneo open --print` and open the link through an SSH port
+forward (see 4).
 
 **3. Anyone paired can approve, three ways, one gate.** One pure gate decides all three:
 the approver is an active human device, or the terminal while terminal approval is allowed
@@ -142,16 +144,26 @@ path is closed too, and the remedy stays `hyperneo devices reset-human`.
 - Creating a join request needs no credential, so it is new unauthenticated surface. The
   join routes enforce the transport, Host and Origin themselves (see Remote joins need
   HTTPS), and three bounds apply apart from each other. A global cap on ungranted join
-  requests, and a lower per-address cap on the ungranted requests one connection address
+  requests, and a lower per-address cap on the ungranted requests one client address
   holds at once (2 against a global 16), so one address can never take more than its share
-  for the whole 90-second life of its requests. A per-request bound on polling, charged
+  for the whole 90-second life of its requests. The client address is the connection's
+  peer, except through the trusted proxy, whose peer is always loopback: there it is the
+  `X-Forwarded-For` value the proxy sets, under the same rule as the scheme (the proxy
+  discards the client's own forwarding headers). A trusted proxy that sets no client
+  address puts all its clients under one key; then the per-address cap protects nothing
+  across them, and the fallback is `hyperneo open --print`. A per-request bound on polling, charged
   only to polls signed by the request's bound key; the approve page a QR code opens reads
   the request on the approver's own budget, so a QR recipient cannot use up the
   requester's polls. A request is made
   only by a press of Request to join, never by loading the page or by expiry.
-- Join rows do not pile up. Creating one deletes expired, ungranted join rows in the same
-  transaction, and a completed join deletes its own row in the grant transaction; the
-  device row keeps the fact. Nothing deletes `pairing_requests` rows today
+- Join rows do not pile up. Creating one deletes expired join rows in the same
+  transaction. A completed join keeps its row, marked granted with the device id, until
+  its 90 seconds run out, so a browser that never received the cookie can retry. A repeat
+  completion with the same bound key, inside that time, issues a new secret for the same
+  device row and replaces the old one, so a lost cookie never works. Once the row
+  expires, a browser that still has no cookie presses Request again. A device that never
+  connected shows no `last_seen_at` in `hyperneo devices` and is removed with `hyperneo
+  devices revoke`. The device row keeps the fact after the join row is gone. Nothing deletes `pairing_requests` rows today
   (`daemon/src/storage/repositories/pairing-request-repository.ts`); phone rows are
   unchanged.
 - The `/join` routes never call the shared limiter's `fail`, on creation or on a refused
@@ -171,10 +183,10 @@ Residual limits, accepted:
   code someone relayed to them with the QR code. The prompt says to use the code from the
   browser they are setting up right now.
 - Requiring HTTPS closes remote joins over plain HTTP, including on a tailnet without an
-  HTTPS name; those users join through `hyperneo open` or the terminal path.
+  HTTPS name; those users join through `hyperneo open --print` and an SSH port forward.
 - The per-address cap stops one address from filling the global cap, so a browser
-  elsewhere can still ask. Behind a NAT or a reverse proxy many browsers share one address
-  and one share, and many addresses together can still fill the global cap; then the
+  elsewhere can still ask. Behind a NAT, or a trusted proxy that sets no client address,
+  many browsers share one address and one share, and many addresses together can still fill the global cap; then the
   remedy is `hyperneo open` or asking again once requests expire.
 - A local proxy the owner set up that forwards outside traffic as plain loopback requests,
   rewriting Host to a loopback name and dropping forwarding headers, looks local. The daemon
@@ -216,7 +228,7 @@ Acceptance:
 | New browser, a paired browser types the right match code on the card | the browser is in |
 | The same with a wrong match code | the request is denied; the new page offers Request again |
 | A new browser loads the join page, or its request expires | no request is made until Request to join or Request again is pressed |
-| Join request over plain HTTP on a non-loopback address | refused; the page says the address needs HTTPS and offers `hyperneo open` and the terminal |
+| Join request over plain HTTP on a non-loopback address | refused, no request row; the page points to the HTTPS address and to `hyperneo open --print` with an SSH port forward, not to `hyperneo devices approve` |
 | Join request with a Host that is not loopback or allowed, or an Origin that differs from the request's scheme, host or port | refused, not only recorded |
 | A request approved but not completed, then `hyperneo devices reset-human` | completion is refused |
 | `hyperneo devices reset-human`, then `hyperneo open` finishes owner setup, then a new browser's join request, approved from the owner's browser and completed | the browser joins |
@@ -238,8 +250,10 @@ Acceptance:
 | Forty join requests and forty bad completions in a minute | the cap holds; `hyperneo pair` codes still redeem |
 | One address makes forty join requests in a minute while another browser asks | the first address holds at most 2 open requests; the other browser gets a request and joins |
 | Someone with the QR code polls the request many times | the requester's own polls still succeed |
+| Two browsers join through the same real HTTPS proxy; one uses up its per-address cap | the other still makes a request and joins |
+| A grant commits but the completion response never reaches the browser | a retry with the same key within 90 s signs in, and the first secret no longer works; after expiry `hyperneo devices` shows the unused device with no last seen time and `hyperneo devices revoke` removes it |
 | One browser polls its request many times a second | the poll bound refuses the excess; creation and completion are unaffected |
-| Join requests made and completed for an hour | ungranted join rows never exceed the cap; completed joins leave no row |
+| Join requests made and completed for an hour | ungranted join rows never exceed the cap; completed joins leave no row once their 90 seconds pass |
 
 ## Out of scope
 
