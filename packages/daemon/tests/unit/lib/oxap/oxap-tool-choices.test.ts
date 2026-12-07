@@ -45,6 +45,16 @@ describe('OXAP tool and skill choices', () => {
     });
   });
 
+  it('omits choices and degradation opt-ins when there are no exclusions', () => {
+    expect(oxapChoicePayload(catalog, undefined, 'run')).toEqual({});
+    const enabled: SessionToolSelection = {
+      version: 1,
+      choices: { 'mcp:local': { selected: true }, 'skill:draft': { selected: true } },
+    };
+    expect(oxapChoicePayload(catalog, enabled, 'run')).toEqual({});
+    expect(oxapChoicePayload(catalog, enabled, 'session')).toEqual({});
+  });
+
   it('puts session choices on open and run choices on a message carried by open', () => {
     const message = { delivery: 'auto', messages: [{ role: 'user', content: 'Hello' }] };
     const open = { session_id: 'session' };

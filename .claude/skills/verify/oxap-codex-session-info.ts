@@ -78,6 +78,16 @@ for line in sys.stdin:
 `, { mode: 0o700 });
 
 const frames: unknown[] = [];
+const submissions: Record<string, unknown>[] = [];
+const request = OxapHubClient.prototype.request;
+OxapHubClient.prototype.request = function (...args) {
+  const [operation, input] = args;
+  if (operation === 'submit') {
+    submissions.push((input?.request as { payload: Record<string, unknown> }).payload);
+    writeFileSync(join(evidence, 'submissions.json'), JSON.stringify(submissions, null, 2));
+  }
+  return request.apply(this, args);
+};
 const proto = OxapHubClient.prototype as unknown as { dispatch(frame: unknown): void };
 const dispatch = proto.dispatch;
 proto.dispatch = function (frame: unknown) {
@@ -203,29 +213,47 @@ async function verify() {
   const first = JSON.parse(readFileSync(turns, 'utf8').trim());
   assert.deepEqual(first.skills?.config ?? [], [], 'the first turn receives the full skill catalog');
   assert.deepEqual(first.mcp_servers?.['hyperneo-operations']?.disabled_tools ?? [], [], 'the first turn receives the full MCP catalog');
-  if (rpcOnly) {
+  async function setChoices(selected: boolean) {
     for (const key of ['mcp:hyperneo-operations', 'skill:draft']) {
       const receipt = await hub.request('operation.invoke', {
         name: 'session.tools.setChoice',
-        input: { sessionId, key, selected: false },
+        input: { sessionId, key, selected },
       });
       assert.deepEqual(receipt, { ok: true, changed: true, application: 'next_query' }, key);
     }
   }
-  async function runRestrictedTurn() {
-    assert(await hub.request('message.send', { sessionId, content: 'Compact now.' }));
-    const compacted = Date.now() + 60_000;
-    while (rows().filter((row) => row.type === 'result').length < 2) {
-      assert(Date.now() < compacted, 'restricted turn did not settle');
+  async function runTurn(content: string, count: number) {
+    assert(await hub.request('message.send', { sessionId, content }));
+    const deadline = Date.now() + 60_000;
+    while (rows().filter((row) => row.type === 'result').length < count) {
+      assert(Date.now() < deadline, 'Codex turn did not settle');
       await Bun.sleep(100);
     }
-    const configs = readFileSync(turns, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    return readFileSync(turns, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  }
+  async function runRestrictedTurn() {
+    const configs = await runTurn('Compact now.', 2);
     assert.equal(configs.length, 2);
     assert.deepEqual(configs[1].mcp_servers['hyperneo-operations'].disabled_tools, ['verify_lookup']);
     assert.deepEqual(configs[1].skills.config, [{ name: 'draft', enabled: false }]);
     console.log('PASS: first turn unrestricted; second turn excludes one MCP tool and one skill.');
   }
-  if (rpcOnly) return runRestrictedTurn();
+  async function restoreCatalog() {
+    await setChoices(true);
+    const configs = await runTurn('List files again.', 3);
+    assert.equal(configs.length, 3);
+    assert.deepEqual(configs[2].skills?.config ?? [], []);
+    assert.deepEqual(configs[2].mcp_servers?.['hyperneo-operations']?.disabled_tools ?? [], []);
+    for (const field of ['tool_choice', 'skill_choice', 'allow_degraded_features']) {
+      assert(!Object.hasOwn(submissions[2], field), `unrestricted submit includes ${field}`);
+    }
+    console.log('PASS: restoring both choices sends a plain submit and restores the native catalog.');
+  }
+  if (rpcOnly) {
+    await setChoices(false);
+    await runRestrictedTurn();
+    return restoreCatalog();
+  }
   const init = rows().find((row) => row.type === 'system' && row.subtype === 'init') as Record<string, unknown> | undefined;
   const result = rows().find((row) => row.type === 'result') as Record<string, unknown> | undefined;
   const toolUses = rows().flatMap((row) =>
@@ -279,6 +307,7 @@ async function verify() {
   writeFileSync(join(evidence, 'after-compaction.json'), JSON.stringify({ contextUpdates: contextUpdates.length, afterCompaction }, null, 2));
   assert.equal(afterCompaction.ringTitle, 'Context usage unavailable');
   console.log('After a compaction without a new sample the ring shows unavailable, not the old 42%.');
+  await restoreCatalog();
 }
 
 try {
