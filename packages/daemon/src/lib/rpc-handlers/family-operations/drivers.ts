@@ -417,6 +417,8 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
     effort: (sessionId) =>
       parseThinking(sessionManager.getSessionFromDB(sessionId)?.config?.thinkingLevel) ?? null,
     model: (sessionId) => sessionManager.getSessionFromDB(sessionId)?.config?.model ?? null,
+    desktopStartModel: (sessionId) =>
+      sessionManager.getSessionFromDB(sessionId)?.metadata.desktopControlChain?.[0]?.model,
     provider: (sessionId) => sessionManager.getSessionFromDB(sessionId)?.config?.provider ?? null,
     chooseWorktree: async (sessionId) => {
       await sessionManager.getSessionLifecycle().completeWorktreeChoice(sessionId, 'worktree');

@@ -184,6 +184,7 @@ export interface HyperneoSessionControl {
   ): Promise<string>;
   resolveModel(model: string, provider?: string): Promise<{ id: string; provider: string } | null>;
   resolveDefaultModel?(): Promise<{ id: string; provider: string } | null>;
+  desktopStartModel?(sessionId: string): string | undefined;
   effort?(sessionId: string): string | null;
   model(sessionId: string): string | null;
   provider?(sessionId: string): string | null;
@@ -788,12 +789,19 @@ async function requireHyperneoStartConfiguration(
 function confirmHyperneoStart(
   sessionId: string,
   request: StartRequest,
-  deps: HyperneoAdapterDeps
+  deps: HyperneoAdapterDeps,
+  { caller }: WorkCallContext
 ): Gate<{ sessionId: string; model: string | null; effort: string | null }> {
   const model = deps.sessions.model(sessionId);
   const effort = parseThinking(deps.sessions.effort?.(sessionId)) ?? null;
+  const selectedModel =
+    request.model !== undefined &&
+    caller.source === 'internal' &&
+    caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY
+      ? deps.sessions.desktopStartModel?.(sessionId)
+      : undefined;
   const confirmed = workStartConfiguration.confirm(
-    { ...request, effort: parseThinking(request.effort) },
+    { ...request, model: selectedModel ?? request.model, effort: parseThinking(request.effort) },
     {
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
@@ -884,7 +892,7 @@ const runHyperneoStart = (superpipe({})('hyperneo-start-work') as PipelineAPI)
   .pipe((request: StartRequest) => request, 'outcome', 'configured')
   .pipe(selectStartFolder, ['configured', 'deps'], 'result:outcome')
   .pipe(createHyperneoSession, ['outcome', 'configured', 'deps', 'context'], 'result:outcome')
-  .pipe(confirmHyperneoStart, ['outcome', 'configured', 'deps'], 'result:outcome')
+  .pipe(confirmHyperneoStart, ['outcome', 'configured', 'deps', 'context'], 'result:outcome')
   .pipe(openHyperneoWork, ['outcome', 'configured', 'context', 'deps'], 'outcome')
   .endAsync('outcome') as (
   request: StartRequest,
