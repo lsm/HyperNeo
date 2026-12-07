@@ -76,7 +76,7 @@ describe('Data-only atomic ask settlement', () => {
     todos: store.listTodos('ask'),
     cards: store.listQuestions('ask'),
     children: store
-      .listChildAsks('ask')
+      .listChildMatters('ask')
       .map((ask) => ({ ask, todos: store.listTodos(ask.id), cards: store.listQuestions(ask.id) })),
   });
   const child = () =>

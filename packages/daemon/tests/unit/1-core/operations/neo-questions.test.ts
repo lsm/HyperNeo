@@ -604,7 +604,7 @@ describe('neo.question operations', () => {
     ).toMatchObject({
       question: { state: 'answered', answer: ['Approve'], sourceSession: source },
     });
-    expect(store.listQuestionsForAsks(['ask'])).toEqual(
+    expect(store.listQuestionsForMatters(['ask'])).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           id: question.id,

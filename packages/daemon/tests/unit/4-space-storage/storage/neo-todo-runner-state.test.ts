@@ -239,7 +239,7 @@ describe('Data-only atomic runner state commands', () => {
       repo: 'github.com/synthetic/base',
     });
     expect(result.ok && result.todo.askId).toBe('ask');
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.listChildMatters('ask')).toEqual([]);
     expect(sessions.readRef('first')).toBeNull();
   });
 
