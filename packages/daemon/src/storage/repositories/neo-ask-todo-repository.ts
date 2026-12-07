@@ -1167,9 +1167,37 @@ export class NeoAskTodoRepository {
       ) !== JSON.stringify(check)
     )
       return null;
+    return this.retireQuestionAndNotify(
+      current,
+      evidence,
+      now,
+      `Retired question ${current.id}: ${evidence}`
+    );
+  }
+
+  discardQuestion(question: NeoQuestion, reason: string, now: number): NeoQuestion | null {
+    const evidence = `Discarded by the human: ${reason}`;
+    return this.inTransaction(() =>
+      this.retireQuestionAndNotify(
+        question,
+        evidence,
+        now,
+        `${evidence}. Reissue question ${question.id} using current tracking.`
+      )
+    );
+  }
+
+  private retireQuestionAndNotify(
+    current: NeoQuestion,
+    evidence: string,
+    now: number,
+    notice: string
+  ): NeoQuestion | null {
+    const owner = this.questionOwner(current);
+    if (!owner) return null;
     const retired = this.retireQuestion(current, evidence, null, now);
     if (!retired) return null;
-    const to = { kind: 'session' as const, sessionId: ask.sessionId };
+    const to = { kind: 'session' as const, sessionId: owner };
     const queued = enqueueMailboxEntry(
       new JobQueueRepository(this.db),
       createMailboxEntry({
@@ -1183,7 +1211,7 @@ export class NeoAskTodoRepository {
           neoWakeEvent: true,
           message: {
             role: 'user',
-            content: `Retired question ${current.id}: ${evidence}`.replace(/\s+/g, ' '),
+            content: notice.replace(/\s+/g, ' '),
           },
         },
       })

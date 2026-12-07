@@ -1,3 +1,4 @@
+import { projectNeoCardActions } from './card-policy.ts';
 import { matterSchema, toMatter } from './matter-operation.ts';
 import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
 import { NeoAnsweredCardsSchema } from './answered-cards.ts';
@@ -663,7 +664,9 @@ export function createNeoOperations(
       ? (service.repo.projectMerges.resolve(requested) ?? requested)
       : undefined;
     const detailed = caller.source === 'rpc';
-    const standaloneQuestions = await service.todos.read('standaloneQuestions');
+    const standaloneQuestions = (await service.todos.read('standaloneQuestions')).map((question) =>
+      projectNeoCardActions(question, service.installedPacks())
+    );
     const humanQueue = detailed ? await service.humanQueue(standaloneQuestions) : null;
     const conversationId = detailed
       ? service.repo.conversationId()

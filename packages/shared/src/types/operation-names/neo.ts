@@ -52,6 +52,7 @@ export const NEO_OPERATION_NAMES = [
   'neo.publication.read',
   'neo.question.answer',
   'neo.question.ask',
+  'neo.question.discard',
   'neo.question.get',
   'neo.question.hold',
   'neo.question.recordReply',

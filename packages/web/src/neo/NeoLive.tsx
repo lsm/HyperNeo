@@ -370,6 +370,7 @@ export function NeoLive() {
       disabled={!connected || !!neo.busyWork || refreshing}
       onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
       onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
+      onDiscard={(questionId) => void neo.discardQuestion(questionId)}
       onControl={(todo, control) => neo.controlTodo(todo, control)}
       onReply={replyToQuestion}
       hideOpenCards={hideOpenCards}
@@ -1052,6 +1053,7 @@ export function NeoLive() {
                 disabled: !connected || !!neo.busyWork,
                 onAnswer: (questionId, answer) => void neo.answerQuestion(questionId, answer),
                 onHold: (questionId, held) => void neo.holdQuestion(questionId, held),
+                onDiscard: (questionId) => void neo.discardQuestion(questionId),
                 onReply: replyToQuestion,
                 onOpen: openSession,
               }}
@@ -1392,6 +1394,7 @@ export function NeoLive() {
                     disabled={!connected || !!neo.busyWork}
                     onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
                     onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
+                    onDiscard={(questionId) => void neo.discardQuestion(questionId)}
                     onLoadDetails={loadNeoAskDetails}
                     onOpen={openSession}
                     focus={cardTarget}

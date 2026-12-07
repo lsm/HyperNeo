@@ -1,3 +1,4 @@
+import { projectNeoCardActions } from './card-policy.ts';
 import { matterSchema, toMatter } from './matter-operation.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type {
@@ -279,7 +280,8 @@ export function projectNeoAskEntries(
       state: neoAskEntryState(ask, todos, questions, allQuestions),
       todos: projectNeoTodoEntries(neoTodoListOrder(todos), todos, links, packs, questions),
       doneCount: todos.filter((todo) => todo.state === 'done').length,
-      questions: questions.map((question) => {
+      questions: questions.map((card) => {
+        const question = projectNeoCardActions(card, packs);
         if (question.kind === 'choice' && question.options)
           return {
             ...question,
