@@ -24,6 +24,7 @@ writeFileSync(
   `${JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } })}\n`
 );
 const THREAD_TIME = 1_000;
+const startedAt = Date.now();
 const state = new Database(join(codex, 'state_5.sqlite'));
 state.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT);
 CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
@@ -84,6 +85,18 @@ const edge = (next: Status) => {
   );
 };
 
+const ask = (id: number, command: string) =>
+  sockets.at(-1)!.send(JSON.stringify({
+    id,
+    method: 'item/commandExecution/requestApproval',
+    params: { threadId: 'synthetic', turnId: turn.id, command },
+  }));
+const resolvePrompt = (requestId: number) =>
+  sockets.at(-1)!.send(JSON.stringify({
+    method: 'serverRequest/resolved',
+    params: { threadId: 'synthetic', requestId },
+  }));
+
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 const reads: { step: string; status?: unknown; find?: unknown }[] = [];
 try {
@@ -103,7 +116,8 @@ try {
   });
   hub.registerTransport(socket);
   await socket.connect();
-  type Detail = { ok: boolean; reason?: string; value?: { status: string; waitingFor?: string } };
+  type Question = { id: string; at: number; wait: number; text: string; actions: string[]; answerInApp: true };
+  type Detail = { ok: boolean; reason?: string; value?: { status: string; waitingFor?: string; turnQuestion?: Question } };
   type Place = { work: { ref: { id: string }; status: string; lastActivityAt: number }[] };
   type Groups = { places?: Place[]; value?: { places: Place[] } };
   const ref = { adapter: 'codex-desktop', id: 'synthetic' };
@@ -132,41 +146,80 @@ try {
   assert.equal(waiting.row?.status, 'needs_you');
   assert(waiting.row!.lastActivityAt > THREAD_TIME, 'a changed listing moves lastActivityAt');
   assert.equal(waiting.detail.value?.waitingFor, 'Codex is waiting for you in the app.');
+  const initial = waiting.detail.value?.turnQuestion;
+  assert.deepEqual(initial, {
+    id: 'codex-wait:turn-1',
+    at: initial?.at,
+    wait: 0,
+    text: 'Codex is waiting for you in the app.',
+    actions: [],
+    answerInApp: true,
+  });
+  assert(initial && initial.at >= startedAt && initial.at <= Date.now(), 'at is daemon milliseconds');
 
   const command = `bun test ${'x'.repeat(300)}`;
-  traffic.push({ from: 'codex', method: 'item/commandExecution/requestApproval' });
-  sockets.at(-1)!.send(
-    JSON.stringify({
-      id: 9001,
-      method: 'item/commandExecution/requestApproval',
-      params: { threadId: 'synthetic', turnId: 'turn-1', command, reason: 'run tests' },
-    })
-  );
+  ask(9001, command);
   const prompted = await until(
     'the recorded prompt',
     read('prompt recorded'),
     (value) => value.detail.value?.waitingFor !== 'Codex is waiting for you in the app.'
   );
   assert.equal(prompted.detail.value?.waitingFor, `Approve command: ${command}`.slice(0, 200));
-  sockets.at(-1)!.send(
-    JSON.stringify({ method: 'serverRequest/resolved', params: { threadId: 'synthetic', requestId: 9001 } })
+  assert.deepEqual(prompted.detail.value?.turnQuestion, initial);
+
+  const connections = sockets.length;
+  sockets.at(-1)!.terminate();
+  await until('a new connection', async () => sockets.length, (count) => count > connections);
+  await until('the reconnect settled', read('reconnect'), (value) => statusOf(value) === 'needs_you');
+  ask(9002, 'interleaved');
+  resolvePrompt(9002);
+  ask(9001, command);
+  const replayed = await until(
+    'the original prompt is replayed',
+    read('prompt replayed'),
+    (value) => value.detail.value?.waitingFor === prompted.detail.value?.waitingFor
   );
-  await until(
-    'the generic text after the prompt resolves',
-    read('prompt resolved'),
-    (value) => value.detail.value?.waitingFor === 'Codex is waiting for you in the app.'
+  assert.deepEqual(replayed.detail.value?.turnQuestion, initial);
+
+  ask(9003, 'overlap');
+  resolvePrompt(9001);
+  const overlap = await until(
+    'the overlapping prompt',
+    read('overlapping prompt'),
+    (value) => value.detail.value?.waitingFor === 'Approve command: overlap'
   );
+  assert.deepEqual(overlap.detail.value?.turnQuestion, initial);
+  resolvePrompt(9003);
+  ask(9004, 'next');
+  resolvePrompt(9004);
+  ask(9005, 'latest');
+  const latest = await until(
+    'the latest prompt without a status edge',
+    read('latest boundary'),
+    (value) => value.detail.value?.waitingFor === 'Approve command: latest'
+  );
+  const latestQuestion = latest.detail.value?.turnQuestion;
+  assert.equal(latestQuestion?.id, initial.id);
+  assert(latestQuestion && latestQuestion.wait > initial.wait);
+  assert(latest.row!.lastActivityAt > overlap.row!.lastActivityAt);
+  resolvePrompt(9005);
 
   edge({ type: 'active', activeFlags: [] });
-  await until('a settled running turn', read('wait cleared'), (value) => statusOf(value) === 'running');
+  const cleared = await until('a settled running turn', read('wait cleared'), (value) => statusOf(value) === 'running');
+  assert.equal(cleared.detail.value?.turnQuestion, undefined);
+  edge({ type: 'active', activeFlags: ['waitingOnUserInput'] });
+  const nextWait = await until('another settled wait', read('wait after running'), (value) => statusOf(value) === 'needs_you');
+  assert.equal(nextWait.detail.value?.turnQuestion?.id, initial.id);
+  assert(nextWait.detail.value!.turnQuestion!.wait > latestQuestion.wait);
 
   turn = { id: 'turn-1', status: 'completed' };
   edge({ type: 'idle' });
-  await until('turn evidence reads done', read('turn completed'), (value) => statusOf(value) === 'done');
+  const done = await until('turn evidence reads done', read('turn completed'), (value) => statusOf(value) === 'done');
+  assert.equal(done.detail.value?.turnQuestion, undefined);
 
   await socket.close();
   console.log(
-    `PASS work.status refused busy until the observer settled, then read needs_you with the recorded prompt as waitingFor (200 chars, generic once resolved), running and done; work.find tracked it with a newer lastActivityAt. ${run}/evidence/codex-work-status.json`
+    `PASS work.status kept one turn question across replay and overlap, advanced wait for fresh prompts and a settled clear, and exposed no live question on busy, running or done. work.find advanced lastActivityAt on the boundary. ${reads.length} RPC read pairs.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic }, null, 2));
