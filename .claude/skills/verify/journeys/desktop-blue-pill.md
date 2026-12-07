@@ -9,8 +9,9 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 ```
 
 Run again with `missing`, `interrupt`, `reset`, `restart-before`, `restart-after`,
-`notice`, `gate`, and `early-gate`. The helper drives the real desktop worker SDK and operation
-against a scripted model on a free loopback port. It approves a synthetic ask,
+`notice`, `gate`, `early-gate`, `gated-missing`, and `compact-gate`. The helper
+drives the real desktop worker SDK and operation against a scripted model on a
+free loopback port. It approves a synthetic ask,
 dispatches its todo and holds a deferred message while the model hands off. No
 desktop action runs.
 
@@ -38,6 +39,12 @@ desktop action runs.
 - `early-gate` repeats the gate journey with an 80,000-token model below 70%
   usage. The fixed 20,000-token margin makes the tool refusal the worker's
   first handoff instruction, and no separate 70% notice reaches the model.
+- `gated-missing` removes the dispatch receipt before the handoff. After the
+  gate denies a schedule list, `blue_pill` refuses the handoff and the worker
+  can list schedules in the same SDK conversation.
+- `compact-gate` crosses the SDK's automatic compaction threshold while the
+  gate is active. After the SDK emits its compaction boundary, the worker can
+  list schedules again in the same conversation.
 
 Each run prints its mode and counts. `desktop-blue-pill.json` records the
 model requests and tool result. The helper stops the mock and daemon. The
