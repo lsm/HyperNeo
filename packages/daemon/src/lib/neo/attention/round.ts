@@ -3,7 +3,7 @@ import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
 import { neoAttentionCommitRound } from '../../../storage/repositories/neo-attention-round-write.ts';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import type { NeoPack } from '../pack-contract.ts';
-import { type NeoRoundTold, planNeoRound, type ScannedNeoAttention } from './round-plan.ts';
+import { type NeoRoundTold, planNeoStepRound, type ScannedNeoAttention } from './round-plan.ts';
 import { type NeoStepRow, neoTurnListOf, readNeoSteps } from './sweep.ts';
 import { type NeoTurnEffects, planNeoTurnCards } from './turn-beat.ts';
 import { type NeoTurnEntry, renderNeoTurnEntry } from './turn-list.ts';
@@ -13,22 +13,33 @@ type Facts = { entries: NeoTurnEntry[]; steps: NeoStepRow[]; history: History };
 type Target = { sessionId: string; busy: boolean };
 type Kind = 'sweep' | 'settled';
 
+const INACTIVE_HISTORY_RETENTION = 48 * 60 * 60_000;
+
 const episode = ({ id, since }: Pick<NeoTurnEntry, 'id' | 'since'>) => ({
   kind: 'neo.turn_list',
   subject: { type: 'step', id },
   since,
 });
 
-function planSteps({ entries, history }: Facts, { busy }: Target, settled: boolean, now: number) {
+function planSteps(
+  { entries, steps, history }: Facts,
+  { busy }: Target,
+  settled: boolean,
+  now: number
+) {
   const scanned = entries.map(
     (entry): ScannedNeoAttention => ({
       ...episode(entry),
-      text: renderNeoTurnEntry(entry),
+      text: renderNeoTurnEntry({ ...entry, title: entry.title.slice(0, 200) }),
       covered: false,
     })
   );
   const told = history.map((item): NeoRoundTold => ({ ...item, ...episode(item) }));
-  return planNeoRound([], scanned, told, { busy, settled }, now);
+  const live = new Set([...entries.map(({ id }) => id), ...steps.map(({ todo }) => todo.id)]);
+  const inactive = history
+    .filter(({ id, toldAt }) => !live.has(id) && toldAt <= now - INACTIVE_HISTORY_RETENTION)
+    .map(({ id }) => id);
+  return { plan: planNeoStepRound(scanned, told, { busy, settled }, now), inactive };
 }
 
 export function createNeoAttentionRound(deps: {
@@ -67,7 +78,7 @@ export function createNeoAttentionRound(deps: {
     )
     .pipe(
       async (
-        plan: ReturnType<typeof planSteps>,
+        { plan, inactive }: ReturnType<typeof planSteps>,
         due: NeoTurnEntry[],
         { history }: { history: History },
         { sessionId }: Target,
@@ -77,11 +88,12 @@ export function createNeoAttentionRound(deps: {
         const lastTold = new Map(history.map(({ id, toldAt }) => [id, toldAt]));
         for (const entry of due)
           if (!opened.has(entry.id)) deps.turns.escalate(entry, now, lastTold.get(entry.id));
-        if (plan.message)
+        if (plan.message || inactive.length)
           await deps.write(neoAttentionCommitRound, {
             sessionId,
             now,
             plan,
+            inactiveSteps: inactive,
             deliveryMode: deps.busy(sessionId) ? 'defer' : 'immediate',
           });
       },

@@ -1,7 +1,7 @@
 import { neoDerivedId } from '../derived-id.ts';
 import { coveredNeoAttention } from './coverage.ts';
 import type { NeoAttentionEvent, NeoAttentionKind } from './decide.ts';
-import { NEO_TURN_REPEAT } from './turn-list.ts';
+import { NEO_TURN_LIST_BUDGET, NEO_TURN_REPEAT } from './turn-list.ts';
 
 type Condition = Pick<NeoAttentionEvent, 'kind' | 'subject' | 'since'>;
 type AttentionLine = Condition & {
@@ -64,7 +64,8 @@ function dueAt(item: ScannedNeoAttention, previous: NeoRoundTold | undefined): n
 
 const absolute = (time: number) => new Date(time).toISOString();
 
-function renderNeoRound(lines: readonly RoundLine[]): string {
+function renderNeoRound(lines: readonly RoundLine[], maxStepBytes?: number) {
+  const omitted = new Set<string>();
   const sections = ['# Neo attention round'];
   for (const level of LEVELS) {
     const groups = new Map<string, string[]>();
@@ -80,22 +81,35 @@ function renderNeoRound(lines: readonly RoundLine[]): string {
       group.push(`- ${item.text.trim().replace(/\r?\n/g, '\n  ')}${detail}`);
       groups.set(key, group);
     }
-    if (groups.size) {
-      sections.push(
-        `## P${level} · ${LEVEL_NAMES[level]}`,
-        ...[...groups.values()].map((group) => group.join('\n'))
-      );
+    if (!groups.size) continue;
+    sections.push(`## P${level} · ${LEVEL_NAMES[level]}`);
+    let used = Buffer.byteLength(sections.join('\n\n'));
+    let remaining = groups.size;
+    for (const [key, group] of groups) {
+      const text = group.join('\n');
+      const size = 2 + Buffer.byteLength(text);
+      const overflow = `${remaining} more not shown.`;
+      remaining--;
+      const reserve = remaining ? 2 + Buffer.byteLength(`${remaining} more not shown.`) : 0;
+      if (maxStepBytes !== undefined && (omitted.size || used + size + reserve > maxStepBytes)) {
+        if (!omitted.size) sections.push(overflow);
+        omitted.add(key);
+      } else {
+        sections.push(text);
+        used += size;
+      }
     }
   }
-  return sections.join('\n\n');
+  return { text: sections.join('\n\n'), omitted };
 }
 
-export function planNeoRound(
+function planRound(
   rows: readonly HeldNeoAttention[],
   scanned: readonly ScannedNeoAttention[],
   told: readonly NeoRoundTold[],
   trigger: Trigger,
-  now: number
+  now: number,
+  maxStepBytes?: number
 ): RoundPlan {
   const ordered = sortBy(rows, (row) => JSON.stringify(heldIdentity(row)));
   const dropped = new Set(ordered.filter(covered));
@@ -125,22 +139,41 @@ export function planNeoRound(
     .map(({ id, version }) => ({ id, version }));
   if (!sends) return { consume, told: [], message: null };
 
-  const bumps = due.map(({ item: { kind, subject, since }, times }) => ({
-    kind,
-    subject,
-    since,
-    times: times + 1,
-    toldAt: now,
-  }));
-  const lines = sortBy<RoundLine>(
-    [
-      ...included,
-      ...due.map(({ item, times }) => ({ ...item, level: 3 as const, timesBefore: times })),
-    ],
-    subjectKey
-  );
+  const scannedLines = (
+    maxStepBytes === undefined ? due : due.toSorted((a, b) => a.dueSince - b.dueSince)
+  ).map(({ item, times }) => ({ ...item, level: 3 as const, timesBefore: times }));
+  const lines =
+    maxStepBytes === undefined
+      ? sortBy<RoundLine>([...included, ...scannedLines], subjectKey)
+      : scannedLines;
+  const { text, omitted } = renderNeoRound(lines, maxStepBytes);
+  const bumps = due
+    .filter(({ item }) => !omitted.has(subjectKey(item)))
+    .map(({ item: { kind, subject, since }, times }) => ({
+      kind,
+      subject,
+      since,
+      times: times + 1,
+      toldAt: now,
+    }));
+  if (!consume.length && !bumps.length) return { consume, told: [], message: null };
   const uuid = neoDerivedId(
     JSON.stringify(['neo-attention-round', consume.map(heldIdentity), bumps.map(toldIdentity)])
   );
-  return { consume, told: bumps, message: { uuid, text: renderNeoRound(lines) } };
+  return { consume, told: bumps, message: { uuid, text } };
 }
+
+export const planNeoRound = (
+  rows: readonly HeldNeoAttention[],
+  scanned: readonly ScannedNeoAttention[],
+  told: readonly NeoRoundTold[],
+  trigger: Trigger,
+  now: number
+) => planRound(rows, scanned, told, trigger, now);
+
+export const planNeoStepRound = (
+  scanned: readonly ScannedNeoAttention[],
+  told: readonly NeoRoundTold[],
+  trigger: Trigger,
+  now: number
+) => planRound([], scanned, told, trigger, now, NEO_TURN_LIST_BUDGET);

@@ -36,5 +36,10 @@ has resumed processing. Repeating the signal adds no second wake. The helper
 observes one deferred message with its P3 text through the authenticated session
 messages RPC.
 
+With many due steps, the round fits within 4 KiB and reports the overflow.
+Only the visible steps count as told. The next sweep can send omitted steps.
+An empty sweep prunes inactive step history after 48 hours and retains live
+held steps and records for other kinds.
+
 This does not show the round being consumed by a model turn, the pack `waiting`
 answer on a real pull request, or status from an external driver.

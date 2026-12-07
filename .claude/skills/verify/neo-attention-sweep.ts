@@ -229,7 +229,9 @@ try {
   assert(!openSignoff.lists[0]!.includes('(active-plan)'));
   clock += 60_000;
   add('settled-step', { instruction: null }, clock);
-  db.prepare("UPDATE sessions SET processing_state = 'processing' WHERE id = ?").run(root);
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'processing', messageId: 'synthetic-turn', phase: 'thinking' }), root
+  );
   const beforeSettle = mailbox().length;
   await service.sweepPacks();
   assert.equal(mailbox().length, beforeSettle, 'a fresh step waits while Neo is busy');
@@ -271,7 +273,9 @@ try {
   (evidence.checks as unknown[]).push({ name: 'settled Neo resumes before delivery', deferred });
 
   clock += 60_000;
-  db.prepare("UPDATE sessions SET processing_state = 'idle' WHERE id = ?").run(root);
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'idle' }), root
+  );
   const crowded = Array.from({ length: 24 }, (_, index) => `crowded-${index}`);
   for (const id of crowded)
     todos.addTodo(id, 'ask', {
@@ -293,15 +297,26 @@ try {
   assert(secondPage && Buffer.byteLength(secondPage) <= 4096);
   assert(firstIds.every((id) => !secondPage.includes(`(${id}):`)), 'overflow stays due');
 
+  for (const id of crowded)
+    todos.updateTodo(todos.getTodo(id)!, { state: 'removed', reason: 'Synthetic' }, clock);
+  const beforePrune = mailbox().length;
   db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
     'neo.turn_list', 'step', 'retired-step', at - 72 * HOUR, 2, at - 72 * HOUR
   );
   db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
     'todo.stalled', 'todo', 'retired-step', at - 72 * HOUR, 2, at - 72 * HOUR
   );
+  db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
+    'neo.turn_list', 'step', 'stopped-held', at - 72 * HOUR, 2, at - 72 * HOUR
+  );
   await service.sweepPacks();
-  const retained = db.prepare("SELECT kind FROM neo_turn_told WHERE id = 'retired-step'").all();
-  assert.deepEqual(retained, [{ kind: 'todo.stalled' }], 'pruning only removes inactive step history');
+  assert.equal(mailbox().length, beforePrune, 'pruning works without queuing a wake');
+  const retained = db.prepare(`SELECT kind, id FROM neo_turn_told
+    WHERE id IN ('retired-step', 'stopped-held') ORDER BY id`).all();
+  assert.deepEqual(retained, [
+    { kind: 'todo.stalled', id: 'retired-step' },
+    { kind: 'neo.turn_list', id: 'stopped-held' },
+  ], 'pruning only removes inactive step history');
   (evidence.checks as unknown[]).push({
     name: 'bounded round and inactive history', firstIds, retained, firstBytes: Buffer.byteLength(firstPage),
   });
