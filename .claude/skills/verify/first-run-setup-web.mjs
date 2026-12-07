@@ -56,6 +56,7 @@ try {
     .getByText('This HyperNeo already has an owner. Ask them to allow this browser.')
     .waitFor();
   await replay.getByRole('textbox', { name: 'Pairing code' }).waitFor();
+  assert.equal(new URL(replay.url()).pathname, '/pair');
   assert.equal(new URL(replay.url()).hash.length, 0);
   assert(!(await replayContext.cookies()).some((cookie) => cookie.name === 'hyperneo_device'));
   console.log('PASS a used link shows the owner wording and gives the second browser no cookie');

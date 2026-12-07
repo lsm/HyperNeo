@@ -74,7 +74,10 @@ if [ "$WEB" = --web ]; then
     curl -kfs -o /dev/null "https://127.0.0.1:$TLS_PORT/setup" && break
     sleep 1
   done
-  NODE_PATH="${NODE_PATH:-/opt/homebrew/lib/node_modules/@playwright/cli/node_modules}" \
+  env -i HOME="$RUN/home" TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test \
+    PATH="$(dirname "$(command -v node)"):/usr/bin:/bin:/usr/sbin" \
+    NODE_PATH="${NODE_PATH:-/opt/homebrew/lib/node_modules/@playwright/cli/node_modules}" \
+    VERIFY_BROWSER="${VERIFY_BROWSER:-}" \
     node .claude/skills/verify/first-run-setup-web.mjs "$TLS_PORT" "$RUN"
   check "name saved by the setup page" "Setup browser" "$(sqlite3 -readonly "$RUN/data/daemon.db" \
     "SELECT name FROM paired_devices WHERE kind='human' AND owner=1 AND revoked_at IS NULL")"
