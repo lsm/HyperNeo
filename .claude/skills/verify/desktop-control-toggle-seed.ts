@@ -6,7 +6,7 @@ if (!run) throw new Error('usage: desktop-control-toggle-seed.ts <run>');
 const db = new Database(join(run, 'data/daemon.db'));
 const now = Date.now();
 db.run(
-  `INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+  `INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
    VALUES ('desktop-ask', ?, 'Errands on the clinic and tax sites', 'Book and file', 'open', ?, ?)`,
   [session, now, now]
 );

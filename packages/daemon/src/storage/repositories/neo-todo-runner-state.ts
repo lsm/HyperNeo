@@ -209,7 +209,7 @@ class NeoTodoRunnerState {
       db,
       () => {
         notify('neo_todos');
-        notify('neo_asks');
+        notify('neo_matters');
       },
       undefined,
       () => notify('neo_questions'),

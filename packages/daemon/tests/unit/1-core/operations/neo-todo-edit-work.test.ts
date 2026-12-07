@@ -194,7 +194,7 @@ describe('todos given work later', () => {
         request: 'Coding',
         createdAt: 1,
       });
-      db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('synthetic/repo', ask.id);
+      db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/repo', ask.id);
       store.addTodo(
         'repository-anchor',
         ask.id,
@@ -262,7 +262,7 @@ describe('todos given work later', () => {
           createdAt: 1,
         });
         if (source === 'ask')
-          db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('synthetic/ask', ask.id);
+          db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/ask', ask.id);
         const todo = store.addTodo(
           'stored-step',
           ask.id,

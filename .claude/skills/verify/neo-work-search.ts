@@ -34,13 +34,13 @@ try{
   if(item.id==='report-match')store.updateTodo(todo,{report:'Needle microcipher731'},now+1);
   if(item.id==='todo-match')store.updateTodo(todo,{evidence:'evidencesigil732'},now+1);
   if(item.id==='ask-match'){const question=store.askQuestion('search-question',item.id,{kind:'reply',text:'permission734',options:null,multiple:false,noLabel:null,yesLabel:null},now+1);store.answerQuestion(question,'answercipher736 回答内容','chat',now+2);}
-  if(item.id==='status-match')db.prepare('UPDATE neo_asks SET outcome=? WHERE id=?').run('outcomesigil733',item.id);
+  if(item.id==='status-match')db.prepare('UPDATE neo_matters SET outcome=? WHERE id=?').run('outcomesigil733',item.id);
  }
  if(phase==='global'){
   for(let index=60;index>=0;index--){
    const id=index===0?'old-unloaded':`recent-${index}`;
    store.openAsk({id,title:'网页修两处',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic old-card search acceptance',createdAt:now-100000+index});
-   db.prepare('UPDATE neo_asks SET status=?,outcome=?,settled_at=?,updated_at=? WHERE id=?').run('done','古老卡片正文',now-100000+index,now-100000+index,id);
+   db.prepare('UPDATE neo_matters SET status=?,outcome=?,settled_at=?,updated_at=? WHERE id=?').run('done','古老卡片正文',now-100000+index,now-100000+index,id);
   }
  }
  if (phase.startsWith('standalone-')) {

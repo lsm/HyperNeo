@@ -96,7 +96,7 @@ try {
   store.openAsk({ id: ask, sessionId: neo, projectId: null, originMessageId: null, title: 'Copy fixture', request: 'Copy the fixture', createdAt: 1 });
   store.addTodo(todo, ask, { title: 'Transfer fixture', doneWhen: 'Fixture copied to the clipboard', instruction: null, check: null, named: null }, 1);
   new NeoTodoSessionRepository(db).bind(todo, { adapter: 'hyperneo', id: worker }, 2);
-  db.prepare('UPDATE neo_asks SET desktop_apps=? WHERE id=?').run(apps, ask);
+  db.prepare('UPDATE neo_matters SET desktop_apps=? WHERE id=?').run(apps, ask);
   db.prepare("UPDATE neo_todos SET desktop_apps=?, state='doing', approved_at=2 WHERE id=?").run(apps, todo);
 
   const tools = new Map<string, ReturnType<typeof createOperationMcpHandler>>();

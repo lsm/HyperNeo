@@ -62,6 +62,16 @@ describe('Neo as one session', () => {
     db.close();
   });
 
+  const migrateHolderOwnership = () => {
+    const sql = db.getDatabase();
+    sql.exec('ALTER TABLE neo_matters RENAME TO neo_asks');
+    try {
+      runMigration393(sql);
+    } finally {
+      sql.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
+    }
+  };
+
   const openAsk = (id: string, sessionId: string) =>
     service.todos.openAsk({
       id,
@@ -92,14 +102,18 @@ describe('Neo as one session', () => {
     openAsk('open', holder);
     service.todos.settleAsk(openAsk('settled', holder), 'done', 'Shipped', 2);
     openAsk('mine', root);
-    runMigration393(db.getDatabase());
-    runMigration393(db.getDatabase());
-    expect(owners('neo_asks', 'session_id')).toEqual({ mine: root, open: root, settled: holder });
+    migrateHolderOwnership();
+    migrateHolderOwnership();
+    expect(owners('neo_matters', 'session_id')).toEqual({
+      mine: root,
+      open: root,
+      settled: holder,
+    });
   });
 
   test('root works a moved ask and its failed todo reaches root on Neo’s list', async () => {
     openAsk('open', holder);
-    runMigration393(db.getDatabase());
+    migrateHolderOwnership();
     const invoke = (name: string, input: unknown, as: OperationCaller) =>
       invokeOperation(createOperationRegistry(createNeoOperations(service)), name, input, as);
     const todo = {

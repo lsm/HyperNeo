@@ -30,7 +30,7 @@ const transport = new WebSocketClientTransport({ createSocket: createLocalSocket
 hub.registerTransport(transport);
 const db = app.db.getDatabase(), store = new NeoAskTodoRepository(db), prepare = db.prepare.bind(db);
 let recording = false, mainSql = 0, announcements = 0;
-db.prepare = ((sql: string) => { if (recording && /neo_todos|neo_asks|neo_questions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
+db.prepare = ((sql: string) => { if (recording && /neo_todos|neo_matters|neo_questions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
 const off = hub.onEvent('neo.changed', () => { announcements++; });
 type Outcome = {ok: false; reason: string} | {ok: true; todo: NeoTodo; patch?: Partial<NeoTodo>; records?: string[]};
 const read: DbOp<{method: string; args: unknown[]}, Outcome> = {

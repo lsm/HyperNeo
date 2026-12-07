@@ -111,7 +111,7 @@ test('a late step gets its child on the next sweep', async () => {
 
 test('settled ask closes its parent', async () => {
   await sweepNeoTrackerMirrors(db, [adapter]);
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   await sweepNeoTrackerMirrors(db, [adapter]);
   expect(closed).toEqual(['example/repo#1']);
   expect(mirrors.facts().mirrors).toEqual([]);
@@ -145,7 +145,7 @@ test('a successful link is persisted and never repeated', async () => {
 test('a failed child close leaves the parent open', async () => {
   addTodo('child');
   await sweepNeoTrackerMirrors(db, [adapter]);
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   adapter.close = async () => ({ reason: 'Unavailable' });
   await sweepNeoTrackerMirrors(db, [adapter]);
   expect(mirrors.facts().mirrors.find((row) => row.ownerKind === 'ask')?.state).toBe('bound');
@@ -214,7 +214,7 @@ test('failed tracker effects remain retryable below the cap', async () => {
 test('a child close failing 3 times stops retrying and the parent still closes', async () => {
   addTodo('child');
   await sweepNeoTrackerMirrors(db, [adapter]);
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   const attempts: string[] = [];
   adapter.close = async (ref) => {
     attempts.push(ref);
@@ -283,7 +283,7 @@ test('link failures stop at the same cap', async () => {
 
 test('an uncertain close write never restores the stale bound row', async () => {
   await sweepNeoTrackerMirrors(db, [adapter]);
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   const gateway = gatewayFor(db);
   const run = gateway.run.bind(gateway);
   const write = spyOn(gateway, 'run').mockImplementation((async (op, args) => {
@@ -309,7 +309,7 @@ for (const method of ['find', 'create', 'link', 'close'] as const) {
   test(`a hung ${method} call times out, counts one failure, and the next sweep runs`, async () => {
     if (method === 'link') addTodo('child');
     if (method === 'link' || method === 'close') await sweepNeoTrackerMirrors(db, [adapter]);
-    if (method === 'close') db.prepare("UPDATE neo_asks SET status = 'done'").run();
+    if (method === 'close') db.prepare("UPDATE neo_matters SET status = 'done'").run();
     let entered!: () => void;
     const started = new Promise<void>((resolve) => {
       entered = resolve;

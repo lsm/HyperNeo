@@ -76,8 +76,8 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   };
   const wakeUuid = (askId: string, which = 0) => {
     const row = db
-      .prepare(`SELECT title, (SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_asks.id)
-        AS since FROM neo_asks WHERE id = ?`)
+      .prepare(`SELECT title, (SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_matters.id)
+        AS since FROM neo_matters WHERE id = ?`)
       .get(askId) as { title: string; since: number | null } | undefined;
     return neoLegacyFinishedAskUuids({
       id: askId,
@@ -134,7 +134,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     );
   };
   const touchAsk = (ms: number) =>
-    db.prepare('UPDATE neo_asks SET updated_at = ? WHERE id = ?').run(ms, 'ask');
+    db.prepare('UPDATE neo_matters SET updated_at = ? WHERE id = ?').run(ms, 'ask');
 
   test('settles done with Neo’s written outcome once the wake turn ends', async () => {
     add('first', 'done');
@@ -143,7 +143,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     consumedWake('ask');
     expect(await sweep()).toEqual(['ask']);
     expect(store.getAsk('ask')).toMatchObject({ status: 'done', outcome: 'Shipped the work' });
-    expect(changes).toEqual(['neo_asks']);
+    expect(changes).toEqual(['neo_matters']);
   });
 
   test('skips an ask whose todos changed after the caller checked them', async () => {

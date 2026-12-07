@@ -27,7 +27,7 @@ for project_id,title,path in [('synth','neo-read',sys.argv[2]),('busy','occupied
 for project_id,title in [('empty','folderless'), ('remote','remote-work'), ('linked','linked-ask'), ('inbox','Inbox')]:
     c.execute("INSERT INTO neo_concerns(id,title,summary,context,revision,created_at,updated_at) VALUES (?,?, '', '',1,1,1)", (project_id,title))
 c.execute('INSERT INTO neo_project_workspaces(alias,project_id) VALUES (?,?)', ('folder:elsewhere\0/synthetic/remote', 'remote'))
-c.execute("INSERT INTO neo_asks(id,session_id,project_id,title,request,status,created_at,updated_at) VALUES ('open-ask','neo:synthetic','linked','Open ask','Request','open',1,1)")
+c.execute("INSERT INTO neo_matters(id,session_id,project_id,title,request,status,created_at,updated_at) VALUES ('open-ask','neo:synthetic','linked','Open ask','Request','open',1,1)")
 root=os.path.dirname(os.path.realpath(sys.argv[2]))
 for project_id,title,names in [('shared','Shared project',['shared-a','shared-b']),('stale','Stale project',['stale-a','stale-b'])]:
     c.execute('INSERT INTO workspace_projects(id,name) VALUES (?,?)',(project_id,title))

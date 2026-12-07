@@ -59,11 +59,11 @@ beforeEach(async () => {
   body = {};
   await mkdir(join(root, 'desktop'));
   db = new Database(':memory:');
-  db.exec(`CREATE TABLE neo_asks(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
+  db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
     CREATE TABLE neo_todos(id TEXT, ask_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
     CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
     CREATE TABLE mcp_audit_log(id TEXT PRIMARY KEY, timestamp INTEGER NOT NULL, agent_name TEXT, session_id TEXT, tool_name TEXT NOT NULL, params_summary TEXT, space_id TEXT, task_id TEXT, workflow_run_id TEXT);
-    INSERT INTO neo_asks(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
+    INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
     INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('todo','{"adapter":"hyperneo","id":"worker-a"}');`);
   requests = [];
@@ -151,7 +151,7 @@ test('desktop results include a timestamp and elapsed milliseconds even when ref
     JSON.parse((await handler({ name: 'desktop.call', input })).content[0].text);
   const start = Date.now();
   const allowed = await callDesktop();
-  db.prepare("UPDATE neo_asks SET desktop_apps = '[]'").run();
+  db.prepare("UPDATE neo_matters SET desktop_apps = '[]'").run();
   const refused = await callDesktop();
   expect(allowed).toMatchObject({ ok: true, dispatched: true });
   expect(refused).toMatchObject({ ok: false, dispatched: false, reason: 'desktop_not_enabled' });
@@ -182,7 +182,7 @@ test('desktop.call drops the screenshot and accessibility text containing a toke
 });
 
 test('desktop.call does not dispatch for an app absent from the ask card', async () => {
-  db.prepare("UPDATE neo_asks SET desktop_apps = '[]'").run();
+  db.prepare("UPDATE neo_matters SET desktop_apps = '[]'").run();
   expect(await call()).toMatchObject({ value: { ok: false, dispatched: false } });
   expect(requests).toHaveLength(0);
 });
@@ -190,7 +190,7 @@ test('desktop.call does not dispatch for an app absent from the ask card', async
 test.each([1, null])(
   'desktop.call refuses a legacy card with approved_at=%s',
   async (approvedAt) => {
-    db.prepare('UPDATE neo_asks SET desktop_apps = ?').run(
+    db.prepare('UPDATE neo_matters SET desktop_apps = ?').run(
       '[{"bundleId":"org.example.app","name":"app"}]'
     );
     db.prepare('UPDATE neo_todos SET approved_at = ?').run(approvedAt);
@@ -364,7 +364,7 @@ test.each([
 test.each([
   `UPDATE neo_todos SET named='{"desktopControl":false}'`,
   'UPDATE neo_todos SET approved_at=NULL',
-  "UPDATE neo_asks SET status='closed'",
+  "UPDATE neo_matters SET status='closed'",
   'UPDATE neo_todos SET desktop_apps=NULL',
   "UPDATE neo_todos SET desktop_apps='[]'",
   `INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('second','ask','Other','doing',1,'{"desktopControl":true}'); INSERT INTO neo_todo_sessions VALUES('second','{"adapter":"hyperneo","id":"worker-a"}')`,
@@ -436,7 +436,7 @@ test.each([
   ['com.apple.calculator', ['com.apple.calculator']],
 ])('a %s todo may also use the 1Password helper only for a browser', async (bundleId, apps) => {
   const approved = JSON.stringify([{ bundleId, name: 'app', seen: 'all' }]);
-  db.prepare('UPDATE neo_asks SET desktop_apps = ?').run(approved);
+  db.prepare('UPDATE neo_matters SET desktop_apps = ?').run(approved);
   db.prepare("UPDATE neo_todos SET desktop_apps = ?, named='{}'").run(approved);
   expect(await call()).toMatchObject({ kind: 'completed', value: { dispatched: true } });
   expect(requests).toEqual([expect.objectContaining({ apps })]);

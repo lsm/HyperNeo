@@ -99,6 +99,7 @@ describe('runMigration502', () => {
     step('approved', 'ask');
     store.askQuestion('legacy', 'ask', draft, 2);
     db.exec(`
+      CREATE TEMP VIEW neo_asks AS SELECT id, parent_id FROM main.neo_matters;
       CREATE TEMP TABLE neo_questions AS
         SELECT *, CAST(NULL AS TEXT) AS start_todos FROM main.neo_questions;
       ALTER TABLE temp.neo_questions DROP COLUMN todos;

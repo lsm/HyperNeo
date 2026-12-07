@@ -32,7 +32,7 @@ try {
       console.log(`${step}: ${result.ok ? `ok ask=${result.ask?.id}` : `refused ${result.reason}`}`);
       return result;
     };
-    const open = () => db.prepare("SELECT id FROM neo_asks WHERE status = 'open' ORDER BY created_at").all().map((row) => (row as { id: string }).id);
+    const open = () => db.prepare("SELECT id FROM neo_matters WHERE status = 'open' ORDER BY created_at").all().map((row) => (row as { id: string }).id);
 
     const first = await invoke('first ask for the pull request', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
     assert.equal(first.ok, true, JSON.stringify(first));

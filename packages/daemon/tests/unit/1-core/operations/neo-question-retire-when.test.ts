@@ -348,7 +348,7 @@ test.each(['answered', 'replaced-check', 'settled-ask'] as const)(
             .prepare('UPDATE neo_questions SET retire_when_json = ? WHERE id = ?')
             .run(JSON.stringify({ ...f.check, params: { id: 'new' } }), card.question.id);
         if (changed === 'settled-ask')
-          f.db.prepare("UPDATE neo_asks SET status = 'done' WHERE id = 'ask'").run();
+          f.db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'ask'").run();
       });
       expect(await f.retire(card.question, null, 4)).toBeNull();
       expect(f.store.getQuestion(card.question.id)?.state).toBe(

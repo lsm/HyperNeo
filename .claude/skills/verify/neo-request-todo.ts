@@ -347,7 +347,7 @@ try {
   assert.equal(told.length, 1, 'Neo is woken with the failed answer');
   (evidence.checks as unknown[]).push({ name: 'reply to an unknown session fails visibly', failed });
   const allAsks = () =>
-    (db.prepare('SELECT COUNT(*) AS n FROM neo_asks').get() as { n: number }).n;
+    (db.prepare('SELECT COUNT(*) AS n FROM neo_matters').get() as { n: number }).n;
   const asksBefore = allAsks();
   const reported = await send('synthetic-worker', 'Which synthetic region should I use?');
   assert.equal((reported as { value?: { kind?: string } }).value?.kind, 'accepted');

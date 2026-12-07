@@ -129,7 +129,7 @@ describe('Atomic interrupted-start recovery build', () => {
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(recover()).rejects.toThrow('synthetic rollback');
     expect(snapshot()).toEqual(before);
@@ -200,7 +200,7 @@ describe('Atomic interrupted-start recovery build', () => {
   });
 
   test('a settled ask keeps the existing removal semantics', async () => {
-    db.prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+    db.prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
     expect(await recover()).toMatchObject({
       recovery: { todo: { state: 'removed' }, ask: { status: 'done' } },
       changed: true,

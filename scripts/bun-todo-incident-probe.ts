@@ -50,7 +50,7 @@ try {
   const askId = 'bun-progress-ask',
     todoId = 'bun-progress-todo';
   db.prepare(
-    'INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
+    'INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
   ).run(askId, 'bun-root', 'Synthetic progress', 'Observe');
   db.prepare(
     'INSERT INTO neo_todos(id,ask_id,position,title,done_when,created_at,updated_at) VALUES(?,?,0,?,?,1,1)'

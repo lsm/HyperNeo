@@ -64,14 +64,14 @@ try {
   startCard('start','state');
   const checked=store.getTodo('state')!,before=await visible();
   db.prepare=((sql:string)=>{
-    if(record && /neo_todos|neo_asks|neo_questions|neo_todo_sessions/.test(sql)) {
+    if(record && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql)) {
       mainSql++;
       process.stderr.write(`${new Error(`Main SQL during guarded admission: ${sql}`).stack}\n`);
     }
     return prepare(sql);
   }) as typeof db.prepare;
   app.db.gateway.onChanges=changes=>{if(record) tables.push(...changes.map(change=>change.table)); replay(changes);};
-  db.exec("CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
+  db.exec("CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
   record=true;
   await assert.rejects(runner.recompute(checked,{},10,{state:'done',evidence:'Complete'}),/synthetic rollback/);
   record=false; assert.equal(tables.length,0); assert.deepEqual(await visible(),before); assert.deepEqual(effects,[]);

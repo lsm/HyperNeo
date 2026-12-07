@@ -98,7 +98,7 @@ describe('Atomic Track admission build', () => {
     expect(sessions.readFollowAnchor('todo-one')).toBe(123);
     expect(sessions.readLinks('todo-one').link).toBe(args.notice.link);
     expect(store.getAsk('ask-one')?.title).toBe(args.notice.title);
-    expect(changes).toContain('neo_asks');
+    expect(changes).toContain('neo_matters');
     expect(changes).toContain('neo_todos');
     expect(changes).toContain('neo_todo_sessions');
   });

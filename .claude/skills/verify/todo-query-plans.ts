@@ -15,7 +15,7 @@ export function syntheticTodoDb() {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
-  const ask = db.prepare(`INSERT INTO neo_asks
+  const ask = db.prepare(`INSERT INTO neo_matters
     (id, session_id, title, request, created_at, updated_at) VALUES (?, 'neo', 'Synthetic ask', '', 1, 1)`);
   const todo = db.prepare(`INSERT INTO neo_todos
     (id, ask_id, position, title, done_when, state, started_at, created_at, updated_at)

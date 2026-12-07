@@ -124,7 +124,7 @@ describe('neo.session.archive', () => {
     async (kind) => {
       const actor = { human: user, neo: caller, 'paired daemon': peer }[kind];
       const todo = (target: WorkRef) => {
-        db.getDatabase().exec(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+        db.getDatabase().exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
           VALUES ('ask', 'root', 'Ship', 'Ship it', 'open', 1, 1);
         INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
           VALUES ('todo', 'ask', 0, 'Fix the loader', 'Merged', 'doing', 1, 1)`);

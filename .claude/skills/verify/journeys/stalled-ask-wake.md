@@ -20,7 +20,7 @@ todo: that todo raises its own step. The line names its ask and says:
 Both digest entries retain their pre-upgrade message IDs even with the new wording.
 
 Finished asks have no standalone wake. See `neo-turn-beat.md` for their
-recurring list and human card. The helper requires `neo_asks` to have no
+recurring list and human card. The helper requires `neo_matters` to have no
 `stalled_wake_at` column. An idle ask attached to an active or paused goal
 stays quiet until the goal is completed.
 

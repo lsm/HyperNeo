@@ -8,7 +8,7 @@ ROOT=$(sqlite3 -readonly "$DB" "SELECT session_id FROM neo_session_bindings WHER
 [ -n "$ROOT" ] || { echo "open root Neo first: rpc.ts neo.open '{}'"; exit 1; }
 NOW_MS=$(($(date +%s) * 1000))
 REF='{"adapter":"hyperneo","id":"verify-archive"}'
-sqlite3 "$DB" "INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+sqlite3 "$DB" "INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
   VALUES ('ask-archive', '$ROOT', 'Keep the session', 'Keep the session', 'open', $NOW_MS, $NOW_MS);
 INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at, started_at)
   VALUES ('todo-archive', 'ask-archive', 1, 'Work in the session', 'Work done', 'doing', $NOW_MS, $NOW_MS, $NOW_MS);

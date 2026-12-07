@@ -93,7 +93,7 @@ test('failed todo keeps its child open', () => {
 
 test('settled ask closes open children before the parent', () => {
   bindChild();
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   expect(plan()).toMatchObject([
     { action: 'close', outcome: 'not_planned', row: { ownerId: 'child' } },
   ]);
@@ -133,7 +133,7 @@ test('closed owners are loaded in one bounded query', () => {
 
 test('a dropped ask closes its parent as not_planned after its children', () => {
   bindChild();
-  db.prepare("UPDATE neo_asks SET status = 'dropped'").run();
+  db.prepare("UPDATE neo_matters SET status = 'dropped'").run();
   expect(plan()).toMatchObject([
     { action: 'close', outcome: 'not_planned', row: { ownerId: 'child' } },
   ]);
@@ -151,7 +151,7 @@ test('a capped row of a settled ask is not loaded, and a current owner never cre
   mirrors.put({ ...child, failures: 3 });
   expect(mirrors.facts().mirrors.find((row) => row.ownerId === 'child')?.failures).toBe(3);
   expect(plan()).toEqual([]);
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   mirrors.put({ ...parent, state: 'closed' });
   const facts = mirrors.facts();
   expect(facts.asks).toEqual([]);

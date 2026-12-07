@@ -22,7 +22,7 @@ NOW=$(($(date +%s) * 1000))
 TARGET="{\"verb\":\"start\",\"adapter\":\"hyperneo\",\"place\":{\"machine\":\"local\",\"name\":\"Fixture\",\"folder\":\"$RUN/home\"}}"
 CHECK="{\"pack\":\"core\",\"kind\":\"evidence\",\"params\":{\"path\":\"$RUN/never-written.md\"}}"
 sqlite3 "$DB" "
-INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at) VALUES
+INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES
   ('ask-done', '$ROOT', 'Done', 'Done', 'open', $NOW, $NOW);
 INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, instruction, state, approved_at, depends_on, created_at, updated_at) VALUES
   ('gated', 'ask-done', 1, 'Gated step', 'File written', '$CHECK', NULL, 'todo', $NOW, NULL, $NOW, $NOW),

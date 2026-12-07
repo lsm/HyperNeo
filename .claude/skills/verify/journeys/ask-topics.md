@@ -12,7 +12,7 @@ env -i HOME="$RUN/home" PATH="$PATH" NODE_ENV=test \
   bun .claude/skills/verify/ask-topics.ts "$RUN"
 ```
 
-The fresh DB has the nullable `neo_asks.topic` column. Through the production
+The fresh DB has the nullable `neo_matters.topic` column. Through the production
 MCP adapter as a Neo session, `neo.ask.propose` with topic `" 家长控制 "` stores
 `家长控制`, one without topic stores null, and a 13-character topic is refused.
 `neo.ask.topic` sets `邮件` on the open ask; after the first ask is dropped it

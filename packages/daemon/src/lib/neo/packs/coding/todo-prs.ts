@@ -50,7 +50,7 @@ export class CodingTodoPrRepository {
   trackerRepositories(askId: string, todoId?: string): { repo: string | null }[] {
     return this.db
       .prepare(`SELECT COALESCE(p.repo,
-        (SELECT repo FROM neo_asks WHERE id = ?)) AS repo
+        (SELECT repo FROM neo_matters WHERE id = ?)) AS repo
       FROM neo_todos t LEFT JOIN pack_coding_todos p ON p.todo_id = t.id
       WHERE t.ask_id = ? ${todoId ? 'AND t.id = ?' : ''}
       ORDER BY t.position, t.created_at`)
@@ -60,7 +60,7 @@ export class CodingTodoPrRepository {
   place(scope: NeoTodoPolicyScope): CodingTodoPlace {
     const repo = (sql: string, id: string | undefined) =>
       id ? ((this.db.prepare(sql).get(id) as { repo: string | null } | null)?.repo ?? null) : null;
-    const ask = repo('SELECT repo FROM neo_asks WHERE id = ?', scope.ask?.id);
+    const ask = repo('SELECT repo FROM neo_matters WHERE id = ?', scope.ask?.id);
     const peers = scope.ask
       ? (
           this.db
@@ -146,7 +146,7 @@ export class CodingTodoPrRepository {
 
   mergeCardReceipts(url: string, head: string) {
     return this.trackingReceipts(
-      `JOIN neo_asks a ON a.id = t.ask_id AND a.status = 'open'
+      `JOIN neo_matters a ON a.id = t.ask_id AND a.status = 'open'
        JOIN pack_coding_stage_heads h ON h.url = ?1 AND h.head = ?2
        WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
          WHERE lower(json_extract(pr.value, '$.url')) = ?1

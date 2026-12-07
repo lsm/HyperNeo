@@ -107,7 +107,7 @@ try {
   writeFileSync(join(run, 'pr.json'), JSON.stringify(pr));
   const revoked = createCodingPrFileOperation(() => db, join(run, 'data'), join(run, 'home'), undefined, async (target) => {
     const result = await readBoundGitBlob(target);
-    db.prepare(`UPDATE neo_asks SET session_id='other' WHERE id='synthetic-ask'`).run();
+    db.prepare(`UPDATE neo_matters SET session_id='other' WHERE id='synthetic-ask'`).run();
     return result;
   });
   const beforeRace = (db.prepare('SELECT COUNT(*) AS n FROM artifact_files').get() as { n: number }).n;

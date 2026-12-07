@@ -106,7 +106,7 @@ export function readNeoTopicCounts(
 ): { topic: string; count: number }[] {
   return db
     .prepare(
-      `SELECT topic, COUNT(*) AS count FROM neo_asks
+      `SELECT topic, COUNT(*) AS count FROM neo_matters
       WHERE topic IS NOT NULL AND trim(topic) != '' AND created_at >= ? GROUP BY topic`
     )
     .all(since) as { topic: string; count: number }[];
@@ -115,7 +115,7 @@ export function readNeoTopicCounts(
 export function rewriteNeoTopicPick(db: Database, from: string, to: string): number {
   const key = neoTopicPickKey(from);
   const names = (
-    db.prepare('SELECT DISTINCT topic FROM neo_asks WHERE topic IS NOT NULL').all() as {
+    db.prepare('SELECT DISTINCT topic FROM neo_matters WHERE topic IS NOT NULL').all() as {
       topic: string;
     }[]
   )
@@ -123,7 +123,7 @@ export function rewriteNeoTopicPick(db: Database, from: string, to: string): num
     .filter((topic) => neoTopicPickKey(topic) === key);
   return names.length
     ? db
-        .prepare('UPDATE neo_asks SET topic = ? WHERE topic IN (SELECT value FROM json_each(?))')
+        .prepare('UPDATE neo_matters SET topic = ? WHERE topic IN (SELECT value FROM json_each(?))')
         .run(to, json(names)).changes
     : 0;
 }

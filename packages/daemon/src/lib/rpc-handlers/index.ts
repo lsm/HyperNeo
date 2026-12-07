@@ -610,7 +610,9 @@ export async function setupRPCHandlers<SpaceServices = never>(
   const onScheduleProgress = (...args: unknown[]) => {
     const { tables, scope } = args[0] as TableChangeEvent;
     if (
-      tables.some((table) => ['neo_goals', 'goal_journal', 'neo_asks', 'neo_todos'].includes(table))
+      tables.some((table) =>
+        ['neo_goals', 'goal_journal', 'neo_matters', 'neo_todos'].includes(table)
+      )
     )
       refreshScheduleProgress();
     else if (tables.includes('sdk_messages')) refreshScheduleProgress(scope?.sessionId);

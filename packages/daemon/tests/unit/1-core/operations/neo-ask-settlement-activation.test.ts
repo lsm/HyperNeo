@@ -365,7 +365,7 @@ describe('activated ask settlement', () => {
   test('missing and settled asks cause neither stops nor publications', async () => {
     store.settleAsk(store.getAsk('ask')!, 'done', 'Ended', 3);
     expect(await settle()).toMatchObject({ ok: false, reason: 'ask_settled: this ask is done.' });
-    db.prepare('DELETE FROM neo_asks WHERE id=?').run('ask');
+    db.prepare('DELETE FROM neo_matters WHERE id=?').run('ask');
     expect(await settle()).toMatchObject({
       ok: false,
       reason: expect.stringContaining('not_found:'),

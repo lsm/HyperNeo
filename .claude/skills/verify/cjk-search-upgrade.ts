@@ -27,7 +27,7 @@ if (phase) {
     await app.spaceRuntimeService.ready();
     const db = app.db.getDatabase();
     if (phase === 'seed') {
-      db.exec(`INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at)
+      db.exec(`INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at)
         VALUES ('old-cjk','neo:upgrade','旧记录','历史构建版本已完成',1,1)`);
       await app.db.createSession({ id: 'cjk-session', title: '历史构建版本', workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { model: 'claude-sonnet-4-5-20250929' }, metadata: { messageCount: 0, totalTokens: 0, totalCost: 0 } });
       const repo = app.db.getSDKMessageRepo();

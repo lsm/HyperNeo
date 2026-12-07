@@ -394,7 +394,7 @@ test.each([
   if (scenario === 'new-owner') {
     db.getDatabase().exec(`INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
         SELECT 'other-neo',title,type,workspace_path,created_at,last_active_at,status,config,metadata FROM sessions WHERE id='neo';
-        UPDATE neo_asks SET session_id='other-neo' WHERE id='ask'`);
+        UPDATE neo_matters SET session_id='other-neo' WHERE id='ask'`);
   }
   if (scenario === 'closed') service.todos.retireQuestion(question, 'Resolved', null, clock);
   if (scenario === 'changed') {

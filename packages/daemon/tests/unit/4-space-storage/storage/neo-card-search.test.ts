@@ -44,12 +44,13 @@ function cardDb() {
   );
   PRAGMA foreign_keys = ON;`);
   runMigration461(db);
+  db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
   db.prepare(
-    `INSERT INTO neo_asks (id, session_id, title, request, outcome, created_at, updated_at)
+    `INSERT INTO neo_matters (id, session_id, title, request, outcome, created_at, updated_at)
      VALUES ('ask-1', 'neo:c', 'Release the garden catalog', 'Upload the finished catalog to the shared drive', 'Published', 1, 1)`
   ).run();
   db.prepare(
-    `INSERT INTO neo_asks (id, session_id, title, request, created_at, updated_at)
+    `INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at)
      VALUES ('ask-2', 'neo:c', 'Order seedlings', 'Order the spring seedlings', 1, 1)`
   ).run();
   db.prepare(
@@ -83,7 +84,7 @@ describe('neo card search', () => {
   });
 
   test('literal title brackets do not mislabel a request-text match', () => {
-    db.exec(`UPDATE neo_asks SET title='[draft] release',request='Finish herbarium'
+    db.exec(`UPDATE neo_matters SET title='[draft] release',request='Finish herbarium'
       WHERE id='ask-1'`);
     const { results } = searchNeoCards(db, 'herbarium');
     expect(results).toHaveLength(1);
@@ -92,7 +93,7 @@ describe('neo card search', () => {
   });
 
   test('a bracket-wrapped title match retains its field and a string snippet without an outcome', () => {
-    db.exec(`UPDATE neo_asks SET title='[draft] release',outcome=NULL WHERE id='ask-1'`);
+    db.exec(`UPDATE neo_matters SET title='[draft] release',outcome=NULL WHERE id='ask-1'`);
     const { results } = searchNeoCards(db, 'draft');
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({
@@ -108,7 +109,7 @@ describe('neo card search', () => {
       facade
         .getDatabase()
         .exec(
-          `INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES ('memory-ask','neo:memory','Garden catalog','Synthetic catalog',1,1)`
+          `INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES ('memory-ask','neo:memory','Garden catalog','Synthetic catalog',1,1)`
         );
       const page = await facade.searchNeoCardsAsync('catalog');
       expect(page.results).toHaveLength(1);

@@ -42,7 +42,7 @@ try{
  const links=new NeoTodoSessionRepository(db);links.bind('all-todo-25',{adapter:'hyperneo',id:'all-worker'},now);links.recordRef('all-todo-25',{adapter:'hyperneo',id:'all-worker'},now,'/session/all-worker');
  const removed=store.addTodo('all-removed',askId,{title:'Removed All step',doneWhen:'Synthetic removal',check:null,instruction:null,named:null},now);
  store.updateTodo(removed,{state:'removed',reason:'Synthetic retired work'},now);
- db.prepare('UPDATE neo_asks SET outcome=? WHERE id=?').run('## Final outcome\n\nOutcome sentinel',askId);
+ db.prepare('UPDATE neo_matters SET outcome=? WHERE id=?').run('## Final outcome\n\nOutcome sentinel',askId);
  const history='all-history';store.openAsk({id:history,title:'Synthetic finished history',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history outside the queue',createdAt:now});
  for(let i=1;i<=4;i++){const todo=store.addTodo(`history-todo-${i}`,history,{title:`Finished history step ${i}`,doneWhen:'Observed synthetic result',check:null,instruction:null,named:null},now+i);store.updateTodo(todo,{state:'done',report:`History report ${i}`},now+i);}
  const past=store.askQuestion('history-answered',history,{...draft,text:'**Past question**',document:undefined},now+7);store.answerQuestion(past,'Past answer','chat',now+8);

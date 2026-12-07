@@ -147,7 +147,7 @@ describe('Runtime runner commits before external effects', () => {
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(
       runner.recompute(store.getTodo('first')!, {}, 10, { state: 'done', evidence: 'Complete' })
@@ -160,7 +160,7 @@ describe('Runtime runner commits before external effects', () => {
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(runner.start('first')).rejects.toThrow('synthetic rollback');
     expect(snapshot()).toEqual(before);
@@ -230,7 +230,7 @@ describe('Runtime runner commits before external effects', () => {
     startCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic recovery rollback'); END"
+      "CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic recovery rollback'); END"
     );
     const warnings: string[] = [];
     await runner.refresh((_message, error) => {

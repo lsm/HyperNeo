@@ -130,7 +130,7 @@ describe('artifact.reference.resolve for the local human', () => {
     const now = Date.now();
     main
       .prepare(
-        `INSERT INTO neo_asks (id, session_id, title, request, status, repo, created_at, updated_at)
+        `INSERT INTO neo_matters (id, session_id, title, request, status, repo, created_at, updated_at)
          VALUES ('ask-1', 'neo:root', 'Report', 'Report', 'open', 'github.com/example/demo', ?, ?)`
       )
       .run(now, now);

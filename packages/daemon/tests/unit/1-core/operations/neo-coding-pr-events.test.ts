@@ -418,7 +418,7 @@ describe('PR ledger events', () => {
     const { db, told, woken, cycle } = setup();
     await cycle(response([node(1), node(2)]), 100);
     db.prepare(
-      `INSERT INTO neo_asks (id, project_id, session_id, origin_message_id, title, request, status, created_at, updated_at)
+      `INSERT INTO neo_matters (id, project_id, session_id, origin_message_id, title, request, status, created_at, updated_at)
        VALUES ('ask', NULL, 'neo', NULL, 'A', 'R', 'open', 1, 1)`
     ).run();
     db.prepare(

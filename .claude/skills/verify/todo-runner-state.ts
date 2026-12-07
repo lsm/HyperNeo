@@ -28,7 +28,7 @@ const db=app.db.getDatabase(),store=new NeoAskTodoRepository(db),sessions=new Ne
 const prepare=db.prepare.bind(db),replay=app.db.gateway.onChanges;
 let record=false,mainSql=0,held=false,neoEvents=0;
 const tables:string[]=[];
-db.prepare=((sql:string)=>{if(record && /neo_todos|neo_asks|neo_questions|neo_todo_sessions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql);}) as typeof db.prepare;
+db.prepare=((sql:string)=>{if(record && /neo_todos|neo_matters|neo_questions|neo_todo_sessions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql);}) as typeof db.prepare;
 app.db.gateway.onChanges=changes=>{if(record) tables.push(...changes.map(change=>change.table)); replay(changes);};
 const off=hub.onEvent('neo.changed',()=>{neoEvents++;});
 type State={todo:NeoTodo|null;startNext:string|null;changed:boolean;records?:string[]};
@@ -42,8 +42,8 @@ try {
   await app.db.createSession({id:root,title:'Synthetic runner build',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
   store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Ordered work',request:'Keep full work',createdAt:1});
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/base', 'ask');
-  assert.equal((db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('ask') as { repo: string }).repo, 'github.com/synthetic/base');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/base', 'ask');
+  assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('ask') as { repo: string }).repo, 'github.com/synthetic/base');
   for(const id of ['state','claim']) {
     store.addTodo(id,'ask',{ approvedAt: 1,title:id,doneWhen:'Observed',check:null,instruction:'Continue work',named:null},1);
     sessions.create(id,{verb:'send',ref:{adapter:'hyperneo',id:'old-worker'}});
@@ -54,7 +54,7 @@ try {
   const before=await visible();
   const sessionCount=()=>prepare('SELECT COUNT(*) AS n FROM sessions').get() as {n:number};
   const originalSessions=sessionCount();
-  db.exec("CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
+  db.exec("CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
   record=true;
   await assert.rejects(runCommand<State>('recompute',['state',null,{},10,{state:'done',evidence:'Complete'}]),/synthetic rollback/);
   record=false; assert.equal(tables.length,0); assert.deepEqual(await visible(),before);

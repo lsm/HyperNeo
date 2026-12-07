@@ -563,7 +563,7 @@ describe('neo todo runner', () => {
           receipt: { executionId: ref.id, inputId },
         });
       if (scenario === 'closed-ask')
-        h.db.prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+        h.db.prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
       if (scenario === 'explicit-send')
         h.db
           .prepare(`INSERT INTO neo_session_messages

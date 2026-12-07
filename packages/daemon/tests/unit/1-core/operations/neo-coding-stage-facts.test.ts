@@ -34,7 +34,7 @@ function setup() {
   createTables(db);
   createCodingPackTables(db);
   db.exec(
-    "INSERT INTO neo_asks (id, session_id, title, request, created_at, updated_at) VALUES ('ask-7', 'synthetic', 'Stages', 'Stages', 1, 1)"
+    "INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at) VALUES ('ask-7', 'synthetic', 'Stages', 'Stages', 1, 1)"
   );
   return { db, ledger: new CodingPrLedgerRepository(db), todos: new CodingTodoPrRepository(db) };
 }

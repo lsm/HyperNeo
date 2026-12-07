@@ -168,7 +168,7 @@ describe('shared non-coding work.start home', () => {
     });
     expect(existsSync(folder)).toBe(true);
     projects.saveProject({ id: 'project:another', title: 'Another', summary: '', context: '' }, 0);
-    db.prepare('UPDATE neo_asks SET project_id = ? WHERE id = ?').run('project:another', 'ask');
+    db.prepare('UPDATE neo_matters SET project_id = ? WHERE id = ?').run('project:another', 'ask');
     expect(await start()).toMatchObject({ ok: true, value: { place: { folder } } });
     expect(projects.getProject('project:life')?.homePath).toBeNull();
     expect(projects.getProject('project:another')?.homePath).toBeNull();
@@ -263,7 +263,7 @@ describe('shared non-coding work.start home', () => {
   test('coding keeps its explicit repository place', async () => {
     const folder = join(root, 'repo');
     mkdirSync(folder);
-    db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('synthetic/repo', 'ask');
+    db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/repo', 'ask');
     expect(await start(folder, { createFolder: false })).toMatchObject({
       ok: true,
       value: { place: { folder } },
@@ -328,7 +328,7 @@ describe('shared non-coding work.start home', () => {
     expect(await start(folder)).toMatchObject({ ok: true, value: { place: { folder } } });
   });
   test('an inbox non-coding ask uses the same shared home', async () => {
-    db.prepare('UPDATE neo_asks SET project_id = NULL WHERE id = ?').run('ask');
+    db.prepare('UPDATE neo_matters SET project_id = NULL WHERE id = ?').run('ask');
     expect(await start()).toMatchObject({
       ok: true,
       value: { place: { folder: join(root, 'workspace') } },
@@ -341,7 +341,7 @@ describe('read checkout placement', () => {
   test('no session starts in the read mirror, even for a coding todo of that repository', async () => {
     execFileSync('git', ['init', '-q', view()]);
     execFileSync('git', ['-C', view(), 'read-tree', '--empty']);
-    db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('synthetic/repo', 'ask');
+    db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('synthetic/repo', 'ask');
     expect(await start(view(), { createFolder: false })).toMatchObject({
       ok: false,
       reason: 'invalid_place',

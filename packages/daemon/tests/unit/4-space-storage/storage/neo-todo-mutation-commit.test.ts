@@ -247,7 +247,7 @@ describe('Atomic todo mutation commits', () => {
     replyCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(commit({ kind: 'remove', todoId: 'first', reason: 'Replaced' })).rejects.toThrow(
       'synthetic rollback'

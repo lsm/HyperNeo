@@ -63,7 +63,7 @@ function fixture(state: NeoTodo['state'] = 'doing', humanBlocked = false, askClo
     },
     3
   );
-  if (askClosed) db.prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+  if (askClosed) db.prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
   return {
     db,
     gateway,
@@ -191,7 +191,7 @@ test('a refused ask stamp rolls back pruning and todo changes before returning',
       ask: f.store.getAsk('ask'),
     };
     f.db.exec(
-      "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END"
+      "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END"
     );
     await expect(
       f.store.write('commitState', 'first', {}, 10, { state: 'done', evidence: 'Complete' })

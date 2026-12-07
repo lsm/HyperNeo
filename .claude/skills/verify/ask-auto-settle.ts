@@ -140,7 +140,7 @@ try {
   const asks = () =>
     Object.fromEntries(
       (
-        db.prepare('SELECT id, status, outcome FROM neo_asks ORDER BY id').all() as {
+        db.prepare('SELECT id, status, outcome FROM neo_matters ORDER BY id').all() as {
           id: string;
           status: string;
           outcome: string | null;

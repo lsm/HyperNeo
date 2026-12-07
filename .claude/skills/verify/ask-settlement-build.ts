@@ -23,7 +23,7 @@ const app=await createDaemonApp({config:getConfig({port:0,host:'127.0.0.1',dbPat
 const hub=new MessageHub({defaultSessionId:'global'}),transport=new WebSocketClientTransport({ createSocket: createLocalSocket,url:`ws://127.0.0.1:${app.server.port}/ws`});hub.registerTransport(transport);
 const db=app.db.getDatabase(),store=new NeoAskTodoRepository(db),sessions=new NeoTodoSessionRepository(db);
 const prepare=db.prepare.bind(db),replay=app.db.gateway.onChanges;let record=false,mainSql=0,held=false,neoEvents=0;const tables:string[]=[];
-db.prepare=((sql:string)=>{if(record && /neo_todos|neo_asks|neo_questions|neo_todo_sessions/.test(sql))mainSql++;return prepare(sql);}) as typeof db.prepare;
+db.prepare=((sql:string)=>{if(record && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql))mainSql++;return prepare(sql);}) as typeof db.prepare;
 app.db.gateway.onChanges=changes=>{if(record)tables.push(...changes.map(change=>change.table));replay(changes);};
 const off=hub.onEvent('neo.changed',()=>{neoEvents++;});
 type Receipt={ok:false;reason:string}|{ok:true;ask:NeoAsk;todos:NeoTodo[];records?:string[]};

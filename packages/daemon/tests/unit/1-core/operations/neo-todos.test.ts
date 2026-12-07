@@ -165,7 +165,7 @@ describe('neo.todo operations', () => {
 
   test('changes only an open ask', async () => {
     const { db, call } = setup();
-    db.exec("UPDATE neo_asks SET status = 'done'");
+    db.exec("UPDATE neo_matters SET status = 'done'");
     expect(
       await call('neo.todo.add', {
         plan: false,

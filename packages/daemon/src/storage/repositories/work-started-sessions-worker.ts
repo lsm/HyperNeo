@@ -308,10 +308,10 @@ export function readStartedWork(
                     COALESCE(todo.started_at, bound.started_at, todo.created_at)) AS usedAt,
                 CASE WHEN ask.status != 'open' THEN ask.settled_at END AS settledAt
          FROM neo_todo_sessions bound JOIN neo_todos todo ON todo.id = bound.todo_id
-         JOIN neo_asks ask ON ask.id = todo.ask_id
+         JOIN neo_matters ask ON ask.id = todo.ask_id
          WHERE bound.ref IS NOT NULL AND json_extract(bound.ref, '$.daemon') IS NULL
        ), request AS (
-         SELECT todo.ask_id FROM neo_todos todo JOIN neo_asks ask ON ask.id = todo.ask_id
+         SELECT todo.ask_id FROM neo_todos todo JOIN neo_matters ask ON ask.id = todo.ask_id
          WHERE todo.id = ?3 AND ask.session_id = ?4 AND ask.status = 'open'
        )`
     : '';
@@ -343,7 +343,7 @@ export function readStartedWork(
              AND (marked.unusable_at > ?2 OR marked.released_at IS NOT NULL))
          AND NOT EXISTS (SELECT 1 FROM neo_todo_sessions bound
            JOIN neo_todos todo ON todo.id = bound.todo_id
-           JOIN neo_asks ask ON ask.id = todo.ask_id
+           JOIN neo_matters ask ON ask.id = todo.ask_id
            WHERE json_extract(bound.ref, '$.adapter') = worker.adapter
              AND json_extract(bound.ref, '$.id') = worker.id
              AND ask.status = 'open'
@@ -590,7 +590,7 @@ export function readReleaseReuseRow(db: BunDatabase, todoId: string) {
                AND json_extract(o.ref, '$.daemon') IS NULL
                AND json_extract(o.target, '$.place.folder') IS NOT NULL) AS hasFolder
          FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
-         JOIN neo_asks a ON a.id = t.ask_id
+         JOIN neo_matters a ON a.id = t.ask_id
          WHERE s.todo_id = ?`
     )
     .get(todoId) as { askOpen: number; projectId: string | null; hasFolder: number } | null;

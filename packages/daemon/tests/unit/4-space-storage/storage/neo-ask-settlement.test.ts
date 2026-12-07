@@ -243,7 +243,7 @@ describe('Data-only atomic ask settlement', () => {
       createdAt: 1,
     });
     expect(await settle('done', 'empty')).toMatchObject({ ok: true, todos: [], refs: [] });
-    expect(changes).toEqual(['neo_asks']);
+    expect(changes).toEqual(['neo_matters']);
   });
   test('missing asks return a quiet rejection', async () => {
     expect(await settle('done', 'missing')).toEqual({

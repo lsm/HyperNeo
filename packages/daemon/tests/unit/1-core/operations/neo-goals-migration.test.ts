@@ -12,7 +12,7 @@ function legacy() {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
-  db.exec('PRAGMA foreign_keys=OFF');
+  db.exec('ALTER TABLE neo_matters RENAME TO neo_asks; PRAGMA foreign_keys=OFF');
   runMigration406(db);
   for (const table of ['neo_asks', 'goal_journal']) {
     const { sql } = db.prepare('SELECT sql FROM sqlite_master WHERE name=?').get(table) as {

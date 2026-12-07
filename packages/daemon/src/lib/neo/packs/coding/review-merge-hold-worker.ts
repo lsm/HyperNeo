@@ -63,7 +63,7 @@ class CodingReviewHoldQueries {
         this.db
           .prepare(`INSERT INTO pack_facts(todo_id,pack,key,value_json)
           SELECT ?1,'coding',?2,?3 WHERE ?4 <> 'pending' OR EXISTS
-            (SELECT 1 FROM neo_todos t JOIN neo_asks a ON a.id=t.ask_id
+            (SELECT 1 FROM neo_todos t JOIN neo_matters a ON a.id=t.ask_id
              JOIN pack_coding_stage_heads h ON h.url=?5 AND h.head=?6
              WHERE t.id=?1 AND t.state IN ('doing','blocked') AND a.status='open')
           ON CONFLICT(todo_id,pack,key) DO UPDATE SET value_json=excluded.value_json`)
@@ -78,7 +78,7 @@ class CodingReviewHoldQueries {
       t.blocked_by AS blockedBy,
       EXISTS(SELECT 1 FROM neo_questions q WHERE q.ask_id=t.ask_id AND q.state='open') AS questionOpen
       FROM pack_facts f JOIN neo_todos t ON t.id=f.todo_id
-      JOIN neo_asks a ON a.id=t.ask_id
+      JOIN neo_matters a ON a.id=t.ask_id
       JOIN pack_coding_stage_heads h ON h.url=?1 AND h.head=?2
       WHERE f.pack='coding' AND f.key=?3 AND a.status='open'`)
       .all(url, head, `review-handoff:${url}:${head}`) as {

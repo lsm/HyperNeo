@@ -118,7 +118,7 @@ try {
       id: askId,
       ...(db
         .prepare(`SELECT title, COALESCE((SELECT MAX(updated_at) FROM neo_todos
-          WHERE ask_id = neo_asks.id), updated_at) AS since FROM neo_asks WHERE id = ?`)
+          WHERE ask_id = neo_matters.id), updated_at) AS since FROM neo_matters WHERE id = ?`)
         .get(askId) as { title: string; since: number }),
     })[0]!;
   let seq = 0;
@@ -146,7 +146,7 @@ try {
   const asks = () =>
     Object.fromEntries(
       (
-        db.prepare('SELECT id, status FROM neo_asks ORDER BY id').all() as {
+        db.prepare('SELECT id, status FROM neo_matters ORDER BY id').all() as {
           id: string;
           status: string;
         }[]

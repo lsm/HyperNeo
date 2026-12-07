@@ -75,7 +75,7 @@ test.each([1, 12])('tracker home batches repository reads for %i todos', (count)
   const prepare = db.prepare.bind(db);
   const statements: string[] = [];
   const spy = spyOn(db, 'prepare').mockImplementation((...args) => {
-    if (/pack_coding_todos|SELECT repo FROM neo_asks/.test(args[0])) statements.push(args[0]);
+    if (/pack_coding_todos|SELECT repo FROM neo_matters/.test(args[0])) statements.push(args[0]);
     return prepare(...args);
   });
   try {
@@ -89,7 +89,10 @@ test.each([1, 12])('tracker home batches repository reads for %i todos', (count)
 });
 
 test('tracker home preserves canonical empty and historical fallback facts', () => {
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/example/history', 'ask');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run(
+    'github.com/example/history',
+    'ask'
+  );
   add('empty', '');
   add('canonical', 'github.com/example/one');
   const inherited = store.addTodo(

@@ -29,7 +29,7 @@ const legacy:NeoTodoStorageBoundary={insert:(commit,[id,askId,draft,now])=>commi
 const old=new NeoAskTodoRepository(seed,undefined,undefined,undefined,undefined,legacy);
 const draft={title:'Historical',doneWhen:'Observed',check:null,named:null,instruction:null};
 for(const [id,peers] of [['historical-zero',0],['historical-many',4]] as const){
- old.openAsk({id,title:id,sourcePlan: null, request:'Keep historical association',sessionId:root,projectId:null,originMessageId:null,createdAt:1});seed.prepare('UPDATE neo_asks SET repo=? WHERE id=?').run('github.com/synthetic/history',id);
+ old.openAsk({id,title:id,sourcePlan: null, request:'Keep historical association',sessionId:root,projectId:null,originMessageId:null,createdAt:1});seed.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/history',id);
  old.addTodo(id,id,draft,1);
  for(let n=0;n<peers;n++){old.addTodo(`${id}-${n}`,id,draft,1);seed.prepare('UPDATE neo_todos SET repo=? WHERE id=?').run(`github.com/synthetic/peer-${n}`,`${id}-${n}`);}
 }
@@ -46,7 +46,7 @@ async function phase(reopen:boolean){
  const visible=()=>hub.request<{ok:true;entry:{ask:NeoAsk;todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'work'}});
  let held=false,recording=false,listeningForFact=false,committedFact=false,deliveredFact=false;const tables:string[]=[];
  const offFact=hub.onEvent('neo.changed',()=>{if(listeningForFact&&committedFact)deliveredFact=true;});const replay=app.db.gateway.onChanges;
- app.db.gateway.onChanges=changes=>{if(listeningForFact&&changes.some(change=>change.table==='pack_coding_todos'))committedFact=true;if(recording)tables.push(...changes.map(change=>change.table).filter(table=>['neo_asks','neo_todos','pack_coding_todos'].includes(table)));replay(changes);};
+ app.db.gateway.onChanges=changes=>{if(listeningForFact&&changes.some(change=>change.table==='pack_coding_todos'))committedFact=true;if(recording)tables.push(...changes.map(change=>change.table).filter(table=>['neo_matters','neo_todos','pack_coding_todos'].includes(table)));replay(changes);};
  try{
   assert.notEqual(app.server.port,8399);await app.spaceRuntimeService.ready();await app.jobProcessor.stop();await transport.connect();
   assert(db.prepare("SELECT name FROM sqlite_master WHERE name='pack_coding_todos'").get());
@@ -76,7 +76,7 @@ async function phase(reopen:boolean){
   const second=(await call('neo.todo.add',input('Inherit one'))).todo as NeoTodo;assert.equal(recorded(second.id),recorded(first.id));
   const third=(await call('neo.todo.add',input('Other','synthetic/two'))).todo as NeoTodo;assert.equal(recorded(third.id),'github.com/synthetic/two');
   const unknown=(await call('neo.todo.add',input('No guess'))).todo as NeoTodo;assert.equal(recorded(unknown.id),null);
-  assert.deepEqual(db.prepare('SELECT repo FROM neo_asks WHERE id=?').get('work'),{repo:null});
+  assert.deepEqual(db.prepare('SELECT repo FROM neo_matters WHERE id=?').get('work'),{repo:null});
   const reads=[
    await method<NeoTodo>('neo.todoReads','read','getTodo',[first.id]),
    (await method<{todos:NeoTodo[]}>('neo.askSettlementReads','read','snapshot',['work'])).todos.find(t=>t.id===first.id)!,

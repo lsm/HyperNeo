@@ -57,19 +57,19 @@ try {
   assert.notEqual(app.server.port, 8399);
   await Promise.all([...processors].map((processor) => processor.stop()));
   const db = app.db.getDatabase();
-  db.exec(`INSERT INTO neo_asks (id, session_id, title, request, outcome, created_at, updated_at)
+  db.exec(`INSERT INTO neo_matters (id, session_id, title, request, outcome, created_at, updated_at)
     VALUES ('ask-garden', 'neo:proof', 'Release the garden catalog', 'Upload the finished catalog to the shared drive', 'Published', 1, 1)`);
-  db.exec(`INSERT INTO neo_asks (id, session_id, title, request, created_at, updated_at)
+  db.exec(`INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at)
     VALUES ('ask-seeds', 'neo:proof', 'Order seedlings', 'Order the spring seedlings', 1, 1)`);
   db.exec(`INSERT INTO neo_todos (id, ask_id, position, title, state, report, evidence, next_action, created_at, updated_at, done_when)
     VALUES ('todo-pack', 'ask-garden', 0, 'Pack the catalog', 'doing', 'Upload finished with exit 0', 'logs/upload.txt', 'waiting on review', 1, 2, 'catalog packed')`);
   db.exec(`INSERT INTO neo_questions (id, ask_id, text, kind, answer, created_at)
     VALUES ('q-first', 'ask-seeds', 'Catalog or seedlings first?', 'choice', '"Catalog finale"', 1)`);
-  db.exec(`INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at)
+  db.exec(`INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at)
     VALUES ('ask-bracket','neo:proof','[draft] collection','Finish herbarium',1,1)`);
-  db.exec(`INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at)
+  db.exec(`INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at)
     VALUES ('old-chinese','neo:proof','历史记录','旧记录里的构建版本已完成',1,1)`);
-  db.exec(`INSERT INTO neo_asks(id,session_id,title,request,status,created_at,updated_at)
+  db.exec(`INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at)
     VALUES ('finished-proof','neo:proof','Finished work','Reviewed the result','done',1,2)`);
   db.exec(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
     VALUES ('q-standalone', 'neo:proof', 'Catalog 构建', 'reply', 3)`);

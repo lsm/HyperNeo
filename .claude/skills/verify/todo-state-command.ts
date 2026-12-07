@@ -52,7 +52,7 @@ try {
   todos.askQuestion('stale-start', 'state-ask', { text: 'Ready for first?', kind: 'reply', todoId: id, options: null, multiple: false, noLabel: null, yesLabel: null }, 3);
   const mainQueries: string[] = [];
   db.prepare = ((sql: string) => {
-    if (recording && /neo_todos|neo_asks|neo_questions|neo_todo_sessions/.test(sql)) mainQueries.push(sql);
+    if (recording && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql)) mainQueries.push(sql);
     return prepare(sql);
   }) as typeof db.prepare;
   const calls: { roundTripMs: number; failed: boolean }[] = [];
@@ -70,7 +70,7 @@ try {
   const snapshot = () => rpc('operation.invoke', { name: 'neo.snapshot', input: {} });
   const card = (value: unknown) => (value as { todoAsks: { ask: { id: string }; doneCount: number; todos: { id: string; state: string }[] }[] }).todoAsks.find((entry) => entry.ask.id === 'state-ask');
   report.beforeSnapshot = await snapshot();
-  db.exec("CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END");
+  db.exec("CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END");
   await assert.rejects(apply(10), /synthetic ask stamp refusal/);
   report.afterRefusal = { todoState: todos.getTodo(id)!.state, questionState: todos.getQuestion('stale-start')!.state, askUpdatedAt: todos.getAsk('state-ask')!.updatedAt };
   assert.equal((report.afterRefusal as { todoState: string }).todoState, mode === 'before' ? 'done' : 'doing');

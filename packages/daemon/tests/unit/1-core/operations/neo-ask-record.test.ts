@@ -388,7 +388,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     const prepare = db.prepare.bind(db);
     const statements: string[] = [];
     const spy = spyOn(db, 'prepare').mockImplementation((...args) => {
-      if (/^SELECT repo FROM (neo_asks|pack_coding_todos)|^SELECT DISTINCT p.repo/.test(args[0]))
+      if (/^SELECT repo FROM (neo_matters|pack_coding_todos)|^SELECT DISTINCT p.repo/.test(args[0]))
         statements.push(args[0]);
       return prepare(...args);
     });

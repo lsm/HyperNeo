@@ -214,7 +214,7 @@ describe('Data-only atomic runner state commands', () => {
   });
 
   test('claim keeps the original ask and preserves the report across repositories', async () => {
-    db.prepare("UPDATE neo_asks SET repo='github.com/synthetic/base' WHERE id='ask'").run();
+    db.prepare("UPDATE neo_matters SET repo='github.com/synthetic/base' WHERE id='ask'").run();
     const report = 'Full report before claim';
     store.updateTodo(
       store.getTodo('first')!,
@@ -235,7 +235,7 @@ describe('Data-only atomic runner state commands', () => {
       ask: { id: 'ask', parentId: null },
       changed: true,
     });
-    expect(db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('ask')).toEqual({
+    expect(db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('ask')).toEqual({
       repo: 'github.com/synthetic/base',
     });
     expect(result.ok && result.todo.askId).toBe('ask');
@@ -249,7 +249,7 @@ describe('Data-only atomic runner state commands', () => {
       startCard();
       const before = snapshot();
       db.exec(
-        "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+        "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
       );
       await expect(
         run(

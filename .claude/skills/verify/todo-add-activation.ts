@@ -21,7 +21,7 @@ writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const network=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
 let record=false,mainSql=0;
 const sqlitePrepare=SQLite.prototype.prepare,sqliteExec=SQLite.prototype.exec;
-const targetSql=/neo_asks|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
+const targetSql=/neo_matters|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
 SQLite.prototype.prepare=function(...args){
  const statement=Reflect.apply(sqlitePrepare,this,args);
  if(!targetSql.test(args[0]))return statement;
@@ -43,7 +43,7 @@ const work=(title:string,after:string[])=>({...input(title),instruction:'Do the 
 const add=(args:ReturnType<typeof input>)=>hub.request<Receipt>('operation.invoke',{name:'neo.todo.add',input:args});
 const visible=()=>hub.request<{ok:boolean;entry:{ask:NeoAsk;todos:NeoTodo[];questions:{todos:string[]}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const replay=app.db.gateway.onChanges,runCommand=app.db.gateway.run.bind(app.db.gateway);let held=false,notices=0,commands=0,lockNext=false,reached=()=>{},failNext=false;
-const tables:string[]=[];app.db.gateway.onChanges=events=>{tables.push(...events.map(event=>event.table).filter(table=>/^(neo_asks|neo_todos|neo_questions|neo_todo_sessions)$/.test(table)));replay(events);};
+const tables:string[]=[];app.db.gateway.onChanges=events=>{tables.push(...events.map(event=>event.table).filter(table=>/^(neo_matters|neo_todos|neo_questions|neo_todo_sessions)$/.test(table)));replay(events);};
 app.db.gateway.run=(async(op,args)=>{if(op.name==='neo.todoAddWrites'){commands++;if(failNext){failNext=false;throw new Error('synthetic writer failure');}if(lockNext){lockNext=false;db.exec('BEGIN IMMEDIATE');held=true;reached();}}return runCommand(op,args);}) as typeof app.db.gateway.run;
 const off=hub.onEvent('neo.changed',()=>{notices++;});
 const result:Record<string,unknown>={surface:'Real todo-add WebSocket RPC plus ask-open agent MCP and public Work-card RPC'};

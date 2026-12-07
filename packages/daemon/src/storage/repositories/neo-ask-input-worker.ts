@@ -29,7 +29,7 @@ export type NeoAskInputClaim = {
 function sessionReuseFacts(db: Database, adapter: string, todoId: string, sessionId: string) {
   const row = db
     .prepare(`SELECT a.id AS askId, a.project_id AS projectId
-    FROM neo_todos t JOIN neo_asks a ON a.id = t.ask_id
+    FROM neo_todos t JOIN neo_matters a ON a.id = t.ask_id
     WHERE t.id = ? AND a.session_id = ? AND a.status = 'open'`)
     .get(todoId, sessionId) as { askId: string; projectId: string | null } | null;
   if (!row) return null;
@@ -100,7 +100,7 @@ class NeoAskInputs {
     const row = this.db
       .prepare(`SELECT ask_id AS askId FROM neo_ask_inputs
         WHERE session_id = ? AND message_id = ?
-        AND ask_id IN (SELECT id FROM neo_asks WHERE status = 'open')`)
+        AND ask_id IN (SELECT id FROM neo_matters WHERE status = 'open')`)
       .get(sessionId, messageId) as { askId: string } | null;
     return row?.askId ?? null;
   }
@@ -144,7 +144,7 @@ class NeoAskInputs {
     const scope = mergeAskDesktopApps(ask.desktopApps ?? [], apps);
     this.db
       .prepare(
-        "UPDATE neo_asks SET desktop_apps = ?, updated_at = ? WHERE id = ? AND status = 'open'"
+        "UPDATE neo_matters SET desktop_apps = ?, updated_at = ? WHERE id = ? AND status = 'open'"
       )
       .run(JSON.stringify(scope), now, id);
     return true;

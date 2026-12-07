@@ -148,8 +148,8 @@ try {
     NeoAskTodoRepository.prototype.claimNeoInputAsk = async function(request) {
       if (request.askId === askId) {
         if (kind === 'settled') store.settleAsk(store.getAsk(askId)!, 'dropped', 'Synthetic settlement', Date.now());
-        if (kind === 'missing') db.prepare('DELETE FROM neo_asks WHERE id = ?').run(askId);
-        if (kind === 'foreign') db.prepare('UPDATE neo_asks SET session_id = ? WHERE id = ?').run('neo:synthetic-other', askId);
+        if (kind === 'missing') db.prepare('DELETE FROM neo_matters WHERE id = ?').run(askId);
+        if (kind === 'foreign') db.prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?').run('neo:synthetic-other', askId);
       }
       return claim.call(this, request);
     };

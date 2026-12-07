@@ -225,7 +225,7 @@ describe('Neo todo sink', () => {
     const { db, store, sink, step } = setup();
     try {
       db.prepare(
-        "UPDATE neo_asks SET source_plan = 'https://example.test/plan' WHERE id = 'ask'"
+        "UPDATE neo_matters SET source_plan = 'https://example.test/plan' WHERE id = 'ask'"
       ).run();
       expect(await sink.submit(await step('s1'))).toEqual({
         reason: expect.stringContaining('plan_todo_missing'),
@@ -435,7 +435,7 @@ describe('Neo todo sink', () => {
   test('submit refuses a step whose ask is settled', async () => {
     const { db, store, sink, step } = setup();
     try {
-      db.prepare("UPDATE neo_asks SET status = 'done' WHERE id = 'ask'").run();
+      db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'ask'").run();
       const refused = await sink.submit(await step('s1'));
       expect(refused).toEqual({ reason: expect.stringContaining('ask_settled') });
       expect(store.listTodos('ask')).toEqual([]);

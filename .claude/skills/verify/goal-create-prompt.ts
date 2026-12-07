@@ -68,7 +68,7 @@ try {
   const goalId = created.goal.id;
   assert.equal(created.goal.doneTest, 'Ten invoices paid');
   assert.deepEqual({ planner: created.goal.planner, sink: created.goal.sink }, { planner, sink });
-  assert.equal((db.prepare('SELECT goal_id AS goalId FROM neo_asks WHERE id = ?').get(askId) as { goalId: string }).goalId, goalId);
+  assert.equal((db.prepare('SELECT goal_id AS goalId FROM neo_matters WHERE id = ?').get(askId) as { goalId: string }).goalId, goalId);
   const rounds = () => db.prepare('SELECT number FROM goal_rounds WHERE goal_id = ?').all(goalId);
   await until(() => rounds().length === 1, 'round 1 of the goal Neo created as its prompt says');
   const state = await call('goal.state.get', { goalId });

@@ -34,7 +34,7 @@ beforeEach(() => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo=? WHERE id=?').run('github.com/synthetic/legacy', 'ask');
+  db.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/legacy', 'ask');
 });
 afterEach(async () => {
   await gateway.close();
@@ -45,7 +45,7 @@ const invoke = (mode: 'Writes', method: string, args: unknown[] = []) => {
   expect(op, 'registered data-only storage command').toBeDefined();
   return gateway.run(op!, { method, args });
 };
-const askRepo = () => db.prepare('SELECT repo FROM neo_asks WHERE id=?').get('ask');
+const askRepo = () => db.prepare('SELECT repo FROM neo_matters WHERE id=?').get('ask');
 const rows = () => db.prepare('SELECT todo_id,repo FROM pack_coding_todos ORDER BY todo_id').all();
 const create = (id: string, repo: string | null) =>
   invoke('Writes', 'create', [{ id, askId: 'ask', draft, now: 10, repo }]);

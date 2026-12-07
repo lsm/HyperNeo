@@ -18,7 +18,7 @@ const ask = (id: string, repo: string | null) => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run(repo, id);
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run(repo, id);
 };
 const decide = (scope: Parameters<typeof neoTodoRepository>[2], start = draft) =>
   neoTodoRepository(start, neoTodoPolicies(db), scope);

@@ -49,7 +49,7 @@ try {
   });
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   db.prepare('INSERT OR REPLACE INTO neo_conversation (singleton, id, created_at) VALUES (1, ?, 0)').run(conversationId);
-  const ask = db.prepare(`INSERT INTO neo_asks (id, session_id, parent_id, title, request, status, created_at, updated_at)
+  const ask = db.prepare(`INSERT INTO neo_matters (id, session_id, parent_id, title, request, status, created_at, updated_at)
     VALUES (?, ?, ?, 'Confirm', '', 'open', 1, 1)`);
   ask.run('parent', root, null);
   ask.run('child', other, 'parent');

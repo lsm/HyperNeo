@@ -140,7 +140,7 @@ try {
     const now = Date.now();
     seed
       .prepare(
-        "INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at) VALUES ('verify-ask', ?, 'Verify reply', 'Verify reply', 'open', ?, ?)"
+        "INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES ('verify-ask', ?, 'Verify reply', 'Verify reply', 'open', ?, ?)"
       )
       .run(neo, now, now);
     for (const [id, instruction] of [

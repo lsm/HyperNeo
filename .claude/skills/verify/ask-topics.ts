@@ -42,7 +42,7 @@ try {
         return topics;
       };
       if (phase === 'initial') {
-        const columns = db.prepare("SELECT name FROM pragma_table_info('neo_asks') WHERE name = 'topic'").all();
+        const columns = db.prepare("SELECT name FROM pragma_table_info('neo_matters') WHERE name = 'topic'").all();
         assert.equal(columns.length, 1);
         db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', '/tmp', '2026-11-07T00:00:00Z', '2026-11-07T00:00:00Z', 'active', '{\"queryMode\":\"manual\"}', '{}')").run(sender);
         new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
@@ -56,7 +56,7 @@ try {
         const wide = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic wide topic', sourcePlan: null, request: 'Synthetic request', topic: '甲乙丙丁戊己A' } });
         evidence.push({ phase, name: 'neo.matter.propose', wide: wide.content[0].text });
         assert.equal(wide.isError, true, 'reject a 13-cell pick even when it fits in 12 code units');
-        assert.equal(db.prepare("SELECT id FROM neo_asks WHERE title = 'Synthetic wide topic'").get(), null);
+        assert.equal(db.prepare("SELECT id FROM neo_matters WHERE title = 'Synthetic wide topic'").get(), null);
         const addFromHuman = async (topic: string) => {
           const input = crypto.randomUUID();
           const reply = await invokeOperation(registry(), 'neo.message.send', {
@@ -77,15 +77,15 @@ try {
           const added = await addFromHuman(topic);
           assert(!added.isError, added.content[0].text);
           const { todo } = JSON.parse(added.content[0].text);
-          assert.deepEqual(db.prepare('SELECT topic FROM neo_asks WHERE id = ?').get(todo.askId), { topic });
+          assert.deepEqual(db.prepare('SELECT topic FROM neo_matters WHERE id = ?').get(todo.askId), { topic });
           evidence.push({ name: 'neo.todo.add', topic, askId: todo.askId });
         }
-        const before = db.prepare('SELECT id, topic FROM neo_asks ORDER BY id').all();
+        const before = db.prepare('SELECT id, topic FROM neo_matters ORDER BY id').all();
         const refusedEdit = await handler({ name: 'neo.matter.topic', input: { matterId: plain.matter.id, topic: '甲乙丙丁戊己A' } });
         const refusedAdd = await addFromHuman('甲乙丙丁戊己A');
         assert.equal(refusedEdit.isError, true);
         assert.equal(refusedAdd.isError, true);
-        assert.deepEqual(db.prepare('SELECT id, topic FROM neo_asks ORDER BY id').all(), before);
+        assert.deepEqual(db.prepare('SELECT id, topic FROM neo_matters ORDER BY id').all(), before);
         assert.equal((await call('neo.matter.topic', { matterId: plain.matter.id, topic: '邮件' })).matter.topic, '邮件');
         await call('neo.matter.settle', { matterId: labelled.matter.id, status: 'dropped', outcome: 'Synthetic drop' });
         const settled = await call('neo.matter.topic', { matterId: labelled.matter.id, topic: 'OAP' });

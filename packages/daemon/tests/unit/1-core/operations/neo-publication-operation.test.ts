@@ -64,6 +64,7 @@ describe('Neo publication without runtime input attribution', () => {
     runMigration387(mailbox.db);
     runMigration496(mailbox.db);
     runMigration515(mailbox.db);
+    mailbox.db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
     const repo = new NeoRepository(mailbox.db);
     mailbox.db.prepare('INSERT INTO sessions(id) VALUES (?)').run(root.sessionId);
     repo.reserveBinding(root);
@@ -113,7 +114,7 @@ describe('Neo publication without runtime input attribution', () => {
     expect(await publish(input, caller)).toEqual({ accepted: false, reason: 'unknown_card' });
     mailbox.db
       .prepare(
-        "INSERT INTO neo_asks(id, session_id, title, request, status, created_at, updated_at) VALUES (?, ?, 'Proceed', '', 'open', 1, 1)"
+        "INSERT INTO neo_matters(id, session_id, title, request, status, created_at, updated_at) VALUES (?, ?, 'Proceed', '', 'open', 1, 1)"
       )
       .run(question.askId, root.sessionId);
     mailbox.db
@@ -155,7 +156,7 @@ describe('Neo publication without runtime input attribution', () => {
   test('refuses a card the human replied to after it was written', async () => {
     mailbox.db
       .prepare(
-        "INSERT INTO neo_asks(id, session_id, title, request, status, created_at, updated_at) VALUES (?, ?, 'Design', '', 'open', 1, 1)"
+        "INSERT INTO neo_matters(id, session_id, title, request, status, created_at, updated_at) VALUES (?, ?, 'Design', '', 'open', 1, 1)"
       )
       .run(question.askId, root.sessionId);
     mailbox.db
