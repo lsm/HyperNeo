@@ -1743,7 +1743,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         refused
           ? {
               reason: {
-                stall: `It could not be stopped (${refused}), so no fresh worker took it.`,
+                stall: `No fresh worker took it. ${refused}`,
               },
             }
           : { value: null },
@@ -2370,9 +2370,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           () => deps.invoke(caller(ask), 'work.status', { ref }).catch(() => null),
           true
         );
-        return stopped && ended !== 'stale'
-          ? null
-          : 'stop_unconfirmed: the worker is still live or its status is unknown.';
+        if (!stopped) return 'stop_unconfirmed: the worker is still live or its status is unknown.';
+        if (ended === 'stale')
+          return 'stop_stage_changed: the stop was confirmed, but the todo or its prompt changed during confirmation.';
+        return null;
       },
       ['worker', 'confirm', 'outcome'],
       'outcome'
