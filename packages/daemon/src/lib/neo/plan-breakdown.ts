@@ -46,16 +46,12 @@ export function decidePlanBreakdown(ready: NeoPlanReadiness | null, jobs: readon
 }
 
 export function planBreakdownSteps(jobId: string, planId: string, steps: PlanBreakdownSteps) {
-  const indexKeys = steps.map((_, i) => String(i));
-  const nodes = new Map(steps.map(({ after }, i) => [indexKeys[i], after.map(String)]));
-  if (
-    [...nodes.values()].some(
-      (ids) => new Set(ids).size !== ids.length || ids.some((id) => !nodes.has(id))
-    )
-  )
-    return { reason: 'invalid_plan_step_dependencies' };
+  const outside = ({ after }: PlanBreakdownSteps[number]) =>
+    new Set(after).size !== after.length || after.some((index) => index >= steps.length);
+  if (steps.some(outside)) return { reason: 'invalid_plan_step_dependencies' };
+  const nodes = new Map(steps.map(({ after }, index) => [String(index), after.map(String)]));
   if (hasDependencyCycle(nodes)) return { reason: 'dependency_cycle' };
-  const ids = indexKeys.map((index) => neoDerivedId(JSON.stringify([jobId, index])));
+  const ids = [...nodes.keys()].map((index) => neoDerivedId(JSON.stringify([jobId, index])));
   return {
     value: steps.map(({ after, ...step }, index) => ({
       ...step,

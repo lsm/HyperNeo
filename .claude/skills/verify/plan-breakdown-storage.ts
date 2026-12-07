@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import type { NeoTodo } from '../../../packages/shared/src/types/neo-ask.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -90,7 +91,12 @@ const jobId = await withDaemon(async (store, database, read, versions) => {
     request: 'Implement after sign-off.',
     createdAt: now,
   });
-  const plan = store.addTodo(planId, askId, { ...draft, plan: true, approvedAt: now }, now);
+  const repo = 'synthetic/design';
+  new CodingPrLedgerRepository(db).replace(repo, [
+    { repo, number: 1, title: 'Design', branch: 'design', head: revision, state: 'approved_green', closedAt: null },
+  ], now);
+  const check = { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/${repo}/pull/1`] } };
+  const plan = store.addTodo(planId, askId, { ...draft, check, plan: true, approvedAt: now }, now);
   assert.deepEqual((await read()).map(({ id }) => id), [planId]);
   const queue = () =>
     store.write('queueBreakdown', planId, revision, plan.updatedAt, 'Draft at this revision.', now);

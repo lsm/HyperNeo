@@ -2548,12 +2548,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       };
       const checkable = await store.read('listCheckable');
       const jobs = await store.read('listLiveBreakdowns');
-      const plans = new Set([
-        ...checkable
-          .filter((todo) => todo.plan && breakdownPolicy(todo, enabledPacks()))
-          .map(({ id }) => id),
-        ...jobs.map(({ breakdown }) => breakdown!.planId),
-      ]);
+      const plans = new Set(checkable.filter((todo) => todo.plan).map(({ id }) => id));
+      for (const job of jobs) if (job.breakdown) plans.add(job.breakdown.planId);
       for (const id of plans)
         await reconcileBreakdown(
           store.getCheckable(id),

@@ -17,6 +17,6 @@ whose matter is already dropped. The daemon publishes table changes for each
 committed write. Refusals, rollback and replay leave the published table
 versions unchanged.
 
-The fixture supplies a revision and a worker binding. The scheduler and worker
+The fixture supplies a ledger head and a worker binding. The scheduler and worker
 report entry points are wired and verified in the next slice. Keep
 `observed.json`, the proof log and wrapper exit status.
