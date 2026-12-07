@@ -213,13 +213,23 @@ A new pipeline `neo.plan.check` in the todo runner decides with a pure
 | attempt running, turn ended again or session gone | record `silent` |
 | outcome recorded | nothing |
 
-Spawning a session cannot share a database transaction, so start is two writes around
-the effect. First the attempt row is written with `session: null`. Then `work.start`
-runs; it records the session with role `check` on the todo (`neo_todo_sessions`) as part
-of the start. Then the attempt row gets the session. After a crash between the two, the
-runner adopts a `check` session on this todo started after `startedAt`; only when there is
-none does it start one, under the same attempt id. So there is at most one live checker
-per attempt. A start that returns an error records `start_failed`. The checker starts through the same
+Spawning a session cannot share a database transaction, and `work.start` takes no
+idempotency key, so the design does not rely on the spawn being atomic. It makes a
+duplicate harmless and then removes it:
+
+- The attempt row is written first, with `session: null`. The checker's start message
+  begins with the marker line `plan-check:<attempt id>`.
+- After `work.start` returns, the attempt row gets the session. A start that returns an
+  error records `start_failed`.
+- After a crash with `session: null`, the runner looks for the marker with `work.find`
+  (it matches message content). If it finds one session, it adopts it. If it finds none,
+  it starts again under the same attempt id. A session that turns up later with the same
+  marker, or a second one, is stopped with `work.stop`.
+- Only the attempt's recorded session can deliver its verdict; a report from any other
+  session is refused. So even while a stray duplicate runs, at most one verdict counts per
+  attempt.
+
+The checker starts through the same
 `work.start` path with role `check`, the existing brief (`neoPlanCheckBrief` with pack
 `planFacts`) and the existing model rule (`decidePlanCheck`).
 
@@ -292,8 +302,10 @@ Three fences keep the signed plan the one that runs:
   or added after the signature is held with `plan_step_unsigned`; the steps already
   running are not touched.
 
-**Amending a signed plan after the merge.** While a step is held this way, the plan todo
-counts as unsigned again even though it is done. Phases 3 and 4 run as usual against the
+**Amending a signed plan after the merge.** The per-step fence is its own pure decision,
+`neoStepSigned(step, latestCard)`, not `neoPlanConsent`, so it does not need the plan todo
+to be active. While a step is held this way, the plan todo counts as unsigned again even
+though it is done. Phases 3 and 4 run as usual against the
 merged revision from phase 1: the check covers the current steps, and the card's subject
 names the merged revision and the new fingerprint. The card's text says that only the
 changed steps need the signature and that nothing merges. Its button answer is the new
@@ -321,6 +333,12 @@ human.
 - Design-only: a design-scoped plan gets a card at readiness, consent with no steps and
   no check, and the PR merges with no implementation step; changing the scope retires the
   card.
+- Edit before the merge: consent is answered, a step is edited before the merge attempt;
+  the merge is refused, a new check and card run against the still-open PR, a new button
+  answer is recorded, and the PR merges and the steps start.
+- Checker recovery: a crash after the checker spawned but before its session was recorded
+  adopts that session by its marker; a second session with the same marker is stopped,
+  and its verdict is refused.
 - Each step at dispatch: with steps A and B signed and the PR merged, A starts, B is
   edited, and B is held with `plan_step_unsigned`. The check runs against the merged
   revision, one card is posted, a button answer is recorded, and B then starts with its
@@ -349,7 +367,9 @@ unwired code, and no rollout flag is needed.
    column, the breakdown todo started at readiness, and the `steps` report. It only
    drafts steps; merge and sign-off still follow today's order until slice 5.
 4. Checker: `neo.plan.check` with the durable attempt, nudge, and `fail`/`silent` wake.
-   The daemon starts the checker instead of Neo, still in today's order.
+   The daemon starts the checker instead of Neo, still in today's order. That works
+   because `plan.ready` from slice 3 already answers ready at the merged head once the PR
+   merges, so in today's post-merge order the checker starts on the merged revision.
 5. Order: the plan merge hold, the daemon-posted card through `cardPolicy`, the consent
    gate with its design-only branch, and the per-step dispatch check, together, because a
    hold without a card would stall every plan PR. The same PR makes the plan card the
