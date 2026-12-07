@@ -1,8 +1,12 @@
 import type { NeoQuestion, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import { NEO_BUTTON_ONLY, NEO_CARD_BUTTON_ONLY } from '../../button-only-card.ts';
 import type { NeoCardPolicyDecision, NeoCardPolicyRequest } from '../../pack-contract.ts';
+import { runCodingGh } from './ledger-quota.ts';
+import { codingApprovalUrl } from './pr-approved.ts';
+import { codingMergeGithubSchemas } from './merge-operation.ts';
 import { codingPrKey } from './pr-key.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
+import { z } from 'zod';
 
 const isMergeCheck = (check?: NeoTodoCheck): check is NeoTodoCheck =>
   check?.pack === 'coding' && check.kind === 'pr_merged';
@@ -68,8 +72,49 @@ function mergeConfirmation(check: NeoTodoCheck): MergeConfirmation | null {
 const missingIdentity = reject(
   'merge_card_identity: supply one pull request URL and its full head SHA in retireWhen.params.'
 );
+
+const superseded = {
+  ...reject(
+    'question_superseded: the pull request head changed or it is closed. Ask again only for an open pull request at its current head.'
+  ),
+  retire: true as const,
+};
+const standaloneConflict = reject(
+  'merge_card_scope_conflict: standalone approvals cannot use an explicit matter or todo, or bypass existing tracking. Resolve the scope and ask again.'
+);
+
+const PullRequestHead = codingMergeGithubSchemas.Head.extend({ url: z.string() });
+
+function standalone(identity: MergeConfirmation, answer: boolean): NeoCardPolicyDecision {
+  if (!codingApprovalUrl(identity.url)) return missingIdentity;
+  return {
+    kind: 'standalone',
+    verify: async () => {
+      const result = await runCodingGh(
+        ['gh', 'pr', 'view', identity.url, '--json', 'url,headRefOid,state'],
+        'graphql'
+      );
+      const parsed = PullRequestHead.safeParse(result.ok ? result.data : null);
+      if (!parsed.success || !fullHead.test(parsed.data.headRefOid))
+        return reject(
+          'merge_card_head_unreadable: the current pull request head could not be verified.'
+        );
+      if (codingPrKey(parsed.data.url) !== identity.url)
+        return reject('merge_card_scope_conflict: GitHub returned a different pull request.');
+      if (parsed.data.headRefOid !== identity.head || parsed.data.state !== 'OPEN')
+        return answer
+          ? superseded
+          : reject('merge_card_stale_head: ask only for an open pull request at its current head.');
+      return null;
+    },
+  };
+}
+
 export function codingMergeCardPolicy(
-  tracking: Pick<CodingTodoPrRepository, 'mergeCardReceipts' | 'stageFacts'>,
+  tracking: Pick<
+    CodingTodoPrRepository,
+    'mergeCardReceipts' | 'hasMergeCardTracking' | 'stageFacts'
+  >,
   request: NeoCardPolicyRequest
 ): NeoCardPolicyDecision | null {
   if (request.kind === 'open') {
@@ -85,9 +130,12 @@ export function codingMergeCardPolicy(
     if (proposal.kind !== 'choice' || !proposal.buttonOnly || proposal.confirm || proposal.archive)
       return reject('button_required: a pull request approval needs a plain button-only choice.');
     const identity = isMergeCheck(retireWhen) && mergeConfirmation(retireWhen);
-    return identity
-      ? uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head))
-      : missingIdentity;
+    if (!identity) return missingIdentity;
+    const receipts = tracking.mergeCardReceipts(identity.url, identity.head);
+    if (receipts.length || tracking.hasMergeCardTracking(identity.url))
+      return uniqueScope(receipts);
+    if (proposal.askId || proposal.todoId || proposal.input) return standaloneConflict;
+    return standalone(identity, false);
   }
 
   const { question } = request;
@@ -96,14 +144,14 @@ export function codingMergeCardPolicy(
   if (request.kind === 'discard') return { kind: 'discard' };
   const identity = mergeConfirmation(check);
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
+  if (question.sessionId !== undefined)
+    return request.kind === 'sweep'
+      ? null
+      : tracking.hasMergeCardTracking(identity.url)
+        ? standaloneConflict
+        : standalone(identity, true);
   const current = tracking.stageFacts.readHead(identity.url)?.head;
-  if (current && fullHead.test(current) && current !== identity.head)
-    return {
-      kind: 'reject',
-      retire: true,
-      reason:
-        'question_superseded: the pull request head changed. Ask for a fresh approval at the current head.',
-    };
+  if (current && fullHead.test(current) && current !== identity.head) return superseded;
   if (request.kind === 'sweep') return null;
   const scope = uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head));
   if (scope.kind === 'reject') return scope;
