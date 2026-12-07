@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { hostname } from 'node:os';
@@ -14,6 +14,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 
 const run = process.argv.at(-1)!;
 const home = join(run, 'home');
+const missingApp = process.argv.includes('--missing-app');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, home);
 const desktop = 'antigravity-desktop';
@@ -22,6 +23,7 @@ const token = 'synthetic-csrf-token-0123456789';
 const created = 'desktop-started';
 const folder = join(home, 'work');
 mkdirSync(folder, { recursive: true });
+if (!missingApp) mkdirSync(join(home, 'Applications/Antigravity.app'), { recursive: true });
 const calls: { method: string; body: Record<string, unknown> }[] = [];
 const annotations: Record<string, Record<string, unknown>> = {};
 const steps: Record<string, unknown>[] = [];
@@ -99,11 +101,17 @@ const start = () =>
     adapter: desktop, title: 'Proof conversation', message: 'hello from the proof',
     place: { machine: hostname(), folder, name: 'work' },
   });
-try {
-  await app.spaceRuntimeService.ready();
-  await app.jobProcessor.stop();
-  await socket.connect();
+async function verify() {
   const closedApp = await capabilities();
+  if (missingApp) {
+    assert.deepEqual(closedApp, ['find']);
+    const result = await start();
+    assert(!result.ok && result.reason === 'unsupported' && /control interface/.test(result.detail), JSON.stringify(result));
+    assert.equal(existsSync(launches), false);
+    assert.equal(calls.length, 0);
+    console.log('PASS: discovery only, one unsupported start, zero app launches and zero app calls.');
+    return;
+  }
   const started = await start();
   assert(started.ok, JSON.stringify(started));
   assert.equal(readFileSync(launches, 'utf8'), 'opened\n');
@@ -169,6 +177,12 @@ try {
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(join(run, 'evidence', 'antigravity-desktop-manage.json'), JSON.stringify(proof, null, 2));
   console.log(JSON.stringify(proof));
+}
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  await socket.connect();
+  await verify();
 } finally {
   await socket.close();
   await closed;
