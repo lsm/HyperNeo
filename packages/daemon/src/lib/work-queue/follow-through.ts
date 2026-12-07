@@ -1,4 +1,5 @@
 import type { WorkerAction } from '../desktop/worker-action.ts';
+import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 
 const STEP = 20 * 60_000;
 
@@ -21,6 +22,8 @@ export type FollowThroughIncident = {
     sessionId?: string;
   };
   turnQuestion?: string;
+  turnQuestionWait?: number;
+  turnQuestionWake?: NeoAttentionEvent;
   turnQuestionCard?: { questionId: string; cardId: string };
   workerQuestion?: StagedWorkerQuestion;
   blockerReport?: {

@@ -223,15 +223,49 @@ export const neoTodoTurnQuestionNote = (
 
 export function neoTurnQuestionDue(
   question: WorkTurnQuestion,
-  facts: { noted: string | undefined; anchor: number; lastInputAt: number | null },
+  facts: {
+    noted: string | undefined;
+    notedWait?: number;
+    anchor: number;
+    lastInputAt: number | null;
+  },
   now: number
 ): boolean {
+  if (question.wait !== undefined)
+    return (
+      question.id !== facts.noted ||
+      (question.wait !== 0 && facts.notedWait !== undefined && question.wait !== facts.notedWait)
+    );
   return (
     question.id !== facts.noted &&
     question.at > facts.anchor &&
     (question.answerInApp || !neoHumanInSession(facts.lastInputAt, now))
   );
 }
+
+function turnQuestionEvent(
+  todo: NeoTodo,
+  question: WorkTurnQuestion,
+  coveredBySameCard: boolean
+): NeoAttentionEvent {
+  return {
+    kind: 'turn.report',
+    subject: { type: 'todo', id: todo.id },
+    since: question.at,
+    facts: {
+      text: neoTodoTurnQuestionNote(todo, question),
+      question: true,
+      ...(isNeoCardWait(todo) && !coveredBySameCard && { cardWaitProgress: true }),
+      ...(question.wait !== undefined && { wakeKey: `${question.id}:${question.wait}` }),
+    },
+  };
+}
+
+const turnQuestionWakeHandedOff = (outcome: unknown) =>
+  !!outcome &&
+  typeof outcome === 'object' &&
+  ('told' in outcome ||
+    ('dropped' in outcome && outcome.dropped === 'superseded by a newer report'));
 
 export const neoTurnQuestionGone = (
   noted: string | undefined,
@@ -1156,25 +1190,67 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     }
   };
 
-  const noteTurnQuestion = async (
+  const noteTurnQuestion = (superpipe({})('neo.todo.note-turn-question') as PipelineAPI)
+    .input(['todoId', 'question', 'lastInputAt'])
+    .pipe(
+      (todoId: string, question: WorkTurnQuestion, lastInputAt: number | null) => {
+        const todo = store.getTodo(todoId);
+        if (!todo || (!isNeoTodoWorking(todo) && todo.blockedBy !== 'worker'))
+          return { reason: undefined };
+        const incident = sessions.readNudge(todoId);
+        const due = neoTurnQuestionDue(
+          question,
+          {
+            noted: incident?.turnQuestion,
+            notedWait: incident?.turnQuestionWait,
+            anchor: sessions.readStartedAt(todoId) ?? sessions.readSent(todoId)?.inputBefore ?? 0,
+            lastInputAt,
+          },
+          Date.now()
+        );
+        if (!due) return { reason: undefined };
+        const relay = incident?.turnQuestionCard;
+        const card =
+          question.wait !== undefined && relay?.questionId === question.id
+            ? store.getQuestion(relay.cardId)
+            : null;
+        return {
+          value: turnQuestionEvent(todo, question, !!card && neoQuestionCoversTodo(card, todo)),
+        };
+      },
+      ['todoId', 'question', 'lastInputAt'],
+      'result:event'
+    )
+    .pipe(
+      async (question: WorkTurnQuestion, event: NeoAttentionEvent) => {
+        if (question.wait !== undefined) return event;
+        await deps.attend(event);
+        return undefined;
+      },
+      ['question', 'event'],
+      'wake'
+    )
+    .pipe(
+      async (todoId: string, question: WorkTurnQuestion, wake: NeoAttentionEvent | undefined) => {
+        await sessions.write('stageTurnQuestion', todoId, question, Date.now(), wake);
+        return wake;
+      },
+      ['todoId', 'question', 'wake'],
+      'stagedWake'
+    )
+    .pipe(
+      async (todoId: string, wake: NeoAttentionEvent | undefined) => {
+        if (wake && turnQuestionWakeHandedOff(await deps.attend(wake)))
+          await sessions.write('finishTurnQuestionWake', todoId, wake);
+      },
+      ['todoId', 'stagedWake'],
+      'noted'
+    )
+    .endAsync('noted') as (
     todoId: string,
     question: WorkTurnQuestion,
     lastInputAt: number | null
-  ) => {
-    const todo = store.getTodo(todoId);
-    const followed = todo && (isNeoTodoWorking(todo) || todo.blockedBy === 'worker');
-    const facts = {
-      noted: sessions.readNudge(todoId)?.turnQuestion,
-      anchor: sessions.readStartedAt(todoId) ?? sessions.readSent(todoId)?.inputBefore ?? 0,
-      lastInputAt,
-    };
-    if (!followed || !neoTurnQuestionDue(question, facts, Date.now())) return;
-    await note('turn.report', todo, question.at, neoTodoTurnQuestionNote(todo, question), {
-      question: true,
-      ...(isNeoCardWait(todo) && { cardWaitProgress: true }),
-    });
-    await sessions.write('stageTurnQuestion', todoId, question, Date.now());
-  };
+  ) => Promise<void>;
 
   const noteNeedsYou = async (todoId: string, outcome: OperationOutcome) => {
     const live = readDriverLive(outcome);

@@ -5,12 +5,15 @@ import { join, resolve } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import type { NeoAttentionEvent } from '../../../packages/daemon/src/lib/neo/attention/decide.ts';
+import type { NeoAttentionOutcome } from '../../../packages/daemon/src/lib/neo/attention/tell.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { workSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-session-repository.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { createNeoOperations, createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -106,7 +109,7 @@ const resolvePrompt = (requestId: number) =>
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let service: ReturnType<typeof createNeoService> | undefined;
 const reads: { step: string; status?: unknown; find?: unknown }[] = [];
-const wakes: unknown[] = [];
+const wakes: { event?: NeoAttentionEvent; outcome?: NeoAttentionOutcome; relay?: unknown }[] = [];
 try {
   app = await createDaemonApp({
     config: {
@@ -127,7 +130,7 @@ try {
   await socket.connect();
   type Question = { id: string; at: number; wait: number; text: string; actions: string[]; answerInApp: true };
   type Detail = { ok: boolean; reason?: string; value?: { status: string; waitingFor?: string; turnQuestion?: Question } };
-  type Place = { work: { ref: { id: string }; status: string; lastActivityAt: number }[] };
+  type Place = { work: { ref: { id: string }; title: string; status: string; lastActivityAt: number }[] };
   type Groups = { places?: Place[]; value?: { places: Place[] } };
   const ref = { adapter: 'codex-desktop', id: 'synthetic' };
   const read = (step: string) => async () => {
@@ -226,6 +229,7 @@ try {
   await neo.refreshDriverWork();
   assert.equal(mailbox().length, 1, 'Neo hears the first wait even when it predates the todo anchor');
   assert(cardId && store.getQuestion(cardId)?.state === 'open', 'Neo can relay as soon as the wake is queued');
+  assert.equal(todoSessions.readNudge(todo.id)?.turnQuestionWake, undefined);
 
   const command = `bun test ${'x'.repeat(300)}`;
   ask(9001, command);
@@ -272,12 +276,19 @@ try {
   assert.equal(latestQuestion?.id, initial.id);
   assert(latestQuestion && latestQuestion.wait > initial.wait);
   assert(latest.row!.lastActivityAt > overlap.row!.lastActivityAt);
+  const { title, status: syncedStatus, lastActivityAt } = latest.row!;
+  await daemon.db.gateway.call(workSessionWrites, 'saveSessions', [
+    { ...ref, name: title, status: syncedStatus, lastActivityAt },
+  ], Date.now());
   await neo.refreshDriverWork();
   assert.equal(mailbox().length, 1, 'the open native prompt card covers the later boundary');
-  const covered = wakes.at(-1) as { outcome?: unknown; event?: { facts: Record<string, unknown> } };
-  assert.deepEqual(covered.outcome, { dropped: 'covered by card' });
-  assert.equal(covered.event?.facts.wakeKey, `${initial.id}:${latestQuestion.wait}`);
-  assert.equal(covered.event?.facts.cardWaitProgress, undefined);
+  assert.equal(store.getQuestion(cardId)?.state, 'open');
+  assert.equal(wakes.filter(({ event }) => event).length, 2);
+  const covered = wakes.at(-1);
+  assert.deepEqual(covered?.outcome, { dropped: 'covered by card' });
+  assert.equal(covered?.event?.facts.wakeKey, `${initial.id}:${latestQuestion.wait}`);
+  assert.equal(covered?.event?.facts.cardWaitProgress, undefined);
+  assert.deepEqual(todoSessions.readNudge(todo.id)?.turnQuestionWake, covered?.event);
 
   const drained = () => until(
     'the observed prompt resolves while Codex still waits',
@@ -349,7 +360,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS work.status retained wait across replay, overlap and unwitnessed gaps, and advanced it after a settled clear even across a reconnect. work.find advanced lastActivityAt on the boundary. ${reads.length} RPC read pairs.`
+    `PASS: ${reads.length} RPC read pairs, one native prompt wake, one relay at handoff and one later boundary held by the open card.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));

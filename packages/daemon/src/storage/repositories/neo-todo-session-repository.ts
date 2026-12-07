@@ -2,6 +2,7 @@ import { interruptedTodoStart, readTodoStartRecovery } from './neo-todo-start-re
 import { isDeepStrictEqual } from 'node:util';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
+import type { NeoAttentionEvent } from '../../lib/neo/attention/decide.ts';
 import { hasPendingTodoDecision } from '../../lib/neo/proposal.ts';
 import { neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
 import { isNeoCardWait, isNeoTodoWorking, neoTodoCovered } from '../../lib/neo/todo-state.ts';
@@ -264,10 +265,17 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return todo;
   }
 
-  stageTurnQuestion(todoId: string, question: WorkTurnQuestion, now: number) {
+  stageTurnQuestion(
+    todoId: string,
+    question: WorkTurnQuestion,
+    now: number,
+    wake?: NeoAttentionEvent
+  ) {
     this.recordNudge(todoId, {
       ...(this.readNudge(todoId) ?? { since: now, nudges: 0 }),
       turnQuestion: question.id,
+      turnQuestionWait: question.wait,
+      turnQuestionWake: wake,
       workerQuestion: {
         kind: 'question',
         title: question.text,
@@ -278,6 +286,12 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         ...(question.answerInApp && { answerInApp: true }),
       },
     });
+  }
+
+  finishTurnQuestionWake(todoId: string, wake: NeoAttentionEvent): void {
+    const incident = this.readNudge(todoId);
+    if (incident && isDeepStrictEqual(incident.turnQuestionWake, wake))
+      this.recordNudge(todoId, { ...incident, turnQuestionWake: undefined });
   }
 
   nudgeContext(todoId: string) {
@@ -1033,6 +1047,7 @@ export const neoTodoSessionWrites = defineRepositoryOp(
     'recordProgress',
     'claimNeedsYou',
     'stageTurnQuestion',
+    'finishTurnQuestionWake',
     'claimNudge',
     'finishNudge',
     'noteWorkerStatus',
