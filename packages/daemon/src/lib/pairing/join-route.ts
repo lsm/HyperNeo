@@ -87,7 +87,13 @@ async function readBody<T>(req: Request, schema: z.ZodType<T>): Promise<T | null
 export function createJoinRoute({ db, now, port, httpsHosts, authenticate }: JoinRouteDeps) {
   const pollBudget = minuteBudget(POLLS_PER_MINUTE);
   const completeBudget = minuteBudget(COMPLETIONS_PER_MINUTE);
-  const paths = ['/join/request', '/join/status', '/join/approve', '/join/complete'];
+  const paths = [
+    '/join/request',
+    '/join/status',
+    '/join/pending',
+    '/join/approve',
+    '/join/complete',
+  ];
 
   return async (req: Request, remoteAddress: string | null): Promise<Response | null> => {
     const path = new URL(req.url).pathname;
@@ -125,6 +131,13 @@ export function createJoinRoute({ db, now, port, httpsHosts, authenticate }: Joi
         state: state === 'bound' ? 'pending' : state,
         expiresAt: row.expiresAt,
       });
+    }
+
+    if (path === '/join/pending') {
+      const identity = await authenticate(req, remoteAddress);
+      const synthetic = /^(local-rpc|agent-read):/.test(identity?.deviceId ?? '');
+      if (identity?.kind !== 'human' || synthetic) return answer(403, { error: 'not_allowed' });
+      return answer(200, { requests: await db.call(pairingRequestReads, 'pendingJoins', now()) });
     }
 
     if (path === '/join/approve') {
