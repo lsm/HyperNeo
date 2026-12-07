@@ -459,6 +459,7 @@ export class CodingPrLedgerRepository {
   daemonMerge(
     change:
       | { kind: 'list' }
+      | { kind: 'merged_head'; url: string }
       | { kind: 'limits' }
       | { kind: 'failures'; url: string; head: string }
       | { kind: 'retry'; url: string; head: string; at: number }
@@ -467,16 +468,20 @@ export class CodingPrLedgerRepository {
       | { kind: 'finish'; url: string; head: string; commit: string; at: number }
       | { kind: 'notified'; url: string; head: string; at: number }
   ) {
-    const target = 'url' in change ? [change.url, change.head] : [];
+    const target = 'head' in change ? [change.url, change.head] : [];
     const attempt = 'actor' in change ? [...target, change.actor, change.at] : [];
     const columns = `url, head, actor, started_at AS startedAt, merge_commit AS mergeCommit, merged_at AS mergedAt, notified_at AS notifiedAt, (SELECT error FROM pack_coding_daemon_merge_failures f WHERE f.url=pack_coding_daemon_merges.url AND f.head=pack_coding_daemon_merges.head AND f.started_at=pack_coding_daemon_merges.started_at) AS error`;
     const failureWindow =
       'confirmed_open=1 AND started_at>COALESCE((SELECT at FROM pack_coding_daemon_merge_retries n WHERE n.url=pack_coding_daemon_merge_failures.url AND n.head=pack_coding_daemon_merge_failures.head),-1)';
     const statement =
-      change.kind === 'list'
+      change.kind === 'list' || change.kind === 'merged_head'
         ? {
-            sql: `SELECT ${columns} FROM pack_coding_daemon_merges WHERE notified_at IS NULL ORDER BY started_at`,
-            args: [],
+            sql: `SELECT ${columns} FROM pack_coding_daemon_merges WHERE ${
+              change.kind === 'list'
+                ? 'notified_at IS NULL ORDER BY started_at'
+                : 'url=? AND merge_commit IS NOT NULL ORDER BY merged_at DESC LIMIT 1'
+            }`,
+            args: change.kind === 'list' ? [] : [change.url.toLowerCase()],
           }
         : change.kind === 'retry'
           ? {
@@ -611,6 +616,14 @@ export class CodingPrLedgerRepository {
   ): Promise<ReturnType<CodingPrLedgerRepository['finishedWorktreeOwners']>>;
   read(method: 'lastReads' | 'list' | 'humanHandoffs' | 'finishedWorktreeOwners') {
     return gatewayFor(this.db).call(codingLedgerReads, method);
+  }
+
+  mergedHead(url: string): string | null {
+    return this.daemonMerge({ kind: 'merged_head', url })[0]?.head ?? null;
+  }
+
+  readMergedHead(url: string) {
+    return gatewayFor(this.db).call(codingLedgerReads, 'mergedHead', url);
   }
 
   recordStage(fact: CodingStageFact, at = Date.now()): boolean {
@@ -1234,5 +1247,6 @@ export const codingLedgerReads = defineRepositoryOp(
     'readStageFacts',
     'readPostedReview',
     'readReviewCommentHold',
+    'mergedHead',
   ] as const
 );

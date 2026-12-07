@@ -5,7 +5,9 @@ import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
-import { createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
+import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
+import { parsePrUrl } from '../../../github/parse-pr-url.ts';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { CODING_ATTENTION_KINDS, type CodingAttend, scanCodingIdleOpenPrs } from './attention.ts';
 import { checkCodingPrApproved } from './pr-approved.ts';
 import { deliverCodingReviewAfterApproval } from './review-after-approval.ts';
@@ -22,7 +24,7 @@ import { codingAskMatter, type NeoRefStateReader } from './ask-prs.ts';
 import { createCodingRefReader } from './ref-reader.ts';
 import { NEO_PACK_CODING_INSTRUCTIONS, NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
 import { type CodingTodoPrRepository, createCodingTodoPack } from './todo-prs.ts';
-import type { NeoPack, NeoPackBrief } from '../../pack-contract.ts';
+import type { NeoPack, NeoPackBrief, NeoPlanReadiness } from '../../pack-contract.ts';
 import { prepareCodingExecution } from './prepare-execution.ts';
 import {
   type CodingLedgerRead,
@@ -131,6 +133,42 @@ export function createCodingPack(deps: {
     (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
   );
   const trackerOwners = () => new NeoAskTodoRepository(deps.database());
+  const planReady = async (todo: NeoTodo): Promise<NeoPlanReadiness> => {
+    const urls = deps.todoPrs.planUrls(todo);
+    const url = urls[0];
+    const pr = url && parsePrUrl(url);
+    if (todo.check?.kind !== 'pr_merged' || urls.length !== 1 || !pr)
+      return { reason: 'design_pr_missing' };
+    const merged = await deps.prLedger.readMergedHead(url);
+    if (merged) return { ready: true, revision: merged };
+    const repo = deps.prLedger.canonicalRepo(`${pr.owner}/${pr.repo}`);
+    const row = (await deps.prLedger.read('list')).find(
+      (entry) => entry.repo.toLowerCase() === repo.toLowerCase() && entry.number === +pr.number
+    );
+    if (row?.state === 'merged') return { ready: true, revision: row.head };
+    if (row?.state === 'closed') return { reason: 'design_pr_closed', terminal: true };
+    if (
+      !row ||
+      !['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state)
+    )
+      return { reason: row?.state ?? 'design_pr_unobserved' };
+    const { health } = await deps.prLedger.pollContextCurrent(repo);
+    if (health && health.reason !== 'complete') return { reason: health.reason };
+    const facts = await readCodingDaemonMergeFacts(deps.database(), url);
+    if (facts.ok && facts.state === 'CLOSED') return { reason: 'design_pr_closed', terminal: true };
+    const result = admitCodingDaemonMerge(
+      {
+        url,
+        head: row.head,
+        policy: deps.prLedger.policy(repo),
+        ledgerState: row.state,
+        stateSince: row.stateSince,
+        facts,
+      },
+      true
+    );
+    return result.value ? { ready: true, revision: result.value.head } : { reason: result.reason };
+  };
   return {
     ...CODING_PACK_BRIEF,
     buttonOnlyCard: ({ id }) => readHomeGithubProposal(deps.database())?.question_id === id,
@@ -353,6 +391,11 @@ export function createCodingPack(deps: {
     review: runCodingReview,
     todos: {
       ...todos,
+      plan: {
+        ready: planReady,
+        breakdownBrief: (todo, revision) =>
+          `Read the design at ${deps.todoPrs.planUrls(todo)[0]} head ${revision}.`,
+      },
       planFacts: createCodingPlanFacts(),
       schema(db) {
         todos.schema(db);

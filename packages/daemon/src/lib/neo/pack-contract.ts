@@ -53,6 +53,10 @@ export type NeoTodoWaitResult =
   | { url: string; merged: true; event?: string }
   | { url: string; merged: false; reason: string };
 
+export type NeoPlanReadiness =
+  | { ready: true; revision: string }
+  | { reason: string; terminal?: true };
+
 export interface NeoTodoPack {
   wait?: {
     accepts(condition: NeoTodoCheck, todoId: string): boolean;
@@ -61,6 +65,10 @@ export interface NeoTodoPack {
   };
   schema(db: Database): void;
   writerAdd?: true;
+  plan?: {
+    ready(todo: NeoTodo): Promise<NeoPlanReadiness>;
+    breakdownBrief?(todo: NeoTodo, revision: string): string;
+  };
   planRevision?(todo: NeoTodo): string | null;
   planFacts?(todo: NeoTodo, steps: readonly NeoTodo[]): Promise<string | null>;
   check(todo: NeoTodo, context?: { readOnly: true }): Promise<NeoTodoCheckResult | null>;

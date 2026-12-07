@@ -54,8 +54,8 @@ type Candidate = {
   readKey?: string;
 };
 type Observed = Candidate & { facts: Awaited<ReturnType<typeof readCodingDaemonMergeFacts>> };
-const admit = (observed: Observed) => {
-  const decision = decideCodingDaemonMerge(observed.facts, observed.policy);
+export const admitCodingDaemonMerge = (observed: Observed, planReady?: true) => {
+  const decision = decideCodingDaemonMerge(observed.facts, observed.policy, planReady);
   const reason =
     decision.kind === 'skip' &&
     decision.reason === 'merge_policy_unresolved' &&
@@ -67,6 +67,7 @@ const admit = (observed: Observed) => {
         : decision.kind;
   const ledgerReady =
     observed.ledgerState === 'approved_green' ||
+    (planReady && observed.ledgerState === 'waiting_human') ||
     (['approved_pending', 'waiting_ci'].includes(observed.ledgerState) &&
       observed.facts.ok &&
       observed.facts.requiredCi.count === 0) ||
@@ -199,7 +200,7 @@ export function createCodingDaemonMergeSweep(
   };
   const merge = (superpipe({})('coding.sweep-daemon-merge') as PipelineAPI)
     .input(['observed', 'now'])
-    .pipe(admit, 'observed', 'result:result')
+    .pipe(admitCodingDaemonMerge, 'observed', 'result:result')
     .pipe(
       async (observed: Observed, now: number) => {
         const { url, head } = observed;
@@ -228,7 +229,10 @@ export function createCodingDaemonMergeSweep(
           const revision = holdRevision;
           observed = { ...observed, facts: await read(receipt.url) };
           remember(receipt.url, observed.readKey, observed.facts, now, revision);
-          const fresh = admit({ ...observed, policy: ledger.policy(`${owner}/${repo}`) });
+          const fresh = admitCodingDaemonMerge({
+            ...observed,
+            policy: ledger.policy(`${owner}/${repo}`),
+          });
           if ('reason' in fresh) return fresh.reason;
           admitted = true;
         } finally {
