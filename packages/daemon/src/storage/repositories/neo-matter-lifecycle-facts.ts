@@ -1,4 +1,4 @@
-import type { NeoAskLifecycleFacts } from '../../lib/neo/ask-lifecycle.ts';
+import type { NeoMatterLifecycleFacts } from '../../lib/neo/matter-lifecycle.ts';
 import { NEO_ASK_TURN_OVERDUE } from '../../lib/neo/daemon-cards.ts';
 import type { Database } from '../sqlite-compat.ts';
 
@@ -6,7 +6,7 @@ export const NEO_ADVISORY_QUESTION = (question: string) =>
   `EXISTS (SELECT 1 FROM neo_pack_preference_proposals p WHERE p.question_id = ${question}.id
     AND json_extract(p.values_json, '$.hold') = 0)`;
 
-type Row = Omit<NeoAskLifecycleFacts, 'todoStates' | 'openQuestionAdvisory'> & {
+type Row = Omit<NeoMatterLifecycleFacts, 'todoStates' | 'openQuestionAdvisory'> & {
   id: string;
   sessionId: string;
   title: string;
@@ -14,7 +14,7 @@ type Row = Omit<NeoAskLifecycleFacts, 'todoStates' | 'openQuestionAdvisory'> & {
   openQuestionAdvisory: string;
 };
 
-export function readOpenAskLifecycleFacts(db: Database, ignoreTurnCard = false) {
+export function readOpenMatterLifecycleFacts(db: Database, ignoreTurnCard = false) {
   const rows = db
     .prepare(`SELECT a.id, a.session_id AS sessionId, a.title, a.updated_at AS updatedAt,
     (SELECT json_object('since', MAX(CASE

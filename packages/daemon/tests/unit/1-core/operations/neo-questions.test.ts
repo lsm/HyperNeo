@@ -507,7 +507,7 @@ describe('neo.question operations', () => {
           focused: true,
         });
         await reading;
-        f.store.settleAsk(f.store.getAsk('ask')!, 'dropped', 'No longer needed', 2);
+        f.store.settleMatter(f.store.getAsk('ask')!, 'dropped', 'No longer needed', 2);
         release({
           adapter: 'codex-desktop',
           id: 'worker',

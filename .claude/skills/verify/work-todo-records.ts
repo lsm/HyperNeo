@@ -33,7 +33,7 @@ try {
   for (const id of ['open', 'closed', 'foreign']) {
     const ask = store.openAsk({ id, sessionId: id === 'foreign' ? worker : root, projectId: null, originMessageId: null, title: 'Synthetic ask', request: 'Track synthetic work', createdAt: 1 });
     store.addTodo(`${id}-todo`, ask.id, { title: 'Synthetic todo', doneWhen: 'Verified', instruction: null, check: null, named: null }, 1);
-    if (id === 'closed') store.settleAsk(ask, 'done', 'Synthetic settlement', 2);
+    if (id === 'closed') store.settleMatter(ask, 'done', 'Synthetic settlement', 2);
   }
   const unavailable = () => { throw new Error('Session control must not run'); };
   const adapter = createHyperneoAdapter({

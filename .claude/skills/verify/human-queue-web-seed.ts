@@ -142,7 +142,7 @@ try {
     store.updateTodo(store.getTodo('failed-step')!, { state: 'blocked', blockedBy: 'failure', blockedReason: 'Synthetic failure.' }, old);
     for (let i = 0; i < 12; i++) {
       ask(`filed-${i}`, `Synthetic filed outcome ${i + 1}`, 'Archive');
-      store.settleAsk(store.getAsk(`filed-${i}`)!, 'done', 'Filed', now - (i + 1) * 1000);
+      store.settleMatter(store.getAsk(`filed-${i}`)!, 'done', 'Filed', now - (i + 1) * 1000);
     }
   } else {
     ask('trip', 'Synthetic trip plan', 'Travel');
@@ -162,7 +162,7 @@ try {
     assert(store.holdQuestion('trip-card', true, crypto.randomUUID(), now), 'the seed holds one card');
     if (phase === 'waiting-only') {
       ask('archive', 'Synthetic filed archive', 'Finance');
-      store.settleAsk(store.getAsk('archive')!, 'done', 'Filed', now);
+      store.settleMatter(store.getAsk('archive')!, 'done', 'Filed', now);
     }
     if (phase === 'late-reference') {
       const conversationId = projects.conversationId();

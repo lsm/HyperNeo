@@ -181,7 +181,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
     async (name) => {
       const h = setup();
       try {
-        h.store.settleAsk(h.ask, 'dropped', 'Human dropped it', 2);
+        h.store.settleMatter(h.ask, 'dropped', 'Human dropped it', 2);
         const before = h.store.listTodos(h.ask.id);
         expect(
           await h.call(name, {

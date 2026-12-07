@@ -133,7 +133,7 @@ test('only the idle ask contributes a digest line', async () => {
     clock - 2 * hour
   );
   const closed = ask('closed');
-  service.todos.settleAsk(closed, 'done', 'Settled', clock - 2 * hour);
+  service.todos.settleMatter(closed, 'done', 'Settled', clock - 2 * hour);
   await service.refreshDriverWork();
   await service.refreshDriverWork();
   expect(digests()).toEqual([idle('empty')]);
@@ -414,7 +414,7 @@ test('asks whose own session is deleted or archived are not told', async () => {
 
 test('a stalled-ask query failure never suppresses the independent session watcher', async () => {
   ask('live');
-  spyOn(service.todos, 'listStalledAsks').mockImplementation(() => {
+  spyOn(service.todos, 'listStalledMatters').mockImplementation(() => {
     throw new Error('Synthetic query fault');
   });
   await service.refreshDriverWork();

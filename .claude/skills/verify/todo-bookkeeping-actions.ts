@@ -46,7 +46,7 @@ for (const phase of ['initial', 'reopen']) {
       assert.deepEqual(store.getTodo(todo.id), before); assert.deepEqual(store.listQuestions(ask.id), cards);
       const result = await call('neo.todo.remove', { todoId: todo.id, replacedBy: 'missing', reason: 'Superseded' }, 'replacement_missing');
       assert.equal(result.todo.state, 'removed'); assert.equal(result.todo.replacedBy, null); removed = todo.id;
-      store.settleAsk(ask, 'dropped', 'Synthetic drop', 3);
+      store.settleMatter(ask, 'dropped', 'Synthetic drop', 3);
       const late = await handler({ name: 'neo.todo.add', input: { plan: false, after: [], askId: ask.id, title: 'Late work', check: { pack: 'core', kind: 'evidence', params: { path: '/private/tmp/synthetic-missing' } } } });
       evidence.push({ phase, name: 'neo.todo.add', reply: late });
       const refused = JSON.parse(late.content[0].text);

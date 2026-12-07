@@ -85,7 +85,7 @@ function world(coding = false) {
         return completed({ ok: false, reason: 'start_failed', detail: 'driver down' });
       if (name === 'work.start' && failing.closeOnStart) {
         const open = store.getAsk('ask');
-        if (open) store.settleAsk(open, 'dropped', 'Dropped', 2);
+        if (open) store.settleMatter(open, 'dropped', 'Dropped', 2);
       }
       if (name === 'work.start')
         return completed({ ok: true, value: { ref: { adapter: 'hyperneo', id: 'fresh' } } });

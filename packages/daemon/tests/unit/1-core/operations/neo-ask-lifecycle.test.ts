@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { decideNeoAskLifecycle } from '../../../../src/lib/neo/ask-lifecycle.ts';
+import { decideNeoMatterLifecycle } from '../../../../src/lib/neo/matter-lifecycle.ts';
 
-type Facts = Parameters<typeof decideNeoAskLifecycle>[0];
-type Scan = NonNullable<Parameters<typeof decideNeoAskLifecycle>[1]>;
-type Decision = ReturnType<typeof decideNeoAskLifecycle>;
+type Facts = Parameters<typeof decideNeoMatterLifecycle>[0];
+type Scan = NonNullable<Parameters<typeof decideNeoMatterLifecycle>[1]>;
+type Decision = ReturnType<typeof decideNeoMatterLifecycle>;
 
 const openMatter: Facts = {
   todoStates: ['done'],
@@ -19,7 +19,7 @@ const ready: Decision = { settlementCandidate: true, stalled: true, finished: tr
 const idle: Decision = { settlementCandidate: false, stalled: true, finished: false };
 const held: Decision = { settlementCandidate: false, stalled: false, finished: false };
 
-describe('decideNeoAskLifecycle', () => {
+describe('decideNeoMatterLifecycle', () => {
   test.each<{
     name: string;
     facts?: Partial<Facts>;
@@ -100,7 +100,7 @@ describe('decideNeoAskLifecycle', () => {
       decision: { ...ready, stalled: false },
     },
   ])('$name', ({ facts, options, decision }) => {
-    expect(decideNeoAskLifecycle({ ...openMatter, ...facts }, { ...scan, ...options })).toEqual(
+    expect(decideNeoMatterLifecycle({ ...openMatter, ...facts }, { ...scan, ...options })).toEqual(
       decision
     );
   });

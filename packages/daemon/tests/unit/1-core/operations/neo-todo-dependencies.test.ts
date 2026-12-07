@@ -240,7 +240,7 @@ describe('todo dependencies', () => {
         { state: 'blocked', blockedBy: 'failure', blockedReason: 'Worker failed.' },
         5
       );
-      store.settleAsk(store.getAsk('child')!, 'done', 'Done.', 6);
+      store.settleMatter(store.getAsk('child')!, 'done', 'Done.', 6);
       const waiting = store.addTodo('waiting', 'parent', draft('B', [failed.id]), 7);
       sessions.create(waiting.id, { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } });
       expect(sessions.queueFacts().candidates.map((item) => item.id)).not.toContain(waiting.id);

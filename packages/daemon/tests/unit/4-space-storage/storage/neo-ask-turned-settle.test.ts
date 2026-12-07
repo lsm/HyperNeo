@@ -12,7 +12,7 @@ import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
 import { choiceCard } from '../../../../src/lib/neo/human-card.ts';
 import { neoLegacyFinishedAskUuids } from '../../../../src/lib/neo/stalled-asks.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
-import { neoAskTodosVersion } from '../../../../src/storage/repositories/neo-ask-settlement.ts';
+import { neoMatterTodosVersion } from '../../../../src/storage/repositories/neo-matter-settlement.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -125,11 +125,11 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   };
   const sweep = async () => {
     const ids = await gateway.run(
-      DB_OPS.get('neo.turnedAskSettleReads') as DbOp<Record<string, never>, string[]>,
+      DB_OPS.get('neo.turnedMatterSettleReads') as DbOp<Record<string, never>, string[]>,
       {}
     );
     return gateway.run(
-      DB_OPS.get('neo.turnedAskSettles') as DbOp<{ now: number; ids: string[] }, string[]>,
+      DB_OPS.get('neo.turnedMatterSettles') as DbOp<{ now: number; ids: string[] }, string[]>,
       { now: 100, ids }
     );
   };
@@ -151,15 +151,15 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     add('build', 'done');
     sdk('user', wakeUuid('ask'), 10);
     sdk('result', 'first-result', 11);
-    const write = DB_OPS.get('neo.turnedAskSettles') as DbOp<
+    const write = DB_OPS.get('neo.turnedMatterSettles') as DbOp<
       { now: number; ids: string[]; versions?: Record<string, string> },
       string[]
     >;
-    const checked = { ask: neoAskTodosVersion(store.listTodos('ask')) };
+    const checked = { ask: neoMatterTodosVersion(store.listTodos('ask')) };
     store.updateTodo(store.getTodo('build')!, { state: 'removed', reason: 'Not needed' }, 5);
     expect(await gateway.run(write, { now: 100, ids: ['ask'], versions: checked })).toEqual([]);
     expect(store.getAsk('ask')?.status).toBe('open');
-    const fresh = { ask: neoAskTodosVersion(store.listTodos('ask')) };
+    const fresh = { ask: neoMatterTodosVersion(store.listTodos('ask')) };
     expect(await gateway.run(write, { now: 100, ids: ['ask'], versions: fresh })).toEqual([]);
     sdk('user', wakeUuid('ask'), 12);
     sdk('result', 'second-result', 13);
@@ -312,7 +312,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
         JSON.stringify(hold ? { alternatives } : { alternatives, hold: false }),
         'Choose one of these settings?'
       );
-      expect(store.listStalledAsks(null, false, 'finished').map(({ id }) => id)).toEqual(
+      expect(store.listStalledMatters(null, false, 'finished').map(({ id }) => id)).toEqual(
         hold ? [] : ['ask']
       );
       sdk('user', wakeUuid('ask'), 10);
@@ -476,7 +476,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     const cleaned = await createCleanupHandler(new JobQueueRepository(db))({} as Job);
     now.mockRestore();
     expect(cleaned.deletedJobs).toBe(1);
-    store.settleAsk(store.getAsk('child')!, 'done', 'Child done', 3);
+    store.settleMatter(store.getAsk('child')!, 'done', 'Child done', 3);
     expect(await sweep()).toEqual(['ask']);
   });
 
@@ -528,8 +528,11 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     const later = db.prepare(`UPDATE sdk_messages SET timestamp = '2026-01-03T00:00:00.000Z'
       WHERE sdk_uuid = ?`);
     for (const uuid of ['neo-question:card', 'unrelated', 'unrelated-result']) later.run(uuid);
-    const reads = DB_OPS.get('neo.turnedAskSettleReads') as DbOp<Record<string, never>, string[]>;
-    const write = DB_OPS.get('neo.turnedAskSettles') as DbOp<
+    const reads = DB_OPS.get('neo.turnedMatterSettleReads') as DbOp<
+      Record<string, never>,
+      string[]
+    >;
+    const write = DB_OPS.get('neo.turnedMatterSettles') as DbOp<
       { now: number; ids: string[] },
       string[]
     >;
@@ -576,8 +579,11 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     const later = db.prepare(`UPDATE sdk_messages SET timestamp = '2026-01-03T00:00:00.000Z'
       WHERE sdk_uuid = ?`);
     for (const uuid of ['unrelated', 'unrelated-result']) later.run(uuid);
-    const reads = DB_OPS.get('neo.turnedAskSettleReads') as DbOp<Record<string, never>, string[]>;
-    const write = DB_OPS.get('neo.turnedAskSettles') as DbOp<
+    const reads = DB_OPS.get('neo.turnedMatterSettleReads') as DbOp<
+      Record<string, never>,
+      string[]
+    >;
+    const write = DB_OPS.get('neo.turnedMatterSettles') as DbOp<
       { now: number; ids: string[] },
       string[]
     >;
@@ -675,14 +681,14 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     });
     expect(await sweep()).toEqual([]);
     expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
-    store.settleAsk(store.getAsk('child')!, 'done', 'Child done', 3);
+    store.settleMatter(store.getAsk('child')!, 'done', 'Child done', 3);
     expect(await sweep()).toEqual(['ask']);
   });
 
   test('a settled ask is left alone', async () => {
     add('finished', 'done');
     consumedWake('ask');
-    store.settleAsk(store.getAsk('ask')!, 'dropped', 'Earlier', 4);
+    store.settleMatter(store.getAsk('ask')!, 'dropped', 'Earlier', 4);
     expect(await sweep()).toEqual([]);
     expect(store.getAsk('ask')).toMatchObject({ status: 'dropped', outcome: 'Earlier' });
   });

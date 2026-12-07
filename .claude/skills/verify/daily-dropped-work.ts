@@ -77,12 +77,12 @@ try {
   await open();
   await sweepNeoPacks(app!.jobQueue, service!);
   await read('restart does not repeat today', 1);
-  service!.todos.settleAsk(service!.todos.getAsk('stalled')!, 'done', 'Settled', clock);
+  service!.todos.settleMatter(service!.todos.getAsk('stalled')!, 'done', 'Settled', clock);
   clock += 24 * hour;
   await sweepNeoPacks(app!.jobQueue, service!);
   const messages = await read('next day keeps history and new counts', 2);
   assert.equal(messages[0].publication.fullText, first.fullText);
-  const nextDayStalled = await service!.todos.read('listStalledAsks', clock - 2 * hour);
+  const nextDayStalled = await service!.todos.read('listStalledMatters', clock - 2 * hour);
   assert.deepEqual(nextDayStalled.map(ask => ask.id), ['idle']);
   evidence.nextDayStalled = nextDayStalled;
   assert(messages[1].publication.fullText.includes('stalled asks: 1'));

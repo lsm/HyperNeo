@@ -1196,7 +1196,7 @@ test('the settle reply keeps its own key apart from the close reply, also throug
       { state: 'done', reason: 'Labelled', finishedAt: start },
       start
     );
-    service.todos.settleAsk(service.todos.getAsk(ask.id)!, 'done', 'All done', start);
+    service.todos.settleMatter(service.todos.getAsk(ask.id)!, 'done', 'All done', start);
     const queue = db.getJobQueueRepo();
     const deliver = async () => {
       const kinds: string[] = [];

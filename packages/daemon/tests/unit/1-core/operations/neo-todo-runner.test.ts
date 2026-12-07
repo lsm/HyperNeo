@@ -2392,7 +2392,7 @@ describe('neo todo runner', () => {
       invoke: async (_caller, name) => {
         calls.push(name);
         if (name === 'work.send') {
-          store.settleAsk(ask, 'dropped', 'Dropped', 2);
+          store.settleMatter(ask, 'dropped', 'Dropped', 2);
           return completed({ ok: true, value: { ref } });
         }
         return completed({ ok: true, value: { status: 'running' } });
@@ -3430,7 +3430,7 @@ describe('blocked todos', () => {
     const { store, add } = setup();
     const todo = add();
     store.updateTodo(todo, { state: 'blocked', blockedBy: 'worker', blockedReason: 'Stopped' }, 2);
-    store.settleAsk(store.getAsk('ask')!, 'dropped', 'Not needed', 3);
+    store.settleMatter(store.getAsk('ask')!, 'dropped', 'Not needed', 3);
     expect(store.getTodo(todo.id)).toMatchObject({
       state: 'removed',
       blockedBy: null,

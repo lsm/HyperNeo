@@ -110,7 +110,7 @@ try {
   todos.openAsk({ id: 'settled-parent-child', parentId: opened.matter.id, projectId: null, sessionId: sender, originMessageId: null, title: 'Child', sourcePlan: null, request: 'Filed work', createdAt: 1 });
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'settled-parent-child');
   assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('settled-parent-child') as { repo: string }).repo, 'github.com/synthetic/child');
-  todos.settleAsk(opened.matter, 'done', 'Synthetic result complete', Date.now());
+  todos.settleMatter(opened.matter, 'done', 'Synthetic result complete', Date.now());
   const settled = await handler({ name: 'neo.matter.propose', input: { ...reopenInput, todos: [reopenInput.todos[0], { ...reopenInput.todos[1], title: 'New worker task' }] } });
   evidence.push({ operation: 'neo.matter.propose', settledMissingWorker: true, settled });
   assert.notEqual(settled.isError, true);

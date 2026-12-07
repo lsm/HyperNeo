@@ -26,9 +26,9 @@ const prepare=db.prepare.bind(db),replay=app.db.gateway.onChanges;let record=fal
 db.prepare=((sql:string)=>{if(record && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql))mainSql++;return prepare(sql);}) as typeof db.prepare;
 app.db.gateway.onChanges=changes=>{if(record)tables.push(...changes.map(change=>change.table));replay(changes);};
 const off=hub.onEvent('neo.changed',()=>{neoEvents++;});
-type Receipt={ok:false;reason:string}|{ok:true;ask:NeoAsk;todos:NeoTodo[];records?:string[]};
+type Receipt={ok:false;reason:string}|{ok:true;matter:NeoAsk;todos:NeoTodo[];records?:string[]};
 const command=<T>(name:string,mode:'read'|'write',method:string,args:unknown[])=>app.db.gateway.run({name,mode,run:()=>{throw new Error('Settlement must run in DB workers');}} as DbOp<object,T>,{method,args});
-const settle=()=>command<Receipt>('neo.askSettlementWrites','write','settle',[{askId:'ask',status:'dropped',outcome:'Explicitly ended'},10]);
+const settle=()=>command<Receipt>('neo.matterSettlementWrites','write','settle',[{matterId:'ask',status:'dropped',outcome:'Explicitly ended'},10]);
 const visible=(askId='ask')=>hub.request<{ok:true;entry:{ask:NeoAsk;todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
 const result:Record<string,unknown>={runtimeCallersMoved:false};
 try{
@@ -45,7 +45,7 @@ try{
  store.askQuestion('card','ask',{kind:'reply',todoId:'second',text:'Choose',options:null,multiple:false,yesLabel:null,noLabel:null},2);
  sessions.bind('first',{adapter:'hyperneo',id:'adopted-worker'},3);sessions.recordLive('first','done',undefined);
  const before=await visible();record=true;
- const snapshot=await command<{ask:NeoAsk;todos:NeoTodo[]}>('neo.askSettlementReads','read','snapshot',['ask']);
+ const snapshot=await command<{matter:NeoAsk;todos:NeoTodo[]}>('neo.matterSettlementReads','read','snapshot',['ask']);
  assert(snapshot.todos.some(todo=>todo.id==='first' && todo.report===report));assert.equal(tables.length,0);record=false;
  db.exec("CREATE TRIGGER refuse_second BEFORE UPDATE ON neo_todos WHEN NEW.id='second' BEGIN SELECT RAISE(ABORT, 'synthetic settlement rollback'); END");
  record=true;await assert.rejects(settle(),/synthetic settlement rollback/);record=false;assert.equal(tables.length,0);assert.deepEqual(await visible(),before);
@@ -55,7 +55,7 @@ try{
  await new Promise(resolve=>setTimeout(resolve,80));if(error)throw error;
  assert.equal(replied,false);assert.equal(tables.length,0);assert.deepEqual(await visible(),before);await hub.request('system.health',{});
  db.exec('ROLLBACK');held=false;const receipt=await pending;record=false;
- assert(receipt.ok);assert.equal(receipt.ask.status,'dropped');assert(receipt.todos.every(todo=>todo.state==='removed'));
+ assert(receipt.ok);assert.equal(receipt.matter.status,'dropped');assert(receipt.todos.every(todo=>todo.state==='removed'));
  assert(receipt.todos.some(todo=>todo.id==='first' && todo.report===report));
  assert((await visible()).entry.todos.some(todo=>todo.id==='first' && todo.report===report));assert.equal(store.getQuestion('card')?.state,'retired');result.commitBeforeReply=true;result.explicitSettlementEndsHumanHold=true;
  result.fullReport={bytes:Buffer.byteLength(report),sha256:createHash('sha256').update(report).digest('hex')};

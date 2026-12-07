@@ -265,7 +265,7 @@ describe('Data-only atomic runner state commands', () => {
   );
 
   test('a settled ask is a successful unchanged claim receipt', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'done', 'Settled', 3);
+    store.settleMatter(store.getAsk('ask')!, 'done', 'Settled', 3);
     const before = snapshot();
     expect(await run<Claim>('claim', ['first', 10])).toMatchObject({
       ok: true,
