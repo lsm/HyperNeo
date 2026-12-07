@@ -69,6 +69,20 @@ test('a file merely named worker is still counted', () => {
   expect(f.run().code).toBe(1);
 });
 
+test('only the companion file open and exclusive transaction are exempt from the ratchet', () => {
+  const f = fixture();
+  const path = 'packages/daemon/src/storage/database-lock.ts';
+  const lease =
+    "const lease = new Database(`${this.lockPath}.sqlite`); lease.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');";
+  f.put(path, lease);
+  expect(f.run().code).toBe(0);
+
+  f.put(path, `${lease} lease.exec('SELECT 1');`);
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('exec: 1 > baseline 0');
+});
+
 for (const source of [
   'db.transaction();',
   'db.exec();',
