@@ -42359,6 +42359,9 @@
                       "null"
                     ]
                   },
+                  "sessionId": {
+                    "type": "string"
+                  },
                   "sourceSession": {
                     "additionalProperties": false,
                     "properties": {
@@ -42432,7 +42435,6 @@
                 },
                 "required": [
                   "id",
-                  "askId",
                   "text",
                   "kind",
                   "options",

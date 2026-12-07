@@ -661,6 +661,15 @@ const QuestionAccepted = z.object({
   question: NeoQuestionSchema,
   records: z.array(z.string()).optional(),
 });
+const AskResult = z.union([
+  QuestionRejected,
+  QuestionAccepted.extend({
+    question: NeoQuestionSchema.extend({
+      askId: NeoQuestionSchema.shape.askId.optional(),
+      sessionId: StandaloneQuestionSchema.shape.sessionId.optional(),
+    }).refine(({ askId, sessionId }) => (askId === undefined) !== (sessionId === undefined)),
+  }),
+]);
 const QuestionResult = z.union([
   QuestionRejected,
   QuestionAccepted.extend({ question: z.union([NeoQuestionSchema, StandaloneQuestionSchema]) }),
@@ -1499,7 +1508,7 @@ export function createNeoQuestionOperations(
       name: 'neo.question.ask',
       description: neoToolDescription('neo.question.ask'),
       inputSchema: z.union([RelayAsk, Ask]),
-      resultSchema: QuestionResult,
+      resultSchema: AskResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: (input, caller) => ask(input, caller),
     }),
