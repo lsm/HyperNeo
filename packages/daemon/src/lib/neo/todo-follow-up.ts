@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../agent/prompt-comparison.ts';
 import type {
+  NeoPlanAttempt,
   NeoPlanCheck,
   NeoPlanSubject,
   NeoQuestion,
@@ -109,7 +110,8 @@ type PlanCheckFacts = PlanCheckScope & {
   verdict?: 'pass' | 'fail';
 };
 
-type PlanCheckWrite = { todoId: string; check: Exclude<NeoPlanCheck, { legacy: true }> };
+export type RecordedPlanCheck = Extract<NeoPlanCheck, { stepIds: string[] }>;
+type PlanCheckWrite = { todoId: string; check: RecordedPlanCheck };
 export type PlanCheckRefusal = {
   kind: 'rejected';
   reason:
@@ -120,7 +122,8 @@ export type PlanCheckRefusal = {
     | `steps_differ: expected ${string}`
     | 'checker_is_doer'
     | 'same_model_as_doer'
-    | 'steps_changed';
+    | 'steps_changed'
+    | 'plan_check_attempt_closed';
 };
 
 export function decidePlanCheck({
@@ -171,8 +174,16 @@ export function decidePlanCheck({
   };
 }
 
-function currentPlanCheck({ todo, steps, subject }: PlanFacts): boolean {
+export function currentPlanAttempt({ todo, subject }: PlanFacts): NeoPlanAttempt | undefined {
   const check = todo.planCheck;
+  if (check && 'attempt' in check && matchesPlanSubject(check.attempt.key, subject))
+    return check.attempt;
+}
+
+export function currentPlanCheck(facts: PlanFacts): boolean {
+  const { todo, steps, subject } = facts;
+  const check = todo.planCheck;
+  if (check && 'attempt' in check) return currentPlanAttempt(facts)?.outcome === 'pass';
   return (
     !!check &&
     !('legacy' in check) &&
@@ -233,9 +244,20 @@ export function neoPlanRefusal(
   return gap ? `${gap}: ${LIVE_PLAN_GAPS[gap]}` : null;
 }
 
-export function neoPlanAttention(facts: PlanFacts): NeoLivePlanGap | 'signoff_open' | null {
+export type PlanCheckAttention = 'plan_check_running' | 'plan_check_failed' | 'plan_check_silent';
+
+export function neoPlanAttention(
+  facts: PlanFacts
+): NeoLivePlanGap | PlanCheckAttention | 'signoff_open' | null {
   if (!facts.plan) return null;
   const gap = neoLivePlanGap(facts);
+  const attempt = currentPlanAttempt(facts);
+  if (gap === 'plan_check_missing' && attempt)
+    return attempt.outcome === 'fail'
+      ? 'plan_check_failed'
+      : attempt.outcome === 'silent'
+        ? 'plan_check_silent'
+        : 'plan_check_running';
   if (
     gap === 'plan_signoff_missing' &&
     facts.cards.some(
@@ -274,7 +296,8 @@ export function neoPlanCheckBrief(
   todo: NeoTodo,
   steps: readonly NeoTodo[],
   notes: string,
-  facts: readonly string[]
+  facts: readonly string[],
+  report?: { id: string; to: string }
 ): string {
   const plan = {
     title: todo.title,
@@ -287,8 +310,15 @@ export function neoPlanCheckBrief(
   return [
     'Check whether the recorded steps cover the recorded plan. Review its evidence and artifacts.',
     'Fail if any step’s done condition can pass before that step’s work is done, for example a check on the first of several PRs.',
-    'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
-    'From Bash use hyperneo send <neo> --check pass|fail --steps <id,id,…> "verdict and evidence". In a desktop worker use report with kind "done", text and the same check object.',
+    ...(report
+      ? [
+          `Use message.send with to: "${report.to}", text: your evidence, and check: { verdict: "pass" or "fail", stepIds: the IDs below, attempt: "${report.id}" }.`,
+          `From Bash use hyperneo send ${report.to} --check pass|fail --steps <id,id,…> --attempt ${report.id} "verdict and evidence".`,
+        ]
+      : [
+          'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
+          'From Bash use hyperneo send <neo> --check pass|fail --steps <id,id,…> "verdict and evidence". In a desktop worker use report with kind "done", text and the same check object.',
+        ]),
     'Send questions and remaining work separately. A refused plan check rejects the whole report.',
     'If the plan-check receipt is refused and you cannot fix it by resending, report the reason with --kind blocked in the CLI or kind "blocked" in desktop report.',
     JSON.stringify(plan, null, 2),

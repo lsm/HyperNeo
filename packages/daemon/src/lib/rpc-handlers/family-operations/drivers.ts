@@ -1,6 +1,10 @@
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
-import { neoPackPlanFacts, neoPlanCheckBrief } from '../../neo/todo-follow-up.ts';
+import {
+  currentPlanAttempt,
+  neoPackPlanFacts,
+  neoPlanCheckBrief,
+} from '../../neo/todo-follow-up.ts';
 import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
 import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
@@ -987,11 +991,24 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
             true
           ),
         };
+      const attempt = currentPlanAttempt(facts);
+      if (
+        caller.planCheckAttempt
+          ? attempt?.id !== caller.planCheckAttempt || attempt.outcome !== null
+          : attempt
+      )
+        return { reason: reject('todo_required', 'The daemon owns the current plan check.', true) };
       const packFacts = await neoPackPlanFacts(todo, facts.steps, context.neoPacks());
       return {
         value: {
           ...input,
-          message: neoPlanCheckBrief(todo, facts.steps, input.message, packFacts),
+          message: neoPlanCheckBrief(
+            todo,
+            facts.steps,
+            input.message,
+            packFacts,
+            attempt && caller.sessionId ? { id: attempt.id, to: caller.sessionId } : undefined
+          ),
           planStepIds: facts.steps.map((step) => step.id),
           planSubject: facts.subject,
         },

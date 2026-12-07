@@ -5,8 +5,11 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkRef, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
+import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 import { neoPlanRefusal } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
@@ -46,6 +49,7 @@ const hub = new MessageHub({ defaultSessionId: 'global' });
 const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
 hub.registerTransport(transport);
 const observed: Record<string, unknown> = {};
+let neo: ReturnType<typeof createNeoService> | undefined;
 let desktop: ReturnType<typeof createOperationMcpServer> | undefined;
 let client: Client | undefined;
 try {
@@ -83,7 +87,7 @@ try {
   const unmarked = await invokeOperation(registry, 'work.start', startInput, caller);
   observed.unmarked = unmarked;
   assert(unmarked.kind === 'completed' && (unmarked.value as { reason?: string }).reason === 'todo_required', JSON.stringify(unmarked));
-  db.prepare("UPDATE neo_todos SET plan=1, evidence='Synthetic design' WHERE id='plan'").run();
+  db.prepare("UPDATE neo_todos SET plan=1, approved_at=1, evidence='Synthetic design' WHERE id='plan'").run();
   const empty = await invokeOperation(registry, 'work.start', startInput, caller);
   observed.empty = empty;
   assert(empty.kind === 'completed' && (empty.value as { ok: boolean }).ok === false, JSON.stringify(empty));
@@ -94,6 +98,44 @@ try {
   const stage = new CodingStageFactsRepository(db);
   const revision = 'a'.repeat(40);
   stage.observeHead(design, revision, 1);
+  if (process.argv.includes('daemon-check')) {
+    const ledger = new CodingPrLedgerRepository(db);
+    const at = Date.now();
+    const [receipt] = await ledger.write('daemonMerge', { kind: 'begin', url: design, head: revision, actor: 'daemon:fixture', at });
+    assert(receipt);
+    await ledger.write('daemonMerge', { ...receipt, kind: 'finish', commit: 'c'.repeat(40), at });
+    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+    app.sessionManager.setOperationRegistryProvider(() => createOperationRegistry(registry.entries.map((entry) =>
+      entry.name === 'work.start' ? { ...entry, execute: async (input, caller) => {
+        const result = await entry.execute(input, caller);
+        observed.startResult = result;
+        return result;
+      } } : entry
+    )));
+    await neo.todoRunner.refresh((message, error) => { if (message === 'Plan checker pending') throw new Error(message, { cause: error }); });
+    const deliveries = new WorkDeliveryInputRepository(db).list('plan');
+    const delivery = deliveries.find(({ target }) => target.verb === 'start' && target.planStepIds);
+    assert(delivery?.outcome && 'ref' in delivery.outcome, JSON.stringify({ deliveries, start: observed.startResult }));
+    const attempt = store.getTodo('plan')?.planCheck;
+    assert(attempt && 'attempt' in attempt && attempt.attempt.outcome === null);
+    assert(delivery.message.includes(attempt.attempt.id));
+    assert(delivery.message.includes('Preserve cache keys'));
+    assert(delivery.message.includes(revision));
+    const worker = delivery.outcome.ref.id;
+    assert(db.prepare("SELECT 1 FROM neo_todo_roles WHERE todo_id = 'plan' AND role = 'check' AND id = ?").get(worker));
+    const cli = Bun.spawn([
+      process.execPath, 'packages/cli/main.ts', 'send', owner, '--from', worker,
+      '--check', 'pass', '--steps', 'step', '--attempt', attempt.attempt.id, 'Plan covers cache expiry.',
+    ], { stdout: 'pipe', stderr: 'pipe' });
+    const [exit, stdout, stderr] = await Promise.all([
+      cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text(),
+    ]);
+    assert.equal(exit, 0, stderr || stdout);
+    assert.deepEqual(JSON.parse(stdout), { kind: 'recorded', todoId: 'plan' });
+    assert.equal(neoPlanRefusal(store.planFacts(store.getTodo('plan')!), 'check'), null);
+    observed.daemonChecker = { cliExit: exit, starts: deliveries.length, brief: delivery.message, receipt: JSON.parse(stdout) };
+    console.log(`PASS: ${deliveries.length} checker start and accepted CLI verdict (exit ${exit})`);
+  } else {
   const start = await invokeOperation(registry, 'work.start', startInput, caller);
   observed.start = start;
   assert(start.kind === 'completed', JSON.stringify(start));
@@ -289,11 +331,13 @@ try {
   assert.equal(store.getQuestion(pending.question.id)?.state, 'retired');
   await refuses('steps_changed');
   console.log(`PASS: three checker report paths, ${rejected.length} refusal checks, fail supersedes pass, button-only sign-off, changed head and changed step invalidate sign-off`);
+  }
 } catch (error) {
   observed.error = String(error);
   throw error;
 } finally {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
+  await neo?.dispose();
   await client?.close();
   await desktop?.instance.close();
   transport.disconnect?.();

@@ -1,8 +1,10 @@
-import type { NeoPlanCheck, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
+import type { NeoPlanAttempt, NeoPlanCheck, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { neoGoalStepId } from '../../lib/neo/goal-sink.ts';
 import {
+  currentPlanAttempt,
   matchesPlanSubject,
+  type RecordedPlanCheck,
   samePlanSteps,
   type PlanCheckScope,
 } from '../../lib/neo/todo-follow-up.ts';
@@ -18,7 +20,28 @@ import { WorkDeliveryInputRepository } from './work-delivery-input-repository.ts
 class NeoPlanCheckWorker {
   constructor(private readonly db: Database) {}
 
-  checkScope(ref: WorkRef, sessionId: string): PlanCheckScope {
+  checkScope(ref: WorkRef, sessionId: string, attempt?: string, model?: string): PlanCheckScope {
+    const store = new NeoAskTodoRepository(this.db);
+    if (attempt) {
+      const row = this.db
+        .prepare(`SELECT t.id FROM neo_todos t JOIN neo_matters m ON m.id = t.matter_id
+        WHERE m.session_id = ? AND json_extract(t.plan_check_json, '$.attempt.id') = ?`)
+        .get(sessionId, attempt) as { id: string } | null;
+      const todo = row && store.getCheckable(row.id);
+      const facts = todo && store.planFacts(todo);
+      const open = facts && currentPlanAttempt(facts);
+      if (!todo || todo.blockedBy === 'failure' || !facts || open?.outcome !== null)
+        return { delivery: null, todo: null, doer: null };
+      return {
+        delivery: {
+          todoId: todo.id,
+          model: model ?? null,
+          stepIds: facts.steps.map(({ id }) => id),
+        },
+        todo: { projectId: store.getAsk(todo.askId)?.projectId ?? null },
+        doer: this.doer(todo.id),
+      };
+    }
     const input = new WorkDeliveryInputRepository(this.db)
       .list(ref)
       .findLast(({ target, originSessionId }) => {
@@ -32,7 +55,6 @@ class NeoPlanCheckWorker {
       });
     if (!input?.todoId || input.target.verb !== 'start' || !input.target.planStepIds)
       return { delivery: null, todo: null, doer: null };
-    const store = new NeoAskTodoRepository(this.db);
     const todo = store.getCheckable(input.todoId);
     return {
       delivery: {
@@ -105,22 +127,57 @@ class NeoPlanCheckWorker {
     );
   }
 
-  record(todoId: string, check: Exclude<NeoPlanCheck, { legacy: true }>): boolean {
+  updateAttempt(todoId: string, previous: NeoPlanCheck | undefined, attempt: NeoPlanAttempt) {
     return this.db.transaction(() => {
       const store = new NeoAskTodoRepository(this.db);
       const todo = store.getCheckable(todoId);
-      if (!todo || !check.stepIds.length) return false;
-      const { steps, subject } = store.planFacts(todo);
+      if (!todo || todo.blockedBy === 'failure') return false;
+      const facts = store.planFacts(todo);
+      if (
+        !facts.steps.length ||
+        !matchesPlanSubject(attempt.key, facts.subject) ||
+        JSON.stringify(todo.planCheck) !== JSON.stringify(previous)
+      )
+        return false;
+      return this.save(todo.id, { attempt });
+    })();
+  }
+
+  private save(todoId: string, check: NeoPlanCheck, openAttempt: string | null = null) {
+    return (
+      this.db
+        .prepare(`UPDATE neo_todos SET plan_check_json = ?1 WHERE id = ?2
+      AND (?3 IS NULL OR (json_extract(plan_check_json, '$.attempt.id') = ?3
+        AND json_extract(plan_check_json, '$.attempt.outcome') IS NULL))`)
+        .run(JSON.stringify(check), todoId, openAttempt).changes === 1
+    );
+  }
+
+  record(
+    todoId: string,
+    check: RecordedPlanCheck,
+    report?: { attempt: string; notes: string | null; at: number }
+  ): boolean {
+    return this.db.transaction(() => {
+      const store = new NeoAskTodoRepository(this.db);
+      const todo = store.getCheckable(todoId);
+      if (!todo || !check.stepIds.length || (report && todo.blockedBy === 'failure')) return false;
+      const facts = store.planFacts(todo);
+      const { steps, subject } = facts;
       if (
         !samePlanSteps(check.stepIds, steps) ||
         (check.subject && !matchesPlanSubject(check.subject, subject))
       )
         return false;
-      return (
-        this.db
-          .prepare('UPDATE neo_todos SET plan_check_json = ? WHERE id = ?')
-          .run(JSON.stringify(check), todoId).changes === 1
-      );
+      if (report) {
+        const attempt = currentPlanAttempt(facts);
+        if (attempt?.id !== report.attempt || attempt.outcome !== null || !check.verdict)
+          return false;
+        const verdict = { ...attempt, outcome: check.verdict, notes: report.notes, at: report.at };
+        return this.save(todoId, { attempt: verdict }, attempt.id);
+      }
+      if (todo.planCheck && 'attempt' in todo.planCheck) return false;
+      return this.save(todoId, check);
     })();
   }
 }
@@ -129,11 +186,11 @@ export const neoPlanCheckReads = defineRepositoryOp(
   'neo.planCheckReads',
   'read',
   NeoPlanCheckWorker,
-  ['checkScope', 'remaining']
+  ['checkScope', 'doer', 'remaining']
 );
 export const neoPlanCheckWrites = defineRepositoryOp(
   'neo.planCheckWrites',
   'write',
   NeoPlanCheckWorker,
-  ['record', 'recordRemaining', 'recordAsked']
+  ['record', 'updateAttempt', 'recordRemaining', 'recordAsked']
 );

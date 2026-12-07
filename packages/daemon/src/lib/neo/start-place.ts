@@ -76,7 +76,9 @@ export function neoStartPlace(deps: {
       candidate?.sessionId === caller.sessionId && candidate?.status === 'open' ? candidate : null;
     const repo = new NeoRepository(deps.db);
     const here = input.place && !input.place.daemon && input.place.machine === deps.machine;
-    const decision = deps.policy(todo, ask, here ? input.place?.folder : undefined);
+    const decision = caller.planCheckAttempt
+      ? 'shared-home'
+      : deps.policy(todo, ask, here ? input.place?.folder : undefined);
     if (typeof decision === 'object') return { reason: reject('invalid_place', decision.refused) };
     const explicit = decision === 'explicit';
     if (explicit && input.place) return { value: { ...input, place: input.place } };

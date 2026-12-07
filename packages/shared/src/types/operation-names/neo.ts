@@ -41,6 +41,7 @@ export const NEO_OPERATION_NAMES = [
   'neo.peer.list',
   'neo.peer.remove',
   'neo.peer.send',
+  'neo.plan.recheck',
   'neo.preferences.set',
   'neo.project.forget',
   'neo.project.move',

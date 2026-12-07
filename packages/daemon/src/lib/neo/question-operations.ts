@@ -838,7 +838,14 @@ export function planNeoQuestion(
               ? {
                   cause: NEO_PLAN_SIGNOFF,
                   todos: input.todos,
-                  subject: planFacts?.subject ?? undefined,
+                  subject: planFacts?.subject
+                    ? {
+                        ...planFacts.subject,
+                        ...(planFacts.todo.planCheck && 'attempt' in planFacts.todo.planCheck
+                          ? { attempt: planFacts.todo.planCheck.attempt.id }
+                          : {}),
+                      }
+                    : undefined,
                 }
               : {}),
             ...(designScope ? { cause: NEO_PLAN_DESIGN_SCOPE } : {}),

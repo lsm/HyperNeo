@@ -26,7 +26,7 @@ import type {
   NeoTodoFactJudge,
   NeoTodoPack,
 } from '../../pack-contract.ts';
-import type { CodingPrState } from './pr-ledger.ts';
+import { CodingPrLedgerRepository, type CodingPrState } from './pr-ledger.ts';
 import { neoStatusLine, type NeoStatusLine } from '../../status-codes.ts';
 import { createCodingPackTables } from './schema/coding-tables.ts';
 import { neoRepositoryIdentity } from '../../project-mirror.ts';
@@ -286,9 +286,9 @@ export class CodingTodoPrRepository {
 
   planRevision(todo: NeoTodo): string | null {
     if (todo.check?.kind !== 'pr_merged') return '';
-    const heads = this.planUrls(todo)
-      .toSorted()
-      .map((url) => this.stageFacts.readHead(url)?.head);
+    const urls = this.planUrls(todo).toSorted();
+    const ledger = new CodingPrLedgerRepository(this.db);
+    const heads = urls.map((url) => ledger.mergedHead(url) ?? this.stageFacts.readHead(url)?.head);
     return !heads.length || heads.some((head) => !head)
       ? null
       : heads.length === 1
