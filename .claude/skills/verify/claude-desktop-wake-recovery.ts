@@ -194,6 +194,17 @@ try {
       event.text?.startsWith(`Please unarchive the Claude Code session local_${lifecycle}`)));
   assert.deepEqual(actions.map((event) => event.helper), [replacementId, replacementId]);
   console.log('Retired helpers: 4. Worker archived and reopened at the estimated cap using the same replacement.');
+
+  stopSession(target);
+  const eventsBeforeQuitRequest = readEvents().length;
+  const afterQuit = await rpc<Result<WorkDetail>>('work.status');
+  assert(afterQuit.ok && afterQuit.value.remoteControl === true);
+  assert.equal(afterQuit.value.remoteLink, after.value.remoteLink);
+  const staleRequest = await rpc<Result<{ delivered: boolean }>>('work.remoteControl');
+  assert.deepEqual(staleRequest, { ok: true, value: { delivered: false } });
+  const newNativeEvents = readEvents().length - eventsBeforeQuitRequest;
+  assert.equal(newNativeEvents, 0);
+  console.log(`Quit case: stale Remote Control link returned. Native requests: ${newNativeEvents}.`);
 } finally {
   socket.close();
   await app.cleanup();

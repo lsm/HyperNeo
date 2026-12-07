@@ -10,7 +10,10 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { vi } from 'vitest';
-import type { ClaudeDesktopAdapterDeps } from '../../../../src/lib/drivers/claude-desktop-adapter';
+import {
+  createClaudeDesktopAdapter,
+  type ClaudeDesktopAdapterDeps,
+} from '../../../../src/lib/drivers/claude-desktop-adapter';
 import {
   awaitAppArchive,
   findRcToggle,
@@ -172,6 +175,28 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
   }
 
   const relayed = () => spawned.find((call) => call.args.includes('HyperNeo relay'))?.args.at(-1);
+
+  test('a quit Desktop still reports Remote Control on and skips the request', async () => {
+    write(
+      record('t1', {
+        remoteControlUserEnabled: true,
+        bridgeSessionIds: ['session_01Old', 'session_01Stale'],
+      })
+    );
+    const driverDeps = deps();
+    const adapter = createClaudeDesktopAdapter(driverDeps);
+    expect(
+      await adapter.status?.({ adapter: 'claude-desktop', id: target.sessionId })
+    ).toMatchObject({
+      ok: true,
+      value: { remoteControl: true, remoteLink: 'https://claude.ai/code/session_01Stale' },
+    });
+    expect(await runClaudeRemoteControlRequest(target, driverDeps, new Map())).toEqual({
+      ok: true,
+      value: { delivered: false },
+    });
+    expect(spawned).toEqual([]);
+  });
 
   test('refuses to open a replacement when a pinned legacy helper holds the last slot', async () => {
     write(
