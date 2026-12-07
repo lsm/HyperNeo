@@ -15,7 +15,7 @@ export type NeoStepFacts = {
   worker: { status: 'running' | 'queued' | 'idle' | 'unknown'; since: number } | null;
   target: boolean;
   packWaiting: boolean;
-  planAttention?: NeoLivePlanGap | 'signoff_open' | null;
+  planAttention?: NeoLivePlanGap | 'signoff_open' | 'breakdown' | null;
   start: 'held' | 'ready' | null;
   now: number;
 };
@@ -72,6 +72,7 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
   if (worker?.status === 'unknown') return { owner: 'daemon' };
   if (worker?.status === 'running' || worker?.status === 'queued') return { owner: 'worker' };
   if (planAttention === 'signoff_open') return { owner: 'human' };
+  if (planAttention === 'breakdown') return { owner: 'daemon' };
   const readyAt = latest(began, worker?.since, ...prerequisites.map((item) => item.finishedAt));
   const noWorker = (): NeoStepOwner =>
     planAttention && facts.packWaiting

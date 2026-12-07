@@ -522,7 +522,13 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             : null,
           target: !!open.target(todo.id),
           packWaiting: false,
-          planAttention: todo.plan ? neoPlanAttention(store.planFacts(todo, cards, family)) : null,
+          planAttention: family.some(
+            (job) => job.breakdown?.planId === todo.id && !['done', 'removed'].includes(job.state)
+          )
+            ? 'breakdown'
+            : todo.plan
+              ? neoPlanAttention(store.planFacts(todo, cards, family))
+              : null,
           start: candidates.some((item) => item.id === todo.id) ? 'ready' : null,
         },
       };

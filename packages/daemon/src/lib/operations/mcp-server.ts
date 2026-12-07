@@ -5,6 +5,7 @@ import { WorkerActionSchema } from '../desktop/worker-action.ts';
 import { CopySteps } from '../desktop/clipboard-evidence.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import { PlanCheckReportSchema } from '../messaging/message-send.ts';
+import { PlanBreakdownSteps } from '../neo/plan-breakdown.ts';
 import {
   createOperationMcpHandler,
   OperationMcpInvocationSchema,
@@ -44,6 +45,7 @@ const WorkerReport = z.object({
   kind: z.enum(['done', 'question', 'blocked', 'failed']),
   text: z.string().trim().min(1),
   check: PlanCheckReportSchema.optional(),
+  steps: PlanBreakdownSteps.optional(),
   copySteps: CopySteps.optional().describe(
     'IDs of completed copy steps marked on desktop actions.'
   ),
@@ -77,12 +79,12 @@ export function registerOperationMcpTools(
   if (descriptionRole === 'desktop' || descriptionRole === 'worker') {
     register(
       'report',
-      'Send a result, question or blocker for the assigned task. For a plan verdict, include check with the step IDs.',
+      'Send a result, question or blocker for the assigned task. For a plan verdict, include check with the step IDs. For a breakdown, include steps with zero-based after indexes.',
       descriptionRole === 'desktop'
         ? WorkerReport.shape
         : WorkerReport.omit({ copySteps: true }).shape,
       async (args) => {
-        const { kind, text, question, check, copySteps } = WorkerReport.parse(args);
+        const { kind, text, question, check, steps, copySteps } = WorkerReport.parse(args);
         const target = reportTarget?.();
         if (!target || (question && kind !== 'question' && kind !== 'blocked')) {
           return {
@@ -97,12 +99,13 @@ export function registerOperationMcpTools(
             kind,
             text,
             ...(check ? { check } : {}),
+            ...(steps ? { steps } : {}),
             ...(copySteps ? { copySteps } : {}),
             ...(question ? { question: { ...question, todoId: target.todoId } } : {}),
           },
         });
         const result = JSON.parse(receipt.content[0].text);
-        return result?.kind === 'accepted'
+        return result?.kind === 'accepted' || result?.kind === 'recorded'
           ? { content: [{ type: 'text', text: 'Report received.' }] }
           : {
               isError: true,

@@ -29,6 +29,7 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import { AgentReferenceSchema } from './agent-reference-schema.ts';
 import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { wrapSessionContent } from './session-envelope.ts';
+import { PlanBreakdownSteps } from '../neo/plan-breakdown.ts';
 
 export const ContentBlockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().min(1) }),
@@ -96,6 +97,7 @@ export const SendMessageInputSchema = z
     kind: z.enum(WORKER_REPORT_KINDS).optional(),
     copySteps: CopySteps.optional(),
     check: PlanCheckReportSchema.optional(),
+    steps: PlanBreakdownSteps.optional(),
     remaining: z.strictObject({ todoId: z.string().min(1), items: z.array(z.string()) }).optional(),
     question: z
       .strictObject({
@@ -122,6 +124,11 @@ export const SendMessageInputSchema = z
       ctx.addIssue({ code: 'custom', message: 'question requires kind question or blocked' });
     if (input.remaining && input.kind !== 'done')
       ctx.addIssue({ code: 'custom', message: 'remaining requires kind done' });
+    if (input.steps && (input.kind !== 'done' || input.check || input.remaining))
+      ctx.addIssue({
+        code: 'custom',
+        message: 'steps requires kind done without check or remaining',
+      });
     if (input.copySteps && input.kind !== 'done')
       ctx.addIssue({ code: 'custom', message: 'copySteps requires kind done' });
     const simple = input.to !== undefined || input.text !== undefined || input.files !== undefined;
@@ -167,6 +174,7 @@ export const SendMessageResultSchema = z.discriminatedUnion('kind', [
     files: z.array(HandoffReference).optional(),
   }),
   z.object({ kind: z.literal('rejected'), reason: z.string() }),
+  z.object({ kind: z.literal('recorded'), todoId: z.string() }),
 ]);
 
 type SendRequest = z.infer<typeof SendMessageInputSchema>;

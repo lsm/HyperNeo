@@ -192,6 +192,7 @@ import {
 import { NeoSessionWatcher } from './session-watcher.ts';
 import { findNeoSessionNotice } from './session-track.ts';
 import { createNeoTodoRunner, type NeoTodoRunner } from './todo-runner.ts';
+import { breakdownPolicy, planBreakdownSteps } from './plan-breakdown.ts';
 import { neoWorkingKey, readNeoWorking } from './working.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { resolveSpeechPart, savedVoiceKeys } from '../voice/voice-parts.ts';
@@ -1246,6 +1247,40 @@ export class NeoService {
 
   readonly handleWorkerQuestion = (superpipe({})('neo.workerQuestionReport') as PipelineAPI)
     .input(['input', 'origin', 'retry'])
+    .pipe(
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        if (!input.steps) return { value: null };
+        const reject = (reason: string) => ({ reason: { kind: 'rejected', reason } });
+        const sender = sessionSender(origin);
+        if (!sender || this.repo.getBindingBySession(input.sessionId)?.kind !== 'neo')
+          return reject('breakdown_worker_required');
+        const ref = this.senderRef(sender);
+        const bound = this.todoSessions.doingTodoOn(ref, null, ['doing', 'blocked']);
+        const job = bound && this.todos.getCheckable(bound.id);
+        if (!job?.breakdown || this.todos.getAsk(job.askId)?.sessionId !== input.sessionId)
+          return reject('no_live_breakdown');
+        const plan = this.todos.getCheckable(job.breakdown.planId);
+        const policy = breakdownPolicy(plan, this.packs());
+        const ready = plan && policy && (await policy.ready(plan));
+        if (!plan || !ready || !('ready' in ready) || ready.revision !== job.breakdown.revision)
+          return reject('breakdown_revision_changed');
+        const steps = planBreakdownSteps(job.id, plan.id, input.steps);
+        if (!steps.value) return reject(steps.reason);
+        const stored = await this.todos.write(
+          'recordBreakdown',
+          job.id,
+          plan.updatedAt,
+          ref,
+          steps.value,
+          Date.now()
+        );
+        if (!stored) return reject('breakdown_changed_or_steps_exist');
+        this.notifyChanged();
+        return { reason: { kind: 'recorded', todoId: job.id } };
+      },
+      ['input', 'origin'],
+      'result:receipt'
+    )
     .pipe(
       async (input: Parameters<SessionReportHandler>[0], origin: string) => {
         const sender = sessionSender(origin);
