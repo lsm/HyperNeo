@@ -208,22 +208,17 @@ through the existing start gate. Nothing after the signature needs Neo or the hu
 
 ## Slices
 
-Each slice is one PR off `dev`, within the production budget, with its tests. Nothing
-changes behaviour until slice 8, and every slice before it builds and runs alone.
+Four PRs off `dev`, each with its tests. Each one is safe alone and reachable from
+production, so knip passes without unwired code, and no rollout flag is needed.
 
-1. Pin: tests for `nextStepOwner` on a plan todo, `requireNoSignoff`, and today's
-   pass-only plan check record.
-2. Owner: plan gaps before `no_worker` (`attention/owner.ts`). Safe alone: it only
-   changes the reason Neo is told.
-3. Build: `neoPlanFingerprint` and revision-aware `currentPlanCheck` and `samePlanSteps`,
-   with an empty revision until a pack supplies one. Unwired.
-4. Build: the pack hooks and `neoPlanConsent`. Unwired.
-5. Build: the attempt record, fail recording and `planNeoCheckAttempt`. Unwired.
-6. Build: `subject_json`, the card pipeline, button-only enforcement and head prune. Unwired.
-7. Build: `requirePlanConsent` and the readiness flag in the merge pipeline. Unwired.
-8. Wire: one coding preference, `planSignoff: 'card' | 'legacy'`, default `legacy`. With
-   `card`, the hold, the checker, the card and the consent gate turn on together for that
-   repository, so no repository runs a hold without a card or a card without a hold.
-9. Default: `card` for every repository; refuse hand-written merge cards for plan PRs;
-   update the `plan_check_missing` text and Neo's tool descriptions.
-10. Delete: the `legacy` value and `checkPlan` on Neo's `work.start`.
+1. Owner: plan gaps before `no_worker` (`attention/owner.ts`). It only changes the reason
+   Neo is told.
+2. Bindings: the steps fingerprint and the pack revision on checks and cards; `fail`
+   verdicts recorded; plan sign-off cards button-only. It tightens today's gate and keeps
+   today's order.
+3. Checker: `neo.plan.check` with the durable attempt, nudge, and `fail`/`silent` wake.
+   The daemon starts the checker instead of Neo, still in today's order.
+4. Order: the plan merge hold, readiness, the daemon-posted card and the consent gate,
+   together, because a hold without a card would stall every plan PR. The same PR
+   refuses hand-written merge cards for plan PRs, updates the `plan_check_missing` text
+   and Neo's tool descriptions, and removes `checkPlan` from Neo's `work.start`.
