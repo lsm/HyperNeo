@@ -207,6 +207,26 @@ describe('readFreeWorkers', () => {
       expect(sessions.fenceRelease(ref, Date.now())).toBe(false);
     });
 
+    test('omits a superseded worker while a live todo holds an unbound claim', () => {
+      bind('finished', 'w-other', 'done');
+      sessions.recordReleased('finished', { ok: true });
+      recordWorkerStarted(db, ref, {
+        startedBy: 'neo',
+        todoId: 'finished',
+        machine: 'synthetic',
+        harness: 'claude-desktop',
+      });
+      liveTodo('recovering');
+      expect(sessions.claimWorker(ref, 'recovering')).toBe(true);
+      expect(sessions.readRef('recovering')).toBeNull();
+
+      const recent = Date.now() - 7 * 24 * 60 * 60_000;
+      expect(sessions.finishedWorkers(recent)).toEqual([]);
+
+      sessions.unclaimWorker('recovering', ref);
+      expect(sessions.finishedWorkers(recent).map((row) => row.ref)).toEqual([ref]);
+    });
+
     test('a start that loses to the release claims nothing', () => {
       bind('finished', 'w-done', 'done');
       liveTodo('next');

@@ -2,7 +2,7 @@ import { searchNeoCards } from './neo-card-search.ts';
 import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
 import { readHyperneoTurnFacts } from './hyperneo-turn-facts-read.ts';
 import { readClaudeDesktopRecordFiles } from './claude-desktop-read.ts';
-import { readCodexSnapshot } from './codex-desktop-read.ts';
+import { readCodexSnapshot, withCodexState } from './codex-desktop-read.ts';
 import { cursorWorkspaceFolder } from './cursor-desktop-path.ts';
 import { countPendingTurns, readPendingTurns } from './turn-vectors.ts';
 import { readMessageFacts } from '../lib/neo/message-status.ts';
@@ -24,6 +24,7 @@ import {
   projectSDKStatusMessage,
   readSDKMessagePage,
   sdkReadLogMetadata,
+  type CodexApprovalReview,
   type SDKReadResult,
   type SDKStatusReply,
   type SDKStatusRequest,
@@ -36,6 +37,21 @@ const worker = globalThis as unknown as {
 let db: Database | null = null;
 let repository: SDKMessageRepository | null = null;
 let workerOperation = 'sdk-status';
+
+function readCodexApprovalReviews(statePath: string): CodexApprovalReview[] {
+  return withCodexState(statePath, (db) => {
+    const supportsReviewSource = db
+      .prepare("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'thread_source'")
+      .get();
+    if (!supportsReviewSource) return [];
+    return db
+      .prepare<CodexApprovalReview>(
+        `SELECT id, rollout_path AS rolloutPath FROM threads
+         WHERE thread_source = 'guardian_review' AND archived = 0`
+      )
+      .all();
+  });
+}
 
 function readCursorDesktop({ statePath, query }: CursorDesktopRead, readonlyUri = false) {
   let app: Database | undefined;
@@ -161,6 +177,8 @@ worker.onmessage = ({ data }) => {
       result = readAntigravitySteps(args.antigravitySteps);
     } else if ('cursorStore' in args) {
       result = readCursorStore(args.cursorStore);
+    } else if ('codexApprovalReviews' in args) {
+      result = readCodexApprovalReviews(args.codexApprovalReviews);
     } else if ('codexSnapshot' in args) {
       result = readCodexSnapshot(
         args.codexSnapshot.statePath,

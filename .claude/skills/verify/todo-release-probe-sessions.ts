@@ -22,9 +22,9 @@ const evidence: Record<string, unknown> = {};
 try {
   const now = new Date().toISOString();
   const folder = join(run, 'worker');
-  const places = { worker: folder, probe: join(workerWorkLocations(folder).scratch, 'rcprobe'), other: join(run, 'elsewhere') };
-  const ids = { worker: crypto.randomUUID(), probe: crypto.randomUUID(), other: crypto.randomUUID() };
-  for (const key of ['worker', 'probe', 'other'] as const) {
+  const places = { worker: folder, probe: join(workerWorkLocations(folder).scratch, 'rcprobe'), other: join(run, 'elsewhere'), orphan: join(run, 'orphan'), bound: join(run, 'bound') };
+  const ids = { worker: crypto.randomUUID(), probe: crypto.randomUUID(), other: crypto.randomUUID(), orphan: crypto.randomUUID(), bound: crypto.randomUUID() };
+  for (const key of ['worker', 'probe', 'other', 'orphan', 'bound'] as const) {
     mkdirSync(places[key], { recursive: true });
     await app.db.createSession({ id: ids[key], title: `Probe proof ${key}`, workspacePath: places[key],
       createdAt: now, lastActiveAt: now, status: 'active', config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
@@ -39,19 +39,42 @@ try {
   sessions.create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: ids.worker }), todo.id);
   todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
-  raw.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending'").run(Date.now());
-  const status = async (id: string) => (await app.db.getSession(id))?.status;
+  const workerRef = (id: string) => ({ adapter: 'hyperneo', id });
+  const oldFinish = Date.now() - 8 * 24 * 60 * 60_000;
+  const original = todos.addTodo('todo-replaced', ask.id, { title: 'Finished with a replacement', doneWhen: 'Done', instruction: null, named: null, check: null }, oldFinish - 60_000);
+  sessions.create(original.id, { verb: 'start', adapter: 'hyperneo' });
+  raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?')
+    .run(JSON.stringify(workerRef(ids.other)), original.id);
+  todos.updateTodo(original, { state: 'done', finishedAt: oldFinish }, oldFinish);
+  sessions.recordReleased(original.id, { ok: true, value: { archived: true } });
+  for (const id of [ids.orphan, ids.bound]) {
+    recordWorkerStarted(raw, workerRef(id), { startedBy: ask.sessionId, todoId: original.id, machine: 'fixture', harness: 'hyperneo' });
+  }
+  const live = todos.addTodo('todo-live', ask.id, { title: 'Keep the still-bound worker', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+  sessions.create(live.id, { verb: 'send', ref: workerRef(ids.bound) });
+  raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?')
+    .run(JSON.stringify(workerRef(ids.bound)), live.id);
+  todos.updateTodo(live, { state: 'doing' }, Date.now());
+  const refresh = raw.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending' RETURNING id").get(Date.now()) as { id: string } | null;
+  assert.ok(refresh, 'the driver refresh is queued');
+  const refreshStatus = () => (raw.prepare('SELECT status FROM job_queue WHERE id = ?').get(refresh.id) as { status: string }).status;
   const deadline = Date.now() + 60_000;
-  while ((await status(ids.worker)) !== 'archived' && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
+  while (refreshStatus() !== 'completed' && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
+  assert.equal(refreshStatus(), 'completed');
+  const status = async (id: string) => (await app.db.getSession(id))?.status;
   evidence.probeFolder = places.probe;
   evidence.workerStatus = await status(ids.worker);
   evidence.probeStatus = await status(ids.probe);
   evidence.otherStatus = await status(ids.other);
+  evidence.supersededStatus = await status(ids.orphan);
+  evidence.boundStatus = await status(ids.bound);
   evidence.probeRecord = raw.prepare('SELECT claimed_by AS claimedBy, archive_reason AS archiveReason FROM work_started_sessions WHERE adapter = ? AND id = ?').get('hyperneo', ids.probe);
   evidence.releaseFacts = raw.prepare("SELECT todo_id, key, value_json FROM pack_facts WHERE pack = 'core' AND key IN ('released', 'release_pending')").all();
   assert.equal(evidence.workerStatus, 'archived');
   assert.equal(evidence.probeStatus, 'archived');
   assert.equal(evidence.otherStatus, 'active');
+  assert.equal(evidence.boundStatus, 'active');
+  assert.equal(evidence.supersededStatus, 'archived', 'release the old worker after its replacement was released');
   assert.deepEqual({ ...(evidence.probeRecord as object) }, { claimedBy: 'todo-probe', archiveReason: 'todo release' });
   console.log('PASS: the refresh job archived the finished worker and the probe session it opened in its scratch folder, recorded the probe as owned by the todo, and left an unrelated session active.');
 } finally {

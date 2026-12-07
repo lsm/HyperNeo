@@ -129,10 +129,14 @@ async function archiveSession(
       deps.remote
     );
   try {
+    const sessions = new NeoTodoSessionRepository(raw);
+    const admitRelated = (related: WorkRef) =>
+      !sessions.wasNamedByHuman(related) && !admitArchiveCaller(related, caller, raw, approved);
     const result = await route.local(
       ref,
       () => admitSessionArchive(ref, caller, deps.db, started, approved),
-      protectWorktree(deps.db, ref)
+      protectWorktree(deps.db, ref),
+      isRelease(caller) && started ? admitRelated : undefined
     );
     if (result.ok) {
       try {
