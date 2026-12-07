@@ -5,6 +5,9 @@ import { join, resolve } from 'node:path';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { decideCodingDaemonMerge } from '../../../packages/daemon/src/lib/neo/packs/coding/daemon-merge-gates.ts';
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
 import { NEO_BUTTON_ONLY } from '../../../packages/daemon/src/lib/neo/button-only-card.ts';
 import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
@@ -35,7 +38,7 @@ const owner = 'neo:10000000-0000-4000-8000-000000009400';
 const receipts: unknown[] = [];
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
-type Receipt = { entry?: { state: string; todos: NeoTodo[]; questions: NeoQuestion[] }; ok?: boolean; reason?: string; records?: string[]; question?: NeoQuestion; todos?: NeoTodo[]; error?: unknown };
+type Receipt = { entry?: { state: string; todos: NeoTodo[]; questions: NeoQuestion[] }; ok?: boolean; reason?: string; records?: string[]; question?: NeoQuestion; todos?: NeoTodo[]; code?: string; answeredByHuman?: boolean; error?: unknown };
 async function rpc(name: string, input: unknown): Promise<Receipt> {
   assert(ws);
   const id = crypto.randomUUID();
@@ -83,29 +86,81 @@ try {
     const pr = { url, head, state: 'OPEN', checks: 'passing', review: 'approved', title: 'Project change', blockers: [] } as const;
     tracking.record(tracked.id, [{ ...pr, blockers: [] }], at);
     const input = { askId: 'ask', kind: 'choice', text: 'Merge project change?', options: ['Merge'], buttonOnly: true, retireWhen };
-
-    const legacy = store.askQuestion('legacy', 'ask', { text: input.text, kind: 'choice', options: input.options, multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: { ...retireWhen, params: { urls: [url] } } }, at);
+    const oldCheck = { ...retireWhen, params: { urls: [url] } };
+    const legacy = store.askQuestion('legacy', 'ask', { text: input.text, kind: 'choice', options: input.options, multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: oldCheck }, at);
+    const mcp = createOperationMcpHandler(
+      () => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' })
+    );
+    const discardInput = { questionId: legacy.id, reason: 'Misplaced pull request approval card' };
+    const agentDiscard = await mcp({ name: 'neo.question.discard', input: discardInput });
+    assert.equal(agentDiscard.isError, true);
+    receipts.push({ agentDiscard });
     const retired = await rpc('neo.question.retire', { questionId: legacy.id, reason: 'Wrong matter' });
     assert.match(JSON.stringify(retired), /human_decision_required/);
-    const discarded = await rpc('neo.question.discard', { questionId: legacy.id, reason: 'Wrong matter' });
-    const discardedRead = await rpc('neo.question.get', { questionId: legacy.id });
+    const ordinary = store.askQuestion('ordinary', 'merge', { text: 'Need a note?', kind: 'choice', options: ['Yes'], multiple: false, noLabel: null, yesLabel: null }, at);
+    const unsupported = await rpc('neo.question.discard', { ...discardInput, questionId: ordinary.id });
+    assert.match(unsupported.reason ?? '', /discard_unsupported/);
+    assert((await rpc('neo.question.retire', { questionId: ordinary.id, reason: 'Fixture checked' })).ok);
 
-    const noTodo = await rpc('neo.question.ask', input);
-    if (noTodo.question) store.retireQuestion(noTodo.question, 'Synthetic first case', null, at);
-    const foreignTodo = await rpc('neo.question.ask', { ...input, todoId: waiting.id });
-    if (foreignTodo.question) store.retireQuestion(foreignTodo.question, 'Synthetic second case', null, at);
-    const wrongHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'b'.repeat(40) } } });
-    assert.equal(noTodo.question?.askId, 'merge', 'a foreign askId without a todo cannot determine the card matter');
-    assert.equal(noTodo.question?.todoId, tracked.id);
-    assert.equal(foreignTodo.question?.askId, 'merge', 'a foreign askId and todoId cannot determine the card matter');
-    assert.equal(foreignTodo.question?.todoId, tracked.id);
-    assert.match(wrongHead.reason ?? '', /merge_card_untracked/);
-    assert.equal(discarded.ok, true);
+    for (const [key, value] of Object.entries({ mergeBy: 'daemon', mergePolicy: 'ci_only', humanSignoff: ['label:human-merge'] })) {
+      assert((await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: 'example/project' }, key, value })).ok);
+    }
+    const ledger = new CodingPrLedgerRepository(db);
+    const policyBefore = ledger.policy('example/project');
+    const gate = () => decideCodingDaemonMerge({
+      ok: true, head, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
+      requiredCi: { head, green: true, count: 1 }, threads: { head, unresolved: 0 },
+      reviews: [], files: [], labels: ['human-merge'],
+    }, ledger.policy('example/project'));
+    const gateBefore = gate();
+    assert.equal(gateBefore.kind, 'needs_human_signoff');
+    if (process.argv.includes('--web')) {
+      const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic merge card browser' });
+      assert(pair.ok && pair.code);
+      const { verifyAnsweredCardsWeb } = await import('./answered-card-records-web.ts');
+      await verifyAnsweredCardsWeb(app, run, 'en', 'reference', pair.code, 'merge-card-discard-web.mjs');
+    } else {
+      assert((await rpc('neo.question.discard', discardInput)).ok);
+    }
+    const discardedRead = await rpc('neo.question.get', { questionId: legacy.id });
     assert.equal(discardedRead.question?.state, 'retired');
     assert.equal(discardedRead.question?.answer, null);
     assert.equal(discardedRead.question?.answeredAt, null);
-    assert.match(discardedRead.question?.retiredReason ?? '', /Discarded by the human.*Wrong matter/);
-    console.log('PASS: two foreign scopes corrected, one wrong head refused, one protected card discarded without an answer.');
+    assert.equal(discardedRead.answeredByHuman, false);
+    assert.match(discardedRead.question?.retiredReason ?? '', /Discarded by the human.*Misplaced pull request approval card/);
+    assert.deepEqual(ledger.policy('example/project'), policyBefore);
+    assert.deepEqual(gate(), gateBefore);
+    assert.match((await rpc('neo.question.discard', discardInput)).reason ?? '', /question_closed/);
+    const notices = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: 'neo-question-retired:legacy' });
+    assert.equal(notices.length, 1);
+    assert.match(JSON.stringify(notices[0].payload), /Reissue question legacy/);
+    receipts.push({ gateBefore, gateAfter: gate(), reissueNotices: notices.length });
+
+    const noTodo = await rpc('neo.question.ask', input);
+    assert.equal(noTodo.question?.askId, 'merge', 'a foreign askId without a todo cannot determine the card matter');
+    assert.equal(noTodo.question?.todoId, tracked.id);
+    assert((await rpc('neo.question.discard', { ...discardInput, questionId: noTodo.question.id })).ok);
+    const foreignTodo = await rpc('neo.question.ask', { ...input, todoId: waiting.id });
+    assert.equal(foreignTodo.question?.askId, 'merge', 'a foreign askId and todoId cannot determine the card matter');
+    assert.equal(foreignTodo.question?.todoId, tracked.id);
+    assert((await rpc('neo.question.discard', { ...discardInput, questionId: foreignTodo.question.id })).ok);
+    const newCard = await rpc('neo.question.ask', { ...input, askId: undefined });
+    assert.equal(newCard.question?.askId, 'merge');
+    assert.equal(newCard.question?.state, 'open');
+    assert.equal(newCard.question?.answer, null);
+    const foreignAsk = await rpc('neo.ask.read', { askId: 'ask' });
+    assert(!foreignAsk.entry?.questions.some((question) => question.state === 'open'));
+
+    const withoutHead = await rpc('neo.question.ask', { ...input, retireWhen: oldCheck });
+    assert.match(withoutHead.reason ?? '', /merge_card_identity/);
+    const wrongHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'b'.repeat(40) } } });
+    assert.match(wrongHead.reason ?? '', /merge_card_untracked/);
+    tracking.record(waiting.id, [{ ...pr, blockers: [] }], at + 3);
+    assert.match((await rpc('neo.question.ask', input)).reason ?? '', /merge_card_ambiguous/);
+    tracking.record(waiting.id, [], at + 4);
+    tracking.stageFacts.observeHead(url, 'b'.repeat(40), at + 5);
+    assert.match((await rpc('neo.question.ask', input)).reason ?? '', /merge_card_untracked/);
+    console.log('PASS: two foreign scopes corrected, missing, wrong, stale and ambiguous heads refused, one human discard recorded and one replacement opened. The merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);

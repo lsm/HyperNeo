@@ -49,6 +49,7 @@ export function NeoHumanQueue({
   disabled,
   onAnswer,
   onHold,
+  onDiscard,
   onLoadDetails,
   onReply,
   onOpen,
@@ -65,6 +66,7 @@ export function NeoHumanQueue({
   disabled?: boolean;
   onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
   onHold: (questionId: string, held: boolean) => void;
+  onDiscard?: (questionId: string) => void;
   onLoadDetails?: (askId: string) => Promise<NeoAskEntry>;
   onReply?: (question: NeoQuestionEntry) => void;
   onOpen?: (link: string, title: string) => void;
@@ -413,6 +415,7 @@ export function NeoHumanQueue({
                     disabled={disabled}
                     onAnswer={onAnswer}
                     onHold={onHold}
+                    onDiscard={onDiscard}
                     onReply={onReply}
                     onOpen={onOpen}
                   />
@@ -435,6 +438,7 @@ function QueueItem({
   disabled,
   onAnswer,
   onHold,
+  onDiscard,
   onReply,
   onOpen,
   onDesktopControl,
@@ -450,6 +454,7 @@ function QueueItem({
   disabled?: boolean;
   onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
   onHold: (questionId: string, held: boolean) => void;
+  onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;
   onOpen?: (link: string, title: string) => void;
 }) {
@@ -534,6 +539,7 @@ function QueueItem({
           question={question}
           disabled={disabled || refreshing}
           onAnswer={(answer) => onAnswer(item.questionId, answer)}
+          onDiscard={onDiscard && (() => onDiscard(item.questionId))}
           onReply={onReply && (() => onReply(question))}
           onOpen={onOpen}
           hold={hold}

@@ -28,6 +28,15 @@ Example: for a parser PR followed by a caller PR, use the place from work.find:
 - When the caller PR opens, call neo.todo.edit {todoId:callerTodoId,addUrls:["https://github.com/example/project/pull/124"]}.
 
 For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"https://github.com/example/project/pull/123"}} with neo.todo.add check or neo.question.ask retireWhen. It uses the repository's saved mergePolicy on the PR's current head: review_bot needs that configured reviewBot's latest review decision on that head to be APPROVED (COMMENTED and PENDING reviews do not replace a decision); ci_only needs required CI green; human never passes automatically. A new head needs fresh approval, and failed reads leave the check unmet. Login matching ignores case; a trailing [bot] alias requires a known GitHub Bot actor across approval checks, ledger and merge gates. User accounts or unknown actor types never qualify through a suffix alias. This checks approval only; keep the separate merge and deployment gates. Read GitHub facts through Bash and gh; never ask the human to confirm them.
+
+For a PR merge approval, use neo.question.ask with a button-only choice and
+retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
+Leave out askId and todoId. The daemon uses the exact-head PR tracking receipts
+to find the owning matter. If tracking is missing or ambiguous, correct it before
+asking again. Verify the current head against the card's head before acting on
+approval. For a misplaced protected card, the human can choose Discard misplaced
+card. When the discard notice arrives, read the card and reissue for the current
+head. Discard supplies no merge consent.
 Use `gh pr view <url> --json number,title,state,headRefOid,statusCheckRollup,reviews`
 for one pull request and `gh issue view <url> --json number,title,state,closedAt`
 for one issue. Name refs as owner/repo#N. For recent activity, use

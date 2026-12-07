@@ -150,6 +150,10 @@ export type NeoPackOperation = OperationDefinition & {
 
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   buttonOnlyCard?(question: NeoQuestion): boolean;
+  protectedCardScope?(
+    check: NeoTodoCheck
+  ): { askId: string; todoId: string } | { reason: string } | null;
+  discardableCard?(question: NeoQuestion): boolean;
   forgetRepositories?(repos: readonly string[]): void;
   operations?: readonly NeoPackOperation[];
   preferences?: Record<string, NeoPackPreferenceDeclaration>;

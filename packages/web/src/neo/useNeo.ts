@@ -244,6 +244,15 @@ export function useNeo() {
     );
   }
 
+  async function discardQuestion(questionId: string) {
+    await questionCall(
+      questionId,
+      'neo.question.discard',
+      { questionId, reason: 'Misplaced pull request approval card' },
+      'That card could not be discarded.'
+    );
+  }
+
   async function questionCall(
     questionId: string,
     operation: OperationName,
@@ -299,6 +308,7 @@ export function useNeo() {
     muteSession,
     answerQuestion,
     holdQuestion,
+    discardQuestion,
     send: intake.send,
     pendingAsks: pendingAsks.filter((ask) => ask.sessionId === sessionId),
     retrySend: intake.retry,

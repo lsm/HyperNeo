@@ -38,6 +38,7 @@ import type { StagedWorkerQuestion } from '../work-queue/follow-through.ts';
 import { isNeoButtonOnlyAnswer, isNeoButtonOnlyCard, NEO_BUTTON_ONLY } from './button-only-card.ts';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { neoAskText } from './intake.ts';
+import type { NeoPack } from './pack-contract.ts';
 import {
   neoPlanRefusal,
   neoRecordedPlanFacts,
@@ -388,9 +389,12 @@ const AskKinds = z.discriminatedUnion('kind', [
   }),
   z.object({ ...Asked, kind: z.literal('reply') }),
 ]);
-const Ask = AskKinds.refine((input) => input.askId || ('input' in input && input.input), {
-  message: 'Pass input for a human request, or askId for follow-up work.',
-}).refine((input) => ('todoId' in input && input.todoId) || input.retireWhen, {
+const Ask = AskKinds.refine(
+  (input) => input.askId || input.input || (input.buttonOnly && input.retireWhen),
+  {
+    message: 'Pass input for a human request, or askId for follow-up work.',
+  }
+).refine((input) => ('todoId' in input && input.todoId) || input.retireWhen, {
   message: 'retireWhen is required without a linked todo; supply {pack, kind, params}.',
   path: ['retireWhen'],
 });
@@ -409,6 +413,11 @@ const RelayAsk = z
 type Bound = z.infer<typeof Ask> & { askId: string };
 
 const Retire = z.object({ questionId: Text, reason: Text });
+const Discard = Retire.strict();
+const DiscardResult = z.union([
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), reason: z.string() }),
+]);
 const Hold = z.object({ questionId: Text, held: z.boolean(), requestId: z.uuid() });
 type Relay = { todoId?: string; session?: string; title: string; options: string[] };
 
@@ -874,7 +883,8 @@ export function createNeoQuestionOperations(
   publicationChanged: (conversationId: string) => void = () => {},
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
   inputs: NeoInputReads = noNeoInputReads,
-  policies: () => readonly NeoTodoPolicy[] = questionPolicies,
+  policies: () => readonly (NeoTodoPolicy &
+    Pick<NeoPack, 'protectedCardScope' | 'discardableCard'>)[] = questionPolicies,
   relay: (input: Relay, caller: OperationCaller) => Promise<unknown> = async () => ({
     ok: false,
     reason: 'no_worker_question: this todo has no worker question to relay.',
@@ -887,6 +897,17 @@ export function createNeoQuestionOperations(
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
+  const cardScope = (input: z.infer<typeof Ask>) => {
+    if (input.kind !== 'choice' || input.confirm || input.archive) return null;
+    const check =
+      input.retireWhen ?? (input.buttonOnly && input.todoId && store.getTodo(input.todoId)?.check);
+    if (!check) return null;
+    for (const policy of policies()) {
+      const scope = policy.protectedCardScope?.(check);
+      if (scope) return scope;
+    }
+    return null;
+  };
   const ask = (superpipe({ isRelay })('neo.question.ask') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -906,8 +927,29 @@ export function createNeoQuestionOperations(
     )
     .pipe('!isRelay', 'input')
     .pipe(
-      (input: z.infer<typeof Ask>, caller: OperationCaller) =>
-        resolveNeoInputAsk(store, inputs, caller, { ...input, statesSourcePlan: true }, input.text),
+      async (input: z.infer<typeof Ask>, caller: OperationCaller) => {
+        const scope = cardScope(input);
+        if (scope && 'reason' in scope) return fail(scope.reason);
+        if (scope) {
+          if (!input.buttonOnly)
+            return fail('button_required: this approval needs a button-only choice.');
+          if (!input.retireWhen)
+            return fail('retire_when_required: supply the exact approval retirement condition.');
+          if (store.getAsk(scope.askId)?.sessionId !== caller.sessionId && caller.source !== 'rpc')
+            return fail('not_owned: the tracked matter belongs to another session.');
+        }
+        const binding = await resolveNeoInputAsk(
+          store,
+          inputs,
+          caller,
+          { ...input, ...scope, statesSourcePlan: true },
+          input.text
+        );
+        if ('reason' in binding) return binding;
+        if (scope && binding.value.askId !== scope.askId)
+          return fail('ask_mismatch: the input belongs to a different matter than this approval.');
+        return { value: { ...binding.value, todoId: scope?.todoId ?? input.todoId } };
+      },
       ['input', 'caller'],
       'binding'
     )
@@ -921,10 +963,11 @@ export function createNeoQuestionOperations(
       (
         input: z.infer<typeof Ask>,
         caller: OperationCaller,
-        binding: { value: { askId: string } }
+        binding: { value: { askId: string; todoId?: string } }
       ) => ({
         ...input,
         askId: binding.value.askId,
+        todoId: binding.value.todoId,
         replyTo: input.replyTo?.filter((id) => receivedHumanInput(caller, id)),
       }),
       ['input', 'caller', 'binding'],
@@ -1058,10 +1101,20 @@ export function createNeoQuestionOperations(
     .pipe(
       (
         plan: QuestionPlan & { replaced: NeoQuestion | null },
-        reply: { context: NeoCardReplyContext | null; mutationId: string }
+        reply: { context: NeoCardReplyContext | null; mutationId: string },
+        input: Bound
       ): QuestionReceipt | Rejection => {
         let reason = 'question_closed: the question to replace is no longer open.';
         const question = store.writeCardReply(reply.context, reply.mutationId, () => {
+          const scope = cardScope(input);
+          if (
+            scope &&
+            ('reason' in scope || scope.askId !== plan.ask.id || scope.todoId !== plan.draft.todoId)
+          ) {
+            reason =
+              'reason' in scope ? scope.reason : 'card_scope_changed: retry with current tracking.';
+            return null;
+          }
           const card = requireHumanCard(plan.draft, language());
           if ('reason' in card) {
             reason = card.reason.reason;
@@ -1082,7 +1135,7 @@ export function createNeoQuestionOperations(
           ? { ok: true, question, ...(plan.records ? { records: plan.records } : {}) }
           : { ok: false, reason };
       },
-      ['outcome', 'reply'],
+      ['outcome', 'reply', 'input'],
       'outcome'
     )
     .pipe(
@@ -1159,6 +1212,33 @@ export function createNeoQuestionOperations(
     input: z.infer<typeof Retire>,
     caller: OperationCaller
   ) => QuestionReceipt | Rejection;
+
+  const discard = (superpipe({})('neo.question.discard') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(requireLocalUser, 'caller', 'result:outcome')
+    .pipe(
+      (input: z.infer<typeof Discard>): Gate<NeoQuestion> => {
+        const question = store.getQuestion(input.questionId);
+        if (question?.state !== 'open') return fail(QUESTION_CLOSED);
+        return policies().some((policy) => policy.discardableCard?.(question))
+          ? { value: question }
+          : fail('discard_unsupported: this card does not support discard.');
+      },
+      'input',
+      'result:outcome'
+    )
+    .pipe(
+      (question: NeoQuestion, input: z.infer<typeof Discard>): z.infer<typeof DiscardResult> => {
+        const discarded = store.discardQuestion(question, input.reason, Date.now());
+        return discarded ? { ok: true } : { ok: false, reason: QUESTION_CLOSED };
+      },
+      ['outcome', 'input'],
+      'outcome'
+    )
+    .end('outcome') as (
+    input: z.infer<typeof Discard>,
+    caller: OperationCaller
+  ) => z.infer<typeof DiscardResult>;
 
   const answer = (superpipe({})('neo.question.answer') as PipelineAPI)
     .input(['input', 'caller'])
@@ -1328,6 +1408,15 @@ export function createNeoQuestionOperations(
       resultSchema: QuestionResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async (input, caller) => retire(input, caller),
+    }),
+    defineOperation({
+      name: 'neo.question.discard',
+      description:
+        'Discard a mistaken protected approval card and tell Neo to reissue it. Records no decision on the approval.',
+      inputSchema: Discard,
+      resultSchema: DiscardResult,
+      policy: { safetyClass: 'human_only', caller: 'local_user' },
+      execute: async (input, caller) => discard(input, caller),
     }),
     defineOperation({
       name: 'neo.question.get',

@@ -1,4 +1,4 @@
-import { NEO_GOAL_CONFIRM } from '../../../../src/lib/neo/button-only-card.ts';
+import { NEO_BUTTON_ONLY, NEO_GOAL_CONFIRM } from '../../../../src/lib/neo/button-only-card.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { createTodoCheckPacks } from '../../helpers/todo-check-packs.ts';
 import { expect, test } from 'bun:test';
@@ -103,6 +103,12 @@ import {
   passedQuestionCheck,
 } from '../../../../src/lib/neo/question-retirement.ts';
 import type { NeoTodoCheckResult } from '../../../../src/lib/neo/pack-contract.ts';
+import {
+  codingMergeCardScope,
+  isCodingMergeCard,
+} from '../../../../src/lib/neo/packs/coding/merge-card.ts';
+import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
+import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createCodingTodoPack,
   CodingTodoPrRepository,
@@ -641,3 +647,136 @@ test.each(['linked', 'standalone'] as const)(
     }
   }
 );
+
+test('neo.question.ask scopes exact-head approvals and neo.question.discard records no consent', async () => {
+  const { db, store, todo } = fixture();
+  const neo = { source: 'mcp', sessionId: 'neo', role: 'neo' } as const;
+  const human = { source: 'rpc', principal: 'local' } as const;
+  const url = 'https://github.com/example/project/pull/78';
+  const head = 'a'.repeat(40);
+  const check = { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } };
+  const tracking = new CodingTodoPrRepository(db);
+  const packs = createTodoCheckPacks(db).map((pack) => ({
+    ...pack,
+    ...(pack.id === 'coding' && {
+      protectedCardScope: (check: NonNullable<typeof todo.check>) =>
+        codingMergeCardScope(tracking, check),
+      discardableCard: isCodingMergeCard,
+    }),
+  }));
+  const registry = createOperationRegistry(
+    createNeoQuestionOperations(
+      store,
+      async () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => packs
+    )
+  );
+  const call = (name: string, input: unknown, caller: typeof neo | typeof human = neo) =>
+    invokeOperation(registry, name, input, caller);
+  const approval = {
+    askId: 'ask',
+    kind: 'choice',
+    text: 'Merge the project change?',
+    options: ['Merge'],
+    buttonOnly: true,
+    retireWhen: check,
+  };
+  try {
+    store.openAsk({
+      id: 'pr-matter',
+      sessionId: 'neo',
+      projectId: null,
+      originMessageId: null,
+      title: 'Project change',
+      request: 'Track the pull request',
+      createdAt: 1,
+    });
+    const tracked = store.addTodo(
+      'track',
+      'pr-matter',
+      {
+        title: 'Track the change',
+        doneWhen: 'Merged',
+        check,
+        instruction: null,
+        named: null,
+      },
+      2
+    );
+    const pr = {
+      url,
+      head,
+      state: 'OPEN',
+      checks: 'passing',
+      review: 'approved',
+      title: 'Change',
+      blockers: [],
+    } as const;
+    tracking.record(tracked.id, [{ ...pr, blockers: [] }], 3);
+    for (const scope of [{}, { todoId: todo.id }]) {
+      expect(await call('neo.question.ask', { ...approval, ...scope })).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { askId: 'pr-matter', todoId: tracked.id } },
+      });
+    }
+
+    const legacy = store.askQuestion(
+      'legacy',
+      'ask',
+      {
+        text: approval.text,
+        kind: 'choice',
+        options: approval.options,
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+        cause: NEO_BUTTON_ONLY,
+        retireWhen: { ...check, params: { urls: [url] } },
+      },
+      4
+    );
+    const discard = { questionId: legacy.id, reason: 'Wrong matter' };
+    expect(await call('neo.question.retire', discard)).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('human_decision_required') },
+    });
+    expect(await call('neo.question.discard', discard)).toMatchObject({
+      kind: 'failed',
+      code: 'forbidden',
+    });
+    expect(await call('neo.question.discard', discard, human)).toMatchObject({
+      kind: 'completed',
+      value: { ok: true },
+    });
+    expect(await call('neo.question.get', { questionId: legacy.id })).toMatchObject({
+      kind: 'completed',
+      value: {
+        ok: true,
+        answeredByHuman: false,
+        question: {
+          state: 'retired',
+          answer: null,
+          answeredAt: null,
+          retiredReason: 'Discarded by the human: Wrong matter',
+        },
+      },
+    });
+    expect(retiredNotices(db)).toEqual([expect.stringContaining('Reissue question legacy')]);
+
+    tracking.record(todo.id, [{ ...pr, blockers: [] }], 5);
+    expect(await call('neo.question.ask', approval)).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_ambiguous') },
+    });
+    expect(store.listQuestions('ask').map(({ id }) => id)).toEqual([legacy.id]);
+  } finally {
+    db.close();
+  }
+});

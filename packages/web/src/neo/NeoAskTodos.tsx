@@ -642,10 +642,13 @@ function QuestionDocument({ question }: { question: NeoQuestionEntry }) {
   );
 }
 
+const discardCardLabel = 'Discard misplaced card';
+
 export function QuestionBox({
   question,
   disabled,
   onAnswer,
+  onDiscard,
   onReply,
   onOpen,
   hold,
@@ -654,11 +657,22 @@ export function QuestionBox({
   question: NeoQuestionEntry;
   disabled?: boolean;
   onAnswer: (answer: NeoQuestionAnswer) => void;
+  onDiscard?: () => void;
   onReply?: () => void;
   onOpen?: (link: string, title: string) => void;
   hold?: { held: boolean; toggle: () => void };
   anchored?: boolean;
 }) {
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const canDiscard =
+    onDiscard &&
+    question.kind === 'choice' &&
+    question.cause === 'button-only' &&
+    !question.confirm &&
+    !question.archive &&
+    !question.action &&
+    question.retireWhen?.pack === 'coding' &&
+    question.retireWhen.kind === 'pr_merged';
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
@@ -767,6 +781,33 @@ export function QuestionBox({
             {t(hold.held ? 'queue.takeBack' : 'queue.hold')}
           </button>
         )}
+        {canDiscard && (
+          <button
+            type="button"
+            class={neoPlainClass}
+            disabled={disabled}
+            onClick={() => setConfirmDiscard(true)}
+          >
+            {discardCardLabel}
+          </button>
+        )}
+        {canDiscard && confirmDiscard && (
+          <ConfirmModal
+            isOpen
+            onClose={() => setConfirmDiscard(false)}
+            onConfirm={() => {
+              setConfirmDiscard(false);
+              onDiscard();
+            }}
+            title={discardCardLabel}
+            message={
+              'Neo will be asked to reissue this card. The pull request will still require its normal approvals.'
+            }
+            confirmText={discardCardLabel}
+            cancelText={t('question.cancel')}
+            isLoading={disabled}
+          />
+        )}
         {reply}
         {question.kind === 'yesno' && (
           <>
@@ -808,6 +849,7 @@ export function NeoAskTodos({
   focusedItem,
   disabled,
   onAnswer,
+  onDiscard,
   onReply,
   onHold,
   onReplyAsk,
@@ -829,6 +871,7 @@ export function NeoAskTodos({
   focusedItem?: { questionId?: string; todoId?: string };
   disabled?: boolean;
   onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
+  onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;
   onHold?: (questionId: string, held: boolean) => void;
   onReplyAsk?: () => void;
@@ -1172,6 +1215,7 @@ export function NeoAskTodos({
           onOpen={onOpen}
           disabled={disabled}
           onAnswer={(answer) => onAnswer(question.id, answer)}
+          onDiscard={onDiscard && (() => onDiscard(question.id))}
           onReply={onReply ? () => onReply(question) : undefined}
           hold={
             onHold && {

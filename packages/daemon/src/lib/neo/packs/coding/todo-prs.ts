@@ -133,17 +133,38 @@ export class CodingTodoPrRepository {
     return row ? (JSON.parse(row.prs) as NeoWorkPr[]) : [];
   }
 
+  private trackingReceipts(filter: string, args: (string | null)[]) {
+    return this.db
+      .prepare(
+        `SELECT t.ask_id AS askId, t.id AS todoId, p.prs_json AS prs
+           FROM pack_coding_todo_prs p
+           JOIN neo_todos t ON t.id = p.todo_id AND t.state IN ('todo', 'doing', 'blocked')
+           ${filter}`
+      )
+      .all(...args) as { askId: string; todoId: string; prs: string }[];
+  }
+
+  mergeCardReceipts(url: string, head: string) {
+    return this.trackingReceipts(
+      `JOIN neo_asks a ON a.id = t.ask_id AND a.status = 'open'
+       JOIN pack_coding_stage_heads h ON h.url = ?1 AND h.head = ?2
+       WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
+         WHERE lower(json_extract(pr.value, '$.url')) = ?1
+           AND json_extract(pr.value, '$.head') = ?2
+           AND json_extract(pr.value, '$.state') = 'OPEN')
+       ORDER BY t.id`,
+      [url, head]
+    ).map(({ askId, todoId }) => ({ askId, todoId }));
+  }
+
   holder(url: string, ref: WorkRef): string | undefined {
     const key = codingPrKey(url);
-    const rows = this.db
-      .prepare(
-        `SELECT p.todo_id AS todoId, p.prs_json AS prs FROM pack_coding_todo_prs p
-           JOIN neo_todos t ON t.id = p.todo_id AND t.state IN ('todo', 'doing', 'blocked')
-           JOIN neo_todo_sessions s ON s.todo_id = p.todo_id
-          WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
-            AND json_extract(s.ref, '$.daemon') IS ?`
-      )
-      .all(ref.adapter, ref.id, ref.daemon ?? null) as { todoId: string; prs: string }[];
+    const rows = this.trackingReceipts(
+      `JOIN neo_todo_sessions s ON s.todo_id = p.todo_id
+       WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
+         AND json_extract(s.ref, '$.daemon') IS ?`,
+      [ref.adapter, ref.id, ref.daemon ?? null]
+    );
     const holders = rows.filter((row) =>
       (JSON.parse(row.prs) as NeoWorkPr[]).some((pr) => codingPrKey(pr.url) === key)
     );
