@@ -34,12 +34,17 @@ const startDaemon = () => createDaemonApp({
 });
 let app = await startDaemon();
 const mode = process.argv.at(-2);
-assert(mode && ['turn-end', 'restart-before', 'restart-after', 'missing', 'interrupt', 'reset'].includes(mode));
+assert(mode && ['turn-end', 'restart-before', 'restart-after', 'missing', 'interrupt', 'reset', 'thresholds'].includes(mode));
 
 const model = 'blue-pill-proof';
 const task = 'Inspect the support queue window for the red badge.';
 const note = 'The queue opened. Check the lower pane for the badge next.';
 const heading = 'Handoff from your earlier context';
+const notice = 'Context is 70% full. Finish the step you are on, then call `blue_pill` with a handoff note (task, where you got to, next step) and end your turn.';
+const denial = 'Context is nearly full. Call blue_pill with your handoff (task, progress, next step) before any other tool.';
+const probe = 'BLUE_PILL_PROBE_ABOVE_GATE';
+const listSchedules = 'mcp__desktop__schedule_self_list';
+const thresholdResults: string[] = [];
 const followUp = 'BLUE_PILL_QUEUED_FOLLOW_UP';
 const dispatchCommitted = Promise.withResolvers<void>();
 const finishOldTurn = Promise.withResolvers<void>();
@@ -60,10 +65,29 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, async f
   const user = messages.filter((m) => m.role === 'user').at(-1);
   const last = typeof user?.content === 'string' ? user.content : user?.content.map((part) => part.text ?? '').join('') ?? '';
   const result = typeof user?.content === 'string' ? undefined : user?.content.find((part) => part.type === 'tool_result');
+  let inputTokens = 20;
   let plan: { tool?: string; input?: unknown } = {};
   if (body.stream && tools.includes('mcp__desktop__report')) {
     modelLog.push({ last, tools, messages });
-    if (result) {
+    if (mode === 'thresholds') {
+      if (result) {
+        const content = JSON.stringify(result.content);
+        thresholdResults.push(content);
+        if (content.includes(denial)) {
+          plan = { tool: 'mcp__desktop__blue_pill', input: { note } };
+        } else if (content.includes('Saved. End your turn now')) {
+          toolResult = content;
+          await finishOldTurn.promise;
+        } else if (thresholdResults.length === 1) {
+          inputTokens = 155_000;
+        }
+      } else if (last.includes(notice) || last.includes(probe) || last.includes(followUp)) {
+        plan = { tool: listSchedules, input: {} };
+      } else if (last.includes(task) && !last.includes(heading)) {
+        await dispatchCommitted.promise;
+        inputTokens = 141_000;
+      }
+    } else if (result) {
       toolResult = JSON.stringify(result.content);
       await finishOldTurn.promise;
     } else if (last.includes(task) && !last.includes(heading)) {
@@ -72,7 +96,7 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, async f
     }
   }
   const id = `toolu_blue_pill_${++callId}`;
-  const usage = { input_tokens: 20, output_tokens: 5 };
+  const usage = { input_tokens: inputTokens, output_tokens: 5 };
   const block = plan.tool ? { type: 'tool_use', id, name: plan.tool, input: {} } : { type: 'text', text: '' };
   const reply = 'No response requested.';
   const stopReason = plan.tool ? 'tool_use' : 'end_turn';
@@ -86,7 +110,7 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, async f
       ? { type: 'input_json_delta', partial_json: JSON.stringify(plan.input) }
       : { type: 'text_delta', text: reply } }),
     event('content_block_stop', { type: 'content_block_stop', index: 0 }),
-    event('message_delta', { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage }),
+    event('message_delta', { type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: usage.output_tokens } }),
     event('message_stop', { type: 'message_stop' }),
   ].join(''), { headers: { 'content-type': 'text/event-stream' } });
 } });
@@ -126,7 +150,7 @@ try {
   await transport.connect();
   await hub.request('customEndpoints.add', { endpoint: {
     id: model, name: 'Synthetic local endpoint', type: 'anthropic-messages',
-    baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id: model, name: 'Synthetic local model', capabilities: { toolUse: true } }],
+    baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id: model, name: 'Synthetic local model', capabilities: { toolUse: true, maxContextTokens: 200_000 } }],
   } });
   await hub.request('models.list', { forceRefresh: true });
   await hub.request('settings.global.update', { updates: {
@@ -147,14 +171,14 @@ try {
   const todos = new NeoTodoSessionRepository(sql);
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, effort: 'medium', place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
   const startTodo = async (title: string, instruction: string, desktopApps?: string[]) => {
-    const ask = await fromNeo('neo.ask.propose', { title, sourcePlan: null, request: instruction, ...(desktopApps ? { desktopApps } : {}) });
+    const ask = await fromNeo('neo.matter.propose', { title, sourcePlan: null, request: instruction, ...(desktopApps ? { desktopApps } : {}) });
     assert(ask.ok, JSON.stringify(ask));
     const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
-      name: 'neo.question.answer', input: { questionId: asks.listQuestions(ask.ask.id)[0]!.id, answer: 'yes' },
+      name: 'neo.question.answer', input: { questionId: asks.listQuestions(ask.matter.id)[0]!.id, answer: 'yes' },
     });
     assert(answered.ok, JSON.stringify(answered));
     const added = await fromNeo('neo.todo.add', {
-      askId: ask.ask.id, title, instruction, plan: false, after: [], target,
+      askId: ask.matter.id, title, instruction, plan: false, after: [], target,
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'never') } },
       ...(desktopApps ? { desktopApps } : {}),
     });
@@ -174,6 +198,27 @@ try {
   if (mode === 'missing')
     sql.prepare('UPDATE neo_todo_sessions SET sent_receipt = NULL WHERE todo_id = ?').run(todoId);
   dispatchCommitted.resolve();
+
+  if (mode === 'thresholds') {
+    const readContext = () => session()?.contextTracker.getContextInfo();
+    await until('reported notice-level usage', () => {
+      evidence.noticeUsage = readContext();
+      return (readContext()?.totalUsed ?? 0) >= 140_000;
+    });
+    await until('a notice in the SDK model request', () =>
+      modelLog.find(({ last }) => last.includes(notice))
+    );
+    await until('allowed schedule list after notice', () => thresholdResults[0]);
+    assert.match(thresholdResults[0]!, /schedules/);
+    await until('reported gate-level usage', () => (readContext()?.totalUsed ?? 0) >= 154_000);
+    evidence.gateUsage = readContext();
+    const trigger = await hub.request<{ messageId: string }>('message.send', {
+      sessionId: worker.id, content: probe,
+    });
+    assert(trigger.messageId);
+    const refused = await until('SDK tool result from the context gate', () => thresholdResults[1]);
+    assert(refused.includes(denial), refused);
+  }
 
   await until('blue_pill reply', () => toolResult || undefined);
   if (mode === 'missing') {
@@ -254,6 +299,13 @@ try {
     }
     const queued = await until('queued work delivered after resume', () => modelLog.find(({ last }) => last.includes(followUp)));
     assert(modelLog.indexOf(queued) > modelLog.indexOf(resumed));
+    if (mode === 'thresholds') {
+      const allowedAgain = await until('allowed schedule list in the fresh context', () => thresholdResults[3]);
+      assert.match(allowedAgain, /schedules/);
+      assert.equal(modelLog.filter(({ last }) => last.includes(notice)).length, 1);
+      assert(!modelLog.some(({ last }) => last.includes('detailed summary of the conversation')));
+      console.log('desktop-blue-pill thresholds notice=1 allowed=2 denied=1 compact=0');
+    }
     const recoveredTodos = new NeoTodoSessionRepository(app.db.getDatabase());
     assert.equal(recoveredTodos.readRef(todoId)?.id, worker.id);
     assert.equal(recoveredTodos.readSent(todoId)?.receipt?.inputId, receipt.inputId);
@@ -268,7 +320,7 @@ try {
 } finally {
   dispatchCommitted.resolve();
   finishOldTurn.resolve();
-  writeFileSync(join(run, 'evidence/desktop-blue-pill.json'), JSON.stringify({ ...evidence, toolResult, modelLog }, null, 2));
+  writeFileSync(join(run, 'evidence/desktop-blue-pill.json'), JSON.stringify({ ...evidence, toolResult, thresholdResults, modelLog }, null, 2));
   await transport.close();
   await new Promise<void>((done) => host.close(() => done()));
   await app.cleanup();
