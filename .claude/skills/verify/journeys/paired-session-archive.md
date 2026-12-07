@@ -1,0 +1,18 @@
+## Neo archives finished work on a paired daemon
+
+```bash
+VERIFY_PROOF_PREFIX=pa- bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
+  .claude/skills/verify/paired-session-archive.ts
+```
+
+The helper pairs two isolated daemons on ephemeral loopback ports and invokes
+`neo.session.archive` as a bound Neo through MCP on A. B archives the worker it
+started and returns its receipt, including the retained dirty worktree. Read
+the session and its conversation through B's RPC and check the draft on disk.
+B refuses a doing todo, a running turn, an unmarked session, and an attempt to
+forward archive beyond B. The baseline stops at the paired-device refusal and
+shows the session stayed active.
+
+`archive.json` also records the lifecycle replies through Neo on A. No model
+or provider is used. The helper shuts down both daemons before the wrapper
+saves the evidence and removes their temporary data.
