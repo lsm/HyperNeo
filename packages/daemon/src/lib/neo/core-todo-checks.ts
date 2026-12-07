@@ -14,6 +14,7 @@ import { SESSION_REUSE_PREFERENCE } from './session-reuse.ts';
 import { neoTodoWaitsOn } from './todo-dependencies.ts';
 import type {
   NeoPack,
+  NeoTodoCheckPeer,
   NeoTodoCheckResult,
   NeoTodoJudgement,
   NeoTodoWaitResult,
@@ -79,7 +80,7 @@ const admit = (superpipe({})('neo.todo.core-admission') as PipelineAPI)
     'result:refusal'
   )
   .pipe(
-    (check: CoreCheck, draft: CheckDraft, peers: readonly NeoTodo[]) => {
+    (check: CoreCheck, draft: CheckDraft, peers: readonly NeoTodoCheckPeer[]) => {
       const artifact =
         check.kind === 'evidence' && 'artifact' in check.params ? check.params.artifact : null;
       return {
@@ -99,7 +100,10 @@ const admit = (superpipe({})('neo.todo.core-admission') as PipelineAPI)
     ['refusal', 'draft', 'peers'],
     'refusal'
   )
-  .end('refusal') as (draft: CheckDraft, peers: readonly NeoTodo[]) => { refusal: string | null };
+  .end('refusal') as (
+  draft: CheckDraft,
+  peers: readonly NeoTodoCheckPeer[]
+) => { refusal: string | null };
 
 const isEvidence = (check: NeoTodoCheck | null | undefined): check is NeoTodoCheck =>
   check?.pack === 'core' && check.kind === 'evidence';
@@ -130,7 +134,8 @@ export function neoLinkExists(packs: () => readonly NeoPack[]): NeoLinkExists {
 
 export const coreTodoPolicy = {
   doneWhen,
-  refuse: (draft: CheckDraft, peers: readonly NeoTodo[] = []) => admit(draft, peers).refusal,
+  refuse: (draft: CheckDraft, peers: readonly NeoTodoCheckPeer[] = []) =>
+    admit(draft, peers).refusal,
 };
 
 export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): NeoPack {

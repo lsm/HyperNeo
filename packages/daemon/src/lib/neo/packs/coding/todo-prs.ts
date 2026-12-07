@@ -20,7 +20,12 @@ import { codingPrStillChased } from './pr-sweep.ts';
 import { codingCanonicalRepo } from './watched-repos.ts';
 import { CodingTurnPrRepository, readCodingTurnFacts } from './turn-prs.ts';
 import { codingNamedPrKeys } from './turn-owner.ts';
-import type { NeoTodoCheckResult, NeoTodoFactJudge, NeoTodoPack } from '../../pack-contract.ts';
+import type {
+  NeoTodoCheckPeer,
+  NeoTodoCheckResult,
+  NeoTodoFactJudge,
+  NeoTodoPack,
+} from '../../pack-contract.ts';
 import type { CodingPrState } from './pr-ledger.ts';
 import { neoStatusLine, type NeoStatusLine } from '../../status-codes.ts';
 import { createCodingPackTables } from './schema/coding-tables.ts';
@@ -576,7 +581,7 @@ export function createCodingTodoPolicy(
     );
   const duplicateClaim = (
     draft: Parameters<NonNullable<NeoTodoPack['refuse']>>[0],
-    peers: readonly NeoTodo[] | undefined,
+    peers: readonly NeoTodoCheckPeer[] | undefined,
     merge: boolean
   ) => {
     if (draft.check?.kind !== 'pr_merged' || !peers?.length) return null;

@@ -93,6 +93,12 @@ import {
   planNeoTodoWaits,
 } from './todo-worker-wait.ts';
 import { planNeoTurnReportSweep } from './turn-report-sweep.ts';
+import {
+  BREAKDOWN_OBSOLETE,
+  breakdownPolicy,
+  decidePlanBreakdown,
+  needsPlanBreakdown,
+} from './plan-breakdown.ts';
 import { compactBeforeReuse, planCleanWorker } from '../drivers/worker-compaction.ts';
 import { releaseNeoTodoWorkers, type WorkerCompact } from './todo-release.ts';
 import { neoTurnOrigin } from './turn-origin.ts';
@@ -1030,6 +1036,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       : { value: null };
   };
 
+  const readBreakdownReadiness = (plan: NeoTodo | null) => {
+    const policy = breakdownPolicy(plan, enabledPacks());
+    return plan && policy && needsPlanBreakdown(plan, store.listFamilyTodos(plan.askId))
+      ? policy.ready(plan)
+      : null;
+  };
+
   const claimAndDispatch = (superpipe({})('neo.todo.start') as PipelineAPI)
     .input(['todoId', 'replaced'])
     .pipe(async (todoId: string) => (await trackerHolds())[todoId] ?? null, 'todoId', 'hold')
@@ -1041,6 +1054,18 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'result:outcome'
     )
     .pipe(awaitFreeWorker, 'todoId', 'result:outcome')
+    .pipe(
+      async (id: string) => {
+        const binding = store.getTodo(id)?.breakdown;
+        if (!binding) return { value: null };
+        const ready = await readBreakdownReadiness(store.getCheckable(binding.planId));
+        return ready && 'ready' in ready && ready.revision === binding.revision
+          ? { value: null }
+          : fail('breakdown_design_not_ready');
+      },
+      'todoId',
+      'result:outcome'
+    )
     .pipe(
       (todoId: string, hold: string | null) =>
         deps.write(neoTodoRunnerWrites, { method: 'claim', args: [todoId, Date.now(), hold] }),
@@ -1352,7 +1377,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         return null;
       }
       const now = Date.now();
-      const patch = planNeoTodoSettled(todo, settled);
+      const patch =
+        todo.breakdown && settled.status === 'reported' ? null : planNeoTodoSettled(todo, settled);
       return patch ? neoTodoCard(store.updateTodo(todo, patch, now), ask) : null;
     },
     anchorFollow: (id, at) => sessions.recordFollowAnchor(id, at),
@@ -2396,6 +2422,37 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     deps.changed
   );
 
+  const reconcileBreakdown = (superpipe({})('neo.plan.breakdown') as PipelineAPI)
+    .input(['plan', 'jobs'])
+    .pipe(readBreakdownReadiness, 'plan', 'ready')
+    .pipe(decidePlanBreakdown, ['ready', 'jobs'], 'decision')
+    .pipe(
+      async ({ add, remove }: ReturnType<typeof decidePlanBreakdown>, plan: NeoTodo | null) => {
+        for (const job of remove) {
+          const refusal = await stop(job, true);
+          if (refusal) throw new Error(refusal);
+          const now = Date.now();
+          const current = store.getTodo(job.id);
+          if (current && current.state !== 'done')
+            await recompute(
+              current,
+              { state: 'removed', reason: BREAKDOWN_OBSOLETE, finishedAt: now },
+              now
+            );
+        }
+        if (!add || !plan) return;
+        const context = breakdownPolicy(plan, enabledPacks())?.breakdownBrief?.(plan, add);
+        const instruction = `${context ?? plan.evidence ?? ''}\nDraft the implementation steps. Use report (or message.send to the assigning Neo) with kind done and steps: [{title, instruction, doneWhen, check, after}]. From Bash use hyperneo send <neo> --breakdown '<steps JSON>' "Drafted implementation steps". Use at most 20 steps. Use check: {pack, kind, params} and up to 20 zero-based indexes in after. The daemon attaches each step to the plan. Stop after drafting.`;
+        if (
+          await store.write('queueBreakdown', plan.id, add, plan.updatedAt, instruction, Date.now())
+        )
+          deps.changed();
+      },
+      ['decision', 'plan'],
+      'stored'
+    )
+    .endAsync('stored') as (plan: NeoTodo | null, jobs: readonly NeoTodo[]) => Promise<void>;
+
   return {
     start,
     retarget: moves.retarget,
@@ -2481,7 +2538,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (!healthByDaemon.has(key)) healthByDaemon.set(key, readDriverHealth(ask, daemon));
         return healthByDaemon.get(key)!;
       };
-      for (const listed of await store.read('listCheckable')) {
+      const checkable = await store.read('listCheckable');
+      const jobs = await store.read('listLiveBreakdowns');
+      const plans = new Set(checkable.filter((todo) => todo.plan).map(({ id }) => id));
+      for (const job of jobs) if (job.breakdown) plans.add(job.breakdown.planId);
+      for (const id of plans)
+        await reconcileBreakdown(
+          store.getCheckable(id),
+          jobs.filter(({ breakdown }) => breakdown?.planId === id)
+        ).catch((error) => warn('Plan breakdown pending', error));
+      for (const listed of checkable) {
         await followLimit(listed.id, health).catch((error) =>
           warn('Todo limit wait pending', error)
         );

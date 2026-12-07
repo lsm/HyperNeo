@@ -57,6 +57,8 @@ export type NeoPlanReadiness =
   | { ready: true; revision: string }
   | { reason: string; terminal?: true };
 
+export type NeoTodoCheckPeer = Pick<NeoTodo, 'id' | 'state' | 'check' | 'title'>;
+
 export interface NeoTodoPack {
   wait?: {
     accepts(condition: NeoTodoCheck, todoId: string): boolean;
@@ -82,12 +84,12 @@ export interface NeoTodoPack {
   refuse?(
     draft: Pick<NeoTodo, 'check' | 'instruction'> &
       Partial<NeoTodoRepositoryDraft> & { boundWorker?: boolean },
-    peers?: readonly NeoTodo[],
+    peers?: readonly NeoTodoCheckPeer[],
     scope?: NeoTodoPolicyScope
   ): string | null;
   record?(
     draft: Pick<NeoTodo, 'check' | 'instruction'> & { id?: string },
-    peers?: readonly NeoTodo[]
+    peers?: readonly NeoTodoCheckPeer[]
   ): string | null;
 }
 

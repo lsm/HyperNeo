@@ -24320,6 +24320,70 @@
             "minLength": 1,
             "type": "string"
           },
+          "steps": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "after": {
+                  "items": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "maxItems": 20,
+                  "type": "array"
+                },
+                "check": {
+                  "properties": {
+                    "kind": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "pack": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "params": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "pack",
+                    "kind",
+                    "params"
+                  ],
+                  "type": "object"
+                },
+                "doneWhen": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "instruction": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "instruction",
+                "doneWhen",
+                "check",
+                "after"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          },
           "text": {
             "minLength": 1,
             "type": "string"
@@ -24443,6 +24507,23 @@
             "required": [
               "kind",
               "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "recorded",
+                "type": "string"
+              },
+              "todoId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "todoId"
             ],
             "type": "object"
           }

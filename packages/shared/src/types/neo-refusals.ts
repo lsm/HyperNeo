@@ -74,6 +74,18 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'Another start already claimed this card. Read the card with neo.snapshot and wait for that start to finish instead of starting it again.',
   already_started:
     'This card already has a working session. Use neo.work.continue to send it more instructions instead of starting it again.',
+  breakdown_worker_required:
+    'Send draft steps from the assigned breakdown worker to the Neo session that owns the matter.',
+  no_live_breakdown:
+    'This worker has no active breakdown job for this matter. Use the worker assigned to the current design.',
+  breakdown_revision_changed:
+    'The design is no longer ready at the revision this worker was assigned. Wait for the breakdown job for the current ready design.',
+  breakdown_changed_or_steps_exist:
+    'The job or plan changed while the draft was being recorded, or the plan already has steps. Read the current matter before submitting again.',
+  breakdown_design_not_ready:
+    'This breakdown can start once the design is ready at the job’s recorded revision. Wait for the scheduler to recheck it.',
+  invalid_plan_step_dependencies:
+    'Use distinct zero-based indexes for dependencies within the submitted step list.',
   ambiguous_target_agent:
     'More than one agent owns that session, so the target is ambiguous. Propose the work against one specific agent session.',
   approval_expired:
