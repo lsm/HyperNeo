@@ -4,6 +4,7 @@ import './lib/theme.ts';
 import { render } from 'preact';
 import { App } from './App.tsx';
 import { PairPage } from './components/pairing/PairPage.tsx';
+import { SetupPage } from './components/pairing/SetupPage.tsx';
 import { connectionManager } from './lib/connection-manager.ts';
 import { commandRegistry } from './lib/command-registry.ts';
 import { SPACE_COMMANDS } from './lib/space-commands.ts';
@@ -18,9 +19,12 @@ declareExtensionNav(spaceNav);
 registerRouteExtension(spaceRoutes);
 commandRegistry.registerAll(SPACE_COMMANDS);
 
-void loadWebExtensions(() => connectionManager.getHub(), {
-  space: () => import('./lib/space-web-extension.ts').then((m) => m.spaceWebExtension),
-});
+const openingSetup = location.pathname === '/setup' && !!location.hash;
+if (!openingSetup) {
+  void loadWebExtensions(() => connectionManager.getHub(), {
+    space: () => import('./lib/space-web-extension.ts').then((m) => m.spaceWebExtension),
+  });
+}
 
 if ('scrollRestoration' in history) {
   history.scrollRestoration = 'manual';
@@ -33,6 +37,7 @@ if (!root) {
 }
 
 function renderApp() {
+  if (openingSetup) return render(<SetupPage />, root!);
   if (location.pathname === '/pair') return render(<PairPage />, root!);
   void fetch('/ws', { credentials: 'same-origin', cache: 'no-store' })
     .then((response) => render(response.status === 401 ? <PairPage /> : <App />, root!))
