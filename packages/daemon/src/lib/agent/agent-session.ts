@@ -71,7 +71,7 @@ import { createDatabaseOperationCatalog } from '../operations/database-catalog.t
 import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
 import { todoWorkerReportTarget } from '../desktop/opt-in.ts';
-import { formatHandoff } from '../desktop/context-handoff.ts';
+import { formatHandoff, supportsDesktopHandoff } from '../desktop/context-handoff.ts';
 import {
   desktopContextHandoffReads,
   desktopContextHandoffWrites,
@@ -235,7 +235,10 @@ import {
   AskUserQuestionHandler,
   type AskUserQuestionHandlerContext,
 } from './ask-user-question-handler.ts';
-import { runContextBudgetReevaluation } from './context-budget-enforcement.ts';
+import {
+  runContextBudgetReevaluation,
+  type DesktopContextBudget,
+} from './context-budget-enforcement.ts';
 import { ContextTracker } from './context-tracker.ts';
 import {
   EventSubscriptionSetup,
@@ -575,6 +578,7 @@ export class AgentSession
   private _isCleaningUp = false;
   private pendingResumeSessionAt: string | undefined;
 
+  private desktopBudget: DesktopContextBudget = { noticed: false, gated: false };
   private contextBudgetReevaluationQueue: Promise<void> = Promise.resolve();
   private reconcileTimer: ReturnType<typeof setInterval> | null = null;
   private reconcilerProvisioned = false;
@@ -1569,6 +1573,18 @@ export class AgentSession
     }
   }
 
+  get desktopContextBudget(): DesktopContextBudget | undefined {
+    return supportsDesktopHandoff(this.session) ? this.desktopBudget : undefined;
+  }
+
+  resetDesktopContextBudget(): void {
+    const desktop = this.desktopContextBudget;
+    if (!desktop) return;
+    if (desktop.noticeId) this.messageQueue.remove(desktop.noticeId);
+    this.desktopBudget = { noticed: false, gated: false };
+    this.contextTracker.clearUsage();
+  }
+
   async startFreshContext(): Promise<void> {
     if (isOxapHarness(this.session.config.harness)) {
       const owner = await acquireContextClearBoundary(this.session.id);
@@ -1582,10 +1598,17 @@ export class AgentSession
     const reset = await this.resetQuery({ restartQuery: false });
     if (!reset.success) await this.lifecycleManager.stop({ catchQueryErrors: true });
     await this.retirePastSdkContext();
+    const desktop = this.desktopContextBudget;
+    const metadata = desktop ? { ...this.session.metadata, lastContextInfo: undefined } : undefined;
     await this.db.updateSession(this.session.id, {
       sdkSessionId: undefined,
       sdkOriginPath: undefined,
+      ...(metadata && { metadata }),
     });
+    if (metadata) {
+      this.session.metadata = metadata;
+      this.resetDesktopContextBudget();
+    }
     this.session.sdkSessionId = undefined;
     this.session.sdkOriginPath = undefined;
   }
@@ -1598,11 +1621,17 @@ export class AgentSession
       const brief = await this.db.gateway.call(desktopContextHandoffReads, 'readBrief', {
         sessionId: id,
       });
-      if (!brief)
+      if (!brief) {
+        const desktop = this.desktopContextBudget;
+        if (desktop?.gated) {
+          desktop.gated = false;
+          desktop.handoffUnavailable = true;
+        }
         return {
           accepted: false as const,
           reason: 'The dispatched brief could not be identified. Continue in this context.',
         };
+      }
       if (!sourceSdkId || this.stateManager.getState().status !== 'processing')
         return { accepted: false as const, reason: 'A handoff requires an active SDK turn.' };
 
@@ -2535,6 +2564,7 @@ export class AgentSession
       const run = runContextBudgetReevaluation({
         session: this.session,
         trackerInfo,
+        getDesktopContextBudget: () => this.desktopContextBudget,
         resolveModelInfo: () =>
           this.resolveSessionModelInfoWithRetry(queueClearEpochAtStart, userInterruptEpochAtStart),
         limitRecoveryPending: this.isLimitRecoveryPending(),

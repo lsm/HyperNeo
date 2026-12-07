@@ -33,6 +33,10 @@ export class ContextTracker {
     return this.currentContextInfo;
   }
 
+  clearUsage(): void {
+    this.currentContextInfo = null;
+  }
+
   restoreFromMetadata(savedContext: ContextInfo): void {
     this.currentContextInfo = savedContext;
   }

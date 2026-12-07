@@ -24,6 +24,9 @@ function extractParentToolUseId(content: string | MessageContent[]): string | nu
   return toolResult?.tool_use_id ?? null;
 }
 
+export const DESKTOP_CONTEXT_NOTICE =
+  'Context is 70% full. Finish the step you are on, then call `blue_pill` with a handoff note (task, where you got to, next step) and end your turn.';
+
 export const COMPACT_SUMMARY_COMMAND =
   '/compact Keep the summary near 2,000 tokens, with only the goal, the state reached, open steps, and the last observation.';
 

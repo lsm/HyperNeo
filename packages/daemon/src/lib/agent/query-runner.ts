@@ -47,7 +47,7 @@ import {
   drainDeliveryWaitersOnTerminalSDKMessage,
   MessageDeliveryTerminalTurnError,
 } from './message-delivery.ts';
-import { isCompactCommand, type MessageQueue } from './message-queue.ts';
+import { DESKTOP_CONTEXT_NOTICE, isCompactCommand, type MessageQueue } from './message-queue.ts';
 import { isNetworkUnreachableError } from './network-outage-pause.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
 import { QueryAttemptRegistry, type QueryAttemptToken } from './query-attempt-token.ts';
@@ -2635,7 +2635,9 @@ export class QueryRunner {
       const startsDaemonTurn =
         isInternal &&
         promptText !== undefined &&
-        (isCompactCommand(promptText) || promptText === TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE);
+        (isCompactCommand(promptText) ||
+          promptText === DESKTOP_CONTEXT_NOTICE ||
+          promptText === TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE);
 
       if (startsDaemonTurn && stateManager.getState().status !== 'processing') {
         await stateManager.setProcessing(queuedMessage.uuid ?? 'unknown', 'initializing');
