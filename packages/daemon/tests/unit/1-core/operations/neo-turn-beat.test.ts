@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createNeoAttentionRound } from '../../../../src/lib/neo/attention/round.ts';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
 import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
 import {
@@ -108,6 +109,47 @@ describe('the Neo turn list beat and one-day card', () => {
   };
   const fail = (id: string, at: number) =>
     store.updateTodo(store.getTodo(id)!, { state: 'blocked', blockedBy: 'failure' }, at);
+
+  test('a sweep arriving during a round keeps the pending settled trigger', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const run = gatewayFor(db).run.bind(gatewayFor(db));
+    let reading = false;
+    const round = createNeoAttentionRound({
+      sessions,
+      packs: () => [],
+      limits: () => ({ running: 6, perGroup: 3 }),
+      turns: neoTurnEffects(store, run),
+      messages: async () => {
+        if (!reading) {
+          reading = true;
+          entered.resolve();
+          await release.promise;
+        }
+        return [];
+      },
+      session: () => ROOT,
+      busy: () => true,
+      now: () => T0,
+      write: run,
+      failed: (error) => {
+        throw error;
+      },
+    });
+    const first = round.trigger('sweep');
+    await entered.promise;
+    add('todo-1');
+    const settled = round.trigger('settled');
+    const sweepAgain = round.trigger('sweep');
+    release.resolve();
+    await Promise.all([first, settled, sweepAgain]);
+    const queued = db
+      .prepare(
+        "SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'mailbox'"
+      )
+      .all();
+    expect(queued).toEqual([{ text: expect.stringContaining('(todo-1): it has no instruction') }]);
+  });
 
   test('a step that fails wakes Neo on the next beat while prompts keep showing the list', async () => {
     add('todo-1');

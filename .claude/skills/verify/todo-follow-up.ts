@@ -173,7 +173,7 @@ try {
   const delivered = mailbox();
   (evidence.checks as unknown[]).push({ name: 'turn list after two pack sweeps', delivered });
   assert.equal(delivered.length, 1, 'two sweeps queue one turn list for Neo');
-  assert(delivered[0]!.text.startsWith('Steps waiting on your next move (1):'));
+  assert(delivered[0]!.text.startsWith('# Neo attention round'));
   assert.match(
     delivered[0]!.text,
     /Todo "plan-ask step" \(plan-step\): it has no follow-up todo.*neo.todo.add/

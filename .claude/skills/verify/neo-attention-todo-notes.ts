@@ -169,9 +169,9 @@ try {
     'Todo "unapproved-step" (unapproved-step) cannot start: it was not approved. Review it with neo.todo.read.';
   const first = await pass('two sweeps at the start', 0, () => service!.sweepPacks());
   assert.equal(first.wakes.length, 1, 'the finished ask and the failed start share one list');
-  assert(first.wakes[0]!.startsWith('Steps waiting on your next move (2):'));
+  assert(first.wakes[0]!.startsWith('# Neo attention round'));
   assert(first.wakes[0]!.includes(finished));
-  assert(first.wakes[0]!.includes('- Todo "interrupted-step" (interrupted-step): it failed;'));
+  assert(first.wakes[0]!.includes('- Todo "interrupted-step" (interrupted-step): it failed ('));
   assert.deepEqual(first.digest, [unapproved], 'the unapproved todo is one digest line');
   assert(![...first.wakes, ...first.digest].some((text) => text.includes('confirmed-step')));
 

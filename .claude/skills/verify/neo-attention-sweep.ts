@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages/daemon/src/lib/internal-event-bus.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -24,6 +26,8 @@ Date.now = () => clock;
 const evidence: Record<string, unknown> = { checks: [] };
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let service: ReturnType<typeof createNeoService> | undefined;
+let transport: WebSocketClientTransport | undefined;
+const hub = new MessageHub({ defaultSessionId: 'global' });
 try {
   app = await createDaemonApp({
     config: {
@@ -56,7 +60,7 @@ try {
     new Date(at).toISOString(),
     new Date(at).toISOString(),
     'active',
-    '{}',
+    JSON.stringify({ queryMode: 'manual' }),
     '{}'
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
@@ -237,15 +241,46 @@ try {
   assert.equal(afterSettle.length, 1, 'a settled Neo gets one round even if already busy again');
   assert(afterSettle[0]?.includes(`${entry('settled-step')}it has no instruction`));
   assert(!afterSettle[0]?.includes('(design-only)'), 'a recently told step does not repeat');
-  (evidence.checks as unknown[]).push({ name: 'settled Neo resumes before delivery', afterSettle });
+  const { uuid } = db.prepare(`
+    SELECT json_extract(payload, '$.messageUuid') AS uuid FROM job_queue
+    WHERE queue = 'mailbox' AND json_extract(payload, '$.message.message.content') = ?
+  `).get(afterSettle[0]) as { uuid: string };
+  db.prepare(`
+    UPDATE job_queue SET status = 'completed' WHERE queue = 'mailbox'
+      AND json_extract(payload, '$.messageUuid') != ?
+  `).run(uuid);
+  transport = new WebSocketClientTransport({
+    url: `ws://127.0.0.1:${app.server.port}/ws`,
+    createSocket: (url) => createLocalSocket(url),
+  });
+  hub.registerTransport(transport);
+  await transport.connect();
+  app.jobProcessor.start();
+  const deadline = performance.now() + 10_000;
+  while (app.db.getSDKMessageRepo().getUserSendStatus(root, uuid) !== 'deferred') {
+    assert(performance.now() < deadline, 'the settled round did not reach the deferred message list');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  await app.jobProcessor.stop();
+  const deferred = await hub.request<{ total: number; messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: root, status: 'deferred' }
+  );
+  assert.equal(deferred.total, 1);
+  assert.equal(deferred.messages[0]?.uuid, uuid);
+  assert.equal(deferred.messages[0]?.text, afterSettle[0]);
+  (evidence.checks as unknown[]).push({ name: 'settled Neo resumes before delivery', deferred });
+
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
   evidence.error = String(error);
   throw error;
 } finally {
+  await transport?.close();
+  hub.cleanup();
   await service?.dispose();
   await app?.cleanup();
+  evidence.resourcesStopped = true;
   Date.now = realNow;
   writeFileSync(
     join(run, 'evidence/neo-attention-sweep.json'),

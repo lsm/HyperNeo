@@ -20,11 +20,10 @@ On a real daemon, driving its Neo refresh and attention sweep:
   puts it on Neo's list once as "it failed", and Neo removes it.
 - A worker blocker (seeded as the final-line blocker leaves it, with a stopped
   worker) that Neo leaves for two hours gets no card; it is on Neo's
-  list as "it waits on an answer and no card is open".
+  list as "its worker failed or needs the human".
 - After old daemon cards are answered, only the failed todo still Neo's and
   the continued check-only step ("it has no instruction") are on the list.
-  The failed todo stays there each time the list is shown, with no one-day
-  card while it has been Neo's again for less than a day.
+  The failed todo repeats without an overdue card in the first day.
 
 Evidence is `result.json` and `proof.log`. This proves the stored rows and the
 lists queued for Neo, not how Neo words its turn.

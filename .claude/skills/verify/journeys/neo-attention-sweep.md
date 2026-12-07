@@ -1,8 +1,9 @@
 # The sweep lists every todo only Neo can move (Wire)
 
 Use shared isolation and cleanup in `../SKILL.md`. This proof boots one fresh
-synthetic daemon on an ephemeral loopback port with the job processor stopped,
-so no model, provider, browser or external HTTP is used.
+synthetic daemon on an ephemeral loopback port. It pauses the job processor
+while inspecting queued messages, then starts it for deferred admission. It
+uses no model, provider, browser or external HTTP.
 
 ```bash
 bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
@@ -14,7 +15,7 @@ pack sweep (`NeoService.sweepPacks`) twice at each time, with a controlled
 clock. Observe `neo-attention-sweep.json` and the mailbox queue it reads:
 
 - a failed todo with an idle worker and no card is one line, "it failed", on
-  one "Steps waiting on your next move" list, with no per-step wake; the
+  one "Neo attention round" message, with no per-step wake; the
   unchanged list returns an hour later;
 - a failed todo under an open card and a finished plan step are not on the
   list;
@@ -29,5 +30,11 @@ clock. Observe `neo-attention-sweep.json` and the mailbox queue it reads:
   check passes. Its open sign-off card takes it off Neo's list. A design-only
   plan with no steps has no implementation-step gap.
 
-This does not show the list being consumed by a model turn, the pack `waiting`
+A fresh step waits on a busy session. A worker idle signal does not wake Neo.
+The main session's idle signal queues one deferred P3 round even if that session
+has resumed processing. Repeating the signal adds no second wake. The helper
+observes one deferred message with its P3 text through the authenticated session
+messages RPC.
+
+This does not show the round being consumed by a model turn, the pack `waiting`
 answer on a real pull request, or status from an external driver.

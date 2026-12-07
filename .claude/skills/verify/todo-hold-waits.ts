@@ -262,7 +262,7 @@ try {
   assert.equal((await read('closed')).approvedAt, null);
   assert.equal(todos.getTodo('closed')?.wait?.failed?.url, url(4));
   assert.equal(closed().length, 1, 'the unapproved failed wait reaches Neo on the list');
-  assert.match(closed()[0], /Steps waiting on your next move/);
+  assert.match(closed()[0], /# Neo attention round/);
   assert.match(closed()[0], /\(closed\): its wait condition failed/);
   assert(!notices('mailbox').some((text) => text.includes('-missing)')));
   await edit('closed');

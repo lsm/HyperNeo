@@ -8,13 +8,11 @@ import { neoAskPlanGap } from '../todo-follow-up.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
 import { type NeoStepFacts, nextStepOwner } from './owner.ts';
-import type { NeoTurnEffects } from './turn-beat.ts';
+import { type NeoTurnEffects, planNeoTurnCards } from './turn-beat.ts';
 import {
   type NeoTurnEntry,
   type NeoTurnTold,
   neoTurnList,
-  neoTurnTimes,
-  planNeoTurnEscalation,
   planNeoTurnList,
   planNeoTurnTold,
   renderNeoTurnList,
@@ -166,7 +164,11 @@ export function createNeoAttentionSweep(deps: {
   const turns = deps.turns;
   return (superpipe({})('neo.attention.sweep') as PipelineAPI)
     .input(['now'])
-    .pipe(() => deps.sessions.read('neoStepFacts', { includeFinishedAsks: true }), 'now', 'facts')
+    .pipe(
+      () => deps.sessions.read('neoStepFacts', { includeFinishedAsks: !!turns }),
+      'now',
+      'facts'
+    )
     .pipe((facts: Facts, now: number) => readNeoSteps(facts, deps, now), ['facts', 'now'], 'steps')
     .pipe(
       (now: number, steps: NeoStepRow[]) =>
@@ -187,28 +189,12 @@ export function createNeoAttentionSweep(deps: {
     )
     .pipe(
       async (steps: NeoStepRow[], facts: Facts, now: number) =>
-        neoTurnListOf(steps, facts, now, await deps.messages?.(now)),
+        turns ? neoTurnListOf(steps, facts, now, await deps.messages?.(now)) : [],
       ['steps', 'facts', 'now'],
       'turnList'
     )
     .pipe(async () => (await turns?.told()) ?? [], 'now', 'told')
-    .pipe(
-      (list: NeoTurnEntry[], steps: NeoStepRow[], told: NeoTurnTold[], now: number) =>
-        planNeoTurnEscalation(
-          list.map((entry) => ({
-            ...entry,
-            woken: neoTurnTimes(entry, told),
-            since: Math.max(
-              entry.since,
-              steps.find((step) => step.todo.id === entry.id)?.todo.updatedAt ?? 0
-            ),
-          })),
-          new Set(),
-          now
-        ),
-      ['turnList', 'steps', 'told', 'now'],
-      'due'
-    )
+    .pipe(planNeoTurnCards, ['turnList', 'steps', 'told', 'now'], 'due')
     .pipe(
       async (
         events: NeoAttentionEvent[],
