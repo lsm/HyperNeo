@@ -884,6 +884,30 @@ export function claudeTurnEnded(entry: ClaudeTranscriptEntry): boolean {
   return typeof stop === 'string' && stop !== 'tool_use';
 }
 
+export function claudeReceiptTurn(
+  lines: readonly string[],
+  receipt: ClaudeReceipt | undefined,
+  cliSessionId: string
+): ClaudeTranscriptEntry[] | undefined {
+  if (!receipt || receipt.executionId !== cliSessionId) return [];
+  const start = lines.findIndex((line) => parseClaudeEntry(line)?.uuid === receipt.inputId);
+  if (start < 0) return undefined;
+  const input = parseClaudeEntry(lines[start]);
+  if (!input || input.type !== 'user' || input.isSidechain || claudeInputText(input) === null)
+    return [];
+  const rows: ClaudeTranscriptEntry[] = [];
+  const window = lines.slice(start + 1).filter((line) => line.trim());
+  for (const [index, line] of window.entries()) {
+    const entry = parseClaudeEntry(line);
+    if (!entry) return index === window.length - 1 ? undefined : [];
+    if (entry.isSidechain === true || entry.type === 'attachment') continue;
+    if (claudeInputText(entry) !== null) return rows;
+    if (entry.type === 'assistant' && claudeTurnEnded(entry)) return rows;
+    rows.push(entry);
+  }
+  return undefined;
+}
+
 export function claudeInputEvidence(
   lines: readonly string[],
   receipt: ClaudeReceipt,
@@ -1050,6 +1074,22 @@ async function awaitClaudeInput<T>(
     if (found !== undefined || poll >= DELIVERY_POLLS) return found;
     await deps.sleep(DELIVERY_POLL_MS);
   }
+}
+
+export async function awaitClaudeReceiptTurn(
+  record: ClaudeTranscriptLocation & { cliSessionId: string },
+  receipt: ClaudeReceipt | undefined,
+  deps: Pick<ClaudeDesktopAdapterDeps, 'projectsDir' | 'sleep'>
+): Promise<ClaudeTranscriptEntry[]> {
+  if (!receipt || receipt.executionId !== record.cliSessionId) return [];
+  const path = await locateClaudeTranscript(deps.projectsDir, record);
+  if (!path) return [];
+  const rows = await awaitClaudeInput(
+    async () => (await readTailLines(path, TRANSCRIPT_TAIL_BYTES)).lines,
+    (lines) => claudeReceiptTurn(lines, receipt, record.cliSessionId),
+    deps
+  );
+  return rows ?? [];
 }
 
 async function relayClaudeMessage(

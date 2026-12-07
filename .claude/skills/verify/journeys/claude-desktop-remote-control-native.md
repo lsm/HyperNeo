@@ -32,3 +32,19 @@ omit non-native tool calls and assistant prose.
 
 Use the [isolated quit replay](claude-desktop-wake-recovery.md) to check the
 existing HyperNeo behavior at the operation boundary.
+
+## Exercise the receipt reader before wiring it into Open
+
+Run the production probe through an isolated inbox with captured Desktop tool
+rows. This checks receipt delivery, a tool result written after the input, and
+a late result from another request. It also checks the switch and retry outcomes.
+
+```bash
+TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
+  /absolute/fresh/evidence-directory packages/daemon/scripts/verify-claude-remote-control.ts
+```
+
+Expect two read requests, an on result for a matching tool call, unavailable
+for the mismatched late result, and accepted and refused switch results. The
+proof creates no Desktop sessions or provider turns. The Open operation still
+uses its existing reader in this slice.
