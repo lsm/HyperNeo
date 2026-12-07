@@ -41,7 +41,8 @@ browser join, bound at birth to a key the browser makes with WebCrypto Ed25519. 
 join routes admit (loopback HTTP or HTTPS) is a secure context, so `crypto.subtle` is
 there; the private key is generated non-extractable, and `exportKey('raw')` gives the
 32-byte public key the daemon's `verifySignature` expects (`pair-request-v2.ts`), with no
-new web dependency. The browser keeps the private key in memory, polls
+new web dependency. WebCrypto Ed25519 ships in Chrome and Edge 137, Firefox 129 and Safari 17;
+an older browser gets a page that says it is too old and points to `hyperneo open --print`. The browser keeps the private key in memory, polls
 for its state, and completes once approved with a signed join proof over
 `join-complete:<requestId>:<bindNonce>:<secretHash>`, where `secretHash` is the SHA-256 of
 the device secret the browser made (see Safety); the phone proof (`proofMessage` in
@@ -269,6 +270,7 @@ Acceptance:
 | New daemon, `hyperneo open` | the setup link grants the owner |
 | Forty join requests and forty bad completions in a minute | the cap holds; `hyperneo pair` codes still redeem |
 | One address makes forty join requests in a minute while another browser asks | the first address holds at most 2 open requests; the other browser gets a request and joins |
+| A browser without WebCrypto Ed25519 opens the join page | no request; the page says the browser is too old and points to `hyperneo open --print` |
 | Someone with the QR code polls the request many times | the requester's own polls still succeed |
 | Two browsers join through the same real HTTPS proxy; one uses up its per-address cap | the other still makes a request and joins |
 | A grant commits but the completion response never reaches the browser | a retry with the same key within 90 s signs in with one device row; after expiry `hyperneo devices` shows an unused device with no last seen time and `hyperneo devices revoke` removes it |
