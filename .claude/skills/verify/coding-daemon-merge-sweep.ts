@@ -160,6 +160,7 @@ try{
  } else if (planCheck) {
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
    const starts: string[] = [];
+   const titles: unknown[] = [];
    const model = 'claude-sonnet-4-6';
    const seedModels = () => setModelsCache(new Map([['global', [{ id: model, provider: 'anthropic', available: true }]]]));
    seedModels();
@@ -183,9 +184,11 @@ try{
        const attempt = caller.planCheckAttempt;
        assert(attempt);
        starts.push(attempt);
+       titles.push(input.title);
        if (starts.length === 2) assert.deepEqual(await send(attempt, 'fail'), recorded);
-       if (starts.length === 3) assert.deepEqual(await send(attempt, 'pass'), recorded);
-       return { ok: false, reason: 'synthetic start response lost' };
+       if (starts.length === 3) return { ok: false, reason: 'unsupported_model', detail: 'The checker model was removed.', notSent: true };
+       if (starts.length === 4) assert.deepEqual(await send(attempt, 'pass'), recorded);
+       return { ok: false, reason: 'unreachable', detail: 'Synthetic start response lost.' };
      } } : entry
    )));
    installWorkerFixture();
@@ -213,6 +216,7 @@ try{
    publish();
    await refresh();
    assert.equal(starts.length, 1, 'the daemon must start a checker after the design merges');
+   assert.match(String(titles[0]), /^HyperNeo .+ 1$/);
    const readPlan = async () => {
      const { entry } = await hub.request<{ entry: { todos: NeoTodo[] } }>(
        'operation.invoke', { name: 'neo.ask.read', input: { askId: 'check-ask' } }
@@ -280,6 +284,21 @@ try{
    assert.equal(starts.length, 2);
    await refresh();
    assert.equal(wakeCount('plan_check_failed'), 1);
+   setModelsCache(new Map());
+   assert.deepEqual(await recheck('No model is configured'), { accepted: false, reason: 'plan_check_model_unavailable' });
+   assert.equal(starts.length, 2);
+   assert.equal((await attempt()).outcome, 'silent');
+   assert.match((await attempt()).notes, /No usable checker model/);
+   assert.equal(wakeCount('plan_check_silent'), 2);
+   seedModels();
+   assert.deepEqual(await recheck('The provider is back'), { accepted: false, reason: 'plan_check_start_refused' });
+   assert.equal(starts.length, 3);
+   assert.equal((await attempt()).outcome, 'silent');
+   assert.match((await attempt()).notes, /checker model was removed/);
+   assert.equal(wakeCount('plan_check_silent'), 3);
+   await refresh();
+   assert.equal(starts.length, 3, 'confirmed refusals wait for an explicit retry or changed steps');
+   assert.equal(wakeCount('plan_check_silent'), 3);
    const edited = await invokeOperation(original, 'neo.todo.edit', { todoId: 'check-step', instruction: 'Preserve key semantics and check expiry' },
      { source: 'internal', role: 'neo', sessionId: root });
    assert(edited.kind === 'completed' && edited.value.ok, JSON.stringify(edited));
@@ -290,7 +309,7 @@ try{
    assert.equal(third.outcome, 'pass');
    assert.notEqual(third.key.fingerprint, second.key.fingerprint);
    assert.deepEqual(await send(third.id, 'fail'), rejected);
-   assert.equal(starts.length, 3);
+   assert.equal(starts.length, 4);
    const card = await invokeOperation(original, 'neo.question.ask', {
      kind: 'choice', askId: 'check-ask', todoId: 'check-plan', text: 'Sign the implementation plan?',
      options: ['Sign'], signoff: true, todos: ['check-step'],
@@ -298,7 +317,7 @@ try{
    assert(card.kind === 'completed' && card.value.ok, JSON.stringify(card));
    const subject = neo.todos.getQuestion(card.value.question.id)?.subject;
    assert.equal(subject?.attempt, third.id);
-   evidence.planChecker = { starts: starts.length, attempts: [first, second, third], card: subject, oldListenerClosed, wakes: { silent: wakeCount('plan_check_silent'), failed: wakeCount('plan_check_failed') } };
+   evidence.planChecker = { starts: starts.length, titles, attempts: [first, second, third], card: subject, oldListenerClosed, wakes: { silent: wakeCount('plan_check_silent'), failed: wakeCount('plan_check_failed') } };
    evidence.verified = true;
  } else if (planBreakdown) {
    rejectSignoff = false;
