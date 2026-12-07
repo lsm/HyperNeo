@@ -58,7 +58,7 @@ function setup(
     db.prepare('SELECT answer, answered_at AS answeredAt FROM goal_questions WHERE id = ?').get(id);
   const cards = () =>
     store
-      .listQuestionsForAsks(store.listGoalMatters(goal.id).map((item) => item.id))
+      .listQuestionsForMatters(store.listGoalMatters(goal.id).map((item) => item.id))
       .filter((card) => card.state === 'open');
   return {
     db,

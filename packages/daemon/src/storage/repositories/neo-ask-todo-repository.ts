@@ -1,5 +1,5 @@
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
-import { readNeoConversationAskIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
+import { readNeoConversationMatterIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import {
   NEO_REMOVED_PREREQUISITE,
@@ -473,8 +473,8 @@ export class NeoAskTodoRepository {
     ]);
     const matters = resolved.slice(0, listed.length);
     const ids = matters.map((matter) => matter.id);
-    const todos = this.listTodosForAsks(ids);
-    const questions = this.listQuestionsForAsks(ids);
+    const todos = this.listTodosForMatters(ids);
+    const questions = this.listQuestionsForMatters(ids);
     const attention = new Set([
       ...todos
         .filter((todo) => !['done', 'removed'].includes(todo.state))
@@ -490,7 +490,7 @@ export class NeoAskTodoRepository {
     const root = conversation?.id ? `neo:${conversation.id}` : null;
     return {
       matters,
-      inConversation: conversation ? readNeoConversationAskIds(this.db, root, ids) : undefined,
+      inConversation: conversation ? readNeoConversationMatterIds(this.db, root, ids) : undefined,
       answeredCards: conversation?.readAnswers ? this.recentAnswers(root) : undefined,
       queueTopics: Object.fromEntries(
         resolved
@@ -539,7 +539,7 @@ export class NeoAskTodoRepository {
     return {
       asks,
       todos: [...new Map(todos.map((todo) => [todo.id, todo])).values()],
-      questions: this.listQuestionsForAsks(asks.map((ask) => ask.id)),
+      questions: this.listQuestionsForMatters(asks.map((ask) => ask.id)),
       topics: readNeoTopicCounts(this.db, Date.now() - 30 * 24 * 60 * 60 * 1000),
       ...(withUnanswered ? { unanswered: this.listUnansweredInputs() } : {}),
     };
@@ -757,11 +757,11 @@ export class NeoAskTodoRepository {
     return owner;
   }
 
-  listChildAsks(parentId: string): NeoAsk[] {
-    return this.listChildAsksOf([parentId]);
+  listChildMatters(parentId: string): NeoAsk[] {
+    return this.listChildMattersOf([parentId]);
   }
 
-  listChildAsksOf(parentIds: readonly string[]): NeoAsk[] {
+  listChildMattersOf(parentIds: readonly string[]): NeoAsk[] {
     return (
       this.db
         .prepare(
@@ -955,17 +955,20 @@ export class NeoAskTodoRepository {
     ).map((row) => toTodo(row));
   }
 
-  listFamilyTodos(askId: string): NeoTodo[] {
-    const root = this.getMatter(askId)?.parentId ?? askId;
-    return this.listTodosForAsks([root, ...this.listChildAsks(root).map((ask) => ask.id)]);
+  listFamilyTodos(matterId: string): NeoTodo[] {
+    const root = this.getMatter(matterId)?.parentId ?? matterId;
+    return this.listTodosForMatters([
+      root,
+      ...this.listChildMatters(root).map((matter) => matter.id),
+    ]);
   }
 
-  listTodosForAsks(askIds: readonly string[]): NeoTodo[] {
+  listTodosForMatters(matterIds: readonly string[]): NeoTodo[] {
     return (
       this.db
         .prepare(`${TODO_SELECT} WHERE matter_id IN (SELECT value FROM json_each(?))
           ORDER BY matter_id, position, created_at`)
-        .all(JSON.stringify(askIds)) as TodoRow[]
+        .all(JSON.stringify(matterIds)) as TodoRow[]
     ).map((row) => toTodo(row));
   }
 
@@ -1346,7 +1349,7 @@ export class NeoAskTodoRepository {
   }
 
   openQuestionChecks() {
-    return this.listQuestionsForAsks(this.listOpenMatters().map((ask) => ask.id))
+    return this.listQuestionsForMatters(this.listOpenMatters().map((ask) => ask.id))
       .filter((question) => question.state === 'open')
       .map((question) => ({
         question,
@@ -1488,12 +1491,12 @@ export class NeoAskTodoRepository {
       .all(askId) as QuestionRow[];
   }
 
-  listQuestionsForAsks(askIds: readonly string[]): AttachedQuestion[] {
+  listQuestionsForMatters(matterIds: readonly string[]): AttachedQuestion[] {
     return (
       this.db
         .prepare(`${QUESTION_SELECT} WHERE matter_id IN (SELECT value FROM json_each(?))
           ORDER BY matter_id, created_at, rowid`)
-        .all(JSON.stringify(askIds)) as QuestionRow[]
+        .all(JSON.stringify(matterIds)) as QuestionRow[]
     ).map((row) => requireAttachedQuestion(toQuestion(row)));
   }
 
@@ -1543,7 +1546,7 @@ export class NeoAskTodoRepository {
       (askId === undefined
         ? []
         : neoAskQuestionHolds(
-            [askId, ...this.listChildAsks(askId).map((ask) => ask.id)].flatMap((id) =>
+            [askId, ...this.listChildMatters(askId).map((ask) => ask.id)].flatMap((id) =>
               this.listTodos(id)
             )
           ));
@@ -1698,7 +1701,7 @@ export class NeoAskTodoRepository {
       ask?.status !== 'open' ||
       this.listTodos(ask.id).some((todo) => ['todo', 'doing', 'blocked'].includes(todo.state)) ||
       this.listQuestions(ask.id).some((question) => question.state === 'open') ||
-      this.listChildAsks(ask.id).some((child) => child.status === 'open')
+      this.listChildMatters(ask.id).some((child) => child.status === 'open')
     )
       return;
     this.settleMatter(
@@ -1782,12 +1785,15 @@ export class NeoAskTodoRepository {
   }
 
   gateQuestions(ask: NeoAsk): AttachedQuestion[] {
-    return this.listQuestionsForAsks(ask.parentId ? [ask.parentId, ask.id] : [ask.id]);
+    return this.listQuestionsForMatters(ask.parentId ? [ask.parentId, ask.id] : [ask.id]);
   }
 
-  familyQuestions(askId: string): AttachedQuestion[] {
-    const root = this.getMatter(askId)?.parentId ?? askId;
-    return this.listQuestionsForAsks([root, ...this.listChildAsks(root).map((ask) => ask.id)]);
+  familyQuestions(matterId: string): AttachedQuestion[] {
+    const root = this.getMatter(matterId)?.parentId ?? matterId;
+    return this.listQuestionsForMatters([
+      root,
+      ...this.listChildMatters(root).map((matter) => matter.id),
+    ]);
   }
 
   todoCards(todo: Pick<NeoTodo, 'askId'>): AttachedQuestion[] {
@@ -1797,7 +1803,7 @@ export class NeoAskTodoRepository {
 
   private pruneQuestions(askId: string, now: number): void {
     const root = this.getMatter(askId)?.parentId ?? askId;
-    for (const id of [root, ...this.listChildAsks(root).map((ask) => ask.id)])
+    for (const id of [root, ...this.listChildMatters(root).map((ask) => ask.id)])
       NeoAskTodoRepository.pruneAskQuestions(this, id, now);
   }
 
@@ -1947,7 +1953,7 @@ export const neoTodoReads = defineRepositoryOp(
     'listLiveBreakdowns',
     'listAwaitingNeoDecision',
     'listOpenMatters',
-    'listTodosForAsks',
+    'listTodosForMatters',
     'listFamilyTodos',
     'followedRefs',
     'listStalledMatters',

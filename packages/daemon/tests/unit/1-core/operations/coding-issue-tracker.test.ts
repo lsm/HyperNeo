@@ -37,7 +37,7 @@ const add = (id: string, repo: string) => {
     repo
   );
 };
-const readTodos = (askId: string) => store.listTodosForAsks([askId]);
+const readTodos = (askId: string) => store.listTodosForMatters([askId]);
 const response = (data: unknown): SpawnProcess => ({
   stdout: new Response(JSON.stringify(data)).body,
   stderr: new Response('').body,
