@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+const run = process.argv.at(-1)!;
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+const module = await Bun.build({
+  entrypoints: ['packages/web/src/neo/open-claude-session.ts'],
+  target: 'browser',
+});
+assert(module.success, 'The production Open helper did not bundle');
+const script = await module.outputs[0].text();
+const html = `<!doctype html><html lang="en"><title>Claude Remote Control Open proof</title>
+<button id="open">Open</button><output>Idle</output>
+<script type="module">
+import { openCheckedClaudeSession } from '/open.js';
+let checks = 0;
+document.querySelector('button').onclick = async () => {
+  const output = document.querySelector('output');
+  output.textContent = 'Checking';
+  const state = await openCheckedClaudeSession(() => {
+    document.body.dataset.checks = String(++checks);
+    return new Promise((resolve) => {
+      window.releaseFollow = resolve;
+    });
+  });
+  output.textContent = state;
+};
+</script></html>`;
+const server = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  fetch: (request) =>
+    new URL(request.url).pathname === '/open.js'
+      ? new Response(script, { headers: { 'Content-Type': 'text/javascript' } })
+      : new Response(html, { headers: { 'Content-Type': 'text/html' } }),
+});
+const { chromium } = createRequire(import.meta.url)('playwright');
+const bridge = 'https://claude.ai/code/session_SyntheticFresh';
+const stale = 'https://claude.ai/code/session_SyntheticStale';
+const source = { adapter: 'claude-desktop', link: bridge, remoteControl: 'on' };
+const routes: string[] = [];
+let browser;
+try {
+  browser = await chromium.launch({
+    headless: true,
+    ignoreDefaultArgs: ['--disable-popup-blocking'],
+    executablePath: process.env.VERIFY_BROWSER || undefined,
+  });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const origin = server.url.origin;
+  await context.route('**/*', async (route) => {
+    const url = route.request().url();
+    if (new URL(url).origin === origin) return route.continue();
+    routes.push(url);
+    if (url === bridge) return route.fulfill({ body: '<p>Confirmed Desktop bridge</p>' });
+    return route.abort();
+  });
+  await page.goto(origin);
+  const open = page.getByRole('button', { name: 'Open' });
+  const release = (result: typeof source) =>
+    page.evaluate((value) => Reflect.get(window, 'releaseFollow')(value), result);
+  const popupEvent = context.waitForEvent('page');
+  await open.click();
+  const popup = await popupEvent;
+  assert.equal(popup.url(), 'about:blank');
+  assert.equal(await popup.evaluate(() => window.opener === null), true);
+  assert.equal(await page.locator('output').textContent(), 'Checking');
+  await release(source);
+  await popup.getByText('Confirmed Desktop bridge').waitFor();
+  assert.equal(popup.url(), bridge);
+  await popup.close();
+
+  const secondEvent = context.waitForEvent('page');
+  await open.click();
+  const second = await secondEvent;
+  assert.equal(second.url(), 'about:blank');
+  const closed = second.waitForEvent('close');
+  await release({ ...source, link: stale, remoteControl: 'off' });
+  await closed;
+  await page.getByText('off', { exact: true }).waitFor();
+  assert.deepEqual(routes, [bridge]);
+  assert.equal(await page.locator('body').getAttribute('data-checks'), '2');
+
+  const nativePage = await context.newPage();
+  await nativePage.addInitScript(() => {
+    const links: unknown[] = [];
+    Reflect.set(window, 'nativeLinks', links);
+    Reflect.set(window, '__TAURI_INTERNALS__', {
+      invoke: async (command: string, input: { url: string }) => links.push({ command, input }),
+    });
+  });
+  await nativePage.goto(origin);
+  await nativePage.getByRole('button', { name: 'Open' }).click();
+  assert.equal(await nativePage.locator('output').textContent(), 'Checking');
+  const initial = await nativePage.evaluate(() => Reflect.get(window, 'nativeLinks'));
+  assert.deepEqual(initial, []);
+  await nativePage.evaluate((value) => Reflect.get(window, 'releaseFollow')(value), source);
+  await nativePage.getByText('on', { exact: true }).waitFor();
+  assert.equal(context.pages().length, 2);
+  const links = await nativePage.evaluate(() => Reflect.get(window, 'nativeLinks'));
+  assert.deepEqual(links, [{ command: 'plugin:session-links|open', input: { url: bridge } }]);
+  const evidence = {
+    trustedBrowserClicks: 2,
+    blankTabOpenerCleared: true,
+    browserNavigations: routes.length,
+    unusedTabClosed: true,
+    nativeHandoffs: links.length,
+    nativePopups: 0,
+  };
+  mkdirSync(join(run, 'evidence'));
+  writeFileSync(join(run, 'evidence/open.json'), JSON.stringify(evidence, null, 2));
+  console.log(JSON.stringify(evidence));
+} finally {
+  await browser?.close();
+  server.stop(true);
+}
