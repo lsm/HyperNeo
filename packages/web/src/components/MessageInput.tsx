@@ -1,3 +1,4 @@
+import { useSignal } from '@preact/signals';
 import { generateUUID } from '@hyperneo/shared';
 import { isOxapHarness, oxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type {
@@ -283,7 +284,7 @@ export default function MessageInput({
     handlePaste,
   } = useFileAttachments(sessionId, pendingAttachmentKey);
   const { handleInterrupt } = useInterrupt({ sessionId });
-  const [transcribingIds, setTranscribingIds] = useState<string[]>([]);
+  const transcribing = useSignal<{ id: string; mode: VoiceSubmitMode }[]>([]);
   const [resendingVoiceRecordId, setResendingVoiceRecordId] = useState<string | null>(null);
   const voiceRecorder = useVoiceRecorder(sessionId);
   const voiceSettings = globalSettings.value?.voice;
@@ -697,7 +698,7 @@ export default function MessageInput({
       recordingSessionRef.current = null;
       const payload = captureVoicePayload();
       const recordId = generateUUID();
-      setTranscribingIds((ids) => [...ids, recordId]);
+      transcribing.value = [...transcribing.peek(), { id: recordId, mode }];
       markVoiceAudioBusy(recordId);
       beginInteractiveVoiceSubmit();
       try {
@@ -734,11 +735,11 @@ export default function MessageInput({
       } finally {
         endInteractiveVoiceSubmit();
         unmarkVoiceAudioBusy(recordId);
-        setTranscribingIds((ids) => ids.filter((id) => id !== recordId));
+        transcribing.value = transcribing.peek().filter(({ id }) => id !== recordId);
         void refreshPendingVoiceAudio();
       }
     },
-    [captureVoicePayload, interpretVoiceSubmit, voiceRecorder, sessionId]
+    [captureVoicePayload, interpretVoiceSubmit, voiceRecorder, sessionId, transcribing]
   );
 
   const cancelRecording = useCallback(() => {
@@ -1008,7 +1009,11 @@ export default function MessageInput({
 
   const handleSubmit = useCallback(
     async (deliveryMode: MessageDeliveryMode = 'immediate') => {
-      if (disabled || (textOnly && attachments.length > 0)) {
+      if (
+        disabled ||
+        (textOnly && attachments.length > 0) ||
+        transcribing.peek().some(({ mode }) => mode !== 'stay')
+      ) {
         return;
       }
       if (voiceRecorder.isRecording || voiceRecorder.isStarting || voiceRecorder.durationLimitHit) {
@@ -1063,6 +1068,7 @@ export default function MessageInput({
       agentWorking,
       queuedForNextTurn.length,
       refreshQueuedMessages,
+      transcribing,
       voiceRecorder.isRecording,
       voiceRecorder.isStarting,
       voiceRecorder.durationLimitHit,
@@ -1199,7 +1205,7 @@ export default function MessageInput({
             />
           )}
 
-          {transcribingIds.length > 0 && (
+          {transcribing.value.length > 0 && (
             <span role="status" data-testid="voice-transcribing" class="text-xs text-fg-muted">
               {t('composer.transcribing')}
             </span>
@@ -1246,6 +1252,7 @@ export default function MessageInput({
                 void handleSubmit('immediate');
               }}
               disabled={disabled || voiceRecorder.isStarting}
+              submitDisabled={transcribing.value.some(({ mode }) => mode !== 'stay')}
               placeholder={placeholderProp ?? getPlaceholderForSessionType(sessionType)}
               showAgentMentionAutocomplete={showAgentMentionAutocomplete}
               agentMentionCandidates={filteredAgentMentionCandidates}

@@ -348,6 +348,9 @@ describe('MessageInput — recording UI', () => {
     fireEvent.click(screen.getByLabelText('Stop, transcribe and send'));
     await waitFor(() => expect(transcribeRequest).toHaveBeenCalledOnce());
     const draftEditor = view.container.querySelector('textarea');
+    expect(screen.getByRole('button', { name: 'Send message' }).disabled).toBe(true);
+    fireEvent.keyDown(draftEditor, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
     fireEvent.input(draftEditor, { target: { value: 'New draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start voice input' }));
     view.rerender(<MessageInput sessionId="s1" onSend={onSend} />);
