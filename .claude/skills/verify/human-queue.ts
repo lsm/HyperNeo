@@ -34,7 +34,7 @@ try {
   db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES ('synthetic-neo', 'synthetic-neo', ?, '2026-11-16T00:00:00Z', '2026-11-16T00:00:00Z', 'active', '{}', '{}')`).run(join(run, 'workspace'));
   new NeoRepository(db).reserveBinding({ sessionId: 'synthetic-neo', projectId: null, kind: 'neo' });
   const store = new NeoAskTodoRepository(db);
-  const ask = (id: string, createdAt: number) => store.openAsk({ id, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: id, request: 'Synthetic request', createdAt });
+  const ask = (id: string, createdAt: number) => store.openMatter({ id, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: id, request: 'Synthetic request', createdAt });
   const todo = (id: string, askId: string, dependsOn: string[] = [], approvedAt: number | null = 1) => store.addTodo(id, askId, { approvedAt, title: `Title ${id}`, doneWhen: 'Done', instruction: null, check: null, named: null, dependsOn }, 1);
   const card = (id: string, askId: string, todoId: string) => store.askQuestion(id, askId, { text: `Question ${id}?`, kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null, todoId }, 2);
   ask('ask-a', 1);

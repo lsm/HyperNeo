@@ -31,7 +31,7 @@ async function fixture(path = ':memory:', title = 'Choose a destination') {
   createTables(db);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -594,7 +594,7 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
   const peer = { ...f.source, id: 'unavailable-peer', daemon: 'synthetic-remote' };
   const sessions = new NeoTodoSessionRepository(f.db);
   const owner = f.store.getAsk('ask')!;
-  f.store.openAsk({ ...owner, id: 'other-ask', createdAt: 2 });
+  f.store.openMatter({ ...owner, id: 'other-ask', createdAt: 2 });
   const other = f.store.addTodo(
     'other',
     'other-ask',

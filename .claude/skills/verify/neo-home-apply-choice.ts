@@ -62,7 +62,7 @@ try {
  assert.equal(typeof opened.sessionId, 'string');
  const fixture = new Database(join(run, 'data', 'daemon.db'));
  try {
-  new NeoAskTodoRepository(fixture).openAsk({
+  new NeoAskTodoRepository(fixture).openMatter({
    id: writeAsk, sessionId: String(opened.sessionId), projectId: null, originMessageId: null,
    title: 'Synthetic home write', request: 'Confirm exact file contents.', createdAt: Date.now(),
   });

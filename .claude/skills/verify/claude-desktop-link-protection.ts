@@ -154,7 +154,7 @@ try {
       .run(new Date(now - age * minute).toISOString(), saved.publication.publicationId);
   }
   for (const [ref, age] of [[card, 119], [oldCard, 120], [closedCard, 59]] as const) {
-    store.openAsk({ id: ref.id, sessionId, projectId: null, originMessageId: null, title: ref.id, request: 'Follow the question worker', createdAt: now - age * minute });
+    store.openMatter({ id: ref.id, sessionId, projectId: null, originMessageId: null, title: ref.id, request: 'Follow the question worker', createdAt: now - age * minute });
     const saved = await invoke('neo.question.ask', {
       askId: ref.id, kind: 'reply', text: 'What should the worker do?', sourceSession: ref,
       retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },

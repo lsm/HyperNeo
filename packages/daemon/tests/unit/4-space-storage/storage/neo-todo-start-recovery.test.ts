@@ -30,7 +30,7 @@ describe('Atomic interrupted-start recovery build', () => {
     gateway.onChanges = (events) => {
       changes.push(...events.map((event) => event.table));
     };
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',

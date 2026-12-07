@@ -84,7 +84,7 @@ try {
   children.push(busy);
   const todos = new NeoAskTodoRepository(raw);
   const sessions = new NeoTodoSessionRepository(raw);
-  const ask = todos.openAsk({ id: 'cleanup', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
+  const ask = todos.openMatter({ id: 'cleanup', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
     title: 'Cleanup proof', request: 'Cleanup proof', createdAt: Date.now() });
   for (const [key, id] of Object.entries(workers)) {
     recordWorkerStarted(raw, { adapter: 'hyperneo', id });

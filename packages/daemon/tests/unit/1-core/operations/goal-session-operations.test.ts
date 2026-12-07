@@ -113,8 +113,8 @@ function setup() {
 }
 
 describe('goal creation from an ask', () => {
-  const openAsk = (db: Database, id: string, sessionId = 'neo:root') =>
-    new NeoAskTodoRepository(db).openAsk({
+  const openMatter = (db: Database, id: string, sessionId = 'neo:root') =>
+    new NeoAskTodoRepository(db).openMatter({
       id,
       projectId: null,
       sessionId,
@@ -128,7 +128,7 @@ describe('goal creation from an ask', () => {
   test.each([false, true])('links the ask to the goal (own session: %s)', async (ownSession) => {
     const { db, call } = setup();
     try {
-      openAsk(db, 'ask');
+      openMatter(db, 'ask');
       const created = await call('goal.session.create', { ...draft, askId: 'ask', ownSession });
       expect(created.accepted).toBe(true);
       expect(new NeoAskTodoRepository(db).getAsk('ask')?.goalId).toBe(created.goal.id);
@@ -146,7 +146,7 @@ describe('goal creation from an ask', () => {
     const { db, call } = setup();
     try {
       const asks = new NeoAskTodoRepository(db);
-      if (kind !== 'missing') openAsk(db, 'ask', kind === 'foreign' ? 'neo:other' : 'neo:root');
+      if (kind !== 'missing') openMatter(db, 'ask', kind === 'foreign' ? 'neo:other' : 'neo:root');
       if (kind === 'settled') asks.settleMatter(asks.getAsk('ask')!, 'done', 'Closed', 2);
       if (kind === 'taken') await call('goal.session.create', { ...draft, askId: 'ask' });
       const before = (await call('goal.session.list', {})).goals.length;
@@ -166,7 +166,7 @@ describe('goal creation from an ask', () => {
     const f = setup();
     try {
       const asks = new NeoAskTodoRepository(f.db);
-      openAsk(f.db, 'ask');
+      openMatter(f.db, 'ask');
       f.started.push = (...args) => {
         asks.settleMatter(asks.getAsk('ask')!, 'done', 'Closed', 2);
         return Array.prototype.push.apply(f.started, args);

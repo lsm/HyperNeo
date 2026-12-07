@@ -256,7 +256,7 @@ async function verify() {
   }
   const todoSessions = new NeoTodoSessionRepository(db);
   const askId = crypto.randomUUID();
-  store.openAsk({
+  store.openMatter({
     id: askId, sessionId: recipient, projectId: null, originMessageId: null,
     title: 'Follow Codex', request: 'Follow Codex', createdAt: Date.now(),
   });

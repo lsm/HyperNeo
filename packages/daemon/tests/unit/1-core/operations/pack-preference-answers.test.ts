@@ -65,7 +65,7 @@ beforeEach(async () => {
     kind: 'neo',
     projectId: null,
   });
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo:10000000-0000-4000-8000-000000000003',

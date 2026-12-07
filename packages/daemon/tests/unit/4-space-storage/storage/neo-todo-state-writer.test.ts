@@ -16,7 +16,7 @@ function fixture(state: NeoTodo['state'] = 'doing', humanBlocked = false, askClo
   const gateway = new DbGateway(':memory:', db);
   bindGateway(db, gateway);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',

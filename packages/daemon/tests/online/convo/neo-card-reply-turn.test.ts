@@ -225,7 +225,7 @@ test('Costco human input survives a consumed teammate prompt when question.ask o
     const root = opened.sessionId;
     const conversationId = root.slice(4);
     const todos = new NeoAskTodoRepository(daemon.db.getDatabase());
-    todos.openAsk({
+    todos.openMatter({
       id: 'costco',
       title: 'Costco',
       request: 'Synthetic weekend choice',

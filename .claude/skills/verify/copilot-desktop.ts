@@ -136,7 +136,7 @@ try {
     const db = app.db.getDatabase();
     const asks = new NeoAskTodoRepository(db);
     const workers = new NeoTodoSessionRepository(db);
-    asks.openAsk({ id: 'question-ask', sessionId, projectId: null, originMessageId: null,
+    asks.openMatter({ id: 'question-ask', sessionId, projectId: null, originMessageId: null,
       title: 'Choose fixture destination', request: 'Prepare the release', createdAt: at });
     const todo = asks.addTodo('question-todo', 'question-ask', {
       title: 'Prepare release', doneWhen: 'Ready', check: null, instruction: 'Prepare release', named: null,
@@ -294,7 +294,7 @@ try {
       const workers = new NeoTodoSessionRepository(db);
       const sessionId = 'cli-reuse-neo';
       const askId = 'cli-reuse-ask';
-      asks.openAsk({ id: askId, projectId: null, sessionId, originMessageId: null, title: 'Reuse CLI worker', request: 'Run the fixture', createdAt: now });
+      asks.openMatter({ id: askId, projectId: null, sessionId, originMessageId: null, title: 'Reuse CLI worker', request: 'Run the fixture', createdAt: now });
       for (const id of ['cli-reuse-first', 'cli-reuse-next']) {
         asks.addTodo(id, askId, { title: id, doneWhen: 'Settled', check: null, instruction: id, named: null }, now);
       }

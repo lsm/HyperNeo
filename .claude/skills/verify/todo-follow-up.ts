@@ -67,7 +67,7 @@ try {
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const finished = (askId: string, todoId: string, producesFollowUp: boolean) => {
-    service!.todos.openAsk({
+    service!.todos.openMatter({
       id: askId,
       sessionId: root,
       projectId: null,

@@ -37,7 +37,7 @@ try {
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   const todos = new NeoAskTodoRepository(raw);
   const sessions = new NeoTodoSessionRepository(raw);
-  const ask = todos.openAsk({ id: 'release', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
+  const ask = todos.openMatter({ id: 'release', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
     title: 'Release proof', request: 'Release proof', createdAt: Date.now() });
   for (const [key, id] of Object.entries(workers)) {
     if (key !== 'existing') recordWorkerStarted(raw, { adapter: 'hyperneo', id });

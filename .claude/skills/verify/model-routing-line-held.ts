@@ -66,7 +66,7 @@ try {
       );
   session(root, {}, { status: 'idle' });
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask-1',
     sessionId: root,
     projectId: null,

@@ -110,7 +110,7 @@ try {
     `INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES ('${sessionId}','Synthetic Neo','/tmp','2026-12-01T00:00:00Z','2026-12-01T00:00:00Z','active','{}','{}')`
   );
   new NeoRepository(db).reserveBinding({ sessionId, kind: 'neo', projectId: null });
-  new NeoAskTodoRepository(db).openAsk({
+  new NeoAskTodoRepository(db).openMatter({
     id: 'synthetic-ask',
     projectId: null,
     sessionId,

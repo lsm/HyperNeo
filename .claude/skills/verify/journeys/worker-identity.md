@@ -22,7 +22,7 @@ These are source locations in this change, not proof of native iOS rendering.
 | Open session pane | web `NeoLive.tsx:50` stores only the ID; `NeoSessionPane.tsx:177` reads the latest `state.session.worker.label`. |
 | Neo snapshot | `neo/operations.ts:431` adds `session`; `neo/working.ts:20` adds `working[].worker` from the session row, preserving project titles. |
 | Session state | `state-projection-service.ts:383` and `:466` project `worker`, including fallback broadcasts, from current session storage. |
-| Todo/ask receipts and done pages | `neo/todo-operations.ts:273`, `neo/ask-record-operations.ts:122`, and `neo/matter-entries.ts:228` use `NeoService.todoWorkers` (`neo/service.ts:423`). |
+| Todo/ask receipts and done pages | `neo/todo-operations.ts:273`, `neo/matter-record-operations.ts`, and `neo/matter-entries.ts:228` use `NeoService.todoWorkers` (`neo/service.ts:423`). |
 | Notices | `neo/session-watch.ts:142` captures event titles; `neo/session-watcher.ts:314` stores historical groups. `neo/operations.ts:403` replaces titles, workers and group lines at snapshot read; web `NeoPublicConversation.tsx:317` renders the descriptor. |
 | Work discovery, near matches and status/start receipts | `drivers/find-operation.ts:184` / `:289` and `drivers/work-operations.ts:405` add descriptors from current adapter/work records. Claude CLI history keeps its search titles; current names are refreshed from live owner metadata or marked unavailable. Concurrent reads share only the in-flight owner lookup, never a completed-name cache. |
 | Daemon inventory / inspection | `inventory/snapshot-operation.ts:79` adds session-entry workers; `inventory/session-inspection.ts:117` adds `resource.worker`; both read current rows. |

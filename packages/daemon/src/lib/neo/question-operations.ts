@@ -1301,7 +1301,7 @@ export function createNeoQuestionOperations(
     .pipe(
       (result: QuestionReceipt | Rejection, input: z.infer<typeof Ask>) => {
         if (result.ok && input.focused && result.question.askId && result.question.sourceSession)
-          store.focusAsk(result.question.askId, result.question.sourceSession, Date.now());
+          store.focusMatter(result.question.askId, result.question.sourceSession, Date.now());
         return result;
       },
       ['outcome', 'input'],

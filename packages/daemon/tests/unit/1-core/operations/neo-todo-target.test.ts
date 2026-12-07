@@ -25,7 +25,7 @@ function fixture(
   createTables(db);
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',

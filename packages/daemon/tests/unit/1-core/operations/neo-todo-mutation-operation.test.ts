@@ -58,7 +58,7 @@ describe('Writer-backed todo operation activation', () => {
       done: checkDone,
       evidence: null,
     });
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',

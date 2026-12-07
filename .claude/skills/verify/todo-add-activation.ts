@@ -52,7 +52,7 @@ try{
  await app.spaceRuntimeService?.ready();await app.jobProcessor.stop();await transport.initialize();
  await app.db.createSession({id:root,title:'Synthetic todo-add activation',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
- store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Whole add activation',sourcePlan: null, request:'Preserve work',createdAt:1});
+ store.openMatter({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Whole add activation',sourcePlan: null, request:'Preserve work',createdAt:1});
  const gateNotices=notices,dep=await add(input('dependency'));
  assert(dep.ok && dep.todo);assert.equal(dep.todo.state,'todo');assert.notEqual(dep.todo.approvedAt,null);assert.equal(notices,gateNotices+1,'One committed add emits exactly one neo.changed');result.autoApproved=true;
  const before=await visible();const beforeNotices=notices;tables.length=0;
@@ -80,8 +80,8 @@ try{
  const codingDraft=(title:string,repo:string)=>({...input(title),check:{pack:'coding',kind:'pr_merged',params:{urls:[`https://github.com/synthetic/${repo}/pull/1`]}}});
  const openCall=async(title:string,todos:unknown[])=>{const reply=await mcp({name:'neo.matter.propose',input:{title,sourcePlan: null, request:'Keep work',todos}});assert(!reply.isError,JSON.stringify(reply));return JSON.parse(reply.content[0].text) as Receipt & {matter:NeoAsk};};
  const multi=await openCall('Multi-repo work',[codingDraft('First repo','one'),codingDraft('Second repo','two')]);assert(multi.ok && multi.matter.status==='open' && multi.todos.length===2);
- store.openAsk({id:'quiet',parentId:null,projectId:null,sessionId:root,originMessageId:null,title:'Settled door',sourcePlan: null, request:'Refuse new work',createdAt:1});
- store.openAsk({id:'quiet-child',parentId:'quiet',projectId:null,sessionId:root,originMessageId:null,title:'Child',sourcePlan: null, request:'Open child',createdAt:1});
+ store.openMatter({id:'quiet',parentId:null,projectId:null,sessionId:root,originMessageId:null,title:'Settled door',sourcePlan: null, request:'Refuse new work',createdAt:1});
+ store.openMatter({id:'quiet-child',parentId:'quiet',projectId:null,sessionId:root,originMessageId:null,title:'Child',sourcePlan: null, request:'Open child',createdAt:1});
  store.settleMatter(store.getAsk('quiet')!,'done','Finished',2);
  const refused=await add({...input('late work'),askId:'quiet'});
  assert(!refused.ok && refused.reason.startsWith('ask_settled: this ask is done; the todo was not added.') && refused.reason.includes('neo.matter.propose'),'The public add must refuse a settled ask and name the next step');result.settledAdd=refused;

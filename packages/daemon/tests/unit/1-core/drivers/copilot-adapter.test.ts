@@ -326,7 +326,7 @@ describe('owned Copilot lifecycle', () => {
       createTables(db);
       const store = new NeoAskTodoRepository(db);
       const sessions = new NeoTodoSessionRepository(db);
-      store.openAsk({
+      store.openMatter({
         id: 'copilot-matter',
         sessionId: 'neo',
         title: 'Summary matter',

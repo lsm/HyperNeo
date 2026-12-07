@@ -71,7 +71,7 @@ try {
   });
   app.db.updateGlobalSettings({ language: 'en' });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({
+  store.openMatter({
     id: 'a-api', title: 'Draft the iOS API client', request: 'Synthetic ask menu parity',
     sessionId: root, projectId: null, originMessageId: null, createdAt: Date.now(),
   });

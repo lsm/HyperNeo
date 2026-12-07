@@ -186,7 +186,7 @@ try {
     assert.equal((await call(input(path))).reason, 'forbidden');
   assert.equal((await call(input('unmentioned.mp4'))).reason, 'forbidden');
   const work = new NeoAskTodoRepository(db);
-  work.openAsk({
+  work.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'worker',

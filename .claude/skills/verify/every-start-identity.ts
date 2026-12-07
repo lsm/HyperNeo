@@ -70,7 +70,7 @@ try {
       content: `Start the synthetic work in ${folder}`,
     }).accepted
   );
-  new NeoAskTodoRepository(db).openAsk({
+  new NeoAskTodoRepository(db).openMatter({
     id: 'synthetic-ask',
     sessionId: neo,
     projectId: null,

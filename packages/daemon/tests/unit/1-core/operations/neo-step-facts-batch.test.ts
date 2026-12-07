@@ -15,7 +15,7 @@ async function stepFactReads(askCount: number) {
   const sessions = new NeoTodoSessionRepository(raw);
   for (let i = 0; i < askCount; i++) {
     const parent = i % 3 === 2 ? `ask-${i - 1}` : null;
-    store.openAsk({
+    store.openMatter({
       id: `ask-${i}`,
       sessionId: 'neo',
       projectId: null,

@@ -37,7 +37,7 @@ try {
  await seed(root);new NeoRepository(app.db.getDatabase()).reserveBinding({sessionId:root,kind:'neo',projectId:null});
  for(const [kind,message] of [['needs_human','Work paused.\nBlocked (needs_human): Awaiting synthetic approval'],['environment','Work paused.\nBlocked (environment): Synthetic network unavailable'],['ordinary','Blocked (needs_human): Quoted example\nOrdinary final line'], ['invalid-wait', 'Blocked (waiting): the other step'], ['pr-wait', `Work paused.\nBlocked (waiting): ${urls.join(', ')}`]] as const){
   const worker='synthetic-'+kind, id='todo-'+kind,at=Date.now();await seed(worker);
-  const ask=service.todos.openAsk({id:kind,sessionId:root,projectId:null,originMessageId:null,title:kind,request:'Observe blocker',createdAt:at});
+  const ask=service.todos.openMatter({id:kind,sessionId:root,projectId:null,originMessageId:null,title:kind,request:'Observe blocker',createdAt:at});
   const todo=service.todos.addTodo(id,ask.id,{title:kind,doneWhen:'Synthetic evidence exists',check:{pack:'core',kind:'evidence',params:{path:join(run,'missing-'+kind)}},instruction:'Synthetic assigned work',named:null},at);
   const ref={adapter:'hyperneo',id:worker};service.todoSessions.create(id,{verb:'send',ref});service.todoSessions.recordRef(id,ref,at);
   service.todoSessions.recordSent(id,{inputBefore:at,opening:'Synthetic assigned work',receipt:{executionId:worker,inputId:worker+'-input'}});

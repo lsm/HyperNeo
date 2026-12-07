@@ -117,7 +117,7 @@ try {
   evidence.after = after;
   assert.equal(after.ok, true, JSON.stringify(after));
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'relay-followup-ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:synthetic:followup', title: 'Relay follow-up', sourcePlan: null, request: 'Answer the worker', createdAt: 1 });
+  store.openMatter({ id: 'relay-followup-ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:synthetic:followup', title: 'Relay follow-up', sourcePlan: null, request: 'Answer the worker', createdAt: 1 });
   const followup = store.addTodo('relay-followup-todo', 'relay-followup-ask', { title: 'Relay worker', doneWhen: 'Answered', instruction: 'Work', check: draft.check, named: null }, 1);
   new NeoTodoSessionRepository(db).bind(followup.id, { adapter: 'hyperneo', id: target }, 2);
   store.updateTodo(followup, { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Awaiting the human', startedAt: 2 }, 2);
@@ -133,13 +133,13 @@ try {
   assert.equal((evidence.relayContinueAfter as { ok: boolean }).ok, true, JSON.stringify(evidence.relayContinueAfter));
   const sourceSession = { id: 'synthetic-worker', adapter: 'hyperneo', name: 'Worker', label: 'Synthetic worker', provider: 'HyperNeo', link: null };
   const seed = (id: string, cause?: string) => {
-    store.openAsk({ id, sessionId: sender, projectId: null, originMessageId: `neo-track:synthetic:${id}`, title: id, sourcePlan: null, request: 'Synthetic tracked request', createdAt: 1 });
+    store.openMatter({ id, sessionId: sender, projectId: null, originMessageId: `neo-track:synthetic:${id}`, title: id, sourcePlan: null, request: 'Synthetic tracked request', createdAt: 1 });
     return store.askQuestion(`${id}-question`, id, { text: 'Which option?', kind: 'choice', options: ['First', 'Second'], multiple: false, noLabel: null, yesLabel: null, sourceSession, cause }, 1);
   };
   seed('historical');
   evidence.historical = await mcp('neo.todo.add', { plan: false, ...draft, title: 'Historical step', askId: 'historical' });
   assert.equal((evidence.historical as { ok: boolean }).ok, true);
-  store.openAsk({ id: 'session-request', sessionId: sender, projectId: null, originMessageId: 'session-request-message', title: 'Session request', sourcePlan: null, request: 'Answer the session', createdAt: 1 });
+  store.openMatter({ id: 'session-request', sessionId: sender, projectId: null, originMessageId: 'session-request-message', title: 'Session request', sourcePlan: null, request: 'Answer the session', createdAt: 1 });
   store.addTodo('request-reply', 'session-request', { title: 'Reply', doneWhen: 'Answered', check: null, instruction: null, named: { requestFrom: 'synthetic-worker' } }, 1);
   evidence.requestRefusal = await mcp('neo.todo.add', { plan: false, ...draft, title: 'Request work', askId: 'session-request' });
   assert.equal((evidence.requestRefusal as { ok: boolean }).ok, false);
@@ -164,7 +164,7 @@ try {
   const finished = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task' });
   const finishedCard = store.listQuestions(finished.matter.id)[0]!;
   assert.equal((await human('neo.question.answer', { questionId: finishedCard.id, answer: 'yes' })).ok, true);
-  store.openAsk({ id: 'finished-child', parentId: finished.matter.id, sessionId: sender, projectId: null, originMessageId: null, title: 'Historical child', sourcePlan: null, request: 'Preserve settled retry', createdAt: 1 });
+  store.openMatter({ id: 'finished-child', parentId: finished.matter.id, sessionId: sender, projectId: null, originMessageId: null, title: 'Historical child', sourcePlan: null, request: 'Preserve settled retry', createdAt: 1 });
   const settled = await mcp('neo.matter.settle', { matterId: finished.matter.id, status: 'done', outcome: 'Synthetic work completed' });
   assert.equal(settled.ok, true, JSON.stringify(settled));
   const settledRetry = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task', todos: [draft] });

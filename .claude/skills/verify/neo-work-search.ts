@@ -28,7 +28,7 @@ try{
  const store=new NeoAskTodoRepository(db),now=Date.now();
  const cases=[{id:'ask-match',title:'Needle ask'},{id:'todo-match',title:'Todo field'},{id:'status-match',title:'Status field'},{id:'report-match',title:'Report field'},{id:'cjk-match',title:'接口数据修复'}];
  for(const item of cases){
-  store.openAsk({id:item.id,title:item.title,sessionId:root,projectId:null,originMessageId:null,request:item.id==='ask-match'?'requestsigil735 请求原文 to do ok?':'Synthetic search corpus only',createdAt:now});
+  store.openMatter({id:item.id,title:item.title,sessionId:root,projectId:null,originMessageId:null,request:item.id==='ask-match'?'requestsigil735 请求原文 to do ok?':'Synthetic search corpus only',createdAt:now});
   const todo=store.addTodo(`${item.id}-todo`,item.id,{title:item.id==='todo-match'?'Needle step':'Ordinary step',doneWhen:'Observed fixture result',check:null,instruction:null,named:null},now);
   if(item.id==='status-match')store.updateTodo(todo,{state:'blocked',blockedReason:'Needle status'},now+1);
   if(item.id==='report-match')store.updateTodo(todo,{report:'Needle microcipher731'},now+1);
@@ -39,7 +39,7 @@ try{
  if(phase==='global'){
   for(let index=60;index>=0;index--){
    const id=index===0?'old-unloaded':`recent-${index}`;
-   store.openAsk({id,title:'网页修两处',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic old-card search acceptance',createdAt:now-100000+index});
+   store.openMatter({id,title:'网页修两处',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic old-card search acceptance',createdAt:now-100000+index});
    db.prepare('UPDATE neo_matters SET status=?,outcome=?,settled_at=?,updated_at=? WHERE id=?').run('done','古老卡片正文',now-100000+index,now-100000+index,id);
   }
  }

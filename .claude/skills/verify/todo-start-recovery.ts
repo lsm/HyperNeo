@@ -46,7 +46,7 @@ try {
   const root='neo:10000000-0000-4000-8000-000000009068';
   await app.db.createSession({id:root,title:'Synthetic recovery build',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
-  store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Recover full work',request:'Keep full work',createdAt:1});
+  store.openMatter({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Recover full work',request:'Keep full work',createdAt:1});
   seed('recover');
   const report='Complete recovery report 🦊\n'.repeat(20000).trim();
   prepare('UPDATE neo_todos SET report=? WHERE id=?').run(report,'recover');

@@ -10,7 +10,7 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
@@ -22,7 +22,7 @@ function setup() {
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db),
     sessions = new NeoTodoSessionRepository(db);
-  const ask = store.openAsk({
+  const ask = store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -73,7 +73,7 @@ function setup() {
       () => createTodoCheckPacks(db),
       () => null
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       {

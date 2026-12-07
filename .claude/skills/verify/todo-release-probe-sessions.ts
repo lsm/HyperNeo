@@ -33,7 +33,7 @@ try {
   recordWorkerStarted(raw, { adapter: 'hyperneo', id: ids.worker });
   const todos = new NeoAskTodoRepository(raw);
   const sessions = new NeoTodoSessionRepository(raw);
-  const ask = todos.openAsk({ id: 'probe', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
+  const ask = todos.openMatter({ id: 'probe', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
     title: 'Probe proof', request: 'Probe proof', createdAt: Date.now() });
   const todo = todos.addTodo('todo-probe', ask.id, { title: 'Verify with a probe', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   sessions.create(todo.id, { verb: 'start', adapter: 'hyperneo' });

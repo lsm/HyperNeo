@@ -28,7 +28,7 @@ try {
   recordWorkerStarted(raw, ref);
   const todos = new NeoAskTodoRepository(raw);
   const sessions = new NeoTodoSessionRepository(raw);
-  const ask = todos.openAsk({ id: 'reopen', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
+  const ask = todos.openMatter({ id: 'reopen', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
     title: 'Reopened worker proof', request: 'Reopened worker proof', createdAt: Date.now() });
   const finish = (key: string, target: Record<string, unknown>) => {
     const todo = todos.addTodo(`todo-${key}`, ask.id, { title: `Finished ${key}`, doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());

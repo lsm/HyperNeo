@@ -28,7 +28,7 @@ function world() {
   createTables(db);
   const store = new NeoAskTodoRepository(db);
   const ask = (id: string, parentId?: string) =>
-    store.openAsk({
+    store.openMatter({
       id,
       projectId: null,
       sessionId: 'neo',

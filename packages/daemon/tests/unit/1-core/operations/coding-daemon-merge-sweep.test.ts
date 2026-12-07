@@ -251,7 +251,7 @@ describe('daemon merge sweep behavior', () => {
   ])('a human-merge hold preserves the actionable counterpart: %s', async (scenario) => {
     labels = ['human-merge'];
     const store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'review-ask',
       sessionId: 'neo',
       projectId: null,
@@ -437,7 +437,7 @@ describe('daemon merge sweep behavior', () => {
   );
   test('turning issue mirroring off releases a cached linked-issue hold without a GitHub read', async () => {
     const store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       sessionId: 'synthetic',
       projectId: null,

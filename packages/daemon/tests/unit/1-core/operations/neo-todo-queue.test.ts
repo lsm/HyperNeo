@@ -87,7 +87,7 @@ function world(
   let asks = 0;
   const ask = (projectId: string | null = 'p') => {
     const id = `ask-${++asks}`;
-    store.openAsk({
+    store.openMatter({
       id,
       projectId,
       sessionId: 'neo',

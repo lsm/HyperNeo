@@ -115,7 +115,7 @@ try {
     },
   });
   new NeoRepository(app!.db.getDatabase()).reserveBinding({ sessionId: root, projectId: null, kind: 'neo' });
-  new NeoAskTodoRepository(app!.db.getDatabase()).openAsk({
+  new NeoAskTodoRepository(app!.db.getDatabase()).openMatter({
     id: 'synthetic-home', sessionId: root, projectId: null, originMessageId: null,
     title: 'Synthetic home', request: 'Review private home publication', createdAt: Date.now(),
   });

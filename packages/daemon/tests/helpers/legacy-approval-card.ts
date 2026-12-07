@@ -9,7 +9,7 @@ export function attachLegacyApproval(
   sessionId: string
 ) {
   const askId = cardAskId(questionId);
-  store.openAsk({
+  store.openMatter({
     id: askId,
     sessionId,
     projectId: null,

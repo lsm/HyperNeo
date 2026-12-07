@@ -68,7 +68,7 @@ try {
   await app.db.createSession({ id: owner, title: 'Synthetic approval check', workspacePath: run, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   const db = app.db.getDatabase(); new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
-  for (const id of ['todo', 'question', 'new-head', 'ci', 'human', 'failure']) store.openAsk({ id, sessionId: owner, projectId: null, originMessageId: null, title: id, sourcePlan: null, request: 'Observe approval facts', createdAt: Date.now() });
+  for (const id of ['todo', 'question', 'new-head', 'ci', 'human', 'failure']) store.openMatter({ id, sessionId: owner, projectId: null, originMessageId: null, title: id, sourcePlan: null, request: 'Observe approval facts', createdAt: Date.now() });
   ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
   const preference = async (key: string, value: unknown) => { const result = await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/project' }, key, value }); assert.equal(result.ok, true); };

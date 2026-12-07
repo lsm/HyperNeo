@@ -68,7 +68,7 @@ function setup() {
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   recordWorkerStarted(db, worker);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -1170,7 +1170,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
         folder: h.folder(),
         harness: worker.adapter,
       });
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'other',
         projectId: null,
         sessionId: 'neo',

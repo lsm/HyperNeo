@@ -49,7 +49,7 @@ try {
     hasNeoGoals: !!db.prepare("SELECT 1 FROM sqlite_master WHERE name='neo_goals'").get(),
   };
   assert.deepEqual(evidence.storage, { spaceGoals: { n: 0 }, spaceEvents: { n: 0 }, hasNeoGoals: true });
-  const ask = new NeoAskTodoRepository(db).openAsk({ id: 'synthetic-ask', sessionId: ownerSessionId, projectId: null, goalId: input.goalId, originMessageId: null, title: 'Goal-owned ask', request: 'Retain this association', createdAt: Date.now() });
+  const ask = new NeoAskTodoRepository(db).openMatter({ id: 'synthetic-ask', sessionId: ownerSessionId, projectId: null, goalId: input.goalId, originMessageId: null, title: 'Goal-owned ask', request: 'Retain this association', createdAt: Date.now() });
   evidence.ask = { ask: new NeoAskTodoRepository(db).getAsk(ask.id) };
   assert.equal(evidence.ask.ask.goalId, input.goalId);
   const insert = db.prepare('INSERT INTO goal_journal (id, goal_id, run_id, session_id, done, effect, evidence, worked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');

@@ -254,7 +254,7 @@ describe('Neo MVP', () => {
 
   test('neo.todo.read returns the producesFollowUp marker through result validation', async () => {
     const root = await service.open();
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'ask-follow-up',
       title: 'Cache plan',
       request: 'Plan the cache layer',
@@ -524,7 +524,7 @@ describe('Neo MVP', () => {
       (item) => item.name === 'neo.todo.retarget'
     )!;
     expect(operation.description).toBe(neoToolDescription('neo.todo.retarget'));
-    service.todos.openAsk({
+    service.todos.openMatter({
       id: 'retarget-schema',
       sessionId: 'ordinary',
       projectId: null,

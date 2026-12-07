@@ -32,7 +32,7 @@ beforeEach(async () => {
   createTables(db);
   gateway = new DbGateway(':memory:', db);
   store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'History',
     request: 'Keep association',

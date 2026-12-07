@@ -105,7 +105,7 @@ try {
   db.prepare('UPDATE sessions SET session_context = ? WHERE id = ?').run(JSON.stringify({ spaceId }), worker);
   new NeoRepository(db).reserveBinding({ sessionId: neo, projectId: null, kind: 'neo' });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: askId, sessionId: neo, projectId: null, originMessageId: null, title: 'Fixture', request: 'Send a message', createdAt: 1 });
+  store.openMatter({ id: askId, sessionId: neo, projectId: null, originMessageId: null, title: 'Fixture', request: 'Send a message', createdAt: 1 });
   const appGrant = (bundleId: string) => ({ bundleId, name: bundleId, seen: 'all' });
   const addFixtureTodo = (id: string) => {
     const todo = store.addTodo(id, askId, { title: 'Send', doneWhen: 'Sent', instruction: null, check: null, named: null }, 1);
@@ -211,9 +211,9 @@ try {
     }
     const persisted = await rpc('neo.question.get', { questionId: card.id });
     assert.equal(persisted.question.state, 'open');
-    const openAsk = await rpc('neo.ask.read', { questionId: card.id });
-    assert(openAsk.ok, JSON.stringify(openAsk));
-    assert.deepEqual(openAsk.entry.questions.find((item: { id: string }) => item.id === card.id).action, proposed);
+    const openMatter = await rpc('neo.ask.read', { questionId: card.id });
+    assert(openMatter.ok, JSON.stringify(openMatter));
+    assert.deepEqual(openMatter.entry.questions.find((item: { id: string }) => item.id === card.id).action, proposed);
     const dist = resolve('packages/web/dist');
     assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the card journey');
     const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {

@@ -366,7 +366,7 @@ describe('Neo home save remote sync', () => {
     expect(await git(root, 'status', '--porcelain')).toBe('');
   });
   test('pushes a human-confirmed direction and decision log in the same commit', async () => {
-    todos.openAsk({
+    todos.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo:root',

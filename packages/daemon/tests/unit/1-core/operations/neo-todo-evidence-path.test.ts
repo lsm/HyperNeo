@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { getDataDir } from '../../../../src/lib/data-dir.ts';
 import { workerWritableRoots } from '../../../../src/lib/drivers/worker-sandbox.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { neoEvidencePathRefusal } from '../../../../src/lib/neo/core-todo-checks.ts';
 import { todoEvidenceFile } from '../../../../src/lib/work-locations.ts';
 import {
@@ -30,7 +30,7 @@ function setup(repository: string | null, seedPeer = true) {
   createCodingPackTables(db);
   const packs = createTodoCheckPacks(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo-a',
@@ -88,7 +88,7 @@ function setup(repository: string | null, seedPeer = true) {
   );
   const add = operations.find((op) => op.name === 'neo.todo.add')!;
   const edit = operations.find((op) => op.name === 'neo.todo.edit')!;
-  const open = createNeoAskRecordOperations(
+  const open = createNeoMatterRecordOperations(
     store,
     new NeoTodoSessionRepository(db),
     controls,

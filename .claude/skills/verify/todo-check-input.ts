@@ -74,7 +74,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin'] } });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Check outcomes',
     sourcePlan: null,

@@ -25,7 +25,7 @@ beforeEach(() => {
     insert: (commit, [id, askId, draft, now]) => commit(id, askId, draft, now),
   };
   core = new NeoAskTodoRepository(db, undefined, undefined, undefined, undefined, legacy);
-  core.openAsk({
+  core.openMatter({
     id: 'ask',
     title: 'Legacy',
     request: 'Keep history',

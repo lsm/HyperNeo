@@ -169,7 +169,7 @@ try {
     }
     assert.equal(refused.ok, false, JSON.stringify(refused));
     assert.match(refused.reason, kind === 'settled' ? /^ask_settled:/ : /^not_owned:/);
-    assert.equal(store.findAsk(root, input, null), null);
+    assert.equal(store.findMatter(root, input, null), null);
     assert.equal(store.listOpenAsks().length, before - Number(kind !== 'foreign'));
     assert.equal(store.listTodos(askId).length, Number(kind !== 'missing'));
     claimRefusals.push({ kind, refused, noNewAsk: true, noNewTodo: true });

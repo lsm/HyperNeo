@@ -44,7 +44,7 @@ describe('Data-only atomic runner state commands', () => {
     gateway.onChanges = (events) => {
       changes.push(...events.map((event) => event.table));
     };
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',

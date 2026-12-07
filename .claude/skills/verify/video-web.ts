@@ -160,7 +160,7 @@ try {
   neo.reserveBinding({ sessionId: neoId, kind: 'neo', projectId: null });
   assert.equal(neo.conversationId(), conversationId);
   const work = new NeoAskTodoRepository(db);
-  work.openAsk({
+  work.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: neoId,

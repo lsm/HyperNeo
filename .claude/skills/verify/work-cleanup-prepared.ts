@@ -64,7 +64,7 @@ try {
     .run(root, 'Synthetic Neo', 'general', join(run, 'home'), now, now, 'active', '{}', '{}');
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(raw);
-  const ask = todos.openAsk({ id: 'prepared-ask', sessionId: root, projectId: null, originMessageId: null,
+  const ask = todos.openMatter({ id: 'prepared-ask', sessionId: root, projectId: null, originMessageId: null,
     title: 'Prepared cleanup', request: 'Remove the finished clone', createdAt: Date.now() });
   const todo = todos.addTodo('prepared-todo', ask.id, { title: 'Finished prepared worker', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   new NeoTodoSessionRepository(raw).create(todo.id, { verb: 'start', adapter: 'hyperneo' });

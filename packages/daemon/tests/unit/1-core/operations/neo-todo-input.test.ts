@@ -21,7 +21,7 @@ function fixture() {
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,

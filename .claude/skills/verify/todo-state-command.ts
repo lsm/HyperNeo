@@ -46,7 +46,7 @@ try {
   const todos = new NeoAskTodoRepository(db);
   const id = 'first', reportText = 'Complete state command report 🦊\n'.repeat(20_000);
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-  todos.openAsk({ id: 'state-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Atomic ordered state', request: 'Commit without dispatch', createdAt: 1 });
+  todos.openMatter({ id: 'state-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Atomic ordered state', request: 'Commit without dispatch', createdAt: 1 });
   for (const todoId of [id, 'next']) todos.addTodo(todoId, 'state-ask', { title: todoId, doneWhen: 'Observed', check: null, instruction: 'Continue synthetic work', named: null }, 1);
   prepare("UPDATE neo_todos SET state='doing', started_at=2, report=? WHERE id=?").run(reportText, id);
   todos.askQuestion('stale-start', 'state-ask', { text: 'Ready for first?', kind: 'reply', todoId: id, options: null, multiple: false, noLabel: null, yesLabel: null }, 3);

@@ -38,7 +38,7 @@ function setup(
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo-a',
@@ -1115,7 +1115,7 @@ describe('neo.question.retire and replaces', () => {
 
   test("never replaces another ask's question or a missing one, and asks nothing then", async () => {
     const { store, call, asked } = setup();
-    store.openAsk({
+    store.openMatter({
       id: 'other',
       projectId: null,
       sessionId: 'neo-a',
@@ -1268,7 +1268,7 @@ describe('todo-owned question cards', () => {
   test('records a foreign or settled reference while opening an ask-level question', async () => {
     const h = setup();
     try {
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'foreign',
         projectId: null,
         sessionId: 'neo-a',

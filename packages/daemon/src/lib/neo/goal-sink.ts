@@ -372,7 +372,7 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
         deps.store.inTransaction(() => {
           const open =
             ask ??
-            deps.store.openAsk({
+            deps.store.openMatter({
               id: crypto.randomUUID(),
               goalId: goal.id,
               sessionId: neo,

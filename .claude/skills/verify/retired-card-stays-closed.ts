@@ -66,7 +66,7 @@ const report: { passed?: boolean; error?: string; cases: Reply[] } = { cases: []
 async function blocked(kind: string) {
   const worker = `synthetic-${kind}`, id = `todo-${kind}`, at = Date.now();
   await seed(worker);
-  const ask = service.todos.openAsk({ id: kind, sessionId: root, projectId: null, originMessageId: null, title: kind, request: 'Replay a retired card', createdAt: at });
+  const ask = service.todos.openMatter({ id: kind, sessionId: root, projectId: null, originMessageId: null, title: kind, request: 'Replay a retired card', createdAt: at });
   const todo = service.todos.addTodo(id, ask.id, { title: kind, doneWhen: 'Synthetic evidence exists', check: { pack: 'core', kind: 'evidence', params: { path: join(run, `missing-${kind}`) } }, instruction: 'Synthetic assigned work', named: null }, at);
   const ref = { adapter: 'hyperneo', id: worker };
   service.todoSessions.create(id, { verb: 'send', ref });

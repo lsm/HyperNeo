@@ -39,7 +39,7 @@ function setup() {
   createCodingPackTables(db);
   const packs = createTodoCheckPacks(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo-a',
@@ -287,7 +287,7 @@ describe('Neo todo sink', () => {
         db.prepare(
           "UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'"
         ).run();
-        expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
+        expect(store.linkMatterGoal('ask', goalId, 3)).toBe(true);
         expect(await steps.get('held')).toMatchObject({ status: 'open', sinkRef: null });
         store.answerQuestion(card, answer, 'button', 4);
         expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
@@ -329,7 +329,7 @@ describe('Neo todo sink', () => {
       db.prepare(
         "UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'"
       ).run();
-      expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
+      expect(store.linkMatterGoal('ask', goalId, 3)).toBe(true);
       store.settleMatter(store.getAsk('ask')!, 'dropped', 'The human dropped it.', 4);
       expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
         { stepId: 'held', goalId },

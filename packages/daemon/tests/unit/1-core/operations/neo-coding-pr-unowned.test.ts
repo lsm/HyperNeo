@@ -129,7 +129,7 @@ describe('coding pack newly unowned PR notifications', () => {
 
   const markWorkerRunning = (db: Database, state: 'doing' | 'blocked') => {
     const store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -347,7 +347,7 @@ describe('coding pack newly unowned PR notifications', () => {
           .run(JSON.stringify(worker));
       } else {
         const store = new NeoAskTodoRepository(f.db);
-        store.openAsk({
+        store.openMatter({
           id: 'claim-ask',
           sessionId: 'neo',
           projectId: null,
@@ -404,7 +404,7 @@ describe('coding pack newly unowned PR notifications', () => {
     const f = setup();
     try {
       const store = new NeoAskTodoRepository(f.db);
-      store.openAsk({
+      store.openMatter({
         id: 'fresh-ask',
         sessionId: 'neo',
         projectId: null,

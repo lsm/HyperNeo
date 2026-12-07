@@ -32,7 +32,7 @@ describe('Whole todo-add writer', () => {
     createTables(db);
     createCodingPackTables(db);
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',

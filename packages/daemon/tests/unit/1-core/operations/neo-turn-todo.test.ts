@@ -32,7 +32,7 @@ function open(path = ':memory:') {
 function setup(path?: string) {
   const db = open(path);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',

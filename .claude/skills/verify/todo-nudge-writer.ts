@@ -54,7 +54,7 @@ try {
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   const id = 'nudge-todo';
-  todos.openAsk({ id: 'nudge-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic nudge card', request: 'Admit one idle reminder', createdAt: 1 });
+  todos.openMatter({ id: 'nudge-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic nudge card', request: 'Admit one idle reminder', createdAt: 1 });
   todos.addTodo(id, 'nudge-ask', { title: 'Worker needs the human', doneWhen: 'Observed', check: null, instruction: 'Continue synthetic work.', named: null }, 1);
   prepare("UPDATE neo_todos SET state='doing', started_at=? WHERE id=?").run(since, id);
   sessions.create(id, { verb: 'adopt', ref: { adapter: 'hyperneo', id: worker } });
@@ -119,7 +119,7 @@ try {
   report.mainQueries = [...mainQueries];
   assert.equal(mainQueries.length, 0, 'reminder bookkeeping leaves main');
   const reminderId = 'reminder-todo';
-  todos.openAsk({ id: 'reminder-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic reminder', request: 'Reserve the reminder once', createdAt: since });
+  todos.openMatter({ id: 'reminder-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic reminder', request: 'Reserve the reminder once', createdAt: since });
   const reminder = todos.addTodo(reminderId, 'reminder-ask', { title: 'Reminder claim', doneWhen: 'Observed', check: null, instruction: null, named: null }, since);
   const ref = { adapter: 'hyperneo', id: worker };
   sessions.create(reminderId, { verb: 'adopt', ref });

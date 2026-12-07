@@ -53,7 +53,7 @@ try{
  const root='neo:10000000-0000-4000-8000-000000009077';
  await app.db.createSession({id:root,title:'Synthetic stop context',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
- for(const id of ['ask','settled'])store.openAsk({id,projectId:null,sessionId:root,originMessageId:null,title:id,request:'Keep work',createdAt:1});
+ for(const id of ['ask','settled'])store.openMatter({id,projectId:null,sessionId:root,originMessageId:null,title:id,request:'Keep work',createdAt:1});
  seed('close');watch=true;const closed=await mutate('done','close');watch=false;
  assert(closed.ok && closed.todo.state==='done');assert.equal(closed.todo.report,report);
  assert((await visible()).entry.todos.some(todo=>todo.id==='close' && todo.report===report));result.realClose=true;

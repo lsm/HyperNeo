@@ -94,7 +94,7 @@ try {
   let store = new NeoAskTodoRepository(app.db.getDatabase());
   const links = new NeoTodoSessionRepository(app.db.getDatabase());
   const ref = { adapter: 'hyperneo', id: 'synthetic-worker' };
-  store.openAsk({ id: 'synthetic-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: Date.now() });
+  store.openMatter({ id: 'synthetic-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: Date.now() });
   const todo = store.addTodo('synthetic-todo', 'synthetic-ask', { title: 'Build', doneWhen: 'Built', instruction: 'Stay quiet except blockers.', check: null, named: null }, Date.now());
   links.create(todo.id, { verb: 'start', adapter: 'hyperneo', place: { machine: 'test', name: 'Synthetic' } });
   links.recordRef(todo.id, ref, Date.now());

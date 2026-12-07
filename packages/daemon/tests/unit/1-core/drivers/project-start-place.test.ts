@@ -40,7 +40,7 @@ beforeEach(() => {
   projects.reserveBinding({ sessionId, kind: 'neo', projectId: null });
   projects.saveProject({ id: 'project:life', title: 'Life admin', summary: '', context: '' }, 0);
   store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: 'project:life',
     sessionId,

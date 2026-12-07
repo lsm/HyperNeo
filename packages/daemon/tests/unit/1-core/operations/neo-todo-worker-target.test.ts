@@ -101,7 +101,7 @@ function world(coding = false) {
     changed: () => {},
     limits: () => ({ running: 6, perGroup: 3 }),
   });
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: 'p',
     sessionId: 'neo',

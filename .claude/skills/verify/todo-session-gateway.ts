@@ -47,7 +47,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({ id: 'gateway-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic gateway card', request: 'Observe committed worker status', createdAt: 1 });
+  todos.openMatter({ id: 'gateway-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic gateway card', request: 'Observe committed worker status', createdAt: 1 });
   todos.addTodo('gateway-todo', 'gateway-ask', { title: 'Observe synthetic worker', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1);
   prepare("UPDATE neo_todos SET state='doing', started_at=1 WHERE id='gateway-todo'").run();
   sessions.bind('gateway-todo', { adapter: 'hyperneo', id: worker }, 1);

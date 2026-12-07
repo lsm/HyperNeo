@@ -16,7 +16,7 @@ beforeEach(() => {
   createTables(db);
   createCodingPackTables(db);
   store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Work',
     request: 'Work',

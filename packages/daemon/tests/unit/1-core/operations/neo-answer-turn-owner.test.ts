@@ -25,7 +25,7 @@ test('a HyperNeo worker holding two todos reports an answered turn only to that 
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   const at = Date.now() - 10_000;
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,

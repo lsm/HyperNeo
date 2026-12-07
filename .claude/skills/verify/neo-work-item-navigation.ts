@@ -26,7 +26,7 @@ try{
  await app.db.createSession({id:root,title:'Synthetic All items',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
  const db=app.db.getDatabase(),repo=new NeoRepository(db);repo.reserveBinding({sessionId:root,kind:'neo',projectId:null});assert.equal(repo.conversationId(),conversationId);
  const store=new NeoAskTodoRepository(db),now=Date.now(),doneAsk='nav-done',historyAsk='nav-history';
- const open=(id:string,title:string,at=now)=>store.openAsk({id,title,sessionId:root,projectId:null,originMessageId:null,request:'Synthetic navigation only',createdAt:at});
+ const open=(id:string,title:string,at=now)=>store.openMatter({id,title,sessionId:root,projectId:null,originMessageId:null,request:'Synthetic navigation only',createdAt:at});
  open(doneAsk,'Completed navigation card');
  for(let i=1;i<=25;i++){const todo=store.addTodo(`nav-done-${i}`,doneAsk,{title:`Completed navigation step ${i}`,doneWhen:'Observed synthetic result',check:null,instruction:null,named:null},now+i);store.updateTodo(todo,{state:'done',report:`Navigation report ${i}`},now+i);}
  open(historyAsk,'Stored navigation card',now-10000);

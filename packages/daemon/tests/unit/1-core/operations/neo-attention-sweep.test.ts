@@ -93,7 +93,7 @@ describe('the Neo attention sweep', () => {
       '{}',
       '{}'
     );
-    store.openAsk({
+    store.openMatter({
       id: 'ask-1',
       title: 'Cache layer',
       request: 'Build the cache layer',

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
@@ -16,7 +16,7 @@ describe('activated ask settlement', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
-  let ops: ReturnType<typeof createNeoAskRecordOperations>;
+  let ops: ReturnType<typeof createNeoMatterRecordOperations>;
   let beforeWrite: () => void | Promise<void>;
   let afterWrite: () => void | Promise<void>;
   let onStop: (todo: NeoTodo) => Promise<string | null>;
@@ -40,7 +40,7 @@ describe('activated ask settlement', () => {
       if (op.name === 'neo.matterSettlementWrites') await afterWrite();
       return result;
     }) as typeof gateway.call;
-    ops = Reflect.apply(createNeoAskRecordOperations, undefined, [
+    ops = Reflect.apply(createNeoMatterRecordOperations, undefined, [
       store,
       sessions,
       {
@@ -69,7 +69,7 @@ describe('activated ask settlement', () => {
         },
       },
     ]);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       title: 'Work',
       request: 'Keep work',
@@ -136,7 +136,7 @@ describe('activated ask settlement', () => {
       ) as Promise<Receipt>;
   const historicalChild = () => {
     db.prepare('DELETE FROM neo_todos WHERE id=?').run('first');
-    store.openAsk({
+    store.openMatter({
       id: 'child',
       parentId: 'ask',
       title: 'Child',

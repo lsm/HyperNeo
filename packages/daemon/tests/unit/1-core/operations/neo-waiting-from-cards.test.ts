@@ -90,7 +90,7 @@ beforeEach(async () => {
     }),
   ]);
   service.repo.reserveBinding({ sessionId, projectId: null, kind: 'neo' });
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     title: 'Deploy the release',
     request: 'Deploy the release',

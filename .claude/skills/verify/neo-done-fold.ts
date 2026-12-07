@@ -27,7 +27,7 @@ try{
  const store=new NeoAskTodoRepository(db),now=Date.now();
  const cases=[{askId:'done-small',count:2},{askId:'done-large',count:5},{askId:'done-paged',count:25}];
  for(const {askId,count} of cases){
-  store.openAsk({id:askId,title:`Fold ${count} completed todos`,sessionId:root,projectId:null,originMessageId:null,request:'Synthetic done-fold verification',createdAt:now});
+  store.openMatter({id:askId,title:`Fold ${count} completed todos`,sessionId:root,projectId:null,originMessageId:null,request:'Synthetic done-fold verification',createdAt:now});
   for(let i=0;i<=count;i++){
    const todo=store.addTodo(`${askId}-${i}`,askId,{title:i===0?'Unfinished step':`Completed step ${i}`,doneWhen:'Observed synthetic result',check:null,instruction:null,named:null},now+i);
    if(i>0)store.updateTodo(todo,{state:'done',report:'Synthetic completed report',evidence:'Observed fixture only'},now+i);

@@ -65,7 +65,7 @@ try {
   await open();
   await app!.db.createSession({ id: root, title: 'Synthetic reminder recipient', workspacePath: join(run, 'workspace'), createdAt: new Date(start).toISOString(), lastActiveAt: new Date(start).toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(app!.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  service!.todos.openAsk({ id: 'busy', sessionId: root, projectId: null, originMessageId: null, title: 'Busy synthetic ask', request: 'Keep all work visible', createdAt: start });
+  service!.todos.openMatter({ id: 'busy', sessionId: root, projectId: null, originMessageId: null, title: 'Busy synthetic ask', request: 'Keep all work visible', createdAt: start });
   for (const id of ['stalled', 'doing']) {
     service!.todos.addTodo(id, 'busy', { title: id, doneWhen: 'Observed', check: null, instruction: null, named: null }, start);
     service!.todos.commitState(id, id === 'stalled' ? { state: 'blocked', blockedBy: 'stalled', blockedReason: 'Synthetic stopped worker' } : { state: 'doing' }, start, { state: 'no_opinion' });

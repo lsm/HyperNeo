@@ -70,7 +70,7 @@ try {
     [5, 'yesno', true, 'no', 'todo'],
   ] as const) {
     const askId = `ask-${index}`, id = `approval-${index}`, questionId = `question-${index}`, next = `next-${index}`;
-    store.openAsk({ id: askId, sessionId: owner, projectId: null, originMessageId: null,
+    store.openMatter({ id: askId, sessionId: owner, projectId: null, originMessageId: null,
       title: 'Synthetic approval', request: 'Confirm and advance', createdAt: 1 });
     const approval = store.addTodo(id, askId, { approvedAt: 1, title: 'Human decides', doneWhen: 'Human confirms', instruction: null, named: null,
       check: { pack: 'core', kind: 'human_confirmed', params: { questionId } } }, 1);

@@ -33,7 +33,7 @@ for (const factory of factories)
       createTables(db);
       createCodingPackTables(db);
       todos = new NeoAskTodoRepository(db);
-      todos.openAsk({
+      todos.openMatter({
         id: 'ask',
         projectId: null,
         sessionId: 'neo',

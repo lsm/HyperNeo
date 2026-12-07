@@ -57,7 +57,7 @@ try {
   const none = await call('proposal with no source plan', 'neo.matter.propose', { title: 'Chores', request: 'Tidy up', sourcePlan: null });
   assert.equal(store.listQuestions(none.matter.id)[0]!.text, 'Tidy up\n\nNo source plan.');
 
-  store.openAsk({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Approved lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan', createdAt: 1 });
+  store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Approved lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan', createdAt: 1 });
   const draftless = await call('add without plan', 'neo.todo.add', { askId: 'ask', title: 'No plan', check, after: [] });
   assert.match(draftless.error, /plan/);
   assert.match((await add('lane before plan', { plan: false, after: [] })).reason, /^plan_todo_missing:/);

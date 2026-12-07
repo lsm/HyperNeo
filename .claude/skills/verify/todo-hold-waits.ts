@@ -110,7 +110,7 @@ try {
     hub.request<T>('operation.invoke', { name, input });
   const askId = (id: string) => `ask-${id}`;
   const add = (id: string, check: NeoTodo['check'] = null, approvedAt: number | null = at) => {
-    todos.openAsk({
+    todos.openMatter({
       id: askId(id),
       sessionId: root,
       projectId: null,

@@ -28,7 +28,7 @@ beforeEach(async () => {
     (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES ('neo','Synthetic','general','/synthetic',?,?, 'active','{}','{}')`)
     .run(new Date(clock).toISOString(), new Date(clock).toISOString());
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,

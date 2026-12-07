@@ -599,7 +599,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(wakeConsumed()).toBe(true);
     expect(JSON.parse(wakeSession.processingState ?? '{}')).toMatchObject({ status: 'idle' });
     const todos = new NeoAskTodoRepository(daemon.db.getDatabase());
-    todos.openAsk({
+    todos.openMatter({
       id: 'fictional-garden',
       projectId: null,
       sessionId: opened.sessionId,

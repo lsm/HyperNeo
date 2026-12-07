@@ -137,7 +137,7 @@ try {
   const sessions = new NeoTodoSessionRepository(db);
   const askId = 'probe-ask';
   const todoId = 'probe-todo';
-  todos.openAsk({
+  todos.openMatter({
     id: askId,
     sessionId: root,
     projectId: null,

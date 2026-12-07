@@ -56,7 +56,7 @@ describe('the Neo turn list beat and one-day card', () => {
     runMigrations(db, () => {});
     createTables(db);
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask-1',
       title: 'Cache layer',
       request: 'Build the cache layer',

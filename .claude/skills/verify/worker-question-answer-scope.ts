@@ -46,7 +46,7 @@ try {
   const write = createNeoWorkerQuestionWriter(store, sessions, () => 'en', async (ref) => ({ ...ref, name: ref.id, label: ref.id, provider: 'Synthetic', link: null }));
   const seed = async (id: string, adapter: string, worker: string, daemon?: string) => {
     const askId = `synthetic-ask:${id}`;
-    store.openAsk({ id: askId, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: 1 });
+    store.openMatter({ id: askId, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: 1 });
     const todo = store.addTodo(id, askId, { title: id, doneWhen: 'Done', instruction: null, check: null, named: null }, Date.now());
     const ref = { adapter, id: worker, ...(daemon ? { daemon } : {}) };
     sessions.bind(todo.id, ref, Date.now());

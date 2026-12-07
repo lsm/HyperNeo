@@ -62,7 +62,7 @@ try {
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const { todos, todoSessions } = service;
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: root,
     projectId: null,
@@ -210,7 +210,7 @@ try {
 
   const finishedAt = clock;
   for (const id of ['finished-ask', 'follow-up-ask']) {
-    todos.openAsk({
+    todos.openMatter({
       id,
       sessionId: root,
       projectId: null,
@@ -315,7 +315,7 @@ try {
   assert.equal(followUpCards().length, 2);
 
   const removedAskId = 'ask-with-removed-step';
-  todos.openAsk({
+  todos.openMatter({
     id: removedAskId,
     sessionId: root,
     projectId: null,

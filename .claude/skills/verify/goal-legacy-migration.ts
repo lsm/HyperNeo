@@ -53,7 +53,7 @@ try {
     const withAsk = make('Ten paying users');
     const noAsk = make('Plan the trip');
     const asks = new NeoAskTodoRepository(app.db.getDatabase());
-    asks.openAsk({ id: crypto.randomUUID(), goalId: withAsk, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
+    asks.openMatter({ id: crypto.randomUUID(), goalId: withAsk, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
     const db = app.db.getDatabase();
     db.prepare('UPDATE neo_goals SET works_note = ? WHERE id = ?').run('Demos convert; cold mail does not.', withAsk);
     db.prepare('INSERT INTO goal_journal (id, goal_id, session_id, done, effect, evidence, worked, failed, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')

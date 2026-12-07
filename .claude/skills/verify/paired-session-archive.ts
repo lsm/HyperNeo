@@ -77,7 +77,7 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
     .prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
     .run(JSON.stringify({ status: 'processing' }), 'running');
   const todos = new NeoAskTodoRepository(raw);
-  const ask = todos.openAsk({
+  const ask = todos.openMatter({
     id: 'guard',
     sessionId: root,
     projectId: null,

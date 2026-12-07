@@ -59,7 +59,7 @@ const finish = async (kind: 'remove', todoId: string) => {
 const visible = async (id: string) => (await hub.request<NeoSnapshot>('operation.invoke', { name: 'neo.snapshot', input: {} })).todoAsks.flatMap(entry => entry.todos).find(todo => todo.id === id)!;
 const root = 'neo:10000000-0000-4000-8000-000000008950';
 const add = (id: string) => {
-  todos.openAsk({ id, projectId: null, sessionId: root, originMessageId: null, title: id, request: 'Atomic finalization', createdAt: 1 });
+  todos.openMatter({ id, projectId: null, sessionId: root, originMessageId: null, title: id, request: 'Atomic finalization', createdAt: 1 });
   const todo = todos.addTodo(id, id, { approvedAt: 1, title: id, doneWhen: 'Observed outcome', check: null, instruction: 'Synthetic work', named: null }, 1);
   todos.updateTodo(todo, { state: 'doing', startedAt: 2 }, 2);
   todos.askQuestion(`${id}-start`, id, { text: 'Ready?', kind: 'reply', todoId: id, options: null, multiple: false, yesLabel: null, noLabel: null }, 3);

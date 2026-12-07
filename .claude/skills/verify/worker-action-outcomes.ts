@@ -52,7 +52,7 @@ try {
     status: 'active', config: { queryMode: 'manual' },
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
   });
-  store.openAsk({ id: askId, sessionId, projectId: null, originMessageId: null, title: 'Fixture', request: 'Review an action', createdAt: 1 });
+  store.openMatter({ id: askId, sessionId, projectId: null, originMessageId: null, title: 'Fixture', request: 'Review an action', createdAt: 1 });
   const open = (id: string) => store.askQuestion(id, askId, {
       action, kind: 'choice', text: action.summary, options: ['Approve', "Don't approve"],
       multiple: false, noLabel: null, yesLabel: null,

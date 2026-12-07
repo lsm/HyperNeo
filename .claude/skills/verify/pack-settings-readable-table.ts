@@ -68,7 +68,7 @@ try {
   for (const language of ['en', 'zh-Hans'] as const) {
     app.db.updateGlobalSettings({ language });
     const askId = `synthetic-settings-${language}`;
-    store.openAsk({ id: askId, projectId: null, sessionId: root.sessionId, originMessageId: null, title: language === 'en' ? 'Repository settings' : '仓库设置', request: 'Synthetic verification only', createdAt: Date.now() });
+    store.openMatter({ id: askId, projectId: null, sessionId: root.sessionId, originMessageId: null, title: language === 'en' ? 'Repository settings' : '仓库设置', request: 'Synthetic verification only', createdAt: Date.now() });
     const values = [
       { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/one' }, key: 'mergePolicy', value: 'review_bot' },
       { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/two' }, key: 'mergePolicy', value: 'human' },

@@ -198,7 +198,7 @@ try {
     assert.equal(sessions.readCard(replaced.todo.id)?.effort, 'high');
     evidence.push({ productionBind: sessions.readCard(boundId), productionAddedBind: sessions.readCard(added.todo.id), productionReplacementBind: sessions.readCard(replaced.todo.id) });
     const askId = crypto.randomUUID();
-    store.openAsk({ id: askId, sessionId: caller, projectId: null, originMessageId: 'fixture', title: 'Provenance', sourcePlan: null, request: 'Write code and a report', createdAt: Date.now() });
+    store.openMatter({ id: askId, sessionId: caller, projectId: null, originMessageId: 'fixture', title: 'Provenance', sourcePlan: null, request: 'Write code and a report', createdAt: Date.now() });
     const todo = store.addTodo(crypto.randomUUID(), askId, { title: 'File evidence coding', doneWhen: 'report exists', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'report.md') } }, instruction: 'Write code and a report', named: null }, Date.now());
     sessions.bind(todo.id, ref, Date.now());
     sessions.recordRef(todo.id, ref, Date.now(), undefined, { model: 'stale', effort: 'low' });

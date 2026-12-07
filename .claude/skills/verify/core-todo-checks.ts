@@ -97,7 +97,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin'] } });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Check outcomes',
     sourcePlan: null,
@@ -138,7 +138,7 @@ try {
   writeFileSync(path, 'Synthetic result');
   await close(fileTodo, 'done');
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin', 'coding'] } });
-  store.openAsk({ id: 'repo-ask', title: 'Repo outcome', sourcePlan: null, request: 'Verify', sessionId: owner, projectId: null, originMessageId: null, createdAt: Date.now() });
+  store.openMatter({ id: 'repo-ask', title: 'Repo outcome', sourcePlan: null, request: 'Verify', sessionId: owner, projectId: null, originMessageId: null, createdAt: Date.now() });
   db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'repo-ask');
   assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('repo-ask') as { repo: string }).repo, 'lsm/hyperneo');
   const repoCheck = (params: Record<string, unknown>) => ({ pack: 'core', kind: 'evidence', params });

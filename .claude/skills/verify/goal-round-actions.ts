@@ -42,9 +42,9 @@ try {
   const schedules = () => db.prepare('SELECT source_kind AS kind, status FROM session_schedules WHERE source_id = ?').all(goalId);
   const schedulesAtStart = schedules();
   const asks = new NeoAskTodoRepository(db);
-  asks.openAsk({ id: 'goal-ask', projectId: null, sessionId, originMessageId: 'm-goal', title: 'Ten paying users', request: 'Ten paying users', createdAt: Date.now() });
+  asks.openMatter({ id: 'goal-ask', projectId: null, sessionId, originMessageId: 'm-goal', title: 'Ten paying users', request: 'Ten paying users', createdAt: Date.now() });
   asks.askQuestion(proposalQuestionId('goal-ask'), 'goal-ask', { text: 'Start it?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null }, Date.now());
-  assert(asks.linkAskGoal('goal-ask', goalId, Date.now()));
+  assert(asks.linkMatterGoal('goal-ask', goalId, Date.now()));
   const target = { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' };
   db.prepare('UPDATE neo_goals SET sink = ? WHERE id = ?').run(JSON.stringify({ id: 'neo.todo', settings: { target } }), goalId);
   let number = 0;

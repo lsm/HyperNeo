@@ -26,7 +26,7 @@ describe('Atomic todo mutation commits', () => {
     changes = [];
     gateway.onChanges = (events) => changes.push(...events.map((event) => event.table));
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',

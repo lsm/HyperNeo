@@ -42,7 +42,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   new SettingsRepository(db).updateGlobalSettings({ language: 'en' });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'worker-card', title: 'Synthetic worker identity', sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic identity proof only.', createdAt: Date.now() });
+  store.openMatter({ id: 'worker-card', title: 'Synthetic worker identity', sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic identity proof only.', createdAt: Date.now() });
   store.addTodo('worker-todo', 'worker-card', { title: 'Verify current worker label', doneWhen: 'Current name with factual engine', check: null, instruction: null, named: null }, Date.now());
   const sessions = new NeoTodoSessionRepository(db);
   sessions.create('worker-todo', { verb: 'send', ref });

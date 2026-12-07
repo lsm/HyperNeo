@@ -4,7 +4,7 @@ import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check-packs.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import {
   CodingTodoPrRepository,
   codingTodoRepository,
@@ -135,7 +135,7 @@ describe('neo.todo.add repo', () => {
     runMigrations(db, () => {});
     createTables(db);
     const store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -199,7 +199,7 @@ describe('neo.ask.propose repo', () => {
       const store = new NeoAskTodoRepository(db);
       historicalAsk(store, 'neo', 'Repository worker');
       const packs = createTodoCheckPacks(db);
-      const open = createNeoAskRecordOperations(
+      const open = createNeoMatterRecordOperations(
         store,
         new NeoTodoSessionRepository(db),
         {
@@ -258,7 +258,7 @@ describe('neo.ask.propose repo', () => {
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     historicalAsk(store, 'neo', 'Fix login');
-    const open = createNeoAskRecordOperations(
+    const open = createNeoMatterRecordOperations(
       store,
       new NeoTodoSessionRepository(db),
       {
@@ -326,7 +326,7 @@ describe('repository steps on one card', () => {
         });
     };
     const openOperation = op(
-      createNeoAskRecordOperations(
+      createNeoMatterRecordOperations(
         store,
         sessions,
         {
@@ -423,7 +423,7 @@ describe('repository steps on one card', () => {
         request: 'Keep history',
         todos: [pr('HyperNeo', 1)],
       });
-      const child = store.openAsk({
+      const child = store.openMatter({
         ...original.ask,
         id: 'legacy-child',
         parentId: original.ask.id,

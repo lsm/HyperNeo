@@ -68,7 +68,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: root,
@@ -98,7 +98,7 @@ try {
     sessions.recordRef(todoId, ref, since);
     todos.updateTodo(todo, { state: 'doing', startedAt: since }, since);
   }
-  todos.focusAsk(
+  todos.focusMatter(
     'ask',
     {
       ...workerIdentity({ adapter: 'hyperneo', id: focused }, 'Focused discussion'),

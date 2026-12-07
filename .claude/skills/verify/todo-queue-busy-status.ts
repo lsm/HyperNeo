@@ -77,7 +77,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({ id: 'ask', title: 'Busy status', request: 'Todos for workers whose saved row is stale', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
+  store.openMatter({ id: 'ask', title: 'Busy status', request: 'Todos for workers whose saved row is stale', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
   const synced = (id: string, status: string) =>
     db.prepare(`INSERT OR REPLACE INTO work_sessions (adapter, id, name, status, last_activity_at, updated_at)
       VALUES ('hyperneo', ?, 'W', ?, 1, 0)`).run(id, status);

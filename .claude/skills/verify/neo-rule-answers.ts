@@ -49,7 +49,7 @@ for (const phase of ['initial', 'restart']) {
       const db = app.db.getDatabase();
       db.exec(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
         VALUES ('neo:10000000-0000-4000-8000-000000000002','Synthetic Neo','/tmp','2026-10-20T00:00:00Z','2026-10-20T00:00:00Z','active','{"queryMode":"manual"}','{}')`);
-      new NeoAskTodoRepository(db).openAsk({ id: 'synthetic-ask', projectId: null, sessionId: 'neo:10000000-0000-4000-8000-000000000002', originMessageId: null, title: 'Synthetic settings', request: 'Verify immutable proposal', createdAt: 1 });
+      new NeoAskTodoRepository(db).openMatter({ id: 'synthetic-ask', projectId: null, sessionId: 'neo:10000000-0000-4000-8000-000000000002', originMessageId: null, title: 'Synthetic settings', request: 'Verify immutable proposal', createdAt: 1 });
       new NeoRepository(db).reserveBinding({ sessionId: 'neo:10000000-0000-4000-8000-000000000002', kind: 'neo', projectId: null });
       assert.equal((await mcp('neo.rule.save', { add: edit.add, from: edit.add[0] })).ok, false);
       const repo = app.db.getSDKMessageRepo();

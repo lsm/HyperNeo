@@ -194,7 +194,7 @@ describe('the attention sweep with model-routing on', () => {
     thinking = undefined;
     runMigrations(db, () => {});
     createTables(db);
-    new NeoAskTodoRepository(db).openAsk({
+    new NeoAskTodoRepository(db).openMatter({
       id: 'ask-1',
       title: 'Cache layer',
       request: 'Build the cache layer',
