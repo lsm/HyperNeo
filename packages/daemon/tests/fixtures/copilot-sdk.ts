@@ -47,6 +47,12 @@ let buffer = Buffer.alloc(0);
 let sessionId = '';
 let sessionModel: unknown;
 let sessionEffort: unknown;
+function configureModel(params?: Record<string, unknown>) {
+  sessionModel = params?.model;
+  sessionEffort = protocolFour
+    ? (params?.inference as { reasoningEffort?: unknown } | undefined)?.reasoningEffort
+    : params?.reasoningEffort;
+}
 let permissionMode = 'manual';
 let input = 0;
 let eventId = 0;
@@ -170,10 +176,7 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
     }
     case 'session.create':
       sessionId = String(msg.params?.sessionId);
-      sessionModel = msg.params?.model;
-      sessionEffort = protocolFour
-        ? (msg.params?.inference as { reasoningEffort?: unknown } | undefined)?.reasoningEffort
-        : msg.params?.reasoningEffort;
+      configureModel(msg.params);
       if (process.argv.includes('--durable-inputs')) writeFileSync(fixtureState(), '0');
       reply({ sessionId });
       break;
@@ -208,8 +211,7 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
         });
         break;
       }
-      sessionModel = msg.params?.model;
-      sessionEffort = msg.params?.reasoningEffort;
+      configureModel(msg.params);
       input = Number(readFileSync(fixtureState(), 'utf8'));
       reply({ sessionId });
       break;

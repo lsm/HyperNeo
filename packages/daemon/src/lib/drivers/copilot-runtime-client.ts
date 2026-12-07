@@ -11,12 +11,27 @@ const protocolFour = '1.0.114';
 const commonArgs = ['--no-custom-instructions'];
 
 export async function copilotCliVersion(path: string, env: NodeJS.ProcessEnv, timeout: number) {
-  const { stdout } = await execute(path, ['--no-auto-update', '--version'], {
-    env,
-    timeout,
-    maxBuffer: 16384,
-  }).catch(() => ({ stdout: '' }));
-  return stdout.match(/\b\d+\.\d+\.\d+(?:-[-\w.]+)?\b/)?.[0];
+  let stdout: string;
+  try {
+    ({ stdout } = await execute(path, ['--no-auto-update', '--version'], {
+      env,
+      timeout,
+      maxBuffer: 16384,
+    }));
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'stderr' in error &&
+      typeof error.stderr === 'string' &&
+      error.stderr.trim() === "copilot-runtime: unsupported argument '--version'"
+    )
+      return undefined;
+    throw new Error('Could not read Copilot CLI runtime version.', { cause: error });
+  }
+  const version = stdout.match(/\b\d+\.\d+\.\d+(?:-[-\w.]+)?\b/)?.[0];
+  if (!version)
+    throw new Error('Could not read Copilot CLI runtime version from --version output.');
+  return version;
 }
 
 export function copilotRuntimeClient(
