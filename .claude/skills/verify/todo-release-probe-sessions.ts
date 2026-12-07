@@ -40,11 +40,12 @@ try {
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: ids.worker }), todo.id);
   todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
   const workerRef = (id: string) => ({ adapter: 'hyperneo', id });
-  const original = todos.addTodo('todo-replaced', ask.id, { title: 'Finished with a replacement', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+  const oldFinish = Date.now() - 8 * 24 * 60 * 60_000;
+  const original = todos.addTodo('todo-replaced', ask.id, { title: 'Finished with a replacement', doneWhen: 'Done', instruction: null, named: null, check: null }, oldFinish - 60_000);
   sessions.create(original.id, { verb: 'start', adapter: 'hyperneo' });
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?')
     .run(JSON.stringify(workerRef(ids.other)), original.id);
-  todos.updateTodo(original, { state: 'done', finishedAt: Date.now() }, Date.now());
+  todos.updateTodo(original, { state: 'done', finishedAt: oldFinish }, oldFinish);
   sessions.recordReleased(original.id, { ok: true, value: { archived: true } });
   for (const id of [ids.orphan, ids.bound]) {
     recordWorkerStarted(raw, workerRef(id), { startedBy: ask.sessionId, todoId: original.id, machine: 'fixture', harness: 'hyperneo' });

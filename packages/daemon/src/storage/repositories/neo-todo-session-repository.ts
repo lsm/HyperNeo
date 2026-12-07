@@ -918,6 +918,9 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               WHERE t.state IN ('done', 'removed') AND w.kind = 'worker' AND s.ref IS NOT NULL
                 AND NOT EXISTS (SELECT 1 FROM bound_workers bound
                   WHERE bound.adapter = w.adapter AND bound.id = w.id)
+                AND NOT EXISTS (SELECT 1 FROM neo_todos claimant
+                  WHERE claimant.id = w.claimed_by
+                    AND claimant.state IN (SELECT value FROM json_each(?)))
                 AND (w.archived_at IS NULL OR EXISTS (SELECT 1 FROM pack_facts f
                   WHERE f.todo_id = w.todo_id AND f.pack = 'core'
                     AND f.key = 'release_pending:' || json_array(w.adapter, w.id)))
@@ -940,7 +943,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               WHERE f.todo_id = s.todo_id AND f.pack = 'core'
                 AND f.key = 'released' || COALESCE(s.releaseScope, ''))`
       )
-      .all(since) as {
+      .all(since, JSON.stringify(LIVE_TODO_STATES)) as {
       todoId: string;
       target: string;
       ref: string;
