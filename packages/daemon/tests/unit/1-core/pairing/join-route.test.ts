@@ -170,6 +170,37 @@ describe('/join routes', () => {
     expect((await approve(made, made.matchCode, 'local-rpc:web')).status).toBe(403);
   });
 
+  test('paired humans list the join requests still waiting for a code', async () => {
+    const pending = (device: string | null = approver) =>
+      post(
+        '/join/pending',
+        {},
+        device ? { ...localHeaders, 'x-test-device': device } : localHeaders
+      );
+    const waiting = await create();
+    const approved = await create(browserKeypair(), proxyHeaders('203.0.113.9'));
+    await approve(approved.made, approved.made.matchCode);
+
+    const listed = await pending();
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({
+      now,
+      requests: [
+        {
+          requestId: waiting.made.requestId,
+          browser: 'Browser',
+          address: '127.0.0.1',
+          expiresAt: waiting.made.expiresAt,
+        },
+      ],
+    });
+    expect((await pending(null)).status).toBe(403);
+    expect((await pending('local-rpc:web')).status).toBe(403);
+
+    now = waiting.made.expiresAt;
+    expect(await (await pending()).json()).toEqual({ now, requests: [] });
+  });
+
   test('another browser that knows only the request id cannot complete', async () => {
     const { made } = await create();
     await approve(made, made.matchCode);

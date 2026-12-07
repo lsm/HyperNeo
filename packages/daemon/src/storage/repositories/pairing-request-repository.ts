@@ -385,6 +385,25 @@ export class PairingRequestRepository {
     })();
   }
 
+  pendingJoins(now: number): {
+    requestId: string;
+    browser: string;
+    address: string;
+    expiresAt: number;
+  }[] {
+    return this.db
+      .prepare(
+        `SELECT id AS requestId, name AS browser, client_address AS address,
+           expires_at AS expiresAt
+         FROM pairing_requests
+         WHERE browser_join = 1 AND granted_at IS NULL AND denied_at IS NULL
+           AND cancelled_at IS NULL AND approved_at IS NULL AND expires_at > ?
+           AND created_at > COALESCE((SELECT MAX(reset_at) FROM human_device_resets), 0)
+         ORDER BY created_at ASC`
+      )
+      .all(now) as { requestId: string; browser: string; address: string; expiresAt: number }[];
+  }
+
   joinRow(id: string): PairingRequestRow | null {
     return this.rowById(id, true);
   }
@@ -476,6 +495,7 @@ export const pairingRequestReads = defineRepositoryOp(
     'setupWindow',
     'laterLinkGeneration',
     'pendingForApproval',
+    'pendingJoins',
     'joinRow',
     'terminalPendingJoins',
   ] as const
