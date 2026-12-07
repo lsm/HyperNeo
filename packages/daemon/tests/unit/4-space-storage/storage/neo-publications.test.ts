@@ -91,6 +91,7 @@ describe('Neo publication ledger', () => {
 
   test('card reply revisions retain the card in their receipt and reject changed text', () => {
     runMigration387(db);
+    db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
     db.prepare(
       `INSERT INTO neo_questions (id, matter_id, text, kind, start_todos, created_at)
        VALUES ('q1', 'ask-1', 'Proceed?', 'yesno', '[]', 1)`
@@ -118,6 +119,7 @@ describe('Neo publication ledger', () => {
 
   test('a verbatim reply cannot rewrite a card-reply notice into an undecodable row', () => {
     runMigration387(db);
+    db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
     db.prepare(
       `INSERT INTO neo_questions (id, matter_id, text, kind, start_todos, created_at)
        VALUES ('q1', 'ask-1', 'Keep or change?', 'choice', '[]', 1)`
