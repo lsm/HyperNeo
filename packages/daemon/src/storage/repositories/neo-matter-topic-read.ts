@@ -1,40 +1,40 @@
 import type { NeoAsk, NeoTopicLabel } from '@hyperneo/shared/types/neo-ask';
 import { hostname } from 'node:os';
 import {
-  neoAskTopic,
-  neoAskTopicAliases,
+  neoMatterTopic,
+  neoMatterTopicAliases,
   neoTopicPickKey,
-  type NeoAskTopicTodo,
-} from '../../lib/neo/ask-topic.ts';
+  type NeoMatterTopicTodo,
+} from '../../lib/neo/matter-topic.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoProjectMergeRepository } from './neo-project-merge-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 
 const json = (ids: Iterable<string>) => JSON.stringify([...new Set(ids)]);
 
-export function readNeoAskTopics(
+export function readNeoMatterTopics(
   db: Database,
-  asks: readonly NeoAsk[],
+  matters: readonly NeoAsk[],
   parents: readonly NeoAsk[]
 ): (NeoAsk & NeoTopicLabel)[] {
-  if (!asks.length) return [];
-  const known = new Map([...asks, ...parents].map((ask) => [ask.id, ask]));
-  const todos = new Map<string, NeoAskTopicTodo[]>();
+  if (!matters.length) return [];
+  const known = new Map([...matters, ...parents].map((matter) => [matter.id, matter]));
+  const todos = new Map<string, NeoMatterTopicTodo[]>();
   for (const row of db
     .prepare(
-      `SELECT t.matter_id AS askId, json_extract(t.named, '$.requestFrom') AS requestFrom,
+      `SELECT t.matter_id AS matterId, json_extract(t.named, '$.requestFrom') AS requestFrom,
         COALESCE(s.ref, json_extract(s.target, '$.ref')) AS ref, json_extract(s.target, '$.place') AS place
       FROM neo_todos t LEFT JOIN neo_todo_sessions s ON s.todo_id = t.id
       WHERE t.matter_id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at, t.position`
     )
     .all(json(known.keys())) as {
-    askId: string;
+    matterId: string;
     requestFrom: unknown;
     ref: string | null;
     place: string | null;
   }[])
-    todos.set(row.askId, [
-      ...(todos.get(row.askId) ?? []),
+    todos.set(row.matterId, [
+      ...(todos.get(row.matterId) ?? []),
       {
         ref: row.ref ? JSON.parse(row.ref) : null,
         place: row.place ? JSON.parse(row.place) : null,
@@ -49,7 +49,7 @@ export function readNeoAskTopics(
           'SELECT alias, project_id AS projectId FROM neo_project_workspaces WHERE alias IN (SELECT value FROM json_each(?))'
         )
         .all(
-          json([...todos.values()].flat().flatMap((todo) => neoAskTopicAliases(todo, machine)))
+          json([...todos.values()].flat().flatMap((todo) => neoMatterTopicAliases(todo, machine)))
         ) as { alias: string; projectId: string }[]
     ).map((row) => [row.alias, row.projectId])
   );
@@ -65,7 +65,7 @@ export function readNeoAskTopics(
     [
       ...new Set([
         ...aliases.values(),
-        ...[...known.values()].flatMap((ask) => ask.projectId ?? []),
+        ...[...known.values()].flatMap((matter) => matter.projectId ?? []),
       ]),
     ].flatMap((id) => {
       const resolved = merges.resolve(id);
@@ -84,14 +84,14 @@ export function readNeoAskTopics(
         : [];
     })
   );
-  return asks.map((ask) => {
-    const parent = ask.parentId ? known.get(ask.parentId) : undefined;
+  return matters.map((matter) => {
+    const parent = matter.parentId ? known.get(matter.parentId) : undefined;
     return {
-      ...ask,
-      ...neoAskTopic({
-        ask,
-        todos: todos.get(ask.id) ?? [],
-        parent: parent ? { ask: parent, todos: todos.get(parent.id) ?? [] } : null,
+      ...matter,
+      ...neoMatterTopic({
+        matter,
+        todos: todos.get(matter.id) ?? [],
+        parent: parent ? { matter: parent, todos: todos.get(parent.id) ?? [] } : null,
         machine,
         aliases,
         projects,

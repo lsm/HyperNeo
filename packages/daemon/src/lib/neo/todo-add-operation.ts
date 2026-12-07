@@ -186,7 +186,7 @@ export function wireNeoTodoAdd(
     .pipe((ask: NeoAsk) => ask, 'outcome', 'ask')
     .pipe(
       async (ask: NeoAsk) => {
-        const facts = await store.read('askFacts', { askId: ask.id });
+        const facts = await store.read('matterFacts', { matterId: ask.id });
         return { ask, facts };
       },
       'outcome',
@@ -198,7 +198,7 @@ export function wireNeoTodoAdd(
         facts,
       }: {
         ask: NeoAsk;
-        facts: Awaited<ReturnType<NeoAskTodoRepository['askFacts']>>;
+        facts: Awaited<ReturnType<NeoAskTodoRepository['matterFacts']>>;
       }) =>
         requireAcceptedAsk(
           ask,

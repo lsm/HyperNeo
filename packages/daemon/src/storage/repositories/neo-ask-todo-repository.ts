@@ -64,7 +64,11 @@ import {
   neoMatterInputReads,
   neoMatterInputWrites,
 } from './neo-matter-input-worker.ts';
-import { readNeoAskTopics, readNeoTopicCounts, rewriteNeoTopicPick } from './neo-ask-topic-read.ts';
+import {
+  readNeoMatterTopics,
+  readNeoTopicCounts,
+  rewriteNeoTopicPick,
+} from './neo-matter-topic-read.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoQuestionAnswerRepository } from './neo-question-answer-repository.ts';
 import { cardAskId } from '../../lib/neo/card-ask.ts';
@@ -460,12 +464,15 @@ export class NeoAskTodoRepository {
     conversation?: { id: string | null; readAnswers: boolean }
   ) {
     const listed = this.listAsks(projectId, limit, work, before);
-    const listedIds = new Set(listed.map((ask) => ask.id));
-    const queueAsks = new Set(queueIds);
+    const listedIds = new Set(listed.map((matter) => matter.id));
+    const queueMatters = new Set(queueIds);
     const extra = queueIds.filter((id) => !listedIds.has(id));
-    const resolved = this.withTopics([...listed, ...(extra.length ? this.getAsks(extra) : [])]);
-    const asks = resolved.slice(0, listed.length);
-    const ids = asks.map((ask) => ask.id);
+    const resolved = this.withMatterTopics([
+      ...listed,
+      ...(extra.length ? this.getAsks(extra) : []),
+    ]);
+    const matters = resolved.slice(0, listed.length);
+    const ids = matters.map((matter) => matter.id);
     const todos = this.listTodosForAsks(ids);
     const questions = this.listQuestionsForAsks(ids);
     const attention = new Set([
@@ -476,16 +483,18 @@ export class NeoAskTodoRepository {
         .filter((question) => question.state === 'open')
         .map((question) => question.askId),
     ]);
-    const last = asks.filter((ask) => ask.status !== 'open' && !attention.has(ask.id)).at(-1);
-    const unlisted = this.countAsks(projectId) - asks.length;
+    const last = matters
+      .filter((matter) => matter.status !== 'open' && !attention.has(matter.id))
+      .at(-1);
+    const unlisted = this.countAsks(projectId) - matters.length;
     const root = conversation?.id ? `neo:${conversation.id}` : null;
     return {
-      asks,
+      matters,
       inConversation: conversation ? readNeoConversationAskIds(this.db, root, ids) : undefined,
       answeredCards: conversation?.readAnswers ? this.recentAnswers(root) : undefined,
       queueTopics: Object.fromEntries(
         resolved
-          .filter(({ id }) => queueAsks.has(id))
+          .filter(({ id }) => queueMatters.has(id))
           .map(({ id, topic, topicKey, topicSource }) => [id, { topic, topicKey, topicSource }])
       ),
       unlisted,
@@ -579,21 +588,21 @@ export class NeoAskTodoRepository {
     return { todos, questions, awaitingNeo: this.listAwaitingNeoDecision() };
   }
 
-  askFacts(input: { askId?: string; todoId?: string; questionId?: string }) {
-    const askId =
-      input.askId ??
+  matterFacts(input: { matterId?: string; todoId?: string; questionId?: string }) {
+    const matterId =
+      input.matterId ??
       (input.todoId ? this.getTodo(input.todoId)?.askId : undefined) ??
       (input.questionId ? this.getQuestion(input.questionId)?.askId : undefined) ??
       '';
-    const facts = this.doneTodoFacts(askId);
-    return { ...facts, questions: facts.ask ? this.gateQuestions(facts.ask) : [] };
+    const facts = this.doneTodoFacts(matterId);
+    return { ...facts, questions: facts.matter ? this.gateQuestions(facts.matter) : [] };
   }
 
-  doneTodoFacts(askId: string) {
-    const todos = this.listTodos(askId);
-    const ask = this.getAsk(askId);
+  doneTodoFacts(matterId: string) {
+    const todos = this.listTodos(matterId);
+    const matter = this.getAsk(matterId);
     return {
-      ask: ask && this.withTopics([ask])[0]!,
+      matter: matter && this.withMatterTopics([matter])[0]!,
       todos,
       links: new NeoTodoSessionRepository(this.db).readLinksForTodos(todos.map((todo) => todo.id)),
     };
@@ -787,7 +796,7 @@ export class NeoAskTodoRepository {
     return this.getAsk(id);
   }
 
-  setAskTopic(id: string, topic: string, now: number): NeoAsk {
+  setMatterTopic(id: string, topic: string, now: number): NeoAsk {
     this.db
       .prepare("UPDATE neo_matters SET topic = ?, updated_at = ? WHERE id = ? AND status = 'open'")
       .run(topic, now, id);
@@ -845,8 +854,12 @@ export class NeoAskTodoRepository {
     return this.getAsk(matter.id)!;
   }
 
-  private withTopics(asks: readonly NeoAsk[]) {
-    return readNeoAskTopics(this.db, asks, this.getAsks(asks.flatMap((ask) => ask.parentId ?? [])));
+  private withMatterTopics(matters: readonly NeoAsk[]) {
+    return readNeoMatterTopics(
+      this.db,
+      matters,
+      this.getAsks(matters.flatMap((matter) => matter.parentId ?? []))
+    );
   }
 
   getAsk(id: string | undefined): NeoAsk | null {
@@ -1926,7 +1939,7 @@ export const neoTodoReads = defineRepositoryOp(
     'snapshot',
     'planContext',
     'doneTodoFacts',
-    'askFacts',
+    'matterFacts',
     'listCheckable',
     'listLiveBreakdowns',
     'listAwaitingNeoDecision',

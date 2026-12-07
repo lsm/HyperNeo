@@ -57,7 +57,7 @@ test('the snapshot and ask reads return each ask its derived topic and key', asy
     open('lower', 'kids', undefined);
     open('upper', 'Kids', undefined);
     const topics = Object.fromEntries(
-      (await store.read('snapshot', undefined, 10)).asks.map((ask) => [
+      (await store.read('snapshot', undefined, 10)).matters.map((ask) => [
         ask.id,
         [ask.topic, ask.topicKey],
       ])
@@ -68,8 +68,8 @@ test('the snapshot and ask reads return each ask its derived topic and key', asy
       lower: ['kids', 'pick:kids'],
       upper: ['Kids', 'pick:kids'],
     });
-    const read = await store.read('askFacts', { askId: 'in-q' });
-    expect([read.ask?.topic, read.ask?.topicKey]).toEqual(['Shop', 'q']);
+    const read = await store.read('matterFacts', { matterId: 'in-q' });
+    expect([read.matter?.topic, read.matter?.topicKey]).toEqual(['Shop', 'q']);
   } finally {
     await gateway.close();
     db.close();
@@ -124,7 +124,7 @@ test('Claude senders inherit their project topic through either session alias', 
       );
     }
     const topics = Object.fromEntries(
-      (await store.read('snapshot', undefined, 10)).asks.map((ask) => [
+      (await store.read('snapshot', undefined, 10)).matters.map((ask) => [
         ask.id,
         [ask.topic, ask.topicKey],
       ])

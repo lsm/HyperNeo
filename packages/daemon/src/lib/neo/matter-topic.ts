@@ -11,19 +11,19 @@ import type { Place, WorkRef } from '../drivers/types.ts';
 import { NEO_INBOX_ID } from './inbox.ts';
 import { sessionWorkerRef } from './worker-identity.ts';
 
-export type NeoAskTopicTodo = {
+export type NeoMatterTopicTodo = {
   ref: WorkRef | null;
   place: Place | null;
   requestFrom: string | null;
 };
 
-type TopicAsk = Pick<NeoAsk, 'projectId' | 'parentId' | 'topic'>;
+type TopicMatter = Pick<NeoAsk, 'projectId' | 'parentId' | 'topic'>;
 type Project = { id: string; title: string; repositoryName?: boolean };
 
-export type NeoAskTopicFacts = {
-  ask: TopicAsk;
-  todos: readonly NeoAskTopicTodo[];
-  parent: { ask: TopicAsk; todos: readonly NeoAskTopicTodo[] } | null;
+export type NeoMatterTopicFacts = {
+  matter: TopicMatter;
+  todos: readonly NeoMatterTopicTodo[];
+  parent: { matter: TopicMatter; todos: readonly NeoMatterTopicTodo[] } | null;
   machine: string;
   aliases: ReadonlyMap<string, string>;
   projects: ReadonlyMap<string, Project>;
@@ -58,31 +58,31 @@ function senderAlias(machine: string, sender: string): string[] {
   return [workAlias(machine, ref.adapter, ref.id)];
 }
 
-const targetAliases = (todo: NeoAskTopicTodo, machine: string) => [
+const targetAliases = (todo: NeoMatterTopicTodo, machine: string) => [
   ...(todo.ref && !todo.ref.daemon ? [workAlias(machine, todo.ref.adapter, todo.ref.id)] : []),
   ...(todo.place && !todo.place.daemon ? [`folder:${placeKey(todo.place)}`] : []),
 ];
 
-export function neoAskTopicAliases(todo: NeoAskTopicTodo, machine: string): string[] {
+export function neoMatterTopicAliases(todo: NeoMatterTopicTodo, machine: string): string[] {
   const sender = todo.requestFrom ? senderAlias(machine, todo.requestFrom) : [];
   return [...targetAliases(todo, machine), ...sender];
 }
 
-function project(facts: NeoAskTopicFacts, id: string | null | undefined): Project | null {
+function project(facts: NeoMatterTopicFacts, id: string | null | undefined): Project | null {
   const found = id ? facts.projects.get(id) : undefined;
   return found && found.id !== NEO_INBOX_ID ? found : null;
 }
 
-function aliasProject(facts: NeoAskTopicFacts, alias: string | null): Project | null {
+function aliasProject(facts: NeoMatterTopicFacts, alias: string | null): Project | null {
   return alias ? project(facts, facts.aliases.get(alias)) : null;
 }
 
 function ownProject(
-  facts: NeoAskTopicFacts,
-  ask: TopicAsk,
-  todos: readonly NeoAskTopicTodo[]
+  facts: NeoMatterTopicFacts,
+  matter: TopicMatter,
+  todos: readonly NeoMatterTopicTodo[]
 ): Project | null {
-  const own = project(facts, ask.projectId);
+  const own = project(facts, matter.projectId);
   if (own) return own;
   const counts = new Map<string, { project: Project; count: number; first: number }>();
   todos.forEach((todo, index) => {
@@ -102,8 +102,8 @@ export const neoTopicPickKey = (topic: string) => `pick:${topic.toLowerCase().re
 
 const pick = (topic: string): NeoTopicLabel => ({ topic, topicKey: neoTopicPickKey(topic) });
 
-function stored(ask: TopicAsk) {
-  const topic = ask.topic?.trim();
+function stored(matter: TopicMatter) {
+  const topic = matter.topic?.trim();
   return topic && neoTopicFits(topic) ? pick(topic) : null;
 }
 
@@ -116,13 +116,13 @@ const fromProject = (found: Project | null): NeoTopicLabel | null =>
       }
     : null;
 
-export function neoAskTopic(facts: NeoAskTopicFacts): NeoTopicLabel {
+export function neoMatterTopic(facts: NeoMatterTopicFacts): NeoTopicLabel {
   const sender = facts.todos.find((todo) => todo.requestFrom)?.requestFrom;
   return (
-    fromProject(ownProject(facts, facts.ask, facts.todos)) ??
+    fromProject(ownProject(facts, facts.matter, facts.todos)) ??
     (facts.parent
-      ? (fromProject(ownProject(facts, facts.parent.ask, facts.parent.todos)) ??
-        stored(facts.parent.ask))
+      ? (fromProject(ownProject(facts, facts.parent.matter, facts.parent.todos)) ??
+        stored(facts.parent.matter))
       : null) ??
     fromProject(
       sender
@@ -131,7 +131,7 @@ export function neoAskTopic(facts: NeoAskTopicFacts): NeoTopicLabel {
             .find(Boolean) ?? null)
         : null
     ) ??
-    stored(facts.ask) ??
+    stored(facts.matter) ??
     pick(NEO_OTHER_TOPIC)
   );
 }

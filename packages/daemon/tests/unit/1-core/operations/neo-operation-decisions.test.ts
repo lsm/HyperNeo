@@ -3,7 +3,7 @@ import type { NeoAsk, NeoTopicLabel } from '@hyperneo/shared/types/neo-ask';
 import {
   admitNeoFrontModel,
   admitNeoOpenProject,
-  neoAskHistoryPage,
+  neoMatterHistoryPage,
   neoPackReadResult,
   neoSessionLinkResult,
 } from '../../../../src/lib/neo/operations.ts';
@@ -76,7 +76,7 @@ describe('neoSessionLinkResult', () => {
   });
 });
 
-describe('neoAskHistoryPage', () => {
+describe('neoMatterHistoryPage', () => {
   test.each([
     [0, 0, null],
     [1, 1, null],
@@ -99,7 +99,7 @@ describe('neoAskHistoryPage', () => {
       updatedAt: count - index,
       settledAt: null,
     }));
-    const page = neoAskHistoryPage({ asks });
+    const page = neoMatterHistoryPage({ matters: asks });
     expect(page.entries).toEqual(asks.slice(0, shown));
     expect(page.nextCursor).toEqual(nextCursor);
   });

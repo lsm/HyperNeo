@@ -87,18 +87,18 @@ import { resolveNeoTodoTarget } from './todo-target.ts';
 import { wireNeoTodoMutations } from './todo-mutation-operation.ts';
 import { createArtifactRefReader } from '../artifacts/read-operations.ts';
 import { createNeoAskRecordOperations } from './ask-record-operations.ts';
-import { NeoTopicLabelSchema } from './ask-topic.ts';
+import { NeoTopicLabelSchema } from './matter-topic.ts';
 import { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import {
   createNeoDoneTodosOperations,
-  createNeoAskReadOperations,
+  createNeoMatterReadOperations,
   createNeoTodoReadOperation,
-  NeoAskEntrySchema,
-  neoSnapshotAskEntries,
+  NeoMatterEntrySchema,
+  neoSnapshotMatterEntries,
   neoWorkCounts,
-  projectNeoAskEntries,
-  summarizeNeoAskEntry,
-} from './ask-entries.ts';
+  projectNeoMatterEntries,
+  summarizeNeoMatterEntry,
+} from './matter-entries.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
 import { createNeoPreferenceOperation } from './model-preference.ts';
 import { createNeoFrontModelOperation } from './front-model-preference.ts';
@@ -156,7 +156,7 @@ const SnapshotOk = z.object({
   sessionNoticeGroups: z.array(NeoSessionNoticeGroupSchema).max(10).optional(),
   mutedSessions: z.array(z.string()).max(NEO_SESSION_MUTES_MAX).optional(),
   wakes: z.array(NeoConversationWakeSchema).optional(),
-  todoAsks: z.array(NeoAskEntrySchema.extend({ inConversation: z.boolean() })).optional(),
+  todoAsks: z.array(NeoMatterEntrySchema.extend({ inConversation: z.boolean() })).optional(),
   answeredCards: NeoAnsweredCardsSchema.optional(),
   standaloneQuestions: z.array(StandaloneQuestionSchema).optional(),
   humanQueue: z
@@ -417,10 +417,10 @@ type ReadSnapshot = (
 
 type SessionSource = Awaited<ReturnType<NeoService['resolveSessionSource']>>['source'];
 type HistoryInput = { projectId?: string; before: z.infer<typeof HistoryCursor> };
-type AskPage = ReturnType<NeoAskTodoRepository['snapshot']>;
-type AskHistoryResult = {
+type MatterPage = ReturnType<NeoAskTodoRepository['snapshot']>;
+type MatterHistoryResult = {
   ok: true;
-  entries: ReturnType<typeof summarizeNeoAskEntry>[];
+  entries: ReturnType<typeof summarizeNeoMatterEntry>[];
   nextCursor: z.infer<typeof HistoryCursor> | null;
 };
 
@@ -451,12 +451,12 @@ export function neoPackReadResult(
     : { ok: true, pack: { id: packId, describe }, instructions };
 }
 
-export function neoAskHistoryPage({ asks }: Pick<AskPage, 'asks'>) {
-  const entries = asks.slice(0, 20);
+export function neoMatterHistoryPage({ matters }: Pick<MatterPage, 'matters'>) {
+  const entries = matters.slice(0, 20);
   const last = entries.at(-1);
   return {
     entries,
-    nextCursor: asks.length > 20 && last ? { updatedAt: last.updatedAt, id: last.id } : null,
+    nextCursor: matters.length > 20 && last ? { updatedAt: last.updatedAt, id: last.id } : null,
   };
 }
 
@@ -571,7 +571,7 @@ export const setNeoFront = (superpipe({})('neo.front.set') as PipelineAPI)
   )
   .endAsync('admission') as NeoRunner<FrontInput, { ok: true }, [ReturnType<typeof gatewayFor>]>;
 
-export const readNeoAskHistory = (superpipe({})('neo.matter.history') as PipelineAPI)
+export const readNeoMatterHistory = (superpipe({})('neo.matter.history') as PipelineAPI)
   .input(['input', 'caller', 'service'])
   .pipe(admit('neo.matter.history'), ['service', 'caller'], 'result:admission')
   .pipe(
@@ -584,25 +584,25 @@ export const readNeoAskHistory = (superpipe({})('neo.matter.history') as Pipelin
     ['service', 'input'],
     'page'
   )
-  .pipe(neoAskHistoryPage, 'page', 'selected')
+  .pipe(neoMatterHistoryPage, 'page', 'selected')
   .pipe((service: NeoService) => service.installedPacks(), 'service', 'packs')
   .pipe(
     (
-      page: AskPage,
-      { entries, nextCursor }: ReturnType<typeof neoAskHistoryPage>,
+      page: MatterPage,
+      { entries, nextCursor }: ReturnType<typeof neoMatterHistoryPage>,
       packs: ReturnType<NeoService['installedPacks']>
     ) => ({
       ok: true as const,
-      entries: neoSnapshotAskEntries(
-        projectNeoAskEntries(entries, page.facts, packs),
+      entries: neoSnapshotMatterEntries(
+        projectNeoMatterEntries(entries, page.facts, packs),
         20
-      ).todoAsks.map(summarizeNeoAskEntry),
+      ).todoAsks.map(summarizeNeoMatterEntry),
       nextCursor,
     }),
     ['page', 'selected', 'packs'],
     'admission'
   )
-  .endAsync('admission') as NeoRunner<HistoryInput, AskHistoryResult>;
+  .endAsync('admission') as NeoRunner<HistoryInput, MatterHistoryResult>;
 
 export const retargetNeoTodo = (superpipe({})('neo.todo.retarget') as PipelineAPI)
   .input(['input', 'caller', 'service'])
@@ -676,7 +676,7 @@ export function createNeoOperations(
     const membershipId =
       conversationId ?? (legacyRoot?.startsWith('neo:') ? legacyRoot.slice(4) : null);
     const {
-      asks,
+      matters,
       unlisted,
       openWork,
       facts,
@@ -693,8 +693,8 @@ export function createNeoOperations(
       [...new Set(humanQueue?.items.flatMap(({ askId }) => (askId === undefined ? [] : [askId])))],
       { id: membershipId, readAnswers: detailed }
     );
-    const { todoAsks, pinned } = neoSnapshotAskEntries(
-      projectNeoAskEntries(asks, facts, service.installedPacks()),
+    const { todoAsks, pinned } = neoSnapshotMatterEntries(
+      projectNeoMatterEntries(matters, facts, service.installedPacks()),
       detailed ? 20 : undefined
     );
     const open = todoAsks.filter(
@@ -742,7 +742,7 @@ export function createNeoOperations(
           }))
         );
         return {
-          ...summarizeNeoAskEntry({ ...entry, todos }),
+          ...summarizeNeoMatterEntry({ ...entry, todos }),
           inConversation: inConversation?.has(entry.ask.id) ?? false,
         };
       })
@@ -985,12 +985,12 @@ export function createNeoOperations(
       Failure,
       z.object({
         ok: z.literal(true),
-        entries: z.array(NeoAskEntrySchema),
+        entries: z.array(NeoMatterEntrySchema),
         nextCursor: HistoryCursor.nullable(),
       }),
     ]),
     policy: { safetyClass: 'read', roles: ['neo'] },
-    execute: (input, caller) => readNeoAskHistory(input, caller, service),
+    execute: (input, caller) => readNeoMatterHistory(input, caller, service),
   });
 
   return [
@@ -1095,7 +1095,7 @@ export function createNeoOperations(
         service.db.searchNeoCardsAsync(query, cursor, limit, includeStandalone),
       (caller) => admitNeoCaller(service, caller, 'neo.matter.search')
     ),
-    ...createNeoAskReadOperations(
+    ...createNeoMatterReadOperations(
       service.todos,
       () => service.installedPacks(),
       (caller) => admitNeoCaller(service, caller, 'neo.matter.read'),
@@ -1281,7 +1281,8 @@ export function createNeoOperations(
       inputSchema: z.object({ projectId: z.string().optional(), before: HistoryCursor }),
       resultSchema: matterSchema(legacyHistory.resultSchema),
       policy: legacyHistory.policy,
-      execute: async (input, caller) => toMatter(await readNeoAskHistory(input, caller, service)),
+      execute: async (input, caller) =>
+        toMatter(await readNeoMatterHistory(input, caller, service)),
     }),
     defineOperation({
       name: 'neo.snapshot',

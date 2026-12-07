@@ -24,7 +24,7 @@ const workers = new Set([
   'storage/repositories/neo-answered-card-read.ts',
   'storage/repositories/neo-front-input-worker.ts',
   'storage/repositories/neo-front-refusal-worker.ts',
-  'storage/repositories/neo-ask-topic-read.ts',
+  'storage/repositories/neo-matter-topic-read.ts',
   'storage/repositories/neo-front-read-worker.ts',
   'storage/repositories/session-goal-review-read-worker.ts',
   'storage/repositories/oxap-session-models-read.ts',
