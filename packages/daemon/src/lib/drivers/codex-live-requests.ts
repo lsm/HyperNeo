@@ -228,15 +228,14 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
   const attach = async (connection: Connection, server: CodexAppServer, threadId: string) => {
     const state = thread(connection, threadId);
     const sentAt = state.edges;
-    state.recording = false;
+    state.prompts.clear();
+    state.recording = true;
     try {
       const response = (await server.call('thread/resume', { threadId })) as {
         thread?: { status?: WireStatus; turns?: unknown };
       } | null;
       if (current !== connection) return false;
       state.subscribed = true;
-      state.prompts.clear();
-      state.recording = true;
       applyResume(state, sentAt, response?.thread ?? {});
     } catch (error) {
       if (ambiguous(server, 'thread/resume', threadId, error)) return false;

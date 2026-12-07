@@ -333,7 +333,7 @@ describe('createCodexLiveRequests', () => {
     expect([...live.facts('t').terminal]).toEqual(['T1']);
   });
 
-  test('prompts count only after the resume response, newest first, until resolved', async () => {
+  test('a prompt replayed beside the resume response counts, newest first, until resolved', async () => {
     const h = harness();
     const live = createCodexLiveRequests(h.deps);
     await tick();
@@ -344,12 +344,11 @@ describe('createCodexLiveRequests', () => {
       questions: [{ header: 'Q', question: text, isSecret: false }],
     });
     server.send('thread/status/changed', { threadId: 't', status: waiting });
-    server.ask(1, 'item/tool/requestUserInput', question('too early'));
     server.take('thread/resume').resolve(thread(waiting, [{ id: 'T1', status: 'inProgress' }]));
-    await tick();
-    expect(live.facts('t').prompts).toEqual([]);
-
     server.ask(2, 'item/tool/requestUserInput', question('older'));
+    await tick();
+    expect(live.facts('t').prompts).toEqual([{ turnId: 'T1', text: 'older' }]);
+
     server.ask(3, 'item/tool/requestUserInput', question('newer'));
     server.ask(4, 'mcpServer/elicitation/request', { threadId: 't', turnId: null, message: 'x' });
     expect(live.facts('t').prompts).toEqual([
@@ -374,10 +373,9 @@ describe('createCodexLiveRequests', () => {
     expect(live.facts('t').prompts).toHaveLength(1);
 
     server.send('thread/status/changed', { threadId: 't', status: waiting });
-    expect(live.facts('t').prompts).toHaveLength(1);
+    expect(live.facts('t').prompts).toEqual([]);
     server.take('thread/resume').resolve(thread(waiting, [{ id: 'T1', status: 'inProgress' }]));
     await tick();
-    expect(live.facts('t').prompts).toEqual([]);
     ask(2);
 
     server.send('thread/status/changed', { threadId: 't', status: running });

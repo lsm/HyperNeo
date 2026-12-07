@@ -194,7 +194,8 @@ guaranteed notice. The direct read decides.
 On a `needs_you` read, `waitingFor` is the newest recorded prompt for `T`, or
 "Codex is waiting for you in the app.", cut to 200 characters after it is
 built. Prompts are recorded only for the thread's current attach generation,
-after its resume response and while no detach is pending.
+from the moment its resume is sent (a replay can share a socket read with the
+response) and while no detach is pending.
 `serverRequest/resolved` removes the matching request id. A detach, a new
 attach or a socket drop clears them all. The generic text shows until replay
 refills them. Prompts without a turn id never count.
