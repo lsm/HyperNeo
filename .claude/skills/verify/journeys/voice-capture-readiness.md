@@ -25,3 +25,6 @@ Stop cases verify local capture with no voice requests until stop and check
 that the uploaded transcript lands in the draft. A Neo Send case checks one
 durable send. Two cases disconnect the app gateway during capture, verify that
 stop saves the recording, then reconnect and wait for transcription recovery.
+
+The Neo Stop then Send case delays the saved clip's cleanup after the
+transcript appears and verifies that Send still submits the draft once.

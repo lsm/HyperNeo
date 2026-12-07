@@ -61,7 +61,7 @@ export function NeoVoice({
   onTranscript: (text: string) => void;
   onPrepareSend?: () => VoiceSendSnapshot;
   onSendVoice: (text: string, recordId: string) => Promise<VoiceSendOutcome>;
-  onSendHandle: (finish: ((intent: 'draft' | 'send') => void) | null) => void;
+  onSendHandle: (finish: ((intent: 'draft' | 'send') => boolean) | null) => void;
   onError: (message: string) => void;
   onPhase: (phase: VoicePhase) => void;
 }) {
@@ -106,7 +106,7 @@ export function NeoVoice({
             : 'drafting'
           : 'idle';
   const records = pendingVoiceAudioRecords.value.filter((entry) => entry.sessionId === sessionId);
-  const finishFromComposer = useRef<(intent: 'draft' | 'send') => void>(() => {});
+  const finishFromComposer = useRef<(intent: 'draft' | 'send') => boolean>(() => false);
   useEffect(() => {
     void refreshPendingVoiceAudio();
   }, []);
@@ -226,6 +226,8 @@ export function NeoVoice({
           } else {
             const append =
               sessionIdRef.current === sessionId ? delivery.current.onTranscript : onTranscript;
+            pending.current.delete(id);
+            updateBackground();
             append(result.outcome.transcript);
             await deleteVoiceRecord(result.recordId);
           }
@@ -246,8 +248,7 @@ export function NeoVoice({
     } finally {
       persisted();
       if (!task.cancelled) {
-        pending.current.delete(id);
-        updateBackground();
+        if (pending.current.delete(id)) updateBackground();
         endInteractiveVoiceSubmit();
         unmarkVoiceAudioBusy(id);
       }
@@ -288,23 +289,22 @@ export function NeoVoice({
   }, [recorder.durationLimitHit]);
 
   finishFromComposer.current = (intent) => {
-    if (recorder.isStarting) return;
+    if (recorder.isStarting) return true;
     if (recorder.isRecording || recorder.durationLimitHit) {
       void transcribe(intent);
-      return;
+      return true;
     }
     const task = Array.from(pending.current.values()).at(-1);
-    if (task?.cancelled) return;
-    if (task && intent === 'send') {
-      if (task.intent === 'send') return;
+    if (!task || intent !== 'send') return false;
+    if (!task.cancelled && task.intent !== 'send') {
       task.intent = 'send';
       updateBackground();
       const snapshot = delivery.current.onPrepareSend?.() ?? captureDraft();
       task.upgrade = task.persisted
         .then(() => queuePendingVoiceSend(task.id, snapshot))
         .catch(() => false);
-      return;
     }
+    return true;
   };
   useEffect(() => {
     onSendHandle((intent) => finishFromComposer.current(intent));

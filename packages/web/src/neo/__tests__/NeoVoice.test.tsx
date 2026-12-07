@@ -137,7 +137,7 @@ describe('Neo voice', () => {
       sendDraft: 'Typed first',
     });
   });
-  it('only offers the microphone when configured and disables it offline', () => {
+  it('only offers the microphone when configured and starts it offline', () => {
     const props = {
       sessionId: 'neo:root',
       connected: true,
@@ -155,9 +155,10 @@ describe('Neo voice', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start voice input' }));
     expect(voice.start).toHaveBeenCalledOnce();
     view.rerender(<NeoVoice {...props} connected={false} />);
-    expect(
-      (screen.getByRole('button', { name: 'Start voice input' }) as HTMLButtonElement).disabled
-    ).toBe(true);
+    const offlineMic = screen.getByRole<HTMLButtonElement>('button', { name: 'Start voice input' });
+    expect(offlineMic.disabled).toBe(false);
+    fireEvent.click(offlineMic);
+    expect(voice.start).toHaveBeenCalledTimes(2);
   });
   it('transcribes through the existing pipeline into a draft without auto-sending', async () => {
     voice.recording = true;

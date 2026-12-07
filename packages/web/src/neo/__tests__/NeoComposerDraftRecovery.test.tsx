@@ -5,6 +5,7 @@ import { signal } from '@preact/signals';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeArtifactPreview, openArtifactPreview } from '../../lib/artifact-preview-store.ts';
 import { connectionState } from '../../lib/state.ts';
+import { deleteVoiceRecord } from '../../lib/voice/voice-audio-store.ts';
 import { SessionStore } from '../../lib/session-store.ts';
 import { NeoLive } from '../NeoLive.tsx';
 import type { MessageHub } from '@hyperneo/shared';
@@ -69,6 +70,7 @@ let slowLoad: Promise<unknown> | null = null;
 beforeEach(() => {
   vi.clearAllMocks();
   voice.submit.mockReset();
+  vi.mocked(deleteVoiceRecord).mockReset().mockResolvedValue(true);
   voice.recording = false;
   voice.enabled = false;
   voice.start.mockResolvedValue(undefined);
@@ -706,22 +708,34 @@ describe('Neo real composer draft recovery', () => {
       const latest = capturedDraft();
       const expected = latest.previewContext;
       expect(expected?.artifactId ?? null).toBe(choice === 'rebind' ? 'report-b' : null);
-      await act(async () =>
-        release({
-          kind: 'routed',
-          recordId: 'delayed-preview-transcript',
-          outcome: {
-            kind: 'insert',
-            transcript: 'Later voice addition',
-            autoSend: false,
-          },
+      let finishCleanup!: (deleted: boolean) => void;
+      vi.mocked(deleteVoiceRecord).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishCleanup = resolve;
         })
       );
-      await waitFor(() => expect(value()).toBe(`${latest.text}\nLater voice addition`));
-      expect(capturedDraft()).toMatchObject({ text: value(), previewContext: expected });
-      fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-      await waitFor(() => expect(view.model.value.send).toHaveBeenCalledOnce());
-      expect(view.model.value.send.mock.calls[0][0].previewContext).toEqual(expected ?? undefined);
+      try {
+        await act(async () =>
+          release({
+            kind: 'routed',
+            recordId: 'delayed-preview-transcript',
+            outcome: {
+              kind: 'insert',
+              transcript: 'Later voice addition',
+              autoSend: false,
+            },
+          })
+        );
+        await waitFor(() => expect(value()).toBe(`${latest.text}\nLater voice addition`));
+        expect(capturedDraft()).toMatchObject({ text: value(), previewContext: expected });
+        fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+        await waitFor(() => expect(view.model.value.send).toHaveBeenCalledOnce());
+        expect(view.model.value.send.mock.calls[0][0].previewContext).toEqual(
+          expected ?? undefined
+        );
+      } finally {
+        await act(async () => finishCleanup(true));
+      }
     }
   );
 

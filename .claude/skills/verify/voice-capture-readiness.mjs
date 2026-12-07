@@ -44,9 +44,10 @@ try {
     { surface: 'session', hasTouch: true, streaming: false },
     { surface: 'neo', hasTouch: false, streaming: true, offline: true },
     { surface: 'session', hasTouch: false, streaming: false, offline: true },
+    { surface: 'neo', hasTouch: true, streaming: false, sendDraft: true },
   ];
-  for (const { surface, hasTouch, streaming, send, offline } of cases) {
-    const name = `${surface}-${hasTouch ? 'touch' : 'desktop'}${send ? '-send' : offline ? '-offline' : ''}`;
+  for (const { surface, hasTouch, streaming, send, offline, sendDraft } of cases) {
+    const name = `${surface}-${hasTouch ? 'touch' : 'desktop'}${send ? '-send' : offline ? '-offline' : sendDraft ? '-stop-send' : ''}`;
     const result = (results[name] = {});
     const context = await browser.newContext({
       storageState,
@@ -216,7 +217,31 @@ try {
       result.waveformVisible = (await form.getByTestId('voice-recording-panel').count()) !== 0;
       assert(result.micAvailable, 'The mic must unlock while transcription is held');
       assert(!result.waveformVisible, 'Stop must remove the waveform');
-      const before = (await call('observed')).receipts.length;
+      const before = await call('observed');
+      if (sendDraft) {
+        await page.evaluate(() => {
+          const remove = IDBObjectStore.prototype.delete;
+          const complete = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, 'oncomplete');
+          const held = new WeakSet();
+          IDBObjectStore.prototype.delete = function (key) {
+            if (this.transaction.db.name === 'hyperneo-voice-audio') held.add(this.transaction);
+            return remove.call(this, key);
+          };
+          Object.defineProperty(IDBTransaction.prototype, 'oncomplete', {
+            ...complete,
+            set(handler) {
+              const transaction = this;
+              complete.set.call(this, function (event) {
+                if (held.has(transaction)) {
+                  window.finishVoiceCleanup = () => handler.call(transaction, event);
+                } else {
+                  handler.call(transaction, event);
+                }
+              });
+            },
+          });
+        });
+      }
       if (offline) {
         await call('release');
       } else {
@@ -246,26 +271,33 @@ try {
         assert(await bars.isVisible(), 'The previous transcript must leave capture running');
         await press(form.getByRole('button', { name: 'Cancel recording', exact: true }));
       }
-      if (send) {
-        const sendDeadline = Date.now() + 12_000;
-        let seen;
-        do {
-          seen = await call('observed');
-          if (seen.receipts.length > before) break;
-          await new Promise((resolve) => setTimeout(resolve, 25));
-        } while (Date.now() < sendDeadline);
-        result.sends = seen.receipts.length - before;
-        assert.equal(result.sends, 1);
-        assert.equal(seen.durable.length, 1);
-        assert.match(JSON.stringify(seen.receipts.at(-1).input), /Spoken after startup/);
-      } else {
+      if (!send || sendDraft) {
         await page.waitForFunction(({ initialDraft, spoken }) =>
           [...document.querySelectorAll('form textarea')].some(
             (field) => field.value.includes(initialDraft) && field.value.includes(spoken)
           ), { initialDraft, spoken }
         );
         result.draft = await draft.inputValue();
-        result.sends = (await call('observed')).receipts.length - before;
+      }
+      if (sendDraft) {
+        await page.waitForFunction(() => typeof window.finishVoiceCleanup === 'function');
+        await press(form.getByRole('button', { name: 'Send message', exact: true }));
+      }
+      if (send || sendDraft) {
+        const sendDeadline = Date.now() + 12_000;
+        let seen;
+        do {
+          seen = await call('observed');
+          if (seen.receipts.length > before.receipts.length) break;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        } while (Date.now() < sendDeadline);
+        result.sends = seen.receipts.length - before.receipts.length;
+        assert.equal(result.sends, 1);
+        assert.equal(seen.durable.length - before.durable.length, 1);
+        assert.match(JSON.stringify(seen.receipts.at(-1).input), /Spoken after startup/);
+        if (sendDraft) await page.evaluate(() => window.finishVoiceCleanup());
+      } else {
+        result.sends = (await call('observed')).receipts.length - before.receipts.length;
         assert.equal(result.sends, 0);
       }
     } catch (error) {

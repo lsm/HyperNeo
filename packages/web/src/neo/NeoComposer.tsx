@@ -207,10 +207,13 @@ export function NeoComposer({
     }
     wasVoiceBusy.current = showVoiceRecording;
   }, [showVoiceRecording, coarsePointer, draft, collapsed]);
-  const finishVoice = useRef<((intent: 'draft' | 'send') => void) | null>(null);
-  const registerFinishVoice = useCallback((finish: ((intent: 'draft' | 'send') => void) | null) => {
-    finishVoice.current = finish;
-  }, []);
+  const finishVoice = useRef<((intent: 'draft' | 'send') => boolean) | null>(null);
+  const registerFinishVoice = useCallback(
+    (finish: ((intent: 'draft' | 'send') => boolean) | null) => {
+      finishVoice.current = finish;
+    },
+    []
+  );
   const fileInput = useRef<HTMLInputElement>(null);
   const sendingText = useRef<string | null>(null);
   const sendingQuote = useRef<NeoQuote | undefined>(undefined);
@@ -234,13 +237,12 @@ export function NeoComposer({
         onError(t('composer.stillReading'));
         return;
       }
-      finishVoice.current?.('send');
-      return;
+      if (finishVoice.current?.('send')) return;
     }
     const submitted = draft;
     const files = attachments.files;
     if (!submitted.trim() && !files.length) return;
-    if (voiceBusy || noNetwork) return;
+    if ((voiceBusy && voicePhase !== 'drafting') || noNetwork) return;
     if (!connected) {
       onError(t('composer.reconnecting'));
       return;
