@@ -76,7 +76,63 @@ try {
     headers: { authorization: `Bearer ${await readLocalCredential()}` },
   } as unknown as string[]);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
-  if (process.argv.includes('--merge-card')) {
+  if (process.argv.includes('--standalone-merge-card')) {
+    const url = 'https://github.com/example/project/pull/88';
+    const head = 'a'.repeat(40);
+    const pr = join(run, 'pr.json');
+    writeFileSync(pr, JSON.stringify({ headRefOid: head, state: 'OPEN' }));
+    writeFileSync(join(run, 'bin/gh'), `#!/bin/sh
+if [ "$1 $2 $3 $4 $5" = "pr view ${url} --json headRefOid,state" ]; then
+  exec cat "${pr}"
+fi
+exit 1
+`, { mode: 0o700 });
+    const mcp = createOperationMcpHandler(
+      () => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' })
+    );
+    const input = {
+      kind: 'choice', text: 'Merge the standalone project change?', options: ['Merge'], buttonOnly: true,
+      intent: { pack: 'coding', kind: 'merge_approval' },
+      retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } },
+    };
+    const ask = async (proposal: unknown = input): Promise<Receipt> => {
+      const response = await mcp({ name: 'neo.question.ask', input: proposal });
+      assert(!response.isError, JSON.stringify(response));
+      const result = JSON.parse((response.content[0] as { text: string }).text) as Receipt;
+      receipts.push({ name: 'neo.question.ask', proposal, result });
+      return result;
+    };
+    const opened = await ask();
+    assert(opened.ok && opened.question, JSON.stringify(opened));
+    assert.equal(opened.question.askId, undefined);
+    assert.equal(opened.question.todoId, undefined);
+    assert.equal(opened.question.sessionId, owner);
+    assert.equal(opened.question.discardAction, true);
+    const answer = { questionId: opened.question.id, answer: 'Merge' };
+    const pushedHead = 'b'.repeat(40);
+    writeFileSync(pr, JSON.stringify({ headRefOid: pushedHead, state: 'OPEN' }));
+    assert.match((await rpc('neo.question.answer', answer)).reason ?? '', /question_superseded/);
+    const expired = await rpc('neo.question.get', { questionId: opened.question.id });
+    assert.equal(expired.question?.state, 'retired');
+    assert.equal(expired.question?.answer, null);
+    assert.match((await ask()).reason ?? '', /merge_card_stale_head/);
+    const updated = { ...input, retireWhen: { ...input.retireWhen, params: { urls: [url], head: pushedHead } } };
+    const reissued = await ask(updated);
+    assert(reissued.ok && reissued.question);
+    writeFileSync(pr, '{}');
+    assert.match((await rpc('neo.question.answer', { ...answer, questionId: reissued.question.id })).reason ?? '', /merge_card_head_unreadable/);
+    assert.match((await ask(updated)).reason ?? '', /merge_card_head_unreadable/);
+    const discarded = await rpc('neo.question.discard', { questionId: reissued.question.id, reason: 'Wrong approval' });
+    assert(discarded.ok);
+    const closed = await rpc('neo.question.get', { questionId: reissued.question.id });
+    assert.equal(closed.question?.answer, null);
+    assert.equal(closed.answeredByHuman, false);
+    writeFileSync(pr, JSON.stringify({ headRefOid: pushedHead, state: 'OPEN' }));
+    const current = await ask(updated);
+    assert(current.ok && current.question);
+    assert.deepEqual((await rpc('neo.question.answer', { ...answer, questionId: current.question.id })).question?.answer, ['Merge']);
+    console.log('PASS: standalone approval scoped to its Neo, current head verified, stale card retired, unreadable head refused, and discard records no answer.');
+  } else if (process.argv.includes('--merge-card')) {
     const url = 'https://github.com/example/project/pull/78';
     const head = 'a'.repeat(40);
     const retireWhen = { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } };
