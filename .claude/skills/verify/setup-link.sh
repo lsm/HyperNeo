@@ -41,6 +41,10 @@ setup() {
 ws() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$BASE/ws" -H 'Connection: Upgrade' \
   -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
   -H "origin: $BASE" ${1:+-H "cookie: $1"} || true; }
+rpc() {
+  "${ENV[@]}" VERIFY_PORT="$PORT" VERIFY_ORIGIN="$BASE" VERIFY_CREDENTIAL="${COOKIE#*=}" \
+    bun .claude/skills/verify/rpc.ts "$@"
+}
 owners() { sqlite3 -readonly "$RUN/data/daemon.db" \
   "SELECT count(*) FROM paired_devices WHERE kind='human' AND owner=1 AND revoked_at IS NULL"; }
 reset_human() {
@@ -58,6 +62,10 @@ check "file token" "200 human" "$(setup "$TOKEN")"
 COOKIE=$(sed -n 's/^set-cookie: \(hyperneo_device=[^;]*\).*/\1/Ip' "$RUN/headers" | tr -d '\r')
 check "WebSocket with the setup cookie" 101 "$(ws "$COOKIE")"
 check "active owners" 1 "$(owners)"
+check "rename the setup browser through RPC" True "$(rpc device.rename '{"name":"  Work browser  "}' |
+  python3 -c 'import json,sys;print(json.load(sys.stdin)["reply"].get("ok",False))')"
+check "current device name after rename" "Work browser" "$(rpc device.list |
+  python3 -c 'import json,sys;print(next(d["name"] for d in json.load(sys.stdin)["reply"]["devices"] if d["current"]))')"
 check "setup-token file after the grant" absent "$([ -e "$RUN/data/setup-token" ] && echo present || echo absent)"
 check "same link again" "409 has_owner" "$(setup "$TOKEN")"
 check "token in daemon output" 0 "$(grep -c "$TOKEN" "$RUN/daemon-1.log" || true)"

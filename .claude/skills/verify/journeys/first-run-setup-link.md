@@ -19,6 +19,8 @@ End state:
 - A WebSocket without a device answers `401`; a wrong token answers `401 invalid_token`.
 - The file token answers `200 human` with a device cookie; that cookie opens the
   WebSocket (`101`); one active owner exists.
+- The paired browser's disposable credential calls `device.rename` through
+  the WebSocket. `device.list` shows the trimmed name for the current device.
 - The grant deletes `setup-token`. The same token again answers `409 has_owner`. The token appears nowhere in the daemon
   output, and nowhere in the data dir except `setup-token`.
 - After `hyperneo devices reset-human`, with no restart, the used link answers

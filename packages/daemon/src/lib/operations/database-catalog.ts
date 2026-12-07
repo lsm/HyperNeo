@@ -12,6 +12,7 @@ import { createBuildOperation } from '../system/build-operation.ts';
 import { daemonPairingLimiter } from '../pairing/pairing-limiter.ts';
 import { daemonPairWaits } from '../pairing/pair-waits.ts';
 import { createDevicePairingOperations } from '../pairing/pairing-operations.ts';
+import { createDeviceRenameOperation } from '../pairing/device-rename.ts';
 import { createHumanDeviceResetOperation } from '../pairing/human-device-reset.ts';
 import { announceDeviceRevoked } from '../pairing/upgrade-auth.ts';
 import { DevicePairingRepository } from '../../storage/repositories/device-pairing-repository.ts';
@@ -59,6 +60,7 @@ export function createDatabaseOperationCatalog(
   overrides: Partial<MessagingOperationDependencies> = {},
   extra: readonly OperationDefinition[] = []
 ) {
+  const pairingDb = () => db.getDatabase();
   const explicit = new Set(extra.map((operation) => operation.name));
   const contributed = [...defaultOperations.values()]
     .flatMap((build) => build(db))
@@ -104,12 +106,13 @@ export function createDatabaseOperationCatalog(
       createArtifactReferenceResolve(() => db.getDatabase()),
       createBuildOperation(() => db.getDatabase().prepare('SELECT 1').get()),
       ...createDevicePairingOperations({
-        repo: () => new DevicePairingRepository(db.getDatabase()),
+        repo: () => new DevicePairingRepository(pairingDb()),
         limiter: daemonPairingLimiter,
         now: Date.now,
         revoked: announceDeviceRevoked,
         waits: daemonPairWaits,
       }),
+      createDeviceRenameOperation(pairingDb),
       createHumanDeviceResetOperation(() => db.getDatabase()),
       createConnectionList(() => db.getDatabase()),
       ...[createGoogleConnectionOperations, createMicrosoftConnectionOperations].flatMap((create) =>

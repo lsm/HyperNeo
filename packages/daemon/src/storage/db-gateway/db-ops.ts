@@ -27,6 +27,7 @@ import { peerReads, peerWrites } from '../repositories/neo-peer-repository.ts';
 import {
   pairingRequestReads,
   pairingRequestWrites,
+  renameDeviceWrite,
 } from '../repositories/pairing-request-repository.ts';
 import { neoStallReminderWrite } from '../repositories/neo-stall-reminder-write.ts';
 import { neoCardActionWrites } from '../repositories/neo-card-action-worker.ts';
@@ -242,6 +243,7 @@ import {
 import { pairingRedeemWrite } from '../repositories/pairing-redeem-write.ts';
 import { pairingCodeCreateWrites } from '../repositories/pairing-code-create-write.ts';
 import { pairingRevokeWrites } from '../repositories/pairing-revoke-write.ts';
+import { browserJoinWrites } from '../repositories/browser-join-write.ts';
 import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
 import { pairingStateReads } from '../repositories/pairing-state-read.ts';
 import { humanDeviceResetWrites } from '../repositories/human-device-reset-write.ts';
@@ -430,6 +432,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     peerWrites,
     pairingRequestReads,
     pairingRequestWrites,
+    renameDeviceWrite,
     googleConnectionReads,
     googleConnectionWrites,
     enqueueSessionDelivery,
@@ -468,6 +471,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     pairingRedeemWrite,
     pairingCodeCreateWrites,
     pairingRevokeWrites,
+    browserJoinWrites,
     connectedDeviceReads,
     pairingStateReads,
     humanDeviceResetWrites,
