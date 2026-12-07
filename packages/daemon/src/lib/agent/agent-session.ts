@@ -578,7 +578,7 @@ export class AgentSession
   private _isCleaningUp = false;
   private pendingResumeSessionAt: string | undefined;
 
-  private readonly desktopBudget: DesktopContextBudget = { noticed: false, gated: false };
+  private desktopBudget: DesktopContextBudget = { noticed: false, gated: false };
   private contextBudgetReevaluationQueue: Promise<void> = Promise.resolve();
   private reconcileTimer: ReturnType<typeof setInterval> | null = null;
   private reconcilerProvisioned = false;
@@ -1577,6 +1577,14 @@ export class AgentSession
     return supportsDesktopHandoff(this.session) ? this.desktopBudget : undefined;
   }
 
+  resetDesktopContextBudget(): void {
+    const desktop = this.desktopContextBudget;
+    if (!desktop) return;
+    if (desktop.noticeId) this.messageQueue.remove(desktop.noticeId);
+    this.desktopBudget = { noticed: false, gated: false };
+    this.contextTracker.clearUsage();
+  }
+
   async startFreshContext(): Promise<void> {
     if (isOxapHarness(this.session.config.harness)) {
       const owner = await acquireContextClearBoundary(this.session.id);
@@ -1597,11 +1605,9 @@ export class AgentSession
       sdkOriginPath: undefined,
       ...(metadata && { metadata }),
     });
-    if (desktop && metadata) {
+    if (metadata) {
       this.session.metadata = metadata;
-      this.contextTracker.clearUsage();
-      desktop.noticed = false;
-      desktop.gated = false;
+      this.resetDesktopContextBudget();
     }
     this.session.sdkSessionId = undefined;
     this.session.sdkOriginPath = undefined;
@@ -1615,11 +1621,17 @@ export class AgentSession
       const brief = await this.db.gateway.call(desktopContextHandoffReads, 'readBrief', {
         sessionId: id,
       });
-      if (!brief)
+      if (!brief) {
+        const desktop = this.desktopContextBudget;
+        if (desktop?.gated) {
+          desktop.gated = false;
+          desktop.handoffUnavailable = true;
+        }
         return {
           accepted: false as const,
           reason: 'The dispatched brief could not be identified. Continue in this context.',
         };
+      }
       if (!sourceSdkId || this.stateManager.getState().status !== 'processing')
         return { accepted: false as const, reason: 'A handoff requires an active SDK turn.' };
 
@@ -2552,7 +2564,7 @@ export class AgentSession
       const run = runContextBudgetReevaluation({
         session: this.session,
         trackerInfo,
-        desktopContextBudget: this.desktopContextBudget,
+        getDesktopContextBudget: () => this.desktopContextBudget,
         resolveModelInfo: () =>
           this.resolveSessionModelInfoWithRetry(queueClearEpochAtStart, userInterruptEpochAtStart),
         limitRecoveryPending: this.isLimitRecoveryPending(),

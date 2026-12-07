@@ -19,6 +19,8 @@ import { NATIVE_CONTEXT_WINDOW_PROVIDER_IDS } from './query-options-builder.js';
 export interface DesktopContextBudget {
   noticed: boolean;
   gated: boolean;
+  noticeId?: string;
+  handoffUnavailable?: boolean;
 }
 
 export interface ContextBudgetEnforcementCtx {
@@ -73,7 +75,10 @@ export function runContextBudgetDecision(
       autoCompactThreshold: ctx.contextInfo.autoCompactThreshold,
       desktop: !!ctx.desktopContextBudget,
       noticed: ctx.desktopContextBudget?.noticed,
-      gated: ctx.desktopContextBudget?.gated || ctx.handoffPending,
+      gated:
+        ctx.desktopContextBudget?.gated ||
+        ctx.desktopContextBudget?.handoffUnavailable ||
+        ctx.handoffPending,
       cooldownActive: ctx.contextTracker.isCoolingDown(ctx.budgetKey),
       compactingActive: ctx.stateManager.getIsCompacting(),
     }),
@@ -107,10 +112,12 @@ function applyDesktopBudgetDecision(ctx: ContextBudgetEnforcementCtx): ContextBu
   if (state && ctx.decision?.action === 'gate') state.gated = true;
   if (state && ctx.decision?.action === 'notice') {
     state.noticed = true;
+    state.noticeId = crypto.randomUUID();
     void ctx.messageQueue
-      .enqueue(DESKTOP_CONTEXT_NOTICE, true, { durable: true })
+      .enqueueWithId(state.noticeId, DESKTOP_CONTEXT_NOTICE, true, { durable: true })
       .catch((error) => {
         state.noticed = false;
+        state.noticeId = undefined;
         ctx.logger.warn(
           `desktop context notice enqueue failed for session ${ctx.sessionId}:`,
           error
@@ -168,7 +175,7 @@ export function enforceContextBudget(
 export interface ContextBudgetReevaluationCtx {
   session: Session;
   trackerInfo: ContextInfo;
-  desktopContextBudget?: DesktopContextBudget;
+  getDesktopContextBudget?: () => DesktopContextBudget | undefined;
   resolveModelInfo: () => Promise<SessionContextModelInfo | null>;
   limitRecoveryPending: boolean;
   contextTracker: ContextTracker;
@@ -225,7 +232,7 @@ export function runReevaluationEnforcement(
     sessionId: ctx.session.id,
     providerId: ctx.session.config.provider,
     reason: 'model-switch',
-    desktopContextBudget: ctx.desktopContextBudget,
+    desktopContextBudget: ctx.getDesktopContextBudget?.(),
     handoffPending: !!ctx.session.metadata?.pendingHandoff,
     contextInfo,
     fallbackContextWindow: modelInfo?.contextWindow,

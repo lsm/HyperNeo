@@ -120,6 +120,7 @@ export interface SDKMessageHandlerContext {
   readonly stateManager: ProcessingStateManager;
   readonly contextTracker: ContextTracker;
   readonly desktopContextBudget?: DesktopContextBudget;
+  resetDesktopContextBudget?(): void;
   readonly messageQueue: MessageQueue;
 
   readonly errorManager: ErrorManager;
@@ -1938,6 +1939,7 @@ export class SDKMessageHandler {
         ? undefined
         : contextBudgetThreshold(boundaryCapacity, boundaryInfo?.autoCompactPercent)
     );
+    this.ctx.resetDesktopContextBudget?.();
     await stateManager.setCompacting(false);
     this.ctx.internalEventBus.publishAsync('session.compacted', { sessionId: session.id });
 
@@ -2023,6 +2025,16 @@ export class SDKMessageHandler {
     const fenceModel = session.config.model;
     const gateDeadline = deadlineAt ?? Date.now() + DELIVERY_GATE_WINDOW_MS;
     const fenceProvider = session.config.provider;
+    const desktopContextBudget = this.ctx.desktopContextBudget;
+    const isRefreshStale = () =>
+      desktopContextBudget !== this.ctx.desktopContextBudget ||
+      this.isContextRefreshStale(
+        queryObject,
+        fenceModel,
+        fenceProvider,
+        invocationGeneration,
+        ownerAtRequest
+      );
 
     const promise = (async () => {
       let clearedDeadCompaction = false;
@@ -2060,32 +2072,14 @@ export class SDKMessageHandler {
           clearedDeadCompaction = true;
         }
         const { cacheKey, modelInfo } = await resolveSessionContextModelInfo(session);
-        if (
-          this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        )
-          return;
+        if (isRefreshStale()) return;
         const agentReportsWindow = isOxapHarness(session.config.harness);
         const contextInfo: ContextInfo | null = await this.contextFetcher.fetch(
           queryObject,
           agentReportsWindow ? null : modelInfo,
           cacheKey
         );
-        if (
-          this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        )
-          return;
+        if (isRefreshStale()) return;
         if (!contextInfo) return;
         contextTracker.updateWithDetailedBreakdown(contextInfo);
         const publishProjection = internalEventBus
@@ -2099,21 +2093,12 @@ export class SDKMessageHandler {
               error
             );
           });
-        if (
-          !agentReportsWindow &&
-          !this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        ) {
+        if (!agentReportsWindow && !isRefreshStale()) {
           const outcome = enforceContextBudget({
             sessionId: session.id,
             providerId: session.config.provider,
             reason,
-            desktopContextBudget: this.ctx.desktopContextBudget,
+            desktopContextBudget,
             handoffPending: !!session.metadata?.pendingHandoff,
             contextInfo,
             fallbackContextWindow: modelInfo?.contextWindow,
