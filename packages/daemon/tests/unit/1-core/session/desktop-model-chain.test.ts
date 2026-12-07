@@ -90,6 +90,21 @@ describe('selectDesktopControlModel', () => {
     }
   });
 
+  test('asks for a retry when the catalog cannot check a saved pick', async () => {
+    const entry = { provider: 'a', model: 'one' };
+    const offline: DesktopModelSources = {
+      catalog: () => {
+        throw new Error('catalog offline');
+      },
+      provider: () => seeing(),
+    };
+    for (const catalog of [sources([], { a: seeing() }), offline]) {
+      await expect(selectDesktopControlModel([entry], [], catalog, entry)).rejects.toThrow(
+        /a\/one.*model catalog is not loaded yet.*Try again shortly/
+      );
+    }
+  });
+
   test('starts on the first listed model that is available, keeping its effort, and snapshots the canonical list', async () => {
     const result = await selectDesktopControlModel(
       [
