@@ -29,6 +29,7 @@ interface WaitBoundary {
 interface TurnWait {
   boundary: WaitBoundary;
   seen: Set<JsonRpcRequest['id']>;
+  lastSettledWaiting?: boolean;
 }
 
 export interface CodexThreadFacts {
@@ -68,7 +69,6 @@ interface ThreadState {
   recording: boolean;
   prompts: Map<JsonRpcRequest['id'], CodexPrompt>;
   drainedPromptTurn?: string;
-  lastSettled?: CodexLiveFact;
   running: boolean;
   retryMs: number;
   cancelRetry?: () => void;
@@ -185,8 +185,8 @@ function advanceWait(boundary: WaitBoundary, now: number, settled: boolean): Wai
   };
 }
 
-function settleWait(boundary: WaitBoundary, prior: CodexLiveFact | undefined, now: number) {
-  if (prior?.turnId === boundary.turnId && !prior.waiting) {
+function settleWait(boundary: WaitBoundary, lastSettledWaiting: boolean | undefined, now: number) {
+  if (lastSettledWaiting === false) {
     return advanceWait(boundary, now, true);
   }
   return boundary.at === undefined ? { ...boundary, at: now } : boundary;
@@ -272,8 +272,8 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
     for (const [id, prompt] of state.prompts) {
       if (prompt.turnId === live.turnId) wait.seen.add(id);
     }
-    if (live.waiting) wait.boundary = settleWait(wait.boundary, state.lastSettled, now());
-    state.lastSettled = live;
+    if (live.waiting) wait.boundary = settleWait(wait.boundary, wait.lastSettledWaiting, now());
+    wait.lastSettledWaiting = live.waiting;
   };
 
   const attach = async (connection: Connection, server: CodexAppServer, threadId: string) => {
