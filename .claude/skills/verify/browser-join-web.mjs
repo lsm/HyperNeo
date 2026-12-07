@@ -86,6 +86,19 @@ try {
   assert.equal(settings.reply.success, true, 'allow the synthetic HTTPS proxy');
   const approve = await open(owner, '/neo');
   const newContext = await browser.newContext({ viewport: { width: 920, height: 720 } });
+  let privateKeyExtractable;
+  await newContext.exposeFunction('recordJoinKeyExtractability', (extractable) => {
+    privateKeyExtractable = extractable;
+  });
+  await newContext.addInitScript(() => {
+    const generateKey = SubtleCrypto.prototype.generateKey;
+    SubtleCrypto.prototype.generateKey = async function (...args) {
+      const key = await generateKey.apply(this, args);
+      if (key.privateKey?.algorithm.name === 'Ed25519')
+        await window.recordJoinKeyExtractability(key.privateKey.extractable);
+      return key;
+    };
+  });
   const calls = [];
   newContext.on('request', (outgoing) => {
     if (outgoing.url().startsWith(base + '/join/')) calls.push(outgoing.url().split('/').pop());
@@ -99,6 +112,7 @@ try {
   const receipt = await made;
   assert.equal(receipt.status(), 200);
   assert.equal(Buffer.from(receipt.request().postDataJSON().browserKey, 'base64url').length, 32);
+  assert.equal(privateKeyExtractable, false, 'the Ed25519 private key is non-extractable');
   const { matchCode } = await receipt.json();
   await newcomer.getByText(matchCode, { exact: true }).waitFor();
   const timer = newcomer.getByText(/^[0-9]:[0-9]{2} left$/);
@@ -108,7 +122,8 @@ try {
     return countdown?.textContent && countdown.textContent !== time;
   }, initialTime);
   assert.equal(await newcomer.getByRole('img', { name: /scan/i }).count(), 0);
-  pass('one click sends a raw 32-byte key and shows the code and countdown without a loopback QR');
+  pass('one click exports a raw 32-byte public key and keeps the private key non-extractable');
+  pass('loopback shows the match code and countdown without a QR');
   await snap(newcomer, 'loopback-match');
 
   const card = approve.getByRole('complementary', { name: 'Browsers asking to join' });

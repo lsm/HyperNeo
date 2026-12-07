@@ -14,7 +14,8 @@ data dir and database, with no provider credentials.
 
 The first-device browser receives setup instructions. After owner setup, loading
 the page creates no join. A click sends a raw Ed25519 public key and shows a match
-code and a running countdown. Loopback shows no QR. A wrong code makes the new
+code and a running countdown. The Ed25519 private key stays non-extractable.
+Loopback shows no QR. A wrong code makes the new
 browser offer Request again. A correct code on the paired browser's card signs
 the new browser in after a lost completion response. A browser without Ed25519
 sees the fallback instructions. A disposable HTTPS proxy serves a QR that opens

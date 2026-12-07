@@ -4,11 +4,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { joinCompleteMessage, secretHash } from '../../../packages/daemon/src/lib/pairing/browser-join.ts';
+import { secretHash } from '../../../packages/daemon/src/lib/pairing/browser-join.ts';
 import { browserJoinWrites } from '../../../packages/daemon/src/storage/repositories/browser-join-write.ts';
 import { DevicePairingRepository } from '../../../packages/daemon/src/storage/repositories/device-pairing-repository.ts';
 import { pairingRequestWrites } from '../../../packages/daemon/src/storage/repositories/pairing-request-repository.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import { joinCompleteMessage } from '../../../packages/shared/src/browser-join-proof.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
