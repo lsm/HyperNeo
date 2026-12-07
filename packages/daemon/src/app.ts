@@ -1552,7 +1552,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         }
 
         if (url.pathname === '/pair' && req.method === 'POST') return handlePair(req);
-        if (url.pathname === '/setup' && req.method === 'POST') return handleSetup(req);
+        if (url.pathname === '/setup' && (req.method === 'POST' || req.method === 'HEAD'))
+          return handleSetup(req);
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
         if (url.pathname === '/neo-peer/message' && req.method === 'POST')

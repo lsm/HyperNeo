@@ -313,19 +313,36 @@ async fn probe_daemon(client: &reqwest::Client, url: &str, attempts: u32, delay:
 	false
 }
 
-// The desktop app owns this daemon, so it signs its own window in as the local
-// device instead of sending the user to the pairing page. The credential is the
-// owner-only local-rpc.credential the daemon enrolls at startup.
+fn valid_device_secret(value: &str) -> bool {
+	value.len() == 43
+		&& value
+			.bytes()
+			.all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+async fn first_run_url(
+	client: &reqwest::Client,
+	daemon: &tauri::Url,
+	settings: &DesktopSettings,
+) -> Option<tauri::Url> {
+	let mut setup = daemon.join("/setup").ok()?;
+	let response = client.head(setup.clone()).send().await.ok()?;
+	if response.status() != reqwest::StatusCode::NO_CONTENT || response.url() != &setup {
+		return None;
+	}
+	let token = std::fs::read_to_string(settings.data_dir.join("setup-token")).ok()?;
+	if !valid_device_secret(&token) {
+		return None;
+	}
+	setup.set_fragment(Some(&token));
+	Some(setup)
+}
+
 fn authorize_local_device<R: Runtime>(window: &tauri::WebviewWindow<R>, settings: &DesktopSettings) {
 	let Some(credential) = std::fs::read_to_string(settings.data_dir.join("local-rpc.credential"))
 		.ok()
 		.map(|raw| raw.trim().to_string())
-		.filter(|value| {
-			value.len() == 43
-				&& value
-					.bytes()
-					.all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-		})
+		.filter(|value| valid_device_secret(value))
 	else {
 		log::warn!("No local device credential found; the window will show the pairing page");
 		return;
@@ -341,19 +358,36 @@ fn authorize_local_device<R: Runtime>(window: &tauri::WebviewWindow<R>, settings
 	}
 }
 
-fn navigate<R: Runtime>(
+async fn navigate<R: Runtime>(
 	window: &tauri::WebviewWindow<R>,
+	client: &reqwest::Client,
 	url: &str,
 	startup: &StartupState,
 	settings: &DesktopSettings,
 ) {
+	let parsed = tauri::Url::parse(url);
+	let setup = match &parsed {
+		Ok(daemon) => first_run_url(client, daemon, settings).await,
+		Err(_) => None,
+	};
 	if startup.finished.swap(true, Ordering::SeqCst) {
 		return;
 	}
-	match tauri::Url::parse(url) {
+	match parsed {
 		Ok(parsed) => {
+			if let Some(setup) = setup {
+				if window.navigate(setup).is_err() {
+					log::error!("Failed to open the first-run setup page");
+				}
+				return;
+			}
 			if parsed.host_str() == Some(LOCAL_DAEMON_HOST) {
-				authorize_local_device(window, settings);
+				let already_paired = window.cookies_for_url(parsed.clone()).is_ok_and(|cookies| {
+					cookies.iter().any(|cookie| cookie.name() == DEVICE_COOKIE)
+				});
+				if !already_paired {
+					authorize_local_device(window, settings);
+				}
 			} else {
 				log::warn!(
 					"Automatic sign-in skipped for the advertised daemon host. Pair manually if prompted."
@@ -631,7 +665,7 @@ pub fn run() {
 						);
 						if probe_daemon(&client, &url, 6, Duration::from_millis(200)).await {
 							log::info!("Attaching to the running daemon at {}", url);
-							navigate(&window, &url, &startup, &settings);
+							navigate(&window, &client, &url, &startup, &settings).await;
 							return;
 						}
 						log::warn!("The advertised daemon at {} did not answer; spawning one", url);
@@ -744,7 +778,7 @@ pub fn run() {
 					// 3. Wait for the daemon, then move the webview off the splash.
 					let url = daemon_url(settings.port);
 					if probe_daemon(&client, &url, 30, Duration::from_millis(500)).await {
-						navigate(&window, &url, &startup, &settings);
+						navigate(&window, &client, &url, &startup, &settings).await;
 					} else {
 						fail_startup(
 							&app_handle,
