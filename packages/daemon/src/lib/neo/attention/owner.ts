@@ -1,4 +1,5 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoLivePlanGap } from '../todo-follow-up.ts';
 
 type Step = Pick<NeoTodo, 'state'> & { blockedBy?: NeoTodo['blockedBy'] };
 
@@ -14,6 +15,7 @@ export type NeoStepFacts = {
   worker: { status: 'running' | 'queued' | 'idle' | 'unknown'; since: number } | null;
   target: boolean;
   packWaiting: boolean;
+  planAttention?: NeoLivePlanGap | 'signoff_open' | null;
   start: 'held' | 'ready' | null;
   now: number;
 };
@@ -23,6 +25,7 @@ export type NeoStepReason =
   | 'prerequisite_gone'
   | 'no_worker'
   | 'work_missing'
+  | NeoLivePlanGap
   | NeoAttentionBlocker
   | 'idle_worker'
   | 'wait_failed'
@@ -41,7 +44,7 @@ const latest = (...times: (number | null | undefined)[]) =>
   Math.max(...times.map((time) => time ?? 0));
 
 export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
-  const { todo, prerequisites, worker } = facts;
+  const { todo, prerequisites, worker, planAttention } = facts;
   const began = latest(todo.createdAt, todo.approvedAt, todo.startedAt, todo.finishedAt);
   const neo = (reason: NeoStepReason, since: number): NeoStepOwner => ({
     owner: 'neo',
@@ -68,13 +71,18 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
   if (facts.answerPending) return { owner: 'daemon' };
   if (worker?.status === 'unknown') return { owner: 'daemon' };
   if (worker?.status === 'running' || worker?.status === 'queued') return { owner: 'worker' };
+  if (planAttention === 'signoff_open') return { owner: 'human' };
   const readyAt = latest(began, worker?.since, ...prerequisites.map((item) => item.finishedAt));
+  const noWorker = (): NeoStepOwner =>
+    planAttention && facts.packWaiting
+      ? { owner: 'pack' }
+      : neo(planAttention ?? 'no_worker', readyAt);
   if (!todo.instruction?.trim()) return neo('work_missing', readyAt);
-  if (!facts.target) return neo('no_worker', readyAt);
+  if (!facts.target) return noWorker();
   const blocker = ATTENTION_BLOCKERS.find((item) => item === todo.blockedBy);
   if (todo.state === 'blocked' && blocker) return neo(blocker, readyAt);
   if (facts.packWaiting) return { owner: 'pack' };
   if (worker) return neo('idle_worker', worker.since);
   if (facts.start) return { owner: 'daemon' };
-  return neo('no_worker', readyAt);
+  return noWorker();
 }

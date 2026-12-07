@@ -39,7 +39,8 @@ try {
   });
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  assert.notEqual(app.server.port, 8399);
+  assert(app.server.port > 0 && app.server.port !== 8399);
+  evidence.port = app.server.port;
   service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
   const db = app.db.getDatabase();
   const root = 'neo:00000000-0000-4000-8000-00000000a771';

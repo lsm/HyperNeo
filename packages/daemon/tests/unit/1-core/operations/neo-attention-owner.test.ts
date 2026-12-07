@@ -144,6 +144,26 @@ describe('nextStepOwner', () => {
       { owner: 'neo', reason: 'no_worker', since: 80 },
     ],
     [
+      'an implementation plan with no target reports its missing steps',
+      facts({ target: false, planAttention: 'plan_steps_missing' }),
+      { owner: 'neo', reason: 'plan_steps_missing', since: 20 },
+    ],
+    [
+      'a plan with no target still waits on its pack',
+      facts({ target: false, planAttention: 'plan_steps_missing', packWaiting: true }),
+      { owner: 'pack' },
+    ],
+    [
+      'a plan ready to start stays with the daemon',
+      facts({ start: 'ready', planAttention: 'plan_steps_missing' }),
+      { owner: 'daemon' },
+    ],
+    [
+      'the current sign-off card owns the plan while it is open',
+      facts({ target: false, planAttention: 'signoff_open' }),
+      { owner: 'human' },
+    ],
+    [
       'a bind with no instruction is Working while its session runs',
       facts({ todo: { ...doing, instruction: null }, worker: { status: 'running', since: 50 } }),
       { owner: 'worker' },
