@@ -153,7 +153,7 @@ export type NeoCardPolicyRequest =
       kind: 'open';
       proposal: {
         kind: NeoQuestion['kind'];
-        options?: readonly string[];
+        intent?: Pick<NeoTodoCheck, 'pack' | 'kind'>;
         buttonOnly?: boolean;
         confirm?: unknown;
         archive?: unknown;

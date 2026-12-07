@@ -84,7 +84,8 @@ try {
     const tracked = store.addTodo('tracked', 'merge', { title: 'Track project change', doneWhen: 'Merged', check: retireWhen, instruction: null, named: null }, at);
     const tracking = new CodingTodoPrRepository(db);
     const pr = { url, head, state: 'OPEN', checks: 'passing', review: 'approved', title: 'Project change', blockers: [] } as const;
-    const input = { askId: 'ask', kind: 'choice', text: 'Merge project change?', options: ['Merge'], buttonOnly: true, retireWhen };
+    const intent = { pack: 'coding', kind: 'merge_approval' };
+    const input = { askId: 'ask', kind: 'choice', text: 'Merge project change?', options: ['Merge'], buttonOnly: true, intent, retireWhen };
     const oldCheck = { ...retireWhen, params: { urls: [url] } };
     const localizedMerge = '\u5408\u5e76';
     const legacy = store.askQuestion('legacy', 'ask', { text: input.text, kind: 'choice', options: [localizedMerge], multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: oldCheck }, at);
@@ -110,6 +111,15 @@ try {
     assert(linked.ok && linked.question, 'a PR todo check must not turn its linked choice into an approval');
     assert.equal(linked.question.discardAction, undefined);
     assert((await rpc('neo.question.answer', { questionId: linked.question.id, answer: 'Confirm note' })).ok);
+    const legacyLinked = store.askQuestion('legacy-linked', 'merge', {
+      text: note.text, kind: 'choice', options: note.options, cause: NEO_BUTTON_ONLY,
+      multiple: false, noLabel: null, yesLabel: null, todoId: tracked.id, retireWhen: oldCheck,
+    }, at);
+    const legacyLinkedRead = await rpc('neo.question.get', { questionId: legacyLinked.id });
+    assert.equal(legacyLinkedRead.question?.state, 'open');
+    assert.equal(legacyLinkedRead.question.discardAction, undefined);
+    assert.match((await rpc('neo.question.discard', { ...discardInput, questionId: legacyLinked.id })).reason ?? '', /discard_unsupported/);
+    assert((await rpc('neo.question.answer', { questionId: legacyLinked.id, answer: 'Confirm note' })).ok);
     const ordinaryAsked = await rpc('neo.question.ask', { ...note, buttonOnly: true });
     assert(ordinaryAsked.ok && ordinaryAsked.question);
     const ordinary = ordinaryAsked.question;
@@ -179,8 +189,14 @@ try {
     const foreignAsk = await rpc('neo.ask.read', { askId: 'ask' });
     assert(!foreignAsk.entry?.questions.some((question) => question.state === 'open'));
 
-    const withoutHead = await rpc('neo.question.ask', { ...input, retireWhen: oldCheck });
+    const withoutHead = await rpc('neo.question.ask', {
+      ...input, options: [localizedMerge], retireWhen: oldCheck,
+    });
     assert.match(withoutHead.reason ?? '', /merge_card_identity/);
+    const withoutIntent = await rpc('neo.question.ask', {
+      ...input, options: [localizedMerge], intent: undefined,
+    });
+    assert.match(withoutIntent.reason ?? '', /merge_card_intent/);
     const invalidHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'invalid' } } });
     assert.match(invalidHead.reason ?? '', /merge_card_identity/);
     const wrongHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'b'.repeat(40) } } });
@@ -220,7 +236,7 @@ try {
     assert.deepEqual(accepted.question.answer, ['Merge']);
     assert.equal(accepted.question.retireWhen?.params.head, currentHead);
     assert.deepEqual(gate(), gateBefore);
-    console.log('PASS: ordinary headless and linked choices accept answers; Web shows discard only for the eligible card, the server refuses discard on the other protected card, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
+    console.log('PASS: the Chinese legacy card supports recovery and refuses a headless answer. Typed approval requires a head, and exact-head creation requires intent. Ordinary headless and linked choices accept answers; Web shows discard only for the eligible card, the server refuses discard on the other protected card, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);

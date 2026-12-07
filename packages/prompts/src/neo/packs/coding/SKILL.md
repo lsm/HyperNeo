@@ -29,8 +29,8 @@ Example: for a parser PR followed by a caller PR, use the place from work.find:
 
 For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"https://github.com/example/project/pull/123"}} with neo.todo.add check or neo.question.ask retireWhen. It uses the repository's saved mergePolicy on the PR's current head: review_bot needs that configured reviewBot's latest review decision on that head to be APPROVED (COMMENTED and PENDING reviews do not replace a decision); ci_only needs required CI green; human never passes automatically. A new head needs fresh approval, and failed reads leave the check unmet. Login matching ignores case; a trailing [bot] alias requires a known GitHub Bot actor across approval checks, ledger and merge gates. User accounts or unknown actor types never qualify through a suffix alias. This checks approval only; keep the separate merge and deployment gates. Read GitHub facts through Bash and gh; never ask the human to confirm them.
 
-For a PR merge approval, use neo.question.ask with a button-only choice and
-retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
+For a PR merge approval, use neo.question.ask with a button-only choice,
+intent {pack:"coding",kind:"merge_approval"}, and retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
 For an ordinary retirement check, omit head and use the card's own decision options.
 Leave out askId and todoId on merge approvals. The daemon uses the exact-head PR tracking receipts
 to find the owning matter. If tracking is missing, add the PR URL to the correct

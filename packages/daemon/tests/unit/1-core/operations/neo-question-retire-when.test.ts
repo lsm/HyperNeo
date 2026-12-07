@@ -676,12 +676,14 @@ test('merge approval operations enforce the tracked head and retire without cons
   );
   const call = (name: string, input: unknown, caller: typeof neo | typeof human = neo) =>
     invokeOperation(registry, name, input, caller);
+  const localizedMerge = '\u5408\u5e76';
   const approval = {
     askId: 'ask',
     kind: 'choice',
     text: 'Merge the project change?',
     options: ['Merge'],
     buttonOnly: true,
+    intent: { pack: 'coding', kind: 'merge_approval' },
     retireWhen: check,
   };
   try {
@@ -729,7 +731,7 @@ test('merge approval operations enforce the tracked head and retire without cons
       {
         text: approval.text,
         kind: 'choice',
-        options: approval.options,
+        options: [localizedMerge],
         multiple: false,
         yesLabel: null,
         noLabel: null,
@@ -743,10 +745,30 @@ test('merge approval operations enforce the tracked head and retire without cons
       value: { question: { discardAction: true } },
     });
     expect(
-      await call('neo.question.answer', { questionId: legacy.id, answer: 'Merge' }, human)
+      await call('neo.question.answer', { questionId: legacy.id, answer: localizedMerge }, human)
     ).toMatchObject({
       kind: 'completed',
       value: { ok: false, reason: expect.stringContaining('merge_card_identity') },
+    });
+    expect(
+      await call('neo.question.ask', {
+        ...approval,
+        options: [localizedMerge],
+        retireWhen: { ...check, params: { urls: [url] } },
+      })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_identity') },
+    });
+    expect(
+      await call('neo.question.ask', {
+        ...approval,
+        options: [localizedMerge],
+        intent: undefined,
+      })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_intent') },
     });
     const discard = { questionId: legacy.id, reason: 'Wrong matter' };
     expect(await call('neo.question.retire', discard)).toMatchObject({

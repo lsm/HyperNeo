@@ -41369,6 +41369,25 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "intent": {
+                    "additionalProperties": false,
+                    "description": "The pack and kind of the approval this card asks for.",
+                    "properties": {
+                      "kind": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "pack": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "pack",
+                      "kind"
+                    ],
+                    "type": "object"
+                  },
                   "kind": {
                     "const": "choice",
                     "type": "string"
@@ -41674,6 +41693,25 @@
                     "description": "The id on the `<human-message>` tag of the human message this question serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.",
                     "minLength": 1,
                     "type": "string"
+                  },
+                  "intent": {
+                    "additionalProperties": false,
+                    "description": "The pack and kind of the approval this card asks for.",
+                    "properties": {
+                      "kind": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "pack": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "pack",
+                      "kind"
+                    ],
+                    "type": "object"
                   },
                   "kind": {
                     "const": "reply",

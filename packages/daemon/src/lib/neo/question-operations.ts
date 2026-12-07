@@ -35,7 +35,11 @@ import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { StagedWorkerQuestion } from '../work-queue/follow-through.ts';
-import { isNeoButtonOnlyAnswer, isNeoButtonOnlyCard, NEO_BUTTON_ONLY } from './button-only-card.ts';
+import {
+  isNeoButtonOnlyAnswer,
+  isNeoButtonOnlyCard,
+  NEO_CARD_BUTTON_ONLY,
+} from './button-only-card.ts';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { neoAskText } from './intake.ts';
 import type { NeoPack } from './pack-contract.ts';
@@ -342,6 +346,10 @@ const QuestionOutputArtifacts = z
   .optional();
 const questionPolicies = () => [{ id: 'core', todos: coreTodoPolicy }];
 const Asked = {
+  intent: z
+    .strictObject({ pack: Text, kind: Text })
+    .optional()
+    .describe('The pack and kind of the approval this card asks for.'),
   retireWhen: TodoCheck.optional().describe(
     'Pack check that retires this card when satisfied. Defaults to the linked todo check; required without a linked todo check.'
   ),
@@ -745,7 +753,7 @@ export function planNeoQuestion(
   }
   const draft: NeoQuestionDraft = {
     ...(signoff ? { cause: NEO_PLAN_SIGNOFF, todos: input.todos } : {}),
-    ...(input.buttonOnly ? { cause: NEO_BUTTON_ONLY } : {}),
+    ...(input.buttonOnly ? { cause: NEO_CARD_BUTTON_ONLY } : {}),
     ...(input.retireWhen ? { retireWhen: input.retireWhen } : {}),
     text: input.text,
     ...(sourceSession ? { sourceSession } : {}),
@@ -901,11 +909,19 @@ export function createNeoQuestionOperations(
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
-  const cardScope = (input: z.infer<typeof Ask>) =>
-    neoCardPolicy(policies(), {
-      kind: 'open',
-      proposal: input,
-    });
+  const cardScope = (input: z.infer<typeof Ask>) => {
+    const decision = neoCardPolicy(policies(), { kind: 'open', proposal: input });
+    return (
+      decision ??
+      (input.intent
+        ? {
+            kind: 'reject' as const,
+            reason:
+              'card_intent_unsupported: choose an approval intent supported by an installed pack.',
+          }
+        : null)
+    );
+  };
   const ask = (superpipe({ isRelay })('neo.question.ask') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(

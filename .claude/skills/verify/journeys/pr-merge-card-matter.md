@@ -9,12 +9,14 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/questi
 ```
 
 The helper starts an isolated daemon on a free port, seeds a protected legacy
-card on a foreign matter with no tracking receipt. The public card projection
+card with a Simplified Chinese merge option on a foreign matter with no linked
+todo or tracking receipt. The public card projection
 provides the discard action, and the human answer operation refuses a legacy
 card without a bound head. Neo's normal retirement and attempted discard both
 refuse. A paired browser shows the localized Remove action on the legacy card. A second protected
 card has no Remove control, and the discard operation refuses it. Ordinary
-choices with headless or linked PR retirement conditions still accept answers. The browser
+choices with headless or linked PR retirement conditions still accept answers.
+A historical protected card linked to a todo also does not expose removal. The browser
 cancels removal in English, then confirms it in Simplified Chinese. The open card disappears. The public question reader shows the human
 discard reason and no answer. Exactly one reissue notice is queued. The
 production merge decision still returns `needs_human_signoff` for the synthetic
@@ -27,7 +29,9 @@ the external tracking refresh.
 
 Two new requests pass a foreign ask with either an absent or foreign todo.
 Both receipts point to the tracked matter and todo. Requests with a missing,
-wrong or stale head, or with competing matters at the same head, refuse.
+wrong or stale head, or with competing matters at the same head, refuse. A
+localized choice that declares merge approval intent still needs the full head
+SHA, and supplying a head does not substitute for declaring the intent.
 A new request with no ask or todo reissues the approval on the owning matter.
 After tracking observes a push, pressing Merge on the old card refuses and retires
 it without a decision. A new card opens at the new head and the normal retirement

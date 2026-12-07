@@ -1,5 +1,5 @@
 import type { NeoQuestion, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
-import { NEO_BUTTON_ONLY } from '../../button-only-card.ts';
+import { NEO_BUTTON_ONLY, NEO_CARD_BUTTON_ONLY } from '../../button-only-card.ts';
 import type { NeoCardPolicyDecision, NeoCardPolicyRequest } from '../../pack-contract.ts';
 import { codingPrKey } from './pr-key.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
@@ -7,16 +7,17 @@ import type { CodingTodoPrRepository } from './todo-prs.ts';
 const isMergeCheck = (check?: NeoTodoCheck): check is NeoTodoCheck =>
   check?.pack === 'coding' && check.kind === 'pr_merged';
 
-const hasMergeOption = (options?: readonly string[] | null) =>
-  options?.some((option) =>
-    /^(merge( now| this (pr|pull request))?|approve (the )?merge)$/i.test(option.trim())
-  );
+function mergeUrl(check: NeoTodoCheck) {
+  const urls = check.params.urls;
+  return Array.isArray(urls) && urls.length === 1 && typeof urls[0] === 'string'
+    ? codingPrKey(urls[0])
+    : null;
+}
 
 function mergeCardCheck(question: NeoQuestion) {
   const check = question.retireWhen;
   if (
     question.kind !== 'choice' ||
-    question.cause !== NEO_BUTTON_ONLY ||
     question.confirm ||
     question.archive ||
     question.action ||
@@ -24,8 +25,17 @@ function mergeCardCheck(question: NeoQuestion) {
   )
     return undefined;
 
-  const legacyApproval = !question.todoId && hasMergeOption(question.options);
-  return Object.hasOwn(check.params, 'head') || legacyApproval ? check : undefined;
+  const exactHead =
+    (question.cause === NEO_CARD_BUTTON_ONLY || question.cause === NEO_BUTTON_ONLY) &&
+    Object.hasOwn(check.params, 'head');
+  const legacyApproval =
+    question.cause === NEO_BUTTON_ONLY &&
+    question.askId !== undefined &&
+    !question.todoId &&
+    !question.multiple &&
+    question.options?.length === 1 &&
+    mergeUrl(check);
+  return exactHead || legacyApproval ? check : undefined;
 }
 
 type Scope = { askId: string; todoId: string };
@@ -50,11 +60,8 @@ const fullHead = /^[a-f0-9]{40}$/;
 type MergeConfirmation = { url: string; head: string };
 
 function mergeConfirmation(check: NeoTodoCheck): MergeConfirmation | null {
-  const { urls, head } = check.params;
-  const url =
-    Array.isArray(urls) && urls.length === 1 && typeof urls[0] === 'string'
-      ? codingPrKey(urls[0])
-      : null;
+  const { head } = check.params;
+  const url = mergeUrl(check);
   return url && typeof head === 'string' && fullHead.test(head) ? { url, head } : null;
 }
 
@@ -67,19 +74,17 @@ export function codingMergeCardPolicy(
 ): NeoCardPolicyDecision | null {
   if (request.kind === 'open') {
     const { proposal } = request;
-    const check = proposal.retireWhen;
-    if (
-      proposal.kind !== 'choice' ||
-      proposal.confirm ||
-      proposal.archive ||
-      !isMergeCheck(check) ||
-      (!Object.hasOwn(check.params, 'head') &&
-        !(proposal.buttonOnly && hasMergeOption(proposal.options)))
-    )
-      return null;
-    if (!proposal.buttonOnly)
-      return reject('button_required: a pull request approval needs a button-only choice.');
-    const identity = mergeConfirmation(check);
+    const { intent, retireWhen } = proposal;
+    if (!intent)
+      return isMergeCheck(retireWhen) && Object.hasOwn(retireWhen.params, 'head')
+        ? reject(
+            'merge_card_intent: use intent {pack: "coding", kind: "merge_approval"} to request approval.'
+          )
+        : null;
+    if (intent.pack !== 'coding' || intent.kind !== 'merge_approval') return null;
+    if (proposal.kind !== 'choice' || !proposal.buttonOnly || proposal.confirm || proposal.archive)
+      return reject('button_required: a pull request approval needs a plain button-only choice.');
+    const identity = isMergeCheck(retireWhen) && mergeConfirmation(retireWhen);
     return identity
       ? uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head))
       : missingIdentity;
