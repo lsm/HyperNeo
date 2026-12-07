@@ -20,7 +20,8 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 
 const run = resolve(process.argv.at(-1)!);
 const refuseStop = process.argv.includes('--refuse-stop');
-const confirmStop = process.argv.includes('--confirm-stop');
+const raceStop = process.argv.includes('--race-stop');
+const confirmStop = raceStop || process.argv.includes('--confirm-stop');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -436,6 +437,10 @@ try {
   const unavailable = wakes.at(-1);
   assert.deepEqual(unavailable?.outcome, { dropped: 'no_session' });
   assert.equal(todoSessions.readNudge(todo.id)?.since, runningAt, 'the ladder started a fresh incident');
+  const unavailableAttempts = wakes.length;
+  await neo.refreshDriverWork();
+  assert(wakes.length > unavailableAttempts, 'the unchanged row retries while Neo is still unavailable');
+  assert.deepEqual(wakes.at(-1), unavailable);
   recipientAvailable = true;
   failAfterHandoff = true;
   await neo.refreshDriverWork();
@@ -508,12 +513,29 @@ try {
   todoSessions.recordRef(todo.id, ref, old, undefined, {}, { verb: 'start', adapter: ref.adapter });
   store.updateTodo(store.getTodo(todo.id)!, { state: 'doing', startedAt: old }, Date.now());
   await saveSync('done', old);
+  const racingQuestion = { ...questionAfterDrop, wait: questionAfterDrop.wait + 1 };
+  if (raceStop) {
+    const observeStop = confirmStopped!;
+    confirmStopped = async () => {
+      await observeStop();
+      pauseStatus = async () => {
+        await todoSessions.write('stageTurnQuestion', todo.id, racingQuestion, Date.now());
+      };
+    };
+  }
   recipientAvailable = false;
   await neo.refreshDriverWork();
   const beforeStop = wakes.at(-1);
   assert.deepEqual(beforeStop?.outcome, { dropped: 'no_session' });
   assert.equal(traffic.filter(({ method }) => method === 'turn/interrupt').length, 1);
-  if (confirmStop) {
+  if (raceStop) {
+    const stalled = store.getTodo(todo.id);
+    assert.equal(stalled?.blockedBy, 'stalled');
+    assert.match(stalled?.blockedReason ?? '', /stop_stage_changed: the stop was confirmed/);
+    assert.equal(pendingAtStart, undefined);
+    assert.deepEqual(todoSessions.readRef(todo.id), ref);
+    assert.equal(todoSessions.readNudge(todo.id)?.turnQuestionWait, racingQuestion.wait);
+  } else if (confirmStop) {
     assert.notEqual(pendingAtStart, undefined, JSON.stringify(store.getTodo(todo.id)));
     assert.equal(pendingAtStart, null, 'the confirmed stop clears the former prompt before replacement starts');
     assert.deepEqual(todoSessions.readRef(todo.id), replacement);
@@ -564,7 +586,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; ${confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'both wait-end and relay commit orders settled correctly'}.`
+    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; ${raceStop ? 'the confirmed stop preserved the newer stage and reported the race' : confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'both wait-end and relay commit orders settled correctly'}.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));

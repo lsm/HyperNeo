@@ -49,6 +49,8 @@ Make Neo unavailable on a later wait while the synced row shows new activity
 and the direct status still shows `needs_you`. The ladder starts a fresh
 incident. Restore Neo and interrupt once after mailbox handoff. The original
 event is sent again with the same identity and adds only one mailbox entry.
+The helper also refreshes once while Neo remains unavailable and confirms that
+the unchanged worker row still retries the stored event.
 
 Finally let the synced row look idle long enough for redispatch. The synthetic
 Codex peer acknowledges the stop request and still reports `needs_you`. Neo
@@ -68,6 +70,9 @@ Repeat with `--confirm-stop` and a fresh evidence directory. Codex confirms
 that the old turn is done, and the runner must clear the stage before it
 dispatches. The helper supplies the replacement worker receipt at the
 `work.start` boundary. Relay for the reassigned todo must refuse.
+Repeat with `--race-stop` to stage a new boundary during confirmation. The
+todo stays with its worker, preserves the newer stage, and reports that the
+stop was confirmed and the stage changed.
 
 `codex-work-status.json` records the RPC reads, app-server traffic, attention
 outcomes and relay result. Without the due gate, Neo misses the pre-anchor wait.
