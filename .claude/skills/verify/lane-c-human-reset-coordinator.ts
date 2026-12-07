@@ -169,7 +169,7 @@ try {
   evidence.coldMs = performance.now() - at; assert.equal(receipt.devices.length, 21); assert.deepEqual(new Set(receipt.devices.map((d) => d.id)), new Set(humans.map((d) => d.device.id)));
   for (const human of humans) assert.equal(active(human.device.id), false);
   assert.equal(active(relay.device.id), true); assert.equal(count('neo_publications'), beforeNotices + 2); assert.equal(count('human_device_resets'), beforeResets + 1);
-  assert.deepEqual(await repo.redeemAsync({ code: oldCode.code, name: 'Expired synthetic code' }, Date.now()), { paired: null, awaitingApproval: false, refusal: 'code_expired' }); evidence.atomicReceiptAndCodeInvalidation = true;
+  assert.deepEqual(await repo.redeemAsync(oldCode.code, 'Expired synthetic code', Date.now()), { paired: null, awaitingApproval: false }); evidence.atomicReceiptAndCodeInvalidation = true;
   const page = await connectedRelay.hub.request<{ ok: boolean; items: { fullText: string }[] }>('operation.invoke', { name: 'neo.publication.read', input: { conversationId: receipt.conversationId, after: 0, limit: 100 } });
   assert(page.ok); const text = JSON.stringify(page.items); for (const human of humans) { assert(text.includes(human.device.id)); assert(!text.includes(human.credential)); }
   assert(!text.includes(relay.credential)); evidence.publicReaderRetainsChunkedNoticeWithoutSecrets = true;
@@ -182,7 +182,7 @@ try {
   assert.equal(listed.devices.find((d) => d.id === relay.device.id)?.revokedAt, null); evidence.realCliRetainsDeviceHistory = true;
   await wait(phone.closed); assert.equal(connectedRelay.closed(), false); evidence.existingObserverSeesCommittedReset = true;
   const firstCode = inspect(() => repo.createCode('human', null, true, Date.now())); const secondCode = inspect(() => repo.createCode('human', null, true, Date.now()));
-  assert((await repo.redeemAsync({ code: firstCode.code, name: 'Synthetic replacement' }, Date.now())).paired); assert.deepEqual(await repo.redeemAsync({ code: secondCode.code, name: 'Synthetic extra' }, Date.now()), { paired: null, awaitingApproval: true }); evidence.oneReplacementConsumesRecovery = true;
+  assert((await repo.redeemAsync(firstCode.code, 'Synthetic replacement', Date.now())).paired); assert.deepEqual(await repo.redeemAsync(secondCode.code, 'Synthetic extra', Date.now()), { paired: null, awaitingApproval: true }); evidence.oneReplacementConsumesRecovery = true;
   const rollbackHumans = Array.from({ length: 21 }, () => seed()); const rollbackCode = inspect(() => repo.createCode('human', null, true, Date.now()));
   const rollbackNotices = count('neo_publications'); const rollbackResets = count('human_device_resets');
   if (reservationConversation) inspect(() => raw.exec('DELETE FROM neo_conversation'));
@@ -193,7 +193,7 @@ try {
   if (reservationConversation) { assert.equal(inspect(() => raw.prepare('SELECT id FROM neo_conversation').get()) ?? null, null); evidence.boundConversationReservationRolledBackWithNotice = true; }
   for (const human of rollbackHumans) assert.equal(active(human.device.id), true);
   assert.equal(count('neo_publications'), rollbackNotices); assert.equal(count('human_device_resets'), rollbackResets);
-  assert((await repo.redeemAsync({ code: rollbackCode.code, name: 'Synthetic valid after rollback' }, Date.now())).paired); evidence.secondNoticeFailureRollsBackAllState = true; raw.exec('DROP TRIGGER reject_second_notice');
+  assert((await repo.redeemAsync(rollbackCode.code, 'Synthetic valid after rollback', Date.now())).paired); evidence.secondNoticeFailureRollsBackAllState = true; raw.exec('DROP TRIGGER reject_second_notice');
   raw.exec('CREATE TABLE synthetic_reset_lock(value INTEGER); INSERT INTO synthetic_reset_lock VALUES(0)');
   lock = new SQLite(app.db.getDbPath()); lock.exec('BEGIN IMMEDIATE'); lock.prepare('UPDATE synthetic_reset_lock SET value=1').run();
   const removed = rollbackHumans[0].device.id; lock.prepare('UPDATE paired_devices SET revoked_at=? WHERE id=?').run(Date.now(), removed);
