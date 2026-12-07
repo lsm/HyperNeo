@@ -64,7 +64,12 @@ still match:
   and a scope change.
 
 Today `currentPlanCheck` and `samePlanSteps` compare only step ids. They gain the
-fingerprint and revision comparison; matching step ids alone no longer count.
+fingerprint and revision comparison; matching step ids alone no longer count for a check
+or card that carries them. A check row written before this change has today's shape,
+`{ session, model, stepIds, anotherModelUsable }` (`neo-plan-check-worker.ts`), with no
+revision or fingerprint. Like cards without a subject, it keeps today's rule: it counts
+while its step ids match, until the steps change. So plans already between check and
+sign-off need no extra check.
 
 ## Pack boundary
 
@@ -375,8 +380,9 @@ unwired code, and no rollout flag is needed.
 1. Owner: plan gaps before `no_worker` (`attention/owner.ts`). It only changes the reason
    Neo is told.
 2. Bindings: the steps fingerprint and the pack revision on checks and cards; `fail`
-   verdicts recorded; sign-off cards with a subject button-only. It tightens today's gate
-   and keeps today's order.
+   verdicts recorded; sign-off cards with a subject button-only. The subject here is
+   `{ revision, scope, fingerprint }`; `attempt` joins it in slice 4, when attempts get
+   ids. It tightens today's gate and keeps today's order.
 3. Breakdown (lsm/HyperNeo#12599): the `plan.ready` pack hook, the `breakdown_json`
    column, the breakdown todo started at readiness, and the `steps` report. It only
    drafts steps; merge and sign-off still follow today's order until slice 5.
