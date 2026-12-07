@@ -7,10 +7,10 @@ import { z } from 'zod';
 import {
   OWN_THREADS,
   readCodexSnapshot,
-  readOpenCodexApprovalReviews,
   THREAD_COLUMNS,
   withCodexState,
 } from '../../storage/codex-desktop-read.ts';
+import type { CodexApprovalReview } from '../../storage/sdk-status-reader.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { Logger } from '../logger.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
@@ -164,6 +164,7 @@ export interface CodexDesktopAdapterDeps {
     idPrefix?: string,
     fullTitles?: boolean
   ) => Promise<CodexSnapshot>;
+  readApprovalReviews?: () => Promise<CodexApprovalReview[]>;
   desktopSocketPath?: string;
   desktopRunning?: () => Promise<boolean>;
   worktreesDir: string;
@@ -1969,11 +1970,10 @@ type AdmitRelatedArchive = NonNullable<Parameters<NonNullable<WorkAdapter['archi
 
 async function archiveCodexApprovalReviews(
   server: CodexAppServer,
-  statePath: string,
+  reviews: CodexApprovalReview[],
   worker: string,
   admit: AdmitRelatedArchive
 ): Promise<void> {
-  const reviews = readOpenCodexApprovalReviews(statePath);
   for (const { id, rolloutPath } of reviews) {
     if ((await readCodexApprovalReviewParent(rolloutPath)) !== worker) continue;
     const marker = latestCodexTurnMarker(await readRolloutTail(rolloutPath))?.type;
@@ -1993,7 +1993,8 @@ async function archiveCodexThread(
   admitRelated?: AdmitRelatedArchive
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
-  if (!archived || admitRelated) {
+  const readReviews = admitRelated ? deps.readApprovalReviews : undefined;
+  if (!archived || readReviews) {
     const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
     const nativeArchive = await withCodexAppServer({ appServer }, async (server) => {
       if (!archived) {
@@ -2004,7 +2005,9 @@ async function archiveCodexThread(
           throw error;
         }
       }
-      if (admitRelated) await archiveCodexApprovalReviews(server, deps.statePath, id, admitRelated);
+      if (admitRelated && readReviews) {
+        await archiveCodexApprovalReviews(server, await readReviews(), id, admitRelated);
+      }
       return { ok: true, value: undefined };
     });
     if (!nativeArchive.ok) return nativeArchive;

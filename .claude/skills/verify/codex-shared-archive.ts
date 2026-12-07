@@ -11,6 +11,7 @@ import {
   readCodexThread,
 } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { codexStatePath } from '../../../packages/daemon/src/storage/codex-desktop-read.ts';
+import { SDKStatusReader } from '../../../packages/daemon/src/storage/sdk-status-reader.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 
@@ -27,6 +28,7 @@ const daemon = spawn(codex, ['app-server', '--listen', `unix://${socket}`], {
   env,
   stdio: 'ignore',
 });
+const reader = new SDKStatusReader(join(home, 'unused-daemon.db'));
 const exited = new Promise((resolve) => daemon.once('close', resolve));
 
 async function waitForSocket() {
@@ -53,6 +55,7 @@ try {
 
     const adapter = createCodexDesktopAdapter({
       statePath,
+      readApprovalReviews: () => reader.readCodexApprovalReviews(statePath),
       worktreesDir: join(codexHome, 'worktrees'),
       machine: 'synthetic',
       now: Date.now,
@@ -123,6 +126,7 @@ try {
     await desktop.close();
   }
 } finally {
+  await reader.close();
   daemon.kill();
   await exited;
   rmSync(home, { recursive: true, force: true });

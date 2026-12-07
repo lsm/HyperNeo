@@ -54,6 +54,8 @@ export type WorkSearchArgs = {
 export type CardSearchArgs = {
   cardQuery: { query: string; cursor?: string; limit?: number; includeStandalone: boolean };
 };
+export type CodexApprovalReview = { id: string; rolloutPath: string };
+
 type SDKReadArgs =
   | SDKStatusArgs
   | { hyperneoTurnFacts: { sessionId: string; cursor?: string; limit?: number } }
@@ -68,6 +70,7 @@ type SDKReadArgs =
   | { antigravityDesktop: AntigravityDesktopRead }
   | { antigravitySteps: AntigravityStepsRead }
   | { cursorStore: CursorStoreRead }
+  | { codexApprovalReviews: string }
   | {
       codexSnapshot: {
         statePath: string;
@@ -82,6 +85,7 @@ type SDKReadArgs =
 export function isDesktopDatabaseRead(args: SDKReadArgs): boolean {
   return (
     'codexSnapshot' in args ||
+    'codexApprovalReviews' in args ||
     'copilotDesktop' in args ||
     'cursorDesktop' in args ||
     'antigravityDesktop' in args ||
@@ -101,6 +105,7 @@ export type SDKReadResult =
   | PendingTurn[]
   | number
   | CodexSnapshot
+  | CodexApprovalReview[]
   | ClaudeDesktopRecord[]
   | CopilotDesktopSession[]
   | CursorDesktopSession[]
@@ -295,6 +300,10 @@ export class SDKStatusReader {
 
   readCursorStore(args: CursorStoreRead) {
     return this.enqueue({ cursorStore: args }) as Promise<CursorStore | null>;
+  }
+
+  readCodexApprovalReviews(statePath: string): Promise<CodexApprovalReview[]> {
+    return this.enqueue({ codexApprovalReviews: statePath }) as Promise<CodexApprovalReview[]>;
   }
 
   readCodexSnapshot(

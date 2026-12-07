@@ -610,6 +610,7 @@ function codexDesktopAdapters(
     idPrefix?: string,
     fullTitles?: boolean
   ) => Promise<CodexSnapshot>,
+  readApprovalReviews: FamilyOperationContext['deps']['db']['readCodexApprovalReviewsAsync'],
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
   prepareExecution: WorkExecutionPreparer,
   admitWork: FamilyOperationContext['deps']['admitCodexWork'],
@@ -625,6 +626,7 @@ function codexDesktopAdapters(
       statePath,
       liveRequests: startLiveRequests(),
       readSnapshot,
+      readApprovalReviews: () => readApprovalReviews(statePath),
       desktopSocketPath: join(codexHome, 'ipc', 'ipc.sock'),
       prepareExecution,
       admitWork,
@@ -772,6 +774,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     codexDesktopAdapters(
       (statePath, includeClosed, idPrefix, fullTitles) =>
         context.deps.db.readCodexSnapshotAsync(statePath, includeClosed, idPrefix, fullTitles),
+      (statePath) => context.deps.db.readCodexApprovalReviewsAsync(statePath),
       searchChats,
       prepareExecution,
       context.deps.admitCodexWork,

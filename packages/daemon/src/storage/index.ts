@@ -569,6 +569,10 @@ export class Database {
     return this.getSDKReader().readClaudeRecords(sessionsDir);
   }
 
+  readCodexApprovalReviewsAsync(statePath: string) {
+    return this.getSDKReader().readCodexApprovalReviews(statePath);
+  }
+
   readCodexSnapshotAsync(
     statePath: string,
     includeClosed: boolean,
