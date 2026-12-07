@@ -103,11 +103,7 @@ import {
   passedQuestionCheck,
 } from '../../../../src/lib/neo/question-retirement.ts';
 import type { NeoTodoCheckResult } from '../../../../src/lib/neo/pack-contract.ts';
-import {
-  codingMergeCardScope,
-  codingSupersededCard,
-  isCodingMergeCard,
-} from '../../../../src/lib/neo/packs/coding/merge-card.ts';
+import { codingMergeCardPolicy } from '../../../../src/lib/neo/packs/coding/merge-card.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
@@ -660,11 +656,8 @@ test('merge approval operations enforce the tracked head and retire without cons
   const packs = createTodoCheckPacks(db).map((pack) => ({
     ...pack,
     ...(pack.id === 'coding' && {
-      protectedCardScope: (check: NonNullable<typeof todo.check>) =>
-        codingMergeCardScope(tracking, check),
-      discardableCard: isCodingMergeCard,
-      supersededCard: (question: Parameters<typeof isCodingMergeCard>[0]) =>
-        codingSupersededCard(tracking, question),
+      cardPolicy: (request: Parameters<typeof codingMergeCardPolicy>[1]) =>
+        codingMergeCardPolicy(tracking, request),
     }),
   }));
   const registry = createOperationRegistry(
@@ -745,6 +738,16 @@ test('merge approval operations enforce the tracked head and retire without cons
       },
       4
     );
+    expect(await call('neo.question.get', { questionId: legacy.id })).toMatchObject({
+      kind: 'completed',
+      value: { question: { discardAction: { label: 'Discard misplaced card' } } },
+    });
+    expect(
+      await call('neo.question.answer', { questionId: legacy.id, answer: 'Merge' }, human)
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_identity') },
+    });
     const discard = { questionId: legacy.id, reason: 'Wrong matter' };
     expect(await call('neo.question.retire', discard)).toMatchObject({
       kind: 'completed',

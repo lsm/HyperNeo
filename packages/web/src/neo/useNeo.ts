@@ -248,7 +248,7 @@ export function useNeo() {
     await questionCall(
       questionId,
       'neo.question.discard',
-      { questionId, reason: 'Misplaced pull request approval card' },
+      { questionId, reason: 'Discard requested from the card' },
       'That card could not be discarded.'
     );
   }

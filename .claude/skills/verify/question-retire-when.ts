@@ -130,7 +130,7 @@ try {
     assert.equal(discardedRead.question?.answer, null);
     assert.equal(discardedRead.question?.answeredAt, null);
     assert.equal(discardedRead.answeredByHuman, false);
-    assert.match(discardedRead.question?.retiredReason ?? '', /Discarded by the human.*Misplaced pull request approval card/);
+    assert.match(discardedRead.question?.retiredReason ?? '', /Discarded by the human.*(?:Misplaced pull request approval card|Discard requested from the card)/);
     assert.deepEqual(ledger.policy('example/project'), policyBefore);
     assert.deepEqual(gate(), gateBefore);
     assert.match((await rpc('neo.question.discard', discardInput)).reason ?? '', /question_closed/);
@@ -166,6 +166,8 @@ try {
     assert.match(wrongHead.reason ?? '', /merge_card_untracked/);
     tracking.record(waiting.id, [{ ...pr, blockers: [] }], at + 3);
     assert.match((await rpc('neo.question.ask', input)).reason ?? '', /merge_card_ambiguous/);
+    const ambiguousAnswer = await rpc('neo.question.answer', { questionId: newCard.question.id, answer: 'Merge' });
+    assert.match(ambiguousAnswer.reason ?? '', /merge_card_ambiguous/);
     tracking.record(waiting.id, [], at + 4);
     const nextHead = 'b'.repeat(40);
     tracking.record(tracked.id, [{ ...pr, head: nextHead, blockers: [] }], at + 5);
@@ -184,12 +186,20 @@ try {
     assert.equal(atNextHead.question?.state, 'open');
     const retireCurrent = await rpc('neo.question.retire', { questionId: atNextHead.question.id, reason: 'Synthetic latest card' });
     assert.match(retireCurrent.reason ?? '', /human_decision_required/);
-    tracking.record(tracked.id, [{ ...pr, head: 'c'.repeat(40), blockers: [] }], at + 6);
+    const currentHead = 'c'.repeat(40);
+    tracking.record(tracked.id, [{ ...pr, head: currentHead, blockers: [] }], at + 6);
     await service.sweepPacks();
     const autoExpired = await rpc('neo.question.get', { questionId: atNextHead.question.id });
     assert.equal(autoExpired.question?.state, 'retired');
     assert.equal(autoExpired.question?.answer, null);
-    console.log('PASS: untracked recovery reports the next step, two foreign scopes corrected, stale button refused, fresh card opened, and a later stale card retired by the sweep. No consent was recorded and the merge gate still requires human sign-off.');
+    const currentCard = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: currentHead } } });
+    assert(currentCard.ok && currentCard.question);
+    const accepted = await rpc('neo.question.answer', { questionId: currentCard.question.id, answer: 'Merge' });
+    assert(accepted.ok && accepted.question);
+    assert.deepEqual(accepted.question.answer, ['Merge']);
+    assert.equal(accepted.question.retireWhen?.params.head, currentHead);
+    assert.deepEqual(gate(), gateBefore);
+    console.log('PASS: server declares discard, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);

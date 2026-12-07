@@ -36,9 +36,11 @@ to find the owning matter. If tracking is missing, add the PR URL to the correct
 coding todo with neo.todo.edit addUrls and wait for the current-head receipt
 before reissuing. If tracking is ambiguous, reconcile the owning todos before
 asking again. Verify the current head against the card's head before acting on
-approval. For a misplaced protected card, the human can choose Discard misplaced
-card in Neo Web. Direct iOS users to the same card in Neo Web. When the discard notice arrives, read the card and reissue for the current
-head. Discard supplies no merge consent.
+approval. The daemon refuses answers on cards without a verified tracked head.
+For a misplaced protected card, the human can choose Discard misplaced card
+in Neo Web. Direct iOS users to the same card in Neo Web. When the discard
+notice arrives, read the card and reissue for the current head. Discard supplies
+no merge consent.
 Use `gh pr view <url> --json number,title,state,headRefOid,statusCheckRollup,reviews`
 for one pull request and `gh issue view <url> --json number,title,state,closedAt`
 for one issue. Name refs as owner/repo#N. For recent activity, use

@@ -218,6 +218,7 @@ export type NeoQuestion = NeoQuestionOwner & {
   confirm?: { path: string; sha256: string } | null;
   archive?: { refs: Pick<WorkerIdentity, 'adapter' | 'id' | 'daemon'>[] } | null;
   action?: NeoQuestionAction;
+  discardAction?: { label: string; message: string };
   state: NeoQuestionState;
   answer: NeoQuestionAnswer | null;
   answeredBy: 'button' | 'chat' | null;

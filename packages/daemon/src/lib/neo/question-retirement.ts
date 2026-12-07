@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { neoCardPolicy } from './card-policy.ts';
 import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
@@ -45,27 +46,6 @@ export function passedQuestionCheck(result: NeoTodoCheckResult | null) {
     : { reason: null };
 }
 
-export function retireSupersededCard(
-  store: NeoAskTodoRepository,
-  packs: readonly Pick<NeoPack, 'supersededCard'>[],
-  question: NeoQuestion,
-  now: number
-) {
-  const check = question.retireWhen;
-  if (!check) return null;
-  return store.inTransaction(() => {
-    for (const pack of packs) {
-      const reason = pack.supersededCard?.(question);
-      if (reason)
-        return {
-          reason,
-          retired: store.retireCheckedQuestion(question, check, reason, now),
-        };
-    }
-    return null;
-  });
-}
-
 export function createQuestionRetirement(
   store: NeoAskTodoRepository,
   packs: () => readonly NeoPack[]
@@ -83,10 +63,20 @@ export function createQuestionRetirement(
       'result:retired'
     )
     .pipe(
-      (question: NeoQuestion, now: number) => {
-        const superseded = retireSupersededCard(store, packs(), question, now);
-        return superseded ? { reason: superseded.retired } : { value: question };
-      },
+      (question: NeoQuestion, now: number) =>
+        store.inTransaction(() => {
+          const decision = neoCardPolicy(packs(), { kind: 'sweep', question });
+          return decision?.kind === 'reject' && decision.retire
+            ? {
+                reason: store.retireCheckedQuestion(
+                  question,
+                  question.retireWhen ?? null,
+                  decision.reason,
+                  now
+                ),
+              }
+            : { value: question };
+        }),
       ['question', 'now'],
       'result:retired'
     )

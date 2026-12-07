@@ -9,8 +9,10 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/questi
 ```
 
 The helper starts an isolated daemon on a free port, seeds a protected legacy
-card on a foreign matter with no tracking receipt. Neo's normal retirement and attempted discard both refuse. A
-paired browser opens the legacy card, cancels the discard once, then confirms
+card on a foreign matter with no tracking receipt. The public card projection
+provides the discard action, and the human answer operation refuses a legacy
+card without a bound head. Neo's normal retirement and attempted discard both
+refuse. A paired browser opens the legacy card, cancels the discard once, then confirms
 it. The open card disappears. The public question reader shows the human
 discard reason and no answer. Exactly one reissue notice is queued. The
 production merge decision still returns `needs_human_signoff` for the synthetic
@@ -28,7 +30,8 @@ A new request with no ask or todo reissues the approval on the owning matter.
 After tracking observes a push, pressing Merge on the old card refuses and retires
 it without a decision. A new card opens at the new head and the normal retirement
 guard still protects it. A later head change retires that card on the sweep
-without a button press.
+without a button press. Only the decision on the exact current tracked head is
+recorded. The merge gate still requires its saved human sign-off.
 
 Keep `receipts.json`, `discard-dialog.png`, `proof.log` and `run-status.json`.
 Omit `--web` for the same discard through authenticated human RPC with no

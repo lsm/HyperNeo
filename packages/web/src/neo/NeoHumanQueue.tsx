@@ -366,6 +366,7 @@ export function NeoHumanQueue({
                 question={question}
                 disabled={disabled}
                 onAnswer={(answer) => onAnswer(id, answer)}
+                onDiscard={onDiscard && (() => onDiscard(id))}
                 hold={{ held: !!question.heldAt, toggle: () => onHold(id, !question.heldAt) }}
                 onOpen={onOpen}
                 onReply={onReply && (() => onReply(question))}

@@ -39,7 +39,7 @@ import { isNeoButtonOnlyAnswer, isNeoButtonOnlyCard, NEO_BUTTON_ONLY } from './b
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { neoAskText } from './intake.ts';
 import type { NeoPack } from './pack-contract.ts';
-import { retireSupersededCard } from './question-retirement.ts';
+import { neoCardPolicy, projectNeoCardActions } from './card-policy.ts';
 import {
   neoPlanRefusal,
   neoRecordedPlanFacts,
@@ -511,6 +511,7 @@ const AnswerDelivery = z.object({
 });
 
 export const NeoQuestionSchema = z.object({
+  discardAction: z.object({ label: z.string(), message: z.string() }).optional(),
   retireWhen: TodoCheck.optional(),
   sourceSession: WorkerIdentitySchema.extend({
     provider: z.string(),
@@ -591,6 +592,7 @@ const QuestionReadResult = z.union([
       sourceSession: true,
       retireWhen: true,
       heldAt: true,
+      discardAction: true,
     }),
     answeredByHuman: z.boolean(),
     resolvedByAgent: z.boolean(),
@@ -617,6 +619,7 @@ export function readNeoQuestion(question: NeoQuestion | null): z.infer<typeof Qu
     sourceSession,
     retireWhen,
     heldAt,
+    discardAction,
   } = question;
   return {
     ok: true,
@@ -637,6 +640,7 @@ export function readNeoQuestion(question: NeoQuestion | null): z.infer<typeof Qu
       ...(replyTo ? { replyTo } : {}),
       ...(todoId ? { todoId } : {}),
       ...(heldAt ? { heldAt } : {}),
+      ...(discardAction ? { discardAction } : {}),
     },
     answeredByHuman: state === 'answered',
     resolvedByAgent: isAgentResolvedQuestion(question),
@@ -884,11 +888,7 @@ export function createNeoQuestionOperations(
   publicationChanged: (conversationId: string) => void = () => {},
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
   inputs: NeoInputReads = noNeoInputReads,
-  policies: () => readonly (NeoTodoPolicy &
-    Pick<
-      NeoPack,
-      'protectedCardScope' | 'discardableCard' | 'supersededCard'
-    >)[] = questionPolicies,
+  policies: () => readonly (NeoTodoPolicy & Pick<NeoPack, 'cardPolicy'>)[] = questionPolicies,
   relay: (input: Relay, caller: OperationCaller) => Promise<unknown> = async () => ({
     ok: false,
     reason: 'no_worker_question: this todo has no worker question to relay.',
@@ -901,17 +901,12 @@ export function createNeoQuestionOperations(
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
-  const cardScope = (input: z.infer<typeof Ask>) => {
-    if (input.kind !== 'choice' || input.confirm || input.archive) return null;
-    const check =
-      input.retireWhen ?? (input.buttonOnly && input.todoId && store.getTodo(input.todoId)?.check);
-    if (!check) return null;
-    for (const policy of policies()) {
-      const scope = policy.protectedCardScope?.(check);
-      if (scope) return scope;
-    }
-    return null;
-  };
+  const cardScope = (input: z.infer<typeof Ask>) =>
+    neoCardPolicy(policies(), {
+      kind: 'open',
+      proposal: input,
+      linkedCheck: !input.retireWhen && input.todoId ? store.getTodo(input.todoId)?.check : null,
+    });
   const ask = (superpipe({ isRelay })('neo.question.ask') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -932,16 +927,15 @@ export function createNeoQuestionOperations(
     .pipe('!isRelay', 'input')
     .pipe(
       async (input: z.infer<typeof Ask>, caller: OperationCaller) => {
-        const scope = cardScope(input);
-        if (scope && 'reason' in scope) return fail(scope.reason);
-        if (scope) {
-          if (!input.buttonOnly)
-            return fail('button_required: this approval needs a button-only choice.');
-          if (!input.retireWhen)
-            return fail('retire_when_required: supply the exact approval retirement condition.');
-          if (store.getAsk(scope.askId)?.sessionId !== caller.sessionId && caller.source !== 'rpc')
-            return fail('not_owned: the tracked matter belongs to another session.');
-        }
+        const decision = cardScope(input);
+        if (decision?.kind === 'reject') return fail(decision.reason);
+        const scope = decision?.kind === 'scope' ? decision : null;
+        if (
+          scope &&
+          store.getAsk(scope.askId)?.sessionId !== caller.sessionId &&
+          caller.source !== 'rpc'
+        )
+          return fail('not_owned: the tracked matter belongs to another session.');
         const binding = await resolveNeoInputAsk(
           store,
           inputs,
@@ -1110,13 +1104,16 @@ export function createNeoQuestionOperations(
       ): QuestionReceipt | Rejection => {
         let reason = 'question_closed: the question to replace is no longer open.';
         const question = store.writeCardReply(reply.context, reply.mutationId, () => {
-          const scope = cardScope(input);
+          const decision = cardScope(input);
+          if (decision?.kind === 'reject') {
+            reason = decision.reason;
+            return null;
+          }
           if (
-            scope &&
-            ('reason' in scope || scope.askId !== plan.ask.id || scope.todoId !== plan.draft.todoId)
+            decision?.kind === 'scope' &&
+            (decision.askId !== plan.ask.id || decision.todoId !== plan.draft.todoId)
           ) {
-            reason =
-              'reason' in scope ? scope.reason : 'card_scope_changed: retry with current tracking.';
+            reason = 'card_scope_changed: retry with current tracking.';
             return null;
           }
           const card = requireHumanCard(plan.draft, language());
@@ -1136,7 +1133,11 @@ export function createNeoQuestionOperations(
         if (question && reply.context) publicationChanged(reply.context.conversationId);
         if (question?.sourceSession?.link) linkCreated(question.sourceSession);
         return question
-          ? { ok: true, question, ...(plan.records ? { records: plan.records } : {}) }
+          ? {
+              ok: true,
+              question: projectNeoCardActions(question, policies()),
+              ...(plan.records ? { records: plan.records } : {}),
+            }
           : { ok: false, reason };
       },
       ['outcome', 'reply', 'input'],
@@ -1224,7 +1225,7 @@ export function createNeoQuestionOperations(
       (input: z.infer<typeof Discard>): Gate<NeoQuestion> => {
         const question = store.getQuestion(input.questionId);
         if (question?.state !== 'open') return fail(QUESTION_CLOSED);
-        return policies().some((policy) => policy.discardableCard?.(question))
+        return neoCardPolicy(policies(), { kind: 'discard', question })?.kind === 'discard'
           ? { value: question }
           : fail('discard_unsupported: this card does not support discard.');
       },
@@ -1258,8 +1259,17 @@ export function createNeoQuestionOperations(
       ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) =>
         store.inTransaction(() => {
           const now = Date.now();
-          const stale = retireSupersededCard(store, policies(), question, now);
-          if (stale) return fail(`question_superseded: ${stale.reason}`);
+          const decision = neoCardPolicy(policies(), { kind: 'answer', question });
+          if (decision?.kind === 'reject') {
+            if (decision.retire)
+              store.retireCheckedQuestion(
+                question,
+                question.retireWhen ?? null,
+                decision.reason,
+                now
+              );
+            return fail(decision.reason);
+          }
           const written = store.answerQuestionWithPlanGuard(question, answer, 'button', now);
           return typeof written === 'string'
             ? fail(written)
@@ -1366,7 +1376,7 @@ export function createNeoQuestionOperations(
     .pipe(readSnapshot, 'input', 'snapshot')
     .pipe(
       ({ question, answerDelivery }: ReturnType<typeof readSnapshot>) => ({
-        ...readNeoQuestion(question),
+        ...readNeoQuestion(question && projectNeoCardActions(question, policies())),
         ...(question ? { answerDelivery } : {}),
       }),
       'snapshot',

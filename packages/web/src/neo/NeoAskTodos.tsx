@@ -642,8 +642,6 @@ function QuestionDocument({ question }: { question: NeoQuestionEntry }) {
   );
 }
 
-const discardCardLabel = 'Discard misplaced card';
-
 export function QuestionBox({
   question,
   disabled,
@@ -664,15 +662,7 @@ export function QuestionBox({
   anchored?: boolean;
 }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const canDiscard =
-    onDiscard &&
-    question.kind === 'choice' &&
-    question.cause === 'button-only' &&
-    !question.confirm &&
-    !question.archive &&
-    !question.action &&
-    question.retireWhen?.pack === 'coding' &&
-    question.retireWhen.kind === 'pr_merged';
+  const discard = onDiscard && question.discardAction;
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
@@ -781,17 +771,17 @@ export function QuestionBox({
             {t(hold.held ? 'queue.takeBack' : 'queue.hold')}
           </button>
         )}
-        {canDiscard && (
+        {discard && (
           <button
             type="button"
             class={neoPlainClass}
             disabled={disabled}
             onClick={() => setConfirmDiscard(true)}
           >
-            {discardCardLabel}
+            {discard.label}
           </button>
         )}
-        {canDiscard && confirmDiscard && (
+        {discard && confirmDiscard && (
           <ConfirmModal
             isOpen
             onClose={() => setConfirmDiscard(false)}
@@ -799,11 +789,9 @@ export function QuestionBox({
               setConfirmDiscard(false);
               onDiscard();
             }}
-            title={discardCardLabel}
-            message={
-              'Neo will be asked to reissue this card. The pull request will still require its normal approvals.'
-            }
-            confirmText={discardCardLabel}
+            title={discard.label}
+            message={discard.message}
+            confirmText={discard.label}
             cancelText={t('question.cancel')}
             isLoading={disabled}
           />

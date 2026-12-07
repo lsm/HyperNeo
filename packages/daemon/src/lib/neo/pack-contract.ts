@@ -148,13 +148,28 @@ export type NeoPackOperation = OperationDefinition & {
   readonly pipelineRunner?: DescribedRunner;
 };
 
+export type NeoCardPolicyRequest =
+  | {
+      kind: 'open';
+      proposal: {
+        kind: NeoQuestion['kind'];
+        buttonOnly?: boolean;
+        confirm?: unknown;
+        archive?: unknown;
+        retireWhen?: NeoTodoCheck;
+      };
+      linkedCheck?: NeoTodoCheck | null;
+    }
+  | { kind: 'answer' | 'sweep' | 'discard'; question: NeoQuestion };
+
+export type NeoCardPolicyDecision =
+  | { kind: 'scope'; askId: string; todoId: string }
+  | { kind: 'reject'; reason: string; retire?: true }
+  | { kind: 'discard'; action: NonNullable<NeoQuestion['discardAction']> };
+
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   buttonOnlyCard?(question: NeoQuestion): boolean;
-  protectedCardScope?(
-    check: NeoTodoCheck
-  ): { askId: string; todoId: string } | { reason: string } | null;
-  discardableCard?(question: NeoQuestion): boolean;
-  supersededCard?(question: NeoQuestion): string | null;
+  cardPolicy?(request: NeoCardPolicyRequest): NeoCardPolicyDecision | null;
   forgetRepositories?(repos: readonly string[]): void;
   operations?: readonly NeoPackOperation[];
   preferences?: Record<string, NeoPackPreferenceDeclaration>;
