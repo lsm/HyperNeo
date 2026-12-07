@@ -1,4 +1,4 @@
-import { readReleaseReuseRow, readSameAskWorkers } from './work-started-sessions-worker.ts';
+import { readReleaseReuseRow, readSameMatterWorkers } from './work-started-sessions-worker.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -28,18 +28,18 @@ export type NeoMatterInputClaim = {
 
 function sessionReuseFacts(db: Database, adapter: string, todoId: string, sessionId: string) {
   const row = db
-    .prepare(`SELECT a.id AS askId, a.project_id AS projectId
+    .prepare(`SELECT a.id AS matterId, a.project_id AS projectId
     FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
     WHERE t.id = ? AND a.session_id = ? AND a.status = 'open'`)
-    .get(todoId, sessionId) as { askId: string; projectId: string | null } | null;
+    .get(todoId, sessionId) as { matterId: string; projectId: string | null } | null;
   if (!row) return null;
   const scope = row.projectId
     ? { kind: 'project' as const, key: row.projectId }
     : { kind: 'global' as const, key: '' };
   const saved = getNeoPackPreference(db, 'core', scope, 'sessionReuse');
   const mode = SESSION_REUSE_VALUES.find((value) => value === saved?.value) ?? 'long_lived';
-  const workers = readSameAskWorkers(db, row.askId, todoId, adapter);
-  return { ...row, scope, saved: !!saved, mode, sameAsk: workers.map(({ id }) => id) };
+  const workers = readSameMatterWorkers(db, row.matterId, todoId, adapter);
+  return { ...row, scope, saved: !!saved, mode, sameMatter: workers.map(({ id }) => id) };
 }
 
 export function releaseReuseFacts(
@@ -47,7 +47,7 @@ export function releaseReuseFacts(
   todoId: string
 ): {
   mode: (typeof SESSION_REUSE_VALUES)[number];
-  askOpen: boolean;
+  matterOpen: boolean;
   hasFolder: boolean;
 } | null {
   const row = readReleaseReuseRow(db, todoId);
@@ -58,7 +58,7 @@ export function releaseReuseFacts(
   const saved = getNeoPackPreference(db, 'core', scope, 'sessionReuse')?.value;
   return {
     mode: SESSION_REUSE_VALUES.find((value) => value === saved) ?? 'long_lived',
-    askOpen: row.askOpen === 1,
+    matterOpen: row.matterOpen === 1,
     hasFolder: row.hasFolder === 1,
   };
 }

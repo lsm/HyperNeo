@@ -303,26 +303,26 @@ export function readStartedWork(
   const history = reuse
     ? `WITH uses AS (
          SELECT json_extract(bound.ref, '$.adapter') AS adapter,
-                json_extract(bound.ref, '$.id') AS id, todo.matter_id AS askId,
+                json_extract(bound.ref, '$.id') AS id, todo.matter_id AS matterId,
                 MAX(todo.created_at,
                     COALESCE(todo.started_at, bound.started_at, todo.created_at)) AS usedAt,
-                CASE WHEN ask.status != 'open' THEN ask.settled_at END AS settledAt
+                CASE WHEN matter.status != 'open' THEN matter.settled_at END AS settledAt
          FROM neo_todo_sessions bound JOIN neo_todos todo ON todo.id = bound.todo_id
-         JOIN neo_matters ask ON ask.id = todo.matter_id
+         JOIN neo_matters matter ON matter.id = todo.matter_id
          WHERE bound.ref IS NOT NULL AND json_extract(bound.ref, '$.daemon') IS NULL
        ), request AS (
-         SELECT todo.matter_id FROM neo_todos todo JOIN neo_matters ask ON ask.id = todo.matter_id
-         WHERE todo.id = ?3 AND ask.session_id = ?4 AND ask.status = 'open'
+         SELECT todo.matter_id FROM neo_todos todo JOIN neo_matters matter ON matter.id = todo.matter_id
+         WHERE todo.id = ?3 AND matter.session_id = ?4 AND matter.status = 'open'
        )`
     : '';
   const ranks = reuse
     ? `, (
            SELECT MAX(usedAt) FROM uses, request
            WHERE uses.adapter = worker.adapter AND uses.id = worker.id
-             AND uses.askId = request.matter_id
-         ) AS sameAskAt, (
+             AND uses.matterId = request.matter_id
+         ) AS sameMatterAt, (
            SELECT settledAt FROM uses WHERE uses.adapter = worker.adapter AND uses.id = worker.id
-           ORDER BY usedAt DESC, askId DESC LIMIT 1
+           ORDER BY usedAt DESC, matterId DESC LIMIT 1
          ) AS settledAt`
     : '';
   const sql = `${history} SELECT worker.adapter, worker.id${ranks},
@@ -343,10 +343,10 @@ export function readStartedWork(
              AND (marked.unusable_at > ?2 OR marked.released_at IS NOT NULL))
          AND NOT EXISTS (SELECT 1 FROM neo_todo_sessions bound
            JOIN neo_todos todo ON todo.id = bound.todo_id
-           JOIN neo_matters ask ON ask.id = todo.matter_id
+           JOIN neo_matters matter ON matter.id = todo.matter_id
            WHERE json_extract(bound.ref, '$.adapter') = worker.adapter
              AND json_extract(bound.ref, '$.id') = worker.id
-             AND ask.status = 'open'
+             AND matter.status = 'open'
              AND todo.state NOT IN ('done', 'removed')))`;
   return db
     .prepare(sql)
@@ -384,7 +384,7 @@ export function readReusableWorkers(
   return new Map(
     readStartedWork(db, adapter, { todoId, sessionId }).map((worker) => [
       worker.id,
-      { sameAskAt: worker.sameAskAt ?? null, settledAt: worker.settledAt ?? null },
+      { sameMatterAt: worker.sameMatterAt ?? null, settledAt: worker.settledAt ?? null },
     ])
   );
 }
@@ -581,7 +581,7 @@ export const workStartedSessionWrites = defineRepositoryOp(
 export function readReleaseReuseRow(db: BunDatabase, todoId: string) {
   return db
     .prepare(
-      `SELECT a.status = 'open' AS askOpen, a.project_id AS projectId,
+      `SELECT a.status = 'open' AS matterOpen, a.project_id AS projectId,
            EXISTS (SELECT 1 FROM neo_todo_sessions o
              JOIN work_started_sessions w ON w.adapter = json_extract(o.ref, '$.adapter')
                AND w.id = json_extract(o.ref, '$.id') AND w.kind = 'worker' AND w.released_at IS NULL
@@ -593,7 +593,7 @@ export function readReleaseReuseRow(db: BunDatabase, todoId: string) {
          JOIN neo_matters a ON a.id = t.matter_id
          WHERE s.todo_id = ?`
     )
-    .get(todoId) as { askOpen: number; projectId: string | null; hasFolder: number } | null;
+    .get(todoId) as { matterOpen: number; projectId: string | null; hasFolder: number } | null;
 }
 
 export function readWorkerOwnershipRows(db: BunDatabase) {
@@ -614,7 +614,7 @@ export function markReviewedWorkers(db: BunDatabase, refs: StartedWork[]): void 
 export function readCleanWorkerRecord(
   db: BunDatabase,
   todoId: string,
-  askId: string,
+  matterId: string,
   ref: StartedWork
 ) {
   const record = db
@@ -633,17 +633,17 @@ export function readCleanWorkerRecord(
   const role = db
     .prepare('SELECT 1 FROM neo_todo_roles WHERE todo_id = ? AND adapter = ? AND id = ? LIMIT 1')
     .get(todoId, ref.adapter, ref.id);
-  const sameAsk = db
+  const sameMatter = db
     .prepare(`SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
       WHERE t.matter_id = ? AND t.id <> ? AND json_extract(s.ref, '$.adapter') = ?
       AND json_extract(s.ref, '$.id') = ? AND json_extract(s.ref, '$.daemon') IS NULL LIMIT 1`)
-    .get(askId, todoId, ref.adapter, ref.id);
-  return { record, role, sameAsk };
+    .get(matterId, todoId, ref.adapter, ref.id);
+  return { record, role, sameMatter };
 }
 
-export function readSameAskWorkers(
+export function readSameMatterWorkers(
   db: BunDatabase,
-  askId: string,
+  matterId: string,
   todoId: string,
   adapter: string
 ): { id: string }[] {
@@ -657,5 +657,5 @@ export function readSameAskWorkers(
       AND json_extract(s.ref, '$.daemon') IS NULL AND w.released_at IS NULL
       AND (w.unusable_at IS NULL OR w.unusable_at <= ?)
     GROUP BY w.adapter, w.id ORDER BY usedAt DESC`)
-    .all(askId, todoId, adapter, Date.now() - 3_600_000) as { id: string }[];
+    .all(matterId, todoId, adapter, Date.now() - 3_600_000) as { id: string }[];
 }

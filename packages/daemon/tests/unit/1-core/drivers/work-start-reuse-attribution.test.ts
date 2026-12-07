@@ -10,7 +10,7 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository';
 import {
   readReusableWorkers,
-  readSameAskWorkers,
+  readSameMatterWorkers,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker';
 import {
@@ -98,8 +98,8 @@ function setup(send: () => Promise<Result<WorkDelivery>>, markUnusable?: () => P
       freeWorkers: (id, todoId, sessionId) => readReusableWorkers(db, id, todoId, sessionId),
       reusePolicy: async (adapterId, todoId) => ({
         mode: 'long_lived',
-        sameAsk: todoId
-          ? readSameAskWorkers(db, 'mine', todoId, adapterId).map(({ id }) => id)
+        sameMatter: todoId
+          ? readSameMatterWorkers(db, 'mine', todoId, adapterId).map(({ id }) => id)
           : [],
       }),
       claimWorker: async (ref, todoId) => sessions.claimWorker(ref, todoId ?? null),
