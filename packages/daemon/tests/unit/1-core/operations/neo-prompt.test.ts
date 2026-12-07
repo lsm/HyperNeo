@@ -102,9 +102,7 @@ describe('root Neo system prompt', () => {
     );
     expect(neoToolDescription('neo.todo.wait')).toContain('alone or added to until');
     const send = neoToolDescription('work.send');
-    expect(send).toContain(
-      'steer is best effort: if the turn ends first, it may start a later turn'
-    );
+    expect(send).toContain('best-effort immediate input that may start a later turn');
     expect(send).toContain('an explicit queue returns busy while Codex Desktop owns the thread');
     expect(send).toContain('no queue fallback');
     expect(send).toContain('Never retry or queue an uncertain steer.');
