@@ -124,10 +124,19 @@ try {
   assert(renamed.ok && renamed.value.title === 'Renamed proof', JSON.stringify(renamed));
   assert.equal(annotations[created].title, 'Renamed proof');
   rmSync(advertisement);
+  const [coldRead, coldSend] = await Promise.all([
+    rpc<Result<unknown>>('work.read', { sessionId: ref.id }),
+    rpc<Result<unknown>>('work.send', { ref, message: 'hello after a cold start' }),
+  ]);
+  assert(coldRead.ok && JSON.stringify(coldRead).includes('hello from the proof'), JSON.stringify(coldRead));
+  assert(coldSend.ok, JSON.stringify(coldSend));
+  assert.equal(steps.length, 2);
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\n');
+  rmSync(advertisement);
   const archived = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
   assert.equal(annotations[created].archived, true);
-  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\n');
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\nopened\n');
   const listed = async (includeClosed: boolean) => {
     const result = await rpc<{ places: { work: { ref: { id: string }; archived?: boolean }[] }[] }>('work.find', { adapters: [desktop], localOnly: true, includeClosed });
     return result.places.flatMap((place) => place.work).filter((work) => work.ref.id === created);
@@ -138,12 +147,12 @@ try {
   assert.equal(closedAfterArchive[0]?.archived, true);
   const sendAfterArchive = await rpc<Result<unknown>>('work.send', { ref, message: 'after archive' });
   assert(!sendAfterArchive.ok && sendAfterArchive.reason === 'not_open', JSON.stringify(sendAfterArchive));
-  assert.equal(steps.length, 1);
+  assert.equal(steps.length, 2);
   const unknown = await rpc<Result<unknown>>('work.rename', { ref: { adapter: desktop, id: 'no-such-conversation' }, title: 'x' });
   assert(!unknown.ok && unknown.reason === 'not_found', JSON.stringify(unknown));
   rmSync(advertisement);
   assert.deepEqual(await capabilities(), openApp);
-  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\n');
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\nopened\n');
   const proof = {
     passed: true,
     closedApp,
@@ -151,6 +160,7 @@ try {
     openApp,
     started: { id: ref.id, title: started.value.title, delivered: started.value.delivery?.delivered },
     renamed: renamed.value.title,
+    coldReadAndSend: { read: coldRead.ok, sent: coldSend.ok },
     archived: archived.value.archived,
     afterArchive: { open: openAfterArchive.length, closed: closedAfterArchive.length, send: sendAfterArchive.ok ? null : sendAfterArchive.reason },
     unknownRename: unknown.ok ? null : unknown.reason,

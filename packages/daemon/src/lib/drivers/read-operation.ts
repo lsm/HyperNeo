@@ -86,7 +86,7 @@ export function routeRead(
   if (!input.daemon || input.daemon === deps.daemonName) return { value: input };
   const { daemon, ...local } = input;
   return {
-    reason: forwardWork(daemon, 'work.read', local, ReadWorkResultSchema, deps.remote).then(
+    reason: forwardWork(daemon, 'work.read', local, ReadWorkResultSchema, deps.remote, 60_000).then(
       (result) => {
         if (
           input.input &&

@@ -7,14 +7,14 @@ TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh /absolute/evidence \
   .claude/skills/verify/antigravity-desktop-manage.ts
 ```
 
-The proof runs a fake App (a local Connect server owned by the proof) and drives the daemon over `operation.invoke`. It checks:
+On macOS, the proof runs a fake App (a local Connect server owned by the proof) and drives the daemon over `operation.invoke`. A test launcher publishes the App's advertisement when the daemon asks it to open in the background. It checks:
 
-- With no advertisement, `work.adapters` lists `find` only and `work.start` is refused before any App call.
-- With the advertisement present, the adapter offers `find`, `start`, `rename`, `send`, `stop`, `status`, `turns` and `archive`.
+- The adapter offers `find`, `start`, `rename`, `send`, `stop`, `status`, `turns` and `archive` with or without an advertisement when a launcher is available. Listing capabilities does not start the App.
 - `work.start` reads the App's default model, calls `StartCascade` with the interactive source and the folder's `file://` URI, sets the title, and sends the message with that model in `cascadeConfig`. It returns the new conversation's ref, title, folder and receipt.
+- A read and send arriving while the App is closed share one launch. The original read returns the conversation and the send delivers its input.
 - `work.rename` and `neo.session.archive` set the `title` and `archived` annotations and confirm them from `GetAllCascadeTrajectories`.
 - After the archive, `work.find` leaves the conversation out of open work, lists it as archived with `includeClosed`, and `work.send` is refused with `not_open`.
-- Renaming an unknown id is `not_found`. Removing the advertisement drops all but `find` again.
+- Renaming an unknown id is `not_found`. Archive opens a closed App and confirms the annotation.
 
 ## Attended live check
 

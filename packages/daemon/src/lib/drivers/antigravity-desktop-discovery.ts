@@ -1,6 +1,9 @@
 import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { ANTIGRAVITY_DESKTOP_UNAVAILABLE } from './antigravity-desktop-channel.ts';
+import {
+  ANTIGRAVITY_DESKTOP_UNAVAILABLE,
+  createAntigravityDesktopConnection,
+} from './antigravity-desktop-channel.ts';
 import {
   createAntigravityDesktopControl,
   readAntigravityDesktopArchived,
@@ -115,7 +118,7 @@ const find = (superpipe({})('antigravity-desktop-find') as PipelineAPI)
 export function createAntigravityDesktopDiscovery(
   read: Read,
   machine: string,
-  control?: { homeDir: string; available: () => boolean }
+  control?: { homeDir: string; available: () => boolean; launcher?: string }
 ): WorkAdapter {
   const readArchived: ReadArchived = control
     ? () => readAntigravityDesktopArchived(control.homeDir)
@@ -125,24 +128,27 @@ export function createAntigravityDesktopDiscovery(
     find: (query: FindQuery) => find(query, read, readArchived, machine),
   };
   if (!control) return { ...discovery, capabilities: ['find'] };
+  const available = () => !!control.launcher || control.available();
+  const connect = createAntigravityDesktopConnection(control.homeDir, control.launcher);
   const findSession = async (id: string) => (await read({ id, includeClosed: true, limit: 1 }))[0];
   const describe = (session: AntigravityDesktopSession) => summarize(session, machine);
   return {
     ...discovery,
     get capabilities(): WorkAdapter['capabilities'] {
-      return control.available() ? ['find', ...CONTROL_VERBS] : ['find'];
+      return available() ? ['find', ...CONTROL_VERBS] : ['find'];
     },
     get unsupportedCapabilities() {
-      return control.available()
+      return available()
         ? {}
         : Object.fromEntries(CONTROL_VERBS.map((verb) => [verb, ANTIGRAVITY_DESKTOP_UNAVAILABLE]));
     },
     ...createAntigravityDesktopControl({
       homeDir: control.homeDir,
       machine,
+      connect,
       find: findSession,
       summarize: describe,
     }),
-    ...createAntigravityDesktopHistory(control.homeDir, findSession, describe),
+    ...createAntigravityDesktopHistory(control.homeDir, findSession, describe, connect),
   };
 }

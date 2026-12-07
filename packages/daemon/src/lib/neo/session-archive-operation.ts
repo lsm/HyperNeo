@@ -26,6 +26,7 @@ import {
 } from '../drivers/types.ts';
 import {
   forwardWork,
+  remoteDesktopWorkTimeout,
   pickRoute,
   syncLocalSessions,
   reject,
@@ -44,6 +45,7 @@ type ArchiveRoute = { daemon: string } | { local: NonNullable<WorkAdapter['archi
 
 export const NEO_TODO_RELEASE_PRINCIPAL = 'neo.todo.release';
 const log = new Logger('neo-session-archive');
+const CLAUDE_DESKTOP_ARCHIVE_TIMEOUT_MS = 480_000;
 
 const isRelease = (caller: OperationCaller) =>
   caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL;
@@ -126,7 +128,10 @@ async function archiveSession(
         ref: { adapter: ref.adapter, id: ref.id },
       },
       ResultSchema,
-      deps.remote
+      deps.remote,
+      ref.adapter === 'claude-desktop'
+        ? CLAUDE_DESKTOP_ARCHIVE_TIMEOUT_MS
+        : remoteDesktopWorkTimeout(ref.adapter)
     );
   try {
     const sessions = new NeoTodoSessionRepository(raw);

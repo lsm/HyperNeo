@@ -811,6 +811,16 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const antigravityPath =
     findExecutable('agy') ?? findExecutable('agy', join(homedir(), '.local/bin'));
   const antigravityDesktopState = antigravityDesktopStatePath(homedir());
+  const antigravityLauncher =
+    process.platform === 'darwin'
+      ? process.env.NODE_ENV === 'test'
+        ? findExecutable('open')
+        : '/usr/bin/open'
+      : null;
+  const canLaunchAntigravity =
+    antigravityLauncher &&
+    (process.env.NODE_ENV !== 'test' || realpathSync(antigravityLauncher) !== '/usr/bin/open');
+
   const antigravityDesktop = createAntigravityDesktopDiscovery(
     async (query) =>
       (
@@ -820,7 +830,11 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         })
       ).sessions,
     machine,
-    { homeDir: homedir(), available: () => antigravityDesktopControlAvailable(homedir()) }
+    {
+      homeDir: homedir(),
+      available: () => antigravityDesktopControlAvailable(homedir()),
+      launcher: canLaunchAntigravity ? antigravityLauncher : undefined,
+    }
   );
   const antigravity = antigravityPath
     ? createAntigravityAdapter(

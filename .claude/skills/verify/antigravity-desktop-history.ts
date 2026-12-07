@@ -13,6 +13,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 const run = process.argv.at(-1)!;
 const home = join(run, 'home');
 assert.equal(process.env.NODE_ENV, 'test');
+writeFileSync(join(run, 'bin/open'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 assert.equal(process.env.HOME, home);
 const root = join(home, '.gemini', 'antigravity');
 const token = 'synthetic-csrf-token-0123456789';
@@ -121,7 +122,7 @@ try {
   const closedApp = await read({ sessionId: 'desktop-proof' });
   assert.deepEqual(brief(closedApp), { availability: 'reply_unavailable', turns: [] });
   const closedStatus = await status({ executionId: 'desktop-proof', inputId: 'input-1' });
-  assert(!closedStatus.ok && closedStatus.reason === 'unsupported', JSON.stringify(closedStatus));
+  assert(!closedStatus.ok && closedStatus.reason === (process.platform === 'darwin' ? 'unreachable' : 'unsupported'), JSON.stringify(closedStatus));
   const proof = {
     passed: true,
     latest: brief(latest),

@@ -739,6 +739,10 @@ function localRef(ref: WorkRef): WorkRef {
   return { adapter: ref.adapter, id: ref.id };
 }
 
+export function remoteDesktopWorkTimeout(adapter: string): number | undefined {
+  return adapter === 'antigravity-desktop' ? 60_000 : undefined;
+}
+
 export async function forwardWork<Result>(
   daemon: string,
   name: string,
@@ -1500,7 +1504,8 @@ export async function readWorkStatus(
       ...(input.receipt ? { receipt: input.receipt } : {}),
     },
     WorkStatusResultSchema,
-    deps.remote
+    deps.remote,
+    remoteDesktopWorkTimeout(input.ref.adapter)
   );
   return result.ok ? { ok: true, value: stampWork(result.value, route.daemon) } : result;
 }
@@ -1540,7 +1545,8 @@ export async function stopWork(
     'work.stop',
     { ref: localRef(input.ref) },
     StopWorkResultSchema,
-    deps.remote
+    deps.remote,
+    remoteDesktopWorkTimeout(input.ref.adapter)
   );
 }
 
@@ -1744,7 +1750,8 @@ const runWorkTurns = (superpipe({})('work.turns') as PipelineAPI)
             'work.turns',
             { ...input, ref: localRef(input.ref) },
             WorkTurnsResultSchema,
-            deps.remote
+            deps.remote,
+            remoteDesktopWorkTimeout(input.ref.adapter)
           ),
     ['outcome', 'input', 'deps'],
     'outcome'
@@ -1916,7 +1923,8 @@ const runRenameWork = (superpipe({})('work.rename') as PipelineAPI)
             'work.rename',
             { ...input, ref: localRef(input.ref) },
             RenameWorkResultSchema,
-            deps.remote
+            deps.remote,
+            remoteDesktopWorkTimeout(input.ref.adapter)
           ),
     ['outcome', 'input', 'caller', 'deps'],
     'outcome'

@@ -93,6 +93,7 @@ type Deps = {
   machine: string;
   find: (id: string) => Promise<AntigravityDesktopSession | undefined>;
   summarize: (session: AntigravityDesktopSession) => WorkSummary;
+  connect?: () => Promise<AntigravityDesktopEndpoint | null>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
 };
@@ -100,6 +101,7 @@ type Deps = {
 export function createAntigravityDesktopControl(
   deps: Deps
 ): Required<Pick<WorkAdapter, 'send' | 'stop' | 'start' | 'rename' | 'archive'>> {
+  const connect = deps.connect ?? (async () => readAntigravityDesktopEndpoint(deps.homeDir));
   const now = deps.now ?? Date.now;
   const wait = deps.wait ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const held = new Map<string, Promise<unknown>>();
@@ -201,7 +203,7 @@ export function createAntigravityDesktopControl(
     if (!statSync(path.value).isDirectory())
       return reject('invalid_place', 'Antigravity Desktop needs a directory.', true);
     const folder = realpathSync(path.value);
-    const endpoint = readAntigravityDesktopEndpoint(deps.homeDir);
+    const endpoint = await connect();
     if (!endpoint) return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE, true);
     const models = await callAntigravityDesktop(
       endpoint,
@@ -266,7 +268,7 @@ export function createAntigravityDesktopControl(
     const session = AntigravityDesktopId.safeParse(id).success ? await deps.find(id) : undefined;
     if (session?.id !== id)
       return reject('not_found', 'Antigravity Desktop conversation not found.', true);
-    const endpoint = readAntigravityDesktopEndpoint(deps.homeDir);
+    const endpoint = await connect();
     if (!endpoint) return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE, true);
     return { ok: true, value: endpoint };
   }
