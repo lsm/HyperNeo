@@ -1,8 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-DESKTOP=${1:?usage: desktop-first-run.sh <absolute debug Desktop executable>}
+DESKTOP=${1:?usage: desktop-first-run.sh <absolute debug Desktop executable> [--headless]}
+MODE=${2:-}
 [[ "$DESKTOP" = /* && -x "$DESKTOP" ]]
+[[ -z "$MODE" || "$MODE" = --headless ]]
 cd "$(dirname "$0")/../../.."
 BUILD_COMMIT=$(git rev-parse HEAD)
 env -u GITHUB_SHA HYPERNEO_BUILD_COMMIT="$BUILD_COMMIT" bun run --cwd packages/web build
@@ -55,6 +57,7 @@ launch() {
 }
 
 observe() {
+  if [ "$MODE" = --headless ]; then return; fi
   echo "$1 Type pass after checking the Desktop window, or press Enter to fail."
   local result
   read -r result && [ "$result" = pass ]
@@ -93,4 +96,8 @@ if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
   echo "FAIL: daemon port still listening" >&2
   exit 1
 fi
-echo 'PASS: both Desktop windows observed; daemon stopped and port free.'
+if [ "$MODE" = --headless ]; then
+  echo 'PASS: initial grant and returning owner authenticated; daemon stopped and port free.'
+else
+  echo 'PASS: both Desktop windows observed; daemon stopped and port free.'
+fi
