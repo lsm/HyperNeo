@@ -731,10 +731,21 @@ function recordedCodexConfiguration(
   return {};
 }
 
+async function readRolloutTurn(
+  lines: readonly string[],
+  truncated: boolean,
+  rolloutPath: string
+): Promise<CodexRolloutTurn> {
+  const recent = activeCodexTurn(lines);
+  const turnId =
+    recent === undefined && truncated ? await readOpenCodexTurn(rolloutPath) : (recent ?? null);
+  return turnId ? { state: 'open', turnId } : { state: 'closed' };
+}
+
 export async function readCodexTurn(
   detail: CodexThreadDetail,
   since?: number
-): Promise<CodexTurnState> {
+): Promise<CodexTurnState & { rollout: CodexRolloutTurn }> {
   try {
     const { lines, truncated } = await readTailLines(detail.thread.rolloutPath, ROLLOUT_TAIL_BYTES);
     let startedAt: number | undefined;
@@ -773,9 +784,10 @@ export async function readCodexTurn(
       ...(turnEnds.length ? { turnEnds } : {}),
       inputs: codexRecentInputs(lines, since),
       ...(since !== undefined ? { exchange: codexExchange(lines, since, truncated) } : {}),
+      rollout: await readRolloutTurn(lines, truncated, detail.thread.rolloutPath),
     };
   } catch {
-    return { marker: null, reply: null };
+    return { marker: null, reply: null, rollout: { state: 'unknown' } };
   }
 }
 
@@ -1320,15 +1332,6 @@ export async function withdrawCodexMessage(
 
 const NO_CODEX_FACTS: CodexThreadFacts = { terminal: new Set(), reconciling: false };
 
-export async function readCodexRolloutTurn(detail: CodexThreadDetail): Promise<CodexRolloutTurn> {
-  try {
-    const turnId = await readOpenCodexTurn(detail.thread.rolloutPath);
-    return turnId ? { state: 'open', turnId } : { state: 'closed' };
-  } catch {
-    return { state: 'unknown' };
-  }
-}
-
 function reconcileBusyCodexThread(
   decision: CodexStatusDecision,
   detail: CodexThreadDetail,
@@ -1345,7 +1348,7 @@ const runCodexStatus = (superpipe({})('codex-work-status') as PipelineAPI)
   .pipe(readCodexInputEvidence, ['detail', 'receipt'], 'evidence')
   .pipe(describeCodexThread, ['detail', 'turn', 'deps'], 'outcome')
   .pipe(withCodexInputEvidence, ['outcome', 'evidence'], 'outcome')
-  .pipe(readCodexRolloutTurn, 'detail', 'rolloutTurn')
+  .pipe((turn: { rollout: CodexRolloutTurn }) => turn.rollout, 'turn', 'rolloutTurn')
   .pipe(
     (detail: CodexThreadDetail, deps: CodexDesktopAdapterDeps) =>
       deps.liveRequests?.facts(detail.thread.id) ?? NO_CODEX_FACTS,
