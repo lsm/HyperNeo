@@ -90,6 +90,15 @@ reason. After a daemon merge, readiness reads the head from the persisted
 merge receipt even after its notification was sent. Check the invocation
 log for zero merge commands from this journey.
 
+Run the same helper with `plan-breakdown` to verify the automatic breakdown of
+an implementation plan. The design still needs sign-off when the worker starts.
+Replaying the sweep and restarting the daemon with the same database preserve
+one job. A moved head rejects the old worker's report, stops that worker and
+starts one worker for the new head. A cyclic draft is refused. A valid draft
+records its dependencies and finishes the breakdown while the design is open.
+The scheduler and send operation are real. GitHub and work-driver responses
+are synthetic, so the journey does not run a model.
+
 Add `zero-required` to reproduce repositories whose reported CI is not required.
 The fake CLI must return exit 1, empty stdout, and the exact
 `no required checks reported on the 'fixture' branch` stderr. The real facts
