@@ -104,15 +104,16 @@ export function createJoinRoute({ db, now, port, httpsHosts, authenticate }: Joi
     if (path === '/join/request') {
       const body = await readBody(req, CreateBody);
       if (!body) return answer(400, { error: 'invalid_request' });
+      const at = now();
       const made = await db.call(
         browserJoinWrites,
         'create',
         body.browserKey,
         transport.clientAddress,
         body.browser ?? 'Browser',
-        now()
+        at
       );
-      if (made.ok) return answer(200, made);
+      if (made.ok) return answer(200, { ...made, now: at });
       return answer(made.reason === 'first_device' ? 409 : 429, { error: made.reason });
     }
 

@@ -3,6 +3,7 @@ import './styles.css';
 import './lib/theme.ts';
 import { render } from 'preact';
 import { App } from './App.tsx';
+import { BrowserJoinPage } from './components/pairing/BrowserJoinPage.tsx';
 import { PairPage } from './components/pairing/PairPage.tsx';
 import { SetupPage } from './components/pairing/SetupPage.tsx';
 import { JoinApprovePage } from './components/pairing/JoinApprovePage.tsx';
@@ -42,10 +43,13 @@ if (!root) {
 function renderApp() {
   if (openingSetup) return render(<SetupPage />, root!);
   if (approvingJoin) return render(<JoinApprovePage />, root!);
-  if (location.pathname === '/pair') return render(<PairPage />, root!);
+  if (location.pathname === '/pair') {
+    const usingCode = location.hash || new URLSearchParams(location.search).has('code');
+    return render(usingCode ? <PairPage /> : <BrowserJoinPage />, root!);
+  }
   void fetch('/ws', { credentials: 'same-origin', cache: 'no-store' })
     .then((response) => {
-      if (response.status === 401) return render(<PairPage />, root!);
+      if (response.status === 401) return render(<BrowserJoinPage />, root!);
       if (resumingSetup && response.status === 204) return render(<SetupPage resuming />, root!);
       return render(<App />, root!);
     })
