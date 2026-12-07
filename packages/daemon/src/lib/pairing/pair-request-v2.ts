@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
+import { joinCompleteMessage } from './browser-join.ts';
 
 export const PAIRING_REQUEST_TTL_MS = 90_000;
 
@@ -34,6 +35,9 @@ export interface PairingRequestRow {
   grantedAt: number | null;
   deniedAt: number | null;
   cancelledAt: number | null;
+  browserJoin: boolean;
+  clientAddress: string | null;
+  deviceId: string | null;
 }
 
 export function pairingRequestState(row: PairingRequestRow, now: number): PairingRequestState {
@@ -101,3 +105,12 @@ export const verifyPhoneProof = (
   bindNonce: string,
   signatureB64: string
 ): boolean => verifySignature(phoneKey, proofMessage(requestId, bindNonce), signatureB64);
+
+export const verifyJoinProof = (
+  browserKey: string,
+  requestId: string,
+  bindNonce: string,
+  secretHash: string,
+  signatureB64: string
+): boolean =>
+  verifySignature(browserKey, joinCompleteMessage(requestId, bindNonce, secretHash), signatureB64);
