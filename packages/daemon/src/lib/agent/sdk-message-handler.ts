@@ -155,6 +155,8 @@ export interface SDKMessageHandlerContext {
   getQueryGeneration?(): number;
 
   resetTaskNotificationRequery?(): void;
+
+  finishDesktopHandoff?(): boolean;
 }
 
 export function isProviderAuthRejection(status: number | null | undefined): boolean {
@@ -1572,6 +1574,7 @@ export class SDKMessageHandler {
       return;
     }
 
+    if (!this.isInvocationStale(invocationGeneration) && this.ctx.finishDesktopHandoff?.()) return;
     await this.settleIdleForInvocation(invocationGeneration);
 
     if (allowQueueReplay && session.config.queryMode !== 'manual') {
