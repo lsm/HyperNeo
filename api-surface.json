@@ -33149,7 +33149,20 @@
                                             "type": "string"
                                           },
                                           "remoteControl": {
-                                            "type": "boolean"
+                                            "anyOf": [
+                                              {
+                                                "enum": [
+                                                  "on",
+                                                  "off",
+                                                  "connecting",
+                                                  "refused"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "boolean"
+                                              }
+                                            ]
                                           }
                                         },
                                         "required": [
@@ -33223,7 +33236,20 @@
                                       "type": "string"
                                     },
                                     "remoteControl": {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "enum": [
+                                            "on",
+                                            "off",
+                                            "connecting",
+                                            "refused"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     }
                                   },
                                   "required": [
@@ -45524,7 +45550,20 @@
                                   "type": "string"
                                 },
                                 "remoteControl": {
-                                  "type": "boolean"
+                                  "anyOf": [
+                                    {
+                                      "enum": [
+                                        "on",
+                                        "off",
+                                        "connecting",
+                                        "refused"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    }
+                                  ]
                                 }
                               },
                               "required": [
@@ -45598,7 +45637,20 @@
                             "type": "string"
                           },
                           "remoteControl": {
-                            "type": "boolean"
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "on",
+                                  "off",
+                                  "connecting",
+                                  "refused"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "boolean"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -46151,7 +46203,20 @@
                                     "type": "string"
                                   },
                                   "remoteControl": {
-                                    "type": "boolean"
+                                    "anyOf": [
+                                      {
+                                        "enum": [
+                                          "on",
+                                          "off",
+                                          "connecting",
+                                          "refused"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "boolean"
+                                      }
+                                    ]
                                   }
                                 },
                                 "required": [
@@ -46225,7 +46290,20 @@
                               "type": "string"
                             },
                             "remoteControl": {
-                              "type": "boolean"
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "on",
+                                    "off",
+                                    "connecting",
+                                    "refused"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "boolean"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -52353,7 +52431,20 @@
                 "type": "string"
               },
               "remoteControl": {
-                "type": "boolean"
+                "anyOf": [
+                  {
+                    "enum": [
+                      "on",
+                      "off",
+                      "connecting",
+                      "refused"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
               }
             },
             "required": [
@@ -52463,7 +52554,20 @@
                     "type": "string"
                   },
                   "remoteControl": {
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "on",
+                          "off",
+                          "connecting",
+                          "refused"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
                   }
                 },
                 "required": [
@@ -73259,8 +73363,20 @@
                         "type": "object"
                       },
                       "remoteControl": {
-                        "description": "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone.",
-                        "type": "boolean"
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       },
                       "remoteLink": {
                         "type": "string"
@@ -73936,8 +74052,20 @@
                     "type": "object"
                   },
                   "remoteControl": {
-                    "description": "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone.",
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "on",
+                          "off",
+                          "connecting",
+                          "refused"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
                   },
                   "startedTurnId": {
                     "minLength": 1,
@@ -74695,16 +74823,61 @@
                 "type": "array"
               },
               "value": {
-                "additionalProperties": false,
-                "properties": {
-                  "delivered": {
-                    "type": "boolean"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "delivered": {
+                        "type": "boolean"
+                      },
+                      "state": {
+                        "const": "on",
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "delivered",
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "delivered": {
+                        "type": "boolean"
+                      },
+                      "state": {
+                        "enum": [
+                          "off",
+                          "connecting",
+                          "refused"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "delivered",
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "delivered": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "delivered"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "delivered"
-                ],
-                "type": "object"
+                ]
               }
             },
             "required": [
@@ -75155,8 +75328,20 @@
                     "type": "object"
                   },
                   "remoteControl": {
-                    "description": "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone.",
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "on",
+                          "off",
+                          "connecting",
+                          "refused"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
                   },
                   "startedTurnId": {
                     "minLength": 1,
@@ -75578,8 +75763,20 @@
                         "type": "object"
                       },
                       "remoteControl": {
-                        "description": "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone.",
-                        "type": "boolean"
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
                       },
                       "startedTurnId": {
                         "minLength": 1,
@@ -75782,8 +75979,20 @@
                     "type": "object"
                   },
                   "remoteControl": {
-                    "description": "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone.",
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "on",
+                          "off",
+                          "connecting",
+                          "refused"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
                   },
                   "remoteLink": {
                     "type": "string"
@@ -76463,8 +76672,20 @@
                     "type": "object"
                   },
                   "remoteControl": {
-                    "description": "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone.",
-                    "type": "boolean"
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "on",
+                          "off",
+                          "connecting",
+                          "refused"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "boolean"
+                      }
+                    ]
                   },
                   "remoteLink": {
                     "type": "string"
