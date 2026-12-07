@@ -17,7 +17,7 @@ const candidate = (
     lastActivityAt: 1,
   },
   free: true,
-  sameAskAt: null,
+  sameMatterAt: null,
   settledAt: null,
   ...patch,
 });
@@ -33,8 +33,8 @@ describe('chooseReusableWorker', () => {
   test('prefers same-ask recency over other-ask settlement age', () => {
     const workers = [
       candidate('settled', { settledAt: 1 }),
-      candidate('prior', { sameAskAt: 5 }),
-      candidate('latest', { sameAskAt: 9 }),
+      candidate('prior', { sameMatterAt: 5 }),
+      candidate('latest', { sameMatterAt: 9 }),
     ];
     expect(chooseReusableWorker(workers, request)?.work.ref.id).toBe('latest');
   });
@@ -55,7 +55,7 @@ describe('chooseReusableWorker', () => {
   });
 
   test('running discovery requires live refresh, and exclusions outrank affinity', () => {
-    const running = candidate('busy', { sameAskAt: 100 });
+    const running = candidate('busy', { sameMatterAt: 100 });
     running.work.status = 'running';
     expect(chooseReusableWorker([running], { ...request, refreshStatus: false })).toBeUndefined();
     expect(chooseReusableWorker([running], request)).toBe(running);

@@ -622,7 +622,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         named: facts?.named ?? false,
         started: !!facts?.record,
         remote: !!target.ref.daemon,
-        sameAsk: facts?.sameAsk ?? false,
+        sameMatter: facts?.sameMatter ?? false,
         released: !!facts?.record?.releasedAt,
         otherTodo: facts?.otherTodo ?? false,
         canCompact: !!compact,
@@ -630,7 +630,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       if (decision.action === 'compact') {
         compacting.get(todo.id)?.();
         const confirmed = await compactBeforeReuse(
-          { ref: target.ref, sameAsk: true, compact },
+          { ref: target.ref, sameMatter: true, compact },
           caller(ask),
           (text, error) => log.warn(text, { todoId: todo.id }, error)
         );

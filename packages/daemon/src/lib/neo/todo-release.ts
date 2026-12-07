@@ -106,7 +106,7 @@ export function followSessionReuse(
   facts: ReuseFacts,
   ref: WorkRef
 ): { value: WorkRef } | { reason: Kept } {
-  const keep = facts && facts.mode !== 'per_todo' && facts.hasFolder && facts.askOpen;
+  const keep = facts && facts.mode !== 'per_todo' && facts.hasFolder && facts.matterOpen;
   return keep ? { reason: { kept: 'kept_for_reuse' } } : { value: ref };
 }
 
