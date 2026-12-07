@@ -282,27 +282,30 @@ The consent gate calls `neoPlanConsent` in every merge attempt, with the head th
 read. So an answered card stops counting the moment the todo is removed, a step changes,
 the check goes stale or the head moves; pruning is not needed to revoke it.
 
-**Signed steps are frozen.** Once a plan's card has a button answer, its steps cannot
-change. The check lives in the handlers, not in a later gate:
+**A signed plan is frozen until it is done.** One pure check, `neoPlanFrozen(before,
+after)`, runs on the plan's live steps before and after every todo mutation: in the
+shared mutation commit (`neoTodoMutations`, `storage/repositories/neo-todo-mutation-commit.ts`)
+and in `neo.todo.add`. If a plan has a button-answered card and the mutation would change
+its fingerprint, the mutation is refused with `plan_step_signed`. That covers editing a
+step, adding a step, attaching an existing todo by editing its `after`, and removing a
+step, so nothing can change between the signature, the merge and the plan's completion.
 
-- `neo.todo.edit` refuses, with `plan_step_signed`, any change to a field the fingerprint
-  covers on a step of a signed plan.
-- `neo.todo.add` refuses a todo whose `after` names a signed plan.
-- Removing a signed step is allowed, because removing never starts unsigned work.
+After the plan is done, the same check still refuses edits, adds and attachments, which
+would start unsigned work. Removing a step is then allowed, because it never starts
+anything and the signature has already been used.
 
-To change a signed plan, Neo removes the steps it no longer wants and starts a new plan,
-which goes through its own check and card. There is no amendment card and no
-post-merge re-sign path.
+To change a signed plan before it is done, Neo removes the plan todo itself, which
+withdraws the consent and holds the PR again, and starts a new plan with its own check
+and card. There is no amendment card and no post-merge re-sign path.
 
 Two fences keep the signed plan the one that runs:
 
 - **The design.** The merge uses `--match-head-commit` with the revision consent named
   (`daemon-merge-attempt.ts`), so only the signed design can merge.
-- **The steps.** Edits are refused after the signature, as above. As a second check,
-  `neoPlanRefusal` finishes the plan todo only when the live steps hash to the
-  fingerprint on the button-answered card, and a step starts only after the plan todo is
-  done. A removed step drops out of the live steps, so the plan stays open with
-  `plan_signoff_missing` and a new card is needed for what remains.
+- **The steps.** The freeze above keeps the fingerprint fixed from the signature to the
+  plan's completion. As a second check, `neoPlanRefusal` finishes the plan todo only when
+  the live steps hash to the fingerprint on the button-answered card, and a step starts
+  only after the plan todo is done.
 
 On a failed or retried merge, the gate reads consent again from scratch. Otherwise, after
 the merge the `pr_merged` check passes, `neoPlanRefusal` finds the steps, the current
@@ -317,9 +320,10 @@ existing start gate. Nothing after the signature needs Neo or the human.
 - Design-only: a design-scoped plan gets a card at readiness, consent with no steps and
   no check, and the PR merges with no implementation step; changing the scope retires the
   card.
-- Frozen steps: after a button answer, an edit to a signed step and an add after the signed
-  plan are refused, before and after the merge; removing a step reopens the plan for a
-  new card.
+- Frozen plan: after a button answer, editing a step, adding a step, attaching an
+  existing todo by its `after`, and removing a step are all refused before the plan is
+  done; after it is done, removal is allowed and the rest stay refused. Removing the plan
+  todo before the merge holds the PR again.
 - Checker verdicts: a report that arrives before `work.start` returns counts; after a
   restart with an open attempt no second checker starts; a second report for the same
   attempt, or one for a stale attempt, is refused; an attempt with no verdict goes
@@ -354,5 +358,7 @@ unwired code, and no rollout flag is needed.
 5. Order: the plan merge hold, the daemon-posted card through `cardPolicy`, the consent
    gate with its design-only branch, and the frozen signed steps, together, because a
    hold without a card would stall every plan PR. The same PR makes the plan card the
-   sole consent path, updates the `plan_check_missing` text and Neo's tool descriptions,
+   sole consent path, updates the `plan_check_missing` and lsm/HyperNeo#12598's
+   `successor_missing` texts (Neo no longer adds steps or starts checkers itself) and Neo's
+   tool descriptions,
    and removes `checkPlan` from Neo's `work.start`.
