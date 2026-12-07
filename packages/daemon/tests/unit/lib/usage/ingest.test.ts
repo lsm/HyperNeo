@@ -76,7 +76,7 @@ const FILES = {
 
 let home: string;
 let db: Database;
-const roots = () => ({ claude: join(home, 'projects'), codex: join(home, 'sessions') });
+const roots = () => ({ claude: [join(home, 'projects')], codex: [join(home, 'sessions')] });
 
 function write(path: string, text: string | Uint8Array, append = false) {
   const file = join(home, path);
