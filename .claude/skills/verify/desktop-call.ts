@@ -206,15 +206,15 @@ try {
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
     JSON.parse((await neo({ name, input })).content[0].text);
   app.jobProcessor.start();
-  const ordinary = await fromNeo('neo.ask.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
+  const ordinary = await fromNeo('neo.matter.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
   assert(ordinary.ok, JSON.stringify(ordinary));
   const ask = new NeoAskTodoRepository(sql);
   const ordinaryAnswer = await hub.request<{ ok: boolean }>('operation.invoke', {
-    name: 'neo.question.answer', input: { questionId: ask.listQuestions(ordinary.ask.id)[0]!.id, answer: 'yes' },
+    name: 'neo.question.answer', input: { questionId: ask.listQuestions(ordinary.matter.id)[0]!.id, answer: 'yes' },
   });
   assert(ordinaryAnswer.ok, JSON.stringify(ordinaryAnswer));
   const ordinaryTodo = await fromNeo('neo.todo.add', {
-    askId: ordinary.ask.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
+    askId: ordinary.matter.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'ordinary') } },
     target: { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
   });
@@ -251,9 +251,9 @@ try {
   assert.equal(reportResult, 'Report received.');
   console.log(`ordinary worker MCP journey PASS direct_calls=${directResults.length} guidance=1`);
   await hub.request('settings.global.update', { updates: { coordinatorMode: true } });
-  const opened = await fromNeo('neo.ask.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
+  const opened = await fromNeo('neo.matter.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
   assert(opened.ok, JSON.stringify(opened));
-  const card = ask.listQuestions(opened.ask.id)[0]!;
+  const card = ask.listQuestions(opened.matter.id)[0]!;
   assert(card.text.includes('The worker and its model will see everything these apps show, on every page.'));
   const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
     name: 'neo.question.answer', input: { questionId: card.id, answer: 'yes' },
@@ -269,7 +269,7 @@ try {
   secretObservation = true;
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
   const added = await fromNeo('neo.todo.add', {
-    askId: opened.ask.id, title: 'Identify the Calculator window', plan: false, after: [],
+    askId: opened.matter.id, title: 'Identify the Calculator window', plan: false, after: [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'complete') } },
     instruction: longBrief ? null : instruction,
     target: longBrief ? undefined : target,
@@ -430,7 +430,7 @@ try {
   assert.match(JSON.stringify(redacted.content[1]), /redacted/);
   assert(!JSON.stringify(redacted).includes(token));
   const setScope = (apps: { bundleId: string; name: string; seen?: 'all' }[]) =>
-    sql.prepare('UPDATE neo_asks SET desktop_apps = ? WHERE id = ?').run(JSON.stringify(apps), opened.ask.id);
+    sql.prepare('UPDATE neo_asks SET desktop_apps = ? WHERE id = ?').run(JSON.stringify(apps), opened.matter.id);
   const reasonForCapture = async () => JSON.parse((await templateCall(observation)).content[0].text).reason;
   setScope([{ bundleId: 'com.apple.TextEdit', name: 'TextEdit', seen: 'all' }]);
   assert.equal(await reasonForCapture(), 'desktop_not_enabled');

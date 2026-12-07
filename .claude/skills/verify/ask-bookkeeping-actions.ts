@@ -10,8 +10,8 @@ import { recordOperationRefusal } from '../../../packages/daemon/src/storage/rep
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { createNeoAskRecordOperations } from '../../../packages/daemon/src/lib/neo/ask-record-operations.ts';
 import { createNeoWorkerQuestionWriter, createNeoQuestionOperations } from '../../../packages/daemon/src/lib/neo/question-operations.ts';
-import { createNeoAskReadOperation, createNeoDoneTodosOperation, createNeoTodoReadOperation } from '../../../packages/daemon/src/lib/neo/ask-entries.ts';
-import { createOperationRegistry, type OperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { createNeoAskReadOperations, createNeoDoneTodosOperations, createNeoTodoReadOperation } from '../../../packages/daemon/src/lib/neo/ask-entries.ts';
+import { createOperationRegistry, type OperationCaller, type OperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createDiscoveryOperations } from '../../../packages/daemon/src/lib/operations/discovery.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createNeoTodoOperations, type NeoTodoControls } from '../../../packages/daemon/src/lib/neo/todo-operations.ts';
@@ -42,7 +42,7 @@ for (const phase of ['initial', 'reopen']) {
       stop: async () => null,
       recompute: async (todo, patch) => store.updateTodo(todo, patch, Date.now()),
     };
-    const admit = (caller: Parameters<typeof createNeoAskReadOperation>[2] extends (arg: infer T) => unknown ? T : never) => ({ value: caller });
+    const admit = (caller: OperationCaller) => ({ value: caller });
     const project = async <T,>(items: readonly T[]) => [...items];
     const registry: OperationRegistry = createOperationRegistry([
       ...createDiscoveryOperations(() => registry),
@@ -54,8 +54,8 @@ for (const phase of ['initial', 'reopen']) {
 ),
       ...createNeoQuestionOperations(store, unexpected),
       ...createNeoTodoOperations(store, sessions, controls, () => packs, () => null),
-      createNeoAskReadOperation(store, () => [], admit, project),
-      createNeoDoneTodosOperation(store, sessions, () => [], admit, project),
+      ...createNeoAskReadOperations(store, () => [], admit, project),
+      ...createNeoDoneTodosOperations(store, sessions, () => [], admit, project),
       createNeoTodoReadOperation(store, sessions, admit, project),
     ]);
     const handler = createOperationMcpHandler(registry, () => ({ sessionId: 'neo', role: 'neo' }), (refusal) => gatewayFor(db).run(recordOperationRefusal, { refusal, sessionId: 'neo', at: Date.now() }));
@@ -69,17 +69,17 @@ for (const phase of ['initial', 'reopen']) {
     assert.match(described.description, /With an explicit check, .* produces an unlinked card and todo_closed/);
     if (phase === 'initial') {
       seedHistoricalAsk(store, 'neo', { title: 'One cross-repo request', sourcePlan: null, request: 'Keep both repositories together' });
-      const mixed = await call('neo.ask.propose', {
+      const mixed = await call('neo.matter.propose', {
         title: 'One cross-repo request', sourcePlan: null, request: 'Keep both repositories together',
         todos: ['first', 'second'].map((repo) => ({ plan: false, after: [],
-          title: `Work in ${repo}`, check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/synthetic/${repo}/pull/1`] } },
+          title: `Work in ${repo}`, instruction: `Check the work in ${repo}.`, check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/synthetic/${repo}/pull/1`] } },
         })),
       });
-      mixedAskId = mixed.ask.id;
-      assert.equal(mixed.ask.status, 'open');
+      mixedAskId = mixed.matter.id;
+      assert.equal(mixed.matter.status, 'open');
       assert.equal(mixed.todos.length, 2);
-      assert(mixed.todos.every((todo: { askId: string }) => todo.askId === mixed.ask.id));
-      assert.deepEqual(store.listChildAsks(mixed.ask.id), []);
+      assert(mixed.todos.every((todo: { matterId: string }) => todo.matterId === mixed.matter.id));
+      assert.deepEqual(store.listChildAsks(mixed.matter.id), []);
       const ask = store.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 });
       const repoAsk = store.openAsk({ ...ask, id: 'repository', title: 'Repository work' });
       db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/root', repoAsk.id);
@@ -115,7 +115,7 @@ for (const phase of ['initial', 'reopen']) {
       store.updateTodo(unfinished, { state: 'doing', startedAt: 2 }, 2);
       const writer = createNeoWorkerQuestionWriter(store, sessions, () => 'en', async () => ({ ...ref, name: 'Worker', label: 'HyperNeo · Worker', provider: 'HyperNeo', link: null }));
       const workerQuestion = await writer(ref, { todoId: unfinished.id, kind: 'question', title: 'Which target?', options: ['First', 'Second'], language: 'en', report: 'Synthetic human decision required.' });
-      assert(workerQuestion.ok); assert.equal(store.getTodo(unfinished.id)?.blockedBy, 'needs-human');
+      assert(workerQuestion.ok); assert.equal(store.getTodo(unfinished.id)?.blockedBy, 'waiting');
       evidence.push({ beforeSettlement: store.getTodo(unfinished.id), workerQuestion });
       const closed = store.addTodo('closed', ask.id, { title: 'Closed work', doneWhen: 'Checked', instruction: null, check: null, named: null }, 1);
       const failed = store.addTodo('failed', ask.id, { title: 'Failed work', doneWhen: 'Build observed', instruction: null, check: null, named: null }, 1);
@@ -124,44 +124,44 @@ for (const phase of ['initial', 'reopen']) {
       const question = await call('neo.question.ask', { askId: ask.id, todoId: closed.id, text: 'What next?', kind: 'reply', replaces: workerQuestion.question.id, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } });
       assert(question.records[0].startsWith('todo_closed:')); assert.equal(question.question.todoId ?? null, null);
       const beforeTodos = store.listTodos(ask.id), beforeQuestions = store.listQuestions(ask.id);
-      const refusedDone = await call('neo.ask.settle', { askId: ask.id, status: 'done', outcome: 'Too soon' }, false);
+      const refusedDone = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Too soon' }, false);
       assert(refusedDone.reason.startsWith('todos_unfinished:'));
       assert.deepEqual(store.listTodos(ask.id), beforeTodos); assert.deepEqual(store.listQuestions(ask.id), beforeQuestions);
       assert.equal(store.getAsk(ask.id)?.status, 'open');
       await call('neo.todo.remove', { todoId: unfinished.id, reason: 'The human abandoned this step' });
       await call('neo.todo.remove', { todoId: failed.id, reason: 'The human abandoned this failed step. check_failed: build exited 7' });
-      const settled = await call('neo.ask.settle', { askId: ask.id, status: 'done', outcome: 'Ended after explicit per-todo decisions' });
-      assert.equal(settled.ask.status, 'done');
+      const settled = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Ended after explicit per-todo decisions' });
+      assert.equal(settled.matter.status, 'done');
       store.openAsk({ id: 'child', parentId: ask.id, projectId: null, sessionId: ask.sessionId, originMessageId: null, title: 'Child card', sourcePlan: null, request: 'Filed work', createdAt: 1 });
       db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'child');
       store.addTodo('legacy-child-todo', 'child', { title: 'Existing child work', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/child');
-      const retry = await call('neo.ask.propose', { title: ask.title, sourcePlan: null, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
-      assert.equal(retry.ask.id, ask.id); assert.equal(retry.todos.length, 4);
+      const retry = await call('neo.matter.propose', { title: ask.title, sourcePlan: null, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', instruction: 'Write the follow-up evidence.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
+      assert.equal(retry.matter.id, ask.id); assert.equal(retry.todos.length, 4);
       assert(retry.records[0].includes('Open a new ask for it with a different title'));
 
     }
-    const mixed = await call('neo.ask.read', { askId: mixedAskId });
-    assert.equal(mixed.entry.ask.status, 'open');
+    const mixed = await call('neo.matter.read', { matterId: mixedAskId });
+    assert.equal(mixed.entry.matter.status, 'open');
     assert.equal(mixed.entry.todos.length, 2);
     assert(mixed.entry.todos.every((todo: object) => Object.keys(todo).sort().join() === 'id,state,title'));
-    const read = await call('neo.ask.read', { askId: 'ask' });
-    const child = await call('neo.ask.read', { askId: 'child' });
-    assert.equal(child.entry.ask.parentId, 'ask');
-    assert.equal(child.entry.ask.status, 'open');
-    assert(!('repo' in child.entry.ask));
+    const read = await call('neo.matter.read', { matterId: 'ask' });
+    const child = await call('neo.matter.read', { matterId: 'child' });
+    assert.equal(child.entry.matter.parentId, 'ask');
+    assert.equal(child.entry.matter.status, 'open');
+    assert(!('repo' in child.entry.matter));
     assert.equal(askRepo('child'), 'github.com/synthetic/child');
     assert.equal(child.entry.todos[0].id, 'legacy-child-todo');
     assert.equal(packRepo('legacy-child-todo'), 'github.com/synthetic/child');
-    const byTodo = await call('neo.ask.read', { todoId: 'legacy-child-todo' });
-    assert.equal(byTodo.entry.ask.id, 'child');
-    const local = await call('neo.ask.read', { askId: 'repository' });
+    const byTodo = await call('neo.matter.read', { todoId: 'legacy-child-todo' });
+    assert.equal(byTodo.entry.matter.id, 'child');
+    const local = await call('neo.matter.read', { matterId: 'repository' });
     assert.equal(packRepo(local.entry.todos.find((todo: { title: string }) => todo.title === 'Local work').id), null);
     assert.equal(askRepo('repository'), 'github.com/synthetic/root');
     for (const [id, state] of [['unfinished', 'removed'], ['closed', 'removed'], ['failed', 'removed']])
       assert.equal(read.entry.todos.find((todo: { id: string }) => todo.id === id)?.state, state);
     assert.equal(read.entry.doneCount, 0);
     assert((await call('neo.todo.read', { todoId: 'failed' })).todo.reason.includes('check_failed: build exited 7'));
-    assert((await call('neo.ask.doneTodos', { askId: 'ask' })).todos.length === 0);
+    assert((await call('neo.matter.doneTodos', { matterId: 'ask' })).todos.length === 0);
     assert(store.listQuestions('ask').every((question) => question.state === 'retired' && question.answer === null && question.answeredBy === null));
     const audits = db.prepare('SELECT operation,reason,accepted FROM operation_refusals ORDER BY id').all();
     assert.equal(audits.filter((audit) => (audit as { accepted: number }).accepted === 1).length, 2);

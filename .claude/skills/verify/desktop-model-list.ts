@@ -162,14 +162,14 @@ async function verifyDesktopStart() {
   app.jobProcessor.start();
   const ask = new NeoAskTodoRepository(sql);
   const desktopTodo = async (title: string, identity: Record<string, string> | null = {}) => {
-    const opened = await fromNeo('neo.ask.propose', { title, sourcePlan: null, request: `${title}?`, desktopApps: ['com.apple.calculator'] });
+    const opened = await fromNeo('neo.matter.propose', { title, sourcePlan: null, request: `${title}?`, desktopApps: ['com.apple.calculator'] });
     assert(opened.ok, JSON.stringify(opened));
     const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
-      name: 'neo.question.answer', input: { questionId: ask.listQuestions(opened.ask.id)[0]!.id, answer: 'yes' },
+      name: 'neo.question.answer', input: { questionId: ask.listQuestions(opened.matter.id)[0]!.id, answer: 'yes' },
     });
     assert(answered.ok, JSON.stringify(answered));
     return fromNeo('neo.todo.add', {
-      askId: opened.ask.id, title, plan: false, after: [], instruction: `Desktop model journey instruction: ${title}.`, desktopApps: ['com.apple.calculator'],
+      askId: opened.matter.id, title, plan: false, after: [], instruction: `Desktop model journey instruction: ${title}.`, desktopApps: ['com.apple.calculator'],
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'done') } },
       ...(identity ? { target: { verb: 'start', adapter: 'hyperneo', ...identity } } : {}),
     });

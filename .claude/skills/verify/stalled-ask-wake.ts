@@ -8,6 +8,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createCleanupHandler } from '../../../packages/daemon/src/lib/job-handlers/cleanup.handler.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
+import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
 import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 
 const [revision] = process.argv.slice(2, -1);
@@ -39,15 +40,19 @@ const open = async () => {
 const close = async () => { await service?.dispose(); service = undefined; await app?.cleanup(); app = undefined; };
 const refresh = () => refreshNeoDriverWork(app!.jobQueue, service!);
 const root = 'neo:00000000-0000-4000-8000-000000008419';
-const idle = 'This ask has nothing in progress. Add the next todo, or settle it.';
-const told = (queue: 'mailbox' | 'neo_notes') => (app!.db.getDatabase().prepare("SELECT payload FROM job_queue WHERE queue=? ORDER BY created_at, rowid").all(queue) as { payload: string }[]).map((row) => JSON.parse(row.payload) as { to: { sessionId: string }; messageUuid: string; message: { message: { content: string } } }).filter((input) => input.message.message.content.startsWith('Ask: '));
+const idle = 'This matter has nothing in progress. Add the next todo, or settle it.';
+const legacyIdleUuid = (step: number) => neoDerivedId(JSON.stringify([
+  'neo-attention', 'ask.idle', 'ask', 'stalled', at, step,
+  'Ask: stalled (stalled)\nThis ask has nothing in progress. Add the next todo, or settle it.',
+]));
+const told = (queue: 'mailbox' | 'neo_notes') => (app!.db.getDatabase().prepare("SELECT payload FROM job_queue WHERE queue=? ORDER BY created_at, rowid").all(queue) as { payload: string }[]).map((row) => JSON.parse(row.payload) as { to: { sessionId: string }; messageUuid: string; message: { message: { content: string } } }).filter((input) => input.message.message.content.startsWith('Matter: '));
 const check = (name: string, digests: number, idleAsks = ['stalled']) => {
   const rows = { digests: told('neo_notes'), wakes: told('mailbox') };
   (evidence.checks as unknown[]).push({ name, clock, rows });
   assert.equal(rows.digests.length, digests, name);
   assert.equal(rows.wakes.length, 0, name);
   for (const input of [...rows.digests, ...rows.wakes]) assert.equal(input.to.sessionId, root);
-  for (const input of rows.digests) assert(idleAsks.some((id) => input.message.message.content === `Ask: ${id} (${id})\n${idle}`), name);
+  for (const input of rows.digests) assert(idleAsks.some((id) => input.message.message.content === `Matter: ${id} (${id})\n${idle}`), name);
 };
 try {
   await open();
@@ -75,7 +80,9 @@ try {
   await refresh(); check('one repeat after a day', 2);
   clock = at + 72 * hour;
   await refresh(); check('no repeat after the last rung', 2);
-  assert.equal(new Set(told('neo_notes').map((input) => input.messageUuid)).size, 2);
+  const delivered = told('neo_notes').map((input) => input.messageUuid).sort();
+  assert.deepEqual(delivered, [legacyIdleUuid(0), legacyIdleUuid(1)].sort());
+  evidence.legacyIdleIdsMatched = delivered.length;
   clock = at + 30 * 24 * hour;
   evidence.cleaned = (await createCleanupHandler(app!.db.getJobQueueRepo())({} as never)).deletedJobs;
   check('queue cleanup removes the delivered lines', 0);

@@ -215,7 +215,7 @@ test('Neo cannot turn desktop control on when it adds or opens a todo', async ()
   expect(
     await invokeOperation(
       registry,
-      'neo.ask.propose',
+      'neo.matter.propose',
       { sourcePlan: null, title: 'Errand', request: 'Errand', todos: [draft] },
       neo
     )
@@ -234,7 +234,7 @@ test('desktop refusal leaves the entire ask.open todo batch unwritten', async ()
   };
   const result = await invokeOperation(
     neoOperations(),
-    'neo.ask.propose',
+    'neo.matter.propose',
     { sourcePlan: null, title: 'Errands', request: 'Errands', todos: [plain, draft] },
     neo
   );
@@ -249,7 +249,7 @@ test('desktop refusal leaves the entire ask.open todo batch unwritten', async ()
 test('a worker cannot opt a todo in to desktop control', async () => {
   const outcome = await invokeOperation(
     neoOperations(),
-    'neo.ask.propose',
+    'neo.matter.propose',
     { sourcePlan: null, title: 'Errands', request: 'Errands', todos: [draft] },
     { ...neo, role: 'workflow_worker' }
   );

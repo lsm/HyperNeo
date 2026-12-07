@@ -192,14 +192,14 @@ try {
   const schedules = new SessionScheduleRepository(sql);
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, effort: 'medium', place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
   const startTodo = async (title: string, instruction: string, desktopApps?: string[]) => {
-    const ask = await fromNeo('neo.ask.propose', { title, sourcePlan: null, request: instruction, ...(desktopApps ? { desktopApps } : {}) });
+    const ask = await fromNeo('neo.matter.propose', { title, sourcePlan: null, request: instruction, ...(desktopApps ? { desktopApps } : {}) });
     assert(ask.ok, JSON.stringify(ask));
     const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
-      name: 'neo.question.answer', input: { questionId: asks.listQuestions(ask.ask.id)[0]!.id, answer: 'yes' },
+      name: 'neo.question.answer', input: { questionId: asks.listQuestions(ask.matter.id)[0]!.id, answer: 'yes' },
     });
     assert(answered.ok, JSON.stringify(answered));
     const added = await fromNeo('neo.todo.add', {
-      askId: ask.ask.id, title, instruction, plan: false, after: [], target,
+      askId: ask.matter.id, title, instruction, plan: false, after: [], target,
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'never') } },
       ...(desktopApps ? { desktopApps } : {}),
     });

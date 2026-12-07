@@ -93,7 +93,7 @@ describe('Neo daemon notes', () => {
       .getJobQueueRepo()
       .listActiveByPayload(queue, { 'to.sessionId': rootId })
       .map((job) => job.payload.message as { inputKind?: string; message: { content: string } })
-      .filter((message) => message.message.content.startsWith('Ask: '));
+      .filter((message) => message.message.content.startsWith('Matter: '));
 
   const queued = (messageId: string) =>
     db
@@ -146,7 +146,7 @@ describe('Neo daemon notes', () => {
         inputKind: 'system',
         message: {
           content:
-            'Ask: Stalled work (stalled-synthetic)\nThis ask has nothing in progress. Add the next todo, or settle it.',
+            'Matter: Stalled work (stalled-synthetic)\nThis matter has nothing in progress. Add the next todo, or settle it.',
         },
       }),
     ]);

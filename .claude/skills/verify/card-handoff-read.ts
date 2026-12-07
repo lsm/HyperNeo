@@ -69,7 +69,7 @@ try {
   }
   assert.equal((await read({ kind: 'question', id: questionId }, { ...reference, name: 'forged.html' })).reason, 'forbidden');
   assert.equal((await read({ kind: 'question', id: 'missing' })).reason, 'forbidden');
-  const ask = JSON.parse((await neoCall({ name: 'neo.ask.read', input: { askId: 'ask' } })).content[0].text);
+  const ask = JSON.parse((await neoCall({ name: 'neo.matter.read', input: { matterId: 'ask' } })).content[0].text);
   assert(ask.ok); assert.deepEqual(ask.entry.questions[0].artifacts, references);
   const browserAt = process.argv.indexOf('--browser');
   if (browserAt >= 0) {

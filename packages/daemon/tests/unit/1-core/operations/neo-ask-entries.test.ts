@@ -8,8 +8,8 @@ import type {
   NeoTodoEntry,
 } from '@hyperneo/shared/types/neo-ask';
 import {
-  createNeoDoneTodosOperation,
-  createNeoAskReadOperation,
+  createNeoDoneTodosOperations,
+  createNeoAskReadOperations,
   createNeoTodoReadOperation,
   neoAskEntryState,
   neoSnapshotAskEntries,
@@ -501,7 +501,7 @@ describe('projectNeoAskEntries todo order and done todos', () => {
   test('neo.ask.read returns an exact card and refuses missing or denied reads', async () => {
     const { store } = seed(['doing', 'done']);
     let allowed = true;
-    const op = createNeoAskReadOperation(
+    const [op] = createNeoAskReadOperations(
       store,
       () => [],
       (caller) => (allowed ? { value: caller } : { reason: { ok: false, reason: 'denied' } }),
@@ -540,7 +540,7 @@ describe('projectNeoAskEntries todo order and done todos', () => {
     const admit = (caller: OperationCaller) => ({ value: caller });
     const project = async <T extends NeoTodo>(todos: readonly T[]) => [...todos];
     const mcp = { source: 'mcp' as const, sessionId: 'neo', role: 'neo' as const };
-    const askRead = createNeoAskReadOperation(store, () => [], admit, project);
+    const [askRead] = createNeoAskReadOperations(store, () => [], admit, project);
     type Read = { ok: true; entry: { todos: object[] } } | { ok: false; reason: string };
     const agent = (await askRead.execute(askRead.inputSchema.parse({ askId: 'ask' }), mcp)) as Read;
     expect(agent).toMatchObject({ ok: true, entry: { ask: { id: 'ask' } } });
@@ -581,7 +581,7 @@ describe('projectNeoAskEntries todo order and done todos', () => {
     const { store, sessions } = seed(['done', 'done', 'doing', 'done', 'done']);
     let projections = 0;
     let projectionError: Error | undefined;
-    const op = createNeoDoneTodosOperation(
+    const [op] = createNeoDoneTodosOperations(
       store,
       sessions,
       () => [],

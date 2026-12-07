@@ -47,14 +47,14 @@ try {
         new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
         const check = { pack: 'core', kind: 'evidence', params: { path: '/synthetic/pending' } };
         seedHistoricalAsk(store, sender, { title: 'Synthetic in-progress work', sourcePlan: null, request: 'Track already running work without sending it again' });
-        const opened = await invoke('neo.ask.propose', { title: 'Synthetic in-progress work', sourcePlan: null, request: 'Track already running work without sending it again', todos: [{ plan: false, after: [], title: 'Running task', check, target: { verb: 'bind', ref } }] });
+        const opened = await invoke('neo.matter.propose', { title: 'Synthetic in-progress work', sourcePlan: null, request: 'Track already running work without sending it again', todos: [{ plan: false, after: [], title: 'Running task', check, target: { verb: 'bind', ref } }] });
         const todo = opened.todos[0];
         assert.equal(todo.state, 'doing'); assert.equal(todo.worker.id, ref.id); assert.equal(todo.worker.adapter, ref.adapter);
-        const refused = await handler({ name: 'neo.todo.add', input: { plan: false, after: [], askId: todo.askId, title: 'Bind target with an instruction', check, instruction: 'Synthetic task', target: { verb: 'bind', ref } } });
+        const refused = await handler({ name: 'neo.todo.add', input: { plan: false, after: [], askId: todo.matterId, title: 'Bind target with an instruction', check, instruction: 'Synthetic task', target: { verb: 'bind', ref } } });
         evidence.push({ phase, name: 'neo.todo.add', refused: refused.content[0].text });
         assert.equal(refused.isError, true); assert.match(refused.content[0].text, /A bind target attaches work that is already running; leave instruction out\./);
-        assert.equal(store.listTodos(todo.askId).length, 1);
-        const second = await invoke('neo.todo.add', { askId: todo.askId, title: 'Second running task', plan: false, after: [], check, target: { verb: 'bind', ref } });
+        assert.equal(store.listTodos(todo.matterId).length, 1);
+        const second = await invoke('neo.todo.add', { askId: todo.matterId, title: 'Second running task', plan: false, after: [], check, target: { verb: 'bind', ref } });
         assert.equal(second.todo.state, 'doing'); assert.equal(second.todo.worker.id, ref.id);
         ids = [todo.id, second.todo.id];
       }
@@ -66,5 +66,5 @@ try {
       evidence.push({ phase, todos: ids.map(id => store.getTodo(id)), refs: ids.map(id => sessions.readRef(id)), sends, inputs });
     } finally { await app.cleanup(); }
   }
-  console.log(`PASS: actual daemon MCP bind targets on neo.ask.propose and neo.todo.add are doing with the worker set; zero dispatches; restart preserved all bindings. Evidence: ${run}/evidence/todo-bind.json`);
+  console.log(`PASS: actual daemon MCP bind targets on neo.matter.propose and neo.todo.add are doing with the worker set; zero dispatches; restart preserved all bindings. Evidence: ${run}/evidence/todo-bind.json`);
 } finally { globalThis.fetch = network; writeFileSync(join(run, 'evidence/todo-bind.json'), JSON.stringify(evidence, null, 2)); }

@@ -13,7 +13,7 @@ let clock: number;
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
 let now: ReturnType<typeof spyOn>;
-const note = 'This ask has nothing in progress. Add the next todo, or settle it.';
+const note = 'This matter has nothing in progress. Add the next todo, or settle it.';
 const root = 'neo-root';
 function session(id: string, at = clock) {
   db.getDatabase()
@@ -82,7 +82,7 @@ const told = (queue: 'mailbox' | 'neo_notes') =>
       .all(queue, root) as { text: string | null }[]
   )
     .map((row) => String(row.text))
-    .filter((text) => text.startsWith('Ask: '))
+    .filter((text) => text.startsWith('Matter: '))
     .sort();
 const mailed = () =>
   (
@@ -95,7 +95,7 @@ const mailed = () =>
   ).map((row) => String(row.text));
 const wakes = () => told('mailbox');
 const digests = () => told('neo_notes');
-const idle = (id: string) => `Ask: ${id} (${id})\n${note}`;
+const idle = (id: string) => `Matter: ${id} (${id})\n${note}`;
 const failTell = (times: number) => {
   const entry = service as unknown as { attention(...args: unknown[]): Promise<unknown> };
   const tell = entry.attention;
@@ -280,7 +280,7 @@ test('an idle ask whose reminder was read settles once the card answer is read, 
   expect(
     raw
       .prepare(`UPDATE sdk_messages SET consumed_seq = 10, send_status = 'consumed'
-        WHERE session_id = ? AND message_type = 'user' AND sdk_message LIKE '%Ask: quiet (quiet)%'`)
+        WHERE session_id = ? AND message_type = 'user' AND sdk_message LIKE '%Matter: quiet (quiet)%'`)
       .run(root).changes
   ).toBe(1);
   const card = service.todos.askQuestion(
@@ -440,7 +440,7 @@ test('an idle ask is not delivered a third time once its queue rows are cleaned 
           "SELECT sdk_message AS body FROM sdk_messages WHERE session_id = ? AND message_type = 'user'"
         )
         .all(root) as { body: string }[]
-    ).filter((row) => row.body.includes('Ask: empty (empty)')).length;
+    ).filter((row) => row.body.includes('Matter: empty (empty)')).length;
   const refreshAndFlush = async () => {
     await service.refreshDriverWork();
     clock += 16 * 60_000;

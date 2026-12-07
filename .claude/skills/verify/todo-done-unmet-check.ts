@@ -51,7 +51,7 @@ try {
         new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
         new SettingsRepository(db).updateGlobalSettings({ language: 'en' });
         seedHistoricalAsk(store, sender, { title: 'Synthetic unmet check proof', sourcePlan: null, request: 'Mark work done before its check passes' });
-        const opened = await invoke('neo.ask.propose', { title: 'Synthetic unmet check proof', sourcePlan: null, request: 'Mark work done before its check passes', todos: [
+        const opened = await invoke('neo.matter.propose', { title: 'Synthetic unmet check proof', sourcePlan: null, request: 'Mark work done before its check passes', todos: [
           { plan: false, after: [], title: 'Merge synthetic PR', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/proof/pull/1'] } } },
           { plan: false, after: [], title: 'Record result', check: { pack: 'core', kind: 'evidence', params: { path: missing } } },
         ] });
@@ -66,31 +66,31 @@ try {
         const wrong = await invoke('neo.todo.edit', { todoId: ids.evidence, done: 'met', evidence: 'Result written elsewhere' });
         blocked(wrong.todo, 'check_unmet:');
         seedHistoricalAsk(store, sender, { title: 'Human drops unfinished work', sourcePlan: null, request: 'Settle with an unmet check' });
-        const terminal = await invoke('neo.ask.propose', { title: 'Human drops unfinished work', sourcePlan: null, request: 'Settle with an unmet check', todos: [{ plan: false, after: [], title: 'Unverified terminal step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
+        const terminal = await invoke('neo.matter.propose', { title: 'Human drops unfinished work', sourcePlan: null, request: 'Settle with an unmet check', todos: [{ plan: false, after: [], title: 'Unverified terminal step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
         ids.settled = terminal.todos[0].id;
         start(ids.settled);
         blocked((await invoke('neo.todo.edit', { todoId: ids.settled, done: 'met', evidence: 'Verification outstanding' })).todo, 'check_unmet:');
         const before = store.getTodo(ids.settled);
-        const refused = await invoke('neo.ask.settle', { askId: terminal.ask.id, status: 'done', outcome: 'Too soon' }, false);
+        const refused = await invoke('neo.matter.settle', { matterId: terminal.matter.id, status: 'done', outcome: 'Too soon' }, false);
         assert(refused.reason.startsWith('todos_unfinished:'));
         assert.deepEqual(store.getTodo(ids.settled), before);
-        assert.equal(store.getAsk(terminal.ask.id)?.status, 'open');
-        await invoke('neo.ask.settle', { askId: terminal.ask.id, status: 'dropped', outcome: 'Human abandoned the work' });
+        assert.equal(store.getAsk(terminal.matter.id)?.status, 'open');
+        await invoke('neo.matter.settle', { matterId: terminal.matter.id, status: 'dropped', outcome: 'Human abandoned the work' });
         seedHistoricalAsk(store, sender, { title: 'Legacy unexplained removal', sourcePlan: null, request: 'Abandon unexplained legacy work' });
-        const legacy = await invoke('neo.ask.propose', { title: 'Legacy unexplained removal', sourcePlan: null, request: 'Abandon unexplained legacy work', todos: [{ plan: false, after: [], title: 'Previously removed step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
+        const legacy = await invoke('neo.matter.propose', { title: 'Legacy unexplained removal', sourcePlan: null, request: 'Abandon unexplained legacy work', todos: [{ plan: false, after: [], title: 'Previously removed step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
         ids.legacy = legacy.todos[0].id;
         store.updateTodo(store.getTodo(ids.legacy)!, { state: 'removed', reason: null }, Date.now());
         const removed = await invoke('neo.todo.remove', { todoId: ids.legacy, reason: 'Cannot amend an already removed row' }, false);
         assert(removed.reason.startsWith('todo_removed:'));
-        const unexplained = await invoke('neo.ask.settle', { askId: legacy.ask.id, status: 'done', outcome: 'Not verified' }, false);
+        const unexplained = await invoke('neo.matter.settle', { matterId: legacy.matter.id, status: 'done', outcome: 'Not verified' }, false);
         assert(unexplained.reason.startsWith('todos_unfinished:') && unexplained.reason.includes('settle dropped'));
-        assert.equal(store.getAsk(legacy.ask.id)?.status, 'open');
-        await invoke('neo.ask.settle', { askId: legacy.ask.id, status: 'dropped', outcome: 'Human abandoned unexplained legacy work' });
+        assert.equal(store.getAsk(legacy.matter.id)?.status, 'open');
+        await invoke('neo.matter.settle', { matterId: legacy.matter.id, status: 'dropped', outcome: 'Human abandoned unexplained legacy work' });
       }
       for (const id of [ids.settled, ids.legacy]) {
         assert.equal(store.getTodo(id)?.state, 'removed');
-        const ended = await invoke('neo.ask.read', { askId: store.getTodo(id)!.askId });
-        assert.equal(ended.entry.ask.status, 'dropped');
+        const ended = await invoke('neo.matter.read', { matterId: store.getTodo(id)!.askId });
+        assert.equal(ended.entry.matter.status, 'dropped');
         assert.equal(ended.entry.doneCount, 0);
       }
       assert.equal(store.getTodo(ids.legacy)?.reason, null);
