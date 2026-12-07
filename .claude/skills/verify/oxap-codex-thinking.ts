@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { clearModelsCache, refreshModels } from '../../../packages/daemon/src/lib/model-service.ts';
+import { OXAP_ENVELOPE } from '../../../packages/daemon/src/lib/oxap/oxap-hub-codec.ts';
 import { OxapHubRequestError } from '../../../packages/daemon/src/lib/oxap/oxap-hub-client.ts';
 import { readHubOptions } from '../../../packages/daemon/src/lib/oxap/oxap-settings.ts';
 import { releaseName } from '../../../packages/daemon/src/lib/oxap/oxap-install.ts';
@@ -175,9 +176,7 @@ process.exit(await child.exited);
   const off = await wire.request('settings', {
     session_id: sessionId,
     request: {
-      protocol: 'open-agent-protocol',
-      version: '0.1',
-      profile: 'open-agent-protocol.agent-control-core',
+      ...OXAP_ENVELOPE,
       type: 'session.settings.update.request',
       id: crypto.randomUUID(),
       session_id: sessionId,

@@ -24,6 +24,7 @@ import { decideOxapOpen, savedOxapCodexReasoning } from '../agent/session-engine
 import { canonicalModelId } from '../model-service.ts';
 import { checkCodexLogin } from './oxap-codex-login.ts';
 import { copilotModelRefusal, savedOxapAdapter } from './oxap-hub-config.ts';
+import { OXAP_ENVELOPE } from './oxap-hub-codec.ts';
 import { MessageDeliveryTerminalTurnError } from '../agent/message-delivery.ts';
 import { recordOxapInit } from './oxap-init.ts';
 
@@ -49,9 +50,7 @@ function openPlan(
       adapter: open.adapter,
       directory: input.directory,
       request: {
-        protocol: 'open-agent-protocol',
-        version: '0.1',
-        profile: 'open-agent-protocol.agent-control-core',
+        ...OXAP_ENVELOPE,
         type: 'session.open.request',
         id,
         payload: {

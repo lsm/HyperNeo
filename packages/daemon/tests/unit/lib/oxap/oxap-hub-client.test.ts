@@ -40,7 +40,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (t
     subscriptions.add(r.id);
     if (r.session_id.startsWith('cleanup-')) { cleanupRefusal=r.session_id.slice(8); return; }
     if (r.session_id === 'never-ack') return;
-    return process.stdout.write(line({id:r.id, ok:true, result:null}) + line({id:r.id,event:'oap-subscribed',joined_after:0}));
+    return process.stdout.write(line({id:r.id, ok:true, result:null}) + line({id:r.id,event:'oxap-subscribed',joined_after:0}));
   }
   if (r.op === 'unsubscribe') {
     if (cleanupRefusal === 'timeout') return;
@@ -66,13 +66,13 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (t
 });
 `;
 
-async function client(command = process.execPath, timeoutMs?: number) {
+async function client(command = process.execPath, timeoutMs?: number, program = script) {
   const { OxapHubClient } = await import('../../../../src/lib/oxap/oxap-hub-client');
   const root = directory(join(tmpdir(), 'oap-hub-client-'));
   for (const name of ['home', 'tmp', 'data']) mkdirSync(join(root, name));
   const hub = new OxapHubClient({
     command,
-    args: ['-e', script],
+    args: ['-e', program],
     cwd: root,
     timeoutMs,
     env: {
@@ -91,6 +91,24 @@ afterEach(async () => {
 });
 
 describe('OAP hub child lifecycle and correlation', () => {
+  test('reports the legacy-state refusal when stdin fails before stderr drains', async () => {
+    const refusal =
+      'oxap: /synthetic/home/.oapx holds state from before 0.2 and needs a manual migration: move it to /synthetic/home/.oxap (oxap moves and deletes nothing), then run oxap again';
+    const program = `
+require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(
+      `setTimeout(() => process.stderr.write(${JSON.stringify(refusal + '\n')}), 300)`
+    )}], { stdio: ['ignore', 'ignore', 'inherit'] });
+process.exit(1);
+`;
+    const hub = await client(process.execPath, undefined, program);
+    await hub.connect();
+    const child = (hub as unknown as { child: { exitCode: number | null } }).child;
+    while (child.exitCode === null) await new Promise((resolve) => setTimeout(resolve, 5));
+    const error = await hub.request('open').catch((reason: Error) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain(refusal);
+  });
+
   test('delivers the refused feature to the reopen decision without replay', async () => {
     const { decideReopenFailure } = await import('../../../../src/lib/oxap/oxap-session-open');
     const hub = await client();
@@ -150,7 +168,9 @@ describe('OAP hub child lifecycle and correlation', () => {
       expect(((await declined) as Error).message).toContain('timed out');
       await hub.request('stats');
       await vi.advanceTimersByTimeAsync(200);
-      expect(received.filter((frame) => frame instanceof Error)).toHaveLength(1);
+      await vi.waitFor(() =>
+        expect(received.filter((frame) => frame instanceof Error)).toHaveLength(1)
+      );
       await expect(hub.request('later')).rejects.toThrow('timed out');
     } finally {
       vi.useRealTimers();
@@ -316,8 +336,8 @@ describe('OAP hub child lifecycle and correlation', () => {
       after: 3,
       run_id: 'run',
     });
-    expect(first).toEqual([expect.objectContaining({ id: a.id, event: 'oap-subscribed' })]);
-    expect(second).toEqual([expect.objectContaining({ id: b.id, event: 'oap-subscribed' })]);
+    expect(first).toEqual([expect.objectContaining({ id: a.id, event: 'oxap-subscribed' })]);
+    expect(second).toEqual([expect.objectContaining({ id: b.id, event: 'oxap-subscribed' })]);
     await hub.request('emit');
     expect(first.at(-1)).toMatchObject({ id: a.id, data: { sequence: 4 } });
     expect(second.at(-1)).toMatchObject({
