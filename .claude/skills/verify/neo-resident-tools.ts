@@ -89,7 +89,7 @@ try {
       const text = tools.find(tool => tool.name === family.name)!.description!;
       for (const action of family.actions) {
         assert(text.includes(registry.get(residentOperation(family, action))!.description), `${family.name} ${action}`);
-        if (family.actions.length > 1) assert(text.includes(`### ${action}\n`), `${family.name} ${action} heading`);
+        assert(text.includes(family.actions.length > 1 ? `### ${action} {` : 'input {'), `${family.name} ${action} heading`);
         described++;
       }
     }
