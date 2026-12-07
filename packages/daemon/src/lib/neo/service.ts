@@ -51,8 +51,10 @@ import { requireHumanCard } from './human-card.ts';
 import {
   createNeoWorkerQuestionWriter,
   expectedReportLanguage,
+  NO_STAGED_WORKER_QUESTION,
   stageNeoWorkerQuestion,
 } from './question-operations.ts';
+import { type TurnQuestionStage, turnQuestionStage } from '../work-queue/follow-through.ts';
 import {
   sessionSender,
   type SessionReportHandler,
@@ -938,7 +940,8 @@ export class NeoService {
     report: unknown,
     stored?: (question: NeoQuestion) => void,
     cause?: string,
-    answerInApp = false
+    answerInApp = false,
+    turnStage?: TurnQuestionStage
   ) {
     return createNeoWorkerQuestionWriter(
       this.todos,
@@ -948,7 +951,8 @@ export class NeoService {
       stored,
       cause,
       answerInApp,
-      (source) => this.warmLinkedSession(source)
+      (source) => this.warmLinkedSession(source),
+      turnStage
     )(ref, report);
   }
 
@@ -964,7 +968,7 @@ export class NeoService {
     if (!todo || !staged || !ref || this.todos.getAsk(todo.askId)?.sessionId !== sessionId)
       return {
         ok: false,
-        reason: 'no_worker_question: this todo has no worker question to relay.',
+        reason: NO_STAGED_WORKER_QUESTION,
       };
     const setting = this.db.getGlobalSettings().language;
     if (!staged.action) {
@@ -992,7 +996,8 @@ export class NeoService {
           });
       },
       cause,
-      answerInApp
+      answerInApp,
+      fromTurn ? (turnQuestionStage(incident) ?? undefined) : undefined
     );
   }
 

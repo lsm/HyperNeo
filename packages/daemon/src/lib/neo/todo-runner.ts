@@ -18,7 +18,7 @@ import {
   withWorkerProvenance,
 } from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
-import { liveTurnQuestionStage } from '../work-queue/follow-through.ts';
+import { liveTurnQuestionStage, turnQuestionStage } from '../work-queue/follow-through.ts';
 import {
   isNeoCardWait,
   isNeoTodoWorking,
@@ -1286,10 +1286,31 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     });
   };
 
+  const readWaitStatus = async <T extends OperationOutcome | null>(
+    todoId: string,
+    ref: WorkRef,
+    read: () => Promise<T>,
+    confirmingStop = false
+  ) => {
+    const stage = turnQuestionStage(sessions.readNudge(todoId));
+    const outcome = await read();
+    const live = outcome && readDriverLive(outcome);
+    const stopped = !!live && ['done', 'failed', 'stopped'].includes(live.status);
+    const ended =
+      stage &&
+      live &&
+      (confirmingStop ? stopped : live.status !== 'needs_you' || live.turnQuestion?.id !== stage.id)
+        ? await sessions.write('endTurnQuestion', todoId, ref, stage, Date.now())
+        : null;
+    if (ended === 'retired') deps.changed();
+    return { outcome, live, stopped, ended };
+  };
+
   const settleDeps = (
     ask: NeoAsk,
     wasCardWait: boolean,
-    refuse: () => void
+    refuse: () => void,
+    refused: () => boolean
   ): NeoDriverSettleDeps => ({
     readStartedAt: (id) => sessions.readStartedAt(id),
     readSent: (id) => {
@@ -1300,21 +1321,28 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     isContinuing: (id) =>
       sessions.get(id)?.verb === 'send' || sessions.readFollowAnchor(id) !== null,
     readStatus: async (card, ref, since, receipt) => {
-      const outcome = await deps.invoke(caller(ask), 'work.status', {
-        ref,
-        ...(since !== null ? { since } : {}),
-        ...(receipt ? { receipt } : {}),
-      });
-      await observe(card.id, outcome, ref);
+      const { outcome, ended } = await readWaitStatus(card.id, ref, () =>
+        deps.invoke(caller(ask), 'work.status', {
+          ref,
+          ...(since !== null ? { since } : {}),
+          ...(receipt ? { receipt } : {}),
+        })
+      );
+      if (ended === 'stale') refuse();
+      else await observe(card.id, outcome, ref);
       return outcome;
     },
-    recordProgress: (id, progress, now) => sessions.write('recordProgress', id, progress, now),
+    recordProgress: (id, progress, now) =>
+      refused() ? Promise.resolve(false) : sessions.write('recordProgress', id, progress, now),
     notifyChanged: () => deps.changed(),
-    noteUnsettled: (card, _ref, outcome) => noteNeedsYou(card.id, outcome),
+    noteUnsettled: async (card, _ref, outcome) => {
+      if (!refused()) await noteNeedsYou(card.id, outcome);
+    },
     forgetActivity: () => {},
     transition: (card, settled) => {
       const todo = store.getTodo(card.id);
       if (
+        refused() ||
         !todo ||
         !isNeoTodoWorking(todo) ||
         todo.updatedAt !== card.updatedAt ||
@@ -1340,9 +1368,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     let refused = false;
     if (todo && ask)
       await settleNeoDriverWork(
-        settleDeps(ask, isNeoCardWait(todo), () => {
-          refused = true;
-        }),
+        settleDeps(
+          ask,
+          isNeoCardWait(todo),
+          () => {
+            refused = true;
+          },
+          () => refused
+        ),
         neoTodoCard(todo, ask),
         ref
       );
@@ -1577,19 +1610,23 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       async (todo: NeoTodo, target: { ref: WorkRef; ask: NeoAsk }, now: number) => {
         const since = sessions.readFollowAnchor(todo.id) ?? todo.updatedAt;
         const sent = sessions.readSent(todo.id);
-        const outcome = await deps.invoke(caller(target.ask), 'work.status', {
-          ref: target.ref,
-          since: sent?.inputBefore ?? since,
-          ...(sent?.receipt ? { receipt: sent.receipt } : {}),
-        });
+        const { outcome, live, ended } = await readWaitStatus(todo.id, target.ref, () =>
+          deps.invoke(caller(target.ask), 'work.status', {
+            ref: target.ref,
+            since: sent?.inputBefore ?? since,
+            ...(sent?.receipt ? { receipt: sent.receipt } : {}),
+          })
+        );
+        if (ended === 'stale') return;
         await observe(todo.id, outcome, target.ref);
-        const live = readDriverLive(outcome);
+        if (ended === 'retired') return;
         if (live && todo.state === 'blocked')
           await sessions.write('noteWorkerStatus', todo.id, target.ref, live.status, now);
         const incident = sessions.readNudge(todo.id);
         const relay = incident?.turnQuestionCard;
         const card = relay && isNeoCardWait(todo) ? store.getQuestion(relay.cardId) : null;
         if (
+          incident?.turnQuestionWait === undefined &&
           card?.state === 'open' &&
           card.todoId === todo.id &&
           neoWorkerKey(card.sourceSession) === neoWorkerKey(target.ref) &&
@@ -2322,11 +2359,18 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'result:outcome'
     )
     .pipe(
-      async ({ ask, ref }: StopContext & { ask: NeoAsk; ref: WorkRef }, confirm?: boolean) => {
+      async (
+        { ask, ref, todo }: StopContext & { ask: NeoAsk; ref: WorkRef },
+        confirm?: boolean
+      ) => {
         if (!confirm) return null;
-        const outcome = await deps.invoke(caller(ask), 'work.status', { ref }).catch(() => null);
-        const live = outcome && readDriverLive(outcome);
-        return live && ['done', 'failed', 'stopped'].includes(live.status)
+        const { stopped, ended } = await readWaitStatus(
+          todo.id,
+          ref,
+          () => deps.invoke(caller(ask), 'work.status', { ref }).catch(() => null),
+          true
+        );
+        return stopped && ended !== 'stale'
           ? null
           : 'stop_unconfirmed: the worker is still live or its status is unknown.';
       },

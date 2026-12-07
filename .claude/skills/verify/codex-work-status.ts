@@ -455,6 +455,9 @@ try {
     await saveSync('needs_you', pending.row!.lastActivityAt);
     await neo.refreshDriverWork();
     assert.deepEqual(wakes.at(-1)?.outcome, { dropped: 'no_session' });
+    store.updateTodo(store.getTodo(todo.id)!, {
+      state: 'blocked', blockedBy: 'worker', blockedReason: 'Waiting on its worker.',
+    }, Date.now());
 
     const sourceRead = Promise.withResolvers<void>();
     const releaseSource = Promise.withResolvers<void>();
@@ -527,6 +530,7 @@ try {
     await neo.refreshDriverWork();
     assert.equal(mailbox().length, 5, 'an unsuccessful stop leaves the pending wake deliverable');
     assert.deepEqual(wakes.at(-1)?.event, beforeStop?.event);
+    store.updateTodo(store.getTodo(todo.id)!, { state: 'doing' }, Date.now());
     const statusRead = Promise.withResolvers<void>();
     const releaseStatus = Promise.withResolvers<void>();
     pauseStatus = async () => {

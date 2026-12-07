@@ -10,6 +10,8 @@ import { NeoTurnReportReceipts } from '../../lib/neo/turn-report-receipts.ts';
 import {
   type FollowThroughIncident,
   preserveFollowThroughStatus,
+  type TurnQuestionStage,
+  turnQuestionStage,
 } from '../../lib/work-queue/follow-through.ts';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import {
@@ -292,6 +294,49 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const incident = this.readNudge(todoId);
     if (incident && isDeepStrictEqual(incident.turnQuestionWake, wake))
       this.recordNudge(todoId, { ...incident, turnQuestionWake: undefined });
+  }
+
+  matchesTurnQuestionStage(todoId: string, stage: TurnQuestionStage): boolean {
+    return isDeepStrictEqual(turnQuestionStage(this.readNudge(todoId)), stage);
+  }
+
+  endTurnQuestion(
+    todoId: string,
+    ref: WorkRef,
+    expected: TurnQuestionStage,
+    now: number
+  ): 'retired' | 'cleared' | 'stale' {
+    const store = new NeoAskTodoRepository(this.db);
+    return store.inTransaction(() => {
+      const todo = store.getTodo(todoId);
+      if (!todo || neoWorkerKey(this.readRef(todoId)) !== neoWorkerKey(ref)) return 'stale';
+      const incident = this.readNudge(todoId);
+      const current = turnQuestionStage(incident);
+      if (!incident || !current) return 'cleared';
+      const relay = incident.turnQuestionCard;
+      const card = relay?.questionId === expected.id ? store.getQuestion(relay.cardId) : null;
+      if (
+        current.id !== expected.id ||
+        current.wait !== expected.wait ||
+        (!isDeepStrictEqual(current.question, expected.question) && (current.question || !card))
+      )
+        return 'stale';
+      const retired =
+        card?.state === 'open' &&
+        card.todoId === todo.id &&
+        neoWorkerKey(card.sourceSession) === neoWorkerKey(ref) &&
+        store.retireQuestion(card, 'The worker moved on from this question.', null, now);
+      this.recordNudge(todoId, {
+        ...incident,
+        turnQuestion: undefined,
+        turnQuestionWait: undefined,
+        turnQuestionWake: undefined,
+        turnQuestionCard: undefined,
+        workerQuestion: current.question?.fromTurn ? undefined : current.question,
+        ...(retired && { since: now, nudges: 0, at: undefined }),
+      });
+      return retired ? 'retired' : 'cleared';
+    });
   }
 
   nudgeContext(todoId: string) {
@@ -1048,6 +1093,7 @@ export const neoTodoSessionWrites = defineRepositoryOp(
     'claimNeedsYou',
     'stageTurnQuestion',
     'finishTurnQuestionWake',
+    'endTurnQuestion',
     'claimNudge',
     'finishNudge',
     'noteWorkerStatus',

@@ -42,6 +42,24 @@ export type FollowThroughIncident = {
   liveSince?: number;
 };
 
+export type TurnQuestionStage = {
+  id: string;
+  wait: number;
+  question: StagedWorkerQuestion | undefined;
+};
+
+export function turnQuestionStage(
+  incident: FollowThroughIncident | null
+): TurnQuestionStage | null {
+  return incident?.turnQuestion && incident.turnQuestionWait !== undefined
+    ? {
+        id: incident.turnQuestion,
+        wait: incident.turnQuestionWait,
+        question: incident.workerQuestion,
+      }
+    : null;
+}
+
 export function mayRedispatch(running: number, lastMovedAt: number, now: number, limit: number) {
   return running < limit && now - lastMovedAt >= 60_000;
 }
