@@ -179,10 +179,11 @@ pub(crate) async fn connect_server(
 	let joined = redeem(&server, &code).await?;
 	let path = store_path().ok_or("Could not find the settings folder")?;
 	remember(&path, &joined).map_err(|error| format!("Could not save the joined server: {error}"))?;
+	open(&window, &joined)?;
 	if let Ok(mut pending) = gate.0.lock() {
 		pending.take();
 	}
-	open(&window, &joined)
+	Ok(())
 }
 
 pub(crate) fn store_path() -> Option<PathBuf> {
