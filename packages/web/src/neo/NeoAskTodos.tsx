@@ -54,6 +54,7 @@ import {
 import { neoTopicColor } from './topic-color.ts';
 import { neoTopicLabel } from './topic-label.ts';
 import { neoSessionKind } from './work-driver.ts';
+import { type WorkerActivity, workerActivityLabel } from './worker-activity.ts';
 import { NeoPublicationSession } from './NeoPublicationSession.tsx';
 
 const states = {
@@ -243,7 +244,9 @@ function TodoRow({
   onControl,
   disabled,
   onDesktopControl,
+  workerActivity,
 }: {
+  workerActivity?: WorkerActivity;
   todo: NeoTodoEntry;
   onControl?: (control: NeoTodoControl) => Promise<void>;
   disabled?: boolean;
@@ -342,6 +345,7 @@ function TodoRow({
         ]
       : []),
   ];
+  const activity = todo.worker && workerActivityLabel(workerActivity, todo.worker);
   const head = (
     <>
       <span
@@ -364,6 +368,12 @@ function TodoRow({
           class="block break-words text-xs text-fg-muted"
         >
           {workerEngine(todo.worker.adapter)} · {todo.worker.daemon ?? t('worker.thisMachine')}
+          {activity && (
+            <>
+              {' '}
+              · <span>{t(activity)}</span>
+            </>
+          )}
         </span>
       )}
       {!plainStatus && (
@@ -834,6 +844,7 @@ export function QuestionBox({
 
 export function NeoAskTodos({
   entry: received,
+  workerActivity,
   focusedItem,
   disabled,
   onAnswer,
@@ -852,6 +863,7 @@ export function NeoAskTodos({
   onDetails,
 }: {
   entry: NeoAskEntry;
+  workerActivity?: WorkerActivity;
   hideOpenCards?: boolean;
   onDetails?: (entry: NeoAskEntry) => void;
   onControl?: (todo: NeoTodoEntry, control: NeoTodoControl) => Promise<void>;
@@ -1074,6 +1086,7 @@ export function NeoAskTodos({
     <TodoRow
       key={todo.id}
       todo={todo}
+      workerActivity={workerActivity}
       anchorPrefix={anchorPrefix}
       disabled={disabled}
       onControl={onControl && ((control) => onControl(todo, control))}
@@ -1219,6 +1232,7 @@ export function NeoAskTodos({
             <TodoRow
               key={todo.id}
               todo={todo}
+              workerActivity={workerActivity}
               onOpen={onOpen}
               disabled={disabled}
               onControl={onControl && ((control) => onControl(todo, control))}

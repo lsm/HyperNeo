@@ -76,6 +76,7 @@ import { createNeoDraftReloadBuffer } from './neo-draft-reload-buffer.ts';
 import { useNeoPreviewCandidate } from './useNeoPreviewCandidate.ts';
 import { neoFileQuestionText } from './neo-file-question.ts';
 import { useNeo } from './useNeo.ts';
+import type { WorkerActivity } from './worker-activity.ts';
 import { useNeoDraftReloadRecovery } from './useNeoDraftReloadRecovery.ts';
 import { publicationConversationId } from './useNeoPublications.ts';
 import { useNeoSheetSwipe } from './useNeoSheetSwipe.ts';
@@ -146,7 +147,7 @@ async function findNeoWork(
 const sessionTitle = (sessionId: string) =>
   workerIdentity({ adapter: 'hyperneo', id: sessionId }, null).label;
 
-export function NeoLive() {
+export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity }) {
   const neo = useNeo();
   const [sendFlight, setSendFlight] = useState<NeoSendFlightRequest | null>(null);
   useEffect(() => setSendFlight(null), [neo.sessionId]);
@@ -388,6 +389,7 @@ export function NeoLive() {
     <NeoAskTodos
       key={entry.ask.id}
       entry={entry}
+      workerActivity={workerActivity}
       focusedItem={cardTarget?.askId === entry.ask.id ? cardTarget : undefined}
       disabled={!connected || !!neo.busyWork || refreshing}
       onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}

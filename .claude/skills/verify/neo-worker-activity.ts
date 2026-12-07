@@ -19,7 +19,10 @@ const evidence = join(run, 'evidence');
 mkdirSync(evidence);
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 2\n', { mode: 0o700 });
 const app = await createDaemonApp({
-  config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true },
+  config: {
+    ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
+    disableWorktrees: true,
+  },
   verbose: false,
 });
 const neo = 'neo:10000000-0000-4000-8000-000000012124';
@@ -36,33 +39,72 @@ try {
   const at = new Date().toISOString();
   for (const id of [neo, worker]) {
     await app.db.createSession({
-      id, title: id === neo ? 'Activity Neo' : 'Activity worker', type: 'worker',
-      workspacePath: run, createdAt: at, lastActiveAt: at, status: 'active',
+      id,
+      title: id === neo ? 'Activity Neo' : 'Activity worker',
+      type: 'worker',
+      workspacePath: run,
+      createdAt: at,
+      lastActiveAt: at,
+      status: 'active',
       config: { queryMode: 'manual' },
-      metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+      metadata: {
+        messageCount: 0,
+        totalTokens: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalCost: 0,
+        toolCallCount: 0,
+      },
     });
   }
   const db = app.db.getDatabase();
   new NeoRepository(db).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
   await app.db.updateGlobalSettings({ language: 'en' });
   const todos = new NeoAskTodoRepository(db);
-  todos.openMatter({ id: cardId, title: 'Worker activity proof', sessionId: neo, projectId: null, originMessageId: null, request: 'Show the activity of the bound worker.', createdAt: Date.now() });
-  todos.addTodo(todoId, cardId, { title: 'Observe the worker', doneWhen: 'Worker state is visible', check: null, instruction: null, named: null }, Date.now());
+  todos.openMatter({
+    id: cardId,
+    title: 'Worker activity proof',
+    sessionId: neo,
+    projectId: null,
+    originMessageId: null,
+    request: 'Show the activity of the bound worker.',
+    createdAt: Date.now(),
+  });
+  todos.addTodo(
+    todoId,
+    cardId,
+    {
+      title: 'Observe the worker',
+      doneWhen: 'Worker state is visible',
+      check: null,
+      instruction: null,
+      named: null,
+    },
+    Date.now()
+  );
   const bindings = new NeoTodoSessionRepository(db);
   const ref = { adapter: 'hyperneo', id: worker };
   bindings.create(todoId, { verb: 'send', ref });
   bindings.recordRef(todoId, ref, Date.now(), `/session/${worker}`);
 
   const operation = async (name: string, input: object) => {
-    const outcome = await invokeOperation(app.sessionManager.getOperationRegistry(), name, input, { source: 'rpc', principal: 'local', role: 'human' });
+    const outcome = await invokeOperation(app.sessionManager.getOperationRegistry(), name, input, {
+      source: 'rpc',
+      principal: 'local',
+      role: 'human',
+    });
     assert.equal(outcome.kind, 'completed', name);
     return outcome.value;
   };
-  const pair = await operation('device.pair.create', { kind: 'human', name: 'Worker activity proof browser' }) as { ok: boolean; code: string };
+  const pair = (await operation('device.pair.create', {
+    kind: 'human',
+    name: 'Worker activity proof browser',
+  })) as { ok: boolean; code: string };
   assert(pair.ok);
   const dist = resolve('packages/web/dist');
   front = Bun.serve({
-    hostname: '127.0.0.1', port: 0,
+    hostname: '127.0.0.1',
+    port: 0,
     async fetch(request, server) {
       const refusal = await app.guardRequest(request);
       if (refusal) return refusal;
@@ -75,7 +117,9 @@ try {
         return new Response('Upgrade failed', { status: 500 });
       }
       const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
-      return await file.exists() ? new Response(file) : new Response('Not found', { status: 404 });
+      return (await file.exists())
+        ? new Response(file)
+        : new Response('Not found', { status: 404 });
     },
     websocket: createWebSocketHandlers(app.transport, app.sessionManager),
   });
@@ -83,11 +127,16 @@ try {
   observed.port = front.port;
   const origin = `http://127.0.0.1:${front.port}`;
   browser = await browserLibrary.chromium.launch({
-    headless: true, executablePath: process.env.VERIFY_BROWSER || undefined,
+    headless: true,
+    executablePath: process.env.VERIFY_BROWSER || undefined,
   });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    locale: 'en-US',
+  });
   const paired = await context.request.post(`${origin}/pair`, {
-    headers: { origin }, data: { code: pair.code, name: 'Worker activity proof browser' },
+    headers: { origin },
+    data: { code: pair.code, name: 'Worker activity proof browser' },
   });
   assert.equal(paired.status(), 200);
   const page = await context.newPage();
@@ -104,7 +153,7 @@ try {
     }
     openedSockets++;
     const server = socket.connectToServer();
-    disconnect = () => server.close({ code: 1012, reason: 'Isolated proof disconnect' });
+    disconnect = () => socket.close({ code: 1012, reason: 'Isolated proof disconnect' });
     socket.onMessage((message) => {
       const frame = JSON.parse(String(message));
       if (frame.data?.name === 'work.activity.read') resumeCursors.push(frame.data.input?.cursor);
@@ -112,21 +161,29 @@ try {
     });
     server.onMessage((message) => {
       const frame = JSON.parse(String(message));
-      if (frame.method === 'work.activity' && frame.data.events.some((event: { ref: { id: string } }) => event.ref.id === worker))
+      if (
+        frame.method === 'work.activity' &&
+        frame.data.events.some((event: { ref: { id: string } }) => event.ref.id === worker)
+      )
         activityCursor = frame.data.cursor;
       socket.send(message);
     });
   });
   await page.goto(`${origin}/neo`);
   const card = await revealAsk(page, cardId);
-  const row = card.locator(`[data-ask-todo="${todoId}"]`);
+  const row = card.locator(`[data-ask-todo="${todoId}"] [data-worker-label]`);
   await row.getByText('HyperNeo · This computer', { exact: false }).waitFor();
   const see = async (label: string) => {
     await row.getByText(label, { exact: true }).waitFor();
     observed[label] = await row.innerText();
   };
   await see('Idle');
-  assert.equal(await app.db.updateSession(worker, { processingState: JSON.stringify({ status: 'processing' }) }), 'written');
+  assert.equal(
+    await app.db.updateSession(worker, {
+      processingState: JSON.stringify({ status: 'processing' }),
+    }),
+    'written'
+  );
   await see('Running');
   assert(activityCursor, 'The browser received the live worker event');
   const from = activityCursor;
@@ -134,20 +191,29 @@ try {
   const readsBeforeDisconnect = resumeCursors.length;
   offline = true;
   await disconnect();
-  assert.equal(await app.db.updateSession(worker, { processingState: JSON.stringify({ status: 'queued' }) }), 'written');
+  assert.equal(
+    await app.db.updateSession(worker, { processingState: JSON.stringify({ status: 'queued' }) }),
+    'written'
+  );
   const started = Date.now();
   for (;;) {
-    const reply = await operation('work.activity.read', { cursor: from }) as { events: { ref: { id: string }; status?: string }[] };
+    const reply = (await operation('work.activity.read', { cursor: from })) as {
+      events: { ref: { id: string }; status?: string }[];
+    };
     if (reply.events.some((event) => event.ref.id === worker && event.status === 'queued')) break;
     assert(Date.now() - started < 10000, 'The daemon recorded the offline worker change');
     await Bun.sleep(50);
   }
-  await see('Running');
+  assert.equal(await row.getByText('Running', { exact: true }).count(), 1);
   assert.equal(await row.getByText('Queued', { exact: true }).count(), 0);
+  observed.offline = await row.innerText();
   offline = false;
   await see('Queued');
   assert(openedSockets > socketCount);
-  assert(resumeCursors.slice(readsBeforeDisconnect).includes(from), 'Reconnect resumes from the live cursor');
+  assert(
+    resumeCursors.slice(readsBeforeDisconnect).includes(from),
+    'Reconnect resumes from the live cursor'
+  );
   await page.screenshot({ path: join(evidence, 'neo-worker-reconnected.png') });
   observed.openedSockets = openedSockets;
   observed.resumeReadCount = resumeCursors.length - readsBeforeDisconnect;

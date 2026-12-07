@@ -11,14 +11,17 @@ import { ArtifactPreview } from '../components/artifacts/ArtifactPreview.tsx';
 import { useViewportSafety } from '../hooks/useViewportSafety.ts';
 import { useNeoLanguageSetting } from './useNeoLanguageSetting.ts';
 import { installDesktopExternalLinks } from '../lib/external-links.ts';
+import { useWorkerActivity } from './worker-activity.ts';
 
 installDesktopExternalLinks();
 function NeoPage() {
   useViewportSafety();
   useNeoLanguageSetting();
   const params = new URLSearchParams(location.search);
-  if (params.has('examples')) return <NeoExamples />;
+  const examples = params.has('examples');
   const artifactId = params.get('artifact');
+  const workerActivity = useWorkerActivity(!examples && !artifactId);
+  if (examples) return <NeoExamples />;
   if (artifactId)
     return (
       <div class="neo-shell h-dvh">
@@ -28,7 +31,7 @@ function NeoPage() {
   return (
     <>
       <ConnectionOverlay />
-      <NeoLive />
+      <NeoLive workerActivity={workerActivity} />
       <JoinRequestsCard />
     </>
   );
