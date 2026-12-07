@@ -134,6 +134,10 @@ try {
     assert.deepEqual(JSON.parse(stdout), { kind: 'recorded', todoId: 'plan' });
     assert.equal(neoPlanRefusal(store.planFacts(store.getTodo('plan')!), 'check'), null);
     observed.daemonChecker = { cliExit: exit, starts: deliveries.length, brief: delivery.message, receipt: JSON.parse(stdout) };
+    const missingAttempt = await invokeOperation(registry, 'message.send', {
+      to: owner, text: 'Checked without the attempt ID.', check: { verdict: 'pass', stepIds: ['step'] },
+    }, { source: 'internal', role: 'direct_task_worker', sessionId: worker });
+    assert(missingAttempt.kind === 'completed', JSON.stringify(missingAttempt));
     const edit = await invokeOperation(registry, 'neo.todo.edit', {
       todoId: 'step', instruction: 'Preserve cache keys and expiry semantics',
     }, caller);
@@ -152,7 +156,14 @@ try {
     assert.equal(gap.ok, false);
     assert.match(gap.reason ?? '', /^plan_check_missing: Wait for the daemon to check the current steps/);
     assert.equal(new WorkDeliveryInputRepository(db).list('plan').length, 1);
-    observed.manualAfterEdit = { refusal: manual.value, gap: gap.reason };
+    const snapshot = await hub.request<{ humanQueue: { items: { todoId?: string; owner: string }[] } }>(
+      'operation.invoke', { name: 'neo.snapshot', input: {} }
+    );
+    const ownerAfterEdit = snapshot.humanQueue.items.find(({ todoId }) => todoId === 'plan')?.owner;
+    assert.deepEqual({ receipt: missingAttempt.value, ownerAfterEdit }, {
+      receipt: { kind: 'rejected', reason: 'plan_check_attempt_closed' }, ownerAfterEdit: 'daemon',
+    });
+    observed.manualAfterEdit = { refusal: manual.value, gap: gap.reason, receipt: missingAttempt.value, ownerAfterEdit };
     console.log(`PASS: ${deliveries.length} checker start, accepted CLI verdict (exit ${exit}), and refused stale manual start`);
   } else {
   const start = await invokeOperation(registry, 'work.start', startInput, caller);
