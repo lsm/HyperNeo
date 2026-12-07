@@ -182,6 +182,9 @@ import mddriversClaudeDesktopUnifiedHelperBrief from './drivers/claude-desktop-u
 import mddriversClaudeDesktopWakeRequest from './drivers/claude-desktop-wake-request.md' with {
   type: 'text',
 };
+import mddriversClaudeRcReadRequest from './drivers/claude-rc-read-request.md' with {
+  type: 'text',
+};
 import mddriversClaudeRcToggleRequest from './drivers/claude-rc-toggle-request.md' with {
   type: 'text',
 };
@@ -497,6 +500,7 @@ const registry: Record<string, string> = {
   'drivers/claude-desktop-prepare.md': mddriversClaudeDesktopPrepare,
   'drivers/claude-desktop-unified-helper-brief.md': mddriversClaudeDesktopUnifiedHelperBrief,
   'drivers/claude-desktop-wake-request.md': mddriversClaudeDesktopWakeRequest,
+  'drivers/claude-rc-read-request.md': mddriversClaudeRcReadRequest,
   'drivers/claude-rc-toggle-request.md': mddriversClaudeRcToggleRequest,
   'drivers/claude-rc-activate.md': mddriversClaudeRcActivate,
   'drivers/claude-desktop-helper-archive-request.md': mddriversClaudeDesktopHelperArchiveRequest,
@@ -646,6 +650,7 @@ export const {
   CLAUDE_DESKTOP_PREPARE,
   CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
   CLAUDE_DESKTOP_WAKE_REQUEST,
+  CLAUDE_RC_READ_REQUEST,
   CLAUDE_RC_TOGGLE_REQUEST,
   CLAUDE_RC_ACTIVATE,
   CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST,

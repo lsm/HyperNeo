@@ -20,7 +20,7 @@ import {
   readStartedIdentity,
   readStartedWork,
   readCleanWorkerRecord,
-  readSameAskWorkers,
+  readSameMatterWorkers,
   recordWorkRelease,
   recordStartedWork,
   claimTodoWorker,
@@ -134,9 +134,9 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     since: number
   ): Promise<ReturnType<NeoTodoSessionRepository['finishedWorkers']>>;
   read(
-    method: 'reusesAskWorker',
+    method: 'reusesMatterWorker',
     todoId: string
-  ): Promise<ReturnType<NeoTodoSessionRepository['reusesAskWorker']>>;
+  ): Promise<ReturnType<NeoTodoSessionRepository['reusesMatterWorker']>>;
   read(
     method: 'reuseFacts',
     todoId: string
@@ -1032,12 +1032,12 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const target = this.get(todoId);
     if (!todo || target?.verb !== 'send') return null;
     const ref = target.ref;
-    const { record, role, sameAsk } = readCleanWorkerRecord(this.db, todoId, todo.askId, ref);
+    const { record, role, sameMatter } = readCleanWorkerRecord(this.db, todoId, todo.askId, ref);
     return {
       record,
       sameTodo: neoWorkerKey(this.readRef(todoId)) === neoWorkerKey(ref) || !!role,
       named: !!todo.named?.session,
-      sameAsk: !!sameAsk,
+      sameMatter: !!sameMatter,
       otherTodo: !!this.doingTodoOn(ref, null, ['doing', 'blocked'], todoId),
     };
   }
@@ -1046,7 +1046,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     this.writeCoreFact(todoId, 'worker_reuse', value);
   }
 
-  reusesAskWorker(todoId: string): boolean {
+  reusesMatterWorker(todoId: string): boolean {
     const todo = new NeoAskTodoRepository(this.db).getTodo(todoId);
     const target = this.get(todoId);
     if (!todo || todo.named?.session || target?.verb !== 'send' || this.readRef(todoId))
@@ -1055,7 +1055,9 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return (
       !ref.daemon &&
       !this.doingTodoOn(ref, null, ['doing', 'blocked'], todoId) &&
-      readSameAskWorkers(this.db, todo.askId, todoId, ref.adapter).some(({ id }) => id === ref.id)
+      readSameMatterWorkers(this.db, todo.askId, todoId, ref.adapter).some(
+        ({ id }) => id === ref.id
+      )
     );
   }
 
@@ -1105,7 +1107,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'wasNamedByHuman',
     'finishedWorkers',
     'reuseFacts',
-    'reusesAskWorker',
+    'reusesMatterWorker',
     'cleanWorkerFacts',
     'startedIdentity',
   ]

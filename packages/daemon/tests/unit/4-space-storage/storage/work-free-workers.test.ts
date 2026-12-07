@@ -402,7 +402,7 @@ describe('readFreeWorkers', () => {
       sessions.recordRef('legacy-new', { adapter: 'claude-desktop', id: 'legacy' }, 1);
       store.updateTodo(store.getTodo('legacy-new')!, { state: 'done' }, 60);
       expect(
-        readReusableWorkers(db, 'claude-desktop', 'legacy-new', 'neo').get('legacy')?.sameAskAt
+        readReusableWorkers(db, 'claude-desktop', 'legacy-new', 'neo').get('legacy')?.sameMatterAt
       ).toBe(50);
     });
 
@@ -410,14 +410,15 @@ describe('readFreeWorkers', () => {
       bind('first', 'worker', 'done', 'ask', 10);
       bind('latest', 'worker', 'done', 'ask', 30);
       expect(readReusableWorkers(db, 'claude-desktop', 'latest', 'neo').get('worker')).toEqual({
-        sameAskAt: 30,
+        sameMatterAt: 30,
         settledAt: null,
       });
       expect(
-        readReusableWorkers(db, 'claude-desktop', 'latest', 'another-neo').get('worker')?.sameAskAt
+        readReusableWorkers(db, 'claude-desktop', 'latest', 'another-neo').get('worker')
+          ?.sameMatterAt
       ).toBeNull();
       expect(
-        readReusableWorkers(db, 'claude-desktop', 'missing', 'neo').get('worker')?.sameAskAt
+        readReusableWorkers(db, 'claude-desktop', 'missing', 'neo').get('worker')?.sameMatterAt
       ).toBeNull();
     });
 

@@ -134,7 +134,7 @@ export interface WorkVerbDeps {
     adapter: string,
     todoId: string | undefined,
     caller: OperationCaller
-  ) => Promise<{ mode: 'long_lived' | 'per_ask' | 'per_todo'; sameAsk: string[] }>;
+  ) => Promise<{ mode: 'long_lived' | 'per_ask' | 'per_todo'; sameMatter: string[] }>;
   roleContext?: (
     todoId: string,
     adapter: string,
@@ -1136,10 +1136,10 @@ export async function reuseIdleWorker(
     !free?.size &&
     !prior &&
     !context?.roles.some((row) => canShare(row.id)) &&
-    !(policy?.mode === 'per_ask' && policy.sameAsk.length)
+    !(policy?.mode === 'per_ask' && policy.sameMatter.length)
   )
     return null;
-  const sameAsk = (id: string) => !!policy?.sameAsk.includes(id);
+  const sameMatter = (id: string) => !!policy?.sameMatter.includes(id);
   const wanted = !!(input.model || input.effort);
   const configured =
     wanted && adapter.resolveStartConfiguration
@@ -1175,7 +1175,7 @@ export async function reuseIdleWorker(
       (prior
         ? work.ref.id === prior.id
         : (!!free?.has(work.ref.id) || canShare(work.ref.id)) &&
-          (canShare(work.ref.id) || !policy || sameAsk(work.ref.id)) &&
+          (canShare(work.ref.id) || !policy || sameMatter(work.ref.id)) &&
           !context?.roles.some(
             (row) =>
               row.adapter === work.ref.adapter &&
@@ -1183,10 +1183,10 @@ export async function reuseIdleWorker(
               row.role !== role &&
               !context.shares[role]?.shareWith?.includes(row.role)
           )),
-    sameAskAt: free && 'get' in free ? (free.get(work.ref.id)?.sameAskAt ?? null) : null,
+    sameMatterAt: free && 'get' in free ? (free.get(work.ref.id)?.sameMatterAt ?? null) : null,
     settledAt: free && 'get' in free ? (free.get(work.ref.id)?.settledAt ?? null) : null,
   }));
-  const sameAskCandidates = candidates.filter(
+  const sameMatterCandidates = candidates.filter(
     ({ work }) =>
       matches(work.ref.id) &&
       !context?.roles.some(
@@ -1221,9 +1221,9 @@ export async function reuseIdleWorker(
   for (;;) {
     const decision = reuseWorkerDecision(
       candidates,
-      sameAskCandidates,
+      sameMatterCandidates,
       request,
-      policy?.mode === 'per_ask' && input.todoId && deps.todoWorker ? policy.sameAsk : [],
+      policy?.mode === 'per_ask' && input.todoId && deps.todoWorker ? policy.sameMatter : [],
       busyRole
     );
     if (decision.action === 'start') break;
@@ -1314,14 +1314,14 @@ export async function reuseIdleWorker(
       named: false,
       started: true,
       remote: false,
-      sameAsk: sameAsk(work.ref.id),
+      sameMatter: sameMatter(work.ref.id),
       released: false,
       otherTodo: false,
       canCompact: !!adapter.compact,
     });
     if (clean.action === 'compact') {
       const confirmed = await compactBeforeReuse(
-        { ref: work.ref, sameAsk: true, compact: adapter.compact },
+        { ref: work.ref, sameMatter: true, compact: adapter.compact },
         caller,
         deps.warn ?? (() => {})
       );
@@ -1339,8 +1339,8 @@ export async function reuseIdleWorker(
         });
       }
       reuseHolds.delete(key);
-      const index = sameAskCandidates.indexOf(chosen);
-      if (index >= 0) sameAskCandidates.splice(index, 1);
+      const index = sameMatterCandidates.indexOf(chosen);
+      if (index >= 0) sameMatterCandidates.splice(index, 1);
       continue;
     }
     if (todoId && caller.sessionId && deps.isOpenTodo?.(todoId, caller.sessionId) === false) {
