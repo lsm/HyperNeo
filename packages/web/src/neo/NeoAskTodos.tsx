@@ -1056,6 +1056,10 @@ export function NeoAskTodos({
   const listed = live;
   const focused = ask.focusedSession;
   const focusedDesktop = focused?.adapter === 'claude-desktop';
+  const isFocusedDesktopWorker = (worker: NeoTodoEntry['worker']) =>
+    worker?.adapter === 'claude-desktop' &&
+    worker.id === focused?.id &&
+    worker.daemon === focused.daemon;
   const focusedFallback =
     focused &&
     (focused.link || focusedDesktop) &&
@@ -1063,13 +1067,12 @@ export function NeoAskTodos({
     !entry.questions.some(
       ({ state, sourceSession: source }) =>
         state === 'open' &&
-        (focusedDesktop
-          ? source?.adapter === focused.adapter &&
-            source.id === focused.id &&
-            source.daemon === focused.daemon
-          : source?.link === focused.link)
+        (focusedDesktop ? isFocusedDesktopWorker(source) : source?.link === focused.link)
     ) &&
-    !listed.some((todo) => focused.link && todo.link === focused.link)
+    !listed.some(
+      ({ link, worker }) =>
+        link && (focusedDesktop ? isFocusedDesktopWorker(worker) : link === focused.link)
+    )
       ? focused
       : null;
   const removed = todos.filter((todo) => todo.state === 'removed');
@@ -1258,19 +1261,13 @@ export function NeoAskTodos({
           {focusedDesktop ? (
             <NeoPublicationSession session={focusedFallback} onOpen={onOpen} />
           ) : (
-            <button
-              type="button"
-              class={neoSecondaryClass}
-              aria-label={t('question.openSessionTitle', {
+            <NeoSessionOpen
+              kind={neoSessionKind(focusedFallback.adapter, focusedFallback.link)}
+              label={t('question.openSessionTitle', {
                 name: focusedFallback.name ?? focusedFallback.id,
               })}
-              onClick={() => onOpen(focusedFallback.link!, focusedFallback.label)}
-            >
-              <NeoSessionMark
-                kind={neoSessionKind(focusedFallback.adapter, focusedFallback.link)}
-              />
-              {t('question.open')}
-            </button>
+              onOpen={() => onOpen(focusedFallback.link!, focusedFallback.label)}
+            />
           )}
         </div>
       )}
