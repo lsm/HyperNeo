@@ -7,7 +7,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import { neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
-import { neoPlanCompletion, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
+import { neoPlanCompletion } from '../../lib/neo/todo-follow-up.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import {
   neoPlanStepLoss,
@@ -274,7 +274,7 @@ class NeoTodoMutationPlanner {
           const { reason = null } =
             patch.state === 'done' && todo.plan
               ? neoPlanCompletion(
-                  neoRecordedPlanFacts(todo, family, todos.listQuestions(todo.askId)),
+                  todos.planFacts(todo, todos.listQuestions(todo.askId), family),
                   judged?.judgement ?? { state: 'no_opinion' }
                 )
               : {};

@@ -114,9 +114,18 @@ export type NeoTodoBlocker =
   | 'held'
   | 'waiting';
 
+export type NeoPlanSubject = { revision: string; scope: NeoDeliveryScope; fingerprint: string };
+
 export type NeoPlanCheck =
   | { legacy: true }
-  | { session: string; model: string; anotherModelUsable: boolean; stepIds: string[] };
+  | {
+      session: string;
+      model: string;
+      anotherModelUsable: boolean;
+      stepIds: string[];
+      subject?: NeoPlanSubject;
+      verdict?: 'pass' | 'fail';
+    };
 
 export interface NeoTodo extends ArtifactProjection {
   worker?: WorkerIdentity | null;
@@ -199,6 +208,7 @@ export interface NeoQuestionAction {
 
 export type NeoQuestion = NeoQuestionOwner & {
   answerProvenance?: NeoAnswerProvenance;
+  subject?: NeoPlanSubject;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
   retireWhen?: NeoTodoCheck;
   sourceSession?: NeoQuestionSource;

@@ -1092,7 +1092,7 @@ export class NeoService {
   }
 
   private readonly recordPlanCheck = (superpipe({})('neo.planCheck.record') as PipelineAPI)
-    .input(['sessionId', 'sender', 'stepIds'])
+    .input(['sessionId', 'sender', 'check'])
     .pipe(
       async (sessionId: string, sender: string) => {
         const ref = this.senderRef(sender);
@@ -1103,7 +1103,11 @@ export class NeoService {
       'scope'
     )
     .pipe(
-      async (scope: PlanCheckScope & { ref: WorkRef }, sender: string, stepIds: string[]) => {
+      async (
+        scope: PlanCheckScope & { ref: WorkRef },
+        sender: string,
+        check: NonNullable<Parameters<SessionReportHandler>[0]['check']>
+      ) => {
         const { todo, delivery, doer } = scope;
         const alternatives =
           todo && delivery?.model && (!doer || doer.model)
@@ -1116,9 +1120,9 @@ export class NeoService {
               projectId: todo?.projectId ?? undefined,
             })
           : null;
-        return { ...scope, sender, stepIds, anotherModelUsable: !!ranking?.ranked.length };
+        return { ...scope, sender, ...check, anotherModelUsable: !!ranking?.ranked.length };
       },
-      ['scope', 'sender', 'stepIds'],
+      ['scope', 'sender', 'check'],
       'facts'
     )
     .pipe(decidePlanCheck, 'facts', 'result:receipt')
@@ -1138,7 +1142,7 @@ export class NeoService {
     .endAsync('receipt') as (
     sessionId: string,
     sender: string,
-    stepIds: string[]
+    check: NonNullable<Parameters<SessionReportHandler>[0]['check']>
   ) => Promise<PlanCheckRefusal | null>;
 
   readonly handleWorkerQuestion = (superpipe({})('neo.workerQuestionReport') as PipelineAPI)
@@ -1147,10 +1151,8 @@ export class NeoService {
       async (input: Parameters<SessionReportHandler>[0], origin: string) => {
         const sender = sessionSender(origin);
         const refusal =
-          input.check?.verdict === 'pass' &&
-          sender &&
-          this.repo.getBindingBySession(input.sessionId)?.kind === 'neo'
-            ? await this.recordPlanCheck(input.sessionId, sender, input.check.stepIds)
+          input.check && sender && this.repo.getBindingBySession(input.sessionId)?.kind === 'neo'
+            ? await this.recordPlanCheck(input.sessionId, sender, input.check)
             : null;
         return refusal ? { reason: refusal } : { value: null };
       },

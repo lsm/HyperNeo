@@ -54,6 +54,15 @@ export function createQuestionRetirement(
   return (superpipe({})('neo.question.retire-when') as PipelineAPI)
     .input(['question', 'todo', 'now'])
     .pipe(
+      (question: NeoQuestion, now: number) => {
+        if (!question.subject) return { value: question };
+        store.inTransaction(() => store.prunePlanSignoff(question, now));
+        return { reason: null };
+      },
+      ['question', 'now'],
+      'result:retired'
+    )
+    .pipe(
       (question: NeoQuestion) =>
         question.askId === undefined ||
         question.cause === NEO_PLAN_SIGNOFF ||

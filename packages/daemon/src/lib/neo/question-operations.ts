@@ -45,10 +45,11 @@ import { neoAskText } from './intake.ts';
 import type { NeoCardPolicyDecision, NeoPack } from './pack-contract.ts';
 import { neoCardPolicy, projectNeoCardActions } from './card-policy.ts';
 import {
+  matchesPlanSubject,
   neoPlanRefusal,
-  neoRecordedPlanFacts,
   NEO_PLAN_SIGNOFF,
   samePlanSteps,
+  type PlanFacts,
 } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCard } from './plan-design-scope.ts';
 
@@ -730,7 +731,7 @@ export function planNeoQuestion(
   todo?: NeoTodo | null,
   sourceSession?: NeoQuestionSource,
   policies: readonly NeoTodoPolicy[] = questionPolicies(),
-  planFacts?: ReturnType<typeof neoRecordedPlanFacts>
+  planFacts?: PlanFacts
 ): Gate<QuestionPlan> {
   if (input.focused && !sourceSession)
     return fail('source_session_unavailable: focused discussion needs one readable session.');
@@ -779,6 +780,10 @@ export function planNeoQuestion(
       return fail('plan_steps_changed: Name exactly the current plan steps.');
     const unchecked = neoPlanRefusal(planFacts, 'check');
     if (unchecked) return fail(unchecked);
+    if (!planFacts.subject)
+      return fail(
+        'plan_revision_missing: wait for the current design revision before asking for sign-off.'
+      );
   }
   if (!signoff && !designScope && !input.retireWhen && (!todoId || !todo?.check))
     return fail(
@@ -821,7 +826,13 @@ export function planNeoQuestion(
           ask,
           draft: {
             ...draft.value,
-            ...(signoff ? { cause: NEO_PLAN_SIGNOFF, todos: input.todos } : {}),
+            ...(signoff
+              ? {
+                  cause: NEO_PLAN_SIGNOFF,
+                  todos: input.todos,
+                  subject: planFacts?.subject ?? undefined,
+                }
+              : {}),
             ...(designScope ? { cause: NEO_PLAN_DESIGN_SCOPE } : {}),
             ...(sourceSession ? { sourceSession } : {}),
             ...(todoId ? { todoId } : {}),
@@ -1165,9 +1176,7 @@ export function createNeoQuestionOperations(
         const todo = input.todoId ? store.getTodo(input.todoId) : null;
         const installed = policies();
         const facts =
-          input.kind === 'choice' && input.signoff && todo
-            ? neoRecordedPlanFacts(todo, store.listFamilyTodos(owned.id), [])
-            : undefined;
+          input.kind === 'choice' && input.signoff && todo ? store.planFacts(todo) : undefined;
         return planNeoQuestion(
           current.value,
           store.listQuestions(owned.id),
@@ -1240,6 +1249,19 @@ export function createNeoQuestionOperations(
           ) {
             reason = 'card_scope_changed: retry with current tracking.';
             return null;
+          }
+          if (plan.draft.subject) {
+            const todo = store.getCheckable(plan.draft.todoId ?? '');
+            const facts = todo && store.planFacts(todo);
+            if (!facts || !matchesPlanSubject(plan.draft.subject, facts.subject)) {
+              reason = 'plan_steps_changed: ask for sign-off on the current design and steps.';
+              return null;
+            }
+            const refusal = neoPlanRefusal(facts, 'check');
+            if (refusal) {
+              reason = refusal;
+              return null;
+            }
           }
           const card = requireNeoQuestionCard(plan.draft, language());
           if ('reason' in card) {

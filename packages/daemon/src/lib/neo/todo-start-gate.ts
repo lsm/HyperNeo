@@ -1,4 +1,4 @@
-import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAsk, NeoPlanSubject, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
   NEO_TURN_OVERDUE,
   neoAskTurnOverdueCause,
@@ -13,7 +13,13 @@ import {
   neoTodoFinished,
   neoTodoReady,
 } from './todo-dependencies.ts';
-import { livePlanSteps, NEO_PLAN_SIGNOFF, neoAskPlanGap, samePlanSteps } from './todo-follow-up.ts';
+import {
+  livePlanSteps,
+  matchesPlanSubject,
+  NEO_PLAN_SIGNOFF,
+  neoAskPlanGap,
+  samePlanSteps,
+} from './todo-follow-up.ts';
 import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
 
 export const NEO_TODO_NOT_APPROVED = 'not_approved: the human has not approved this step.';
@@ -74,7 +80,8 @@ export type NeoQuestionPrune =
 
 export function planNeoQuestionPrune(
   question: NeoQuestion,
-  family: readonly NeoTodo[]
+  family: readonly NeoTodo[],
+  subject?: NeoPlanSubject | null
 ): { value: NeoQuestionPrune } | { reason: 'unchanged' } {
   const active = family.some(
     (todo) =>
@@ -84,7 +91,8 @@ export function planNeoQuestionPrune(
   if (
     question.cause === NEO_PLAN_SIGNOFF &&
     question.todoId &&
-    !samePlanSteps(question.todos, livePlanSteps(question.todoId, family))
+    (!samePlanSteps(question.todos, livePlanSteps(question.todoId, family)) ||
+      (question.subject && !matchesPlanSubject(question.subject, subject)))
   )
     return { value: { retire: 'plan steps changed' } };
   if (
