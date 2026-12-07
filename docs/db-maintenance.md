@@ -59,10 +59,12 @@ releases the transaction immediately and the next daemon startup clears its old
 compatibility records. Check the service manager to confirm the daemon is stopped
 before offline maintenance.
 
-A legacy record naming another live PID is reclaimed only when the OS can
-confirm that the process started after the previous-boot record was written.
-An ambiguous legacy record requires checking the old daemon before removing
-the record.
+When upgrading on macOS, the daemon can reclaim a previous-boot PID record
+if the OS confirms that the live process started after the record was written.
+On Linux and Windows, an old PID-only record naming another live process still
+blocks startup. Confirm that the old daemon and any offline rebuild are stopped
+before removing the stale `<db>.lock` record. Once the newer daemon has started,
+its SQLite lock releases automatically at process exit on all three platforms.
 
 ### 2) Check free disk space
 
