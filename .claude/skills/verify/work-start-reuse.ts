@@ -81,7 +81,7 @@ const settle = async (ids: string[]) => {
 const db = app.db.getDatabase();
 const store = new NeoAskTodoRepository(db);
 const todos = new NeoTodoSessionRepository(db);
-store.openAsk({ id: 'synthetic-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+store.openMatter({ id: 'synthetic-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
 db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/project', 'synthetic-ask');
 assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('synthetic-ask') as { repo: string }).repo, 'github.com/synthetic/project');
 store.addTodo('todo-plan', 'synthetic-ask', { title: 'Plan', doneWhen: 'Synthetic', check: null, instruction: 'Synthetic', named: null }, 1);
@@ -224,7 +224,7 @@ try {
   store.addTodo('todo-foreign', 'synthetic-ask', { title: 'Foreign', doneWhen: 'Synthetic', check: null, instruction: 'Synthetic', named: null }, 6);
   const foreignTodo = await start('foreign-todo', otherNeo, 'todo-foreign');
   assert.equal(foreignTodo.reused, false, 'a start for another owner must not reuse another matter');
-  store.openAsk({ id: 'clean-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Clean', request: 'Synthetic', createdAt: 6 });
+  store.openMatter({ id: 'clean-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Clean', request: 'Synthetic', createdAt: 6 });
   db.prepare(`UPDATE neo_pack_preferences SET value_json='"per_todo"' WHERE pack='core' AND key='sessionReuse'`).run();
   store.addTodo('clean-first', 'clean-ask', { title: 'First', doneWhen: 'Synthetic', check: null, instruction: 'Synthetic', named: null }, 6);
   const cleanFirst = await start('clean-first', neo, 'clean-first');

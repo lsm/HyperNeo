@@ -22,7 +22,7 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     const todos = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
     const prs = new CodingTodoPrRepository(db);
-    todos.openAsk({
+    todos.openMatter({
       id: 'a',
       projectId: null,
       sessionId: 'neo',

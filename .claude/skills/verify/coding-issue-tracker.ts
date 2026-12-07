@@ -49,7 +49,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
     );
   try {
     if (process.argv.includes('--seed')) {
-      store.openAsk({
+      store.openMatter({
         id: 'ask',
         projectId: null,
         sessionId: 'synthetic',
@@ -124,7 +124,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
           (issue) => issue.state === 'closed' && issue.state_reason === 'completed'
         )
       );
-      store.openAsk({
+      store.openMatter({
         id: 'timeout',
         projectId: null,
         sessionId: 'synthetic',
@@ -161,7 +161,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
         1
       );
       const privateIssueCount = external().issues.length;
-      store.openAsk({
+      store.openMatter({
         id: 'public',
         projectId: null,
         sessionId: 'synthetic',
@@ -218,7 +218,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
         );
         sessions.create(id, { verb: 'send', ref: { adapter: 'hyperneo', id: `worker-${id}` } });
       };
-      store.openAsk({
+      store.openMatter({
         id: 'hold',
         projectId: null,
         sessionId: 'synthetic',
@@ -244,7 +244,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       const originalHome = adapter.home;
       const beforeNoHome = external().issues.length;
       adapter.home = () => null;
-      store.openAsk({
+      store.openMatter({
         id: 'no-home-ask',
         projectId: null,
         sessionId: 'synthetic',
@@ -269,7 +269,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       assert.equal(external().issues.length, beforeNoHome);
       adapter.home = originalHome;
       adapter.home = () => null;
-      store.openAsk({
+      store.openMatter({
         id: 'retired',
         projectId: null,
         sessionId: 'synthetic',

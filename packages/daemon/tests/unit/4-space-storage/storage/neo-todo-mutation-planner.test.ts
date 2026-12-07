@@ -26,7 +26,7 @@ describe('Read-only todo mutation plans', () => {
     createCodingPackTables(db);
     gateway = new DbGateway(':memory:', db);
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',

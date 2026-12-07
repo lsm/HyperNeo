@@ -91,7 +91,7 @@ try {
   const worker = started ? { sessionId: started.value.ref.id } : await hub.request<{ sessionId: string }>('session.create', { workspacePath: run, title: 'Human direct-work tester', worktreeMode: 'direct', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
   const workerRef = { adapter: copilot ? 'copilot-cli' : 'hyperneo', id: worker.sessionId };
   const at = Date.now();
-  todos.openAsk({ id: askId, title: 'Blue summary', sourcePlan: null, request: 'Keep this matter current', projectId: null, sessionId: root.sessionId, originMessageId: null, createdAt: at });
+  todos.openMatter({ id: askId, title: 'Blue summary', sourcePlan: null, request: 'Keep this matter current', projectId: null, sessionId: root.sessionId, originMessageId: null, createdAt: at });
   const todo = todos.addTodo('completed-worker-todo', askId, { title: 'Prior completed work', doneWhen: 'Recorded', instruction: null, named: null, check: null }, at);
   sessions.create(todo.id, { verb: 'adopt', ref: workerRef });
   sessions.recordRef(todo.id, workerRef, at);

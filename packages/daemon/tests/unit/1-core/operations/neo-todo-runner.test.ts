@@ -127,7 +127,7 @@ function setup(
   ).run();
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -2359,7 +2359,7 @@ describe('neo todo runner', () => {
     createCodingPackTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    const ask = store.openAsk({
+    const ask = store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -3266,7 +3266,7 @@ describe('a todo sent to an existing session', () => {
     createCodingPackTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -4554,7 +4554,7 @@ describe('worker blocker ownership', () => {
         const input = h.sessions.inputs.list(todo.id)[0],
           current = h.store.getTodo(todo.id)!;
         if (guard === 'focused')
-          h.store.focusAsk(
+          h.store.focusMatter(
             'ask',
             { ...ref, name: null, label: 'Worker', provider: 'claude', link: null },
             Date.now()

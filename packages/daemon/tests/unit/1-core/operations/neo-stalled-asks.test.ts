@@ -53,7 +53,7 @@ afterEach(async () => {
   db.close();
 });
 function ask(id: string, at = clock - 2 * hour, sessionId = root) {
-  return service.todos.openAsk({
+  return service.todos.openMatter({
     id,
     sessionId,
     projectId: null,
@@ -147,7 +147,7 @@ test.each(['active', 'paused'] as const)(
     const goal = goals.create(root, { title: 'Synthetic goal' }, clock);
     if (status === 'paused') goals.update(goal, { status }, clock);
     for (const id of ['goal-finished', 'goal-empty'])
-      service.todos.openAsk({
+      service.todos.openMatter({
         id,
         goalId: goal.id,
         sessionId: root,
@@ -319,7 +319,7 @@ test('a parent with an open child is not finished', async () => {
   ask('parent', clock);
   todo('parent', 'done');
   service.todos.updateTodo(service.todos.getTodo('todo-parent')!, { state: 'done' }, clock);
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'child',
     sessionId: root,
     projectId: null,

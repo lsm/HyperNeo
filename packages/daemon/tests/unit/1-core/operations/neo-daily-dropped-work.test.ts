@@ -53,7 +53,7 @@ afterEach(async () => {
   db.close();
 });
 function ask(id: string, at = clock - 3 * hour) {
-  return service.todos.openAsk({
+  return service.todos.openMatter({
     id,
     sessionId: root,
     projectId: null,

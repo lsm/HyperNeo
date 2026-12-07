@@ -45,7 +45,7 @@ try {
     VALUES ('synthetic/owner',?,'Change','work',?,'waiting_review',?,?,?)`);
   const seed = (id: string, number: number, repo = 'github.com/synthetic/owner') => {
     const askId = `ask-${id}`;
-    todos.openAsk({ id: askId, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: id, request: 'Open a PR', createdAt: at - 3000 });
+    todos.openMatter({ id: askId, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: id, request: 'Open a PR', createdAt: at - 3000 });
     const todo = todos.addTodo(id, askId, { title: id, check: { pack: 'coding', kind: 'pr_merged', params: {} }, doneWhen: 'Merged', instruction: 'Implement', named: null, approvedAt: at - 2000 }, at - 3000, repo);
     sessions.bind(id, worker(number), at - 2000);
     return todos.updateTodo(todo, { state: 'doing', startedAt: at - 2000 }, at - 2000);

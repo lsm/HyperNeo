@@ -194,7 +194,7 @@ describe('neo.session.track', () => {
   });
 
   test('a done page keeps its worker and link from the same snapshot during rebinding', async () => {
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'page-ask',
       projectId: null,
       sessionId: 'neo:root',

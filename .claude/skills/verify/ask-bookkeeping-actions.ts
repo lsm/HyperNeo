@@ -8,7 +8,7 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { recordOperationRefusal } from '../../../packages/daemon/src/storage/repositories/operation-refusal-repository.ts';
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
-import { createNeoAskRecordOperations } from '../../../packages/daemon/src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../packages/daemon/src/lib/neo/matter-record-operations.ts';
 import { createNeoWorkerQuestionWriter, createNeoQuestionOperations } from '../../../packages/daemon/src/lib/neo/question-operations.ts';
 import { createNeoMatterReadOperations, createNeoDoneTodosOperations, createNeoTodoReadOperation } from '../../../packages/daemon/src/lib/neo/matter-entries.ts';
 import { createOperationRegistry, type OperationCaller, type OperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
@@ -46,7 +46,7 @@ for (const phase of ['initial', 'reopen']) {
     const project = async <T,>(items: readonly T[]) => [...items];
     const registry: OperationRegistry = createOperationRegistry([
       ...createDiscoveryOperations(() => registry),
-      ...createNeoAskRecordOperations(store, sessions, controls, () => null, () => true, () => [],
+      ...createNeoMatterRecordOperations(store, sessions, controls, () => null, () => true, () => [],
       () => packs,
       undefined,
       undefined,
@@ -80,8 +80,8 @@ for (const phase of ['initial', 'reopen']) {
       assert.equal(mixed.todos.length, 2);
       assert(mixed.todos.every((todo: { matterId: string }) => todo.matterId === mixed.matter.id));
       assert.deepEqual(store.listChildAsks(mixed.matter.id), []);
-      const ask = store.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 });
-      const repoAsk = store.openAsk({ ...ask, id: 'repository', title: 'Repository work' });
+      const ask = store.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 });
+      const repoAsk = store.openMatter({ ...ask, id: 'repository', title: 'Repository work' });
       db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/root', repoAsk.id);
       const context = store.addTodo('repository-context', repoAsk.id, { title: 'Known repository', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/root');
       const draft = { plan: false, after: [],
@@ -132,7 +132,7 @@ for (const phase of ['initial', 'reopen']) {
       await call('neo.todo.remove', { todoId: failed.id, reason: 'The human abandoned this failed step. check_failed: build exited 7' });
       const settled = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Ended after explicit per-todo decisions' });
       assert.equal(settled.matter.status, 'done');
-      store.openAsk({ id: 'child', parentId: ask.id, projectId: null, sessionId: ask.sessionId, originMessageId: null, title: 'Child card', sourcePlan: null, request: 'Filed work', createdAt: 1 });
+      store.openMatter({ id: 'child', parentId: ask.id, projectId: null, sessionId: ask.sessionId, originMessageId: null, title: 'Child card', sourcePlan: null, request: 'Filed work', createdAt: 1 });
       db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'child');
       store.addTodo('legacy-child-todo', 'child', { title: 'Existing child work', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/child');
       const retry = await call('neo.matter.propose', { title: ask.title, sourcePlan: null, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', instruction: 'Write the follow-up evidence.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });

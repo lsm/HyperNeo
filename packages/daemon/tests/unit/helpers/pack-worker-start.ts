@@ -8,7 +8,7 @@ import type { OperationOutcome } from '../../../src/lib/operations/invoke.ts';
 import { recordedWorkInvoke } from './recorded-work-invoke.ts';
 import { createNeoTodoRunner } from '../../../src/lib/neo/todo-runner.ts';
 import { createNeoTodoOperations } from '../../../src/lib/neo/todo-operations.ts';
-import { createNeoAskRecordOperations } from '../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../src/lib/neo/matter-record-operations.ts';
 import { gatewayFor } from '../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../src/storage/repositories/neo-todo-session-repository.ts';
@@ -80,7 +80,7 @@ export function packWorkerStartFixture(
   const controls = { ...runner, resolveTarget: async (ref: WorkRef) => ({ value: ref }) };
   const operations = [
     ...createNeoTodoOperations(store, sessions, controls, packs, () => null),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,

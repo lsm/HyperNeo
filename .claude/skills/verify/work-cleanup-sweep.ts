@@ -55,7 +55,7 @@ try {
     if (key === 'todo') todoWorker = id;
   }
   const todos = new NeoAskTodoRepository(raw);
-  const ask = todos.openAsk({ id: 'sweep-ask', sessionId: root, projectId: null, originMessageId: null,
+  const ask = todos.openMatter({ id: 'sweep-ask', sessionId: root, projectId: null, originMessageId: null,
     title: 'Sweep proof', request: 'Retain active work', createdAt: Date.now() });
   const todo = todos.addTodo('sweep-todo', ask.id, { title: 'Finished worker', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   new NeoTodoSessionRepository(raw).create(todo.id, { verb: 'start', adapter: 'hyperneo' });

@@ -70,7 +70,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Shared worker',
     request: 'Two todos on one HyperNeo worker',

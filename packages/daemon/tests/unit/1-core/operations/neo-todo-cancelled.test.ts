@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import { requireAcceptedAsk } from '../../../../src/lib/neo/proposal.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -89,7 +89,7 @@ function setup() {
         project: async (todos) => [...todos],
       }
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -503,7 +503,7 @@ describe('cancelled prerequisites', () => {
         ask: { id: string; sessionId: string };
       };
       const child = (id: string) =>
-        store.openAsk({
+        store.openMatter({
           id,
           parentId: root.ask.id,
           projectId: null,

@@ -126,7 +126,7 @@ try {
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
   });
   new NeoRepository(db).reserveBinding({ sessionId, kind: 'neo', projectId: null });
-  new NeoAskTodoRepository(db).openAsk({
+  new NeoAskTodoRepository(db).openMatter({
     id: 'synthetic-ask', projectId: null, sessionId, originMessageId: null,
     title: 'Synthetic queued sends', sourcePlan: null, request: 'Queue work on a Codex worker', createdAt: 1,
   });

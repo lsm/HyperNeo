@@ -47,7 +47,7 @@ try {
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   const id = 'needs-you-todo';
-  todos.openAsk({ id: 'needs-you-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic needs-you card', request: 'Ask the human once', createdAt: 1 });
+  todos.openMatter({ id: 'needs-you-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic needs-you card', request: 'Ask the human once', createdAt: 1 });
   todos.addTodo(id, 'needs-you-ask', { title: 'Worker needs the human', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1);
   prepare("UPDATE neo_todos SET state='doing', started_at=1 WHERE id=?").run(id);
   sessions.bind(id, { adapter: 'hyperneo', id: worker }, 1);

@@ -46,7 +46,7 @@ function fixture() {
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
     if (!store.getAsk('ask'))
-      store.openAsk({
+      store.openMatter({
         id: 'ask',
         projectId: null,
         sessionId: 'neo',

@@ -94,7 +94,7 @@ try {
   evidence.reopenedSession = reopened;
   assert.equal(reopened.session.status, 'active');
   const todos = new NeoAskTodoRepository(app.db.getDatabase());
-  const ask = todos.openAsk({ id: 'guard', sessionId: root, projectId: null, originMessageId: null, title: 'Keep working', request: 'Keep working', createdAt: Date.now() });
+  const ask = todos.openMatter({ id: 'guard', sessionId: root, projectId: null, originMessageId: null, title: 'Keep working', request: 'Keep working', createdAt: Date.now() });
   const todo = todos.addTodo('guard-todo', ask.id, { title: 'Doing todo', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   todos.updateTodo(todo, { state: 'doing' }, Date.now());
   new NeoTodoSessionRepository(app.db.getDatabase()).bind(todo.id, ref, Date.now());

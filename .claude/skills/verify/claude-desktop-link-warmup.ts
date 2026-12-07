@@ -81,7 +81,7 @@ try {
     assert(!reply.isError, JSON.stringify(reply));
     return JSON.parse(reply.content[0].text);
   };
-  new NeoAskTodoRepository(app.db.getDatabase()).openAsk({
+  new NeoAskTodoRepository(app.db.getDatabase()).openMatter({
     id: 'source-ask', sessionId, projectId: null, originMessageId: null,
     title: 'Worker question', request: 'Find the linked worker', createdAt: Date.now(),
   });

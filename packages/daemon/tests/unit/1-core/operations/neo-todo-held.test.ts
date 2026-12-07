@@ -70,7 +70,7 @@ function world(readPrs?: NeoWorkPrReader) {
     },
     changed: () => {},
   });
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',

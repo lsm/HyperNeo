@@ -25,7 +25,7 @@ function setup(gate?: Promise<void>) {
     ['mine', 'neo-a'],
     ['theirs', 'neo-b'],
   ])
-    store.openAsk({
+    store.openMatter({
       id: ask,
       projectId: null,
       sessionId: session,

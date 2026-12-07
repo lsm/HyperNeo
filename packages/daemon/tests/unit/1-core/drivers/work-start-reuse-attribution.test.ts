@@ -30,7 +30,7 @@ function setup(send: () => Promise<Result<WorkDelivery>>, markUnusable?: () => P
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   const inputs = new WorkDeliveryInputRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'mine',
     projectId: null,
     sessionId: 'neo-a',

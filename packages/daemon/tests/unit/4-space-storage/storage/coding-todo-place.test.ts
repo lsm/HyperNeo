@@ -9,7 +9,7 @@ let db: Database;
 let store: NeoAskTodoRepository;
 const draft = { title: 'Work', doneWhen: 'Observed', check: null, instruction: null, named: null };
 const ask = (id: string, repo: string | null) => {
-  store.openAsk({
+  store.openMatter({
     id,
     title: id,
     request: id,

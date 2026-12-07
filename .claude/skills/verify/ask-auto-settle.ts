@@ -63,7 +63,7 @@ try {
     '{}'
   );
   const open = (id: string, withCard = false, withLive = false) => {
-    service!.todos.openAsk({
+    service!.todos.openMatter({
       id,
       sessionId: root,
       projectId: null,

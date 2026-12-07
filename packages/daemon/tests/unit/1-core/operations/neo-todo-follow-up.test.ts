@@ -35,7 +35,7 @@ function setup() {
   createTables(db);
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db);
-  const ask = store.openAsk({
+  const ask = store.openMatter({
     id: 'ask-1',
     title: 'Cache layer',
     request: 'Plan and build the cache layer',
@@ -165,7 +165,7 @@ describe('plans recorded before delivery scope existed', () => {
 
   function upgraded() {
     const h = setup();
-    const other = h.store.openAsk({
+    const other = h.store.openMatter({
       id: 'ask-2',
       title: 'Search index',
       request: 'Plan and build the search index',
@@ -402,7 +402,7 @@ describe('runMigrations', () => {
       runMigrations(db, () => {});
       createTables(db);
       const store = new NeoAskTodoRepository(db);
-      const ask = store.openAsk({
+      const ask = store.openMatter({
         id: 'ask-new',
         title: 'New request',
         request: 'Write a plan',

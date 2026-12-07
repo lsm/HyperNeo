@@ -137,7 +137,7 @@ try {
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const { todos, todoSessions } = service;
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: root,
     projectId: null,

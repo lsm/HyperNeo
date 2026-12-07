@@ -68,7 +68,7 @@ const track = (superpipe({})('neo.session.track-commit') as PipelineAPI)
       const { notice, now } = input;
       const messageId = `neo-track:${notice.key}:${input.askId}${input.relayedQuestion ? ':relay-pending' : ''}`;
       const done = 'The session finishes its work';
-      const ask = store.openAsk({
+      const ask = store.openMatter({
         id: input.askId,
         projectId: null,
         sessionId: root,

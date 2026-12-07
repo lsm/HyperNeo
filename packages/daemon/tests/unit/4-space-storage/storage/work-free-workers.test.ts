@@ -41,7 +41,7 @@ describe('readFreeWorkers', () => {
     createTables(db);
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -443,7 +443,7 @@ describe('readFreeWorkers', () => {
     });
 
     test('borrowing uses the latest associated ask, not any old settled ask', () => {
-      store.openAsk({
+      store.openMatter({
         id: 'older',
         projectId: null,
         sessionId: 'neo',

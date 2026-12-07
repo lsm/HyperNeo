@@ -31,7 +31,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     db.prepare(`INSERT INTO sessions
       (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
       VALUES ('neo','Synthetic','general','/synthetic','2026-01-01','2026-01-01','active','{}','{}')`).run();
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -133,13 +133,13 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
       { now: 100, ids }
     );
   };
-  const touchAsk = (ms: number) =>
+  const touchMatter = (ms: number) =>
     db.prepare('UPDATE neo_matters SET updated_at = ? WHERE id = ?').run(ms, 'ask');
 
   test('settles done with Neo’s written outcome once the wake turn ends', async () => {
     add('first', 'done');
     add('second', 'removed', { reason: 'Superseded' });
-    store.recordAskOutcome('ask', 'Shipped the work', 3);
+    store.recordMatterOutcome('ask', 'Shipped the work', 3);
     consumedWake('ask');
     expect(await sweep()).toEqual(['ask']);
     expect(store.getAsk('ask')).toMatchObject({ status: 'done', outcome: 'Shipped the work' });
@@ -192,7 +192,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     ]);
     await sweep();
     expect(replies()).toHaveLength(1);
-    store.openAsk({
+    store.openMatter({
       id: 'lone',
       projectId: null,
       sessionId: 'neo',
@@ -460,7 +460,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     queue().attach('neo', [], undefined, 'digest-batch');
     sdk('user', 'digest-batch', 10);
     sdk('result', 'digest-result', 11);
-    store.openAsk({
+    store.openMatter({
       id: 'child',
       parentId: 'ask',
       projectId: null,
@@ -650,7 +650,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   test('a change after the wake turn ended keeps the ask open', async () => {
     add('finished', 'done');
     consumedWake('ask');
-    touchAsk(new Date('2026-01-02').getTime());
+    touchMatter(new Date('2026-01-02').getTime());
     expect(await sweep()).toEqual([]);
     expect(store.getAsk('ask')).toMatchObject({ status: 'open' });
   });
@@ -669,7 +669,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   test('an open child ask keeps the parent open', async () => {
     add('finished', 'done');
     consumedWake('ask');
-    store.openAsk({
+    store.openMatter({
       id: 'child',
       parentId: 'ask',
       projectId: null,
@@ -702,7 +702,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
       for (let i = 0; i < 32; i += 1) {
         const id = `bulk-${i}`;
         asks.push(id);
-        store.openAsk({
+        store.openMatter({
           id,
           projectId: null,
           sessionId: 'big',

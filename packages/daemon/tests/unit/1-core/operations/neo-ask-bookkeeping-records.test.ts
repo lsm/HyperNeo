@@ -12,7 +12,7 @@ import {
   type NeoTodoControls,
   createNeoTodoOperations,
 } from '../../../../src/lib/neo/todo-operations.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import {
   createNeoWorkerQuestionWriter,
   createNeoQuestionOperations,
@@ -31,7 +31,7 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db),
     sessions = new NeoTodoSessionRepository(db);
-  const ask = store.openAsk({
+  const ask = store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -78,7 +78,7 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
       () => [],
       () => null
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       {
@@ -113,9 +113,9 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
       draft.title &&
       draft.request &&
       ['Recorded worker', 'Canonical target batch'].includes(draft.title) &&
-      !store.findAsk('neo', null, draft.title)
+      !store.findMatter('neo', null, draft.title)
     )
-      store.openAsk({
+      store.openMatter({
         id: crypto.randomUUID(),
         projectId: null,
         sessionId: 'neo',
@@ -162,7 +162,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         const first = await h.call('neo.matter.propose', input);
         expect(first.ok).toBe(true);
         if (state === 'done') {
-          h.store.openAsk({
+          h.store.openMatter({
             id: 'recorded-child',
             parentId: first.matter.id,
             projectId: null,
@@ -198,7 +198,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
       }),
     });
     try {
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'settled-child',
         parentId: h.ask.id,
         projectId: null,
@@ -373,7 +373,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
   test('a settled-ask retry records the different-title remedy without adding work', async () => {
     const h = setup();
     try {
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'child',
         parentId: h.ask.id,
         projectId: null,

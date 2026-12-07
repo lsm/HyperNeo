@@ -139,7 +139,7 @@ try {
   const rpc = <T>(name: string, input: object) =>
     hub.request<T>('operation.invoke', { name, input });
   const add = (id: string) => {
-    todos.openAsk({
+    todos.openMatter({
       id: `ask-${id}`,
       sessionId: root,
       projectId: null,

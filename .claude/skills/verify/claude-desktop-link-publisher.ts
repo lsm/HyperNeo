@@ -35,7 +35,7 @@ try {
   const sessionId = (open.value as { sessionId: string }).sessionId;
   const askId = crypto.randomUUID();
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({
+  store.openMatter({
     id: askId, sessionId, projectId: null, originMessageId: null,
     title: 'Attached worker', request: 'Follow a worker on the paired daemon', createdAt: Date.now(),
   });

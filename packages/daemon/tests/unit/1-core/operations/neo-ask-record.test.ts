@@ -4,12 +4,12 @@ import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check
 import { describe, expect, spyOn, test } from 'bun:test';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
-  createNeoAskRecordOperations,
-  requireAskSession,
-  requireNeoAskGoal,
-  requireNeoAskProject,
-  requireNeoAskSession,
-} from '../../../../src/lib/neo/ask-record-operations.ts';
+  createNeoMatterRecordOperations,
+  requireMatterSession,
+  requireNeoMatterGoal,
+  requireNeoMatterProject,
+  requireNeoMatterSession,
+} from '../../../../src/lib/neo/matter-record-operations.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { listOperationSummaries } from '../../../../src/lib/operations/discovery.ts';
@@ -43,7 +43,7 @@ function setup(language?: 'en' | 'zh-Hans') {
   const stopFails = { value: false };
   const onStop: { value: ((todo: NeoTodo) => void) | null } = { value: null };
   const ops = Object.fromEntries(
-    createNeoAskRecordOperations(
+    createNeoMatterRecordOperations(
       store,
       sessions,
       {
@@ -94,9 +94,9 @@ function setup(language?: 'en' | 'zh-Hans') {
       caller.sessionId &&
       (!draft.goalId || goals.get(draft.goalId)) &&
       (!draft.projectId || draft.projectId === 'project-1') &&
-      !store.findAsk(caller.sessionId, null, draft.title, draft.goalId ?? null)
+      !store.findMatter(caller.sessionId, null, draft.title, draft.goalId ?? null)
     ) {
-      store.openAsk({
+      store.openMatter({
         id: crypto.randomUUID(),
         projectId: draft.projectId ?? null,
         goalId: draft.goalId ?? null,
@@ -362,7 +362,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     if (!opened.ok) throw new Error(opened.reason);
     const question = store.listQuestions(opened.ask.id)[0];
     store.answerQuestion(question, 'yes', 'button', 2);
-    store.openAsk({ ...opened.ask, id: 'settled-proposal-child', parentId: opened.ask.id });
+    store.openMatter({ ...opened.ask, id: 'settled-proposal-child', parentId: opened.ask.id });
     store.settleMatter(store.getAsk(opened.ask.id)!, 'done', 'Finished', 3);
     const retry = await call('neo.ask.propose', { ...input, todos: opening.todos }, turn('retry'));
     expect(retry).toMatchObject({ ok: true, records: [expect.stringContaining('ask_settled:')] });
@@ -591,7 +591,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
       turn('m1')
     );
     if (!opened.ok) throw new Error(opened.reason);
-    h.store.focusAsk(
+    h.store.focusMatter(
       opened.ask.id,
       {
         adapter: 'hyperneo',
@@ -657,7 +657,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     if (!opened.ok) throw new Error(opened.reason);
     const input = { askId: opened.ask.id, outcome: 'Claimed approval' };
     expect(await h.legacyCall('neo.ask.outcome', input, turn('m2'))).toMatchObject({ ok: false });
-    h.store.focusAsk(
+    h.store.focusMatter(
       opened.ask.id,
       {
         adapter: 'hyperneo',
@@ -706,7 +706,7 @@ describe('neo.ask.propose and neo.ask.settle', () => {
     });
     const independent = await call('neo.ask.propose', { ...opening, todos: [] }, turn('m1'));
     expect(independent.ok && independent.ask.id).not.toBe(result.ask.id);
-    const child = store.openAsk({
+    const child = store.openMatter({
       ...result.ask,
       id: 'historical-child',
       parentId: result.ask.id,
@@ -865,20 +865,20 @@ describe('neo.ask.propose and neo.ask.settle', () => {
   });
 });
 
-describe('requireNeoAskProject', () => {
+describe('requireNeoMatterProject', () => {
   test('keeps no project by default and refuses an unknown id', () => {
     const resolve = (id: string) => (id === 'old' ? 'kept' : null);
-    expect(requireNeoAskProject({}, resolve)).toEqual({ value: null });
-    expect(requireNeoAskProject({ projectId: null }, resolve)).toEqual({ value: null });
-    expect(requireNeoAskProject({ projectId: 'old' }, resolve)).toEqual({ value: 'kept' });
-    expect(requireNeoAskProject({ projectId: 'nope' }, resolve)).toEqual({
+    expect(requireNeoMatterProject({}, resolve)).toEqual({ value: null });
+    expect(requireNeoMatterProject({ projectId: null }, resolve)).toEqual({ value: null });
+    expect(requireNeoMatterProject({ projectId: 'old' }, resolve)).toEqual({ value: 'kept' });
+    expect(requireNeoMatterProject({ projectId: 'nope' }, resolve)).toEqual({
       reason: { ok: false, reason: 'unknown_project: no project nope.' },
     });
   });
 
   test('caps the listed projects at 50', () => {
     const known = () => Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, title: `T${i}` }));
-    const refused = requireNeoAskProject({ projectId: 'x' }, () => null, known);
+    const refused = requireNeoMatterProject({ projectId: 'x' }, () => null, known);
     const reason = 'reason' in refused ? refused.reason.reason : '';
     expect(reason).toContain('p49 (T49)');
     expect(reason).not.toContain('p50 (T50)');
@@ -889,7 +889,7 @@ describe('requireNeoAskProject', () => {
       { id: 'project:a', title: 'Alpha' },
       { id: 'b', title: 'Beta' },
     ];
-    expect(requireNeoAskProject({ projectId: 'nope' }, () => null, known)).toEqual({
+    expect(requireNeoMatterProject({ projectId: 'nope' }, () => null, known)).toEqual({
       reason: {
         ok: false,
         reason: 'unknown_project: no project nope. Projects: project:a (Alpha); b (Beta).',
@@ -898,38 +898,38 @@ describe('requireNeoAskProject', () => {
   });
 });
 
-describe('requireNeoAskSession', () => {
+describe('requireNeoMatterSession', () => {
   test('needs a Neo session', () => {
     const refused = {
       reason: { ok: false, reason: 'no_session: only a Neo session opens an ask.' },
     };
-    expect(requireNeoAskSession({ source: 'rpc' }, () => true)).toEqual(refused);
-    expect(requireNeoAskSession({ source: 'mcp', sessionId: 'worker-1' }, () => false)).toEqual(
+    expect(requireNeoMatterSession({ source: 'rpc' }, () => true)).toEqual(refused);
+    expect(requireNeoMatterSession({ source: 'mcp', sessionId: 'worker-1' }, () => false)).toEqual(
       refused
     );
   });
 });
 
-describe('requireAskSession and requireNeoAskGoal', () => {
+describe('requireMatterSession and requireNeoMatterGoal', () => {
   test('any agent session opens an ask and may name a goal another session owns', () => {
     expect(
-      requireAskSession({ source: 'mcp', role: 'direct_task_worker', sessionId: 'worker-1' })
+      requireMatterSession({ source: 'mcp', role: 'direct_task_worker', sessionId: 'worker-1' })
     ).toEqual({ value: 'worker-1' });
-    expect(requireAskSession({ source: 'mcp', sessionId: 'worker-1' })).toMatchObject({
+    expect(requireMatterSession({ source: 'mcp', sessionId: 'worker-1' })).toMatchObject({
       reason: { ok: false, reason: 'no_session: opening an ask needs an agent session.' },
     });
     expect(
-      requireAskSession({ source: 'mcp', role: 'universal_read', sessionId: 'chat-1' })
+      requireMatterSession({ source: 'mcp', role: 'universal_read', sessionId: 'chat-1' })
     ).toMatchObject({
       reason: { ok: false, reason: 'no_session: opening an ask needs an agent session.' },
     });
-    expect(requireAskSession({ source: 'rpc', principal: 'local' })).toMatchObject({
+    expect(requireMatterSession({ source: 'rpc', principal: 'local' })).toMatchObject({
       reason: { ok: false, reason: 'no_session: opening an ask needs an agent session.' },
     });
     const goal = { ownerSessionId: 'neo:root' } as unknown as Parameters<
-      typeof requireNeoAskGoal
+      typeof requireNeoMatterGoal
     >[2];
-    expect(requireNeoAskGoal('goal-1', 'worker-1', goal)).toEqual({ value: 'goal-1' });
+    expect(requireNeoMatterGoal('goal-1', 'worker-1', goal)).toEqual({ value: 'goal-1' });
   });
 });
 

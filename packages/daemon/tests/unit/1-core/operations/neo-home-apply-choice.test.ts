@@ -161,7 +161,7 @@ beforeEach(async () => {
   await git(peer, 'remote', 'add', 'origin', remote);
   db = await createTestDb();
   store = new NeoAskTodoRepository(db.getDatabase());
-  store.openAsk({
+  store.openMatter({
     id: writeAsk,
     sessionId: owner.sessionId!,
     projectId: null,

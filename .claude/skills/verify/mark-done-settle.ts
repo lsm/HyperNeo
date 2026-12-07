@@ -81,7 +81,7 @@ try {
   const store = new NeoAskTodoRepository(app.db.getDatabase());
   const askIds = ['finish', 'unfinished', 'stop-failure', 'legacy-removed'];
   for (const id of askIds) {
-    store.openAsk({
+    store.openMatter({
       id,
       title: id === 'unfinished' ? 'Prepare the weekly report' : `Synthetic ${id}`,
       request: 'Synthetic human confirmation',

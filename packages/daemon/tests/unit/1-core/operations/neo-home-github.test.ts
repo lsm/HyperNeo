@@ -100,7 +100,7 @@ esac
   await git('init', '--bare', join(fixture, 'remote.git'));
   db = await createTestDb();
   todos = new NeoAskTodoRepository(db.getDatabase());
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: owner.sessionId!,

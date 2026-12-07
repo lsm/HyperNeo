@@ -64,7 +64,7 @@ beforeEach(() => {
       };
     },
   });
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'synthetic',

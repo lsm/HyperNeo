@@ -33,7 +33,7 @@ test('the snapshot and ask reads return each ask its derived topic and key', asy
       );
     }
     const open = (id: string, topic: string | null, session?: string) => {
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -100,7 +100,7 @@ test('Claude senders inherit their project topic through either session alias', 
         `work:${hostname()}\u0000${adapter}\u0000${session}`,
         id
       );
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -161,7 +161,7 @@ test("the plan read counts Neo's picks on asks opened in the last 30 days, open 
       ['old', '邮件', 31],
       ['none', null, 0],
     ] as const)
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',

@@ -111,7 +111,7 @@ beforeEach(async () => {
   db = await createTestDb();
   repo = new NeoRepository(db.getDatabase());
   todos = new NeoAskTodoRepository(db.getDatabase());
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: owner.sessionId!,

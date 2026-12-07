@@ -44,7 +44,7 @@ import { NeoTopicFrom, NeoTopicPick } from './matter-topic.ts';
 
 type Rejection = { ok: false; reason: string };
 type Gate<T> = { value: T } | { reason: Rejection };
-type AskReceipt = { ok: true; ask: NeoAsk; todos: NeoTodo[]; records?: string[] };
+type LegacyMatterReceipt = { ok: true; ask: NeoAsk; todos: NeoTodo[]; records?: string[] };
 
 const Text = z.string().trim().min(1);
 
@@ -82,7 +82,7 @@ const Settle = z.object({
   outcome: Text.max(500),
 });
 
-const AskResult = z.union([
+const LegacyMatterResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({
     ok: z.literal(true),
@@ -94,7 +94,7 @@ const AskResult = z.union([
   }),
 ]);
 
-export function requireNeoAskSession(
+export function requireNeoMatterSession(
   caller: OperationCaller,
   isNeoSession: (sessionId: string) => boolean
 ): Gate<string> {
@@ -103,13 +103,13 @@ export function requireNeoAskSession(
     : { reason: { ok: false, reason: 'no_session: only a Neo session opens an ask.' } };
 }
 
-export function requireAskSession(caller: OperationCaller): Gate<string> {
+export function requireMatterSession(caller: OperationCaller): Gate<string> {
   return isAgentSessionCaller(caller)
     ? { value: caller.sessionId! }
     : { reason: { ok: false, reason: 'no_session: opening an ask needs an agent session.' } };
 }
 
-export function requireNeoAskGoal(
+export function requireNeoMatterGoal(
   goalId: string | null,
   _sessionId: string,
   goal: SessionGoal | null
@@ -124,7 +124,7 @@ export function requireNeoAskGoal(
       };
 }
 
-export function requireNeoAskProject(
+export function requireNeoMatterProject(
   input: { projectId?: string | null },
   resolveProject: (projectId: string) => string | null,
   knownProjects: () => readonly { id: string; title: string }[] = () => []
@@ -159,18 +159,18 @@ export function neoMatterKeyRefusal(
     : null;
 }
 
-export function requireNeoAskOwner(
-  ask: NeoAsk,
+export function requireNeoMatterOwner(
+  matter: NeoAsk,
   caller: OperationCaller,
   isNeoSession: (sessionId: string) => boolean
 ): Gate<NeoAsk> {
-  return ask.sessionId === caller.sessionId ||
-    (caller.role === 'neo' && !isNeoSession(ask.sessionId))
-    ? { value: ask }
+  return matter.sessionId === caller.sessionId ||
+    (caller.role === 'neo' && !isNeoSession(matter.sessionId))
+    ? { value: matter }
     : { reason: { ok: false, reason: 'not_owned: this ask belongs to another session.' } };
 }
 
-export function createNeoAskRecordOperations(
+export function createNeoMatterRecordOperations(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   controls: NeoTodoControls,
@@ -182,14 +182,14 @@ export function createNeoAskRecordOperations(
   project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]> = async (todos) => [...todos],
   settlement: { gateway: DbGateway; changed(): void; language?(): LanguageSetting | undefined }
 ) {
-  const present = async (result: AskReceipt | Rejection) =>
+  const present = async (result: LegacyMatterReceipt | Rejection) =>
     result.ok ? { ...result, todos: await project(result.todos) } : result;
   const open = (superpipe({})('neo.matter.propose') as PipelineAPI)
     .input(['input', 'caller'])
-    .pipe((caller: OperationCaller) => requireAskSession(caller), 'caller', 'result:outcome')
+    .pipe((caller: OperationCaller) => requireMatterSession(caller), 'caller', 'result:outcome')
     .pipe(
       (sessionId: string, input: z.infer<typeof Open>) => {
-        const project = requireNeoAskProject(input, resolveProject, knownProjects);
+        const project = requireNeoMatterProject(input, resolveProject, knownProjects);
         return 'value' in project ? { value: { sessionId, projectId: project.value } } : project;
       },
       ['outcome', 'input'],
@@ -201,7 +201,7 @@ export function createNeoAskRecordOperations(
         input: z.infer<typeof Open>
       ) => {
         const id = input.goalId ?? null;
-        const goal = requireNeoAskGoal(id, sessionId, id ? readGoal(id) : null);
+        const goal = requireNeoMatterGoal(id, sessionId, id ? readGoal(id) : null);
         return 'value' in goal ? { value: { sessionId, projectId, goalId: goal.value } } : goal;
       },
       ['outcome', 'input'],
@@ -212,7 +212,7 @@ export function createNeoAskRecordOperations(
         context: { sessionId: string; projectId: string | null; goalId: string | null },
         input: z.infer<typeof Open>
       ) => {
-        const prior = store.findAsk(context.sessionId, null, input.title, context.goalId);
+        const prior = store.findMatter(context.sessionId, null, input.title, context.goalId);
         return {
           context,
           hasTodos: input.todos.length > 0,
@@ -250,19 +250,19 @@ export function createNeoAskRecordOperations(
           goalId,
         }: { sessionId: string; projectId: string | null; goalId: string | null },
         input: z.infer<typeof Open>
-      ): Promise<AskReceipt | Rejection> => {
+      ): Promise<LegacyMatterReceipt | Rejection> => {
         const policies = packs();
         const origin = null;
-        const priorAsk = store.findAsk(sessionId, origin, input.title, goalId);
-        const family = (ask: NeoAsk | null) =>
-          ask
+        const priorMatter = store.findMatter(sessionId, origin, input.title, goalId);
+        const family = (matter: NeoAsk | null) =>
+          matter
             ? [
-                ...store.listTodos(ask.id),
-                ...store.listChildAsks(ask.id).flatMap((child) => store.listTodos(child.id)),
+                ...store.listTodos(matter.id),
+                ...store.listChildAsks(matter.id).flatMap((child) => store.listTodos(child.id)),
               ]
             : [];
-        const recorded = family(priorAsk);
-        const readScope: NeoTodoPolicyScope = { ask: priorAsk };
+        const recorded = family(priorMatter);
+        const readScope: NeoTodoPolicyScope = { ask: priorMatter };
         const storedScopes = new Map<string, NeoTodoPolicyScope>();
         const recordedRow = (
           todo: (typeof input.todos)[number],
@@ -288,14 +288,16 @@ export function createNeoAskRecordOperations(
           );
         };
         const homeless =
-          priorAsk && priorAsk.status !== 'open' && input.todos.find((todo) => !recordedRow(todo));
-        if (priorAsk && homeless)
+          priorMatter &&
+          priorMatter.status !== 'open' &&
+          input.todos.find((todo) => !recordedRow(todo));
+        if (priorMatter && homeless)
           return {
             ok: true,
-            ask: priorAsk,
-            todos: family(priorAsk),
+            ask: priorMatter,
+            todos: family(priorMatter),
             records: [
-              `ask_settled: ${priorAsk.title} is settled and "${homeless.title}" has no open card in it; nothing was added. Open a new ask for it with a different title, since this title in this turn reaches the settled request.`,
+              `ask_settled: ${priorMatter.title} is settled and "${homeless.title}" has no open card in it; nothing was added. Open a new ask for it with a different title, since this title in this turn reaches the settled request.`,
             ],
           };
         const refused = input.todos
@@ -308,7 +310,7 @@ export function createNeoAskRecordOperations(
           })
           .find((planned) => 'reason' in planned);
         if (refused && 'reason' in refused) return refused.reason;
-        const existing = priorAsk ? store.listFamilyTodos(priorAsk.id) : [];
+        const existing = priorMatter ? store.listFamilyTodos(priorMatter.id) : [];
         const badAfter = input.todos
           .map((todo, index) => {
             const row = recordedRow(todo);
@@ -327,7 +329,7 @@ export function createNeoAskRecordOperations(
         if (badAfter) return { ok: false as const, reason: badAfter };
         const drafts: ((typeof input.todos)[number] & { workerRemotes?: readonly string[] })[] = [];
         for (const todo of input.todos) {
-          if (recordedRow(todo) || (priorAsk && priorAsk.status !== 'open')) {
+          if (recordedRow(todo) || (priorMatter && priorMatter.status !== 'open')) {
             drafts.push(todo);
             continue;
           }
@@ -344,10 +346,10 @@ export function createNeoAskRecordOperations(
           if (placeRefusal) return { ok: false, reason: placeRefusal };
           drafts.push(resolved.value);
         }
-        const current = priorAsk
-          ? store.getAsk(priorAsk.id)
-          : store.findAsk(sessionId, origin, input.title, goalId);
-        if (priorAsk && !current) return { ok: false, reason: 'not_found: no such ask.' };
+        const current = priorMatter
+          ? store.getAsk(priorMatter.id)
+          : store.findMatter(sessionId, origin, input.title, goalId);
+        if (priorMatter && !current) return { ok: false, reason: 'not_found: no such ask.' };
         if (
           input.todos.length &&
           (!current ||
@@ -403,11 +405,11 @@ export function createNeoAskRecordOperations(
           const long = humanCardTooLong(cardText);
           if (long) return { ok: false, reason: long };
         }
-        const ask =
+        const matter =
           current ??
           store.inTransaction(() => {
             const now = Date.now();
-            const opened = store.openAsk({
+            const opened = store.openMatter({
               id: crypto.randomUUID(),
               projectId,
               goalId,
@@ -438,10 +440,10 @@ export function createNeoAskRecordOperations(
             );
             return opened;
           });
-        recorded.push(...family(ask));
+        recorded.push(...family(matter));
         const records: string[] = [];
         const ids: (string | undefined)[] = [];
-        const currentScope = priorAsk?.id === ask.id ? readScope : { ask };
+        const currentScope = priorMatter?.id === matter.id ? readScope : { ask: matter };
         const rows = drafts.map((todo) => recordedRow(todo, currentScope));
         if (drafts.some((todo, index) => !rows[index] && todo.named?.desktopControl === true))
           return DESKTOP_CONTROL_REFUSAL;
@@ -455,7 +457,7 @@ export function createNeoAskRecordOperations(
                 store,
                 sessions,
                 controls,
-                store.getAsk(ask.id)!,
+                store.getAsk(matter.id)!,
                 { ...todo, after },
                 policies
               )
@@ -468,12 +470,12 @@ export function createNeoAskRecordOperations(
           ids.push(row?.id ?? ('todo' in added ? added.todo?.id : undefined));
           if ('records' in added && added.records) records.push(...added.records);
         }
-        const card = store.getQuestion(proposalQuestionId(ask.id));
+        const card = store.getQuestion(proposalQuestionId(matter.id));
         if (card?.state === 'open') records.unshift(proposalCardRecord(card.id));
         return {
           ok: true,
-          ask: store.getAsk(ask.id) ?? ask,
-          todos: family(ask),
+          ask: store.getAsk(matter.id) ?? matter,
+          todos: family(matter),
           ...(records.length ? { records } : {}),
         };
       },
@@ -483,14 +485,14 @@ export function createNeoAskRecordOperations(
     .endAsync('outcome') as (
     input: z.infer<typeof Open>,
     caller: OperationCaller
-  ) => Promise<AskReceipt | Rejection>;
+  ) => Promise<LegacyMatterReceipt | Rejection>;
 
   const recordOutcome = (superpipe({})('neo.matter.outcome') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
       (caller: OperationCaller) =>
         caller.source === 'mcp'
-          ? requireNeoAskSession(caller, isNeoSession)
+          ? requireNeoMatterSession(caller, isNeoSession)
           : {
               reason: {
                 ok: false as const,
@@ -506,14 +508,15 @@ export function createNeoAskRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (ask: NeoAsk, caller: OperationCaller) => requireNeoAskOwner(ask, caller, isNeoSession),
+      (matter: NeoAsk, caller: OperationCaller) =>
+        requireNeoMatterOwner(matter, caller, isNeoSession),
       ['outcome', 'caller'],
       'result:outcome'
     )
     .pipe(
-      (ask: NeoAsk): Gate<NeoAsk> =>
-        ask.focusedSession
-          ? { value: ask }
+      (matter: NeoAsk): Gate<NeoAsk> =>
+        matter.focusedSession
+          ? { value: matter }
           : {
               reason: {
                 ok: false,
@@ -524,10 +527,10 @@ export function createNeoAskRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (ask: NeoAsk, input: z.infer<typeof Outcome>): AskReceipt => ({
+      (matter: NeoAsk, input: z.infer<typeof Outcome>): LegacyMatterReceipt => ({
         ok: true,
-        ask: store.recordAskOutcome(ask.id, input.outcome, Date.now()),
-        todos: store.listTodos(ask.id),
+        ask: store.recordMatterOutcome(matter.id, input.outcome, Date.now()),
+        todos: store.listTodos(matter.id),
       }),
       ['outcome', 'input'],
       'outcome'
@@ -535,12 +538,12 @@ export function createNeoAskRecordOperations(
     .end('outcome') as (
     input: z.infer<typeof Outcome>,
     caller: OperationCaller
-  ) => AskReceipt | Rejection;
+  ) => LegacyMatterReceipt | Rejection;
 
   const setTopic = (superpipe({})('neo.matter.topic') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
-      (caller: OperationCaller) => requireNeoAskSession(caller, isNeoSession),
+      (caller: OperationCaller) => requireNeoMatterSession(caller, isNeoSession),
       'caller',
       'result:outcome'
     )
@@ -550,15 +553,16 @@ export function createNeoAskRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (ask: NeoAsk, caller: OperationCaller) => requireNeoAskOwner(ask, caller, isNeoSession),
+      (matter: NeoAsk, caller: OperationCaller) =>
+        requireNeoMatterOwner(matter, caller, isNeoSession),
       ['outcome', 'caller'],
       'result:outcome'
     )
     .pipe(
-      (ask: NeoAsk, input: z.infer<typeof TopicInput>): AskReceipt => ({
+      (matter: NeoAsk, input: z.infer<typeof TopicInput>): LegacyMatterReceipt => ({
         ok: true,
-        ask: store.setMatterTopic(ask.id, input.topic, Date.now()),
-        todos: store.listTodos(ask.id),
+        ask: store.setMatterTopic(matter.id, input.topic, Date.now()),
+        todos: store.listTodos(matter.id),
       }),
       ['outcome', 'input'],
       'outcome'
@@ -566,12 +570,12 @@ export function createNeoAskRecordOperations(
     .end('outcome') as (
     input: z.infer<typeof TopicInput>,
     caller: OperationCaller
-  ) => AskReceipt | Rejection;
+  ) => LegacyMatterReceipt | Rejection;
 
   const mergeTopic = (superpipe({})('neo.topic.merge') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
-      (caller: OperationCaller) => requireNeoAskSession(caller, isNeoSession),
+      (caller: OperationCaller) => requireNeoMatterSession(caller, isNeoSession),
       'caller',
       'result:merged'
     )
@@ -620,7 +624,7 @@ export function createNeoAskRecordOperations(
       async (
         { todos }: { todos: NeoTodo[] },
         input: MatterSettlementInput
-      ): Promise<AskReceipt | Rejection> => {
+      ): Promise<LegacyMatterReceipt | Rejection> => {
         const failed: string[] = [];
         const stopped: string[] = [];
         const swept = new Map<string, string | null>();
@@ -675,14 +679,14 @@ export function createNeoAskRecordOperations(
     .endAsync('outcome') as (
     input: MatterSettlementInput,
     caller: OperationCaller
-  ) => Promise<AskReceipt | Rejection>;
+  ) => Promise<LegacyMatterReceipt | Rejection>;
 
   const [legacyPropose, legacyOutcome, legacyTopic, legacySettle, merge] = [
     defineRpcAlias({
       name: 'neo.ask.propose',
       description: neoToolDescription('neo.ask.propose'),
       inputSchema: Open,
-      resultSchema: AskResult,
+      resultSchema: LegacyMatterResult,
       policy: {
         safetyClass: 'mutate',
         roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
@@ -693,7 +697,7 @@ export function createNeoAskRecordOperations(
       name: 'neo.ask.outcome',
       description: neoToolDescription('neo.ask.outcome'),
       inputSchema: Outcome,
-      resultSchema: AskResult,
+      resultSchema: LegacyMatterResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async (input, caller) => present(recordOutcome(input, caller)),
     }),
@@ -701,7 +705,7 @@ export function createNeoAskRecordOperations(
       name: 'neo.ask.topic',
       description: neoToolDescription('neo.ask.topic'),
       inputSchema: TopicInput,
-      resultSchema: AskResult,
+      resultSchema: LegacyMatterResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async (input, caller) => present(setTopic(input, caller)),
     }),
@@ -709,7 +713,7 @@ export function createNeoAskRecordOperations(
       name: 'neo.ask.settle',
       description: neoToolDescription('neo.ask.settle'),
       inputSchema: Settle,
-      resultSchema: AskResult,
+      resultSchema: LegacyMatterResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async ({ askId, ...input }, caller) =>
         present(await settle({ ...input, matterId: askId }, caller)),
@@ -729,7 +733,7 @@ export function createNeoAskRecordOperations(
       name: 'neo.matter.propose',
       description: neoToolDescription('neo.matter.propose'),
       inputSchema: Open,
-      resultSchema: matterSchema(AskResult),
+      resultSchema: matterSchema(LegacyMatterResult),
       policy: legacyPropose.policy,
       execute: async (input, caller) => toMatter(await present(await open(input, caller))),
     }),
@@ -738,7 +742,7 @@ export function createNeoAskRecordOperations(
       name: 'neo.matter.outcome',
       description: neoToolDescription('neo.matter.outcome'),
       inputSchema: Outcome.omit({ askId: true }).extend({ matterId: Text }),
-      resultSchema: matterSchema(AskResult),
+      resultSchema: matterSchema(LegacyMatterResult),
       policy: legacyOutcome.policy,
       execute: async ({ matterId, ...input }, caller) =>
         toMatter(await present(await recordOutcome({ ...input, askId: matterId }, caller))),
@@ -748,7 +752,7 @@ export function createNeoAskRecordOperations(
       name: 'neo.matter.topic',
       description: neoToolDescription('neo.matter.topic'),
       inputSchema: TopicInput.omit({ askId: true }).extend({ matterId: Text }),
-      resultSchema: matterSchema(AskResult),
+      resultSchema: matterSchema(LegacyMatterResult),
       policy: legacyTopic.policy,
       execute: async ({ matterId, ...input }, caller) =>
         toMatter(await present(await setTopic({ ...input, askId: matterId }, caller))),
@@ -758,7 +762,7 @@ export function createNeoAskRecordOperations(
       name: 'neo.matter.settle',
       description: neoToolDescription('neo.matter.settle'),
       inputSchema: Settle.omit({ askId: true }).extend({ matterId: Text }),
-      resultSchema: matterSchema(AskResult),
+      resultSchema: matterSchema(LegacyMatterResult),
       policy: legacySettle.policy,
       execute: async (input, caller) => toMatter(await present(await settle(input, caller))),
     }),

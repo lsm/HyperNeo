@@ -72,8 +72,8 @@ describe('Neo as one session', () => {
     }
   };
 
-  const openAsk = (id: string, sessionId: string) =>
-    service.todos.openAsk({
+  const openMatter = (id: string, sessionId: string) =>
+    service.todos.openMatter({
       id,
       projectId: 'web',
       sessionId,
@@ -99,9 +99,9 @@ describe('Neo as one session', () => {
   });
 
   test('m393 moves what holders own and is live to root, and a rerun changes nothing', () => {
-    openAsk('open', holder);
-    service.todos.settleMatter(openAsk('settled', holder), 'done', 'Shipped', 2);
-    openAsk('mine', root);
+    openMatter('open', holder);
+    service.todos.settleMatter(openMatter('settled', holder), 'done', 'Shipped', 2);
+    openMatter('mine', root);
     migrateHolderOwnership();
     migrateHolderOwnership();
     expect(owners('neo_matters', 'session_id')).toEqual({
@@ -112,7 +112,7 @@ describe('Neo as one session', () => {
   });
 
   test('root works a moved ask and its failed todo reaches root on Neo’s list', async () => {
-    openAsk('open', holder);
+    openMatter('open', holder);
     migrateHolderOwnership();
     const invoke = (name: string, input: unknown, as: OperationCaller) =>
       invokeOperation(createOperationRegistry(createNeoOperations(service)), name, input, as);

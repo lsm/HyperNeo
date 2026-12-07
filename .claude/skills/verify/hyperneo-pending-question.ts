@@ -76,7 +76,7 @@ try {
   }
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId: root, projectId: null, kind: 'neo' });
   const anchor = Date.now() - 1000;
-  service.todos.openAsk({ id: askId, sessionId: root, projectId: null, originMessageId: null, title: 'Choose destination', request: 'Pick a destination', createdAt: anchor });
+  service.todos.openMatter({ id: askId, sessionId: root, projectId: null, originMessageId: null, title: 'Choose destination', request: 'Pick a destination', createdAt: anchor });
   const todo = service.todos.addTodo(todoId, askId, { title: 'Choose destination', doneWhen: 'Destination selected', instruction: 'Ask for a destination.', check: null, named: null }, anchor);
   service.todoSessions.create(todoId, { verb: 'send', ref });
   service.todoSessions.recordRef(todoId, ref, anchor);

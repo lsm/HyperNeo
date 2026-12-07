@@ -83,7 +83,7 @@ describe('Runtime runner commits before external effects', () => {
         };
       },
     });
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',

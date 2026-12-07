@@ -6,7 +6,7 @@ import { getNeoPackPreference } from '../../lib/neo/preferences.ts';
 import { SESSION_REUSE_VALUES } from '../../lib/neo/session-reuse.ts';
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
 
-export function mergeAskDesktopApps(
+export function mergeMatterDesktopApps(
   held: readonly NeoDesktopApp[],
   apps: readonly NeoDesktopApp[]
 ): NeoDesktopApp[] {
@@ -108,7 +108,7 @@ class NeoMatterInputs {
   claimNeoInputMatter(input: NeoMatterInputClaim): string | { reason: string } {
     const store = new NeoAskTodoRepository(this.db);
     const owner =
-      store.findAsk(input.sessionId, input.messageId, null)?.id ??
+      store.findMatter(input.sessionId, input.messageId, null)?.id ??
       this.matterOwner(input.sessionId, input.messageId);
     if (owner) return owner;
     const target = input.matterId ? store.getAsk(input.matterId) : null;
@@ -119,7 +119,7 @@ class NeoMatterInputs {
     const now = Date.now();
     const matterId =
       input.matterId ??
-      store.openAsk({
+      store.openMatter({
         id: crypto.randomUUID(),
         projectId: null,
         sessionId: input.sessionId,
@@ -138,10 +138,10 @@ class NeoMatterInputs {
     return matterId;
   }
 
-  addAskDesktopApps(id: string, apps: readonly NeoDesktopApp[], now: number): boolean {
+  addMatterDesktopApps(id: string, apps: readonly NeoDesktopApp[], now: number): boolean {
     const ask = new NeoAskTodoRepository(this.db).getAsk(id);
     if (!ask || ask.status !== 'open') return false;
-    const scope = mergeAskDesktopApps(ask.desktopApps ?? [], apps);
+    const scope = mergeMatterDesktopApps(ask.desktopApps ?? [], apps);
     this.db
       .prepare(
         "UPDATE neo_matters SET desktop_apps = ?, updated_at = ? WHERE id = ? AND status = 'open'"
@@ -161,5 +161,5 @@ export const neoMatterInputWrites = defineRepositoryOp(
   'neo.matterInputs.write',
   'write',
   NeoMatterInputs,
-  ['claimNeoInputMatter', 'addAskDesktopApps']
+  ['claimNeoInputMatter', 'addMatterDesktopApps']
 );

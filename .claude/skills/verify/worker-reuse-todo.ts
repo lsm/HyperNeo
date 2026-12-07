@@ -11,7 +11,7 @@ export function queueNextTodo(db: Database, work: { ref: WorkRef; place: Place }
   const now = Date.now();
   const todos = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({ id: 'compact-ask', projectId: null, sessionId, originMessageId: null, title: 'Reuse worker', request: 'Run the fixture', createdAt: now });
+  todos.openMatter({ id: 'compact-ask', projectId: null, sessionId, originMessageId: null, title: 'Reuse worker', request: 'Run the fixture', createdAt: now });
   const add = (id: string, instruction: string) =>
     todos.addTodo(id, 'compact-ask', { approvedAt: now, dependsOn: [], title: id, doneWhen: 'Settled', check: null, instruction, named: null }, now);
   add('compact-first', 'Synthetic first todo');

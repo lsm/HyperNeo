@@ -7,6 +7,7 @@ import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/oper
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import type { NeoAskEntry, NeoTodoEntry } from '../../../packages/shared/src/types/neo-ask.ts';
 
@@ -19,6 +20,7 @@ mkdirSync(join(run, 'evidence'), { recursive: true });
 const evidence: unknown[] = [];
 const sender = 'neo:10000000-0000-4000-8000-000000000003';
 const ids: Record<string, string> = {};
+const discussionOutcome = 'Synthetic discussion decision';
 const network = globalThis.fetch;
 globalThis.fetch = (() => { throw new Error('External HTTP is disabled'); }) as typeof fetch;
 try {
@@ -54,9 +56,23 @@ try {
         db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', '/tmp', '2026-11-07T00:00:00Z', '2026-11-07T00:00:00Z', 'active', '{\"queryMode\":\"manual\"}', '{}')").run(sender);
         new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
         const labelled = await call('neo.matter.propose', { title: 'Synthetic screen time', sourcePlan: null, request: 'Synthetic request', topic: ' 家长控制 ' });
-        const plain = await call('neo.matter.propose', { title: 'Synthetic inbox', sourcePlan: null, request: 'Synthetic request' });
+        const draft = { title: 'Synthetic inbox', sourcePlan: null, request: 'Synthetic request' };
+        const plain = await call('neo.matter.propose', draft);
         assert.equal(labelled.matter.topic, '家长控制');
         assert.equal(plain.matter.topic, null);
+        const repeated = await call('neo.matter.propose', draft);
+        assert.deepEqual(repeated, plain);
+        new NeoAskTodoRepository(db).focusMatter(plain.matter.id, {
+          adapter: 'hyperneo',
+          id: 'synthetic-discussion',
+          name: 'Discussion',
+          label: 'Discussion',
+          provider: 'Anthropic',
+          link: '/session/synthetic-discussion',
+        }, Date.now());
+        const discussion = await call('neo.matter.outcome', { matterId: plain.matter.id, outcome: discussionOutcome });
+        assert.equal(discussion.matter.outcome, discussionOutcome);
+        assert.equal(discussion.matter.status, 'open');
         const tooLong = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic long', sourcePlan: null, request: 'Synthetic request', topic: 'Thirteen char' } });
         evidence.push({ phase, name: 'neo.matter.propose', refused: tooLong.content[0].text });
         assert.equal(tooLong.isError, true);
@@ -109,6 +125,11 @@ try {
 
       type MatterTodo = Omit<NeoTodoEntry, 'askId'> & { matterId: string };
       type MatterEntry = Omit<NeoAskEntry, 'ask' | 'todos'> & { matter: NeoAskEntry['ask']; todos: MatterTodo[] };
+      const legacyDiscussion = await rpc<{ ok: true; entry: NeoAskEntry }>('neo.ask.read', { askId: ids.plain });
+      const matterDiscussion = await rpc<{ ok: true; entry: MatterEntry }>('neo.matter.read', { matterId: ids.plain });
+      assert.equal(legacyDiscussion.entry.ask.outcome, discussionOutcome);
+      assert.deepEqual(matterDiscussion.entry.matter, legacyDiscussion.entry.ask);
+      evidence.push({ phase, legacyDiscussion, matterDiscussion });
       const legacy = await rpc<{ ok: true; entry: NeoAskEntry }>('neo.ask.read', { askId: ids.finished });
       const current = await rpc<{ ok: true; entry: MatterEntry }>('neo.matter.read', { todoId: ids.todo });
       assert.equal(legacy.ok, true);
@@ -138,5 +159,5 @@ try {
       await app.cleanup();
     }
   }
-  console.log(`PASS: topic writes and validation, both RPC shapes for read, doneTodos and history, and snapshot topics across restart. Evidence: ${run}/evidence/ask-topics.json`);
+  console.log(`PASS: proposal reuse, focused outcome, topic writes and validation, and both RPC read shapes across restart. Evidence: ${run}/evidence/ask-topics.json`);
 } finally { globalThis.fetch = network; writeFileSync(join(run, 'evidence/ask-topics.json'), JSON.stringify(evidence, null, 2)); }

@@ -53,7 +53,7 @@ describe('todo place and nudge admission', () => {
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -124,7 +124,7 @@ describe('projectNeoMatterEntries', () => {
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
     const open = (id: string, parentId?: string) =>
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',

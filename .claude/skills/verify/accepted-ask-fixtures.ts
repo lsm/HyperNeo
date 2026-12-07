@@ -6,9 +6,9 @@ export function seedHistoricalAsk(
   sessionId: string,
   input: { title: string; request: string; goalId?: string | null; projectId?: string | null }
 ) {
-  const prior = store.findAsk(sessionId, null, input.title, input.goalId ?? null);
+  const prior = store.findMatter(sessionId, null, input.title, input.goalId ?? null);
   if (prior) return prior;
-  return store.openAsk({ id: crypto.randomUUID(), sessionId, projectId: input.projectId ?? null, goalId: input.goalId ?? null, originMessageId: null, title: input.title, request: input.request, createdAt: Date.now() });
+  return store.openMatter({ id: crypto.randomUUID(), sessionId, projectId: input.projectId ?? null, goalId: input.goalId ?? null, originMessageId: null, title: input.title, request: input.request, createdAt: Date.now() });
 }
 
 export function acceptProposalFixture(store: NeoAskTodoRepository, askId: string) {

@@ -71,7 +71,7 @@ async function setup() {
     new InternalEventBus<DaemonInternalEventMap>()
   );
   service.repo.reserveBinding({ sessionId: 'neo', projectId: null, kind: 'neo' });
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,

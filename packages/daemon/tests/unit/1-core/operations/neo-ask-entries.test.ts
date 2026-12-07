@@ -273,7 +273,7 @@ describe('projectNeoMatterEntries', () => {
     );
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    const opened = store.openAsk({
+    const opened = store.openMatter({
       id: 'ask',
       projectId: 'p',
       sessionId: 'neo',
@@ -318,7 +318,7 @@ describe('projectNeoMatterEntries', () => {
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    const opened = store.openAsk({
+    const opened = store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -397,7 +397,7 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    const opened = store.openAsk({
+    const opened = store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -640,7 +640,7 @@ describe('NeoTodoSessionRepository.readLinks', () => {
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'a',
       projectId: null,
       sessionId: 'neo',
@@ -671,7 +671,7 @@ describe('NeoTodoSessionRepository.readLinks', () => {
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'a',
       projectId: null,
       sessionId: 'neo',
@@ -753,7 +753,7 @@ describe('neoWorkCounts', () => {
       cardTodo: string | null = null,
       text = 'Which one?'
     ) => {
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',

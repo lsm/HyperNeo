@@ -44,7 +44,7 @@ try {
   const db = app.db.getDatabase();
   const asks = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  asks.openAsk({ id: 'goal-ask', projectId: null, sessionId, originMessageId: 'm-goal-ask', title: 'Ship the widget installer', request: 'Ship the widget installer', createdAt: Date.now() });
+  asks.openMatter({ id: 'goal-ask', projectId: null, sessionId, originMessageId: 'm-goal-ask', title: 'Ship the widget installer', request: 'Ship the widget installer', createdAt: Date.now() });
   db.prepare('UPDATE neo_matters SET goal_id = ? WHERE id = ?').run(goalId, 'goal-ask');
   const seed = (id: string, title: string) => {
     db.prepare('INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, goalId, title, `${title} is merged`, `Do: ${title}.`, Date.now());

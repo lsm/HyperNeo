@@ -16,7 +16,7 @@ export class NeoGoalAskLink {
   }
 
   linkAsk(askId: string, goalId: string, owner: string): void {
-    if (this.goalAskProblem(askId, owner) || !this.asks.linkAskGoal(askId, goalId, Date.now()))
+    if (this.goalAskProblem(askId, owner) || !this.asks.linkMatterGoal(askId, goalId, Date.now()))
       throw new Error('The ask changed before the goal was created');
   }
 }

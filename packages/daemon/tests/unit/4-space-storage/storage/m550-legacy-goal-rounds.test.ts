@@ -26,7 +26,7 @@ function setup() {
       )
       .run(id, id, JSON.stringify(config));
   const ask = (goalId: string, status: 'open' | 'done' = 'open') => {
-    const opened = asks.openAsk({
+    const opened = asks.openMatter({
       id: crypto.randomUUID(),
       goalId,
       sessionId: 'neo:root',

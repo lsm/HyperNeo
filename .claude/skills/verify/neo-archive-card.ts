@@ -51,8 +51,8 @@ try {
   await sdk.instance.connect(b); await client.connect(a); await transport.initialize();
   const refs = Object.values(sessions).map((id) => ({ adapter: 'hyperneo', id }));
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({ id: 'cleanup', sessionId: root, projectId: null, originMessageId: null, title: 'Clean up old sessions', request: 'Archive the old sessions', createdAt: Date.now() });
-  const busy = store.openAsk({ id: 'busy', sessionId: root, projectId: null, originMessageId: null, title: 'Fix the loader', request: 'Fix the loader', createdAt: Date.now() });
+  store.openMatter({ id: 'cleanup', sessionId: root, projectId: null, originMessageId: null, title: 'Clean up old sessions', request: 'Archive the old sessions', createdAt: Date.now() });
+  const busy = store.openMatter({ id: 'busy', sessionId: root, projectId: null, originMessageId: null, title: 'Fix the loader', request: 'Fix the loader', createdAt: Date.now() });
   const todo = store.addTodo('busy-todo', busy.id, { title: 'Fix the loader', doneWhen: 'Merged', instruction: null, named: null, check: null }, Date.now());
   store.updateTodo(todo, { state: 'doing' }, Date.now());
   new NeoTodoSessionRepository(app.db.getDatabase()).bind(todo.id, refs[2], Date.now());

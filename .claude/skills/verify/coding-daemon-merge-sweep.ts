@@ -117,7 +117,7 @@ try{
    rejectSignoff = false;
    const store = new NeoAskTodoRepository(db);
    db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(root,run);
-   store.openAsk({ id: 'plan-ask', projectId: null, sessionId: root, originMessageId: null,
+   store.openMatter({ id: 'plan-ask', projectId: null, sessionId: root, originMessageId: null,
      title: 'Implement the design', request: 'Implement after sign-off', createdAt: tick });
    const plan = store.addTodo('plan', 'plan-ask', {
      title: 'Design work', doneWhen: 'Design PR merges', instruction: 'Write the design',
@@ -448,7 +448,7 @@ try{
    }) as typeof db.prepare;
    rejectSignoff = false;
    const store = new NeoAskTodoRepository(db);
-   store.openAsk({ id: 'review-ask', sessionId: root, projectId: null,
+   store.openMatter({ id: 'review-ask', sessionId: root, projectId: null,
      originMessageId: null, title: 'Synthetic review', request: 'Review', createdAt: 1 });
    const todo = store.addTodo('review-todo', 'review-ask', { title: 'Synthetic change',
      instruction: 'Build', named: null, doneWhen: 'Merged',
@@ -555,7 +555,7 @@ try{
  } else if (linkedIssue) {
    const mirrorHome = linkedCrossRepo ? 'synthetic/mirror-a' : 'synthetic/merge';
    const store = new NeoAskTodoRepository(db);
-   store.openAsk({ id: 'mirror-ask', projectId: null, sessionId: 'synthetic', originMessageId: null,
+   store.openMatter({ id: 'mirror-ask', projectId: null, sessionId: 'synthetic', originMessageId: null,
      title: 'Mirrored plan', request: 'Work', createdAt: 1 });
    store.addTodo('mirror-todo', 'mirror-ask', { title: 'Step', instruction: 'Work', named: null,
      doneWhen: 'Merged', check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } } }, 2, mirrorHome);

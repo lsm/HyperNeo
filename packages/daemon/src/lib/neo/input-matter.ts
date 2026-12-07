@@ -30,10 +30,10 @@ function quotedMessageMatterId(
   sessionId: string,
   replyTo: Pick<NeoReplyTo, 'id' | 'author'>
 ): string | null {
-  if (replyTo.author === 'user') return store.findAsk(sessionId, replyTo.id, null)?.id ?? null;
+  if (replyTo.author === 'user') return store.findMatter(sessionId, replyTo.id, null)?.id ?? null;
   const told = reads.publication(replyTo.id);
   const origin =
-    told?.askOrigin && store.findAsk(told.askOrigin.sessionId, told.askOrigin.messageId, null);
+    told?.askOrigin && store.findMatter(told.askOrigin.sessionId, told.askOrigin.messageId, null);
   return told?.cardReply?.askId ?? origin?.id ?? null;
 }
 
@@ -132,7 +132,7 @@ export async function resolveNeoInputMatter(
       human.replyTo?.kind === 'message'
         ? quotedMessageMatterId(store, reads, sessionId, human.replyTo)
         : (reply?.ask?.id ?? null),
-    originMatter: store.findAsk(sessionId, messageId, null),
+    originMatter: store.findMatter(sessionId, messageId, null),
     boundMatterId: await store.findInputMatter(sessionId, messageId),
     target: request.matterId ? store.getAsk(request.matterId) : null,
   };

@@ -61,7 +61,7 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
     const prs = new CodingTodoPrRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask-1',
       title: 'Cache layer',
       request: 'Build the cache layer',

@@ -103,7 +103,7 @@ describe('Neo daemon notes', () => {
 
   test('a stalled-ask note waits for the digest as a system input and a finished todo adds no note', async () => {
     const now = Date.now();
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'stalled-synthetic',
       sessionId: rootId,
       projectId: null,
@@ -156,7 +156,7 @@ describe('Neo daemon notes', () => {
 
   test('the last todo finishing sends no standalone wake', async () => {
     const now = Date.now();
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'finished-synthetic',
       sessionId: rootId,
       projectId: null,
@@ -256,7 +256,7 @@ describe('Neo daemon notes', () => {
     async (kind) => {
       const now = Date.now();
       const ref = { adapter: 'hyperneo', id: 'discussion' };
-      const ask = service.todos.openAsk({
+      const ask = service.todos.openMatter({
         id: 'focused-ask',
         projectId: null,
         sessionId: rootId,
@@ -266,7 +266,7 @@ describe('Neo daemon notes', () => {
         createdAt: now,
       });
       if (kind !== 'heartbeat')
-        service.todos.focusAsk(
+        service.todos.focusMatter(
           ask.id,
           {
             ...ref,
@@ -386,7 +386,7 @@ describe('Neo daemon notes', () => {
     const now = Date.now();
     const before = now - 60_000;
     const ref = { adapter: 'hyperneo', id: 'replayed-worker' };
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'upgrade-ask',
       projectId: null,
       sessionId: rootId,
@@ -435,7 +435,7 @@ describe('Neo daemon notes', () => {
     expect(told()).toHaveLength(1);
     expect(told()[0]).toContain('Previously handled 19');
     workerStatus = 'done';
-    service.todos.focusAsk(
+    service.todos.focusMatter(
       ask.id,
       {
         ...ref,

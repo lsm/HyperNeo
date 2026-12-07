@@ -41,7 +41,7 @@ async function setup(kind: 'pr_merged' | 'issue_closed' = 'pr_merged', marked = 
   createTables(db);
   const repo = new CodingTodoPrRepository(db),
     store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'synthetic',
     projectId: null,

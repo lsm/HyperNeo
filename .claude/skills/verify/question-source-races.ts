@@ -23,7 +23,7 @@ try {
   db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES ('synthetic-neo','Synthetic Neo',?,'2026-10-24T00:00:00Z','2026-10-24T00:00:00Z','active','{}','{}')`).run(join(run, 'workspace'));
   new NeoRepository(db).reserveBinding({ sessionId: 'synthetic-neo', projectId: null, kind: 'neo' });
   const store = new NeoAskTodoRepository(db);
-  for (const id of ['link-ask', 'race-ask']) store.openAsk({ id, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: id, request: 'Synthetic source verification', createdAt: 1 });
+  for (const id of ['link-ask', 'race-ask']) store.openMatter({ id, sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: id, request: 'Synthetic source verification', createdAt: 1 });
   const ref = { adapter: 'claude-desktop', id: 'synthetic-source' };
   const summary = { ok: true, value: { ref, title: 'Remote review worker', place: { machine: 'local', name: 'Synthetic' }, status: 'stopped', lastActivityAt: 1, remoteLink: 'https://claude.ai/code/synthetic-bridge' } };
   let delayed = false, entered!: () => void, release!: () => void;

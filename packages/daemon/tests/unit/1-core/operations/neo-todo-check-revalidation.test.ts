@@ -24,7 +24,7 @@ function setup(result: NeoTodoCheckResult = merged, judgement?: NeoTodoJudgement
   createTables(db);
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',

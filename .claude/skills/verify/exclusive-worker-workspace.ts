@@ -392,7 +392,7 @@ try {
   );
   new NeoRepository(db).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db);
-  const ask = todos.openAsk({
+  const ask = todos.openMatter({
     id: 'exclusive-cleanup-ask',
     sessionId: neo,
     projectId: null,

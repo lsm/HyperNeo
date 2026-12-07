@@ -126,7 +126,7 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
     ref,
     seedTodo: () => {
       const store = new NeoAskTodoRepository(db);
-      store.openAsk({
+      store.openMatter({
         id: 'synthetic-ask',
         title: 'Queue follow-ups',
         request: 'Synthetic queue proof',

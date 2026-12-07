@@ -67,7 +67,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   const at = Date.now();
-  store.openAsk({ id: 'ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Stale facts', request: 'Let facts retire a card', createdAt: at });
+  store.openMatter({ id: 'ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Stale facts', request: 'Let facts retire a card', createdAt: at });
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'facts.txt') } };
   const previous = store.addTodo('previous', 'ask', { title: 'Previous worker task', doneWhen: 'Reported', check, instruction: null, named: null }, at);
   store.updateTodo(previous, { state: 'done' }, at + 1);
@@ -172,7 +172,7 @@ exit 1
     const url = 'https://github.com/example/project/pull/78';
     const head = 'a'.repeat(40);
     const retireWhen = { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } };
-    store.openAsk({ id: 'merge', sessionId: owner, projectId: null, originMessageId: null, title: 'Merge the project change', request: 'Track the pull request', createdAt: at });
+    store.openMatter({ id: 'merge', sessionId: owner, projectId: null, originMessageId: null, title: 'Merge the project change', request: 'Track the pull request', createdAt: at });
     const tracked = store.addTodo('tracked', 'merge', { title: 'Track project change', doneWhen: 'Merged', check: retireWhen, instruction: null, named: null }, at);
     const tracking = new CodingTodoPrRepository(db);
     const pr = { url, head, state: 'OPEN', checks: 'passing', review: 'approved', title: 'Project change', blockers: [] } as const;

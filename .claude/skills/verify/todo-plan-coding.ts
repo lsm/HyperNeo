@@ -71,7 +71,7 @@ try {
   };
   const complete = async (number: number, plan: boolean) => {
     const askId = `ask-${number}`;
-    store.openAsk({
+    store.openMatter({
       id: askId, projectId: null, sessionId: owner, originMessageId: null,
       title: 'Synthetic work', request: 'Record the PR', createdAt: 1,
     });
@@ -87,7 +87,7 @@ try {
 
   const overridden = await complete(1, false);
   assert.equal(overridden.ok, true, JSON.stringify(overridden));
-  store.openAsk({
+  store.openMatter({
     id: 'ask-2', projectId: null, sessionId: owner, originMessageId: null,
     title: 'Synthetic work', request: 'Record the PR', createdAt: 1,
   });

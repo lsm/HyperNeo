@@ -75,7 +75,7 @@ db.exec(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at
 new NeoRepository(db).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
 const asks = new NeoAskTodoRepository(db);
 for (const id of ['synthetic-ask', 'synthetic-ask-many', 'synthetic-ask-detailed', 'synthetic-ask-bad', 'synthetic-ask-raw', 'synthetic-ask-invalid', 'synthetic-ask-numeric', 'synthetic-ask-ambiguous'])
-  asks.openAsk({
+  asks.openMatter({
     id,
     projectId: null,
     sessionId: neo,

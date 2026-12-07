@@ -53,7 +53,7 @@ beforeEach(() => {
   runMigrations(db, () => {});
   createTables(db);
   store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask-proof',
     projectId: null,
     sessionId: 'neo-proof',

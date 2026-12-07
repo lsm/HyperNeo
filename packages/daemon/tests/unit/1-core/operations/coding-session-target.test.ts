@@ -24,7 +24,7 @@ function setup() {
   prepareCodingTodoStorage(db);
   const todos = new NeoAskTodoRepository(db);
   for (const id of ['feature', 'other', 'third', 'fourth'])
-    todos.openAsk({
+    todos.openMatter({
       id,
       projectId: null,
       sessionId: 'neo',

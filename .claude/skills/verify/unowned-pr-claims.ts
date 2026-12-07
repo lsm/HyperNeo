@@ -128,7 +128,7 @@ try {
   assert.deepEqual(raised, [1, 2, 3].map((number) => `coding.pr_unowned ${repo}#${number}`));
   assert.deepEqual(unowned(), [], 'A refused wake admits nothing');
   const store = new NeoAskTodoRepository(app!.db.getDatabase());
-  store.openAsk({ id: 'claims', sessionId: root, projectId: null, originMessageId: null,
+  store.openMatter({ id: 'claims', sessionId: root, projectId: null, originMessageId: null,
     title: 'Synthetic claims', request: 'Build', createdAt: now });
   store.addTodo('linked', 'claims', { title: 'Linked work', instruction: 'Build', doneWhen: 'Merged',
     check: { pack: 'coding', kind: 'pr_merged', params: { urls: [] } }, named: null }, now);

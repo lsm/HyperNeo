@@ -124,7 +124,7 @@ try {
   };
   const onTodo = (ref: { adapter: string; id: string }, title: string) => {
     const askId = crypto.randomUUID();
-    store.openAsk({
+    store.openMatter({
       id: askId,
       sessionId: 'synthetic-neo',
       projectId: null,

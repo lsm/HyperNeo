@@ -27,7 +27,7 @@ const prepare=db.prepare.bind(db),call=gateway.call.bind(gateway),replay=gateway
 const root='neo:10000000-0000-4000-8000-000000009078',report='Full settlement activation report 🦊\n'.repeat(15000).trim();
 let watch=false,held=false,mainSql=0,notices=0,tableEvents=0,lockNext=false,reached=()=>{},beforeWrite=(_method:string,_args:unknown[])=>{},onStop=async(_id:string)=>{};
 const calls:string[]=[],commands:string[]=[],refused=new Set<string>();
-db.prepare=((sql:string)=>{if(watch && /neo_matters|neo_todos|neo_questions|neo_todo_sessions/.test(sql) && new Error().stack?.includes('/lib/neo/ask-record-operations.ts:')){mainSql++;throw new Error('Main-thread settlement SQL');}return prepare(sql);}) as typeof db.prepare;
+db.prepare=((sql:string)=>{if(watch && /neo_matters|neo_todos|neo_questions|neo_todo_sessions/.test(sql) && new Error().stack?.includes('/lib/neo/matter-record-operations.ts:')){mainSql++;throw new Error('Main-thread settlement SQL');}return prepare(sql);}) as typeof db.prepare;
 gateway.call=(async(op,method,...args)=>{
  if(op.name==='neo.matterSettlementWrites'){
   commands.push(method);const traced=watch;watch=false;try{beforeWrite(method,args);}finally{watch=traced;}
@@ -48,7 +48,7 @@ type Receipt={ok:false;reason:string}|{ok:true;ask:NeoAsk;todos:NeoTodo[];record
 const settle=(askId:string,status:'done'|'dropped'='dropped')=>hub.request<Receipt>('operation.invoke',{name:'neo.ask.settle',input:{askId,status,outcome:'Explicitly ended'}});
 const visible=(askId:string)=>hub.request<{ok:true;entry:{ask:NeoAsk;todos:NeoTodo[];questions:unknown[];doneCount:number}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
 const stable=async(askId:string)=>{const {entry}=await visible(askId);return {ask:entry.ask,todos:entry.todos.map(({id,state,report,reason,evidence})=>({id,state,report,reason,evidence})),questions:entry.questions};};
-const ask=(id:string,parentId:string|null=null)=>store.openAsk({id,parentId,projectId:null,sessionId:root,originMessageId:null,title:id,sourcePlan: null, request:'Keep full work',createdAt:1});
+const ask=(id:string,parentId:string|null=null)=>store.openMatter({id,parentId,projectId:null,sessionId:root,originMessageId:null,title:id,sourcePlan: null, request:'Keep full work',createdAt:1});
 const seed=(id:string,askId:string,adopted=false)=>{
  store.addTodo(id,askId,{ approvedAt: 1,title:id,doneWhen:'Observed outcome',check:null,instruction:'Observe the synthetic outcome',named:null},1);
  store.updateTodo(store.getTodo(id)!,{state:'doing',report,reason:'Prior diagnostic'},2);

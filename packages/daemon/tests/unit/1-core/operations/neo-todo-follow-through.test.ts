@@ -37,7 +37,7 @@ function world(packs: NeoPack[] = []) {
     ['ask', 'm1'],
     ['tracked', 'neo-track:session:tracked'],
   ])
-    store.openAsk({
+    store.openMatter({
       id,
       projectId: null,
       sessionId: 'neo',
@@ -231,7 +231,7 @@ describe('a doing todo never sits idle without someone on it', () => {
     const todo = w.add();
     await w.runner.start(todo.id);
     const ref = w.sessions.readRef(todo.id)!;
-    w.store.focusAsk(
+    w.store.focusMatter(
       todo.askId,
       { ...ref, name: null, label: 'Focused conversation', provider: 'claude', link: null },
       Date.now()

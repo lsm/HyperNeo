@@ -66,7 +66,7 @@ try {
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
   const hour = 3_600_000, now = Date.now(), age = 2 * hour;
-  store.openAsk({ id: 'busy', sessionId, projectId: null, originMessageId: null, title: 'Busy ask', request: 'Synthetic', createdAt: now - age });
+  store.openMatter({ id: 'busy', sessionId, projectId: null, originMessageId: null, title: 'Busy ask', request: 'Synthetic', createdAt: now - age });
   for (const id of ['stuck', 'other']) {
     store.addTodo(id, 'busy', { title: id, doneWhen: 'Observed', check: null, instruction: null, named: null }, now - age);
     store.commitState(id, id === 'stuck' ? { state: 'blocked', blockedBy: 'stalled' } : { state: 'doing' }, now - age, { state: 'no_opinion' });

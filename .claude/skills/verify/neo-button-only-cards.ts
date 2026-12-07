@@ -109,7 +109,7 @@ try {
   evidence.push({ name: 'standalone retirement', stranger, held, refused, released, retired });
   console.log('PASS: standalone hold and retire receipts carry the owner; strangers and retirement while held are refused.');
   const askId = 'synthetic-ask';
-  store.openAsk({
+  store.openMatter({
     id: askId, sessionId, title: 'Synthetic choices', request: 'Review the choices',
     projectId: null, originMessageId: null, createdAt: Date.now(),
   });
@@ -129,7 +129,7 @@ try {
   await codex.open(codexId);
   const legacyCodex = 'legacy-codex';
   const legacyCodexAsk = neoDerivedId(`codex-setup:${legacyCodex}`);
-  store.openAsk({
+  store.openMatter({
     id: legacyCodexAsk, sessionId, projectId: null, originMessageId: null,
     title: 'Legacy Codex setup', request: 'Approve setup.', createdAt: Date.now(),
   });

@@ -161,7 +161,7 @@ describe('neo.message.send replyTo', () => {
       gateway: gatewayFor(mailbox.db),
     } as unknown as Database;
     store = new NeoAskTodoRepository(mailbox.db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: 'c1',
       sessionId: root,

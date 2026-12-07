@@ -521,7 +521,7 @@ test('Front gets the complete quoted question with its options and references', 
   const id = crypto.randomUUID();
   const askId = crypto.randomUUID();
   const questionId = crypto.randomUUID();
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: askId,
     projectId: null,
     sessionId: root,
@@ -2783,7 +2783,7 @@ test('retry gives Neo the quoted question and leaves it open', async () => {
   const originalId = crypto.randomUUID();
   const askId = crypto.randomUUID();
   const questionId = crypto.randomUUID();
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: askId,
     projectId: null,
     sessionId: root,

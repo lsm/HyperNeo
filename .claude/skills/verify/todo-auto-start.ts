@@ -147,7 +147,7 @@ const refresh = async () => {
   throw new Error('Driver refresh did not complete');
 };
 const ask = (id: string) =>
-  store.openAsk({
+  store.openMatter({
     id,
     title: id,
     sourcePlan: null,

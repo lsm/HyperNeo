@@ -30,7 +30,7 @@ describe('Data-only atomic ask settlement', () => {
     gateway.onChanges = (events) => {
       changes.push(...events.map((event) => event.table));
     };
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -80,7 +80,7 @@ describe('Data-only atomic ask settlement', () => {
       .map((ask) => ({ ask, todos: store.listTodos(ask.id), cards: store.listQuestions(ask.id) })),
   });
   const child = () =>
-    store.openAsk({
+    store.openMatter({
       id: 'child',
       parentId: 'ask',
       projectId: null,
@@ -233,7 +233,7 @@ describe('Data-only atomic ask settlement', () => {
     });
   });
   test('an empty ask announces only its header change', async () => {
-    store.openAsk({
+    store.openMatter({
       id: 'empty',
       projectId: null,
       sessionId: 'neo',

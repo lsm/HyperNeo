@@ -46,7 +46,7 @@ function setup(
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -549,7 +549,7 @@ describe('coding todo PR ownership through add and edit', () => {
     const { db, store, call } = setup();
     try {
       store.addTodo('old', 'ask', draft([url(2)]), 1);
-      store.openAsk({
+      store.openMatter({
         id: 'other',
         projectId: null,
         sessionId: 'neo',

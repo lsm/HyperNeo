@@ -30,7 +30,7 @@ function setup(
   const jobs = new JobQueueRepository(db);
   const goal = goals.create('neo:root', { title: 'Ten paying users' }, 1);
   if (withAsk) {
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       goalId: goal.id,
       projectId: null,

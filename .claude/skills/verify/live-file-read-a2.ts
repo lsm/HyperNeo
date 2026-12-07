@@ -59,7 +59,7 @@ try {
   assert(new NeoPublicationRepository(db).append({ conversationId, publicationId, shortText: 'Read the report', fullText: 'Read `report.md`.', links: [] }).accepted);
   await waitForSdkBodyCopy(db);
   const work = new NeoAskTodoRepository(db);
-  work.openAsk({ id: 'ask', projectId: null, sessionId: neoId, originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+  work.openMatter({ id: 'ask', projectId: null, sessionId: neoId, originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
   work.addTodo('todo', 'ask', { title: 'Read `report.md`', doneWhen: '', check: null, instruction: '', named: null }, 1);
   const sessions = new NeoTodoSessionRepository(db);
   sessions.create('todo', { verb: 'start', adapter: 'hyperneo', place: { machine: 'local', name: 'Synthetic', folder: workspace } });

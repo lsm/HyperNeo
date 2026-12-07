@@ -30,7 +30,7 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
   service.packs = () => [];
   try {
     const store = service.todos;
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       sessionId: 'neo',
       projectId: null,
@@ -123,7 +123,7 @@ function fixture(path = ':memory:') {
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -715,7 +715,7 @@ test('merge approval operations enforce the tracked head and retire without cons
     retireWhen: check,
   };
   try {
-    store.openAsk({
+    store.openMatter({
       id: 'pr-matter',
       sessionId: 'neo',
       projectId: null,

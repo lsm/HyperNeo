@@ -19,7 +19,7 @@ function setup() {
   createTables(db);
   runMigrations(db, () => {});
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: owner.sessionId!,
     originMessageId: human1,

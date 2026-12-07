@@ -31,7 +31,7 @@ try {
   for (const id of [root, worker]) db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic worker', ?, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z', 'active', '{}', '{}')").run(id, run);
   const store = new NeoAskTodoRepository(db);
   for (const id of ['open', 'closed', 'foreign']) {
-    const ask = store.openAsk({ id, sessionId: id === 'foreign' ? worker : root, projectId: null, originMessageId: null, title: 'Synthetic ask', request: 'Track synthetic work', createdAt: 1 });
+    const ask = store.openMatter({ id, sessionId: id === 'foreign' ? worker : root, projectId: null, originMessageId: null, title: 'Synthetic ask', request: 'Track synthetic work', createdAt: 1 });
     store.addTodo(`${id}-todo`, ask.id, { title: 'Synthetic todo', doneWhen: 'Verified', instruction: null, check: null, named: null }, 1);
     if (id === 'closed') store.settleMatter(ask, 'done', 'Synthetic settlement', 2);
   }

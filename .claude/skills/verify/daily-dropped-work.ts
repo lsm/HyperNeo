@@ -57,7 +57,7 @@ try {
   app!.db.getDatabase().prepare('INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)').run(root, 'Synthetic coordinator', 'general', join(run, 'workspace'), new Date(at).toISOString(), new Date(at).toISOString(), 'active', '{}', '{}');
   service!.repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   for (const id of ['stalled', 'waiting', 'idle']) {
-    service!.todos.openAsk({ id, sessionId: root, projectId: null, originMessageId: null, title: id, request: 'Synthetic task', createdAt: at - 3 * hour });
+    service!.todos.openMatter({ id, sessionId: root, projectId: null, originMessageId: null, title: id, request: 'Synthetic task', createdAt: at - 3 * hour });
     if (id !== 'stalled') {
       const item = service!.todos.addTodo(id, id, { title: id, doneWhen: 'Done', check: null, instruction: null, named: null }, at - 3 * hour);
       if (id === 'idle') {

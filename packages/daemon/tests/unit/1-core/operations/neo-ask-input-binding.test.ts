@@ -44,7 +44,7 @@ function setup() {
     publication: (id) => publications.get(conversationId, id),
   };
   const open = (id: string, title: string) =>
-    store.openAsk({
+    store.openMatter({
       id,
       sessionId: session,
       originMessageId: null,
@@ -286,7 +286,7 @@ describe('neo ask binding from human input', () => {
         expect(f.db.prepare('SELECT COUNT(*) AS count FROM neo_ask_inputs').get()).toEqual({
           count: 0,
         });
-        expect(f.store.findAsk(session, input, null)).toBeNull();
+        expect(f.store.findMatter(session, input, null)).toBeNull();
         expect(f.store.listTodos(f.slow.id)).toEqual([]);
       } finally {
         f.db.close();
@@ -382,7 +382,7 @@ describe('neo ask binding from human input', () => {
         BEGIN SELECT RAISE(ABORT, 'Synthetic link failure'); END`);
       await expect(f.add({ sourcePlan: null, input })).rejects.toThrow('Synthetic link failure');
       expect(f.store.listOpenAsks().map((ask) => ask.id)).toEqual([f.slow.id]);
-      expect(f.store.findAsk(session, input, null)).toBeNull();
+      expect(f.store.findMatter(session, input, null)).toBeNull();
       expect(await f.store.findInputMatter(session, input)).toBeNull();
     } finally {
       f.db.close();
@@ -466,7 +466,7 @@ describe('neo ask binding from human input', () => {
     const f = setup();
     try {
       const origin = f.human('Grow the guide');
-      f.store.openAsk({
+      f.store.openMatter({
         id: 'goal-ask',
         sessionId: session,
         originMessageId: origin,

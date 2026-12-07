@@ -26,7 +26,7 @@ function setup(packs: NeoPack[] = []) {
   let changes = 0;
   const stopped: string[] = [];
   const repo = new NeoAskTodoRepository(db, () => changes++);
-  repo.openAsk({
+  repo.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo-a',

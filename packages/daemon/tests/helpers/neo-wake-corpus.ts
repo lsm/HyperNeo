@@ -64,7 +64,7 @@ export function seedNeoWake(db: Database, conversationId: string, additions = tr
   const expected: { kind: string; id: string; label: string }[] = [];
   if (additions) {
     const store = new NeoAskTodoRepository(db);
-    const ask = store.openAsk({
+    const ask = store.openMatter({
       id: crypto.randomUUID(),
       projectId: null,
       goalId: goal.id,
@@ -120,7 +120,7 @@ export function seedNeoWake(db: Database, conversationId: string, additions = tr
       { kind: 'publication', id: publicationId, label: 'Guide ready.' },
       { kind: 'journal', id: journal.id, label: journal.effect }
     );
-    store.openAsk({
+    store.openMatter({
       id: crypto.randomUUID(),
       projectId: null,
       goalId: goal.id,

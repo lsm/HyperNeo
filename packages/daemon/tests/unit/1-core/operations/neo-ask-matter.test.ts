@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
-  createNeoAskRecordOperations,
+  createNeoMatterRecordOperations,
   neoMatterKeyRefusal,
-} from '../../../../src/lib/neo/ask-record-operations.ts';
+} from '../../../../src/lib/neo/matter-record-operations.ts';
 import { codingMatterKey } from '../../../../src/lib/neo/packs/coding/ask-prs.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -25,7 +25,7 @@ function setup() {
   const store = new NeoAskTodoRepository(db);
   const unused = async () => ({ ok: false as const, reason: 'unused' });
   const ops = Object.fromEntries(
-    createNeoAskRecordOperations(
+    createNeoMatterRecordOperations(
       store,
       new NeoTodoSessionRepository(db),
       {

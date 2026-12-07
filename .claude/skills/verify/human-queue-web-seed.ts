@@ -29,7 +29,7 @@ try {
   const store = new NeoAskTodoRepository(db);
   const now = Date.now();
   const ask = (id: string, title: string, topic: string | null, projectId: string | null = null) =>
-    store.openAsk({ id, title, topic, sessionId: root, projectId, originMessageId: null, request: 'Synthetic inbox proof only.', createdAt: now });
+    store.openMatter({ id, title, topic, sessionId: root, projectId, originMessageId: null, request: 'Synthetic inbox proof only.', createdAt: now });
   const todo = (id: string, askId: string, title: string) =>
     store.addTodo(id, askId, { title, doneWhen: 'Observed', check: null, instruction: 'Synthetic', named: null, approvedAt: now }, now);
   const card = (id: string, askId: string, text: string, todoId?: string) =>

@@ -59,7 +59,7 @@ try {
   const ref = { adapter: 'hyperneo', id: worker };
   const seedTodo = (todoId: string) => {
     const askId = `${todoId}-ask`;
-    todos.openAsk({ id: askId, projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic nudge card', request: 'Observe idle follow-through', createdAt: since });
+    todos.openMatter({ id: askId, projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic nudge card', request: 'Observe idle follow-through', createdAt: since });
     const check = todoId === id ? { pack: 'coding', kind: 'pr_approved', params: { url: pr.url } } : null;
     const todo = todos.addTodo(todoId, askId, { title: 'Worker needs the human', doneWhen: 'Observed', check, instruction: 'Continue synthetic work.', named: null }, since);
     sessions.create(todoId, { verb: 'adopt', ref });

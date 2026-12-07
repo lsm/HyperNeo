@@ -122,7 +122,7 @@ try {
     }
     if (key === 'open-card') {
       const todos = new NeoAskTodoRepository(app.db.getDatabase());
-      const ask = todos.openAsk({ id: 'cleanup-proof', sessionId: `neo:${crypto.randomUUID()}`,
+      const ask = todos.openMatter({ id: 'cleanup-proof', sessionId: `neo:${crypto.randomUUID()}`,
         projectId: null, originMessageId: null, title: 'Review work', request: 'Review work', createdAt: Date.now() });
       todos.addTodo('cleanup-proof-card', ask.id, { title: 'Review', doneWhen: 'Reviewed',
         instruction: `Review the results in ${directory}`, named: null, check: null }, Date.now());

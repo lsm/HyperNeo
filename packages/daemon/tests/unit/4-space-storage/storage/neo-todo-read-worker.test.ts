@@ -18,7 +18,7 @@ test('Neo snapshot facts, check lists and done-page facts come from a reader sna
     createTables(db);
     bindGateway(db, gateway);
     const todos = new NeoAskTodoRepository(db);
-    todos.openAsk({
+    todos.openMatter({
       id: 'a',
       projectId: null,
       sessionId: 'neo',
@@ -55,7 +55,7 @@ test('Neo snapshot facts, check lists and done-page facts come from a reader sna
       ['b', 'a'],
       ['c', 'b'],
     ]) {
-      todos.openAsk({
+      todos.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',

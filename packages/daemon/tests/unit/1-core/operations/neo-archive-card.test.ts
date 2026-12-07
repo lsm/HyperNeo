@@ -117,7 +117,7 @@ beforeEach(async () => {
     projectId: null,
   });
   store = new NeoAskTodoRepository(db.getDatabase());
-  store.openAsk({
+  store.openMatter({
     id: 'cleanup',
     sessionId: 'root',
     projectId: null,

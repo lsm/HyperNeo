@@ -48,7 +48,7 @@ try {
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
   for (const id of ['feature', 'earlier'])
-    store.openAsk({ id, projectId: null, sessionId: 'neo', originMessageId: null, title: id, request: 'Synthetic', createdAt: 1 });
+    store.openMatter({ id, projectId: null, sessionId: 'neo', originMessageId: null, title: id, request: 'Synthetic', createdAt: 1 });
   const todo = (askId: string) => store.addTodo(crypto.randomUUID(), askId, { title: 'Slice', instruction: 'Synthetic', named: null, check: null, doneWhen: 'Done' }, 2, repo);
   const worked = (askId: string, ref: WorkRef, name?: string) => {
     const item = todo(askId);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoTodoLimits } from '@hyperneo/shared/types/settings';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
@@ -88,7 +88,7 @@ function setup(
         project: async (todos) => [...todos],
       }
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -109,9 +109,9 @@ function setup(
       draft.todos?.length &&
       draft.title &&
       draft.request &&
-      !store.findAsk(caller.sessionId!, null, draft.title)
+      !store.findMatter(caller.sessionId!, null, draft.title)
     )
-      store.openAsk({
+      store.openMatter({
         id: crypto.randomUUID(),
         projectId: null,
         sessionId: caller.sessionId!,
@@ -301,7 +301,7 @@ describe('todo automatic start', () => {
         todos: [step('A', []), { ...step('B', [0]), ...work }],
       });
       const [a, b] = opened.todos;
-      const child = store.openAsk({
+      const child = store.openMatter({
         ...store.getAsk(a.askId)!,
         id: 'historical-child',
         parentId: a.askId,

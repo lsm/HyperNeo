@@ -71,7 +71,7 @@ try {
     const worker = `worker-${scenario}`;
     await seedSession(worker);
     const at = Date.now();
-    todos.openAsk({ id: worker, title: worker, request: 'Observe worker milestone', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
+    todos.openMatter({ id: worker, title: worker, request: 'Observe worker milestone', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
     const ref = { adapter: 'hyperneo', id: worker };
     const bind = async (index: number) => {
       const id = `${worker}-${index}`;
@@ -137,7 +137,7 @@ try {
     const worker = `remote-${adapter}`;
     const at = Date.now();
     const ref = { adapter, id: worker, daemon: 'attachment-alias' };
-    todos.openAsk({ id: worker, title: worker, request: 'Remote sender identity', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
+    todos.openMatter({ id: worker, title: worker, request: 'Remote sender identity', sessionId: root, projectId: null, originMessageId: null, createdAt: at });
     const todo = todos.addTodo(worker, worker, { title: worker, doneWhen: 'Synthetic PR merged', check: { pack: 'coding', kind: 'pr_merged', params: { urls: [] } }, instruction: 'Observe remote sender', named: null }, at);
     sessions.create(worker, { verb: 'send', ref });
     sessions.recordRef(worker, ref, at);

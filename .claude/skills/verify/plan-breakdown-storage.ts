@@ -83,7 +83,7 @@ const jobId = await withDaemon(async (store, database, read, versions) => {
     "INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')"
   ).run(root, run);
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  store.openAsk({
+  store.openMatter({
     id: askId,
     projectId: null,
     sessionId: root,
@@ -161,7 +161,7 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   assert.equal(final.find(({ id }) => id === jobId)?.state, 'done');
   assert.deepEqual(final.find(({ id }) => id === build.id)?.dependsOn, [planId]);
   assert.deepEqual(final.find(({ id }) => id === verify.id)?.dependsOn, [planId, build.id]);
-  const closedAsk = store.openAsk({
+  const closedAsk = store.openMatter({
     id: 'closed-ask',
     projectId: null,
     sessionId: root,

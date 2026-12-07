@@ -86,7 +86,7 @@ import {
 import { resolveNeoTodoTarget } from './todo-target.ts';
 import { wireNeoTodoMutations } from './todo-mutation-operation.ts';
 import { createArtifactRefReader } from '../artifacts/read-operations.ts';
-import { createNeoAskRecordOperations } from './ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from './matter-record-operations.ts';
 import { NeoTopicLabelSchema } from './matter-topic.ts';
 import { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import {
@@ -1114,7 +1114,7 @@ export function createNeoOperations(
       (caller) => admitNeoCaller(service, caller, 'neo.matter.doneTodos'),
       (todos) => service.todoWorkers(todos)
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       service.todos,
       service.todoSessions,
       todoControls,

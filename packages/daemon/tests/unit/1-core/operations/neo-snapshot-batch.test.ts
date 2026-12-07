@@ -421,7 +421,7 @@ test.each([3, 4, 20, 21])(
     service.repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
     service.repo.saveProject({ id: 'threshold', title: 'Synthetic', summary: '', context: '' }, 0);
     for (let i = 0; i < 10; i++) {
-      const ask = service.todos.openAsk({
+      const ask = service.todos.openMatter({
         id: `threshold-${i}`,
         projectId: 'threshold',
         sessionId: root,

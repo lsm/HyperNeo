@@ -47,7 +47,7 @@ try {
   const provider = config.provider ?? 'anthropic';
   const effort = config.thinkingLevel ?? 'off';
   const askId = crypto.randomUUID();
-  new NeoAskTodoRepository(db).openAsk({ id: askId, goalId: null, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
+  new NeoAskTodoRepository(db).openMatter({ id: askId, goalId: null, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
   const planner = { provider, model: config.model, effort };
   const sink = { id: 'neo.todo', settings: { target: { verb: 'start', adapter: 'hyperneo', provider, model: config.model, effort } } };
   const draft = { ownerSessionId, title: 'Incomplete goal', doneTest: 'Ten invoices paid' };

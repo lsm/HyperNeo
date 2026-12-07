@@ -28,7 +28,7 @@ export function recordNeoRequestTodo(
   if (store.getTodo(todoId)) return;
   const title = input.text.trim().split('\n')[0].trim().slice(0, 120) || 'Request from a session';
   if (!store.getAsk(askId))
-    store.openAsk({
+    store.openMatter({
       id: askId,
       projectId: null,
       sessionId: input.neoSession,

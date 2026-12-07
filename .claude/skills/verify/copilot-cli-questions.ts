@@ -55,7 +55,7 @@ try {
   const sessions = new NeoTodoSessionRepository(app.db.getDatabase());
   const at = Date.now() - 10;
   const askId = 'fixture-ask';
-  asks.openAsk({ id: askId, sessionId, projectId: null, originMessageId: null,
+  asks.openMatter({ id: askId, sessionId, projectId: null, originMessageId: null,
     title: 'Rollout decisions', request: 'Prepare the rollout', createdAt: at });
   const todo = asks.addTodo('fixture-todo', askId, {
     title: 'Prepare the rollout', doneWhen: 'Ready', check: null, instruction: 'Prepare the rollout', named: null,

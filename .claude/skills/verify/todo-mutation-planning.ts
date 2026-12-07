@@ -47,7 +47,7 @@ try {
   const root = 'neo:10000000-0000-4000-8000-000000009015';
   await app.db.createSession({id:root,title:'Synthetic mutation planning',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
-  store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Planning only',request:'Preserve the card',createdAt:1});
+  store.openMatter({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Planning only',request:'Preserve the card',createdAt:1});
   const check = {pack:'coding',kind:'pr_merged',params:{urls:[]}};
   const first = store.addTodo('first','ask',{ approvedAt: 1,title:'Original title',doneWhen:'Merged',check,instruction:'Continue',named:null},1);
   const text = 'Complete stored report 🦊\n'.repeat(20000).trim();

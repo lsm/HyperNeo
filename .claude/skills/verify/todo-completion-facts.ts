@@ -80,7 +80,7 @@ try {
     VALUES (?, 'Synthetic completion facts', ?, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z', 'active', '{"queryMode":"manual"}', '{}')`).run(root, run);
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   for (const [index, item] of cases.entries()) {
-    store.openAsk({ id: item.id, title: item.id, request: 'Observe completion', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
+    store.openMatter({ id: item.id, title: item.id, request: 'Observe completion', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
     const url = `https://github.com/synthetic/facts/pull/${item.id === 'named-replacement' ? 11 : index + 1}`;
     const todo = store.addTodo(item.id, item.id, { title: item.id, doneWhen: 'Declared check passes', instruction: null, named: null,
       ...(item.plan ? { plan: true } : {}), ...(item.designOnly ? { deliveryScope: 'design' as const } : {}),

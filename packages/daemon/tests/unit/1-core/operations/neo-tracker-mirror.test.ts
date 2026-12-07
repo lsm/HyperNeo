@@ -24,7 +24,7 @@ beforeEach(() => {
   createTables(db);
   todos = new NeoAskTodoRepository(db);
   mirrors = new NeoTrackerMirrorRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',

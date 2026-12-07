@@ -59,7 +59,7 @@ import {
   readOpenMatterLifecycleFacts,
 } from './neo-matter-lifecycle-facts.ts';
 import {
-  mergeAskDesktopApps,
+  mergeMatterDesktopApps,
   type NeoMatterInputClaim,
   neoMatterInputReads,
   neoMatterInputWrites,
@@ -674,8 +674,8 @@ export class NeoAskTodoRepository {
     }, 'immediate')();
   }
 
-  openAsk(
-    ask: Omit<NeoAsk, 'parentId' | 'topic' | 'status' | 'outcome' | 'updatedAt' | 'settledAt'> &
+  openMatter(
+    matter: Omit<NeoAsk, 'parentId' | 'topic' | 'status' | 'outcome' | 'updatedAt' | 'settledAt'> &
       Partial<Pick<NeoAsk, 'parentId' | 'topic'>>
   ): NeoAsk {
     this.db
@@ -684,33 +684,33 @@ export class NeoAskTodoRepository {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
-        ask.id,
-        ask.goalId ?? null,
-        ask.projectId,
-        ask.parentId ?? null,
-        ask.sessionId,
-        ask.originMessageId,
-        ask.title,
-        ask.topic ?? null,
-        ask.request,
-        ask.createdAt,
-        ask.createdAt,
-        ask.desktopApps ? JSON.stringify(mergeAskDesktopApps([], ask.desktopApps)) : null,
-        ask.sourcePlan ?? null
+        matter.id,
+        matter.goalId ?? null,
+        matter.projectId,
+        matter.parentId ?? null,
+        matter.sessionId,
+        matter.originMessageId,
+        matter.title,
+        matter.topic ?? null,
+        matter.request,
+        matter.createdAt,
+        matter.createdAt,
+        matter.desktopApps ? JSON.stringify(mergeMatterDesktopApps([], matter.desktopApps)) : null,
+        matter.sourcePlan ?? null
       );
     this.changed();
-    return this.getAsk(ask.id)!;
+    return this.getAsk(matter.id)!;
   }
 
-  linkAskGoal(id: string, goalId: string, now: number): boolean {
-    return this.setOpenAsk(id, 'goal_id', goalId, now);
+  linkMatterGoal(id: string, goalId: string, now: number): boolean {
+    return this.setOpenMatter(id, 'goal_id', goalId, now);
   }
 
-  focusAsk(id: string, source: NonNullable<NeoAsk['focusedSession']>, now: number): void {
-    this.setOpenAsk(id, 'focused_session_json', JSON.stringify(source), now);
+  focusMatter(id: string, source: NonNullable<NeoAsk['focusedSession']>, now: number): void {
+    this.setOpenMatter(id, 'focused_session_json', JSON.stringify(source), now);
   }
 
-  private setOpenAsk(
+  private setOpenMatter(
     id: string,
     column: 'goal_id' | 'focused_session_json',
     value: string,
@@ -725,7 +725,7 @@ export class NeoAskTodoRepository {
     return changes > 0;
   }
 
-  findAsk(
+  findMatter(
     sessionId: string,
     originMessageId: string | null,
     title: string | null,
@@ -779,14 +779,14 @@ export class NeoAskTodoRepository {
     ).map(toAsk);
   }
 
-  async addAskDesktopApps(
+  async addMatterDesktopApps(
     id: string,
     apps: readonly NeoDesktopApp[],
     now: number
   ): Promise<NeoAsk | null> {
     const saved = await gatewayFor(this.db).call(
       neoMatterInputWrites,
-      'addAskDesktopApps',
+      'addMatterDesktopApps',
       id,
       apps,
       now
@@ -814,7 +814,7 @@ export class NeoAskTodoRepository {
     return readNeoTopicCounts(this.db, 0);
   }
 
-  recordAskOutcome(id: string, outcome: string, now: number): NeoAsk {
+  recordMatterOutcome(id: string, outcome: string, now: number): NeoAsk {
     this.db
       .prepare(
         "UPDATE neo_matters SET outcome = ?, updated_at = ? WHERE id = ? AND status = 'open'"
@@ -1128,7 +1128,7 @@ export class NeoAskTodoRepository {
         draft.breakdown ? JSON.stringify(draft.breakdown) : null
       );
     if (draft.dependsOn?.length) this.pruneQuestions(askId, now);
-    this.touchAsk(askId, now, notify);
+    this.touchMatter(askId, now, notify);
     const todo = this.getTodo(id)!;
     this.queueGoalStepReport(null, todo, 1);
     return todo;
@@ -1283,7 +1283,7 @@ export class NeoAskTodoRepository {
       return after;
     })();
     if (!written) return null;
-    this.touchAsk(todo.askId, now);
+    this.touchMatter(todo.askId, now);
     return this.getTodo(todo.id)!;
   }
 
@@ -1440,7 +1440,7 @@ export class NeoAskTodoRepository {
         answered_at: null,
         answer_provenance_json: null,
       });
-      this.touchAsk(current.askId, now);
+      this.touchMatter(current.askId, now);
     });
   }
 
@@ -1463,7 +1463,7 @@ export class NeoAskTodoRepository {
     })();
     if (changed === null) return null;
     const question = this.getQuestion(id);
-    if (changed && question) this.touchAsk(question.askId, now);
+    if (changed && question) this.touchMatter(question.askId, now);
     return question;
   }
 
@@ -1578,7 +1578,7 @@ export class NeoAskTodoRepository {
         draft.cause ?? null,
         now
       );
-    this.touchAsk(askId, now, true, draft.cause === 'relay-session-proposal');
+    this.touchMatter(askId, now, true, draft.cause === 'relay-session-proposal');
     const question = this.getQuestion(id);
     if (askId !== undefined) return requireAttachedQuestion(question);
     if (question?.sessionId === undefined) throw new Error('Expected a standalone question.');
@@ -1687,7 +1687,7 @@ export class NeoAskTodoRepository {
       return answered;
     })();
     if (!changed) return null;
-    this.touchAsk(question.askId, now);
+    this.touchMatter(question.askId, now);
     if (settingsChanged) this.settingsChanged(settingsChanged);
     return this.getQuestion(question.id);
   }
@@ -1730,7 +1730,7 @@ export class NeoAskTodoRepository {
       return retired;
     })();
     if (!changed) return null;
-    this.touchAsk(question.askId, now);
+    this.touchMatter(question.askId, now);
     return this.getQuestion(question.id);
   }
 
@@ -1776,7 +1776,7 @@ export class NeoAskTodoRepository {
         )
         .run(askId);
       this.recomputeCardSteps([...new Set(open.flatMap((card) => card.todos))], now);
-      this.touchAsk(askId, now);
+      this.touchMatter(askId, now);
       return open;
     });
   }
@@ -1909,7 +1909,7 @@ export class NeoAskTodoRepository {
       .run(...Object.values(patch), id, ...(state ? [state] : [])).changes;
   }
 
-  private touchAsk(
+  private touchMatter(
     askId: string | undefined,
     now: number,
     notify = true,
