@@ -229,11 +229,15 @@ async function verifyDesktopStart() {
   assert.equal(rejectedEdit.ok, false, JSON.stringify(rejectedEdit));
   assert.match(rejectedEdit.reason, /desktop_model_not_in_list/);
   assert.deepEqual((await read()).startConfiguration, picked.startConfiguration);
+  const savedAlias = 'DESK-FIRST';
+  await hub.request('settings.global.update', {
+    updates: { desktopControlModels: [list[0], { ...list[1], model: savedAlias }, list[2]] },
+  });
   const edited = await fromNeo('neo.todo.edit', {
-    todoId: added.todo.id, target: { verb: 'start', adapter: 'hyperneo', model: 'desk-first', effort: 'medium' },
+    todoId: added.todo.id, target: { verb: 'start', adapter: 'hyperneo', model: savedAlias, effort: 'medium' },
   });
   assert(edited.ok, JSON.stringify(edited));
-  assert.deepEqual((await read()).startConfiguration, { ...picked.startConfiguration, requestedModel: 'desk-first' });
+  assert.deepEqual((await read()).startConfiguration, { ...picked.startConfiguration, requestedModel: savedAlias });
   const beforeRetarget = seen.length;
   const moved = await fromNeo('neo.todo.retarget', { todoId: added.todo.id, fromRef: ref });
   assert(moved.ok, JSON.stringify(moved));
@@ -244,8 +248,12 @@ async function verifyDesktopStart() {
   assert.equal(replacement.config.thinkingLevel, 'low');
   for (let i = 0; i < 300 && seen.length === beforeRetarget; i++) await delay(100);
   assert.deepEqual(seen.slice(beforeRetarget), ['desk-first']);
+  const retargeted = (await read()).startConfiguration;
+  assert.deepEqual(retargeted, {
+    requestedModel: savedAlias, requestedEffort: null, actualModel: 'desk-first', actualEffort: 'low',
+  });
   writeFileSync(join(run, 'evidence/desktop-model-list-picks.json'), JSON.stringify({
-    picked: picked.startConfiguration, unlisted, rejectedEdit, retargeted: (await read()).startConfiguration,
+    picked: picked.startConfiguration, unlisted, rejectedEdit, retargeted,
   }, null, 2));
   console.log('desktop model retarget PASS model=desk-first edits=2');
 

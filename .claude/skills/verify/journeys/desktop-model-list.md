@@ -19,7 +19,8 @@ zero custom endpoints. It saves the desktop model list in order through
 `settings.global.update`. Neo then proposes a desktop todo, the human door
 answers its card, and the todo starts. The journey reads the worker via
 `session.get` and compares its settings with `neo.todo.read`. It edits and
-retargets the same todo to another model using only the model ID.
+retargets the same todo using a saved model ID in uppercase and confirms the
+opening message reaches the canonical model.
 
 The eligibility run prints six PASS lines and saves these observations:
 
@@ -28,7 +29,7 @@ The eligibility run prints six PASS lines and saves these observations:
   `desk-first`, and one turn received by the model server for `desk-second`;
 - `desktop-model-list-picks.json`: the requested and actual model match at
   start, an unlisted pick is refused on add and edit, and the same todo runs on
-  `desk-first` after its target is edited and retargeted;
+  `desk-first` after its target is edited to `DESK-FIRST` and retargeted;
 - `desktop-model-list-default.json`: with the list cleared and the target
   omitted, a fresh desktop worker runs the session default and has no saved
   desktop model chain. A prior todo with a populated list and no pick starts on
