@@ -566,6 +566,7 @@ describe('createDriverSession', () => {
         sdkToolsPreset: [],
         allowedTools: [
           'report',
+          'blue_pill',
           'schedule_self_create',
           'schedule_self_list',
           'schedule_self_delete',
