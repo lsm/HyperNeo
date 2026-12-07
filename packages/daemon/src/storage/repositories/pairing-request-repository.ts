@@ -32,6 +32,9 @@ type RawRow = {
   granted_at: number | null;
   denied_at: number | null;
   cancelled_at: number | null;
+  browser_join: number;
+  client_address: string | null;
+  device_id: string | null;
 };
 
 const toRow = (raw: RawRow): PairingRequestRow => ({
@@ -49,6 +52,9 @@ const toRow = (raw: RawRow): PairingRequestRow => ({
   grantedAt: raw.granted_at,
   deniedAt: raw.denied_at,
   cancelledAt: raw.cancelled_at,
+  browserJoin: raw.browser_join === 1,
+  clientAddress: raw.client_address,
+  deviceId: raw.device_id,
 });
 
 export type PairingCompleteResult =
@@ -70,10 +76,10 @@ export type PairingCompleteResult =
 export class PairingRequestRepository {
   constructor(private readonly db: Database) {}
 
-  private rowById(id: string): PairingRequestRow | null {
+  private rowById(id: string, browserJoin = false): PairingRequestRow | null {
     const raw = this.db
-      .prepare('SELECT * FROM pairing_requests WHERE id = ?')
-      .get(id) as RawRow | null;
+      .prepare('SELECT * FROM pairing_requests WHERE id = ? AND browser_join = ?')
+      .get(id, browserJoin ? 1 : 0) as RawRow | null;
     return raw && toRow(raw);
   }
 
@@ -144,7 +150,7 @@ export class PairingRequestRepository {
     const bound = this.db
       .prepare(
         `UPDATE pairing_requests SET bound_at = ?, phone_key = ?, bind_nonce = ?, name = ?
-         WHERE ticket_hash = ? AND bound_at IS NULL AND granted_at IS NULL
+         WHERE ticket_hash = ? AND browser_join = 0 AND bound_at IS NULL AND granted_at IS NULL
            AND denied_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
          RETURNING id, expires_at`
       )
@@ -175,7 +181,7 @@ export class PairingRequestRepository {
           `UPDATE pairing_requests SET approved_at = ?, approved_by = ?, grants_owner = 0
            WHERE id = ? AND bound_at IS NOT NULL AND approved_at IS NULL AND granted_at IS NULL
              AND denied_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
-             AND first_device = 0`
+             AND first_device = 0 AND browser_join = 0`
         )
         .run(now, approver, requestId, now);
       return approved.changes > 0 ? 'approved' : 'not_pending';
@@ -187,7 +193,8 @@ export class PairingRequestRepository {
       this.db
         .prepare(
           `UPDATE pairing_requests SET denied_at = ?, expires_at = ?
-           WHERE id = ? AND granted_at IS NULL AND denied_at IS NULL AND cancelled_at IS NULL`
+           WHERE id = ? AND browser_join = 0 AND granted_at IS NULL AND denied_at IS NULL
+             AND cancelled_at IS NULL`
         )
         .run(now, now, requestId).changes > 0
     );
@@ -198,7 +205,8 @@ export class PairingRequestRepository {
       this.db
         .prepare(
           `UPDATE pairing_requests SET cancelled_at = ?, expires_at = ?
-           WHERE id = ? AND granted_at IS NULL AND denied_at IS NULL AND cancelled_at IS NULL`
+           WHERE id = ? AND browser_join = 0 AND granted_at IS NULL AND denied_at IS NULL
+             AND cancelled_at IS NULL`
         )
         .run(now, now, requestId).changes > 0
     );
@@ -243,7 +251,7 @@ export class PairingRequestRepository {
          FROM pairing_requests
          WHERE granted_at IS NULL AND denied_at IS NULL AND cancelled_at IS NULL
            AND approved_at IS NULL AND bound_at IS NOT NULL AND expires_at > ?
-           AND first_device = 0
+           AND first_device = 0 AND browser_join = 0
          ORDER BY created_at ASC`
       )
       .all(now) as {
@@ -344,6 +352,17 @@ export class PairingRequestRepository {
         .run(deviceId, row.name ?? 'Paired phone', hash(credential), now, step.owner ? 1 : 0);
       return { ok: true as const, deviceId, credential, owner: step.owner };
     })();
+  }
+
+  joinRow(id: string): PairingRequestRow | null {
+    return this.rowById(id, true);
+  }
+
+  lastResetAt(): number | null {
+    const reset = this.db
+      .prepare('SELECT reset_at FROM human_device_resets ORDER BY rowid DESC LIMIT 1')
+      .get() as { reset_at: number } | null;
+    return reset?.reset_at ?? null;
   }
 
   setupWindow(): string | null {
