@@ -89,3 +89,15 @@ outcomes and relay result. Without the due gate, Neo misses the pre-anchor wait.
 Without staging before delivery, the relay at handoff finds no staged question.
 Without stored replay, acknowledging the first card leaves the mailbox at one
 wake.
+
+## Session watcher
+
+Run the same helper with `--watch` and a fresh evidence directory. The
+watcher takes a baseline of the unassigned thread while the resume is held.
+After it settles, watch approval A emit a `neo.session.notice` over the
+daemon socket with wait 0. Resolve A and send approval B within the same turn,
+without a watcher refresh between them. The next refresh must emit one more
+notice with the same question id and a new wait. A further refresh on B must
+stay quiet. Relay the real session notice through `neo.question.ask` as Neo
+and confirm the card opens. The helper records both socket notices and the
+relay result in `codex-work-status.json`.
