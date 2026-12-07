@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   connectCodexAppServer,
@@ -11,6 +11,7 @@ import {
   readCodexThread,
 } from '../../../packages/daemon/src/lib/drivers/codex-desktop-adapter.ts';
 import { codexStatePath } from '../../../packages/daemon/src/storage/codex-desktop-read.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 
 assert.equal(process.env.NODE_ENV, 'test');
@@ -70,12 +71,54 @@ try {
       gitCheckout: async () => null,
       newId: () => crypto.randomUUID(),
     });
-    const result = await adapter.archive?.({ adapter: adapter.id, id: threadId }, () => null);
+    const guardian = process.argv.includes('--guardian');
+    const children: { id: string; archived: number }[] = [];
+    if (guardian) {
+      const state = new Database(statePath);
+      try {
+        for (const [parent, complete] of [[threadId, true], [threadId, false], [crypto.randomUUID(), true]] as const) {
+          const { thread: child } = (await desktop.call('thread/start', { cwd: home })) as {
+            thread: { id: string };
+          };
+          await desktop.call('thread/name/set', { threadId: child.id, name: 'Guardian archive fixture' });
+          const detail = readCodexThread(statePath, child.id);
+          assert(detail);
+          const path = detail.thread.rolloutPath;
+          const [first, ...rest] = readFileSync(path, 'utf8').trimEnd().split('\n');
+          const meta = JSON.parse(first!);
+          Object.assign(meta.payload, {
+            parent_thread_id: parent,
+            source: { subagent: { other: 'guardian' } },
+            thread_source: 'guardian_review',
+          });
+          const marker = { timestamp: meta.timestamp, type: 'event_msg',
+            payload: { type: complete ? 'task_complete' : 'task_started', turn_id: crypto.randomUUID() } };
+          writeFileSync(path, [JSON.stringify(meta), ...rest, JSON.stringify(marker), ''].join('\n'));
+          state.prepare("UPDATE threads SET thread_source = 'guardian_review', source = ? WHERE id = ?")
+            .run(JSON.stringify(meta.payload.source), child.id);
+          children.push({ id: child.id, archived: Number(parent === threadId && complete) });
+        }
+      } finally {
+        state.close();
+      }
+    }
+    const result = await adapter.archive?.({ adapter: adapter.id, id: threadId }, () => null, undefined,
+      guardian ? () => null : undefined);
     const archived = readCodexThread(statePath, threadId)?.thread.archived;
     console.log(JSON.stringify({ result, archived }));
     assert.deepEqual(result, { ok: true, value: { archived: true } });
     assert.equal(archived, 1);
     console.log('PASS work archive persists the archived state');
+    if (guardian) {
+      const state = new Database(statePath, { readonly: true });
+      try {
+        const flags = children.map(({ id }) => (state.prepare('SELECT archived FROM threads WHERE id = ?').get(id) as { archived: number }).archived);
+        console.log(JSON.stringify({ guardianArchiveFlags: flags }));
+        assert.deepEqual(flags, children.map(({ archived }) => archived));
+      } finally {
+        state.close();
+      }
+    }
   } finally {
     await desktop.close();
   }

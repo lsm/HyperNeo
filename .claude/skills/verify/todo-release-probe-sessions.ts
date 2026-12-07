@@ -54,10 +54,13 @@ try {
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?')
     .run(JSON.stringify(workerRef(ids.bound)), live.id);
   todos.updateTodo(live, { state: 'doing' }, Date.now());
-  raw.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending'").run(Date.now());
-  const status = async (id: string) => (await app.db.getSession(id))?.status;
+  const refresh = raw.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending' RETURNING id").get(Date.now()) as { id: string } | null;
+  assert.ok(refresh, 'the driver refresh is queued');
+  const refreshStatus = () => (raw.prepare('SELECT status FROM job_queue WHERE id = ?').get(refresh.id) as { status: string }).status;
   const deadline = Date.now() + 60_000;
-  while ((await status(ids.worker)) !== 'archived' && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
+  while (refreshStatus() !== 'completed' && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
+  assert.equal(refreshStatus(), 'completed');
+  const status = async (id: string) => (await app.db.getSession(id))?.status;
   evidence.probeFolder = places.probe;
   evidence.workerStatus = await status(ids.worker);
   evidence.probeStatus = await status(ids.probe);
