@@ -312,7 +312,7 @@ try{
    assert(build && verify);
    assert.equal(build.doneWhen, `${implementationRepo}#8 merged`);
    const placedRepo = await app.db.gateway.call(codingSessionAssignmentReads, 'repo', build.id);
-   assert.equal(placedRepo, implementationRepo, 'dispatch must resolve the step PR repository');
+   assert.equal(placedRepo, `${host}/${implementationRepo}`, 'dispatch must resolve the step PR repository');
    assert.deepEqual(build.dependsOn, ['breakdown-plan']);
    assert.deepEqual(verify.dependsOn, ['breakdown-plan', build.id]);
    assert.equal(final.find(({ id }) => id === replaced.id)?.state, 'done');
