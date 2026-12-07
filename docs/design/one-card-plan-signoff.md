@@ -260,7 +260,8 @@ in `retireWhen`; core adds the plan fields:
 - one option, as today's sign-off card has.
 
 The card stores its binding in a new `neo_questions.subject_json` column,
-`{ revision, scope, fingerprint }`. The migration adds the column only.
+`{ revision, scope, fingerprint, attempt }`, where `attempt` is the id of the passing
+check attempt the card was posted from. The migration adds the column only.
 
 A card with a subject is button-only. `buttonOnlyCard` covers `plan-signoff` cards that
 have a subject, so `neo.question.recordReply` refuses them; `neo.question.retire` already
@@ -314,9 +315,18 @@ Two fences keep the signed plan the one that runs:
   the live steps hash to the fingerprint on the button-answered card, and a step starts
   only after the plan todo is done.
 
+**Completion reads the signature, not the current check.** The card is posted only from
+a passing attempt for its revision and fingerprint, and records that attempt. So after
+the merge, `neoPlanRefusal` finishes the plan todo when a button-answered card names the
+merged revision (`plan.ready`, phase 1) and the live steps' fingerprint; it does not look
+at `plan_check_json`. A later attempt that replaced the check while the merge was in
+flight, for example after the head moved R to S and back to R, cannot block the plan:
+the card for R still matches what merged. The merge gate still requires the current check
+before a merge starts, as `neoPlanConsent` says.
+
 On a failed or retried merge, the gate reads consent again from scratch. Otherwise, after
-the merge the `pr_merged` check passes, `neoPlanRefusal` finds the steps, the current
-check and the button signature, the plan todo is done, and the steps start through the
+the merge the `pr_merged` check passes, `neoPlanRefusal` finds the steps and the button
+signature for the merged revision, the plan todo is done, and the steps start through the
 existing start gate. Nothing after the signature needs Neo or the human.
 
 ## Tests to add with the slices
@@ -327,6 +337,9 @@ existing start gate. Nothing after the signature needs Neo or the human.
 - Design-only: a design-scoped plan gets a card at readiness, consent with no steps and
   no check, and the PR merges with no implementation step; changing the scope retires the
   card.
+- Head moves during merge: consent is read at R, the head moves to S (a new check attempt
+  replaces the R one) and back to R, the merge at R succeeds, and the plan completes from
+  the R card and its steps start.
 - Frozen plan: after a button answer, editing a step, adding a step, attaching an
   existing todo by its `after`, and removing a step are all refused before the plan is
   done; after it is done, removal is allowed and the rest stay refused. Removing the
