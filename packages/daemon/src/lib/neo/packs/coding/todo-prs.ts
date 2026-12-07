@@ -269,15 +269,19 @@ export class CodingTodoPrRepository {
     return this.openLedger([todoId]).find((pr) => keys.has(codingPrKey(pr.url)))?.url ?? null;
   }
 
-  planRevision(todo: NeoTodo): string | null {
-    if (todo.check?.kind !== 'pr_merged') return '';
+  planUrls(todo: NeoTodo): string[] {
     const { required, replacements } = codingCheckPrs(todo, this.prs(todo.id));
     const { live } = selectCheckedPrs(required, replacements);
     const named = codingNamedPrKeys(todo);
     const urls = named.map((url) =>
       required.some((pr) => codingPrKey(pr.url) === url) ? null : url
     );
-    const heads = [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)]
+    return [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)];
+  }
+
+  planRevision(todo: NeoTodo): string | null {
+    if (todo.check?.kind !== 'pr_merged') return '';
+    const heads = this.planUrls(todo)
       .toSorted()
       .map((url) => this.stageFacts.readHead(url)?.head);
     return !heads.length || heads.some((head) => !head)

@@ -82,6 +82,14 @@ The helper saves coding-daemon-merge-sweep.json and the exact CLI invocation log
 stops its daemon and preserves evidence before the wrapper removes synthetic data.
 No GUI, live GitHub merge or installed daemon deployment is exercised.
 
+Run the helper with `plan-readiness` to verify the coding pack's readiness
+read. It returns the exact head for an open design that is waiting for human
+sign-off under either daemon or owner merge. Missing CI data, a changed head
+and stale bot approval hold readiness. Closing the PR gives a terminal
+reason. After a daemon merge, readiness reads the head from the persisted
+merge receipt even after its notification was sent. Check the invocation
+log for zero merge commands from this journey.
+
 Add `zero-required` to reproduce repositories whose reported CI is not required.
 The fake CLI must return exit 1, empty stdout, and the exact
 `no required checks reported on the 'fixture' branch` stderr. The real facts
