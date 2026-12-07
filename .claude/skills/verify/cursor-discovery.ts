@@ -6,6 +6,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { FindWorkResultSchema } from '../../../packages/daemon/src/lib/drivers/find-operation.ts';
 import type { Result } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { workSessionWrites } from '../../../packages/daemon/src/storage/repositories/work-session-repository.ts';
 import type { z } from 'zod';
 
 const [portText, mode, executable, run] = process.argv.slice(2);
@@ -130,8 +131,23 @@ try {
     ]);
     assert.equal((await find({ text: 'missing' })).sessions.length, 0);
     const ref = { adapter, id: 'cursor-alpha' };
+    const recorded = { title: 'Recorded Cursor worker', status: 'failed', lastActivityAt: 1_790_000_000_000 };
+    await app.db.gateway.call(workSessionWrites, 'saveSessions', [
+      { ...ref, name: recorded.title, status: recorded.status, lastActivityAt: recorded.lastActivityAt },
+    ], recorded.lastActivityAt);
+    type State = typeof recorded & { ref: typeof ref; archived: boolean };
+    const activity = (cursor?: string) =>
+      rpc<{ events: State[]; cursor: string }>('work.activity.read', cursor ? { cursor } : {});
+    const initial = await activity();
+    const checkState = (event: State | undefined, archived: boolean) => {
+      assert(event, 'Expected a Cursor session state change in the activity feed');
+      const { title, status, lastActivityAt } = event;
+      assert.deepEqual({ title, status, lastActivityAt, archived: event.archived }, { ...recorded, archived });
+    };
     const archive = () => rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
     assert.deepEqual(await archive(), { ok: true, value: { archived: true } });
+    const archivedActivity = await activity(initial.cursor);
+    checkState(archivedActivity.events.find((event) => event.ref.id === ref.id), true);
     assert.deepEqual(await archive(), { ok: true, value: { archived: false } });
     assert.deepEqual((await find({ limit: 1 })).sessions.map(({ ref }) => ref.id), ['cursor-beta']);
     assert.equal((await find({ text: 'alpha session' })).sessions.length, 0);
@@ -144,6 +160,8 @@ try {
     assert.equal((await find({ text: 'alpha session' })).sessions.length, 0);
     assert.equal((await find({ id: ref.id })).sessions[0]?.archived, true);
     assert.deepEqual(await rpc('neo.session.unarchive', { ref }), { ok: true, value: { unarchived: true } });
+    const restoredActivity = await activity(archivedActivity.cursor);
+    checkState(restoredActivity.events.find((event) => event.ref.id === ref.id), false);
     assert.deepEqual(await rpc('neo.session.unarchive', { ref }), { ok: true, value: { unarchived: false } });
     assert.equal((await find({ id: ref.id })).sessions[0]?.archived, undefined);
   } else if (mode === 'long-archive') {
