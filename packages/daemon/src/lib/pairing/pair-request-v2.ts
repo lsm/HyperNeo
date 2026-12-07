@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
-import { joinCompleteMessage } from './browser-join.ts';
+import { joinCompleteMessage, joinPollMessage } from './browser-join.ts';
 
 export const PAIRING_REQUEST_TTL_MS = 90_000;
 
@@ -114,3 +114,10 @@ export const verifyJoinProof = (
   signatureB64: string
 ): boolean =>
   verifySignature(browserKey, joinCompleteMessage(requestId, bindNonce, secretHash), signatureB64);
+
+export const verifyJoinPoll = (
+  browserKey: string,
+  requestId: string,
+  bindNonce: string,
+  signatureB64: string
+): boolean => verifySignature(browserKey, joinPollMessage(requestId, bindNonce), signatureB64);

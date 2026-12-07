@@ -1,6 +1,12 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 
+export const OXAP_ENVELOPE = {
+  protocol: 'oxap',
+  version: '0.2',
+  profile: 'oxap.agent-control-core',
+} as const;
+
 export type OxapHubFrame =
   | { kind: 'response'; id: number; result: unknown }
   | {

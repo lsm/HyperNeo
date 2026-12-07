@@ -2,7 +2,7 @@
 # First-run setup token on an isolated CLI daemon: owner-only token file,
 # one browser grant, refusal after, a used link staying dead across reset-human without
 # a restart, and a fresh link after a restart. Exits 1 if any expectation fails.
-# Usage: setup-link.sh <port>   (never 8399). Tokens and credentials are never echoed.
+# Usage: setup-link.sh <port> [--web | --cli] (never 8399). Tokens are never echoed.
 set -euo pipefail
 PORT=${1:?usage: setup-link.sh <port>}
 WEB=${2:-}
@@ -63,6 +63,78 @@ reset_human() {
   "${ENV[@]}" HYPERNEO_SESSION_DOOR="$RUN/data/session-door.sock" bun run packages/cli/main.ts \
     devices reset-human | python3 -c "import json,sys;print(json.load(sys.stdin)['ok'])"
 }
+
+if [ "$WEB" = --cli ]; then
+  CLI=(bun run packages/cli/main.ts)
+  if ! "${ENV[@]}" "${CLI[@]}" --help | grep -q 'hyperneo open \[--print\]'; then
+    echo 'FAIL CLI help advertises hyperneo open --print'
+    exit 1
+  fi
+  start cli
+  mkdir "$RUN/bin"
+  cat > "$RUN/bin/open" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" > "$OPENER_LOG"
+exit "${OPENER_EXIT:-0}"
+EOF
+  chmod +x "$RUN/bin/open"
+  cp "$RUN/bin/open" "$RUN/bin/xdg-open"
+  open_cli() {
+    "${ENV[@]}" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin" \
+      OPENER_LOG="$RUN/browser-link" DISPLAY=:1 "${CLI[@]}" "$@"
+  }
+  anonymous=$(curl -s --unix-socket "$RUN/data/session-door.sock" -o /dev/null -w '%{http_code}' \
+    -H 'content-type: application/json' -d '{"sender":"cli","name":"device.setup.link","input":{}}' http://localhost/)
+  check 'session socket requires a local credential' 401 "$anonymous"
+  print_link=$(open_cli open --print) || { echo 'FAIL hyperneo open --print'; exit 1; }
+  TOKEN=${print_link#"$BASE/setup#"}
+  if [[ ! "$TOKEN" =~ ^[A-Za-z0-9_-]{43}$ ]]; then
+    echo 'FAIL print returns the daemon setup URL'
+    exit 1
+  fi
+  echo 'PASS print returns the daemon setup URL'
+  check 'print skips the opener' absent "$([ -e "$RUN/browser-link" ] && echo present || echo absent)"
+  opened_stdout=$(open_cli open) || { echo 'FAIL hyperneo open'; exit 1; }
+  check 'open passes the link to the browser command' yes "$([ "$(cat "$RUN/browser-link")" = "$print_link" ] && echo yes || echo no)"
+  check 'open leaves stdout empty' 0 "${#opened_stdout}"
+  fallback_link=$("${ENV[@]}" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin" \
+    OPENER_LOG="$RUN/browser-link" OPENER_EXIT=1 DISPLAY=:1 "${CLI[@]}" open) || {
+    echo 'FAIL browser failure fallback'; exit 1;
+  }
+  check 'failed browser command prints the link' yes "$([ "$fallback_link" = "$print_link" ] && echo yes || echo no)"
+  rm "$RUN/browser-link"
+  ssh_link=$("${ENV[@]}" SSH_CONNECTION='synthetic' "${CLI[@]}" open) || { echo 'FAIL SSH fallback'; exit 1; }
+  check 'SSH prints the link' yes "$([ "$ssh_link" = "$print_link" ] && echo yes || echo no)"
+  check 'daemon prints the exact setup hint once' 1 "$(grep -Fxc 'Run hyperneo open to finish setup.' "$RUN/daemon-cli.log" || true)"
+  check 'daemon output omits the setup token' 0 "$(grep -Fc "$TOKEN" "$RUN/daemon-cli.log" || true)"
+  printf '%s\n' "$print_link" > "$RUN/cli-link"
+  env -i HOME="$RUN/home" TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test \
+    PATH="$(dirname "$(command -v node)"):/usr/bin:/bin:/usr/sbin" \
+    NODE_PATH="${NODE_PATH:-/opt/homebrew/lib/node_modules/@playwright/cli/node_modules}" \
+    VERIFY_BROWSER="${VERIFY_BROWSER:-}" \
+    node .claude/skills/verify/first-run-setup-web.mjs "$PORT" "$RUN" --cli
+  after_status=0
+  after=$(open_cli open --print 2> "$RUN/after.err") || after_status=$?
+  check 'CLI refuses after owner setup' 1 "$after_status"
+  check 'refusal leaves stdout empty' 0 "${#after}"
+  check 'active owners' 1 "$(owners)"
+  check 'reset-human' True "$(reset_human)"
+  reset_status=0
+  after_reset=$(open_cli open --print 2> "$RUN/after-reset.err") || reset_status=$?
+  check 'CLI refuses before restart after reset' 1 "$reset_status"
+  check 'reset refusal leaves stdout empty' 0 "${#after_reset}"
+  stop
+  start cli-reset
+  reset_link=$(open_cli open --print) || { echo 'FAIL open after restart'; exit 1; }
+  RESET_TOKEN=${reset_link#"$BASE/setup#"}
+  check 'restart after reset returns a fresh setup link' yes "$([[ "$RESET_TOKEN" =~ ^[A-Za-z0-9_-]{43}$ && "$RESET_TOKEN" != "$TOKEN" ]] && echo yes || echo no)"
+  check 'restarted daemon prints the exact setup hint once' 1 "$(grep -Fxc 'Run hyperneo open to finish setup.' "$RUN/daemon-cli-reset.log" || true)"
+  check 'restarted daemon output omits the setup token' 0 "$(grep -Fc "$RESET_TOKEN" "$RUN/daemon-cli-reset.log" || true)"
+  check 'new link grants the owner' '200 human' "$(setup "$RESET_TOKEN")"
+  stop
+  check 'daemon stopped' 0 "$(lsof -nP -t -iTCP:"$PORT" -sTCP:LISTEN | wc -l | tr -d ' ')"
+  exit "$FAILED"
+fi
 
 if [ "$WEB" = --web ]; then
   ENV+=(HYPERNEO_PAIRING_V2=on)

@@ -10,6 +10,7 @@ export const DEVICE_OPERATION_NAMES = [
   'device.rename',
   'device.reset_human',
   'device.revoke',
+  'device.setup.link',
   'device.unpaired.list',
   'device.would_refuse.list',
 ] as const;

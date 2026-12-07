@@ -10,6 +10,9 @@ export const secretHash = (secret: string) => createHash('sha256').update(secret
 export const joinCompleteMessage = (requestId: string, bindNonce: string, hash: string) =>
   `join-complete:${requestId}:${bindNonce}:${hash}`;
 
+export const joinPollMessage = (requestId: string, bindNonce: string) =>
+  `join-poll:${requestId}:${bindNonce}`;
+
 export function joinMatchCode(requestId: string, bindNonce: string): string {
   const digest = createHash('sha256').update(`join:${requestId}:${bindNonce}`).digest('hex');
   let number = BigInt(`0x${digest.slice(0, 16)}`);

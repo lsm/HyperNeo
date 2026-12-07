@@ -30,7 +30,7 @@ and Codex CLI 0.171.0. Use a fresh evidence directory.
 ```sh
 bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/oxap-codex-operations.ts /absolute/SHA256SUMS.txt \
-  /absolute/oxap-0.1.0-alpha.47-macos-arm64.tar.gz /absolute/codex
+  /absolute/oxap-0.2.0-macos-arm64.tar.gz /absolute/codex
 ```
 
 This runs native Codex against an isolated loopback Responses fixture. The
