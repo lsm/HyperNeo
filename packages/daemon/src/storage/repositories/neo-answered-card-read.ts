@@ -18,10 +18,9 @@ export const NEO_RECENT_ANSWERS = `SELECT q.id, q.ask_id AS askId, q.todo_id AS 
 
 type RecentAnswerRow = Pick<
   Extract<NeoQuestion, { askId: string }>,
-  'id' | 'askId' | 'cause' | 'text' | 'yesLabel' | 'noLabel'
+  'id' | 'askId' | 'todoId' | 'cause' | 'text' | 'yesLabel' | 'noLabel'
 > &
   Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'> & {
-    todoId: string | null;
     options: string | null;
     todos: string;
     answer: string | null;

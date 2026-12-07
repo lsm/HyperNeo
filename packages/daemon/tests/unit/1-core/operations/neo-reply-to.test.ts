@@ -70,6 +70,7 @@ import { runMigration548 } from '../../../../src/storage/schema/m548-goal-questi
 import { runMigration561 } from '../../../../src/storage/schema/m561-goal-round-measure.ts';
 import { runMigration564 } from '../../../../src/storage/schema/m564-standalone-questions.ts';
 import { runMigration565 } from '../../../../src/storage/schema/m565-neo-question-action.ts';
+import { runMigration570 } from '../../../../src/storage/schema/m570-neo-todo-delivery-scope.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 
@@ -132,6 +133,7 @@ describe('neo.message.send replyTo', () => {
     runMigration461(mailbox.db);
     runMigration564(mailbox.db);
     runMigration565(mailbox.db);
+    runMigration570(mailbox.db);
     prepareCodingTodoStorage(mailbox.db);
     for (const id of [root, holder])
       mailbox.db.prepare('INSERT INTO sessions (id) VALUES (?)').run(id);
