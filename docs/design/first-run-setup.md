@@ -84,8 +84,9 @@ start pairing, because `/pair2/request` admits only a paired human
 switches between them from its menu.
 
 **5. Pairing stays for joining.** A browser that reaches a daemon that already has an owner
-still sees the pairing page, worded for that case: "This HyperNeo already has an owner. Ask
-them to allow this browser."
+sees the pairing page, worded for that case: "This HyperNeo already has an owner. Ask them
+to allow this browser." Once the join page ships (`browser-join-approval.md`), it sees the
+join page instead.
 
 ## What does not change
 
@@ -124,7 +125,7 @@ Acceptance, one integration case per row:
 | Desktop "Connect to another computer" with a v2 ticket link made on the other server's paired device | binds, waits for that owner's Allow, completes, then lists that server |
 | The same with a pairing code made on that paired device | redeems it with `POST /pair` with no further Allow, then lists that server |
 | The same with only the server's address | no pairing starts; the app asks for a link or code from a paired device |
-| Second browser on a daemon with an owner | pairing page, as today |
+| Second browser on a daemon with an owner | the pairing page until the join page ships, then the join page |
 
 ## Out of scope
 

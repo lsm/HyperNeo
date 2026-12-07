@@ -37,8 +37,11 @@ waits. What differs is who approves.
 
 **1. The browser asks to join.** An unpaired browser opening HyperNeo shows a Request to
 join button; pressing it creates a join request under new `/join` routes. A join request is a `pairing_requests` row marked as a
-browser join, bound at birth to a key the browser makes (Ed25519 through `@noble/curves`,
-since WebCrypto needs a secure context). The browser keeps the private key in memory, polls
+browser join, bound at birth to a key the browser makes with WebCrypto Ed25519. Every transport the
+join routes admit (loopback HTTP or HTTPS) is a secure context, so `crypto.subtle` is
+there; the private key is generated non-extractable, and `exportKey('raw')` gives the
+32-byte public key the daemon's `verifySignature` expects (`pair-request-v2.ts`), with no
+new web dependency. The browser keeps the private key in memory, polls
 for its state, and completes once approved with a signed join proof over
 `join-complete:<requestId>:<bindNonce>:<secretHash>`, where `secretHash` is the SHA-256 of
 the device secret the browser made (see Safety); the phone proof (`proofMessage` in
