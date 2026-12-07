@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
 import { hasPendingTodoDecision } from '../../lib/neo/proposal.ts';
+import { neoPlanAttention } from '../../lib/neo/todo-follow-up.ts';
 import { neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
 import { isNeoCardWait, isNeoTodoWorking, neoTodoCovered } from '../../lib/neo/todo-state.ts';
 import { NeoTurnReportReceipts } from '../../lib/neo/turn-report-receipts.ts';
@@ -462,6 +463,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             : null,
           target: !!open.target(todo.id),
           packWaiting: false,
+          planAttention: todo.plan ? neoPlanAttention(todo, family, cards) : null,
           start: candidates.some((item) => item.id === todo.id) ? 'ready' : null,
         },
       };

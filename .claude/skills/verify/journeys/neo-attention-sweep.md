@@ -24,6 +24,10 @@ clock. Observe `neo-attention-sweep.json` and the mailbox queue it reads:
 - a worker recorded as running is now stopped, so a refresh followed by two
   sweeps puts each environment- and check-blocked todo on one list. A held
   todo with the same worker is not on it.
+- a plan with no worker target names its missing implementation steps, then
+  its missing check after a step is added, then its missing sign-off after the
+  check passes. Its open sign-off card takes it off Neo's list. A design-only
+  plan with no steps has no implementation-step gap.
 
 This does not show the list being consumed by a model turn, the pack `waiting`
 answer on a real pull request, or status from an external driver.
