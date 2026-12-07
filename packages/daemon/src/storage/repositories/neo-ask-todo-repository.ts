@@ -31,7 +31,7 @@ import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
 import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
 import { decideNeoAskLifecycle } from '../../lib/neo/ask-lifecycle.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
-import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
+import { neoTodoRepository, type NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { neoBreakdownHead, neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
 import { neoPlanSubject, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
 import { neoTodoStorage } from '../../lib/neo/packs/todo-storage.ts';
@@ -1047,12 +1047,15 @@ export class NeoAskTodoRepository {
         !needsPlanBreakdown(plan, this.listFamilyTodos(plan.askId))
       )
         return false;
+      const policies = neoTodoPolicies(this.db);
+      const scope = { ask: { id: plan.askId } };
       for (const { id, title, instruction, doneWhen, check, named, dependsOn } of steps)
         this.addTodo(
           id,
           plan.askId,
           { title, instruction, doneWhen, check, named, dependsOn, approvedAt: now },
-          now
+          now,
+          neoTodoRepository({ check, named }, policies, scope)
         );
       this.updateTodo(
         job,

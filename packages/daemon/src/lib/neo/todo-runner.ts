@@ -1036,6 +1036,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       : { value: null };
   };
 
+  const readBreakdownReadiness = (plan: NeoTodo | null) => {
+    const policy = breakdownPolicy(plan, enabledPacks());
+    return plan && policy && needsPlanBreakdown(plan, store.listFamilyTodos(plan.askId))
+      ? policy.ready(plan)
+      : null;
+  };
+
   const claimAndDispatch = (superpipe({})('neo.todo.start') as PipelineAPI)
     .input(['todoId', 'replaced'])
     .pipe(async (todoId: string) => (await trackerHolds())[todoId] ?? null, 'todoId', 'hold')
@@ -1051,13 +1058,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       async (id: string) => {
         const binding = store.getTodo(id)?.breakdown;
         if (!binding) return { value: null };
-        const plan = store.getCheckable(binding.planId);
-        const policy = breakdownPolicy(plan, enabledPacks());
-        const ready =
-          plan &&
-          policy &&
-          needsPlanBreakdown(plan, store.listFamilyTodos(plan.askId)) &&
-          (await policy.ready(plan));
+        const ready = await readBreakdownReadiness(store.getCheckable(binding.planId));
         return ready && 'ready' in ready && ready.revision === binding.revision
           ? { value: null }
           : fail('breakdown_design_not_ready');
@@ -2423,16 +2424,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
 
   const reconcileBreakdown = (superpipe({})('neo.plan.breakdown') as PipelineAPI)
     .input(['plan', 'jobs'])
-    .pipe(
-      async (plan: NeoTodo | null) => {
-        const policy = breakdownPolicy(plan, enabledPacks());
-        return plan && policy && needsPlanBreakdown(plan, store.listFamilyTodos(plan.askId))
-          ? policy.ready(plan)
-          : null;
-      },
-      'plan',
-      'ready'
-    )
+    .pipe(readBreakdownReadiness, 'plan', 'ready')
     .pipe(decidePlanBreakdown, ['ready', 'jobs'], 'decision')
     .pipe(
       async ({ add, remove }: ReturnType<typeof decidePlanBreakdown>, plan: NeoTodo | null) => {
