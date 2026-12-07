@@ -91,7 +91,7 @@ it('keeps the ordinary worker composer outside Neo Preview binding', async () =>
 });
 
 describe('Neo composer draft while voice is active', () => {
-  it.each<VoicePhase>(['recording', 'working', 'drafting', 'sending'])(
+  it.each<VoicePhase>(['recording', 'working'])(
     'shows the draft read-only at the same height during %s, then editable and focused',
     (phase) => {
       const { rerender } = render(composer());
@@ -117,18 +117,16 @@ describe('Neo composer draft while voice is active', () => {
     }
   );
 
-  it.each<VoicePhase>(['drafting', 'sending'])(
-    'marks where the transcript will appear while %s',
-    (phase) => {
-      voice.phase = phase;
-      render(composer());
-      expect(screen.getByTestId('voice-transcribing-placeholder')).toBeTruthy();
-      expect(screen.queryByText('Transcribing into your draft…')).toBeNull();
-      const send = screen.getByRole('button', { name: 'Send message' });
-      expect(send.getAttribute('aria-busy')).toBe(String(phase === 'sending'));
-      expect(Boolean(send.querySelector('[aria-label="Loading"]'))).toBe(phase === 'sending');
-    }
-  );
+  it.each<VoicePhase>(['drafting', 'sending'])('restores the editable draft while %s', (phase) => {
+    voice.phase = phase;
+    render(composer());
+    expect(textarea().readOnly).toBe(false);
+    expect(screen.queryByTestId('voice-recording-draft')).toBeNull();
+    expect(screen.queryByText('Transcribing into your draft…')).toBeNull();
+    const send = screen.getByRole('button', { name: 'Send message' });
+    expect(send.getAttribute('aria-busy')).toBe(String(phase === 'sending'));
+    expect(Boolean(send.querySelector('[aria-label="Loading"]'))).toBe(phase === 'sending');
+  });
 
   it('shows a caret, not the transcribing placeholder, while recording', () => {
     voice.phase = 'recording';
@@ -153,7 +151,7 @@ describe('Neo composer draft while voice is active', () => {
     voice.phase = 'recording';
     render(composer(''));
     expect(screen.getByTestId('voice-recording-draft').textContent).toBe(
-      'Listening. Your words appear here.'
+      'Recording. Stop to transcribe.'
     );
   });
 

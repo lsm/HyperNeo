@@ -19,10 +19,9 @@ Run the same command with after to exercise plain, quote, image, file, quote plu
 image, quote plus file, and quote plus image plus file. Image and file cases
 include two attachments each. Each runs with direct Send
 during recording, Send during held final ASR, immediate Stop then Send, and Enter
-on the focused Send control while ASR is pending. Repeat all cases with batch
-and live streaming ASR. Stop alone must keep the complete draft and its context,
-then an ordinary Send submits it once. The web has no separate automatic voice
-conversation mode. Its live ASR uses the same recorder and submit path.
+on the focused Send control while ASR is pending. The browser uploads the WAV
+after stop. Stop alone must keep the complete draft and its context, then an
+ordinary Send submits it once.
 
 matrix.json records case/action, ASR/audio evidence, sends, durable messages and
 remaining draft. receipts.json contains actual operation receipts and stored
