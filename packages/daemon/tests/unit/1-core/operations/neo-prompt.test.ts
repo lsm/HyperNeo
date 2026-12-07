@@ -243,7 +243,7 @@ describe('root Neo system prompt', () => {
     const prompt = neoPrompt([]);
     for (const rule of [
       'the human worked directly in a worker',
-      'record new work the human started as a todo on that ask',
+      'record new work the human started as a todo on that matter',
       'Do not assign again',
       'stay quiet',
       'tools and access this instance actually has',
