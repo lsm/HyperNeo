@@ -142,7 +142,7 @@ describe('Neo MVP', () => {
       sessionId,
     };
   }
-  test('publication Open reuses card session link resolution for exact adapter ids', async () => {
+  test('publication session lookup resolves exact adapter ids and withholds Desktop links', async () => {
     sessions.getOperationRegistry = () =>
       createOperationRegistry([
         defineOperation({
@@ -158,22 +158,31 @@ describe('Neo MVP', () => {
               place: { machine: 'synthetic', name: 'Synthetic' },
               status: 'running',
               lastActivityAt: 1,
-              link:
-                ref.adapter === 'codex-desktop'
-                  ? `codex://threads/${ref.id}`
-                  : `claude://claude.ai/epitaxy/${ref.id}`,
+              ...(ref.adapter === 'codex-desktop'
+                ? { link: `codex://threads/${ref.id}` }
+                : {
+                    link: `claude://claude.ai/epitaxy/${ref.id}`,
+                    remoteControl: 'on',
+                    remoteLink: 'https://claude.ai/code/session_Retained',
+                  }),
             },
           }),
         }),
       ]);
     for (const [adapter, id, link] of [
       ['codex-desktop', 'thread', 'codex://threads/thread'],
-      ['claude-desktop', 'session', 'claude://claude.ai/epitaxy/session'],
+      ['claude-desktop', 'session', null],
     ]) {
       const result = await invoke('neo.session.link', { session: `${adapter}:${id}` });
       expect(result).toMatchObject({
         kind: 'completed',
-        value: { id, adapter, name: 'Exact session', link },
+        value: {
+          id,
+          adapter,
+          name: 'Exact session',
+          link,
+          ...(adapter === 'claude-desktop' ? { remoteControl: 'on' } : {}),
+        },
       });
     }
     expect(
