@@ -19,6 +19,7 @@ const webRequire = createRequire(join(webRoot, 'package.json'));
 writeFileSync(componentEntry, `
 import { h, render } from 'preact';
 import { NeoPublicationSession } from ${JSON.stringify(join(webRoot, 'src/neo/NeoPublicationSession.tsx'))};
+import { NeoAskTodos } from ${JSON.stringify(join(webRoot, 'src/neo/NeoAskTodos.tsx'))};
 import { connectionManager } from ${JSON.stringify(join(webRoot, 'src/lib/connection-manager.ts'))};
 const session = { adapter: 'claude-desktop', id: 'synthetic-worker', daemon: 'paired' };
 const source = { ...session, name: 'Desktop worker', label: 'Desktop worker', provider: 'Claude', remoteControl: 'on', link: 'https://claude.ai/code/session_StoredStale' };
@@ -38,7 +39,16 @@ connectionManager.getHub = async () => ({
   onEvent: () => () => {},
   onConnection: () => () => {},
 });
-render(h(NeoPublicationSession, { session, onOpen: () => { throw new Error('Direct link opened'); } }), document.body);
+const card = new URLSearchParams(location.search).get('card');
+if (card) {
+  const worker = { ...source, daemon: card === 'other' ? 'other-peer' : source.daemon };
+  const ask = { id: 'matter', title: 'Desktop matter', status: 'open', createdAt: 1, focusedSession: { ...source, link: null } };
+  const todo = { id: 'todo', askId: ask.id, title: 'Desktop todo', state: 'doing', status: 'Working', priority: 'normal', createdAt: 1, worker, link: card === 'no-link' ? null : 'claude://claude.ai/epitaxy/synthetic-worker' };
+  const entry = { ask, todos: [todo], questions: [], state: 'doing', doneCount: 0 };
+  render(h(NeoAskTodos, { entry, onAnswer: () => {}, onOpen: (link) => { document.body.dataset.opened = link; } }), document.body);
+} else {
+  render(h(NeoPublicationSession, { session, onOpen: () => { throw new Error('Direct link opened'); } }), document.body);
+}
 `);
 const publicationBundle = await Bun.build({
   entrypoints: [componentEntry],
@@ -188,12 +198,27 @@ try {
   assert.equal(await publicationOpen.textContent(), 'Open · Connecting');
   assert.equal(await publication.locator('body').getAttribute('data-follows'), '2');
   assert.deepEqual(routes, [bridge, bridge]);
+  const matter = await context.newPage();
+  matter.on('pageerror', (error) => console.log(error.stack));
+  const cardOpeners = {};
+  for (const [card, count] of [['same', 1], ['other', 2], ['no-link', 1]] as const) {
+    await matter.goto(`${origin}/publication?card=${card}`);
+    const openers = matter.getByRole('button', { name: /^Open / });
+    await openers.first().waitFor({ timeout: 5_000 });
+    cardOpeners[card] = await openers.count();
+    assert.equal(cardOpeners[card], count, `Open buttons for the ${card} worker fixture`);
+    if (card === 'same') {
+      await openers.first().click();
+      assert.equal(await matter.locator('body').getAttribute('data-opened'), 'claude://claude.ai/epitaxy/synthetic-worker');
+    }
+  }
   const evidence = {
     trustedBrowserClicks: 3,
     blankTabOpenerCleared: true,
     browserNavigations: 1,
     publicationFollows: 2,
     publicationNavigations: routes.length - 1,
+    cardOpeners,
     unusedTabClosed: true,
     blockedPopupPreservedOn: true,
     nativeHandoffs: links.length,
