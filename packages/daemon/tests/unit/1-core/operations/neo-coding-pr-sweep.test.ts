@@ -285,7 +285,7 @@ describe('sweepCodingPrs stalled CI', () => {
       {
         kind: 'coding.pr_sweep',
         subject: 'https://github.com/lsm/hyperneo/pull/11@abc1234def',
-        text: expect.stringContaining('approved with CI still pending since'),
+        text: 'PR sweep: lsm/hyperneo#11 "Fix login" has been approved with CI still pending since 1970-01-01T00:00:00.000Z on head abc1234 with no CI result, and its owner claude-desktop:worker-1 could not be reached or did not restart CI. Read the head\'s workflow runs; if a run failed to start or sits queued, have its owner push an empty commit to start CI again. Reassign it only if its owner is gone.',
       },
     ]);
     db.close();

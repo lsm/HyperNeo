@@ -154,6 +154,8 @@ export function codingPrEscalationText(row: CodingSweepRow): string {
   const since = new Date(row.stateSince).toISOString();
   if (row.state === 'waiting_cross_review')
     return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state]} since ${since} on head ${row.head.slice(0, 7)}. Assign a Review by a different model than its Agent line (a non-Claude reviewer for a Claude author) with neo.coding.assign.`;
+  if (codingPrAwaitsCi(row.state))
+    return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state]} since ${since} on head ${row.head.slice(0, 7)} with no CI result, and its owner ${owned(row.owner!)} could not be reached or did not restart CI. Read the head's workflow runs; if a run failed to start or sits queued, have its owner push an empty commit to start CI again. Reassign it only if its owner is gone.`;
   return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} since ${since} on head ${row.head.slice(0, 7)}, and its owner ${owned(row.owner!)} could not be reached or has made no progress. Reassign it to a free session.${row.state === 'approved_green' ? ' If its owner is gone, complete the required merge gates before a SHA-pinned manual merge.' : ''}`;
 }
 
