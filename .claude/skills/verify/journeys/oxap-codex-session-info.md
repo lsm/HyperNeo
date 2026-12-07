@@ -13,9 +13,10 @@ A synthetic Codex app-server runs one tool call, reports 54,000 of 128,000
 context tokens and replies. The real hub carries the run to an isolated
 daemon. Open the Session Started details and check that the attached
 `hyperneo-operations` source appears under MCP Servers. The hub describes it
-as `kind: remote` and `protocol: mcp`. `session-mcp.png` shows the expanded
-details. On the pre-fix tree, the same hub descriptor produces an empty MCP
-list in the panel.
+as `kind: remote` and `protocol: mcp`. The tool catalog shows one tool,
+`mcp.hyperneo-operations.verify_lookup`, with the partial listing reason
+"MCP tools only". The skill catalog shows one disabled skill, `summarize`,
+and its description. `session-mcp.png` shows the expanded details.
 
 The proof also checks the tool row, the run's token totals and the context
 ring at 42%. The ring uses the window Codex reports, not the catalog's.
@@ -25,5 +26,5 @@ A second turn compacts without a new sample; the ring must then read
 `hub-frames.json` keeps every hub frame. Screenshots show the chat after
 creation and after the turn.
 
-On the baseline the ring stays at "–" with the title "Context usage
-unavailable" and the context assertion fails.
+Before catalog reads, the same OXAP release shows the MCP server and the
+context ring, while the tool and skill sections are absent.
