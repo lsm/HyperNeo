@@ -66,6 +66,10 @@ import {
   codingPollPageWrites,
 } from '../../lib/neo/packs/coding/poll-http-db.ts';
 import { codingConnectorIdentityReads } from '../../lib/neo/packs/coding/connector-identity-db.ts';
+import {
+  desktopContextHandoffReads,
+  desktopContextHandoffWrites,
+} from '../repositories/desktop-context-handoff-worker.ts';
 import { desktopTodosRead } from '../../lib/desktop/opt-in.ts';
 import { desktopCallAuditWrite } from '../../lib/desktop/call-audit.ts';
 import {
@@ -288,6 +292,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoAskTurnedSettleReads,
     neoAskTurnedSettleWrites,
     desktopTodosRead,
+    desktopContextHandoffReads,
+    desktopContextHandoffWrites,
     desktopCallAuditWrite,
     desktopClipboardReads,
     desktopClipboardWrites,

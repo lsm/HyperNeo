@@ -22,6 +22,7 @@ import {
 } from '../neo/memory-review-source.ts';
 import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
+import { createContextHandoffOperation } from '../desktop/context-handoff.ts';
 import { createSessionScheduleOperations } from '../scheduler/operations.ts';
 import { claudeInboxName } from '../drivers/claude-inbox.ts';
 import { createClaudeInboxDriver } from '../drivers/claude-inbox-driver.ts';
@@ -573,6 +574,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ...createNeoHomeOperations(neoService, neoHome),
     createNeoHomeGithubOperation(neoService, neoHome),
     ...createSessionScheduleOperations(sessionScheduler),
+    createContextHandoffOperation(deps.db, (id) => deps.sessionManager.getCachedSession(id)),
   ];
   await Promise.all(startupTasks);
   sessionScheduler.recover();

@@ -37,7 +37,7 @@ import type {
   Thinking,
 } from '@hyperneo/shared';
 import { generateUUID, DEFAULT_WORKER_FEATURES as WORKER_FEATURES } from '@hyperneo/shared';
-import type { McpSetServersResult } from '@hyperneo/shared/sdk';
+import type { McpSetServersResult, SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-inventory';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { savedOxapCodexReasoning, sdkFallbackProviders } from './session-engine.ts';
@@ -71,6 +71,11 @@ import { createDatabaseOperationCatalog } from '../operations/database-catalog.t
 import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
 import { todoWorkerReportTarget } from '../desktop/opt-in.ts';
+import { formatHandoff } from '../desktop/context-handoff.ts';
+import {
+  desktopContextHandoffReads,
+  desktopContextHandoffWrites,
+} from '../../storage/repositories/desktop-context-handoff-worker.ts';
 import {
   enabledOperationPacks,
   type OperationRegistry,
@@ -478,6 +483,8 @@ export class AgentSession
       profile: this.session.config.toolProfile,
     };
   }
+
+  private desktopHandoffPhase?: 'ready' | 'running';
 
   readonly optionsBuilder: QueryOptionsBuilder;
   readonly attemptTokens = new QueryAttemptRegistry();
@@ -911,6 +918,7 @@ export class AgentSession
     this.eventSubscriptionSetup = new EventSubscriptionSetup(this);
 
     this.stateManager.setOnIdleCallback(async (owner) => {
+      if (this.session.metadata?.pendingHandoff) return;
       const appliedConfig = await this.sessionConfigHandler.applyPendingAutoCompactPercent();
       const restartedForSettings = await this.lifecycleManager.executeDeferredRestartIfPending();
       const switched =
@@ -936,8 +944,13 @@ export class AgentSession
     this.eventSubscriptionSetup.setup();
 
     if (this.runtimeOptions.autoReplayPendingMessages ?? true) {
-      this.scheduleInitialPendingMessageReplay();
-      void this.reconcileStrandedDeliveries();
+      if (session.metadata?.pendingHandoff) {
+        this.messageQueue.setHandoffResumeId(session.metadata.pendingHandoff.resumeId);
+        this.finishDesktopHandoff();
+      } else {
+        this.scheduleInitialPendingMessageReplay();
+        void this.reconcileStrandedDeliveries();
+      }
     }
 
     if (
@@ -1311,6 +1324,7 @@ export class AgentSession
     options: { waitForPostSettlementFlush?: boolean } = {}
   ): Promise<boolean> {
     this.reconcilerProvisioned = true;
+    if (this.session.metadata?.pendingHandoff) return true;
     return this.queryModeHandler.replayPendingMessagesForAutomaticTurnEnd(options);
   }
 
@@ -1568,12 +1582,125 @@ export class AgentSession
     const reset = await this.resetQuery({ restartQuery: false });
     if (!reset.success) await this.lifecycleManager.stop({ catchQueryErrors: true });
     await this.retirePastSdkContext();
-    this.session.sdkSessionId = undefined;
-    this.session.sdkOriginPath = undefined;
     await this.db.updateSession(this.session.id, {
       sdkSessionId: undefined,
       sdkOriginPath: undefined,
     });
+    this.session.sdkSessionId = undefined;
+    this.session.sdkOriginPath = undefined;
+  }
+
+  async saveDesktopHandoff(note: string) {
+    return withSessionLock(this.session.id, async () => {
+      const { id, sdkSessionId: sourceSdkId, metadata } = this.session;
+      if (metadata?.pendingHandoff)
+        return { accepted: false as const, reason: 'A handoff is already saved. End your turn.' };
+      const brief = await this.db.gateway.call(desktopContextHandoffReads, 'readBrief', {
+        sessionId: id,
+      });
+      if (!brief)
+        return {
+          accepted: false as const,
+          reason: 'The dispatched brief could not be identified. Continue in this context.',
+        };
+      if (!sourceSdkId || this.stateManager.getState().status !== 'processing')
+        return { accepted: false as const, reason: 'A handoff requires an active SDK turn.' };
+
+      const pendingHandoff = {
+        note,
+        inputId: brief.inputId,
+        sourceSdkId,
+        resumeId: crypto.randomUUID(),
+      };
+      this.messageQueue.setHandoffResumeId(pendingHandoff.resumeId);
+      try {
+        if (
+          !(await this.db.gateway.call(desktopContextHandoffWrites, 'write', {
+            sessionId: id,
+            handoff: pendingHandoff,
+          }))
+        )
+          throw new Error('Could not save the desktop handoff.');
+      } catch (error) {
+        this.messageQueue.setHandoffResumeId();
+        throw error;
+      }
+      this.session.metadata.pendingHandoff = pendingHandoff;
+      return {
+        accepted: true as const,
+        message: 'Saved. End your turn now; you will continue in a fresh context.',
+      };
+    });
+  }
+
+  finishDesktopHandoff(): boolean {
+    const handoff = this.session.metadata?.pendingHandoff;
+    if (!handoff) return false;
+    if (this.desktopHandoffPhase === 'running') return !this.isDeliveryConsumed(handoff.resumeId);
+    this.desktopHandoffPhase = 'running';
+    setImmediate(() => {
+      void this.resumeDesktopHandoff().catch((error) => {
+        this.desktopHandoffPhase = 'ready';
+        this.logger.warn('Desktop context handoff failed:', error);
+      });
+    });
+    return true;
+  }
+
+  private async resumeDesktopHandoff(): Promise<void> {
+    const { id, metadata } = this.session;
+    const handoff = metadata?.pendingHandoff;
+    if (!handoff || this.isCleaningUp()) return;
+    const boundary = await acquireContextClearBoundary(id);
+    try {
+      const messages = this.db.getSDKMessageRepo();
+      const stored = messages.getDeliveryContent(id, handoff.resumeId);
+      if (stored?.sendStatus !== 'consumed') {
+        const brief = await this.db.gateway.call(desktopContextHandoffReads, 'readBrief', {
+          sessionId: id,
+          inputId: handoff.inputId,
+        });
+        if (brief) {
+          if (this.session.sdkSessionId === handoff.sourceSdkId) await this.startFreshContext();
+          const content = formatHandoff(brief.text, handoff.note);
+          if (!stored) {
+            const divider: SDKUserMessage & { desktopContextHandoff: true } = {
+              type: 'user',
+              uuid: handoff.resumeId as SDKUserMessage['uuid'],
+              session_id: id,
+              parent_tool_use_id: null,
+              message: { role: 'user', content: [{ type: 'text', text: content }] },
+              desktopContextHandoff: true,
+            };
+            await this.db.saveUserMessage(id, divider, 'enqueued', 'system');
+          }
+          if ((await this.lifecycleManager.ensureQueryStarted()) === 'blocked')
+            throw new Error('Fresh context is waiting for query startup.');
+          await this.messageQueue.enqueueWithId(handoff.resumeId, content, false, {
+            prepend: true,
+          });
+        } else {
+          await this.showNotice(
+            'The dispatched brief could not be recovered. Continuing without a handoff.'
+          );
+        }
+      }
+      const settled = await this.db.gateway.call(desktopContextHandoffWrites, 'write', {
+        sessionId: id,
+        handoff,
+        clear: true,
+      });
+      if (!settled) throw new Error('Could not complete the desktop handoff.');
+      delete this.session.metadata.pendingHandoff;
+      this.desktopHandoffPhase = undefined;
+      this.messageQueue.setHandoffResumeId();
+    } finally {
+      boundary.release();
+    }
+    const status = this.stateManager.getState().status;
+    if (status === 'interrupted' || this.session.sdkSessionId === handoff.sourceSdkId)
+      await this.stateManager.setIdle();
+    if (this.stateManager.isIdle()) await this.replayPendingMessagesForImmediateMode();
   }
 
   private async clearCodexContext(): Promise<void> {
@@ -3464,6 +3591,12 @@ export class AgentSession
               throw failure;
             }
           }
+          if (this.session.metadata?.pendingHandoff)
+            return {
+              outcome: 'blocked',
+              retryAt: Date.now() + MESSAGE_DELIVERY_PARK_MS,
+              reason: 'context_clear_boundary',
+            };
           const pinned = (this.session.config.provider as string | undefined)?.trim() || undefined;
           if (pinned === 'acp') {
             const message =
@@ -3800,6 +3933,10 @@ export class AgentSession
   }
 
   private async runReconcileStrandedDeliveries(owner?: IdleOwnerScope): Promise<number> {
+    if (this.session.metadata?.pendingHandoff) {
+      if (this.desktopHandoffPhase === 'ready') this.finishDesktopHandoff();
+      return 0;
+    }
     const jobQueue = this.db.getJobQueueRepo?.();
     if (!jobQueue) return 0;
     const status = this.stateManager.getState().status;

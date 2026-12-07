@@ -18,14 +18,15 @@ export function isLocalDesktopStart(target: {
 }
 
 export const DESKTOP_MCP_SERVER_NAME = 'desktop';
-export const DESKTOP_SELF_WAKE_TOOLS = {
+export const DESKTOP_OPERATION_TOOLS = {
+  blue_pill: 'context.self.handoff',
   schedule_self_create: 'schedule.self.create',
   schedule_self_list: 'schedule.self.list',
   schedule_self_delete: 'schedule.self.delete',
 } as const;
 export const DESKTOP_WORKER_TOOLS = [
   'report',
-  ...Object.keys(DESKTOP_SELF_WAKE_TOOLS),
+  ...Object.keys(DESKTOP_OPERATION_TOOLS),
   ...catalog.map(({ name }) => name),
 ].map((name) => `mcp__${DESKTOP_MCP_SERVER_NAME}__${name}`);
 

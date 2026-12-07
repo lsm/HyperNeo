@@ -21,6 +21,7 @@ import {
   reportGitHubWatchHealth,
 } from './lib/external-events/github/github-watch-inventory.ts';
 import { CodingPrLedgerRepository } from './lib/neo/packs/coding/pr-ledger.ts';
+import { desktopContextHandoffReads } from './storage/repositories/desktop-context-handoff-worker.ts';
 import { createSessionScheduleFire } from './lib/scheduler/session-schedule-fire.ts';
 import { createScheduleDelivery } from './lib/scheduler/session-schedule-delivery.ts';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
@@ -1077,9 +1078,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       { subscriberName: 'session-external-events', namespaceId: SESSION_EVENT_SCOPE }
     );
     const usesOxap = (sessionId: string) => isOxapHarness(db.getSession(sessionId)?.config.harness);
+    const desktopHandoffs = new Set(
+      await db.gateway.call(desktopContextHandoffReads, 'listPending')
+    );
     const restartRecoveryDeps: RestartRecoveryDeps = {
       readEvidence: async (sessionId) => {
-        if (usesOxap(sessionId)) return null;
+        if (desktopHandoffs.has(sessionId) || usesOxap(sessionId)) return null;
         await db.waitForSdkMessageColumns(sessionId);
         return db.getSDKMessageRepo().readRestartRecoveryEvidence(sessionId);
       },
@@ -1318,6 +1322,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         AbortSignal.any([usageIngestStop.signal, ...(context ? [context.signal] : [])])
       )
     );
+    for (const id of desktopHandoffs)
+      void sessionManager
+        .getSessionAsync(id)
+        .catch((error) => logError('[Daemon] Desktop context handoff recovery failed:', error));
     void recoverRestartCutTurns(cutOffSessionIds, restartRecoveryDeps)
       .then((results) => {
         const acted = results.filter((result) => result.resumed).length;

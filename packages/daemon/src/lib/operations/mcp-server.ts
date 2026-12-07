@@ -1,6 +1,6 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
-import { DESKTOP_MCP_SERVER_NAME, DESKTOP_SELF_WAKE_TOOLS } from '../desktop/worker-profile.ts';
+import { DESKTOP_MCP_SERVER_NAME, DESKTOP_OPERATION_TOOLS } from '../desktop/worker-profile.ts';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
 import { CopySteps } from '../desktop/clipboard-evidence.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
@@ -126,7 +126,7 @@ export function registerOperationMcpTools(
       );
     }
     const operations = resolveOperationRegistry(registry);
-    for (const [name, operation] of Object.entries(DESKTOP_SELF_WAKE_TOOLS)) {
+    for (const [name, operation] of Object.entries(DESKTOP_OPERATION_TOOLS)) {
       const definition = operations.get(operation);
       if (!definition) continue;
       register(
