@@ -59,6 +59,8 @@ rpc() {
 }
 owners() { sqlite3 -readonly "$RUN/data/daemon.db" \
   "SELECT count(*) FROM paired_devices WHERE kind='human' AND owner=1 AND revoked_at IS NULL"; }
+non_owners() { sqlite3 -readonly "$RUN/data/daemon.db" \
+  "SELECT count(*) FROM paired_devices WHERE kind='human' AND owner=0 AND revoked_at IS NULL AND id NOT LIKE 'local-rpc:%' AND id NOT LIKE 'agent-read:%'"; }
 reset_human() {
   "${ENV[@]}" HYPERNEO_SESSION_DOOR="$RUN/data/session-door.sock" bun run packages/cli/main.ts \
     devices reset-human | python3 -c "import json,sys;print(json.load(sys.stdin)['ok'])"
@@ -113,11 +115,30 @@ EOF
     NODE_PATH="${NODE_PATH:-/opt/homebrew/lib/node_modules/@playwright/cli/node_modules}" \
     VERIFY_BROWSER="${VERIFY_BROWSER:-}" \
     node .claude/skills/verify/first-run-setup-web.mjs "$PORT" "$RUN" --cli
-  after_status=0
-  after=$(open_cli open --print 2> "$RUN/after.err") || after_status=$?
-  check 'CLI refuses after owner setup' 1 "$after_status"
-  check 'refusal leaves stdout empty' 0 "${#after}"
+  later_link=$(open_cli open --print) || { echo 'FAIL open after owner setup'; exit 1; }
+  LATER=${later_link#"$BASE/setup#"}
+  check 'after owner setup open returns a fresh device link' yes "$([[ "$LATER" =~ ^[A-Za-z0-9_-]{43}$ && "$LATER" != "$TOKEN" ]] && echo yes || echo no)"
+  printf '%s\n' "$later_link" > "$RUN/later-link"
+  env -i HOME="$RUN/home" TMPDIR="${TMPDIR:-/tmp}" NODE_ENV=test \
+    PATH="$(dirname "$(command -v node)"):/usr/bin:/bin:/usr/sbin" \
+    NODE_PATH="${NODE_PATH:-/opt/homebrew/lib/node_modules/@playwright/cli/node_modules}" \
+    VERIFY_BROWSER="${VERIFY_BROWSER:-}" \
+    node .claude/skills/verify/first-run-setup-web.mjs "$PORT" "$RUN" --later
+  check 'device link adds one non-owner human' 1 "$(non_owners)"
   check 'active owners' 1 "$(owners)"
+  stale_link=$(open_cli open --print) || { echo 'FAIL second device link'; exit 1; }
+  sleep 61
+  check 'device link after 60 seconds' '401 invalid_token' "$(setup "${stale_link#"$BASE/setup#"}")"
+  pre_off=$(open_cli open --print) || { echo "FAIL device link before terminal approval off"; exit 1; }
+  check 'terminal approval off' False "$("${ENV[@]}" VERIFY_PORT="$PORT" VERIFY_ORIGIN="$BASE" \
+    bun .claude/skills/verify/rpc.ts device.pair.terminal_approval.set '{"enabled":false}' |
+    python3 -c 'import json,sys;print(json.load(sys.stdin)["reply"].get("enabled"))')"
+  off_status=0
+  off=$(open_cli open --print 2> "$RUN/off.err") || off_status=$?
+  check 'CLI refuses with terminal approval off' 1 "$off_status"
+  check 'refusal leaves stdout empty' 0 "${#off}"
+  check 'device link minted before terminal approval went off' '401 invalid_token' "$(setup "${pre_off#"$BASE/setup#"}")"
+  check 'daemon output omits the device link token' 0 "$(grep -Fc -e "$LATER" "$RUN/daemon-cli.log" || true)"
   check 'reset-human' True "$(reset_human)"
   reset_status=0
   after_reset=$(open_cli open --print 2> "$RUN/after-reset.err") || reset_status=$?

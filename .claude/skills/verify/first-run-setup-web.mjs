@@ -5,10 +5,12 @@ import { createRequire } from 'node:module';
 const [port, run, mode] = process.argv.slice(2);
 assert(port && port !== '8399' && run, 'Expected an isolated setup-link.sh run');
 const cli = mode === '--cli';
-const base = `${cli ? 'http' : 'https'}://127.0.0.1:${port}`;
-const link = cli
-  ? readFileSync(`${run}/cli-link`, 'utf8').trim()
-  : `${base}/setup#${readFileSync(`${run}/data/setup-token`, 'utf8').trim()}`;
+const later = mode === '--later';
+const base = `${cli || later ? 'http' : 'https'}://127.0.0.1:${port}`;
+const link =
+  cli || later
+    ? readFileSync(`${run}/${later ? 'later' : 'cli'}-link`, 'utf8').trim()
+    : `${base}/setup#${readFileSync(`${run}/data/setup-token`, 'utf8').trim()}`;
 const token = new URL(link).hash.slice(1);
 assert.equal(token.length, 43);
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -31,10 +33,12 @@ try {
   await page.getByLabel('Name this device').waitFor();
   assert.equal(new URL(page.url()).hash.length, 0);
   const device = (await context.cookies()).find((cookie) => cookie.name === 'hyperneo_device');
-  assert(device?.httpOnly && device.secure === !cli && device.sameSite === 'Strict');
+  assert(device?.httpOnly && device.secure === !(cli || later) && device.sameSite === 'Strict');
   console.log('PASS opening the link grants a browser cookie and removes the fragment before naming');
 
-  if (cli) {
+  if (later) {
+    console.log('PASS the later-device link signs this browser in');
+  } else if (cli) {
     const refused = await page.evaluate(() => new Promise((resolve, reject) => {
       const socket = new WebSocket(`ws://${location.host}/ws`);
       const timer = setTimeout(() => {
@@ -79,15 +83,21 @@ try {
     (reply) => reply.url() === `${base}/setup` && reply.request().method() === 'POST'
   );
   await replay.goto(link);
-  assert.equal((await refused).status(), 409);
+  assert.equal((await refused).status(), later ? 401 : 409);
   await replay
-    .getByText('This HyperNeo already has an owner. Ask them to allow this browser.')
+    .getByText(
+      later
+        ? 'This setup link is invalid or expired. Open a fresh setup link.'
+        : 'This HyperNeo already has an owner. Ask them to allow this browser.'
+    )
     .waitFor();
   await replay.getByRole('textbox', { name: 'Pairing code' }).waitFor();
   assert.equal(new URL(replay.url()).pathname, '/pair');
   assert.equal(new URL(replay.url()).hash.length, 0);
   assert(!(await replayContext.cookies()).some((cookie) => cookie.name === 'hyperneo_device'));
-  console.log('PASS a used link shows the owner wording and gives the second browser no cookie');
+  console.log(
+    `PASS a used link shows the ${later ? 'expired-link' : 'owner'} wording and gives the second browser no cookie`
+  );
 } catch (error) {
   console.error(String(error).replaceAll(token, '[setup token]'));
   process.exitCode = 1;

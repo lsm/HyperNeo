@@ -161,7 +161,11 @@ describe('first-run setup link', () => {
       expect(granted.status).toBe(200);
       expect(await granted.json()).toMatchObject({ kind: 'human' });
       expect(granted.headers.get('set-cookie')).toContain('hyperneo_device=');
-      expect(humans().map((row) => row.owner).sort()).toEqual([0, 1]);
+      expect(
+        humans()
+          .map((row) => row.owner)
+          .sort()
+      ).toEqual([0, 1]);
       expect((await open(token)).status).toBe(401);
       expect(humans()).toHaveLength(2);
     });

@@ -17,6 +17,7 @@ import {
   type PairingRequestRow,
   type PairingRequestState,
 } from '../../lib/pairing/pair-request-v2.ts';
+import { laterLinkGeneration } from '../../lib/pairing/later-device-link.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -75,6 +76,33 @@ export type PairingCompleteResult =
         | 'superseded'
         | 'not_found';
     };
+
+type LaterGrant = { deviceId: string; credential: string };
+type LaterDraft = { name: string; generation: string; now: number };
+
+const grantLaterDevice = (superpipe({})('device.setup.later.grant') as PipelineAPI)
+  .input(['db', 'draft'])
+  .pipe((db: Database) => new PairingRequestRepository(db).laterLinkGeneration(), 'db', 'current')
+  .pipe(
+    (current: string | null, draft: LaterDraft) =>
+      current === draft.generation ? { value: draft } : { reason: null },
+    ['current', 'draft'],
+    'result:granted'
+  )
+  .pipe(
+    (db: Database, draft: LaterDraft): LaterGrant => {
+      const credential = randomBytes(32).toString('base64url');
+      const deviceId = randomUUID();
+      db.prepare(
+        `INSERT INTO paired_devices (id, name, kind, secret_hash, created_at, owner)
+         VALUES (?, ?, 'human', ?, ?, 0)`
+      ).run(deviceId, draft.name, hash(credential), draft.now);
+      return { deviceId, credential };
+    },
+    ['db', 'granted'],
+    'granted'
+  )
+  .end('granted') as (db: Database, draft: LaterDraft) => LaterGrant | null;
 
 export class PairingRequestRepository {
   constructor(private readonly db: Database) {}
@@ -368,12 +396,27 @@ export class PairingRequestRepository {
     return reset?.reset_at ?? null;
   }
 
-  setupWindow(): string | null {
-    if (!this.firstDeviceOpen()) return null;
+  private humanGeneration(): string {
     const reset = this.db
       .prepare('SELECT id FROM human_device_resets ORDER BY rowid DESC LIMIT 1')
       .get() as { id: string } | null;
     return reset ? `reset:${reset.id}` : 'initial';
+  }
+
+  setupWindow(): string | null {
+    return this.firstDeviceOpen() ? this.humanGeneration() : null;
+  }
+
+  laterLinkGeneration(): string | null {
+    return laterLinkGeneration({
+      firstDeviceOpen: this.firstDeviceOpen(),
+      terminalMayApprove: new DevicePairingRepository(this.db).terminalMayApprove(),
+      generation: this.humanGeneration(),
+    });
+  }
+
+  grantLaterDevice(name: string, generation: string, now: number): LaterGrant | null {
+    return this.db.transaction(() => grantLaterDevice(this.db, { name, generation, now }))();
   }
 
   grantSetupDevice(
@@ -410,6 +453,7 @@ export const pairingRequestReads = defineRepositoryOp(
     'activePhoneCount',
     'firstDeviceOpen',
     'setupWindow',
+    'laterLinkGeneration',
     'pendingForApproval',
   ] as const
 );
@@ -427,6 +471,7 @@ export const pairingRequestWrites = defineRepositoryOp(
     'cancelBoundRequest',
     'completeRequest',
     'grantSetupDevice',
+    'grantLaterDevice',
   ] as const
 );
 

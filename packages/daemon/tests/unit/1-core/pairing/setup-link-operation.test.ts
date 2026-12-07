@@ -67,12 +67,16 @@ test('after the owner exists the CLI gets a later-device link for the current ge
   });
   expect(minted).toEqual(['reset:7']);
 
-  const off = createSetupLinkOperation(() => null, async () => null, {
-    ...unusedLater,
-    mint: () => {
-      throw new Error('must not mint');
-    },
-  });
+  const off = createSetupLinkOperation(
+    () => null,
+    async () => null,
+    {
+      ...unusedLater,
+      mint: () => {
+        throw new Error('must not mint');
+      },
+    }
+  );
   expect(await off.execute({}, local)).toEqual({
     accepted: false,
     reason: 'Terminal approval is off. Approve this browser from a paired device.',

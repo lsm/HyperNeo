@@ -38,6 +38,7 @@ import { releaseFailedStartup } from './lib/startup-cleanup.ts';
 import { createPairRoute } from './lib/pairing/pair-route.ts';
 import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/setup-token.ts';
 import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
+import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
@@ -1262,6 +1263,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           )
         : undefined;
     let setupLink: (SetupLink & { origin: string }) | null = null;
+    let setupOrigin: string | null = null;
+    const laterLinks = createLaterLinks();
     const rpcHandlers = await setupRPCHandlers(
       {
         admitCodexWork:
@@ -1273,7 +1276,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         codexSetup,
         setupLinkOperation: createSetupLinkOperation(
           () => setupLink,
-          () => db.gateway.call(pairingRequestReads, 'setupWindow')
+          () => db.gateway.call(pairingRequestReads, 'setupWindow'),
+          {
+            generation: () => db.gateway.call(pairingRequestReads, 'laterLinkGeneration'),
+            mint: (generation) => laterLinks.mint(generation, Date.now()),
+            origin: () => setupOrigin,
+          }
         ),
         extensions,
         purgeClaudeFeed: (sessionIds) => purgeWorkFeedSessions(db.gateway, 'claude', sessionIds),
@@ -1391,6 +1399,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       limiter: daemonPairingLimiter,
       now: Date.now,
       link: () => setupLink,
+      later: laterLinks,
     });
     const authenticateUpgrade = createUpgradeAuthenticator({
       db: () => db.gateway,
@@ -1608,7 +1617,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     removeRuntimeDescriptorFile =
       process.env.NODE_ENV === 'test' ? () => {} : writeRuntimeDescriptor(config.host, server.port);
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_DATA_DIR) {
-      const setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
+      setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
       await ensureLocalCredential(db.gateway, 'agent', setupOrigin);
       const link = await mintSetupToken(db.gateway);
       if (link) setupLink = { ...link, origin: setupOrigin };

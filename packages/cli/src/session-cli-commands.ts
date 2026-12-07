@@ -13,7 +13,7 @@ const commands = {
                                       Message another session; --from names the sender, --kind marks a milestone report`,
   question: `  hyperneo question <question-id>     Read a Neo question and whether the human answered it`,
   build: `  hyperneo build                      Read daemon build and health through the owner-only session socket`,
-  open: '  hyperneo open [--print]             Open the browser to finish first-device setup, or print the link',
+  open: '  hyperneo open [--print]             Sign in a browser on this machine (owner setup, then a 60 s link), or print the link',
   pair: `  hyperneo pair [--kind human|relay|daemon|agent] [--name <name>]
                                       Make a 10-minute pairing code; after the first device, it waits for Allow on a paired device
   hyperneo pair --qr [--name <name>] [--address <tailnet origin>]
