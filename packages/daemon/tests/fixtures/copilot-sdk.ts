@@ -16,6 +16,12 @@ const sdkCliVersion: string = JSON.parse(
   )
 ).copilotCliVersion;
 
+const protocolFour = process.argv.includes('--protocol-four');
+if (protocolFour && process.argv.includes('--no-remote')) {
+  process.stderr.write('error: --no-remote was removed.\n');
+  process.exit(1);
+}
+
 if (process.argv.includes('--disable-builtin-mcps')) {
   process.stderr.write("copilot-runtime: unsupported argument '--disable-builtin-mcps'\n");
   process.exit(1);
@@ -74,7 +80,9 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
   switch (msg.method) {
     case 'connect': {
       const answer = () =>
-        reply({ protocolVersion: process.argv.includes('--bad-protocol') ? 99 : 3 });
+        reply({
+          protocolVersion: process.argv.includes('--bad-protocol') ? 99 : protocolFour ? 4 : 3,
+        });
       if (!process.argv.includes('--held-connect')) answer();
       else {
         const timer = setInterval(() => {
@@ -87,12 +95,14 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
     }
     case 'status.get':
       reply({
-        version: process.argv.includes('--wrong-version')
-          ? 'unsupported-fixture'
-          : process.argv.includes('--production-version')
-            ? sdkCliVersion
-            : 'fixture-1',
-        protocolVersion: 3,
+        version: protocolFour
+          ? '1.0.114'
+          : process.argv.includes('--wrong-version')
+            ? 'unsupported-fixture'
+            : process.argv.includes('--production-version')
+              ? sdkCliVersion
+              : 'fixture-1',
+        protocolVersion: protocolFour ? 4 : 3,
       });
       break;
     case 'auth.getStatus':
