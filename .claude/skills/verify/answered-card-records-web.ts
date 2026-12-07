@@ -7,7 +7,7 @@ export async function verifyAnsweredCardsWeb(
   app: DaemonAppContext,
   run: string,
   language: 'en' | 'zh-Hans',
-  phase: 'answers' | 'recent' | 'reference',
+  phase: 'answers' | 'recent' | 'reference' | 'standalone',
   pairCode: string,
   script = 'answered-card-records-web.mjs'
 ) {

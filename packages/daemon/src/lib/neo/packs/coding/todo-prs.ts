@@ -157,6 +157,26 @@ export class CodingTodoPrRepository {
     ).map(({ askId, todoId }) => ({ askId, todoId }));
   }
 
+  hasMergeCardTracking(url: string) {
+    const receipts = this.trackingReceipts(
+      `WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
+         WHERE lower(json_extract(pr.value, '$.url')) = ?1)
+       LIMIT 1`,
+      [url]
+    );
+    if (receipts.length) return true;
+    const named = this.db
+      .prepare(
+        `SELECT check_json AS checkJson FROM neo_todos
+         WHERE state IN ('todo', 'doing', 'blocked')
+           AND json_extract(check_json, '$.pack') = 'coding'`
+      )
+      .all() as { checkJson: string }[];
+    return named.some(({ checkJson }) =>
+      codingNamedPrKeys({ check: JSON.parse(checkJson) }).includes(url)
+    );
+  }
+
   holder(url: string, ref: WorkRef): string | undefined {
     const key = codingPrKey(url);
     const rows = this.trackingReceipts(

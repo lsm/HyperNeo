@@ -102,12 +102,16 @@ exit 1
       receipts.push({ name: 'neo.question.ask', proposal, result });
       return result;
     };
+    assert.match((await ask({ ...input, askId: 'ask' })).reason ?? '', /merge_card_scope_conflict/);
+    assert.match((await ask({ ...input, todoId: waiting.id })).reason ?? '', /merge_card_scope_conflict/);
     const opened = await ask();
     assert(opened.ok && opened.question, JSON.stringify(opened));
     assert.equal(opened.question.askId, undefined);
     assert.equal(opened.question.todoId, undefined);
     assert.equal(opened.question.sessionId, owner);
     assert.equal(opened.question.discardAction, true);
+    const retire = await mcp({ name: 'neo.question.retire', input: { questionId: opened.question.id, reason: 'Agent request' } });
+    assert.match(JSON.stringify(retire), /human_decision_required/);
     const answer = { questionId: opened.question.id, answer: 'Merge' };
     const pushedHead = 'b'.repeat(40);
     writeFileSync(pr, JSON.stringify({ headRefOid: pushedHead, state: 'OPEN' }));
@@ -127,10 +131,40 @@ exit 1
     const closed = await rpc('neo.question.get', { questionId: reissued.question.id });
     assert.equal(closed.question?.answer, null);
     assert.equal(closed.answeredByHuman, false);
+    assert.match(closed.question?.retiredReason ?? '', /Discarded by the human: Wrong approval/);
+    assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
+      'to.sessionId': owner, messageUuid: `neo-question-retired:${reissued.question.id}`,
+    }).length, 1);
     writeFileSync(pr, JSON.stringify({ headRefOid: pushedHead, state: 'OPEN' }));
     const current = await ask(updated);
     assert(current.ok && current.question);
-    assert.deepEqual((await rpc('neo.question.answer', { ...answer, questionId: current.question.id })).question?.answer, ['Merge']);
+    const gate = () => decideCodingDaemonMerge({
+      ok: true, head: pushedHead, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
+      requiredCi: { head: pushedHead, green: true, count: 1 }, threads: { head: pushedHead, unresolved: 0 },
+      reviews: [], files: [], labels: ['human-merge'],
+    }, { mergeBy: 'daemon', mergePolicy: 'ci_only', humanSignoff: ['label:human-merge'] });
+    assert.equal(gate().kind, 'needs_human_signoff');
+    if (process.argv.includes('--web')) {
+      const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic standalone approval browser' });
+      assert(pair.ok && pair.code);
+      const { verifyAnsweredCardsWeb } = await import('./answered-card-records-web.ts');
+      await verifyAnsweredCardsWeb(app, run, 'en', 'standalone', pair.code, 'merge-card-discard-web.mjs');
+    } else {
+      assert((await rpc('neo.question.answer', { ...answer, questionId: current.question.id })).ok);
+    }
+    const accepted = await rpc('neo.question.get', { questionId: current.question.id });
+    assert.deepEqual(accepted.question?.answer, ['Merge']);
+    assert.equal(accepted.question?.retireWhen?.params.head, pushedHead);
+    assert.equal(accepted.answeredByHuman, true);
+    assert.equal(gate().kind, 'needs_human_signoff');
+    const conflict = await ask(updated);
+    assert(conflict.question);
+    store.addTodo('tracking-started', 'ask', {
+      title: 'Track the project change', doneWhen: 'Merged', check: updated.retireWhen, instruction: null, named: null,
+    }, Date.now());
+    assert.match((await ask(updated)).reason ?? '', /merge_card_untracked/);
+    assert.match((await rpc('neo.question.answer', { ...answer, questionId: conflict.question.id })).reason ?? '', /merge_card_scope_conflict/);
+    assert.equal((await rpc('neo.question.get', { questionId: conflict.question.id })).question?.answer, null);
     console.log('PASS: standalone approval scoped to its Neo, current head verified, stale card retired, unreadable head refused, and discard records no answer.');
   } else if (process.argv.includes('--merge-card')) {
     const url = 'https://github.com/example/project/pull/78';

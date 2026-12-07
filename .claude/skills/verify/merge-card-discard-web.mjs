@@ -6,7 +6,7 @@ import { revealAsk } from './queue-ask.mjs';
 import { en } from '../../../packages/web/src/lib/i18n/en.ts';
 import { zhHans } from '../../../packages/web/src/lib/i18n/zh-Hans.ts';
 
-const [port, daemonPort, run] = process.argv.slice(2);
+const [port, daemonPort, run, , phase] = process.argv.slice(2);
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({
   headless: true,
@@ -17,7 +17,25 @@ try {
     pairBase: `http://127.0.0.1:${daemonPort}`,
     pairCode: readFileSync(0, 'utf8'),
   });
-  for (const [locale, catalog] of [['en-US', en], ['zh-CN', zhHans]]) {
+  if (phase === 'standalone') {
+    const page = await browser.newPage({ storageState, locale: 'en-US', viewport: { width: 1280, height: 900 } });
+    await page.route('**/*', (route) =>
+      new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()
+    );
+    await page.goto(`http://127.0.0.1:${port}/neo`);
+    const queue = page.locator('[data-human-queue]:visible');
+    const card = queue.locator('[data-ask-question]').filter({
+      hasText: 'Merge the standalone project change?',
+    });
+    const merge = card.getByRole('button', { name: 'Merge', exact: true });
+    await merge.waitFor();
+    assert(await card.getByRole('button', { name: en['question.daemonRemove'], exact: true }).isVisible());
+    assert.equal(await card.locator('input, textarea').count(), 0);
+    assert.equal(await card.evaluate((node) => node.closest('[data-queue-ask]')), null);
+    await page.screenshot({ path: `${run}/evidence/standalone-approval.png`, animations: 'disabled' });
+    await merge.click();
+    await card.waitFor({ state: 'detached' });
+  } else for (const [locale, catalog] of [['en-US', en], ['zh-CN', zhHans]]) {
     const page = await browser.newPage({ storageState, locale, viewport: { width: 1280, height: 900 } });
     await page.route('**/*', (route) =>
       new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()

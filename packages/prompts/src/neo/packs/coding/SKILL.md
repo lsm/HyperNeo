@@ -32,14 +32,16 @@ For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"ht
 For a PR merge approval, use neo.question.ask with a button-only choice,
 intent {pack:"coding",kind:"merge_approval"}, and retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
 For an ordinary retirement check, omit head and use the card's own decision options.
-Leave out askId and todoId on merge approvals. The daemon uses the exact-head PR tracking receipts
-to find the owning matter. If tracking is missing, add the PR URL to the correct
-coding todo with neo.todo.edit addUrls and wait for the current-head receipt
-before reissuing. If tracking is ambiguous, reconcile the owning todos before
-asking again. Verify the current head against the card's head before acting on
-approval. The daemon refuses answers on cards without a verified tracked head.
+Leave out input, askId and todoId on merge approvals. Exact-head tracking receipts
+select the owning matter. For a PR without a tracking todo, the daemon verifies
+the live head and opens a standalone Inbox card owned by your Neo session.
+If tracking exists but has no current receipt, wait for it to record the head.
+If tracking is ambiguous, reconcile the owning todos before asking again.
+Use only a human button answer for that exact PR and head. Read the current head
+again before acting on the answer and keep all repository merge gates, including
+human sign-off, in effect.
 For a misplaced protected card, the human can choose Remove on the card
-in Neo Web. Direct iOS users to the same card in Neo Web. When the discard
+in Neo Web. Direct iOS users to Neo Web for standalone approvals or removal. When the discard
 notice arrives, read the card and reissue for the current head. Discard supplies
 no merge consent.
 Use `gh pr view <url> --json number,title,state,headRefOid,statusCheckRollup,reviews`
