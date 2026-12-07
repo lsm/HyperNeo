@@ -16,7 +16,8 @@ once, a day after the ask last changed, and never again, also after the
 queue cleanup has deleted both delivered lines a month later. Settled and
 questioned asks are not told, and neither is an ask with a blocked or failed
 todo: that todo raises its own step. The line names its ask and says:
-“This ask has nothing in progress. Add the next todo, or settle it.”
+“This matter has nothing in progress. Add the next todo, or settle it.”
+Both digest entries retain their pre-upgrade message IDs even with the new wording.
 
 Finished asks have no standalone wake. See `neo-turn-beat.md` for their
 recurring list and human card. The helper requires `neo_asks` to have no

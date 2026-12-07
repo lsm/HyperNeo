@@ -48,14 +48,14 @@ try {
   const add = (step: string, input: Record<string, unknown>) =>
     call(step, 'neo.todo.add', { plan: false, askId: 'ask', title: step, check, ...input });
 
-  const unstated = await call('proposal without sourcePlan', 'neo.ask.propose', { title: 'Unstated', request: 'No source stated' });
+  const unstated = await call('proposal without sourcePlan', 'neo.matter.propose', { title: 'Unstated', request: 'No source stated' });
   assert.match(unstated.error, /sourcePlan/);
-  const proposed = await call('proposal with a source plan', 'neo.ask.propose', { title: 'Lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan' });
-  const card = store.listQuestions(proposed.ask.id)[0]!.text;
+  const proposed = await call('proposal with a source plan', 'neo.matter.propose', { title: 'Lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan' });
+  const card = store.listQuestions(proposed.matter.id)[0]!.text;
   observed.push({ step: 'proposal card text', card });
   assert.equal(card, 'Carry out the plan\n\nSource plan: https://example.test/plan');
-  const none = await call('proposal with no source plan', 'neo.ask.propose', { title: 'Chores', request: 'Tidy up', sourcePlan: null });
-  assert.equal(store.listQuestions(none.ask.id)[0]!.text, 'Tidy up\n\nNo source plan.');
+  const none = await call('proposal with no source plan', 'neo.matter.propose', { title: 'Chores', request: 'Tidy up', sourcePlan: null });
+  assert.equal(store.listQuestions(none.matter.id)[0]!.text, 'Tidy up\n\nNo source plan.');
 
   store.openAsk({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Approved lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan', createdAt: 1 });
   const draftless = await call('add without plan', 'neo.todo.add', { askId: 'ask', title: 'No plan', check, after: [] });

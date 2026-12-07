@@ -20,11 +20,24 @@ export interface CodexPrompt {
   text: string;
 }
 
+interface WaitBoundary {
+  turnId: string;
+  wait: number;
+  at?: number;
+}
+
+interface TurnWait {
+  boundary: WaitBoundary;
+  seen: Set<JsonRpcRequest['id']>;
+  lastSettledWaiting?: boolean;
+}
+
 export interface CodexThreadFacts {
   live?: CodexLiveFact;
   terminal: ReadonlySet<string>;
   prompts: readonly CodexPrompt[];
   reconciling: boolean;
+  waitBoundary?: WaitBoundary;
 }
 
 export interface CodexOpenThread {
@@ -42,6 +55,7 @@ export interface CodexLiveRequestsDeps {
   connect(signal: AbortSignal, onClose: () => void): Promise<CodexAppServer>;
   readOpenThread(threadId: string): Promise<CodexOpenThread | null>;
   schedule?(run: () => void, ms: number): () => void;
+  now?(): number;
 }
 
 interface ThreadState {
@@ -53,7 +67,8 @@ interface ThreadState {
   rolloutTurn?: string;
   subscribed: boolean;
   recording: boolean;
-  prompts: Map<unknown, CodexPrompt>;
+  prompts: Map<JsonRpcRequest['id'], CodexPrompt>;
+  drainedPromptTurn?: string;
   running: boolean;
   retryMs: number;
   cancelRetry?: () => void;
@@ -162,6 +177,21 @@ function applyResume(
   state.live = { ...liveStatus(thread.status), ...(turnId ? { turnId } : {}), settled: true };
 }
 
+function advanceWait(boundary: WaitBoundary, now: number, settled: boolean): WaitBoundary {
+  return {
+    turnId: boundary.turnId,
+    wait: Math.max(now, boundary.wait + 1),
+    at: settled ? now : undefined,
+  };
+}
+
+function settleWait(boundary: WaitBoundary, lastSettledWaiting: boolean | undefined, now: number) {
+  if (lastSettledWaiting === false) {
+    return advanceWait(boundary, now, true);
+  }
+  return boundary.at === undefined ? { ...boundary, at: now } : boundary;
+}
+
 function applyTurn(state: ThreadState, method: string, turn: WireTurn | undefined) {
   if (typeof turn?.id !== 'string') return;
   if (method === 'turn/started' && state.subscribed) {
@@ -195,7 +225,9 @@ function defaultSchedule(run: () => void, ms: number) {
 
 export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveRequests {
   const schedule = deps.schedule ?? defaultSchedule;
+  const now = deps.now ?? Date.now;
   const abort = new AbortController();
+  const waits = new Map<string, TurnWait>();
   let current: Connection | undefined;
   let connectDelay = FIRST_RETRY_MS;
   let cancelConnect: (() => void) | undefined;
@@ -225,10 +257,30 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
     return true;
   };
 
+  const rememberTurn = (threadId: string, turnId: string) => {
+    const prior = waits.get(threadId);
+    if (prior?.boundary.turnId === turnId) return prior;
+    const wait: TurnWait = { boundary: { turnId, wait: 0 }, seen: new Set() };
+    waits.set(threadId, wait);
+    return wait;
+  };
+
+  const settle = (state: ThreadState, threadId: string) => {
+    const live = state.live;
+    if (!live?.settled || !live.active || !live.turnId || state.terminal.has(live.turnId)) return;
+    const wait = rememberTurn(threadId, live.turnId);
+    for (const [id, prompt] of state.prompts) {
+      if (prompt.turnId === live.turnId) wait.seen.add(id);
+    }
+    if (live.waiting) wait.boundary = settleWait(wait.boundary, wait.lastSettledWaiting, now());
+    wait.lastSettledWaiting = live.waiting;
+  };
+
   const attach = async (connection: Connection, server: CodexAppServer, threadId: string) => {
     const state = thread(connection, threadId);
     const sentAt = state.edges;
     state.prompts.clear();
+    state.drainedPromptTurn = undefined;
     state.recording = true;
     try {
       const response = (await server.call('thread/resume', { threadId })) as {
@@ -242,6 +294,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
     }
     if (reconciled(state)) {
       state.marked = false;
+      if (state.edges === sentAt) settle(state, threadId);
       state.retryMs = FIRST_RETRY_MS;
       return true;
     }
@@ -302,11 +355,23 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
       | undefined;
     if (current !== connection || typeof params?.threadId !== 'string') return;
     const state = thread(connection, params.threadId);
-    if (message.method === 'serverRequest/resolved') state.prompts.delete(params.requestId);
-    else if (message.method === 'thread/status/changed') {
+    if (message.method === 'serverRequest/resolved') {
+      const { requestId } = params;
+      if (typeof requestId !== 'string' && typeof requestId !== 'number') return;
+      const prompt = state.prompts.get(requestId);
+      state.prompts.delete(requestId);
+      if (prompt && ![...state.prompts.values()].some((entry) => entry.turnId === prompt.turnId)) {
+        state.drainedPromptTurn = prompt.turnId;
+      }
+    } else if (message.method === 'thread/status/changed') {
       applyEdge(state, params.status);
       kick(connection, params.threadId);
-    } else applyTurn(state, message.method, params.turn);
+    } else {
+      applyTurn(state, message.method, params.turn);
+      if (message.method === 'turn/started' && state.subscribed && state.started) {
+        rememberTurn(params.threadId, state.started);
+      }
+    }
   };
 
   const record = (connection: Connection, request: JsonRpcRequest) => {
@@ -315,8 +380,27 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
     const state = thread(connection, params.threadId);
     const text = codexPromptText(request.method, params);
     if (!state.recording || typeof params.turnId !== 'string' || text === undefined) return;
+    const turnId = params.turnId;
+    const prior = waits.get(params.threadId);
+    const knownTurn = state.started ?? state.rolloutTurn;
+    const wait =
+      knownTurn === turnId || (!knownTurn && !prior)
+        ? rememberTurn(params.threadId, turnId)
+        : prior;
+    if (wait?.boundary.turnId === turnId) {
+      if (state.drainedPromptTurn === turnId && !wait.seen.has(request.id)) {
+        const settled =
+          !state.marked &&
+          state.live?.settled === true &&
+          state.live.waiting &&
+          state.live.turnId === turnId;
+        wait.boundary = advanceWait(wait.boundary, now(), settled);
+      }
+      wait.seen.add(request.id);
+    }
+    if (state.drainedPromptTurn === turnId) state.drainedPromptTurn = undefined;
     state.prompts.delete(request.id);
-    state.prompts.set(request.id, { turnId: params.turnId, text });
+    state.prompts.set(request.id, { turnId, text });
   };
 
   const markLoaded = async (connection: Connection, server: CodexAppServer) => {
@@ -386,11 +470,13 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
   return {
     facts(threadId) {
       const state = current?.server ? current.threads.get(threadId) : undefined;
+      const boundary = waits.get(threadId)?.boundary;
       return {
         ...(state?.live ? { live: { ...state.live } } : {}),
         terminal: new Set(state?.terminal),
         prompts: [...(state?.prompts.values() ?? [])],
         reconciling: state?.marked ?? false,
+        ...(boundary ? { waitBoundary: boundary } : {}),
       };
     },
     reconcile(threadId, rolloutTurn) {
@@ -402,6 +488,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
       const connection = current;
       current = undefined;
       for (const state of connection?.threads.values() ?? []) state.cancelRetry?.();
+      waits.clear();
       await connection?.server?.close();
     },
   };

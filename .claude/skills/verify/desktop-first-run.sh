@@ -48,7 +48,17 @@ ready() { [ -s "$RUN/data/setup-token" ] && curl -fsS -o /dev/null "$BASE/" 2>/d
 head_status() { curl -sSI -o /dev/null -w '%{http_code}' "$BASE/setup"; }
 owner() { sqlite3 -readonly "$DB" "SELECT $1 FROM paired_devices WHERE kind='human' AND owner=1 AND revoked_at IS NULL"; }
 owns_device() { [ "$(owner 'count(*)')" = 1 ]; }
-owner_returned() { [ "$(owner 'coalesce(last_seen_at, 0)')" -gt "$LAST_SEEN" ]; }
+websocket_opens() {
+  if [ -f "$RUN/events.jsonl" ]; then
+    awk '/"message":"client.websocket.open"/ { count++ } END { print count+0 }' "$RUN/events.jsonl"
+  else
+    echo 0
+  fi
+}
+owner_returned() {
+  [ "$(owner 'coalesce(last_seen_at, 0)')" -gt "$LAST_SEEN" ] &&
+    [ "$(websocket_opens)" -gt "$WS_OPENS" ]
+}
 launch() {
   "${ENV[@]}" HYPERNEO_DESKTOP_PORT="$PORT" HYPERNEO_DESKTOP_WORKSPACE="$RUN/workspace" \
     "$DESKTOP" > "$RUN/desktop-$1.log" 2>&1 &
@@ -63,7 +73,7 @@ observe() {
   read -r result && [ "$result" = pass ]
 }
 
-"${ENV[@]}" bun packages/cli/main.ts --host 127.0.0.1 --port "$PORT" --db-path "$DB" \
+"${ENV[@]}" HYPERNEO_LOG_FILE="$RUN/events.jsonl" bun packages/cli/main.ts --host 127.0.0.1 --port "$PORT" --db-path "$DB" \
   > "$RUN/daemon.log" 2>&1 &
 DAEMON_PID=$!
 await ready
@@ -84,6 +94,7 @@ stop "$DESKTOP_PID"
 DESKTOP_PID=
 
 LAST_SEEN=$(owner 'coalesce(last_seen_at, 0)')
+WS_OPENS=$(websocket_opens)
 launch returning
 await owner_returned
 echo "Returning Desktop authenticated as the existing owner"

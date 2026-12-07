@@ -21,8 +21,8 @@ export const NEO_RESIDENT_FAMILIES = [
     actions: ['publish'],
   },
   {
-    name: 'neo_ask',
-    prefix: 'neo.ask',
+    name: 'neo_matter',
+    prefix: 'neo.matter',
     actions: ['read', 'settle', 'propose', 'topic', 'search', 'outcome'],
   },
   {

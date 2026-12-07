@@ -42,7 +42,7 @@ import {
 } from './button-only-card.ts';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { neoAskText } from './intake.ts';
-import type { NeoPack } from './pack-contract.ts';
+import type { NeoCardPolicyDecision, NeoPack } from './pack-contract.ts';
 import { neoCardPolicy, projectNeoCardActions } from './card-policy.ts';
 import {
   neoPlanRefusal,
@@ -50,6 +50,7 @@ import {
   NEO_PLAN_SIGNOFF,
   samePlanSteps,
 } from './todo-follow-up.ts';
+import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCard } from './plan-design-scope.ts';
 
 const ReportLine = z
   .string()
@@ -386,6 +387,12 @@ const AskKinds = z.discriminatedUnion('kind', [
     kind: z.literal('choice'),
     options: z.array(Text).min(1).max(6),
     signoff: z.literal(true).optional().describe('Ask the human to sign off on a plan.'),
+    designScope: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Ask the human whether the plan todoId stops at its design. The daemon writes the card text and its one option; your text and options are replaced. Their button press makes the plan design-only.'
+      ),
     todos: z.array(Text).min(1).optional().describe('Exact live step IDs for a plan sign-off.'),
     details: z
       .record(Text, Text)
@@ -661,17 +668,60 @@ const QuestionAccepted = z.object({
   question: NeoQuestionSchema,
   records: z.array(z.string()).optional(),
 });
-const AskResult = z.union([QuestionRejected, QuestionAccepted]);
+const AskResult = z.union([
+  QuestionRejected,
+  QuestionAccepted.extend({
+    question: NeoQuestionSchema.extend({
+      askId: NeoQuestionSchema.shape.askId.optional(),
+      sessionId: StandaloneQuestionSchema.shape.sessionId.optional(),
+    }).refine(({ askId, sessionId }) => (askId === undefined) !== (sessionId === undefined)),
+  }),
+]);
 const QuestionResult = z.union([
   QuestionRejected,
   QuestionAccepted.extend({ question: z.union([NeoQuestionSchema, StandaloneQuestionSchema]) }),
 ]);
+type StandaloneCardPolicy = Extract<NeoCardPolicyDecision, { kind: 'standalone' }>;
+
+function planStandaloneCard(input: z.infer<typeof Ask>, caller: OperationCaller) {
+  if (caller.source !== 'mcp' || caller.role !== 'neo' || !caller.sessionId)
+    return fail('standalone_owner_required: only a Neo session can open this card.');
+  if (
+    input.kind !== 'choice' ||
+    !input.buttonOnly ||
+    input.signoff ||
+    input.designScope ||
+    input.todos ||
+    input.confirm ||
+    input.archive ||
+    input.askId ||
+    input.input ||
+    input.todoId ||
+    input.focused ||
+    input.sourceSession ||
+    input.artifacts?.length ||
+    input.replyTo?.length ||
+    input.replaces
+  )
+    return fail('standalone_scope: use an independent button-only choice for this approval.');
+  const draft = planQuestionDraft(input);
+  return 'reason' in draft ? draft : { value: { sessionId: caller.sessionId, draft: draft.value } };
+}
 
 type QuestionPlan = {
   ask: NeoAsk;
   draft: NeoQuestionDraft;
   records?: string[];
 };
+
+export function requireNeoQuestionCard(
+  draft: NeoQuestionDraft,
+  language: Parameters<typeof requireHumanCard>[1]
+) {
+  return draft.cause === NEO_PLAN_DESIGN_SCOPE
+    ? { value: draft }
+    : requireHumanCard(draft, language);
+}
 
 export function planNeoQuestion(
   ask: NeoAsk,
@@ -689,10 +739,31 @@ export function planNeoQuestion(
     requestedTodoId &&
     todo?.id === requestedTodoId &&
     todo.askId === ask.id &&
-    !['done', 'removed'].includes(todo.state)
+    (input.kind === 'choice' && input.designScope
+      ? todo.state !== 'removed'
+      : !['done', 'removed'].includes(todo.state))
       ? requestedTodoId
       : undefined;
   const signoff = input.kind === 'choice' && input.signoff === true;
+  const designScope = input.kind === 'choice' && input.designScope === true;
+  if (designScope) {
+    if (!todoId || !todo?.plan) return fail('plan_required: designScope needs a plan todoId.');
+    if (todo.deliveryScope === 'design') return fail('already_design: the plan is design-only.');
+    if (
+      signoff ||
+      input.multiple ||
+      input.confirm ||
+      input.retireWhen ||
+      input.buttonOnly ||
+      input.details ||
+      input.recommended ||
+      input.archive ||
+      input.replaces
+    )
+      return fail(
+        'design_scope_kind: a designScope card decides only the scope; leave out signoff, buttonOnly (it is button-only already), confirm, archive, replaces, retireWhen, multiple, details and recommended.'
+      );
+  }
   if (input.buttonOnly && (signoff || input.kind === 'reply'))
     return fail('button_only_kind: buttonOnly needs a choice card without plan sign-off.');
   if (input.kind === 'choice' && input.todos && !signoff)
@@ -709,7 +780,7 @@ export function planNeoQuestion(
     const unchecked = neoPlanRefusal(planFacts, 'check');
     if (unchecked) return fail(unchecked);
   }
-  if (!signoff && !input.retireWhen && (!todoId || !todo?.check))
+  if (!signoff && !designScope && !input.retireWhen && (!todoId || !todo?.check))
     return fail(
       'retire_when_required: no linked todo check; supply retireWhen {pack, kind, params}.'
     );
@@ -742,6 +813,26 @@ export function planNeoQuestion(
     if (!isVisibleHomeProposal(input.text, confirm))
       return fail('confirmation_body: show the exact home path and SHA-256 in the question text.');
   }
+  const draft = planQuestionDraft(input);
+  return 'reason' in draft
+    ? draft
+    : {
+        value: {
+          ask,
+          draft: {
+            ...draft.value,
+            ...(signoff ? { cause: NEO_PLAN_SIGNOFF, todos: input.todos } : {}),
+            ...(designScope ? { cause: NEO_PLAN_DESIGN_SCOPE } : {}),
+            ...(sourceSession ? { sourceSession } : {}),
+            ...(todoId ? { todoId } : {}),
+            ...(designScope && todo ? neoDesignScopeCard(todo) : {}),
+          },
+          ...records,
+        },
+      };
+}
+
+function planQuestionDraft(input: z.infer<typeof Ask>): Gate<NeoQuestionDraft> {
   if (input.kind === 'choice') {
     const unknown = [...Object.keys(input.details ?? {}), input.recommended ?? []]
       .flat()
@@ -751,29 +842,27 @@ export function planNeoQuestion(
         `option_unknown: details and recommended must name an option exactly; not options: ${unknown.join(', ')}.`
       );
   }
-  const draft: NeoQuestionDraft = {
-    ...(signoff ? { cause: NEO_PLAN_SIGNOFF, todos: input.todos } : {}),
-    ...(input.buttonOnly ? { cause: NEO_CARD_BUTTON_ONLY } : {}),
-    ...(input.retireWhen ? { retireWhen: input.retireWhen } : {}),
-    text: input.text,
-    ...(sourceSession ? { sourceSession } : {}),
-    ...(input.artifacts ? { artifacts: input.artifacts } : {}),
-    ...('document' in input && input.document ? { document: input.document } : {}),
-    ...(todoId ? { todoId } : {}),
-    ...(input.replyTo ? { replyTo: input.replyTo } : {}),
-    kind: input.kind,
-    options: input.kind === 'choice' ? input.options : null,
-    ...(input.kind === 'choice' && input.details && Object.keys(input.details).length
-      ? { optionDetails: input.details }
-      : {}),
-    ...(input.kind === 'choice' && input.recommended ? { recommended: input.recommended } : {}),
-    multiple: input.kind === 'choice' && input.multiple,
-    noLabel: null,
-    yesLabel: null,
-    confirm,
-    ...(input.archive ? { archive: input.archive } : {}),
+  return {
+    value: {
+      ...(input.buttonOnly ? { cause: NEO_CARD_BUTTON_ONLY } : {}),
+      ...(input.retireWhen ? { retireWhen: input.retireWhen } : {}),
+      text: input.text,
+      ...(input.artifacts ? { artifacts: input.artifacts } : {}),
+      ...('document' in input && input.document ? { document: input.document } : {}),
+      ...(input.replyTo ? { replyTo: input.replyTo } : {}),
+      kind: input.kind,
+      options: input.kind === 'choice' ? input.options : null,
+      ...(input.kind === 'choice' && input.details && Object.keys(input.details).length
+        ? { optionDetails: input.details }
+        : {}),
+      ...(input.kind === 'choice' && input.recommended ? { recommended: input.recommended } : {}),
+      multiple: input.kind === 'choice' && input.multiple,
+      noLabel: null,
+      yesLabel: null,
+      confirm: input.confirm ?? null,
+      ...(input.archive ? { archive: input.archive } : {}),
+    },
   };
-  return { value: { ask, draft, ...records } };
 }
 
 export function requireArchiveProposal(
@@ -922,6 +1011,26 @@ export function createNeoQuestionOperations(
         : null)
     );
   };
+  const openStandalone = async (
+    input: z.infer<typeof Ask>,
+    caller: OperationCaller,
+    decision: StandaloneCardPolicy
+  ): Promise<{ reason: QuestionReceipt | Rejection }> => {
+    const plan = planStandaloneCard(input, caller);
+    if ('reason' in plan) return plan;
+    const { draft, sessionId } = plan.value;
+    const card = requireHumanCard(draft, language());
+    if ('reason' in card) return card;
+    const invalid = await decision.verify();
+    if (invalid) return fail(invalid.reason);
+    return store.inTransaction(() => {
+      const current = cardScope(input);
+      if (current?.kind !== 'standalone')
+        return fail('card_scope_changed: retry with current tracking.');
+      const question = openHumanCard(store, crypto.randomUUID(), { sessionId }, draft, Date.now());
+      return { reason: { ok: true, question: projectNeoCardActions(question, policies()) } };
+    });
+  };
   const ask = (superpipe({ isRelay })('neo.question.ask') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -944,6 +1053,7 @@ export function createNeoQuestionOperations(
       async (input: z.infer<typeof Ask>, caller: OperationCaller) => {
         const decision = cardScope(input);
         if (decision?.kind === 'reject') return fail(decision.reason);
+        if (decision?.kind === 'standalone') return openStandalone(input, caller, decision);
         const scope = decision?.kind === 'scope' ? decision : null;
         if (
           scope &&
@@ -967,7 +1077,7 @@ export function createNeoQuestionOperations(
       'binding'
     )
     .pipe(
-      (binding: Awaited<ReturnType<typeof resolveNeoInputAsk>>) =>
+      (binding: Awaited<ReturnType<typeof resolveNeoInputAsk>> | { reason: QuestionReceipt }) =>
         'reason' in binding ? binding : { value: null },
       'binding',
       'result:outcome'
@@ -1131,7 +1241,7 @@ export function createNeoQuestionOperations(
             reason = 'card_scope_changed: retry with current tracking.';
             return null;
           }
-          const card = requireHumanCard(plan.draft, language());
+          const card = requireNeoQuestionCard(plan.draft, language());
           if ('reason' in card) {
             reason = card.reason.reason;
             return null;
@@ -1170,7 +1280,7 @@ export function createNeoQuestionOperations(
     .endAsync('outcome') as (
     input: AskInput,
     caller: OperationCaller
-  ) => Promise<(QuestionReceipt & { question: { askId: string } }) | Rejection>;
+  ) => Promise<QuestionReceipt | Rejection>;
 
   const retire = (superpipe({})('neo.question.retire') as PipelineAPI)
     .input(['input', 'caller'])
@@ -1271,19 +1381,26 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) =>
-        store.inTransaction(() => {
+      async ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) => {
+        const read = question.sessionId
+          ? neoCardPolicy(policies(), { kind: 'answer', question })
+          : null;
+        const invalid = read?.kind === 'standalone' ? await read.verify() : null;
+        return store.inTransaction(() => {
           const now = Date.now();
           const decision = neoCardPolicy(policies(), { kind: 'answer', question });
-          if (decision?.kind === 'reject') {
-            if (decision.retire)
+          if (read?.kind === 'standalone' && !decision)
+            return fail('card_policy_changed: retry the approval with its current policy.');
+          const refusal = decision?.kind === 'reject' ? decision : invalid;
+          if (refusal) {
+            if (refusal.retire)
               store.retireCheckedQuestion(
                 question,
                 question.retireWhen ?? null,
-                decision.reason,
+                refusal.reason,
                 now
               );
-            return fail(decision.reason);
+            return fail(refusal.reason);
           }
           const written = store.answerQuestionWithPlanGuard(question, answer, 'button', now);
           return typeof written === 'string'
@@ -1292,7 +1409,8 @@ export function createNeoQuestionOperations(
                 question: written,
                 owner: written && store.questionOwner(written),
               });
-        }),
+        });
+      },
       'outcome',
       'result:outcome'
     )

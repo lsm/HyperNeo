@@ -108,6 +108,7 @@ describe('SpaceAgentTemplateManager', () => {
           key: 'worker.desktop',
           tools: [
             'mcp__desktop__report',
+            'mcp__desktop__blue_pill',
             'mcp__desktop__schedule_self_create',
             'mcp__desktop__schedule_self_list',
             'mcp__desktop__schedule_self_delete',

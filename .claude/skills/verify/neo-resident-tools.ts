@@ -67,17 +67,30 @@ try {
     }
     assert.equal(routes, NEO_RESIDENT_FAMILIES.flatMap(({ actions }) => actions).length);
     assert.equal((await call('neo_todo', { action: 'start', input: {} })).isError, true);
-    const opened = await call('neo_ask', {
+    const opened = await call('neo_matter', {
       action: 'propose',
       input: { title: 'Resident proof', request: 'Check resident routing', sourcePlan: null },
     });
     assert.equal(opened.isError, false, JSON.stringify(opened.value));
     assert.equal(opened.value.ok, true);
-    const askId = (opened.value.ask as { id: string }).id;
-    const read = await invoke('neo.ask.read', { askId });
+    const matterId = (opened.value.matter as { id: string }).id;
+    assert(!('ask' in opened.value));
+    const read = await invoke('neo.matter.read', { matterId });
     assert.equal(read.value.ok, true);
-    assert.equal(((read.value.entry as { ask: { title: string } }).ask).title, 'Resident proof');
-    evidence.push({ opened, read });
+    assert.equal((read.value.entry as { matter: { title: string } }).matter.title, 'Resident proof');
+    const verbs = ['read', 'history', 'doneTodos', 'propose', 'outcome', 'topic', 'settle', 'search'];
+    for (const verb of verbs) {
+      const legacy = `neo.ask.${verb}`;
+      const refused = await invoke(legacy, {});
+      assert.equal(refused.value.code, 'forbidden');
+      assert.equal((await invoke('operations.describe', { name: legacy })).value.found, false);
+      assert.equal((await invoke('operations.describe', { name: `neo.matter.${verb}` })).value.found, true);
+    }
+    const oldList = await invoke('operations.list', { prefix: 'neo.ask', all: true });
+    assert.deepEqual(oldList.value, { total: 0, names: [], next: null });
+    const matterList = await invoke('operations.list', { prefix: 'neo.matter' });
+    assert.deepEqual(matterList.value, { total: 2, names: ['neo.matter.doneTodos', 'neo.matter.history'], next: null });
+    evidence.push({ opened, read, oldList, matterList, refusedLegacyCalls: verbs.length });
     const index = await invoke('operations.list', {});
     assert.deepEqual(await invoke('operations.list', { all: true }), index);
     const door = operationsCapabilityContribution(server, { get: registry.get, get entries(): never { throw new Error('Neo briefing must not enumerate operations'); } }, { source: 'mcp', role: 'neo' }).briefing;
@@ -144,6 +157,11 @@ try {
     await other.instance.connect(otherRight);
     await otherClient.connect(otherLeft);
     assert.deepEqual((await otherClient.listTools()).tools.map(({ name }) => name), ['invoke']);
+    const legacy = await otherClient.callTool({
+      name: 'invoke', arguments: { name: 'neo.ask.propose', input: {} },
+    });
+    assert(Array.isArray(legacy.content));
+    assert.equal(JSON.parse((legacy.content[0] as { text: string }).text).code, 'forbidden');
     evidence.push({ nonNeoTools: 1 });
   } finally {
     await otherClient.close();

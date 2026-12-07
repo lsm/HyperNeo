@@ -17,7 +17,7 @@ try {
   const replies = [];
   const id = '00000000-0000-4000-8000-000000000001';
   for (const [name, input] of [
-    ['neo.ask.search', { query: 'missing' }],
+    ['neo.matter.search', { query: 'missing' }],
     ['neo.conversation.read', { conversationId: id }],
     ['neo.conversation.asks.read', { conversationId: id }],
     ['neo.conversation.image.read', { conversationId: id, imageId: '1:0' }],

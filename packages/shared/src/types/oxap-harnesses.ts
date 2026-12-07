@@ -2,10 +2,16 @@ import type { ModelInfo } from '../models.ts';
 import { THINKING_OPTIONS, type Thinking } from '../types.ts';
 import { parseThinking, supportedThinking, toNative } from '../thinking.ts';
 
+export type OxapSkill = { name: string; description: string; enabled: boolean };
+export type OxapPartialCatalog = { reason?: string };
+
 export type OxapInitDetails = {
   client: string;
   version: string;
   contextWindow?: number;
+  toolsPartial?: OxapPartialCatalog;
+  skills?: OxapSkill[];
+  skillsPartial?: OxapPartialCatalog;
 };
 
 export type OxapHarness = {

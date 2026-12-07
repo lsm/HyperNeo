@@ -21,6 +21,7 @@ import {
   reportGitHubWatchHealth,
 } from './lib/external-events/github/github-watch-inventory.ts';
 import { CodingPrLedgerRepository } from './lib/neo/packs/coding/pr-ledger.ts';
+import { desktopContextHandoffReads } from './storage/repositories/desktop-context-handoff-worker.ts';
 import { createSessionScheduleFire } from './lib/scheduler/session-schedule-fire.ts';
 import { createScheduleDelivery } from './lib/scheduler/session-schedule-delivery.ts';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
@@ -38,6 +39,7 @@ import { releaseFailedStartup } from './lib/startup-cleanup.ts';
 import { createPairRoute } from './lib/pairing/pair-route.ts';
 import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/setup-token.ts';
 import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
+import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
 import { createJoinRoute } from './lib/pairing/join-route.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
@@ -1081,9 +1083,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       { subscriberName: 'session-external-events', namespaceId: SESSION_EVENT_SCOPE }
     );
     const usesOxap = (sessionId: string) => isOxapHarness(db.getSession(sessionId)?.config.harness);
+    const desktopHandoffs = new Set(
+      await db.gateway.call(desktopContextHandoffReads, 'listPending')
+    );
     const restartRecoveryDeps: RestartRecoveryDeps = {
       readEvidence: async (sessionId) => {
-        if (usesOxap(sessionId)) return null;
+        if (desktopHandoffs.has(sessionId) || usesOxap(sessionId)) return null;
         await db.waitForSdkMessageColumns(sessionId);
         return db.getSDKMessageRepo().readRestartRecoveryEvidence(sessionId);
       },
@@ -1264,6 +1269,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           )
         : undefined;
     let setupLink: (SetupLink & { origin: string }) | null = null;
+    let setupOrigin: string | null = null;
+    const laterLinks = createLaterLinks();
     const rpcHandlers = await setupRPCHandlers(
       {
         admitCodexWork:
@@ -1275,7 +1282,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         codexSetup,
         setupLinkOperation: createSetupLinkOperation(
           () => setupLink,
-          () => db.gateway.call(pairingRequestReads, 'setupWindow')
+          () => db.gateway.call(pairingRequestReads, 'setupWindow'),
+          {
+            generation: () => db.gateway.call(pairingRequestReads, 'laterLinkGeneration'),
+            mint: (generation) => laterLinks.mint(generation, Date.now()),
+            origin: () => setupOrigin,
+          }
         ),
         extensions,
         purgeClaudeFeed: (sessionIds) => purgeWorkFeedSessions(db.gateway, 'claude', sessionIds),
@@ -1327,6 +1339,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         AbortSignal.any([usageIngestStop.signal, ...(context ? [context.signal] : [])])
       )
     );
+    for (const id of desktopHandoffs)
+      void sessionManager
+        .getSessionAsync(id)
+        .catch((error) => logError('[Daemon] Desktop context handoff recovery failed:', error));
     void recoverRestartCutTurns(cutOffSessionIds, restartRecoveryDeps)
       .then((results) => {
         const acted = results.filter((result) => result.resumed).length;
@@ -1393,6 +1409,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       limiter: daemonPairingLimiter,
       now: Date.now,
       link: () => setupLink,
+      later: laterLinks,
     });
     const authenticateUpgrade = createUpgradeAuthenticator({
       db: () => db.gateway,
@@ -1620,7 +1637,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     removeRuntimeDescriptorFile =
       process.env.NODE_ENV === 'test' ? () => {} : writeRuntimeDescriptor(config.host, server.port);
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_DATA_DIR) {
-      const setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
+      setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
       await ensureLocalCredential(db.gateway, 'agent', setupOrigin);
       const link = await mintSetupToken(db.gateway);
       if (link) setupLink = { ...link, origin: setupOrigin };

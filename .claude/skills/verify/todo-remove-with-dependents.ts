@@ -44,11 +44,11 @@ try {
     const cards = (askId: string) =>
       (db.prepare('SELECT id, state, kind, options, todos, cause, text FROM neo_questions WHERE ask_id = ? AND cause IS NOT NULL').all(askId) as { id: string; state: string; kind: string; options: string; todos: string; cause: string; text: string }[]);
     const chain = async (name: string) => {
-      const ask = await invoke(`${name}: open the ask`, 'neo.ask.propose', { title: `Synthetic ${name}`, sourcePlan: null, request: `Synthetic request for ${name}` });
+      const ask = await invoke(`${name}: open the ask`, 'neo.matter.propose', { title: `Synthetic ${name}`, sourcePlan: null, request: `Synthetic request for ${name}` });
       assert.equal(ask.ok, true, JSON.stringify(ask));
-      acceptProposalFixture(new NeoAskTodoRepository(db), ask.ask.id);
+      acceptProposalFixture(new NeoAskTodoRepository(db), ask.matter.id);
       const add = async (title: string, after: string[]) => {
-        const added = await invoke(`${name}: add ${title}`, 'neo.todo.add', { askId: ask.ask.id, title, check, plan: false, after });
+        const added = await invoke(`${name}: add ${title}`, 'neo.todo.add', { askId: ask.matter.id, title, check, plan: false, after });
         assert.equal(added.ok, true, JSON.stringify(added));
         return added.todo.id as string;
       };
@@ -56,7 +56,7 @@ try {
       const b = await add('B', [a]);
       const c = await add('C', [a]);
       const d = await add('D', [b]);
-      return { askId: ask.ask.id as string, a, b, c, d };
+      return { askId: ask.matter.id as string, a, b, c, d };
     };
     const human = async (step: string, questionId: string, answer: string[]) => {
       const outcome = await invokeOperation(registry(), 'neo.question.answer', { questionId, answer }, { source: 'rpc', principal: 'local' });

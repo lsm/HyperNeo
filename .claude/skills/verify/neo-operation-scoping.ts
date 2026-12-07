@@ -45,7 +45,7 @@ try {
   const index = await call('operations.list', {});
   assert(Array.isArray(index.prefixes));
   assert.deepEqual(await call('operations.list', { all: true }), index);
-  assert.deepEqual(await call('operations.list', { cursor: 'neo.ask.history' }), index);
+  assert.deepEqual(await call('operations.list', { cursor: 'neo.matter.history' }), index);
   const neoListDescription = await call('operations.describe', { name: 'operations.list' });
   assert(neoListDescription.description.includes('all: true stays compact'));
   assert(neoListDescription.description.includes('at most 20 names'));

@@ -1,0 +1,33 @@
+# A desktop worker hands off to a fresh context
+
+Run the journey with the pinned Bun from SKILL.md. Give each mode a fresh
+absolute evidence directory.
+
+```bash
+TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
+  /absolute/fresh/evidence .claude/skills/verify/desktop-blue-pill.ts turn-end
+```
+
+Run again with `missing`, `interrupt`, `reset`, `restart-before`, and `restart-after`. The helper
+drives the real desktop worker SDK and operation against a scripted model on
+a free loopback port. It approves a synthetic ask, dispatches its todo and
+holds a deferred message while the model hands off. No desktop action runs.
+
+- `turn-end` observes one fresh SDK conversation with the original dispatched
+  brief, the model's note and the screenshot reminder. The queued input
+  follows the resume in the same worker and todo.
+- `missing` removes the dispatch receipt before the tool call. The model sees
+  the refusal and the queued input arrives in the original SDK conversation.
+- `interrupt` and `reset` use the public RPCs after the note is saved while the
+  old model turn is still held. The worker resumes once ahead of the queued input
+  in the same daemon.
+- `restart-before` restarts the daemon with the saved handoff before the old
+  turn ends. The same worker resumes once before receiving the queued input.
+- `restart-after` temporarily prevents metadata settlement, restarts the
+  daemon after the resume was consumed, then checks that the new conversation
+  survives and the queued input arrives without a second resume.
+
+Each run prints its mode and counts. `desktop-blue-pill.json` records the
+model requests and tool result. The helper stops the mock and daemon. The
+threshold notice, tool-denial gate and compaction on worker reuse are covered
+by their own implementation slices.

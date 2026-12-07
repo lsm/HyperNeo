@@ -159,13 +159,13 @@ try {
     const finished = await call('neo.todo.done', { todoId: id, reason: 'Step finished' });
     assert(finished.ok && finished.todo?.state === 'done', JSON.stringify(finished));
   }
-  const settled = await call('neo.ask.settle', { askId: 'ask', status: 'done', outcome: 'All steps done' });
+  const settled = await call('neo.matter.settle', { matterId: 'ask', status: 'done', outcome: 'All steps done' });
   observed.settled = settled;
   assert(settled.ok, JSON.stringify(settled));
   store.openAsk({ id: 'abandoned', projectId: null, sessionId: owner, originMessageId: null, title: 'Abandoned plan', sourcePlan: null, request: 'Synthetic request', createdAt: 1 });
   const abandoned = await call('neo.todo.add', { askId: 'abandoned', title: 'Plan abandoned work', instruction: 'Write the plan', check, after: [], plan: true });
   assert(abandoned.ok, JSON.stringify(abandoned));
-  const dropped = await call('neo.ask.settle', { askId: 'abandoned', status: 'dropped', outcome: 'Abandoned' });
+  const dropped = await call('neo.matter.settle', { matterId: 'abandoned', status: 'dropped', outcome: 'Abandoned' });
   observed.dropped = dropped;
   assert(dropped.ok, JSON.stringify(dropped));
   console.log(`PASS: plan admission, completion refusals, removal refusals, sign-off renewal, done settlement and dropped ask; recorded replies=${Object.keys(observed).length}`);

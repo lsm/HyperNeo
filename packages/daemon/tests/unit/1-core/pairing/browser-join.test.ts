@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createHash, generateKeyPairSync, randomBytes, sign as edSign } from 'node:crypto';
+import { invokeOperation } from '../../../../src/lib/operations/invoke';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry';
+import { createBrowserJoinOperations } from '../../../../src/lib/pairing/browser-join-operations';
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import {
   pairingRequestReads,
@@ -157,6 +163,60 @@ describe('browser join requests', () => {
     expect(await approveJoin(made.requestId, approver, wrong)).toBe('denied');
     expect(await approveJoin(made.requestId, approver, made.matchCode)).toBe('not_pending');
     expect(await completeJoin(browser, made, newSecret())).toMatchObject({ ok: false });
+  });
+
+  test('the local terminal can list pending joins and approval rechecks terminal permission', async () => {
+    now = Date.now();
+    const phoneId = seedPhone();
+    const browser = browserKeypair();
+    const made = await created(browser.key);
+    const registry = createOperationRegistry(createBrowserJoinOperations(gateway));
+    const terminal: OperationCaller = {
+      source: 'mcp',
+      principal: 'session-door',
+      device: { deviceId: 'local-rpc:cli', kind: 'human' },
+    };
+    const phone = { deviceId: phoneId, kind: 'human' } as const;
+    const approval = { requestId: made.requestId, matchCode: made.matchCode };
+    for (const caller of [
+      { ...terminal, device: phone },
+      { source: 'rpc', principal: 'local', device: terminal.device } as const,
+    ]) {
+      expect(await invokeOperation(registry, 'device.pair.join.pending', {}, caller)).toMatchObject(
+        {
+          kind: 'completed',
+          value: { accepted: false },
+        }
+      );
+      expect(
+        await invokeOperation(registry, 'device.pair.join.approve', approval, caller)
+      ).toMatchObject({ kind: 'completed', value: { accepted: false } });
+    }
+    expect(await invokeOperation(registry, 'device.pair.join.pending', {}, terminal)).toEqual({
+      kind: 'completed',
+      value: {
+        accepted: true,
+        pending: [
+          {
+            requestId: made.requestId,
+            browser: 'Firefox on Linux',
+            address: '10.0.0.1',
+            expiresAt: made.expiresAt,
+          },
+        ],
+      },
+    });
+    new DevicePairingRepository(writer).setTerminalApproval(false, phoneId, now);
+    expect(
+      await invokeOperation(registry, 'device.pair.join.approve', approval, terminal)
+    ).toMatchObject({
+      kind: 'completed',
+      value: { accepted: false, reason: expect.stringContaining('Terminal approval is off') },
+    });
+    expect(await completeJoin(browser, made, newSecret())).toEqual({
+      ok: false,
+      reason: 'not_approved',
+    });
   });
 
   test('only an active human device or an allowed terminal approves', async () => {

@@ -60,6 +60,7 @@ export class MessageQueue {
   private waiters: Array<() => void> = [];
   private running: boolean = false;
   private timeoutMs: number = MESSAGE_QUEUE_TIMEOUT_MS;
+  private handoffResumeId?: string;
   private deliveryGate: Promise<void> | null = null;
   private stopEpoch: number = 0;
   private userInterruptEpoch: number = 0;
@@ -271,6 +272,11 @@ export class MessageQueue {
   hasOutstandingInternalCompaction(): boolean {
     if (this.internalCompactionsAwaitingBoundary > 0) return true;
     return this.hasQueuedInternalCompaction() || this.hasInFlightInternalCompaction();
+  }
+
+  setHandoffResumeId(id?: string): void {
+    this.handoffResumeId = id;
+    this.wakeWaiters();
   }
 
   setDeliveryGate(gate: Promise<void>): void {
@@ -824,8 +830,11 @@ export class MessageQueue {
         if (!this.running || this.generation !== generation) return null;
       }
 
-      const bypassIndex =
-        this.deliveryGate || this.hasOutstandingInternalCompaction() ? this.gatedBypassIndex() : 0;
+      const bypassIndex = this.handoffResumeId
+        ? this.queue.findIndex((message) => message.id === this.handoffResumeId)
+        : this.deliveryGate || this.hasOutstandingInternalCompaction()
+          ? this.gatedBypassIndex()
+          : 0;
 
       if (bypassIndex === -1) {
         await Promise.race([

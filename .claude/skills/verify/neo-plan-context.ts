@@ -227,7 +227,7 @@ try {
   const lines = fitNeoPlanLines(neoPlanLines(facts.asks, facts.todos, facts.questions), 2000);
   assert.equal(lines.filter((line) => line.kind === 'ask').length, 12);
   for (const id of ids)
-    assert(lines.find((line) => line.id === id)?.text.includes(`neo.ask.read ${id}`));
+    assert(lines.find((line) => line.id === id)?.text.includes(`neo.matter.read ${id}`));
   assert.deepEqual(
     facts.unanswered?.map((input) => input.id),
     [frontOffInput, longInput, pendingInput, plainAnsweredInput],

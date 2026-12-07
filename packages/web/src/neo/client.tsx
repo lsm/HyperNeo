@@ -3,6 +3,7 @@ import '../styles.css';
 import '../lib/theme.ts';
 import { render } from 'preact';
 import { ConnectionOverlay } from '../components/ConnectionOverlay.tsx';
+import { JoinRequestsCard } from '../components/pairing/JoinRequestsCard.tsx';
 import { NeoLive } from './NeoLive.tsx';
 import { NeoExamples } from './NeoExamples.tsx';
 import { ArtifactPreview } from '../components/artifacts/ArtifactPreview.tsx';
@@ -27,6 +28,7 @@ function NeoPage() {
     <>
       <ConnectionOverlay />
       <NeoLive />
+      <JoinRequestsCard />
     </>
   );
 }

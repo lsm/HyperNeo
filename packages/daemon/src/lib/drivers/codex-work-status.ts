@@ -30,10 +30,26 @@ function liveCodexStatus(
 
 const GENERIC_WAIT = 'Codex is waiting for you in the app.';
 
-function codexWaitingFor(rollout: CodexRolloutTurn, facts: CodexThreadFacts): string {
+function codexWaitDetail(
+  rollout: CodexRolloutTurn,
+  facts: CodexThreadFacts
+): Pick<WorkDetail, 'waitingFor' | 'turnQuestion'> {
   const turnId = rollout.state === 'open' ? rollout.turnId : facts.live?.turnId;
   const prompt = facts.prompts.findLast((entry) => entry.turnId === turnId);
-  return (prompt?.text ?? GENERIC_WAIT).slice(0, 200);
+  const waitingFor = (prompt?.text ?? GENERIC_WAIT).slice(0, 200);
+  const boundary = facts.waitBoundary;
+  if (!boundary || boundary.turnId !== turnId || boundary.at === undefined) return { waitingFor };
+  return {
+    waitingFor,
+    turnQuestion: {
+      id: `codex-wait:${boundary.turnId}`,
+      at: boundary.at,
+      wait: boundary.wait,
+      text: GENERIC_WAIT,
+      actions: [],
+      answerInApp: true,
+    },
+  };
 }
 
 export function decideCodexStatus(
@@ -48,8 +64,8 @@ export function decideCodexStatus(
     return { busy: rollout.state === 'open' ? { rolloutTurn: rollout.turnId } : {} };
   const status = live ?? outcome.value.status;
   const reported = compacting && (status === 'running' || status === 'done') ? 'running' : status;
-  const waitingFor = live === 'needs_you' ? { waitingFor: codexWaitingFor(rollout, facts) } : {};
-  return { outcome: { ok: true, value: { ...outcome.value, status: reported, ...waitingFor } } };
+  const wait = live === 'needs_you' ? codexWaitDetail(rollout, facts) : {};
+  return { outcome: { ok: true, value: { ...outcome.value, status: reported, ...wait } } };
 }
 
 export function admitCodexStatus(
@@ -67,14 +83,16 @@ export function listedCodexStatus(base: WorkStatus, facts: CodexThreadFacts): Wo
 }
 
 export function createCodexListing() {
-  const published = new Map<string, { status: WorkStatus; lastActivityAt: number }>();
+  const published = new Map<string, { status: WorkStatus; lastActivityAt: number; wait: number }>();
   return {
-    publish(threadId: string, status: WorkStatus, threadTime: number) {
+    publish(threadId: string, status: WorkStatus, threadTime: number, wait = 0) {
       const last = published.get(threadId);
       const bumped =
-        last && last.status !== status ? last.lastActivityAt + 1 : last?.lastActivityAt;
+        last && (last.status !== status || last.wait !== wait)
+          ? last.lastActivityAt + 1
+          : last?.lastActivityAt;
       const next = { status, lastActivityAt: Math.max(threadTime, bumped ?? threadTime) };
-      published.set(threadId, next);
+      published.set(threadId, { ...next, wait });
       return next;
     },
   };

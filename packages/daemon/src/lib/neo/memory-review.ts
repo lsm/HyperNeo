@@ -91,7 +91,7 @@ function renderReviewMessage(
     '- Save only a durable preference, decision, constraint or lesson. Test: would it still guide a decision in 30 days on a different task?',
     '- Never save PR or issue numbers, todo progress, one-off dates or worker output. Do not save a standing rule again as a memory.',
     '- Review every standing rule against the day. Leave rules alone when no change is needed.',
-    '- Promote a repeated pattern only when a human message or card answer in the inputs below matches one from an earlier day. Use dated human messages or card answers as evidence. Find earlier answers with neo.ask.search and earlier messages with neo.conversation.asks.read, or use a memory that points to that evidence.',
+    '- Promote a repeated pattern only when a human message or card answer in the inputs below matches one from an earlier day. Use dated human messages or card answers as evidence. Find earlier answers with neo.matter.search and earlier messages with neo.conversation.asks.read, or use a memory that points to that evidence.',
     '- Keep the memory until the human applies the proposed rule. Remove the duplicate in a later review once the rule exists.',
     '- Standing rules are capped at 20. Merge a new rule into an existing one or replace a stale rule. Put all additions and removals in a single neo.rule.ask call. Skip the card if no rules need changing.',
     '',

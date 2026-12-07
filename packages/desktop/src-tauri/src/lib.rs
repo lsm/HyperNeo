@@ -291,11 +291,13 @@ fn daemon_url(port: u16) -> String {
 // Bounded per attempt: an advertised host may be non-loopback, and a
 // black-holed address would otherwise stall on the OS TCP timeout.
 fn health_client() -> reqwest::Client {
+	daemon_client().build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+fn daemon_client() -> reqwest::ClientBuilder {
 	reqwest::Client::builder()
 		.connect_timeout(Duration::from_secs(2))
 		.timeout(Duration::from_secs(2))
-		.build()
-		.unwrap_or_else(|_| reqwest::Client::new())
 }
 
 async fn probe_daemon(client: &reqwest::Client, url: &str, attempts: u32, delay: Duration) -> bool {
@@ -338,6 +340,33 @@ async fn first_run_url(
 	Some(setup)
 }
 
+async fn needs_local_sign_in<R: Runtime>(
+	window: &tauri::WebviewWindow<R>,
+	client: &reqwest::Client,
+	daemon: &tauri::Url,
+) -> bool {
+	// WebKit's URL-scoped lookup compares DNS domains, which IP addresses lack.
+	let Ok(cookies) = window.cookies() else {
+		return false;
+	};
+	let Some(cookie) = cookies.iter().find(|cookie| {
+		cookie.name() == DEVICE_COOKIE
+			&& cookie.domain() == Some(LOCAL_DAEMON_HOST)
+			&& cookie.path() == Some("/")
+	}) else {
+		return true;
+	};
+	let Ok(target) = daemon.join("/ws") else {
+		return false;
+	};
+	client
+		.get(target)
+		.header(reqwest::header::COOKIE, format!("{}={}", cookie.name(), cookie.value()))
+		.send()
+		.await
+		.is_ok_and(|response| response.status() == reqwest::StatusCode::UNAUTHORIZED)
+}
+
 fn authorize_local_device<R: Runtime>(window: &tauri::WebviewWindow<R>, settings: &DesktopSettings) {
 	let Some(credential) = std::fs::read_to_string(settings.data_dir.join("local-rpc.credential"))
 		.ok()
@@ -360,15 +389,26 @@ fn authorize_local_device<R: Runtime>(window: &tauri::WebviewWindow<R>, settings
 
 async fn navigate<R: Runtime>(
 	window: &tauri::WebviewWindow<R>,
-	client: &reqwest::Client,
 	url: &str,
 	startup: &StartupState,
 	settings: &DesktopSettings,
 ) {
 	let parsed = tauri::Url::parse(url);
-	let setup = match &parsed {
-		Ok(daemon) => first_run_url(client, daemon, settings).await,
-		Err(_) => None,
+	let local_client = match &parsed {
+		Ok(daemon) if daemon.host_str() == Some(LOCAL_DAEMON_HOST) => daemon_client()
+			.no_proxy()
+			.redirect(reqwest::redirect::Policy::none())
+			.build()
+			.ok(),
+		_ => None,
+	};
+	let (setup, sign_in) = match (&parsed, local_client.as_ref()) {
+		(Ok(daemon), Some(client)) => {
+			let setup = first_run_url(client, daemon, settings).await;
+			let sign_in = setup.is_none() && needs_local_sign_in(window, client, daemon).await;
+			(setup, sign_in)
+		}
+		_ => (None, false),
 	};
 	if startup.finished.swap(true, Ordering::SeqCst) {
 		return;
@@ -381,19 +421,9 @@ async fn navigate<R: Runtime>(
 				}
 				return;
 			}
-			if parsed.host_str() == Some(LOCAL_DAEMON_HOST) {
-				// WebKit's URL-scoped lookup compares DNS domains, which IP addresses lack.
-				let already_paired = window.cookies().is_ok_and(|cookies| {
-					cookies.iter().any(|cookie| {
-						cookie.name() == DEVICE_COOKIE
-							&& cookie.domain() == Some(LOCAL_DAEMON_HOST)
-							&& cookie.path() == Some("/")
-					})
-				});
-				if !already_paired {
-					authorize_local_device(window, settings);
-				}
-			} else {
+			if sign_in {
+				authorize_local_device(window, settings);
+			} else if parsed.host_str() != Some(LOCAL_DAEMON_HOST) {
 				log::warn!(
 					"Automatic sign-in skipped for the advertised daemon host. Pair manually if prompted."
 				);
@@ -670,7 +700,7 @@ pub fn run() {
 						);
 						if probe_daemon(&client, &url, 6, Duration::from_millis(200)).await {
 							log::info!("Attaching to the running daemon at {}", url);
-							navigate(&window, &client, &url, &startup, &settings).await;
+							navigate(&window, &url, &startup, &settings).await;
 							return;
 						}
 						log::warn!("The advertised daemon at {} did not answer; spawning one", url);
@@ -783,7 +813,7 @@ pub fn run() {
 					// 3. Wait for the daemon, then move the webview off the splash.
 					let url = daemon_url(settings.port);
 					if probe_daemon(&client, &url, 30, Duration::from_millis(500)).await {
-						navigate(&window, &client, &url, &startup, &settings).await;
+						navigate(&window, &url, &startup, &settings).await;
 					} else {
 						fail_startup(
 							&app_handle,

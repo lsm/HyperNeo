@@ -103,7 +103,7 @@ export function renderNeoTurnList(list: readonly NeoTurnEntry[], now: number): s
           : 'Todo';
     const action =
       item.reason === 'ask_finished'
-        ? ', write the outcome with neo.ask.settle or add the next todo'
+        ? ', write the outcome with neo.matter.settle or add the next todo'
         : item.reason === 'follow_up_missing'
           ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`
           : '';

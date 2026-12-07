@@ -5,6 +5,7 @@ import { render } from 'preact';
 import { App } from './App.tsx';
 import { PairPage } from './components/pairing/PairPage.tsx';
 import { SetupPage } from './components/pairing/SetupPage.tsx';
+import { JoinApprovePage } from './components/pairing/JoinApprovePage.tsx';
 import { connectionManager } from './lib/connection-manager.ts';
 import { commandRegistry } from './lib/command-registry.ts';
 import { SPACE_COMMANDS } from './lib/space-commands.ts';
@@ -21,7 +22,8 @@ commandRegistry.registerAll(SPACE_COMMANDS);
 
 const openingSetup = location.pathname === '/setup' && !!location.hash;
 const resumingSetup = location.pathname === '/setup' && history.state?.setupGranted === true;
-if (!openingSetup && !resumingSetup) {
+const approvingJoin = location.pathname === '/join/approve';
+if (!openingSetup && !resumingSetup && !approvingJoin) {
   void loadWebExtensions(() => connectionManager.getHub(), {
     space: () => import('./lib/space-web-extension.ts').then((m) => m.spaceWebExtension),
   });
@@ -39,6 +41,7 @@ if (!root) {
 
 function renderApp() {
   if (openingSetup) return render(<SetupPage />, root!);
+  if (approvingJoin) return render(<JoinApprovePage />, root!);
   if (location.pathname === '/pair') return render(<PairPage />, root!);
   void fetch('/ws', { credentials: 'same-origin', cache: 'no-store' })
     .then((response) => {

@@ -37,7 +37,7 @@ try {
   db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic todo size proof', '/tmp', '2026-11-13T00:00:00Z', '2026-11-13T00:00:00Z', 'active', '{}', '{}')").run(sender);
   new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
   seedHistoricalAsk(store, sender, { title: 'Synthetic eleven-step ask', sourcePlan: null, request: 'Measure todo result sizes' });
-  const opened = await agent('neo.ask.propose', {
+  const opened = await agent('neo.matter.propose', {
     title: 'Synthetic eleven-step ask',
     sourcePlan: null,
     request: 'Measure todo result sizes',
@@ -45,7 +45,7 @@ try {
   });
   const ids: string[] = opened.todos.map((todo: { id: string }) => todo.id);
   ids.forEach((id, n) => store.updateTodo(store.getTodo(id)!, { instruction: instruction(n), report: report(n) }, Date.now()));
-  const fullList = bytes(store.listTodos(opened.ask.id));
+  const fullList = bytes(store.listTodos(opened.matter.id));
   const held = await agent('neo.todo.wait', { todoId: ids[0], reason: 'Synthetic wait', reviewAt: Date.now() + 3_600_000 });
   assert.equal(held.todo.state, 'blocked');
   assert.equal(held.todo.blockedBy, 'waiting');
@@ -56,21 +56,21 @@ try {
   assert.deepEqual(others(held, 0), []);
   assert.equal(edited.todo.title, 'Step 1 renamed'); assert(!('todos' in edited));
   assert.deepEqual(others(edited, 1), []);
-  const entry = await agent('neo.ask.read', { askId: opened.ask.id });
+  const entry = await agent('neo.matter.read', { matterId: opened.matter.id });
   assert.equal(entry.entry.todos.length, 11);
   assert(entry.entry.todos.every((todo: object) => Object.keys(todo).sort().join() === 'id,state,title'));
   assert(!JSON.stringify(entry).includes('Instruction '));
   const detail = await agent('neo.todo.read', { todoId: ids[3] });
   assert.equal(detail.todo.instruction, instruction(3)); assert.equal(detail.todo.report, report(3));
   assert.deepEqual(others(detail, 3), []);
-  const human = await invokeOperation(registry, 'neo.ask.read', { askId: opened.ask.id }, { source: 'rpc', principal: LOCAL_RPC_PRINCIPAL });
+  const human = await invokeOperation(registry, 'neo.ask.read', { askId: opened.matter.id }, { source: 'rpc', principal: LOCAL_RPC_PRINCIPAL });
   assert.equal(human.kind, 'completed');
   const card = (human as { value: { entry: { state: string; questions: { state: string }[]; todos: { id: string; instruction: string | null; statusCodes?: { code: string }[] }[] } } }).value;
   assert.equal(card.entry.state, 'doing');
   assert(card.entry.todos.find((todo) => todo.id === ids[0])?.statusCodes?.some((status) => status.code === 'todo.waitingOn'));
   assert.equal(card.entry.questions.filter((question) => question.state === 'open').length, 0);
   assert.equal(card.entry.todos.filter((todo) => todo.instruction?.startsWith('Instruction ')).length, 11);
-  store.askQuestion('pending', opened.ask.id, { kind: 'reply', text: 'What next?', todoId: ids[2], options: null, multiple: false, yesLabel: null, noLabel: null }, Date.now());
+  store.askQuestion('pending', opened.matter.id, { kind: 'reply', text: 'What next?', todoId: ids[2], options: null, multiple: false, yesLabel: null, noLabel: null }, Date.now());
   const refusal = await handler({ name: 'neo.todo.wait', input: { todoId: ids[2], reason: 'Wait.', reviewAt: Date.now() + 3_600_000 } });
   const refused = JSON.parse(refusal.content[0].text);
   assert.equal(refused.ok, false);

@@ -297,6 +297,12 @@ export interface ModelLimit {
 }
 
 export interface SessionMetadata {
+  pendingHandoff?: {
+    note: string;
+    inputId: string;
+    resumeId: string;
+    sourceSdkId: string;
+  };
   workerTemplate?: string;
   desktopControlChain?: FallbackModelEntry[];
   queryFailureEpisode?: {

@@ -269,6 +269,10 @@ export const WorkTurnEndSchema = z.object({
 export const WorkTurnQuestionSchema = z.object({
   id: z.string(),
   at: z.number(),
+  wait: z
+    .number()
+    .optional()
+    .describe('Opt-in stamp for the latest observed wait boundary in this turn.'),
   text: z.string(),
   actions: z.array(z.string()),
   answerInApp: z.literal(true).optional(),

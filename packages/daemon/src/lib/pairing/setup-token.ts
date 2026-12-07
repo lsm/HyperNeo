@@ -11,6 +11,7 @@ import {
 } from '../../storage/repositories/pairing-request-repository.ts';
 import { checkWindowsCredential } from './local-credential-permissions.ts';
 import { answerPaired, readBoundedText } from './pair-route.ts';
+import type { LaterLinks } from './later-device-link.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 
 export const setupTokenPath = (dataDir = getDataDir()) => join(dataDir, 'setup-token');
@@ -66,9 +67,10 @@ export interface SetupRouteDeps {
   readonly limiter: PairingLimiter;
   readonly now: () => number;
   readonly link: () => SetupLink | null;
+  readonly later: LaterLinks;
 }
 
-export function createSetupRoute({ db, limiter, now, link }: SetupRouteDeps) {
+export function createSetupRoute({ db, limiter, now, link, later }: SetupRouteDeps) {
   const readStatus = (superpipe({})('first-run-setup-status') as PipelineAPI)
     .input(['mintedWindow'])
     .pipe(
@@ -88,6 +90,25 @@ export function createSetupRoute({ db, limiter, now, link }: SetupRouteDeps) {
     )
     .endAsync('response') as (mintedWindow: string | null) => Promise<Response>;
 
+  const redeemLater = async (req: Request, body: z.infer<typeof SetupRequest>) => {
+    const generation = later.take(body.token, now());
+    if (!generation) {
+      limiter.fail(now());
+      return answer(401, { error: 'invalid_token' });
+    }
+    const granted = await db.call(
+      pairingRequestWrites,
+      'grantLaterDevice',
+      body.name ?? 'Browser',
+      generation,
+      now()
+    );
+    if (!granted) return answer(401, { error: 'invalid_token' });
+    return answerPaired(req, {
+      device: { id: granted.deviceId, kind: 'human' },
+      credential: granted.credential,
+    });
+  };
   return async (req: Request): Promise<Response> => {
     if (req.method === 'HEAD') return readStatus(link()?.window ?? null);
     if (req.method !== 'POST') return answer(405, { error: 'method_not_allowed' });
@@ -100,15 +121,13 @@ export function createSetupRoute({ db, limiter, now, link }: SetupRouteDeps) {
       body = text === null ? null : JSON.parse(text);
     } catch {}
     const parsed = SetupRequest.safeParse(body);
-    const expected = link();
-    if (
-      !parsed.success ||
-      !expected ||
-      !timingSafeEqual(digest(parsed.data.token), digest(expected.token))
-    ) {
+    if (!parsed.success) {
       limiter.fail(now());
       return answer(401, { error: 'invalid_token' });
     }
+    const expected = link();
+    if (!expected || !timingSafeEqual(digest(parsed.data.token), digest(expected.token)))
+      return redeemLater(req, parsed.data);
     const granted = await db.call(
       pairingRequestWrites,
       'grantSetupDevice',

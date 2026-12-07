@@ -2179,7 +2179,11 @@ export class SDKMessageRepository {
           WHERE session_id = ? AND message_type = 'assistant' AND timestamp > ? LIMIT 1`
       )
       .get(sessionId, prompt.timestamp);
-    return { promptUuid: prompt.uuid, workedAfter: !!worked };
+    return {
+      promptUuid: prompt.uuid,
+      workedAfter:
+        !!worked || this.getDeliveryContent(sessionId, prompt.uuid)?.desktopContextHandoff === true,
+    };
   }
 
   getDeliveryContent(
@@ -2189,6 +2193,7 @@ export class SDKMessageRepository {
     content: string | MessageContent[];
     sendStatus: SendStatus;
     inputKind?: string;
+    desktopContextHandoff?: true;
     isSynthetic?: true;
     neoBatch?: true;
     neoWorkerBatch?: true;
@@ -2212,6 +2217,7 @@ export class SDKMessageRepository {
       const message = JSON.parse(row.sdk_message) as {
         message?: { content?: string | MessageContent[] };
         inputKind?: string;
+        desktopContextHandoff?: boolean;
         isSynthetic?: boolean;
         neoBatchContent?: string | MessageContent[];
         neoWorkerBatch?: boolean;
@@ -2223,6 +2229,7 @@ export class SDKMessageRepository {
         content,
         sendStatus: row.send_status,
         ...(message.inputKind ? { inputKind: message.inputKind } : {}),
+        ...(message.desktopContextHandoff === true ? { desktopContextHandoff: true as const } : {}),
         ...(message.isSynthetic === true ||
         (message.isSynthetic === undefined && row.origin === 'system')
           ? { isSynthetic: true as const }

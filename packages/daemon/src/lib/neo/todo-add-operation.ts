@@ -74,7 +74,7 @@ export function requireNeoTodoAddAsk(
     return {
       reason: {
         ok: false,
-        reason: `ask_settled: this ask is ${ask.status}; the todo was not added. ${byAskId ? 'Pass the human message input without askId to open a new ask, or use' : 'Use'} neo.ask.propose with a new title.`,
+        reason: `ask_settled: this ask is ${ask.status}; the todo was not added. ${byAskId ? 'Pass the human message input without askId to open a new ask, or use' : 'Use'} neo.matter.propose with a new title.`,
       },
     };
   return { value: ask };
