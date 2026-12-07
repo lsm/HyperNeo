@@ -4,6 +4,7 @@ export type NeoAttentionEvent = {
   kind: string;
   subject: { type: string; id: string };
   since: number;
+  identityText?: string;
   facts: Record<string, unknown>;
 };
 
@@ -117,6 +118,6 @@ export const neoAttentionUuid = (event: NeoAttentionEvent, step: number, text: s
       event.subject.id,
       event.since,
       step,
-      text,
+      event.identityText ?? text,
     ])
   );
