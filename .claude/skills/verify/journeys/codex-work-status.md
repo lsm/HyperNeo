@@ -33,5 +33,13 @@ the daemon must:
   reconnect between the settled reads;
 - read `done` once the turn completes, though the rollout still shows it open.
 
-`codex-work-status.json` records every read and the app-server traffic.
-Without live question publication the first settled wait has no `turnQuestion`.
+The isolated Neo follows the same thread from a todo anchored after the first
+settled wait. Its first refresh queues one native prompt wake. Relay that wake
+at mailbox handoff through `neo.question.ask` and observe an open card. After
+two prompt boundaries between reads, refresh once. Observe just the latest
+boundary being considered and dropped as covered, with the original card and
+mailbox count unchanged.
+
+`codex-work-status.json` records the RPC reads, app-server traffic, attention
+outcomes and relay result. Without the due gate, Neo misses the pre-anchor wait.
+Without staging before delivery, the relay at handoff finds no staged question.

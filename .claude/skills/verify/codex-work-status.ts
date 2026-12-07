@@ -6,7 +6,13 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import { createNeoOperations, createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
@@ -98,7 +104,9 @@ const resolvePrompt = (requestId: number) =>
   }));
 
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
+let service: ReturnType<typeof createNeoService> | undefined;
 const reads: { step: string; status?: unknown; find?: unknown }[] = [];
+const wakes: unknown[] = [];
 try {
   app = await createDaemonApp({
     config: {
@@ -108,6 +116,7 @@ try {
     },
     verbose: false,
   });
+  await app.jobProcessor.stop();
   const hub = new MessageHub({ defaultSessionId: 'global' });
   const socket = new WebSocketClientTransport({
     url: `ws://127.0.0.1:${app.server.port}/ws`,
@@ -158,6 +167,66 @@ try {
   });
   assert(initial && initial.at >= startedAt && initial.at <= Date.now(), 'at is daemon milliseconds');
 
+  const daemon = app;
+  const db = daemon.db.getDatabase();
+  const recipient = 'synthetic-neo';
+  const now = new Date().toISOString();
+  await daemon.db.createSession({
+    id: recipient,
+    title: 'Neo',
+    workspacePath: join(run, 'workspace'),
+    createdAt: now,
+    lastActiveAt: now,
+    status: 'active',
+    config: { queryMode: 'manual' },
+    metadata: {},
+  } as never);
+  new NeoRepository(db).reserveBinding({ sessionId: recipient, projectId: null, kind: 'neo' });
+  const neo = service = createNeoService(daemon.db, daemon.sessionManager, daemon.messageHub, daemon.internalEventBus);
+  const store = new NeoAskTodoRepository(db);
+  const todoSessions = new NeoTodoSessionRepository(db);
+  const askId = crypto.randomUUID();
+  store.openAsk({
+    id: askId, sessionId: recipient, projectId: null, originMessageId: null,
+    title: 'Follow Codex', request: 'Follow Codex', createdAt: Date.now(),
+  });
+  const todo = store.addTodo(crypto.randomUUID(), askId, {
+    title: 'Follow Codex', doneWhen: 'Done', instruction: 'Follow Codex', check: null, named: null,
+  }, Date.now());
+  const anchor = initial.at + 1;
+  todoSessions.bind(todo.id, ref, anchor);
+  todoSessions.recordStartedAt(todo.id, anchor);
+  store.updateTodo(todo, { state: 'doing', startedAt: anchor }, anchor);
+  const registry = createOperationRegistry(createNeoOperations(neo));
+  const attention = neo.attention;
+  let cardId: string | undefined;
+  Object.defineProperty(neo, 'attention', {
+    value: async (...args: Parameters<typeof attention>) => {
+      const outcome = await attention(...args);
+      const [event] = args;
+      if (event.kind !== 'turn.report' || event.subject.id !== todo.id || !event.facts.question)
+        return outcome;
+      wakes.push({ event, outcome });
+      if ('told' in outcome && !cardId) {
+        const relay = await invokeOperation(registry, 'neo.question.ask', {
+          kind: 'relay', todoId: todo.id, text: 'Review the Codex prompt', options: [],
+        }, { source: 'mcp', sessionId: recipient, role: 'neo' });
+        wakes.push({ relay });
+        if (relay.kind === 'completed') {
+          const value = relay.value as { ok: boolean; question?: { id: string } };
+          if (value.ok) cardId = value.question?.id;
+        }
+      }
+      return outcome;
+    },
+  });
+  const mailbox = () => daemon.db.getJobQueueRepo()
+    .listActiveByPayload('mailbox', { 'to.sessionId': recipient })
+    .filter((job) => String(job.payload.message.message.content).includes('paused on a native prompt'));
+  await neo.refreshDriverWork();
+  assert.equal(mailbox().length, 1, 'Neo hears the first wait even when it predates the todo anchor');
+  assert(cardId && store.getQuestion(cardId)?.state === 'open', 'Neo can relay as soon as the wake is queued');
+
   const command = `bun test ${'x'.repeat(300)}`;
   ask(9001, command);
   const prompted = await until(
@@ -203,6 +272,12 @@ try {
   assert.equal(latestQuestion?.id, initial.id);
   assert(latestQuestion && latestQuestion.wait > initial.wait);
   assert(latest.row!.lastActivityAt > overlap.row!.lastActivityAt);
+  await neo.refreshDriverWork();
+  assert.equal(mailbox().length, 1, 'the open native prompt card covers the later boundary');
+  const covered = wakes.at(-1) as { outcome?: unknown; event?: { facts: Record<string, unknown> } };
+  assert.deepEqual(covered.outcome, { dropped: 'covered by card' });
+  assert.equal(covered.event?.facts.wakeKey, `${initial.id}:${latestQuestion.wait}`);
+  assert.equal(covered.event?.facts.cardWaitProgress, undefined);
 
   const drained = () => until(
     'the observed prompt resolves while Codex still waits',
@@ -277,7 +352,8 @@ try {
     `PASS work.status retained wait across replay, overlap and unwitnessed gaps, and advanced it after a settled clear even across a reconnect. work.find advanced lastActivityAt on the boundary. ${reads.length} RPC read pairs.`
   );
 } finally {
-  writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic }, null, 2));
+  writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));
+  await service?.dispose();
   await app?.cleanup();
   peer.close();
   http.close();

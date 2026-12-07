@@ -29,7 +29,10 @@ import { workerEngine, workerIdentity } from '@hyperneo/shared/types/worker-iden
 import { NEO_WORKER_BLOCKER, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import type { NeoAttentionEvent } from '../../../../src/lib/neo/attention/decide.ts';
+import {
+  neoAttentionUuid,
+  type NeoAttentionEvent,
+} from '../../../../src/lib/neo/attention/decide.ts';
 import type { NeoPack, NeoTodoCheckResult } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   createNeoTodoRunner,
@@ -2827,6 +2830,36 @@ describe('neoTurnQuestionDue', () => {
     ['while the human is in the session', { ...facts, lastInputAt: 900_000 }, false],
   ])('%s', (_label, given, due) => {
     expect(neoTurnQuestionDue(question, given, 960_000)).toBe(due);
+  });
+
+  test.each([
+    ['a first wait before the anchor', undefined, 0, undefined, true],
+    ['a wait after its first zero stamp', 't', 1, 0, true],
+    ['an unchanged wait', 't', 1, 1, false],
+    ['a wait rediscovered after restart', 't', 0, 1, false],
+    ['a wait after a clock change', 't', 1, 2, true],
+    ['a wait for a legacy incident', 't', 1, undefined, false],
+  ])('%s', (_label, noted, wait, notedWait, due) => {
+    const incident = { ...facts, noted, notedWait, anchor: 200, lastInputAt: 900_000 };
+    expect(neoTurnQuestionDue({ ...question, answerInApp: true, wait }, incident, 960_000)).toBe(
+      due
+    );
+  });
+});
+
+describe('native prompt wake identity', () => {
+  test('two boundaries at the same time have distinct mailbox identities', () => {
+    const event: NeoAttentionEvent = {
+      kind: 'turn.report',
+      subject: { type: 'todo', id: 'todo' },
+      since: 100,
+      facts: { question: true, text: 'Review the Codex prompt' },
+    };
+    const first = { ...event, facts: { ...event.facts, wakeKey: 'codex-wait:turn:100' } };
+    const next = { ...event, facts: { ...event.facts, wakeKey: 'codex-wait:turn:101' } };
+    const id = (wake: NeoAttentionEvent) => neoAttentionUuid(wake, 0, String(wake.facts.text));
+    expect(id(first)).not.toBe(id(next));
+    expect(id(first)).toBe(id(structuredClone(first)));
   });
 });
 
