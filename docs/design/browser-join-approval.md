@@ -68,7 +68,10 @@ nothing, so the server decides the transport from the connection and one setting
 - *Remote (HTTPS).* The request counts as HTTPS only when its peer is loopback, its Host is
   one of the configured trusted HTTPS origins (`hyperneo` config; `hyperneo pair` already
   finds the tailnet HTTPS name from `tailscale serve status`), and it carries
-  `X-Forwarded-Proto: https`. Forwarding headers are read only from that trusted proxy.
+  `X-Forwarded-Proto: https`. Forwarding headers are read only from that trusted proxy,
+  and only a proxy that discards any forwarding headers the client sent and sets the
+  scheme from its own inbound connection may be configured as one. Setting a trusted
+  origin is the owner's statement that the proxy does this.
 - *Local (HTTP).* Plain HTTP is allowed only when the peer is loopback, Host is a loopback
   authority (`localhost`, `127.0.0.1` or `[::1]` with the daemon's port), and the request has
   no `Forwarded` or `X-Forwarded-*` header. A loopback peer alone does not prove the
@@ -210,8 +213,9 @@ Acceptance:
 | Join request over plain HTTP on a non-loopback address | refused; the page says the address needs HTTPS and offers `hyperneo open` and the terminal |
 | Join request with a Host that is not loopback or allowed, or an Origin that differs from the request's scheme, host or port | refused, not only recorded |
 | A request approved but not completed, then `hyperneo devices reset-human` | completion is refused |
-| `hyperneo devices reset-human`, then a new join request, approved and completed | the browser joins |
+| `hyperneo devices reset-human`, then `hyperneo open` finishes owner setup, then a new browser's join request, approved from the owner's browser and completed | the browser joins |
 | A proxy forwards outside plain HTTP to the daemon over loopback, with forwarding headers or a non-loopback Host | refused |
+| An outside client connects to the trusted proxy over plain HTTP and sends its own `X-Forwarded-Proto: https` | the proxy replaces it with `http`; refused |
 | A loopback request with Host set to the trusted HTTPS name but no `X-Forwarded-Proto: https` | refused |
 | The phone scans but is not paired on that address | the screen says so and offers the card and the terminal |
 | `/pair2` status, pending, approve, deny, cancel or complete on a join row, with the v2 flag on | not found; not listed; refused |
