@@ -20,11 +20,14 @@ describe('matter table migration', () => {
       db.exec(`
         INSERT INTO neo_matters(id, session_id, title, request, created_at, updated_at)
         VALUES ('matter', 'neo:fixture', 'Orchard plans', 'Plant a tree', 1, 1);
-        INSERT INTO neo_todos(id, ask_id, position, title, done_when, created_at, updated_at)
+        INSERT INTO neo_todos(id, matter_id, position, title, done_when, created_at, updated_at)
         VALUES ('todo', 'matter', 0, 'Make a plan', 'Plan ready', 1, 1);
-        INSERT INTO neo_questions(id, ask_id, text, kind, created_at)
+        INSERT INTO neo_questions(id, matter_id, text, kind, created_at)
         VALUES ('question', 'matter', 'Where?', 'reply', 1);
       `);
+      expect(
+        db.prepare("SELECT matter_id FROM neo_card_search_content WHERE source = 'question'").all()
+      ).toEqual([{ matter_id: 'matter' }]);
       const hits = db.prepare(`
         SELECT c.entity_id FROM neo_card_search_fts
         JOIN neo_card_search_content c ON c.id = neo_card_search_fts.rowid
