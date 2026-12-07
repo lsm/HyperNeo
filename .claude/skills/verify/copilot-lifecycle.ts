@@ -89,6 +89,23 @@ try {
     assert.equal((await status(active)).status, 'running');
     assert.deepEqual(await rpc('work.stop', { ref: active.ref }), { ok: true, value: { stopped: true } });
     assert.equal((await status(active)).status, 'stopped');
+    const replied = await start('permission-send');
+    let reply = await status(replied);
+    const deadline = Date.now() + 5_000;
+    while (reply.status === 'running' && Date.now() < deadline) {
+      await Bun.sleep(30);
+      reply = await status(replied);
+    }
+    assert.equal(reply.status, 'done');
+    assert.equal(reply.lastReply, 'SENT');
+    const approval = await start('permission-shell');
+    const pending = await status(approval);
+    assert.equal(pending.status, 'needs_you');
+    assert.match(pending.turnQuestion?.id ?? '', /^permission:/);
+    assert.deepEqual(await rpc('work.stop', { ref: approval.ref }), { ok: true, value: { stopped: true } });
+    const decisions = readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n')
+      .map(line => JSON.parse(line)).filter(call => call.method === 'session.permissions.handlePendingPermissionRequest');
+    assert.deepEqual(decisions.map(call => call.params.result), [{ kind: 'approve-once' }]);
     installFixture('--idle-after-abort');
   }
   if (mode === 'steer') {
@@ -237,7 +254,7 @@ try {
   assert.equal((await status(stopped)).status, 'stopped');
   const recovered = await rpc('work.status', { ref: active.ref, receipt: active.receipt }) as { ok: boolean; reason: string };
   assert.equal(recovered.ok, false); assert.equal(recovered.reason, 'unreachable');
-  assert.equal(readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').filter(line => JSON.parse(line).method === 'session.send').length, mode === 'all' ? 10 : mode === 'reap' ? 8 : ['steer', 'protocol-four'].includes(mode) ? 7 : ['stop-terminal', 'abort-window', 'compact'].includes(mode) ? 6 : 5);
+  assert.equal(readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').filter(line => JSON.parse(line).method === 'session.send').length, mode === 'all' ? 10 : mode === 'protocol-four' ? 9 : mode === 'reap' ? 8 : mode === 'steer' ? 7 : ['stop-terminal', 'abort-window', 'compact'].includes(mode) ? 6 : 5);
   console.log(`PASS Copilot lifecycle mode=${mode}; observations=${observations.length}. ${run}/evidence/observed.json`);
 } finally {
   ws?.close(); await app?.cleanup();

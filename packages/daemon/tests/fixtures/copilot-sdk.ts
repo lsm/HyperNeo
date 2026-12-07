@@ -37,6 +37,10 @@ if (protocolFour && process.argv.includes('--no-remote')) {
   process.stderr.write('error: --no-remote was removed.\n');
   process.exit(1);
 }
+if (protocolFour && !process.argv.includes('--sync-session=off')) {
+  process.stderr.write('Expected session sync to be disabled.\n');
+  process.exit(1);
+}
 
 if (process.argv.includes('--disable-builtin-mcps')) {
   process.stderr.write("copilot-runtime: unsupported argument '--disable-builtin-mcps'\n");
@@ -56,6 +60,7 @@ function configureModel(params?: Record<string, unknown>) {
 let permissionMode = 'manual';
 let input = 0;
 let eventId = 0;
+let pendingReply: { requestId: string; input: number } | undefined;
 let pendingAck: (() => void) | undefined;
 const serial: { id: string; interaction: string; prompt: string }[] = [];
 const queueItems: { id: string; messageId: string }[] = [];
@@ -393,8 +398,10 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
         event('session.idle', {});
       }
       if (prompt === 'permission-send' || prompt === 'permission-shell') {
+        const requestId = `permission-shell-${input}`;
+        pendingReply = { requestId, input };
         event('permission.requested', {
-          requestId: 'permission-shell-1',
+          requestId,
           permissionRequest: {
             kind: 'shell',
             fullCommandText:
@@ -409,13 +416,6 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
             canOfferSessionApproval: false,
           },
         });
-        event('assistant.message', {
-          messageId: `reply-${input}`,
-          content: 'SENT',
-          interactionId: `interaction-${input}`,
-          phase: 'final_answer',
-        });
-        event('session.idle', {});
       }
       if (prompt === 'settled' || prompt === 'late-ack' || prompt === 'ping-ack') {
         event('assistant.message', {
@@ -511,6 +511,27 @@ function receive(msg: { id?: number; method: string; params?: Record<string, unk
       const index = queueItems.findIndex((item) => item.id === msg.params?.id);
       if (index >= 0) queueItems.splice(index, 1);
       if (!process.argv.includes('--lost-remove-ack')) reply({ removed: index >= 0 });
+      break;
+    }
+    case 'session.permissions.handlePendingPermissionRequest': {
+      const pending = pendingReply;
+      const result = msg.params?.result as { kind?: string } | undefined;
+      if (
+        pending &&
+        msg.params?.requestId === pending.requestId &&
+        result?.kind === 'approve-once'
+      ) {
+        pendingReply = undefined;
+        event('permission.completed', { requestId: pending.requestId });
+        event('assistant.message', {
+          messageId: `reply-${pending.input}`,
+          content: 'SENT',
+          interactionId: `interaction-${pending.input}`,
+          phase: 'final_answer',
+        });
+        event('session.idle', {});
+      }
+      reply({});
       break;
     }
     case 'session.abort':

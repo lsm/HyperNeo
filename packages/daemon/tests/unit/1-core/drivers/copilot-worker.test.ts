@@ -335,8 +335,12 @@ describe('Copilot worker construction', () => {
     }
   });
 
-  test('approves only a plain hyperneo send reply and finishes the turn', async () => {
-    const cfg = config();
+  const runtimes = [
+    ['fixture-1', ''],
+    ['1.0.114', '--protocol-four'],
+  ];
+  test.each(runtimes)('approves a plain reply on %s', async (version, flag) => {
+    const cfg = config(version, flag);
     const worker = await openCopilotWorker(cfg);
     try {
       const receipt = await worker.submit('permission-send');
@@ -353,8 +357,8 @@ describe('Copilot worker construction', () => {
     }
   });
 
-  test('leaves a chained command pending for approval', async () => {
-    const cfg = config();
+  test.each(runtimes)('leaves a chained command pending on %s', async (version, flag) => {
+    const cfg = config(version, flag);
     const worker = await openCopilotWorker(cfg);
     try {
       await worker.submit('permission-shell');
