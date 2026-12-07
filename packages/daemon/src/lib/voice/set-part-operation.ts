@@ -19,6 +19,9 @@ const Result = z.union([
 ]);
 type Result = z.infer<typeof Result>;
 type Input = { setting: VoicePartSetting };
+type Outcome =
+  | { reason: 'value_not_chosen' | 'part_not_configured' | 'settings_changed_since_answer' }
+  | { value: { settings: GlobalSettings | null } };
 
 export function createVoiceSetPartOperation(
   gateway: Pick<DbGateway, 'call'>,
@@ -27,13 +30,16 @@ export function createVoiceSetPartOperation(
   const execute = (superpipe({})('voice.setPart') as PipelineAPI)
     .input(['input'])
     .pipe(
-      async ({ setting }: Input) => {
-        const outcome = await gateway.call(voiceProviderPresetWrites, 'setPart', setting);
-        return 'reason' in outcome
-          ? { reason: { accepted: false as const, reason: outcome.reason } }
-          : outcome;
-      },
+      ({ setting }: Input) => gateway.call(voiceProviderPresetWrites, 'setPart', setting),
       'input',
+      'outcome'
+    )
+    .pipe(
+      (outcome: Outcome) =>
+        'reason' in outcome
+          ? { reason: { accepted: false as const, reason: outcome.reason } }
+          : outcome,
+      'outcome',
       'result:written'
     )
     .pipe(
