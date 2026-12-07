@@ -258,12 +258,24 @@ try{
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
    await refresh();
    assert.deepEqual(starts.map(({ id }) => id), [job.id, replaced.id]);
+   const beforeReport = await read();
+   for (const [check, reason] of [
+     [{ ...draft.check, pack: 'unknown' }, /^check_required:/],
+     [{ ...draft.check, kind: 'unknown' }, /^check_unsupported:/],
+     [{ ...draft.check, params: { urls: ['invalid'] } }, /^check_refused: pr_merged_invalid_urls:/],
+   ] as const) {
+     const refused = await send('worker-2', [draft, { ...draft, check, after: [0] }], String(reason));
+     assert.equal(refused.kind, 'rejected', 'reject a draft with an invalid completion check');
+     assert.match(refused.reason, reason);
+   }
+   assert.deepEqual((await read()).map(({ id, state }) => [id, state]), beforeReport.map(({ id, state }) => [id, state]));
    const receipt = await send('worker-2', [draft, { ...draft, title: 'Verify expiry', after: [0] }]);
    assert.deepEqual(receipt, { kind: 'recorded', todoId: replaced.id });
    const final = await read();
    const build = final.find((todo) => todo.title === draft.title);
    const verify = final.find((todo) => todo.title === 'Verify expiry');
    assert(build && verify);
+   assert.equal(build.doneWhen, "The one pull request this todo's session opens is merged");
    assert.deepEqual(build.dependsOn, ['breakdown-plan']);
    assert.deepEqual(verify.dependsOn, ['breakdown-plan', build.id]);
    assert.equal(final.find(({ id }) => id === replaced.id)?.state, 'done');

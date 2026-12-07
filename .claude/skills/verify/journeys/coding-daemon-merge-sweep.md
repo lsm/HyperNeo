@@ -94,8 +94,10 @@ Run the same helper with `plan-breakdown` to verify the automatic breakdown of
 an implementation plan. The design still needs sign-off when the worker starts.
 Replaying the sweep and restarting the daemon with the same database preserve
 one job. A moved head rejects the old worker's report, stops that worker and
-starts one worker for the new head. A cyclic draft is refused. A valid draft
-records its dependencies and finishes the breakdown while the design is open.
+starts one worker for the new head. Cyclic drafts and drafts with invalid
+completion checks are refused in full. A valid draft derives its completion
+criteria from the pack, records its dependencies and finishes the breakdown
+while the design is open.
 The scheduler and send operation are real. GitHub and work-driver responses
 are synthetic, so the journey does not run a model.
 
