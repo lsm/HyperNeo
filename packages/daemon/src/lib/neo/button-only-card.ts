@@ -1,6 +1,7 @@
 import type { NeoQuestion, NeoQuestionAnswer } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { NEO_DAEMON_CAUSES } from './daemon-cards.ts';
+import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import { NEO_REMOVED_PREREQUISITE, NEO_REMOVED_PREREQUISITE_OPTIONS } from './todo-removal.ts';
 import { neoDerivedId } from './derived-id.ts';
@@ -18,6 +19,7 @@ const hasButtonOnlyBinding = (question: NeoQuestion, homeRoot: string) =>
   question.cause === NEO_CARD_BUTTON_ONLY ||
   question.cause === NEO_GOAL_CONFIRM ||
   question.cause === NEO_PLAN_DESIGN_SCOPE ||
+  (question.cause === NEO_PLAN_SIGNOFF && !!question.subject) ||
   isHumanWorkDecision(question) ||
   !!question.archive ||
   !!question.action ||

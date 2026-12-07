@@ -7,10 +7,12 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkRef, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
-import { neoPlanRefusal, neoRecordedPlanFacts } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
+import { neoPlanRefusal } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { CodingStageFactsRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/stage-facts.ts';
+import type { NeoQuestion } from '../../../packages/shared/src/types/neo-ask.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { WorkDeliveryInputRepository } from '../../../packages/daemon/src/storage/repositories/work-delivery-input-repository.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -38,6 +40,8 @@ const app = await createDaemonApp({
   },
   verbose: false,
 });
+assert.notEqual(app.server.port, 8399);
+const port = app.server.port;
 const hub = new MessageHub({ defaultSessionId: 'global' });
 const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
 hub.registerTransport(transport);
@@ -84,6 +88,12 @@ try {
   observed.empty = empty;
   assert(empty.kind === 'completed' && (empty.value as { ok: boolean }).ok === false, JSON.stringify(empty));
   store.addTodo('step', 'ask', { title: 'Add expiry', doneWhen: 'Built', check: null, instruction: 'Preserve cache keys', named: null, dependsOn: ['plan'] }, 1);
+  const design = 'https://github.com/example/designs/pull/7';
+  db.prepare("UPDATE neo_todos SET check_json = ? WHERE id = 'plan'")
+    .run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [design] } }));
+  const stage = new CodingStageFactsRepository(db);
+  const revision = 'a'.repeat(40);
+  stage.observeHead(design, revision, 1);
   const start = await invokeOperation(registry, 'work.start', startInput, caller);
   observed.start = start;
   assert(start.kind === 'completed', JSON.stringify(start));
@@ -113,7 +123,7 @@ try {
   assert.deepEqual(noDoer.stepIds, ['step']);
   db.prepare("UPDATE neo_todos SET plan_check_json=NULL WHERE id='plan'").run();
   const planCheckReason = () => neoPlanRefusal(
-    neoRecordedPlanFacts(store.getTodo('plan')!, store.listTodos('ask'), []),
+    store.planFacts(store.getTodo('plan')!),
     'check'
   );
   const deliveryStore = new WorkDeliveryInputRepository(db);
@@ -223,22 +233,62 @@ try {
   assert(recorded && 'stepIds' in recorded, JSON.stringify(report));
   assert.deepEqual(recorded.stepIds, ['step']);
   assert.equal(recorded.session, result.value.ref.id);
-  const card = await invokeOperation(registry, 'neo.question.ask', {
+  const operation = async (name: string, input: object, actor: Parameters<typeof invokeOperation>[3] = caller) => {
+    const response = await invokeOperation(registry, name, input, actor);
+    assert(response.kind === 'completed', JSON.stringify(response));
+    return response.value as { ok: boolean; reason?: string; question?: NeoQuestion };
+  };
+  const signoff = () => operation('neo.question.ask', {
     askId: 'ask', kind: 'choice', todoId: 'plan', todos: ['step'], signoff: true,
     text: 'Approve the cache expiry step?', options: ['Approve'],
-  }, caller);
+  });
+  const card = await signoff();
   observed.card = card;
-  assert(card.kind === 'completed' && (card.value as { ok: boolean }).ok, JSON.stringify(card));
+  assert(card.ok && card.question, JSON.stringify(card));
+  const subject = store.getQuestion(card.question.id)?.subject;
+  assert.equal(subject?.revision, revision);
+  assert.equal(subject.scope, 'implementation');
+  observed.subject = subject;
+  const human = { source: 'rpc' as const, principal: 'local', sessionId: owner };
+  const sign = (question: NeoQuestion) =>
+    operation('neo.question.answer', { questionId: question.id, answer: 'Approve' }, human);
+  const chatAnswer = await operation('neo.question.recordReply', {
+    questionId: card.question.id, answer: 'Approve', messageId: '9a17d1b1-2977-4128-a838-1a794f89131a',
+  }, { ...caller, source: 'mcp' });
+  observed.chatAnswer = chatAnswer;
+  assert.match(chatAnswer.reason ?? '', /^button_required/);
+  const answered = await sign(card.question);
+  observed.buttonAnswer = answered;
+  assert(answered.ok && answered.question?.answeredBy === 'button', JSON.stringify(answered));
   const failedAfterPass = await send(result.value.ref.id, ['step'], 'fail');
   observed.failedAfterPass = failedAfterPass;
   assert(failedAfterPass.kind === 'completed' && (failedAfterPass.value as { kind: string }).kind === 'accepted');
-  const retryCard = await invokeOperation(registry, 'neo.question.ask', {
-    askId: 'ask', kind: 'choice', todoId: 'plan', todos: ['step'], signoff: true,
-    text: 'Approve the cache expiry step?', options: ['Approve'],
-  }, caller);
+  assert.equal((store.getTodo('plan')!.planCheck as { verdict: string }).verdict, 'fail');
+  const retryCard = await signoff();
   observed.cardAfterFail = retryCard;
-  assert(retryCard.kind === 'completed' && (retryCard.value as { reason?: string }).reason?.startsWith('plan_check_missing'), JSON.stringify(retryCard));
-  console.log(`PASS: three report paths; ${rejected.length} refusal reasons; fail delivered without a passing check; sign-off card opened`);
+  assert.match(retryCard.reason ?? '', /^plan_check_missing/);
+  await send(result.value.ref.id, ['step']);
+  const oldHeadCard = await signoff();
+  assert(oldHeadCard.ok && oldHeadCard.question);
+  stage.observeHead(design, 'b'.repeat(40), 2);
+  observed.cardAfterHeadMove = await signoff();
+  assert.match((observed.cardAfterHeadMove as { reason: string }).reason, /^plan_check_missing/);
+  await refuses('steps_changed');
+  const staleAnswer = await sign(oldHeadCard.question);
+  observed.staleAnswer = staleAnswer;
+  assert.match(staleAnswer.reason ?? '', /^question_closed/);
+  assert.equal(store.getQuestion(oldHeadCard.question.id)?.state, 'retired');
+  stage.observeHead(design, revision, 3);
+  const pending = await signoff();
+  assert(pending.ok && pending.question);
+  const edited = await operation('neo.todo.edit', { todoId: 'step', instruction: 'Preserve expiry and key semantics' });
+  assert(edited.ok, JSON.stringify(edited));
+  const staleStepCard = await signoff();
+  observed.cardAfterStepEdit = staleStepCard;
+  assert.match(staleStepCard.reason ?? '', /^plan_check_missing/);
+  assert.equal(store.getQuestion(pending.question.id)?.state, 'retired');
+  await refuses('steps_changed');
+  console.log(`PASS: three checker report paths, ${rejected.length} refusal checks, fail supersedes pass, button-only sign-off, changed head and changed step invalidate sign-off`);
 } catch (error) {
   observed.error = String(error);
   throw error;
@@ -249,5 +299,8 @@ try {
   transport.disconnect?.();
   await Promise.race([app.cleanup(), new Promise((done) => setTimeout(done, 10_000))]);
   await mock.stop();
+  const reachable = await fetch(`http://127.0.0.1:${port}/health`).then(() => true, () => false);
+  assert(!reachable, `test daemon still listening on ${port}`);
+  console.log(`Daemon port ${port} closed`);
 }
 process.exit(process.exitCode ?? 0);

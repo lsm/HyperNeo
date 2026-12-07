@@ -1,10 +1,6 @@
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { getSessionInfo, unarchiveSession } from '@anthropic-ai/claude-agent-sdk';
-import {
-  neoPackPlanFacts,
-  neoPlanCheckBrief,
-  neoRecordedPlanFacts,
-} from '../../neo/todo-follow-up.ts';
+import { neoPackPlanFacts, neoPlanCheckBrief } from '../../neo/todo-follow-up.ts';
 import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
 import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
@@ -965,12 +961,20 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         store.getAsk(todo.askId)?.sessionId !== caller.sessionId
       )
         return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
-      const facts = neoRecordedPlanFacts(todo, store.listFamilyTodos(todo.askId), []);
+      const facts = store.planFacts(todo);
       if (!facts.plan)
         return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
       if (!facts.steps.length)
         return {
           reason: reject('todo_required', 'Add dependent steps before checking the plan.', true),
+        };
+      if (!facts.subject)
+        return {
+          reason: reject(
+            'todo_required',
+            'Wait for the current design revision before checking the plan.',
+            true
+          ),
         };
       const packFacts = await neoPackPlanFacts(todo, facts.steps, context.neoPacks());
       return {
@@ -978,6 +982,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           ...input,
           message: neoPlanCheckBrief(todo, facts.steps, input.message, packFacts),
           planStepIds: facts.steps.map((step) => step.id),
+          planSubject: facts.subject,
         },
       };
     }) satisfies NonNullable<WorkVerbDeps['preparePlanCheck']>,
