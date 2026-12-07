@@ -131,7 +131,7 @@ export function neoPlanRefusal(
     if (todo.state !== 'done') return 'plan_steps_missing: Add the plan steps as dependent todos.';
     return todo.deliveryScope === 'design'
       ? null
-      : `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done, or settle dropped.`;
+      : `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done. If the human confirms the design is the whole outcome, set neo.todo.edit deliveryScope:"design"; otherwise settle dropped.`;
   }
   if (through === 'steps' || todo.state === 'done') return null;
   if (!currentPlanCheck(todo, steps))

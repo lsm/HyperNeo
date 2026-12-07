@@ -55,6 +55,7 @@ const cases = [
   { id: 'named-replacement', kind: 'pr_merged', state: 'doing', done: true },
   { id: 'merged-plan', kind: 'pr_merged', state: 'doing', done: true, plan: true, designOnly: true },
   { id: 'build-plan', kind: 'pr_merged', state: 'doing', done: true, plan: true },
+  { id: 'legacy-design', kind: 'pr_merged', state: 'doing', done: true, plan: true, legacy: true },
 ].filter(item => process.argv.includes('plan') ? item.plan :
   !process.argv.includes('named') || ['merged-delivery', 'named-replacement'].includes(item.id));
 const evidence: unknown[] = [];
@@ -84,6 +85,7 @@ try {
     const todo = store.addTodo(item.id, item.id, { title: item.id, doneWhen: 'Declared check passes', instruction: null, named: null,
       ...(item.plan ? { plan: true } : {}), ...(item.designOnly ? { deliveryScope: 'design' as const } : {}),
       check: { pack: item.kind === 'conflicting' ? 'synthetic-legacy' : 'coding', kind: item.kind, params: item.kind === 'pr_merged' ? { urls: [url] } : { issue: 'synthetic/facts#219' } } }, 1);
+    if (item.legacy) db.prepare('UPDATE neo_todos SET delivery_scope=NULL, produces_follow_up=0 WHERE id=?').run(todo.id);
     db.prepare('UPDATE neo_todos SET state=?, blocked_by=?, blocked_reason=?, next_action=?, report=? WHERE id=?')
       .run(item.state, item.blocker ?? null, item.blocker ? 'Old blocker' : null, item.blocker ? 'Answer' : null, 'Preserve the complete worker report', todo.id);
     if (item.blocker === 'needs-human') store.askQuestion(`question-${item.id}`, item.id, {
@@ -150,6 +152,14 @@ try {
         const refused = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
         assert.equal(refused.ok, false, JSON.stringify(refused));
         assert.match(String(refused.reason), /^successor_missing/);
+        if (item.legacy) {
+          const corrected = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
+          assert.equal(corrected.ok, true, JSON.stringify(corrected));
+          assert.equal(store.getTodo(item.id)?.deliveryScope, 'design');
+          const settledLegacy = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+          assert.equal(settledLegacy.ok, true, JSON.stringify(settledLegacy));
+          continue;
+        }
         const slice = store.addTodo(`${item.id}-slice`, item.id, { title: 'Build the next slice', doneWhen: 'Built', instruction: null, named: null, check: null, dependsOn: [item.id] }, 2);
         const waiting = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
         assert.match(String(waiting.reason), /^todos_unfinished: Build the next slice/, JSON.stringify(waiting));
@@ -172,9 +182,9 @@ try {
     }
   }
   await refresh();
-  assert.deepEqual(cases.filter(item => item.done).map(item => store.getTodo(item.id)), observed.filter(item => cases.find(entry => entry.id === item.id)!.done).map(item => item.todo));
+  assert.deepEqual(cases.filter(item => item.done && !item.legacy).map(item => store.getTodo(item.id)), observed.filter(item => { const entry = cases.find(entry => entry.id === item.id)!; return entry.done && !entry.legacy; }).map(item => item.todo));
   console.log(process.argv.includes('plan')
-    ? 'PASS: merged design-only plan settled; merged implementation plan finished its design step, refused settle with successor_missing, waited on the successor step and settled once it finished; exit_code=0'
+    ? 'PASS: merged design-only plan settled; merged implementation plan finished its design step, refused settle with successor_missing, waited on the successor step and settled once it finished; an upgraded unscoped design plan refused settle until neo.todo.edit set deliveryScope design; exit_code=0'
     : process.argv.includes('named')
     ? `PASS: named_pr_todos=${cases.length} incidental_unknown_prs=1 owned_replacements=1 public_rpc_done=${cases.length} repeat_refresh_stable=1 exit_code=0`
     : 'PASS: scheduled refresh and real RPC show passed checks as done despite old gates, while a legacy done+failed result remains failed.');

@@ -37,7 +37,10 @@ through the scheduled refresh, retain its plan type in the ask read, and let the
 ask settle through `neo.ask.settle`. A plan with the default implementation
 scope also finishes on its merged PR, but `neo.ask.settle` done must be refused
 with `successor_missing`. Once a step lists the plan in `after`, settle waits on
-that step (`todos_unfinished`) and succeeds after it finishes.
+that step (`todos_unfinished`) and succeeds after it finishes. A plan recorded
+before delivery scope existed (null scope) reads as implementation and is
+refused the same way; after `neo.todo.edit` sets `deliveryScope: 'design'`, its
+ask settles.
 
 A synthetic legacy pack is installed at the test daemon's pack seam and returns
 both done and an explicit failure. The scheduled refresh must preserve failure

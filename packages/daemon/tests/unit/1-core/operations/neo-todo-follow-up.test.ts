@@ -9,6 +9,7 @@ import {
   neoPlanRefusal,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
 import type { NeoTodoJudgement } from '../../../../src/lib/neo/pack-contract.ts';
+import { planNeoTodoEdit } from '../../../../src/lib/neo/todo-operations.ts';
 import {
   CodingTodoPrRepository,
   createCodingTodoPack,
@@ -148,6 +149,57 @@ describe('delivery scope of a merged plan with no steps', () => {
     expect(neoPlanCompletion(facts, merged)).toEqual({});
     h.store.updateTodo(plan, { state: 'done' }, 3);
     expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+  });
+});
+
+describe('plans recorded before delivery scope existed', () => {
+  test('a design-only plan is corrected by edit while an implementation plan stays open', () => {
+    const h = setup();
+    const other = h.store.openAsk({
+      id: 'ask-2',
+      title: 'Search index',
+      request: 'Plan and build the search index',
+      sessionId: 'neo-a',
+      projectId: null,
+      originMessageId: null,
+      createdAt: 1,
+    });
+    const design = h.store.addTodo(
+      'todo-design',
+      h.ask.id,
+      { ...draft, title: 'Design', plan: true },
+      2
+    );
+    const build = h.store.addTodo(
+      'todo-build-plan',
+      other.id,
+      { ...draft, title: 'Build plan', plan: true },
+      2
+    );
+    h.db.exec(
+      "UPDATE neo_todos SET delivery_scope = NULL, produces_follow_up = 0, state = 'done' WHERE plan = 1"
+    );
+    for (const ask of [h.ask.id, other.id])
+      expect(neoAskPlanGap(ask, h.store.listTodos(ask))?.reason).toContain('successor_missing');
+
+    const legacy = h.store.getTodo(design.id)!;
+    expect(legacy.deliveryScope).toBe('implementation');
+    const edited = planNeoTodoEdit(legacy, { todoId: design.id, deliveryScope: 'design' }, 3);
+    if ('reason' in edited) throw new Error(edited.reason.reason);
+    h.store.updateTodo(legacy, edited.value.patch, 3);
+
+    expect(h.store.getTodo(design.id)?.deliveryScope).toBe('design');
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+    expect(neoAskPlanGap(other.id, h.store.listTodos(other.id))?.reason).toContain(
+      'successor_missing'
+    );
+    expect(h.store.getTodo(build.id)?.deliveryScope).toBe('implementation');
+  });
+
+  test('refuses a delivery scope on a todo that is not a plan', () => {
+    const h = setup();
+    const refused = planNeoTodoEdit(h.plan, { todoId: h.plan.id, deliveryScope: 'design' }, 2);
+    expect('reason' in refused && refused.reason.reason).toContain('not_a_plan');
   });
 });
 

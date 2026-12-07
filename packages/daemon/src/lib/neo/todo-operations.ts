@@ -353,6 +353,12 @@ const Edit = z.object({
   artifacts: z.array(ArtifactRefSchema).min(1).max(16).optional(),
   priority: TodoPriority.optional(),
   instruction: Text.optional(),
+  deliveryScope: z
+    .enum(['design', 'implementation'])
+    .optional()
+    .describe(
+      'Correct a plan’s delivery scope once the human confirms it. design: the plan itself is the whole outcome. implementation: its ask needs a step after it.'
+    ),
   target: NeoTodoTargetSchema.optional(),
   hold: z
     .never({
@@ -565,6 +571,8 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     const { url, reason } = observed.failure;
     return { value: { todo, patch: { wait: { ...todo.wait, failed: { url, reason, at: now } } } } };
   }
+  if (input.deliveryScope && !todo.plan)
+    return fail('not_a_plan: only a plan todo has a delivery scope.');
   if (input.target && !input.instruction)
     return fail('work_incomplete: a target needs an instruction in the same edit.');
   if (
@@ -617,6 +625,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
         ...(input.artifacts ? { artifacts: input.artifacts } : {}),
         ...(input.priority ? { priority: input.priority } : {}),
         ...(input.instruction ? { instruction: input.instruction } : {}),
+        ...(input.deliveryScope ? { deliveryScope: input.deliveryScope } : {}),
         ...(input.hold
           ? {
               state: 'blocked',

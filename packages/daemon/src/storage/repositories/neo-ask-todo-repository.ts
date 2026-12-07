@@ -124,6 +124,7 @@ export type NeoTodoPatch = Partial<
     | 'approvedAt'
     | 'approvalQuestionId'
     | 'producesFollowUp'
+    | 'deliveryScope'
   >
 >;
 
@@ -151,6 +152,7 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
   instruction: 'instruction',
   named: 'named',
   producesFollowUp: 'produces_follow_up',
+  deliveryScope: 'delivery_scope',
 };
 
 const ASK_SELECT = `SELECT id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,

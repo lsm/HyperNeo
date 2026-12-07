@@ -51365,6 +51365,14 @@
             ],
             "type": "object"
           },
+          "deliveryScope": {
+            "description": "Correct a plan’s delivery scope once the human confirms it. design: the plan itself is the whole outcome. implementation: its ask needs a step after it.",
+            "enum": [
+              "design",
+              "implementation"
+            ],
+            "type": "string"
+          },
           "done": {
             "enum": [
               "met",
