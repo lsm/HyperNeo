@@ -47,7 +47,7 @@ try {
   repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ language: 'en' });
   const db = app.db.getDatabase();
-  const ask = db.prepare(`INSERT INTO neo_asks (id,project_id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,? ,?,'Synthetic request',?,?,?)`);
+  const ask = db.prepare(`INSERT INTO neo_matters (id,project_id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,? ,?,'Synthetic request',?,?,?)`);
   const todo = db.prepare(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,instruction,report,created_at,updated_at) VALUES (?,?,0,'Synthetic task','Observed bytes',?,?,?,0,0)`);
   for (const [project, count] of [['small', 3], ['busy', 63]] as const) {
     repo.saveProject({ id: project, title: project, summary: '', context: '' }, 0);

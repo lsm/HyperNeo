@@ -47,7 +47,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       new NeoAskTodoRepository(
         db,
         () => {
-          changes.notifyChange('neo_asks');
+          changes.notifyChange('neo_matters');
           changes.notifyChange('neo_todos');
         },
         undefined,

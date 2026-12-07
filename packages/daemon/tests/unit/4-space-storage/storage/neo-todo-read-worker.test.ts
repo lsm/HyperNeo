@@ -64,7 +64,7 @@ test('Neo snapshot facts, check lists and done-page facts come from a reader sna
         request: '',
         createdAt: 1,
       });
-      db.prepare('UPDATE neo_asks SET parent_id = ? WHERE id = ?').run(parent, id);
+      db.prepare('UPDATE neo_matters SET parent_id = ? WHERE id = ?').run(parent, id);
     }
     const legacy = await todos.read('planContext');
     expect(legacy.asks.map((ask) => ask.id).sort()).toEqual(['a', 'b', 'c']);

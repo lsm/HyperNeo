@@ -613,7 +613,7 @@ test('a todo detail carries the pack rows pinned to it as packFacts', async () =
   const sql = db.getDatabase();
   sql
     .prepare(
-      `INSERT INTO neo_asks (id,session_id,title,request,status,outcome,created_at,updated_at)
+      `INSERT INTO neo_matters (id,session_id,title,request,status,outcome,created_at,updated_at)
        VALUES ('ask-1','synthetic','Ask','Private request','open','',0,10)`
     )
     .run();
@@ -660,7 +660,7 @@ test('a front read pages past newer closed items to an older open one', async ()
   const sql = db.getDatabase();
   sql
     .prepare(
-      `INSERT INTO neo_asks (id,session_id,title,request,status,outcome,created_at,updated_at)
+      `INSERT INTO neo_matters (id,session_id,title,request,status,outcome,created_at,updated_at)
        VALUES ('ask-1','synthetic','Ask','Private request','open','',0,10)`
     )
     .run();

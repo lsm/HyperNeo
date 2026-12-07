@@ -78,7 +78,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       const prepare = db.prepare;
       const repositorySql: string[] = [];
       db.prepare = (...args: Parameters<typeof prepare>) => {
-        if (/pack_coding_todos|SELECT repo FROM neo_asks/.test(args[0])) repositorySql.push(args[0]);
+        if (/pack_coding_todos|SELECT repo FROM neo_matters/.test(args[0])) repositorySql.push(args[0]);
         return Reflect.apply(prepare, db, args);
       };
       try {
@@ -117,7 +117,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       assert(external().issues.every((issue) => !issue.body.includes('Private details')));
       app.db.getDatabase().prepare("UPDATE neo_todos SET state = 'done'").run();
       await neo.sweepPacks();
-      app.db.getDatabase().prepare("UPDATE neo_asks SET status = 'done'").run();
+      app.db.getDatabase().prepare("UPDATE neo_matters SET status = 'done'").run();
       await neo.sweepPacks();
       assert(
         external().issues.every(
@@ -281,7 +281,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       add('retired-child', 'example/one', 'retired');
       await neo.sweepPacks();
       store.updateTodo(store.getTodo('retired-child')!, { state: 'removed' }, Date.now());
-      app.db.getDatabase().prepare("UPDATE neo_asks SET status='dropped' WHERE id='retired'").run();
+      app.db.getDatabase().prepare("UPDATE neo_matters SET status='dropped' WHERE id='retired'").run();
       adapter.home = originalHome;
       const beforeRetire = external().issues.length;
       await neo.sweepPacks();

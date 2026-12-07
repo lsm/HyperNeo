@@ -103,7 +103,7 @@ test('approved apps merge by bundle id and only on an open ask', async () => {
     { bundleId: 'com.google.Chrome', name: 'Chrome', seen: 'all' },
     { bundleId: 'com.apple.mail', name: 'Mail' },
   ]);
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   expect(
     await todos.addAskDesktopApps('ask', [{ bundleId: 'com.apple.Notes', name: 'Notes' }], 3)
   ).toBeNull();

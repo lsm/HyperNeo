@@ -148,7 +148,7 @@ describe('coding session target decision', () => {
     db.exec(
       "INSERT INTO neo_concerns (id,title,summary,context,revision,created_at,updated_at) VALUES ('p1','P1','','',1,0,0)"
     );
-    db.prepare("UPDATE neo_asks SET project_id = 'p1' WHERE id = 'feature'").run();
+    db.prepare("UPDATE neo_matters SET project_id = 'p1' WHERE id = 'feature'").run();
     const line = { provider: 'glm', model: 'glm-6' };
     const kinds: string[] = [];
     const never = driverCodingLines(
@@ -166,7 +166,7 @@ describe('coding session target decision', () => {
       value: opus,
       note: 'Started on anthropic/claude-opus-5-5 via hyperneo instead of glm/glm-6 via hyperneo: excluded by a rule.',
     });
-    db.prepare("UPDATE neo_asks SET project_id = 'p1' WHERE id = 'third'").run();
+    db.prepare("UPDATE neo_matters SET project_id = 'p1' WHERE id = 'third'").run();
     expect(await decide(todo('third'), glm, only)).toEqual({ value: glm });
   });
 

@@ -82,8 +82,8 @@ const db = app.db.getDatabase();
 const store = new NeoAskTodoRepository(db);
 const todos = new NeoTodoSessionRepository(db);
 store.openAsk({ id: 'synthetic-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
-db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/project', 'synthetic-ask');
-assert.equal((db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('synthetic-ask') as { repo: string }).repo, 'github.com/synthetic/project');
+db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/project', 'synthetic-ask');
+assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('synthetic-ask') as { repo: string }).repo, 'github.com/synthetic/project');
 store.addTodo('todo-plan', 'synthetic-ask', { title: 'Plan', doneWhen: 'Synthetic', check: null, instruction: 'Synthetic', named: null }, 1);
 try {
   assert.notEqual(app.server.port, 8399);

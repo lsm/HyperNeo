@@ -172,7 +172,7 @@ describe('neo ask binding from human input', () => {
         if (kind === 'settled') f.store.settleAsk(f.slow, 'done', 'Finished', 2);
         if (kind === 'foreign')
           f.db
-            .prepare('UPDATE neo_asks SET session_id = ? WHERE id = ?')
+            .prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?')
             .run('neo:other', f.slow.id);
         const before = f.store.listAsks(null, 10).length;
         const result = await f.add({ input, askId: kind === 'unknown' ? 'missing' : f.slow.id });
@@ -264,10 +264,11 @@ describe('neo ask binding from human input', () => {
         const claim = f.store.claimNeoInputAsk.bind(f.store);
         f.store.claimNeoInputAsk = async (...args) => {
           if (kind === 'settled') f.store.settleAsk(f.slow, 'done', 'Finished', 2);
-          if (kind === 'missing') f.db.prepare('DELETE FROM neo_asks WHERE id = ?').run(f.slow.id);
+          if (kind === 'missing')
+            f.db.prepare('DELETE FROM neo_matters WHERE id = ?').run(f.slow.id);
           if (kind === 'foreign')
             f.db
-              .prepare('UPDATE neo_asks SET session_id = ? WHERE id = ?')
+              .prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?')
               .run('neo:other', f.slow.id);
           return claim(...args);
         };
@@ -470,7 +471,7 @@ describe('neo ask binding from human input', () => {
         createdAt: 1,
       });
       f.db.exec(
-        "INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at) VALUES ('goal', 'neo:synthetic', 'Grow', 1, 1); UPDATE neo_asks SET goal_id = 'goal' WHERE id = 'goal-ask'"
+        "INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at) VALUES ('goal', 'neo:synthetic', 'Grow', 1, 1); UPDATE neo_matters SET goal_id = 'goal' WHERE id = 'goal-ask'"
       );
       const again = await f.add({ input: origin });
       expect(again.ok && again.todo?.askId).toBe('goal-ask');

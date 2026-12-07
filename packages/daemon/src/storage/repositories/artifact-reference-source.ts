@@ -33,7 +33,7 @@ export class ArtifactReferenceSourceRepository {
       .prepare(`SELECT 'todo' AS kind, todo_id AS id FROM neo_todo_sessions
       WHERE json_extract(ref, '$.adapter') = 'hyperneo' AND json_extract(ref, '$.id') = ?
         AND json_extract(ref, '$.daemon') IS NULL
-      UNION SELECT 'ask' AS kind, id FROM neo_asks WHERE session_id = ? LIMIT 101`)
+      UNION SELECT 'ask' AS kind, id FROM neo_matters WHERE session_id = ? LIMIT 101`)
       .all(sessionId, sessionId) as ArtifactContext[];
   }
 
@@ -54,7 +54,7 @@ export class ArtifactReferenceSourceRepository {
         : publication.askOrigin
           ? (this.db
               .prepare(
-                `SELECT 'ask' AS kind, id FROM neo_asks WHERE session_id = ? AND origin_message_id = ? LIMIT 101`
+                `SELECT 'ask' AS kind, id FROM neo_matters WHERE session_id = ? AND origin_message_id = ? LIMIT 101`
               )
               .all(
                 publication.askOrigin.sessionId,

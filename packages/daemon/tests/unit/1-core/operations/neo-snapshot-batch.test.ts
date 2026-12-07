@@ -310,8 +310,8 @@ test('different scopes stay distinct and revision responses remain per request',
   for (const id of ['a', 'b'])
     service.repo.saveProject({ id, title: id, summary: '', context: id }, 0);
   const sql = db.getDatabase();
-  sql.prepare("UPDATE neo_asks SET project_id='a' WHERE id='ask-18'").run();
-  sql.prepare("UPDATE neo_asks SET project_id='b' WHERE id='ask-17'").run();
+  sql.prepare("UPDATE neo_matters SET project_id='a' WHERE id='ask-18'").run();
+  sql.prepare("UPDATE neo_matters SET project_id='b' WHERE id='ask-17'").run();
   const [a, b, all] = (
     await Promise.all([snapshot({ projectId: 'a' }), snapshot({ projectId: 'b' }), snapshot()])
   ).map(read);
@@ -331,7 +331,7 @@ test('a failed shared build reports failure and a later request can recover', as
     original = sql.prepare;
   let attempts = 0;
   sql.prepare = ((...args: Parameters<typeof original>) => {
-    if (args[0].includes('FROM neo_asks WHERE (?1')) {
+    if (args[0].includes('FROM neo_matters WHERE (?1')) {
       attempts++;
       throw new Error('Synthetic snapshot read failure');
     }

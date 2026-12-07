@@ -26,7 +26,7 @@ const text = [
 const options = ['Ship Monday morning', 'Wait until Thursday', 'Hold for the next sprint'];
 const now = Date.now() - 4 * 60_000;
 execFileSync('sqlite3', [`${run}/data/daemon.db`, `
-INSERT INTO neo_asks(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Release the beta','Synthetic verification only','open',${now},${now});
+INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Release the beta','Synthetic verification only','open',${now},${now});
 INSERT INTO neo_questions(id,ask_id,text,kind,options,recommended,state,created_at) VALUES(${quote(question)},${quote(ask)},${quote(text)},'choice',${quote(JSON.stringify(options))},${quote(options[1])},'open',${now});`]);
 const { chromium } = createRequire(import.meta.url)(process.env.VERIFY_PLAYWRIGHT ?? 'playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });

@@ -24,6 +24,6 @@ in `neo-ask-turned-settle.test.ts` cover those cases, the direct-mailbox wake
 shape, mid-turn consumption and per-ask isolation.
 
 Retain `evidence/result.json` and daemon output. The observable endpoint here
-is the settled `neo_asks` row after one real `refreshDriverWork` tick; no
+is the settled `neo_matters` row after one real `refreshDriverWork` tick; no
 provider turn or live-daemon behavior is claimed. The daemon is closed in
 finally.

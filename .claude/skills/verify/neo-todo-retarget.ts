@@ -79,7 +79,7 @@ for (const phase of ['request', 'recovery']) {
       service.repo.reserveBinding({ sessionId: root, projectId: null, kind: 'neo' });
       service.repo.conversationId();
       todos.openAsk({ id: 'ask', sessionId: root, projectId: null, originMessageId: null, title: 'Core move', request: 'Continue in the stored place', createdAt: 1 });
-      db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/example/repo', 'ask');
+      db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/example/repo', 'ask');
       const target = { verb: 'start' as const, adapter: 'hyperneo', place: { machine: hostname(), name: 'workspace', folder: join(run, 'workspace') } };
       for (const id of ['requested', 'interrupted']) {
         const todo = todos.addTodo(id, 'ask', { title: id, doneWhen: 'Done', instruction: 'Continue the synthetic work', check: { pack: 'coding', kind: 'pr', params: {} }, named: null, approvedAt: 1 }, 1);

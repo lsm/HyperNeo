@@ -25,7 +25,7 @@ beforeEach(() => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/ask', 'ask');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/ask', 'ask');
   store.addTodo(
     'todo',
     'ask',

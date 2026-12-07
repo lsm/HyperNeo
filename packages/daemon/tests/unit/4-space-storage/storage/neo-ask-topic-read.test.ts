@@ -171,7 +171,7 @@ test("the plan read counts Neo's picks on asks opened in the last 30 days, open 
         request: '',
         createdAt: Date.now() - age * day,
       });
-    db.prepare("UPDATE neo_asks SET status = 'done' WHERE id = 'settled'").run();
+    db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'settled'").run();
     const { topics } = await store.read('planContext');
     expect([...topics].sort((a, b) => a.topic.localeCompare(b.topic))).toEqual([
       { topic: 'kids', count: 1 },

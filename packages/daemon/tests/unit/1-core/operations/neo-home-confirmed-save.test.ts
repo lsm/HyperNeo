@@ -226,7 +226,7 @@ describe('Neo human-confirmed home saves', () => {
       questionId = await proposal(input, ['open', 'retired'].includes(state) ? state : 'button');
     const sql = db.getDatabase();
     if (state === 'worker ask')
-      sql.prepare("UPDATE neo_asks SET session_id = 'worker' WHERE id = 'ask'").run();
+      sql.prepare("UPDATE neo_matters SET session_id = 'worker' WHERE id = 'ask'").run();
     if (state === 'unbound')
       sql.prepare('UPDATE neo_questions SET confirm_json = NULL WHERE id = ?').run(questionId!);
     if (state === 'body')

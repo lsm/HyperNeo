@@ -859,7 +859,7 @@ test('a request todo names its sender, and a repeat after Neo closes it records 
   const records = () => ({
     receipts: count('SELECT COUNT(*) AS n FROM message_send_receipts'),
     mailbox: count("SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'mailbox'"),
-    asks: count('SELECT COUNT(*) AS n FROM neo_asks'),
+    asks: count('SELECT COUNT(*) AS n FROM neo_matters'),
     todos: count('SELECT COUNT(*) AS n FROM neo_todos'),
   });
   try {

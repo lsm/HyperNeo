@@ -62,7 +62,7 @@ try {
   });
   const neo = new NeoRepository(raw);
   neo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  const ask = raw.prepare(`INSERT INTO neo_asks (id, session_id, parent_id, title, request, status, created_at, updated_at)
+  const ask = raw.prepare(`INSERT INTO neo_matters (id, session_id, parent_id, title, request, status, created_at, updated_at)
       VALUES (?, ?, ?, ?, '', ?, ?, ?)`);
   ask.run('parent', root, null, 'Old parent', 'done', 0, 0);
   ask.run('root', root, null, 'Root ask', 'open', 1, 1);
@@ -71,7 +71,7 @@ try {
   ask.run('worker', 'worker:synthetic', null, 'Worker ask', 'open', 4, 4);
   raw.prepare(`INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at)
     VALUES ('goal-fixture', ?, 'Synthetic goal', 1, 1)`).run(root);
-  raw.exec("UPDATE neo_asks SET goal_id = 'goal-fixture' WHERE id = 'goal'");
+  raw.exec("UPDATE neo_matters SET goal_id = 'goal-fixture' WHERE id = 'goal'");
   ask.run('other', other, null, 'Other Neo ask', 'open', 4, 4);
   ask.run('other-child', root, 'other', 'Other Neo child ask', 'open', 4, 4);
   for (let i = 0; i < 25; i++) ask.run(`closed-${i}`, root, null, 'Old ask', 'done', i + 5, i + 5);

@@ -430,7 +430,7 @@ try {
   assert.match(JSON.stringify(redacted.content[1]), /redacted/);
   assert(!JSON.stringify(redacted).includes(token));
   const setScope = (apps: { bundleId: string; name: string; seen?: 'all' }[]) =>
-    sql.prepare('UPDATE neo_asks SET desktop_apps = ? WHERE id = ?').run(JSON.stringify(apps), opened.matter.id);
+    sql.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify(apps), opened.matter.id);
   const reasonForCapture = async () => JSON.parse((await templateCall(observation)).content[0].text).reason;
   setScope([{ bundleId: 'com.apple.TextEdit', name: 'TextEdit', seen: 'all' }]);
   assert.equal(await reasonForCapture(), 'desktop_not_enabled');
@@ -470,7 +470,7 @@ try {
     { bundleId: 'org.example.Fixture', name: 'Fixture', seen: 'all' },
     { bundleId: 'org.example.other', name: 'Other', seen: 'all' },
   ]);
-  sql.prepare("INSERT INTO neo_asks(id,session_id,title,request,status,desktop_apps,created_at,updated_at) VALUES('ask','neo:fixture','Synthetic action','','open',?,?,?)").run(disclosedApps, now, now);
+  sql.prepare("INSERT INTO neo_matters(id,session_id,title,request,status,desktop_apps,created_at,updated_at) VALUES('ask','neo:fixture','Synthetic action','','open',?,?,?)").run(disclosedApps, now, now);
   sql.prepare("INSERT INTO neo_todos(id,ask_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('todo','ask',0,'Synthetic click','Observed',?, 'doing',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('todo', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: worker }));
   const call = operationInvoke(agent.getOperationMcpServer());
@@ -644,7 +644,7 @@ try {
   console.log('work.stop journey PASS stop_waited_for_host=1 revoked_turn_refused=1 next_turn_dispatched=1 legacy_stop_degraded=1 host_requests=6');
 
   const browser = { bundleId: 'org.mozilla.firefox', name: 'Firefox' };
-  sql.prepare("UPDATE neo_asks SET desktop_apps=? WHERE id='ask'").run(JSON.stringify([...JSON.parse(disclosedApps), { ...browser, seen: 'all' }]));
+  sql.prepare("UPDATE neo_matters SET desktop_apps=? WHERE id='ask'").run(JSON.stringify([...JSON.parse(disclosedApps), { ...browser, seen: 'all' }]));
   sql.prepare("UPDATE neo_todos SET desktop_apps=? WHERE id='todo'").run(JSON.stringify([browser]));
   assert.equal((await dispatch()).dispatched, true);
   const browserApps = requests.at(-1)!.apps;

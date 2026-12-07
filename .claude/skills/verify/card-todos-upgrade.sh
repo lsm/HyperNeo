@@ -21,7 +21,7 @@ ROOT=$(sqlite3 -readonly "$DB" "SELECT session_id FROM neo_session_bindings WHER
 NOW=$(($(date +%s) * 1000))
 TARGET="{\"verb\":\"start\",\"adapter\":\"hyperneo\",\"place\":{\"machine\":\"local\",\"name\":\"Fixture\",\"folder\":\"$RUN/home\"}}"
 sqlite3 "$DB" "
-INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at) VALUES
+INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES
   ('ask-held', '$ROOT', 'Held', 'Held', 'open', $NOW, $NOW),
   ('ask-free', '$ROOT', 'Free', 'Free', 'open', $NOW, $NOW),
   ('ask-start', '$ROOT', 'Start', 'Start', 'open', $NOW, $NOW),
@@ -47,11 +47,13 @@ ALTER TABLE neo_questions ADD COLUMN start_todos TEXT;
 INSERT INTO neo_questions (id, ask_id, text, kind, start_todos, created_at) VALUES
   ('q-start', 'ask-start', 'Start this?', 'start', '[\"waiting\"]', $NOW);
 ALTER TABLE neo_questions DROP COLUMN todos;
+CREATE VIEW neo_asks AS SELECT * FROM neo_matters;
 DELETE FROM migration_markers WHERE key IN ('migration_502', 'migration_513', 'migration_514', 'migration_524');"
 [ "$(sqlite3 -readonly "$DB" "SELECT count(*) FROM pragma_table_info('neo_questions') WHERE name = 'todos'")" = 0 ]
 echo "seeded legacy cards: no todos column, migration 502 marker removed"
 
 "$HERE/launch.sh" "$PORT" "$RUN"
+sqlite3 "$DB" "DROP VIEW neo_asks"
 lists=$(sqlite3 -readonly "$DB" "SELECT id || '=' || todos FROM neo_questions WHERE id IN ('q-ask', 'q-one', 'q-start') ORDER BY id" | tr '\n' ' ')
 echo "after upgrade: $lists"
 [ "$(sqlite3 -readonly "$DB" "SELECT count(*) FROM pragma_table_info('neo_questions') WHERE name = 'start_todos'")" = 0 ]

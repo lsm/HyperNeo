@@ -22,7 +22,7 @@ const document = 'Full literal content\n<script>window.documentInjected=true</sc
 const confirm = JSON.stringify({path:'direction.md',sha256:'a'.repeat(64)});
 let sql = '';
 for (const { home, ask } of fixtures) {
-  sql += `INSERT INTO neo_asks(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},${quote(home?'Home proposal':'Ordinary report')},'Synthetic verification only','open',${now},${now});`;
+  sql += `INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},${quote(home?'Home proposal':'Ordinary report')},'Synthetic verification only','open',${now},${now});`;
   for (const state of ['open','answered','retired']) {
     sql += `INSERT INTO neo_questions(id,ask_id,text,kind,state,answer,answered_by,answered_at,retired_reason,created_at,document,confirm_json) VALUES(${quote(crypto.randomUUID())},${quote(ask)},${quote(home?'direction.md '+ 'a'.repeat(64):'Ordinary question with a document')},'yesno',${quote(state)},${state==='answered'?quote('"yes"'):'NULL'},${state==='answered'?"'button'":'NULL'},${state==='answered'?now:'NULL'},${state==='retired'?"'Synthetic retirement'":'NULL'},${now},${quote(document)},${home?quote(confirm):'NULL'});`;
   }

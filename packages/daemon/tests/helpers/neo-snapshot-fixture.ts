@@ -1,7 +1,7 @@
 import type { Database } from '../../src/storage/sqlite-compat.ts';
 
 export function seedNeoSnapshotFixture(db: Database): void {
-  const ask = db.prepare(`INSERT INTO neo_asks
+  const ask = db.prepare(`INSERT INTO neo_matters
     (id,project_id,session_id,title,request,status,created_at,updated_at)
     VALUES (?,NULL,'synthetic',?,'Synthetic human request',?,?,?)`);
   const todo = db.prepare(`INSERT INTO neo_todos
@@ -62,7 +62,7 @@ export function observeNeoSnapshotQueries(db: Database, delayMs = 0, onFirstChil
               sql,
               child,
               build:
-                sql.includes('from neo_asks where') && sql.includes("order by status = 'open'"),
+                sql.includes('from neo_matters where') && sql.includes("order by status = 'open'"),
             });
             if (child && !notified) {
               notified = true;

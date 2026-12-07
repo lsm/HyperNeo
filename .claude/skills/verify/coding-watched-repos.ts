@@ -78,7 +78,7 @@ try {
     legacy.exec(`INSERT INTO pack_coding_pr_ledger
       (repo, number, title, branch, head, state, state_since, read_at)
       VALUES ('foreign/repo', 1, 'Old PR', 'work', 'old', 'unreviewed', 1, 1);
-      INSERT INTO neo_asks (id, session_id, title, request, created_at, updated_at)
+      INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at)
       VALUES ('old-ask', 'old-session', 'Old work', 'Old work', 1, 1);
       INSERT INTO neo_todos (id, ask_id, position, title, done_when, created_at, updated_at)
       VALUES ('old-todo', 'old-ask', 0, 'Old work', 'Done', 1, 1);

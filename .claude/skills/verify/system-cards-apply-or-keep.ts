@@ -21,7 +21,7 @@ const sql = (query: string, ...args: (string | number)[]) => {
 };
 const sessionId = (await rpc('neo.open')).sessionId;
 const askId = crypto.randomUUID();
-sql("INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic settings','Change synthetic rules and settings','open',?,?)", askId, sessionId, Date.now(), Date.now());
+sql("INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic settings','Change synthetic rules and settings','open',?,?)", askId, sessionId, Date.now(), Date.now());
 type Entry = { ask: { id: string; topic: string; status: string }; questions: { id: string }[] };
 const entries = async () => (await rpc('neo.snapshot')).todoAsks as Entry[];
 const askOf = async (questionId: string) => (await entries()).find((entry) => entry.questions.some((q) => q.id === questionId))!.ask;

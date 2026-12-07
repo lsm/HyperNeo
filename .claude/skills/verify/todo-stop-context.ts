@@ -27,7 +27,7 @@ const prepare=db.prepare.bind(db),read=NeoTodoSessionRepository.prototype.read,r
 let mainSql=0,watch=false,beforeRead=()=>{},beforeStop=()=>{};
 const calls:string[]=[],refused=new Set<string>(),unsupported=new Set<string>(),throwing=new Set<string>();
 const report='Complete stop report 🦊\n'.repeat(20000).trim();
-db.prepare=((sql:string)=>{if(watch && /neo_todos|neo_asks|neo_todo_sessions/.test(sql) && new Error().stack?.includes('/lib/neo/todo-runner.ts:')){mainSql++;throw new Error('Main-thread stop context SQL');}return prepare(sql);}) as typeof db.prepare;
+db.prepare=((sql:string)=>{if(watch && /neo_todos|neo_matters|neo_todo_sessions/.test(sql) && new Error().stack?.includes('/lib/neo/todo-runner.ts:')){mainSql++;throw new Error('Main-thread stop context SQL');}return prepare(sql);}) as typeof db.prepare;
 NeoTodoSessionRepository.prototype.read=(function(method:string,...args:unknown[]){if(method==='stopContext')beforeRead();return Reflect.apply(read,this,[method,...args]);}) as typeof read;
 const scripted=createOperationRegistry(registry.entries.map(entry=>entry.name!=='work.stop'?entry:{...entry,execute:async(input)=>{
  const ref=(input as {ref:{id:string}}).ref;calls.push(ref.id); db.exec('BEGIN');db.exec('ROLLBACK');

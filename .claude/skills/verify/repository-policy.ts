@@ -68,7 +68,7 @@ try {
   const prepare = db.prepare;
   let repositoryStatements = 0;
   db.prepare = (...args: Parameters<typeof prepare>) => {
-    if (/^SELECT repo FROM (neo_asks|pack_coding_todos)|^SELECT DISTINCT p.repo/.test(args[0])) repositoryStatements++;
+    if (/^SELECT repo FROM (neo_matters|pack_coding_todos)|^SELECT DISTINCT p.repo/.test(args[0])) repositoryStatements++;
     return Reflect.apply(prepare, db, args);
   };
   try {
@@ -78,7 +78,7 @@ try {
     observed.repositoryStatements = repositoryStatements;
   } finally { db.prepare = prepare; }
   store.openAsk({ id: 'policy', title: 'Repository policy', sourcePlan: null, request: 'Preserve placement', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/ask', 'policy');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/ask', 'policy');
   const check = { pack: 'core', kind: 'evidence', params: {} };
   store.addTodo('repository-context','policy',{title:'Known repository',doneWhen:'Observed',check:null,instruction:null,named:null},1,'github.com/synthetic/ask');
   const target = { verb: 'start', adapter: 'hyperneo' };
@@ -99,7 +99,7 @@ try {
   }
   observed.admissionPreserved = true;
   store.openAsk({ id: 'ask-only', title: 'Historical association', sourcePlan: null, request: 'Keep stored fallback', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/history', 'ask-only');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/history', 'ask-only');
   const fresh = await call('neo.todo.add', { plan: false, after: [], askId: 'ask-only', title: 'Fresh non-repository work', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'workspace', 'fresh.md') } } });
   assert.equal((db.prepare('SELECT repo FROM pack_coding_todos WHERE todo_id = ?').get(fresh.todo.id) as { repo: string | null }).repo, null);
   const old = store.addTodo('ask-only-stored', 'ask-only', { title: 'Stored ask-only work', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1);
@@ -128,7 +128,7 @@ try {
     assert.equal(refusal.reason, 'invalid_place');
     assert.equal(starts, 0);
   }
-  db.prepare('UPDATE neo_asks SET repo = NULL WHERE id = ?').run('policy');
+  db.prepare('UPDATE neo_matters SET repo = NULL WHERE id = ?').run('policy');
   db.prepare('UPDATE pack_coding_todos SET repo = NULL WHERE todo_id = ?').run(id);
   const local = await call('work.start', { todoId: id, adapter: 'synthetic', title: 'Work', message: 'Work' });
   assert.equal(local.value.place.folder, join(run, 'workspace'));

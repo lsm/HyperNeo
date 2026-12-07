@@ -332,7 +332,7 @@ describe('Neo private GitHub home proposal', () => {
     } else {
       await answer(questionId, state === 'keep' ? 'Keep local' : CREATE);
       if (state === 'foreign ask')
-        db.getDatabase().prepare("UPDATE neo_asks SET session_id='worker' WHERE id='ask'").run();
+        db.getDatabase().prepare("UPDATE neo_matters SET session_id='worker' WHERE id='ask'").run();
       if (state === 'changed body')
         db.getDatabase()
           .prepare("UPDATE neo_questions SET text='Something else' WHERE id=?")
@@ -402,7 +402,7 @@ describe('Neo private GitHub home proposal', () => {
     expect(
       (await call({ askId: 'ask' }, { source: 'mcp', sessionId: 'worker', role: 'neo' })).ok
     ).toBe(false);
-    db.getDatabase().prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+    db.getDatabase().prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
     expect((await call({ askId: 'ask' })).ok).toBe(false);
     expect(await log()).toBe('');
   });

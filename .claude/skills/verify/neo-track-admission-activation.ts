@@ -24,7 +24,7 @@ writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const fetchBefore=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
 let record=false,mainSql=0,mainDeliverySql=0,deliveryPhase=false,held=false;
 const prepare=SQLite.prototype.prepare,exec=SQLite.prototype.exec;
-const target=/neo_asks|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
+const target=/neo_matters|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
 SQLite.prototype.prepare=function(...args){const statement=Reflect.apply(prepare,this,args);if(!target.test(args[0]))return statement;
  return new Proxy(statement,{get(t,k){const v=Reflect.get(t,k);return typeof v!=='function'?v:(...values:unknown[])=>{if(['get','all','iterate','run','values'].includes(String(k))){if(deliveryPhase)mainDeliverySql++;if(record){mainSql++;throw new Error('Track admission SQL executed on main');}}return Reflect.apply(v,t,values);};}});};
 SQLite.prototype.exec=function(sql:string){if(record&&target.test(sql)){mainSql++;throw new Error('Track admission SQL executed on main');}return Reflect.apply(exec,this,[sql]);};

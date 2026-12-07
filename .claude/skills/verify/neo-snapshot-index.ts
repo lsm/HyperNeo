@@ -26,7 +26,7 @@ try {
   app.db.updateGlobalSettings({ neo: { standingRules: ['Synthetic index rule.'] } });
   raw.transaction(() => {
     for (let i = 0; i < 40; i++) {
-      raw.prepare(`INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at)
+      raw.prepare(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at)
         VALUES (?, ?, ?, ?, 'open', ?, ?)`).run(`ask-${i}`, sessionId, 'Synthetic long title '.repeat(80), 'Synthetic long request '.repeat(200), i, i);
       raw.prepare(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,instruction,report,created_at,updated_at)
         VALUES (?,?,0,?,?,?,?,?,?)`).run(`todo-${i}`, `ask-${i}`, 'Synthetic todo '.repeat(80), 'Synthetic completion '.repeat(80), 'Instruction '.repeat(400), 'Report '.repeat(400), i, i);
@@ -83,8 +83,8 @@ try {
     console.log(`Cursor walk total asks: ${seen.length}`);
     console.log('Cursor pages contain only ask entries and counts: true');
     const changing = await snapshot();
-    raw.exec("UPDATE neo_asks SET status = 'done' WHERE id = 'ask-39'");
-    raw.prepare("INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES ('incoming',?,'New ask','','open',1000,1000)").run(sessionId);
+    raw.exec("UPDATE neo_matters SET status = 'done' WHERE id = 'ask-39'");
+    raw.prepare("INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('incoming',?,'New ask','','open',1000,1000)").run(sessionId);
     const concurrentSeen = changing.todoAsks.map((entry: { ask: { id: string } }) => entry.ask.id);
     let concurrentPage = changing;
     while (concurrentPage.more?.asks) {
@@ -93,7 +93,7 @@ try {
     }
     assert.deepEqual(concurrentSeen, seen);
     console.log('Concurrent walk preserved original asks: true');
-    raw.exec("UPDATE neo_asks SET updated_at = 2000 WHERE id = 'ask-5'");
+    raw.exec("UPDATE neo_matters SET updated_at = 2000 WHERE id = 'ask-5'");
     const continuation = await snapshot({ cursor: first.more.asks.cursor });
     assert(!continuation.todoAsks.some((entry: { ask: { id: string } }) => entry.ask.id === 'ask-5'));
     assert.equal((await snapshot()).todoAsks[0].ask.id, 'ask-5');

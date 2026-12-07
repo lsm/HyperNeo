@@ -63,7 +63,7 @@ try {
   });
   const legacy = new Database(dbPath);
   try {
-    legacy.exec("DELETE FROM migration_markers WHERE key = 'migration_550'");
+    legacy.exec("CREATE VIEW neo_asks AS SELECT * FROM neo_matters; DELETE FROM migration_markers WHERE key = 'migration_550'");
     evidence.beforeUpgrade = legacy.prepare('SELECT id, planner, sink, summary FROM neo_goals ORDER BY title').all();
   } finally {
     legacy.close();
@@ -72,6 +72,7 @@ try {
 
   const upgraded = await daemon(async (call, app) => {
     const db = app.db.getDatabase();
+    db.exec('DROP VIEW neo_asks');
     assert(db.prepare("SELECT 1 FROM migration_markers WHERE key = 'migration_550'").get());
     const get = async (goalId: string) => (await call('goal.session.get', { ownerSessionId: seeded.ownerSessionId, goalId })).goal;
     const a = await get(seeded.withAsk);

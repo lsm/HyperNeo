@@ -40,7 +40,7 @@ const track = (superpipe({})('neo.session.track-commit') as PipelineAPI)
       new NeoAskTodoRepository(
         db,
         () => {
-          changes.notifyChange('neo_asks');
+          changes.notifyChange('neo_matters');
           changes.notifyChange('neo_todos');
         },
         undefined,

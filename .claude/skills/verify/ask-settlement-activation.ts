@@ -27,7 +27,7 @@ const prepare=db.prepare.bind(db),call=gateway.call.bind(gateway),replay=gateway
 const root='neo:10000000-0000-4000-8000-000000009078',report='Full settlement activation report 🦊\n'.repeat(15000).trim();
 let watch=false,held=false,mainSql=0,notices=0,tableEvents=0,lockNext=false,reached=()=>{},beforeWrite=(_method:string,_args:unknown[])=>{},onStop=async(_id:string)=>{};
 const calls:string[]=[],commands:string[]=[],refused=new Set<string>();
-db.prepare=((sql:string)=>{if(watch && /neo_asks|neo_todos|neo_questions|neo_todo_sessions/.test(sql) && new Error().stack?.includes('/lib/neo/ask-record-operations.ts:')){mainSql++;throw new Error('Main-thread settlement SQL');}return prepare(sql);}) as typeof db.prepare;
+db.prepare=((sql:string)=>{if(watch && /neo_matters|neo_todos|neo_questions|neo_todo_sessions/.test(sql) && new Error().stack?.includes('/lib/neo/ask-record-operations.ts:')){mainSql++;throw new Error('Main-thread settlement SQL');}return prepare(sql);}) as typeof db.prepare;
 gateway.call=(async(op,method,...args)=>{
  if(op.name==='neo.askSettlementWrites'){
   commands.push(method);const traced=watch;watch=false;try{beforeWrite(method,args);}finally{watch=traced;}
@@ -35,7 +35,7 @@ gateway.call=(async(op,method,...args)=>{
  }
  return Reflect.apply(call,gateway,[op,method,...args]);
 }) as typeof gateway.call;
-gateway.onChanges=changes=>{tableEvents+=changes.filter(change=>['neo_asks','neo_todos','neo_questions'].includes(change.table)).length;replay(changes);};
+gateway.onChanges=changes=>{tableEvents+=changes.filter(change=>['neo_matters','neo_todos','neo_questions'].includes(change.table)).length;replay(changes);};
 const off=hub.onEvent('neo.changed',()=>{notices++;});
 const scripted=createOperationRegistry(registry.entries.map(entry=>entry.name!=='work.stop'?entry:{...entry,execute:async(input)=>{
  const id=(input as {ref:{id:string}}).ref.id;calls.push(id);const traced=watch;watch=false;

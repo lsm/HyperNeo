@@ -144,7 +144,7 @@ try {
       VALUES (?,'fixture-session','Fixture goal','paused',1,1,?,?)`);
     insertGoal.run('goal', JSON.stringify({ ...model, effort: 'think16k' }), JSON.stringify({ id: 'neo.todo', settings: { target } }));
     insertGoal.run('native', JSON.stringify({ ...model, effort: 'auto' }), JSON.stringify({ id: 'neo.todo', settings: { target: nativeTarget } }));
-    db.exec(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+    db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
       VALUES ('fixture-ask','fixture-session','Fixture ask','Keep the fixture closed','done',1,1);
       INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
       VALUES ('coding','repo','example/project','write.effort','"think32k"','fixture',1);`);

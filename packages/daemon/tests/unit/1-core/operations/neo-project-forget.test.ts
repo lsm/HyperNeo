@@ -206,18 +206,20 @@ describe('neo.project.forget', () => {
       db
         .getDatabase()
         .prepare(
-          `INSERT INTO neo_asks (id, session_id, project_id, title, request, status, created_at, updated_at)
+          `INSERT INTO neo_matters (id, session_id, project_id, title, request, status, created_at, updated_at)
            VALUES (?, 'neo:root', ?, 'Ask', 'Ask', ?, 1, 1)`
         )
         .run(id, atlas, status);
     ask('a-open', 'open');
     expect(await forget(atlas)).toEqual({ ok: false, reason: 'project_in_use' });
-    db.getDatabase().prepare("UPDATE neo_asks SET status = 'dropped' WHERE id = 'a-open'").run();
+    db.getDatabase().prepare("UPDATE neo_matters SET status = 'dropped' WHERE id = 'a-open'").run();
     ask('a-done', 'done');
     expect(await forget(atlas)).toEqual({ ok: true, repos: ['lsm/neo-atlas'] });
     const rows = db
       .getDatabase()
-      .prepare("SELECT id, project_id AS projectId FROM neo_asks WHERE id LIKE 'a-%' ORDER BY id")
+      .prepare(
+        "SELECT id, project_id AS projectId FROM neo_matters WHERE id LIKE 'a-%' ORDER BY id"
+      )
       .all();
     expect(rows).toEqual([
       { id: 'a-done', projectId: null },

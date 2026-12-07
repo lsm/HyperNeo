@@ -100,7 +100,7 @@ try {
   await refresh(); check('asks of a paused goal are not told', 0);
   goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
   await refresh(); check('the idle ask of a completed goal is told', 1, ['goal-empty']);
-  evidence.askColumns = (app!.db.getDatabase().prepare('PRAGMA table_info(neo_asks)').all() as { name: string }[]).map((column) => column.name);
+  evidence.askColumns = (app!.db.getDatabase().prepare('PRAGMA table_info(neo_matters)').all() as { name: string }[]).map((column) => column.name);
   assert(!(evidence.askColumns as string[]).includes('stalled_wake_at'));
   evidence.passed = true;
 } catch (error) {

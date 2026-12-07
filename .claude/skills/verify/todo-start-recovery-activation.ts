@@ -43,7 +43,7 @@ const db=app.db.getDatabase(),store=new NeoAskTodoRepository(db),sessions=new Ne
 const prepare=db.prepare.bind(db),replay=app.db.gateway.onChanges,read=sessions.read.bind(sessions);
 let admission=false,mainSql=0,held=false,watchTables=false,recoveryWrites=0;
 const tables:string[]=[],effects:string[]=[],notes:string[]=[],warnings:string[]=[],calls:string[]=[];
-db.prepare=((sql:string)=>{if(admission && /neo_todos|neo_asks|neo_questions|neo_todo_sessions/.test(sql)) mainSql++; return prepare(sql);}) as typeof db.prepare;
+db.prepare=((sql:string)=>{if(admission && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql)) mainSql++; return prepare(sql);}) as typeof db.prepare;
 app.db.gateway.onChanges=changes=>{if(watchTables) tables.push(...changes.map(change=>change.table)); replay(changes);};
 const visible=()=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
 const ref = { adapter: 'hyperneo', id: 'recovered-worker' };
@@ -129,7 +129,7 @@ try {
   prepare("UPDATE neo_todos SET state='removed' WHERE id='gone'").run();
   store.askQuestion('stale-start','ask',{kind:'reply',text:'Ready?',todoId:'gone',options:null,multiple:false,yesLabel:null,noLabel:null},3);
   const before=await visible();
-  db.exec("CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic recovery rollback'); END");
+  db.exec("CREATE TRIGGER refuse_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic recovery rollback'); END");
   admission=true; watchTables=true; await refresh(); admission=false; watchTables=false;
   assert(warnings.some(line=>line.includes('synthetic recovery rollback')));
   assert.equal(sessions.readStartInterrupted('recover'),false,'Refused recovery must not forbid retry');

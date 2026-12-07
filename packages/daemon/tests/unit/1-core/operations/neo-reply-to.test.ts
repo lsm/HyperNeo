@@ -134,6 +134,7 @@ describe('neo.message.send replyTo', () => {
     runMigration564(mailbox.db);
     runMigration565(mailbox.db);
     runMigration570(mailbox.db);
+    mailbox.db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
     prepareCodingTodoStorage(mailbox.db);
     for (const id of [root, holder])
       mailbox.db.prepare('INSERT INTO sessions (id) VALUES (?)').run(id);
@@ -685,7 +686,7 @@ describe('neo.message.send replyTo', () => {
   });
 
   test('a reply about an ask a holder still owns goes to root Neo without recording an answer', async () => {
-    mailbox.db.prepare('UPDATE neo_asks SET session_id = ?').run(holder);
+    mailbox.db.prepare('UPDATE neo_matters SET session_id = ?').run(holder);
     const id = crypto.randomUUID();
     await send(id, '在做', { kind: 'question', id: 'q1' });
     const sent = prompt(id);

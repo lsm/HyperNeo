@@ -44,7 +44,7 @@ try {
   const evidence = '完整 synthetic retained evidence '.repeat(5000);
   const hash = (value: string) => createHash('sha256').update(value).digest('hex');
   db.transaction(() => {
-    const ask = prepare(`INSERT INTO neo_asks (id,session_id,title,request,created_at,updated_at) VALUES (?,?,'Synthetic read card','',1,1)`);
+    const ask = prepare(`INSERT INTO neo_matters (id,session_id,title,request,created_at,updated_at) VALUES (?,?,'Synthetic read card','',1,1)`);
     const todo = prepare(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,evidence,created_at,updated_at) VALUES (?, ?, ?, 'Synthetic read step', 'Observed', ?, ?, 1, 1)`);
     const session = prepare(`INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES (?,'{}',?)`);
     for (let i = 0; i < 376; i++) ask.run(`a${i}`, root);

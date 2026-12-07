@@ -232,7 +232,7 @@ describe('Writer-backed todo operation activation', () => {
   });
 
   test('edited check clues take precedence over a historical ask repository', async () => {
-    db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/example/old', 'ask');
+    db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/example/old', 'ask');
     workerRemotes = ['https://github.com/example/new.git'];
     advance = async () => undefined;
     checkDone = false;
@@ -755,7 +755,7 @@ describe('Writer-backed todo operation activation', () => {
 
   test('a SQL failure never announces a successful mutation', async () => {
     db.exec(
-      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(call('neo.todo.edit', { todoId: 'first', title: 'Ignored' })).rejects.toThrow();
     expect(store.getTodo('first')!.title).toBe('first');

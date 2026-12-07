@@ -39,7 +39,7 @@ try {
       .run(id, text, (i * 7) % 31);
     sql
       .prepare(
-        `INSERT INTO neo_asks(id,session_id,title,request,status,outcome,created_at,updated_at) VALUES (?,'synthetic',?,'Hidden request',?,'Visible outcome',?,10)`
+        `INSERT INTO neo_matters(id,session_id,title,request,status,outcome,created_at,updated_at) VALUES (?,'synthetic',?,'Hidden request',?,'Visible outcome',?,10)`
       )
       .run(id, text, i === 0 ? 'done' : 'open', (i * 7) % 31);
     sql
@@ -98,7 +98,7 @@ try {
       if (windows === 1) {
         const table = {
           projects: 'neo_concerns',
-          asks: 'neo_asks',
+          asks: 'neo_matters',
           cards: 'neo_questions',
           todos: 'neo_todos',
         }[kind];
@@ -182,12 +182,12 @@ try {
   const leadingAsks = await read('asks');
   assert(leadingAsks && 'items' in leadingAsks);
   const askId = leadingAsks.items[0].id;
-  sql.prepare("UPDATE neo_asks SET status='done' WHERE id=?").run(askId);
+  sql.prepare("UPDATE neo_matters SET status='done' WHERE id=?").run(askId);
   const beforeReopen = await read('asks');
   assert(beforeReopen && 'items' in beforeReopen && beforeReopen.nextCursor);
   assert.equal(beforeReopen.forwardOnly, true);
   assert(!beforeReopen.items.some((item) => item.id === askId));
-  sql.prepare("UPDATE neo_asks SET status='open' WHERE id=?").run(askId);
+  sql.prepare("UPDATE neo_matters SET status='open' WHERE id=?").run(askId);
   assert(
     !(await collect('asks', { cursor: beforeReopen.nextCursor })).some((item) => item.id === askId)
   );

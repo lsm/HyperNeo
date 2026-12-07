@@ -23,7 +23,7 @@ writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const network=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
 let record=false,mainSql=0;
 const sqlitePrepare=SQLite.prototype.prepare,sqliteExec=SQLite.prototype.exec;
-const targetSql=/neo_asks|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
+const targetSql=/neo_matters|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
 SQLite.prototype.prepare=function(...args){
  const statement=Reflect.apply(sqlitePrepare,this,args);
  if(!targetSql.test(args[0]))return statement;

@@ -114,7 +114,7 @@ try {
     return todo;
   };
   const todo = addFixtureTodo(todoId);
-  db.prepare('UPDATE neo_asks SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);
+  db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);
   const report = (approval: unknown, language = 'en', id = todoId) => send({ to: neo, kind: 'question', text: 'Message prepared.', question: {
     todoId: id, title: 'Send the message?', options: ['Yes', 'No'], language, action: approval,
   } });

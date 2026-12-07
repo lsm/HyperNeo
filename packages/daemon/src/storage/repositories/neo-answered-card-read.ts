@@ -3,8 +3,8 @@ import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import type { Database } from '../sqlite-compat.ts';
 import { NEO_ANSWERED_CARDS_LIMIT } from '../../lib/neo/answered-cards.ts';
 
-const ASK_FAMILY_IN_CONVERSATION = `FROM neo_asks a
-  LEFT JOIN neo_asks parent ON parent.id = a.parent_id
+const ASK_FAMILY_IN_CONVERSATION = `FROM neo_matters a
+  LEFT JOIN neo_matters parent ON parent.id = a.parent_id
   WHERE (COALESCE(parent.session_id, a.session_id) = ?1
     OR substr(COALESCE(parent.session_id, a.session_id), 1, 4) <> 'neo:')`;
 

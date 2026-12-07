@@ -41,7 +41,7 @@ beforeEach(async () => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo=? WHERE id=?').run('github.com/synthetic/history', 'ask');
+  db.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/history', 'ask');
   store.addTodo('stored', 'ask', draft, 2, 'github.com/synthetic/legacy');
   await command('coding.todoStorageWrites', 'prepare', []);
   await command('coding.todoStorageWrites', 'record', ['stored', 'github.com/synthetic/canonical']);
@@ -92,7 +92,7 @@ test('new default writes commit one pack fact and leave the ask association unch
   const created = store.addTodo('new', 'ask', draft, 3, 'github.com/synthetic/new');
   expect(created).not.toHaveProperty('repo');
   expect(recorded('new')).toEqual({ repo: 'github.com/synthetic/new' });
-  expect(db.prepare('SELECT repo FROM neo_asks WHERE id=?').get('ask')).toEqual({
+  expect(db.prepare('SELECT repo FROM neo_matters WHERE id=?').get('ask')).toEqual({
     repo: 'github.com/synthetic/history',
   });
 });

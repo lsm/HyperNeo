@@ -150,7 +150,7 @@ try {
     detail = 'Synthetic retained detail 亮 '.repeat(200);
   db.transaction(() => {
     const ask = prepare(
-      'INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
+      'INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
     );
     const todo = prepare(
       "INSERT INTO neo_todos(id,ask_id,position,title,done_when,report,evidence,reason,blocked_reason,next_action,state,approved_at,depends_on,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'todo',1,'[]',1,1)"
@@ -211,7 +211,7 @@ try {
     ['picked-upper', 'Kids'],
   ])
     prepare(
-      "INSERT INTO neo_asks(id,session_id,title,request,topic,status,created_at,updated_at) VALUES(?,?,?,?,?,'done',?,?)"
+      "INSERT INTO neo_matters(id,session_id,title,request,topic,status,created_at,updated_at) VALUES(?,?,?,?,?,'done',?,?)"
     ).run(id, root, `Settled ${id}`, 'Synthetic settled pick', topic, Date.now(), Date.now());
   const facts = await store.read('planContext', true);
   const perTurnFacts = await store.read('planContext');
@@ -327,7 +327,7 @@ try {
     ['legacy-grandchild', 'legacy-child'],
   ])
     prepare(
-      'INSERT INTO neo_asks(id,session_id,title,request,parent_id,created_at,updated_at) VALUES(?,?,?,?,?,1,1)'
+      'INSERT INTO neo_matters(id,session_id,title,request,parent_id,created_at,updated_at) VALUES(?,?,?,?,?,1,1)'
     ).run(id, root, id, '', parent);
   const legacy = await store.read('planContext');
   const duplicateSteps = legacy.todos.length - new Set(legacy.todos.map((todo) => todo.id)).size;

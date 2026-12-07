@@ -29,7 +29,7 @@ hub.registerTransport(transport);
 const db = app.db.getDatabase(), store = new NeoAskTodoRepository(db);
 const prepare = db.prepare.bind(db), replay = app.db.gateway.onChanges;
 let record = false, mainSql = 0, events = 0, held = false;
-db.prepare = ((sql:string) => { if(record && /neo_todos|neo_asks|neo_questions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
+db.prepare = ((sql:string) => { if(record && /neo_todos|neo_matters|neo_questions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
 app.db.gateway.onChanges = changes => { if(record) events += changes.length; replay(changes); };
 type Result = {ok:false;reason:string}|{ok:true;todo:NeoTodo;todos:NeoTodo[];records?:string[]};
 const op:DbOp<object,Result> = {name:'neo.todoMutations',mode:'write',run:()=>{throw new Error('The mutation must run in the real writer worker');}};
@@ -75,7 +75,7 @@ try {
   const blocked=await commit({kind:'edit',todoId:'peer',done:'met',evidence:'Finished'});
   assert(!blocked.ok && blocked.reason.startsWith('card_unanswered:')); assert.equal(events,prior);
   record=false; assert.deepEqual(await visible(),withCard); result.unansweredCardRefused=true;
-  db.exec("CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
+  db.exec("CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END");
   record=true;
   await assert.rejects(commit({kind:'remove',todoId:'peer',reason:'Replaced'}),/synthetic rollback/);
   assert.equal(events,prior); record=false;

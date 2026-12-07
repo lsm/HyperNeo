@@ -18,7 +18,7 @@ export class GitHubWatchInventory {
   list(): Repo[] {
     const todos = this.db
       .prepare(`SELECT DISTINCT coalesce(p.repo, a.repo) AS repo
-      FROM neo_todos t JOIN neo_asks a ON a.id = t.ask_id
+      FROM neo_todos t JOIN neo_matters a ON a.id = t.ask_id
       LEFT JOIN pack_coding_todos p ON p.todo_id = t.id
       JOIN sessions s ON s.id = a.session_id
       WHERE s.status != 'archived' AND a.status = 'open' AND t.state IN ('todo', 'doing', 'blocked')

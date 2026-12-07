@@ -33,7 +33,8 @@ const recordedRepo = (db: Database, todoId: string) =>
     } | null
   )?.repo ?? null;
 const askRepo = (db: Database, askId: string) =>
-  (db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get(askId) as { repo: string | null }).repo;
+  (db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get(askId) as { repo: string | null })
+    .repo;
 const codingFor = (db: Database) =>
   ({
     id: 'coding',

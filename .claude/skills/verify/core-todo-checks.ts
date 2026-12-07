@@ -139,8 +139,8 @@ try {
   await close(fileTodo, 'done');
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin', 'coding'] } });
   store.openAsk({ id: 'repo-ask', title: 'Repo outcome', sourcePlan: null, request: 'Verify', sessionId: owner, projectId: null, originMessageId: null, createdAt: Date.now() });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'repo-ask');
-  assert.equal((db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('repo-ask') as { repo: string }).repo, 'lsm/hyperneo');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'repo-ask');
+  assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('repo-ask') as { repo: string }).repo, 'lsm/hyperneo');
   const repoCheck = (params: Record<string, unknown>) => ({ pack: 'core', kind: 'evidence', params });
   const userPath = join(run, 'user-folder/proof.md');
   const beforeRefusal = store.listTodos('repo-ask').length;

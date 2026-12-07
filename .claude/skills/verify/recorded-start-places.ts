@@ -30,7 +30,7 @@ try {
   await app.jobProcessor.stop();
   const db = app.db.getDatabase();
   db.prepare(
-    "INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES ('ask',?,'Ask','Ask','open',1,1)"
+    "INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('ask',?,'Ask','Ask','open',1,1)"
   ).run(session);
   const todo = (id: string, check: unknown) =>
     db

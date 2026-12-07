@@ -31,7 +31,7 @@ for (const phase of ['initial', 'reopen']) {
     runMigrations(db, () => {}); createTables(db);
     const store = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
     const packRepo = (id: string) => (db.prepare('SELECT repo FROM pack_coding_todos WHERE todo_id = ?').get(id) as { repo: string | null } | null)?.repo ?? null;
-    const askRepo = (id: string) => (db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get(id) as { repo: string | null }).repo;
+    const askRepo = (id: string) => (db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get(id) as { repo: string | null }).repo;
     const unexpected = async (): Promise<never> => { throw new Error('No worker dispatch or answer is permitted'); };
     const packs = createTodoCheckPacks(db);
     const controls: NeoTodoControls = {
@@ -82,7 +82,7 @@ for (const phase of ['initial', 'reopen']) {
       assert.deepEqual(store.listChildAsks(mixed.matter.id), []);
       const ask = store.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Close unverified work visibly', createdAt: 1 });
       const repoAsk = store.openAsk({ ...ask, id: 'repository', title: 'Repository work' });
-      db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/root', repoAsk.id);
+      db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/root', repoAsk.id);
       const context = store.addTodo('repository-context', repoAsk.id, { title: 'Known repository', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/root');
       const draft = { plan: false, after: [],
         title: 'Local work',
@@ -133,7 +133,7 @@ for (const phase of ['initial', 'reopen']) {
       const settled = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Ended after explicit per-todo decisions' });
       assert.equal(settled.matter.status, 'done');
       store.openAsk({ id: 'child', parentId: ask.id, projectId: null, sessionId: ask.sessionId, originMessageId: null, title: 'Child card', sourcePlan: null, request: 'Filed work', createdAt: 1 });
-      db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'child');
+      db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'child');
       store.addTodo('legacy-child-todo', 'child', { title: 'Existing child work', doneWhen: 'Observed', check: null, instruction: null, named: null }, 1, 'github.com/synthetic/child');
       const retry = await call('neo.matter.propose', { title: ask.title, sourcePlan: null, request: 'Follow-up', todos: [{ plan: false, after: [], title: 'New follow-up', instruction: 'Write the follow-up evidence.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }] });
       assert.equal(retry.matter.id, ask.id); assert.equal(retry.todos.length, 4);

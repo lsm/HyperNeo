@@ -60,8 +60,8 @@ try {
   app.db.updateGlobalSettings({ neo: { packs: ['coding'] } });
   const store = new NeoAskTodoRepository(db);
   store.openAsk({ id: 'synthetic-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Prepare the travel report', sourcePlan: null, request: 'Prepare a synthetic report', createdAt: Date.now() });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'synthetic-ask');
-  assert.equal((db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('synthetic-ask') as { repo: string }).repo, 'lsm/hyperneo');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('lsm/hyperneo', 'synthetic-ask');
+  assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('synthetic-ask') as { repo: string }).repo, 'lsm/hyperneo');
   const invoke = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' }));
   const hidden = join(data, 'work/evidence/legacy/result.md');
   const internal = store.addTodo('legacy', 'synthetic-ask', { title: 'Prepare the human report', doneWhen: `File ${hidden} exists.`, instruction: null, named: null, check: { pack: 'core', kind: 'evidence', params: { path: hidden } } }, Date.now());

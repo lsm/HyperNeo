@@ -40,7 +40,7 @@ function setup(repository: string | null, seedPeer = true) {
     request: 'Ship it',
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run(repository, 'ask');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run(repository, 'ask');
   if (repository && seedPeer)
     store.addTodo(
       'repo-context',
@@ -217,7 +217,7 @@ describe('neo.todo.add evidence paths', () => {
     const count = (table: string) =>
       (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
     expect(result.ok).toBe(false);
-    expect(count('neo_asks')).toBe(1);
+    expect(count('neo_matters')).toBe(1);
     expect(count('neo_todos')).toBe(0);
   });
 

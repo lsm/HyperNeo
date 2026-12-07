@@ -161,12 +161,12 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
 
 const ASK_SELECT = `SELECT id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
   origin_message_id AS originMessageId, title, topic, request, status, outcome, focused_session_json AS focusedSessionJson,
-  desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt FROM neo_asks`;
+  desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt FROM neo_matters`;
 
 const ASK_ATTENTION = `(status = 'open'
-  OR EXISTS (SELECT 1 FROM neo_todos t WHERE t.ask_id = neo_asks.id
+  OR EXISTS (SELECT 1 FROM neo_todos t WHERE t.ask_id = neo_matters.id
     AND t.state NOT IN ('done', 'removed'))
-  OR EXISTS (SELECT 1 FROM neo_questions q WHERE q.ask_id = neo_asks.id AND q.state = 'open'))`;
+  OR EXISTS (SELECT 1 FROM neo_questions q WHERE q.ask_id = neo_matters.id AND q.state = 'open'))`;
 
 type AskRow = Omit<NeoAsk, 'focusedSession' | 'desktopApps'> & {
   focusedSessionJson: string | null;
@@ -543,7 +543,7 @@ export class NeoAskTodoRepository {
     const todos = this.db
       .prepare(
         `SELECT t.id, t.ask_id AS askId, t.state, t.blocked_by AS blockedBy, t.started_at AS startedAt
-         FROM neo_todos t JOIN neo_asks a ON a.id = t.ask_id
+         FROM neo_todos t JOIN neo_matters a ON a.id = t.ask_id
          WHERE t.state IN ('todo', 'doing', 'blocked') AND a.status = 'open'`
       )
       .all() as Pick<NeoTodo, 'id' | 'askId' | 'state' | 'blockedBy' | 'startedAt'>[];
@@ -551,7 +551,7 @@ export class NeoAskTodoRepository {
       this.db
         .prepare(
           `SELECT q.ask_id AS askId, q.state, q.todos, q.held_at AS heldAt
-           FROM neo_questions q JOIN neo_asks a ON a.id = q.ask_id
+           FROM neo_questions q JOIN neo_matters a ON a.id = q.ask_id
            WHERE q.state = 'open' AND a.status = 'open'`
         )
         .all() as (Pick<NeoQuestion, 'askId' | 'state' | 'heldAt'> & { todos: string })[]
@@ -651,7 +651,7 @@ export class NeoAskTodoRepository {
   ): NeoAsk {
     this.db
       .prepare(
-        `INSERT INTO neo_asks (id, goal_id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
+        `INSERT INTO neo_matters (id, goal_id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
@@ -688,7 +688,9 @@ export class NeoAskTodoRepository {
     now: number
   ): boolean {
     const { changes } = this.db
-      .prepare(`UPDATE neo_asks SET ${column} = ?, updated_at = ? WHERE id = ? AND status = 'open'`)
+      .prepare(
+        `UPDATE neo_matters SET ${column} = ?, updated_at = ? WHERE id = ? AND status = 'open'`
+      )
       .run(value, now, id);
     this.changed();
     return changes > 0;
@@ -705,7 +707,7 @@ export class NeoAskTodoRepository {
         .prepare(
           `${ASK_SELECT} WHERE session_id = ?1 AND origin_message_id IS ?2 AND (?3 IS NULL OR title = ?3) AND (?3 IS NOT NULL OR parent_id IS NULL) AND (?3 IS NULL OR goal_id IS ?4)
            AND (status = 'open' OR (status = 'done'
-             AND EXISTS (SELECT 1 FROM neo_asks c WHERE c.parent_id = neo_asks.id)))
+             AND EXISTS (SELECT 1 FROM neo_matters c WHERE c.parent_id = neo_matters.id)))
            ORDER BY goal_id IS NOT NULL`
         )
         .get(sessionId, originMessageId, title, goalId) as AskRow | null) ?? null
@@ -763,7 +765,7 @@ export class NeoAskTodoRepository {
 
   setAskTopic(id: string, topic: string, now: number): NeoAsk {
     this.db
-      .prepare("UPDATE neo_asks SET topic = ?, updated_at = ? WHERE id = ? AND status = 'open'")
+      .prepare("UPDATE neo_matters SET topic = ?, updated_at = ? WHERE id = ? AND status = 'open'")
       .run(topic, now, id);
     this.changed();
     return this.getAsk(id)!;
@@ -781,7 +783,9 @@ export class NeoAskTodoRepository {
 
   recordAskOutcome(id: string, outcome: string, now: number): NeoAsk {
     this.db
-      .prepare("UPDATE neo_asks SET outcome = ?, updated_at = ? WHERE id = ? AND status = 'open'")
+      .prepare(
+        "UPDATE neo_matters SET outcome = ?, updated_at = ? WHERE id = ? AND status = 'open'"
+      )
       .run(outcome, now, id);
     this.changed();
     return this.getAsk(id)!;
@@ -790,7 +794,7 @@ export class NeoAskTodoRepository {
   settleAsk(ask: NeoAsk, status: 'done' | 'dropped', outcome: string, now: number): NeoAsk {
     this.db
       .prepare(
-        "UPDATE neo_asks SET status = ?, outcome = ?, settled_at = ?, updated_at = ? WHERE id = ? AND status = 'open'"
+        "UPDATE neo_matters SET status = ?, outcome = ?, settled_at = ?, updated_at = ? WHERE id = ? AND status = 'open'"
       )
       .run(status, outcome, now, now, ask.id);
     queueHeldGoalStepSubmits(new JobQueueRepository(this.db), this.db, ask);
@@ -834,10 +838,10 @@ export class NeoAskTodoRepository {
   ): NeoAsk[] {
     const window = work
       ? `(?6 = 1 AND ${ASK_ATTENTION}) OR id IN (
-          SELECT id FROM neo_asks WHERE (?1 = 0 OR project_id IS ?2) AND NOT ${ASK_ATTENTION}
+          SELECT id FROM neo_matters WHERE (?1 = 0 OR project_id IS ?2) AND NOT ${ASK_ATTENTION}
             AND (?4 IS NULL OR (updated_at, id) < (?4, ?5))
           ORDER BY updated_at DESC, id DESC LIMIT ?3)`
-      : `id IN (SELECT id FROM neo_asks WHERE (?1 = 0 OR project_id IS ?2)
+      : `id IN (SELECT id FROM neo_matters WHERE (?1 = 0 OR project_id IS ?2)
           ORDER BY status = 'open' DESC, updated_at DESC LIMIT ?3)`;
     return (
       this.db
@@ -857,7 +861,7 @@ export class NeoAskTodoRepository {
   countAsks(projectId: string | null | undefined): number {
     return (
       this.db
-        .prepare('SELECT COUNT(*) AS count FROM neo_asks WHERE (?1 = 0 OR project_id IS ?2)')
+        .prepare('SELECT COUNT(*) AS count FROM neo_matters WHERE (?1 = 0 OR project_id IS ?2)')
         .get(projectId === undefined ? 0 : 1, projectId ?? null) as { count: number }
     ).count;
   }
@@ -1142,10 +1146,10 @@ export class NeoAskTodoRepository {
       this.db
         .prepare(
           `${TODO_SELECT} WHERE state IN ('todo', 'doing', 'blocked')
-             AND ask_id IN (SELECT id FROM neo_asks WHERE status = 'open')
+             AND ask_id IN (SELECT id FROM neo_matters WHERE status = 'open')
              AND (?1 IS NULL OR (((state = 'blocked' AND blocked_by IN ('stalled', 'environment') AND updated_at <= ?1)
                OR (state = 'todo' AND created_at <= ?2 AND check_json IS NOT NULL AND COALESCE(TRIM(instruction), '') = ''))
-               AND ask_id IN (SELECT a.id FROM neo_asks a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))`
+               AND ask_id IN (SELECT a.id FROM neo_matters a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))`
         )
         .all(stalledBefore ?? null, queuedBefore ?? null) as TodoRow[]
     ).map((row) => toTodo(row));
@@ -1155,7 +1159,7 @@ export class NeoAskTodoRepository {
     const row = this.db
       .prepare(
         `${TODO_SELECT} WHERE id = ? AND state IN ('todo', 'doing', 'blocked')
-           AND ask_id IN (SELECT id FROM neo_asks WHERE status = 'open')`
+           AND ask_id IN (SELECT id FROM neo_matters WHERE status = 'open')`
       )
       .get(id) as TodoRow | null;
     return row ? toTodo(row) : null;
@@ -1668,10 +1672,10 @@ export class NeoAskTodoRepository {
 
   listAwaitingNeoDecision(): NeoTodo[] {
     const candidates = this.db
-      .prepare(`SELECT a.id FROM neo_asks a WHERE a.status = 'open'
+      .prepare(`SELECT a.id FROM neo_matters a WHERE a.status = 'open'
         AND EXISTS (SELECT 1 FROM neo_todos waiting WHERE waiting.ask_id = a.id
           AND waiting.started_at IS NULL AND waiting.state IN ('todo', 'blocked'))
-        AND EXISTS (SELECT 1 FROM neo_todos gone JOIN neo_asks home ON home.id = gone.ask_id
+        AND EXISTS (SELECT 1 FROM neo_todos gone JOIN neo_matters home ON home.id = gone.ask_id
           WHERE COALESCE(home.parent_id, home.id) = COALESCE(a.parent_id, a.id)
           AND gone.state = 'removed')`)
       .all() as { id: string }[];
@@ -1706,7 +1710,7 @@ export class NeoAskTodoRepository {
   ): void {
     if (askId !== undefined)
       this.db
-        .prepare(`UPDATE neo_asks SET updated_at = ?, origin_message_id = CASE
+        .prepare(`UPDATE neo_matters SET updated_at = ?, origin_message_id = CASE
       WHEN ? AND origin_message_id LIKE '%:relay-pending' THEN substr(origin_message_id, 1, length(origin_message_id) - 14)
       ELSE origin_message_id END WHERE id = ?`)
         .run(now, relayCreated ? 1 : 0, askId);

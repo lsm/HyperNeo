@@ -196,7 +196,7 @@ describe('Whole todo-add writer', () => {
     expect(store.listTodos('ask')).toHaveLength(1);
   });
   test('a late target failure also rolls back a newly routed child ask', async () => {
-    db.exec("UPDATE neo_asks SET repo='synthetic/original' WHERE id='ask'");
+    db.exec("UPDATE neo_matters SET repo='synthetic/original' WHERE id='ask'");
     db.exec(
       "CREATE TRIGGER refuse_child_target BEFORE INSERT ON neo_todo_sessions BEGIN SELECT RAISE(ABORT, 'child start failure'); END"
     );

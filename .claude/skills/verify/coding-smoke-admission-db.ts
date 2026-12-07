@@ -38,7 +38,7 @@ function fixture<T>(fn:()=>T):T{const prior=measuring;measuring=0;try{return fn(
 const stored=()=>fixture(()=>new CodingDeliveryFactsRepository(app!.db.getDatabase()).read('todo',url,head));
 const ghCalls=()=>readFileSync(join(run,'evidence/gh.log'),'utf8').trim().split('\n').length;
 try{
- await open();const db=app!.db.getDatabase();db.exec("INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES('ask','fixture','Smoke','Smoke',1,1);INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES('todo','ask',1,'Smoke','Observed','doing',1,1)");
+ await open();const db=app!.db.getDatabase();db.exec("INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES('ask','fixture','Smoke','Smoke',1,1);INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES('todo','ask',1,'Smoke','Observed','doing',1,1)");
  new CodingPrLedgerRepository(db).stageFacts.observeHead(url,head,Date.now());const assignments=new CodingAssignmentsRepository(db);assert(await assignments.recordLater('todo','review',{...base,bot:'bot'}));assert(await assignments.recordLater('todo','qa',{...base,ref,actor}));await new CodingDeliveryFactsRepository(db).write('recordGate','todo',gate);
  assert.deepEqual(await record(),{accepted:true});assert.deepEqual(stored()?.smoke,smoke);
  const calls=ghCalls();assert.deepEqual(await record({...smoke,ref:write,actor:{...actor,id:write.id}}),{accepted:false,reason:'stage_assignment_mismatch'});assert.equal(ghCalls(),calls,'Unassigned actor must refuse before deployment reads');

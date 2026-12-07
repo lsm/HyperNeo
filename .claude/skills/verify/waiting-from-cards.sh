@@ -21,7 +21,7 @@ ROOT=$(sqlite3 -readonly "$DB" "SELECT session_id FROM neo_session_bindings WHER
 NOW=$(($(date +%s) * 1000))
 TARGET="{\"verb\":\"start\",\"adapter\":\"hyperneo\",\"place\":{\"machine\":\"local\",\"name\":\"Fixture\",\"folder\":\"$RUN/home\"}}"
 sqlite3 "$DB" "
-INSERT INTO neo_asks (id, session_id, title, request, status, parent_id, created_at, updated_at) VALUES
+INSERT INTO neo_matters (id, session_id, title, request, status, parent_id, created_at, updated_at) VALUES
   ('ask-parent', '$ROOT', 'Parent', 'Parent', 'open', NULL, $NOW, $NOW),
   ('ask-child', '$ROOT', 'Child', 'Child', 'open', 'ask-parent', $NOW, $NOW),
   ('ask-free', '$ROOT', 'Free', 'Free', 'open', NULL, $NOW, $NOW);

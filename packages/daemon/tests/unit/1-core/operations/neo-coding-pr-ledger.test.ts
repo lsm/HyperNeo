@@ -560,7 +560,7 @@ describe('CodingPrLedgerRepository owners and snapshot', () => {
     ref: unknown
   ) => {
     db.prepare(
-      `INSERT INTO neo_asks (id, project_id, session_id, origin_message_id, title, request, status, created_at, updated_at)
+      `INSERT INTO neo_matters (id, project_id, session_id, origin_message_id, title, request, status, created_at, updated_at)
        VALUES ('ask', NULL, 'neo', NULL, 'A', 'R', 'open', 1, 1) ON CONFLICT DO NOTHING`
     ).run();
     db.prepare(
@@ -877,7 +877,7 @@ describe('CodingPrLedgerRepository owners and snapshot', () => {
   test('tags only the PRs a todo owns, not other PRs it was ever matched to', async () => {
     const { ledger, db } = setup();
     await reconcile(ledger, ['lsm/hyperneo'], async () => response([node(1), node(2)]), 100);
-    db.exec(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+    db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
       VALUES ('ask', 'neo', 'A', 'R', 'open', 1, 1);
       INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
       VALUES ('live', 'ask', 0, 'T', 'D', 'doing', 1, 1)`);

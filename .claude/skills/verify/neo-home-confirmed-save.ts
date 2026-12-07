@@ -22,7 +22,7 @@ await writeFile(`${run}/home/.gitconfig`, '[user]\n name = Verify Neo\n email = 
 const sessionId = (await rpc('neo.open')).sessionId;
 const askId = crypto.randomUUID();
 const db = new Database(`${run}/data/daemon.db`);
-try { db.query("INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic protected save','Review the proposed home text','open',?,?)").run(askId, sessionId, Date.now(), Date.now()); } finally { db.close(); }
+try { db.query("INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic protected save','Review the proposed home text','open',?,?)").run(askId, sessionId, Date.now(), Date.now()); } finally { db.close(); }
 await rpc('neo.home.init');
 const input = { path: 'projects/verify/mandate.md', content: 'Confirmed new mandate 🦊.\n', message: 'Adopt verified mandate' };
 async function ask(value = input) {

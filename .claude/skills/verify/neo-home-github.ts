@@ -56,7 +56,7 @@ await writeFile(`${run}/home/.gitconfig`, '[user]\n name = Verify Neo\n email = 
 const sessionId = (await rpc('neo.open')).sessionId;
 const askId = crypto.randomUUID();
 const db = new Database(`${run}/data/daemon.db`);
-db.query("INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic GitHub home','Review a private home remote','open',?,?)").run(askId, sessionId, Date.now(), Date.now());
+db.query("INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic GitHub home','Review a private home remote','open',?,?)").run(askId, sessionId, Date.now(), Date.now());
 db.close();
 await rpc('neo.home.init');
 await git('config', 'core.hooksPath', '.git/hooks');

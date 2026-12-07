@@ -48,7 +48,7 @@ feed() {
 }
 sqlite3 "$DB" "INSERT INTO work_started_sessions (adapter, id, started_at, kind) VALUES ('claude-code', 'cli-mine', 1, 'worker'), ('codex-desktop', '$MINE_T', 1, 'worker')"
 sqlite3 "$DB" <<'SQL'
-INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
   VALUES ('ask-feed', 'synthetic-neo', 'Feed', 'Feed', 'open', 1, 1);
 INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
   VALUES ('todo-feed', 'ask-feed', 1, 'Feed', 'Feed', 'done', 1, 1);

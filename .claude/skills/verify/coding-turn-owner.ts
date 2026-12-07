@@ -63,7 +63,7 @@ const expected: Record<string, { state: 'done' | 'doing'; report?: number; why: 
   reporter: { state: 'done', why: 'this turn reported PR 108' },
   'unclaimed-display': { state: 'doing', why: 'PR 110 is in tool output beside reported PR 109, so it stays unknown' },
 };
-db.prepare(`INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES ('turn-ask',?,'Turn owners','Place PRs by turn','open',?,?)`).run(opened.sessionId, now, now);
+db.prepare(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('turn-ask',?,'Turn owners','Place PRs by turn','open',?,?)`).run(opened.sessionId, now, now);
 Object.entries(expected).forEach(([id, { report }], position) => {
   db.prepare(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,check_json,instruction,report,state,created_at,updated_at,started_at) VALUES (?,'turn-ask',?,?,'PR merged',?,'Land it',?,'doing',?,?,?)`)
     .run(id, position, id, JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: {} }), report ? `Merged ${pull(report)}` : null, now, now, now);
