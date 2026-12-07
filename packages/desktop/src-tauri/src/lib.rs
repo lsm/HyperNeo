@@ -304,6 +304,14 @@ fn health_client() -> reqwest::Client {
 	daemon_client().build().unwrap_or_else(|_| reqwest::Client::new())
 }
 
+fn joined_client() -> reqwest::Client {
+	daemon_client()
+		.connect_timeout(Duration::from_secs(5))
+		.timeout(Duration::from_secs(5))
+		.build()
+		.unwrap_or_else(|_| reqwest::Client::new())
+}
+
 fn daemon_client() -> reqwest::ClientBuilder {
 	reqwest::Client::builder()
 		.connect_timeout(Duration::from_secs(2))
@@ -723,7 +731,7 @@ pub fn run() {
 					let mut choice = desktop_join::decide_startup(settings.has_local_data(), joined);
 					let mut unreachable = None;
 					if let desktop_join::Startup::Joined(server) = &choice {
-						let reopened = if probe_daemon(&client, &server.url, 2, Duration::from_millis(500)).await {
+						let reopened = if probe_daemon(&joined_client(), &server.url, 3, Duration::from_millis(500)).await {
 							desktop_join::open(&window, server)
 						} else {
 							Err(format!("{} did not answer", server.url))

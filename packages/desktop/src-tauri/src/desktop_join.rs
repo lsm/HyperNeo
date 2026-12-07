@@ -138,7 +138,7 @@ async fn redeem(server: &tauri::Url, code: &str) -> Result<JoinedServer, String>
 	};
 	let client = reqwest::Client::builder()
 		.connect_timeout(Duration::from_secs(5))
-		.timeout(Duration::from_secs(90))
+		.timeout(Duration::from_secs(20))
 		.redirect(reqwest::redirect::Policy::none())
 		.build()
 		.map_err(|_| unreachable())?;
@@ -221,9 +221,6 @@ pub(crate) fn pending_choice(gate: tauri::State<'_, ChoiceGate>) -> Option<Pendi
 
 #[tauri::command]
 pub(crate) fn run_here(gate: tauri::State<'_, ChoiceGate>) -> bool {
-	if gate.pending().is_none_or(|choice| choice.unreachable.is_some()) {
-		return false;
-	}
 	gate.close().is_some_and(|choice| choice.run_here.send(()).is_ok())
 }
 

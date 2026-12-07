@@ -16,13 +16,11 @@ const showChoice = (pending) => {
   var form = document.getElementById('connect-form');
   var refusal = document.getElementById('connect-refusal');
   var submit = document.getElementById('connect-submit');
-  var choices = [document.getElementById('connect')];
   var runHere = document.getElementById('run-here');
-  if (pending.unreachable) {
-    runHere.style.display = 'none';
-  } else {
-    choices.push(runHere);
-  }
+  var choices = [document.getElementById('connect'), runHere];
+  runHere.textContent = pending.unreachable
+    ? 'Run HyperNeo on this computer instead'
+    : 'Run HyperNeo on this computer';
   var showChoices = (shown) => {
     choices.forEach((button) => {
       button.style.display = shown ? 'block' : 'none';
@@ -30,7 +28,7 @@ const showChoice = (pending) => {
   };
   spinner.style.display = 'none';
   status.textContent = pending.unreachable
-    ? `Could not reach the HyperNeo at ${pending.unreachable}. Reopen HyperNeo to try again, or connect with a new pairing code.`
+    ? `Could not reach the HyperNeo at ${pending.unreachable}. Reopen HyperNeo to try again, connect with a new pairing code, or run HyperNeo on this computer instead.`
     : 'How do you want to use HyperNeo?';
   choice.style.display = 'block';
   document.getElementById('run-here').onclick = () => {
