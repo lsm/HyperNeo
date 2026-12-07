@@ -53,8 +53,26 @@ export function planSessionCommand(
 ): { value: { name: string; input: unknown } } | { reason: string } {
   const [command, target, ...rest] = args;
   if (command === 'usage') return planUsageCommand(args.slice(1), now);
-  if (command === 'send' && (target === '--from' || rest.includes('--from')))
+  if (
+    command === 'send' &&
+    (target === '--from' || target === '--breakdown' || rest.includes('--from'))
+  )
     return { reason: SESSION_CLI_USAGE };
+  if (command === 'send' && target && rest[0] === '--breakdown') {
+    const [, json, ...message] = rest;
+    const text = message.join(' ');
+    if (!json || !text.trim() || message.some((arg) => arg.startsWith('--')))
+      return { reason: SESSION_CLI_USAGE };
+    try {
+      const steps: unknown = JSON.parse(json);
+      if (Array.isArray(steps) && steps.length)
+        return {
+          value: { name: 'message.send', input: { to: target, text, kind: 'done', steps } },
+        };
+    } catch {}
+    return { reason: '--breakdown requires a nonempty JSON array of steps.' };
+  }
+  if (command === 'send' && rest.includes('--breakdown')) return { reason: SESSION_CLI_USAGE };
   if (command === 'send' && target && rest[0] === '--check') {
     const [, verdict, flag, steps, ...message] = rest;
     const stepIds = steps?.split(',').map((id) => id.trim());
