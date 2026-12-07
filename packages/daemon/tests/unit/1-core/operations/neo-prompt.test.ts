@@ -92,6 +92,9 @@ describe('root Neo system prompt', () => {
   });
   test('keeps the removal, wait and steering rules Neo acts on', () => {
     expect(neoToolDescription('neo.todo.remove')).toContain(
+      'todos that waited for the removed one with after wait for the replacement instead'
+    );
+    expect(neoToolDescription('neo.todo.remove')).toContain(
       'a core.todo_done wait on it is not moved'
     );
     expect(neoToolDescription('neo.todo.wait')).toContain(
