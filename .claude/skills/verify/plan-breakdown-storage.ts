@@ -123,6 +123,8 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   const record = (steps: (typeof build)[], sender = worker) =>
     store.write('recordBreakdown', jobId, plan.updatedAt, sender, steps, now);
   const beforeReport = versions();
+  assert.equal(await record([]), false, 'an empty report must leave the breakdown available');
+  assert.equal((await read()).find(({ id }) => id === jobId)?.state, 'todo');
   assert.equal(await record([build, verify], { ...worker, id: 'another-worker' }), false);
   await assert.rejects(record([build, { ...verify, id: planId }]), /UNIQUE constraint/);
   assert.deepEqual(
