@@ -134,7 +134,26 @@ try {
     assert.deepEqual(JSON.parse(stdout), { kind: 'recorded', todoId: 'plan' });
     assert.equal(neoPlanRefusal(store.planFacts(store.getTodo('plan')!), 'check'), null);
     observed.daemonChecker = { cliExit: exit, starts: deliveries.length, brief: delivery.message, receipt: JSON.parse(stdout) };
-    console.log(`PASS: ${deliveries.length} checker start and accepted CLI verdict (exit ${exit})`);
+    const edit = await invokeOperation(registry, 'neo.todo.edit', {
+      todoId: 'step', instruction: 'Preserve cache keys and expiry semantics',
+    }, caller);
+    assert(edit.kind === 'completed' && (edit.value as { ok?: boolean }).ok, JSON.stringify(edit));
+    const manual = await invokeOperation(registry, 'work.start', startInput, caller);
+    assert(manual.kind === 'completed', JSON.stringify(manual));
+    assert.deepEqual(manual.value, {
+      ok: false, reason: 'todo_required', detail: 'The daemon owns the current plan check.', notSent: true,
+    });
+    const signoff = await invokeOperation(registry, 'neo.question.ask', {
+      askId: 'ask', kind: 'choice', todoId: 'plan', todos: ['step'], signoff: true,
+      text: 'Approve the cache expiry step?', options: ['Approve'],
+    }, caller);
+    assert(signoff.kind === 'completed', JSON.stringify(signoff));
+    const gap = signoff.value as { ok: boolean; reason?: string };
+    assert.equal(gap.ok, false);
+    assert.match(gap.reason ?? '', /^plan_check_missing: Wait for the daemon to check the current steps/);
+    assert.equal(new WorkDeliveryInputRepository(db).list('plan').length, 1);
+    observed.manualAfterEdit = { refusal: manual.value, gap: gap.reason };
+    console.log(`PASS: ${deliveries.length} checker start, accepted CLI verdict (exit ${exit}), and refused stale manual start`);
   } else {
   const start = await invokeOperation(registry, 'work.start', startInput, caller);
   observed.start = start;
