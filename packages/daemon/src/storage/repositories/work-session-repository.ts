@@ -40,7 +40,7 @@ class WorkSessionRepository {
     private readonly reactiveDb?: ReactiveDatabase
   ) {}
 
-  saveSessions(rows: readonly WorkSessionRow[], now: number): number {
+  saveSessions(rows: readonly WorkSessionRow[], now: number, archiveOnly = false): number {
     const { changes } = this.db
       .prepare(
         `WITH base AS (SELECT COALESCE(MAX(change_seq), 0) AS seq FROM work_sessions)
@@ -50,15 +50,22 @@ class WorkSessionRepository {
            COALESCE(value ->> 'archived', 0), value ->> 'lastActivityAt', ?2, base.seq + key + 1
          FROM json_each(?1), base WHERE true
          ON CONFLICT (adapter, id) DO UPDATE SET
-           name = excluded.name, status = excluded.status, archived = excluded.archived,
-           last_activity_at = excluded.last_activity_at, updated_at = excluded.updated_at,
+           name = CASE WHEN ?3 THEN work_sessions.name ELSE excluded.name END,
+           status = CASE WHEN ?3 THEN work_sessions.status ELSE excluded.status END,
+           last_activity_at = CASE WHEN ?3 THEN work_sessions.last_activity_at ELSE excluded.last_activity_at END,
+           archived = excluded.archived, updated_at = excluded.updated_at,
            change_seq = excluded.change_seq
-         WHERE name != excluded.name OR status != excluded.status
-           OR archived != excluded.archived OR last_activity_at != excluded.last_activity_at`
+         WHERE archived != excluded.archived
+           OR (NOT ?3 AND (name != excluded.name OR status != excluded.status
+             OR last_activity_at != excluded.last_activity_at))`
       )
-      .run(JSON.stringify(rows), now);
+      .run(JSON.stringify(rows), now, Number(archiveOnly));
     if (changes > 0) this.reactiveDb?.notifyChange('work_sessions');
     return changes;
+  }
+
+  setArchiveState(row: WorkSessionRow & { archived: boolean }, now: number): number {
+    return this.saveSessions([row], now, true);
   }
 
   stopOrphans(adapters: readonly string[], before: number, now: number): number {
@@ -85,5 +92,5 @@ export const workSessionWrites = defineRepositoryOp(
   'workSessions.write',
   'write',
   WorkSessionRepository,
-  ['saveSessions', 'stopOrphans']
+  ['saveSessions', 'setArchiveState', 'stopOrphans']
 );

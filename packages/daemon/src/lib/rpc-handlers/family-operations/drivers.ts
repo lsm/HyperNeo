@@ -853,8 +853,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
           save: (session) =>
             context.deps.db.gateway.call(
               workSessionWrites,
-              'saveSessions',
-              workSessionRows('cursor-cli', [session]),
+              'setArchiveState',
+              { adapter: 'cursor-cli', ...session },
               Date.now()
             ),
         }

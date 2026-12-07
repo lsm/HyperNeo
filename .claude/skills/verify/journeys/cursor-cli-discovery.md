@@ -22,7 +22,8 @@ listing and native desktop sessions require a separate attended check.
 Archive the first fixture session through `neo.session.archive`. The open
 listing should skip it before applying the limit, the closed listing should
 show it as archived even after a daemon restart, and `neo.session.unarchive`
-should restore it. Repeated
+should restore it. The activity feed should report each archive state change
+with the recorded title, turn status and last activity time intact. Repeated
 archive and restore requests should report no change. The ACP fixture refuses
 every native method outside initialization and listing, so any native
 mutation makes this journey fail.

@@ -45,7 +45,7 @@ type Session = z.infer<typeof SessionList>['sessions'][number];
 type ReadStore = (read: CursorStoreRead) => Promise<CursorStore | null>;
 type ArchiveState = {
   read: () => ReadonlySet<string>;
-  save: (session: WorkSessionFact) => Promise<number>;
+  save: (session: WorkSessionFact & { archived: boolean }) => Promise<number>;
 };
 const SessionId = z.uuid();
 
@@ -213,7 +213,7 @@ const changeCursorArchive = (superpipe({})('cursor-cli-archive-state') as Pipeli
         await state.save({
           id: session.sessionId,
           name: titleOf(session),
-          status: archived ? 'stopped' : 'done',
+          status: 'done',
           archived,
           lastActivityAt: Date.parse(session.updatedAt ?? '') || 0,
         });
