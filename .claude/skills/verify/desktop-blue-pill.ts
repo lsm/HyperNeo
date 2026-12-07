@@ -49,6 +49,7 @@ const thresholdResults: string[] = [];
 const followUp = 'BLUE_PILL_QUEUED_FOLLOW_UP';
 const dispatchCommitted = Promise.withResolvers<void>();
 const finishOldTurn = Promise.withResolvers<void>();
+const releaseNoticeDelivery = Promise.withResolvers<void>();
 type Block = { type: string; text?: string; content?: unknown };
 type Message = { role: string; content: string | Block[] };
 const modelLog: { last: string; tools: string[]; messages: Message[] }[] = [];
@@ -61,6 +62,7 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, async f
   if (path.endsWith('/count_tokens')) {
     const payload = await request.text();
     const originalTask = thresholdMode && payload.includes(task) && !payload.includes(heading);
+    if (originalTask && mode === 'notice') await dispatchCommitted.promise;
     const inputTokens = originalTask ? (mode === 'notice' ? 141_000 : 155_000) : 20;
     return Response.json({ input_tokens: inputTokens });
   }
@@ -208,6 +210,11 @@ try {
   assert(initial.tools.includes('mcp__desktop__blue_pill'), 'desktop worker must expose blue_pill');
   if (mode === 'missing')
     sql.prepare('UPDATE neo_todo_sessions SET sent_receipt = NULL WHERE todo_id = ?').run(todoId);
+  if (mode === 'notice') {
+    const queue = session()!.messageQueue;
+    queue.overrideTimeoutMsForTest(100);
+    queue.setDeliveryGate(releaseNoticeDelivery.promise);
+  }
   dispatchCommitted.resolve();
 
   if (thresholdMode) {
@@ -218,7 +225,11 @@ try {
       evidence.noticeUsage = await until('reported notice-level usage', () =>
         sample(({ totalUsed }) => totalUsed >= 140_000 && totalUsed < 147_000)
       );
-      await until('a notice in the SDK model request', () =>
+      await delay(250);
+      assert(!modelLog.some(({ last }) => last.includes(notice)));
+      session()!.messageQueue.overrideTimeoutMsForTest(30_000);
+      releaseNoticeDelivery.resolve();
+      await until('the delayed notice in the SDK model request', () =>
         modelLog.find(({ last }) => last.includes(notice))
       );
       const allowed = await until('allowed schedule list after notice', () => thresholdResults[0]);
@@ -342,6 +353,7 @@ try {
 } finally {
   dispatchCommitted.resolve();
   finishOldTurn.resolve();
+  releaseNoticeDelivery.resolve();
   writeFileSync(join(run, 'evidence/desktop-blue-pill.json'), JSON.stringify({ ...evidence, toolResult, thresholdResults, modelLog }, null, 2));
   await transport.close();
   await new Promise<void>((done) => host.close(() => done()));

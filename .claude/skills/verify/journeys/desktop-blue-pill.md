@@ -28,7 +28,8 @@ desktop action runs.
   daemon after the resume was consumed, then checks that the new conversation
   survives and the queued input arrives without a second resume.
 - `notice` uses synthetic token counts on a 200,000-token model. The SDK
-  sees one notice when usage passes 70%. It can list schedules and choose to
+  sees one notice when usage passes 70%, even when queue delivery is held past
+  the fixture's shortened queue timeout. It can list schedules and choose to
   call `blue_pill` directly from the notice turn.
 - `gate` reports usage within 20,000 tokens of the SDK auto-compaction
   threshold while still below 85%. The SDK refuses a schedule list with
