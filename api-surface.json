@@ -23211,6 +23211,10 @@
           },
           "check": {
             "properties": {
+              "attempt": {
+                "minLength": 1,
+                "type": "string"
+              },
               "stepIds": {
                 "items": {
                   "minLength": 1,
@@ -44183,6 +44187,62 @@
       "resultSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "accepted"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "accepted": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accepted",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "reason": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "todoId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "todoId",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "name": "neo.plan.recheck",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
           {
             "additionalProperties": false,
             "properties": {

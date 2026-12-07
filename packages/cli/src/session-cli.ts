@@ -74,20 +74,34 @@ export function planSessionCommand(
   }
   if (command === 'send' && rest.includes('--breakdown')) return { reason: SESSION_CLI_USAGE };
   if (command === 'send' && target && rest[0] === '--check') {
-    const [, verdict, flag, steps, ...message] = rest;
+    const [, verdict, flag, steps, ...tail] = rest;
+    const hasAttempt = tail[0] === '--attempt';
+    const attempt = hasAttempt ? tail[1] : undefined;
+    const message = hasAttempt ? tail.slice(2) : tail;
     const stepIds = steps?.split(',').map((id) => id.trim());
     const text = message.join(' ');
     return (verdict === 'pass' || verdict === 'fail') &&
       flag === '--steps' &&
       stepIds?.every(Boolean) &&
+      (!hasAttempt || !!attempt?.trim()) &&
       !message.some((arg) => arg.startsWith('--')) &&
       text.trim()
       ? {
-          value: { name: 'message.send', input: { to: target, text, check: { verdict, stepIds } } },
+          value: {
+            name: 'message.send',
+            input: {
+              to: target,
+              text,
+              check: { verdict, stepIds, ...(attempt ? { attempt } : {}) },
+            },
+          },
         }
       : { reason: SESSION_CLI_USAGE };
   }
-  if (command === 'send' && (rest.includes('--check') || rest.includes('--steps')))
+  if (
+    command === 'send' &&
+    (rest.includes('--check') || rest.includes('--steps') || rest.includes('--attempt'))
+  )
     return { reason: SESSION_CLI_USAGE };
   if (command === 'send' && target && rest[0] === '--kind') {
     const kind = WORKER_REPORT_KINDS.find((value) => value === rest[1]);

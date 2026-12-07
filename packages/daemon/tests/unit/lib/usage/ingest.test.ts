@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ingestUsage, runUsageIngest } from '../../../../src/lib/usage/ingest.ts';
+import { ingestUsage, runUsageIngest, usageRoots } from '../../../../src/lib/usage/ingest.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -76,7 +76,7 @@ const FILES = {
 
 let home: string;
 let db: Database;
-const roots = () => ({ claude: join(home, 'projects'), codex: join(home, 'sessions') });
+const roots = () => ({ claude: [join(home, 'projects')], codex: [join(home, 'sessions')] });
 
 function write(path: string, text: string | Uint8Array, append = false) {
   const file = join(home, path);
@@ -182,5 +182,19 @@ describe('usage.ingest', () => {
         expect({ path, split, ...rows(db) }).toEqual({ path, split, ...expected });
       }
     }
+  });
+
+  test('a Codex rollout archived before or after a pass counts each call once', async () => {
+    const codexRoots = usageRoots({ CODEX_HOME: join(home, '.codex') }, home);
+    write('.codex/archived_sessions/rollout-1.jsonl', CODEX);
+    write('.codex/sessions/2026/12/01/rollout-2.jsonl', CODEX.replaceAll('rollout-1', 'rollout-2'));
+    await ingestUsage(db, codexRoots);
+    rmSync(join(home, '.codex/sessions'), { recursive: true });
+    write('.codex/archived_sessions/rollout-2.jsonl', CODEX.replaceAll('rollout-1', 'rollout-2'));
+    await ingestUsage(db, codexRoots);
+
+    const sessions = rows(db).calls.map((row) => (row as { session_id: string }).session_id);
+    expect(sessions.filter((id) => id === 'rollout-1')).toHaveLength(4);
+    expect(sessions.filter((id) => id === 'rollout-2')).toHaveLength(4);
   });
 });

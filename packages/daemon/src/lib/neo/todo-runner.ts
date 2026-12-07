@@ -38,6 +38,7 @@ import { neoSyncedWorkers, neoWorkerStatusDue } from './worker-status-gate.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
+import { createNeoPlanChecker } from './plan-check.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type {
   NeoAskTodoRepository,
@@ -448,6 +449,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     (deps.packs().find((pack) => pack.workGoal)?.workGoal ?? withWorkGoal)(instruction, goal);
   const { store, sessions } = deps;
   const enabledPacks = () => deps.enabledPacks?.() ?? deps.packs();
+  const checkPlan = createNeoPlanChecker(deps, enabledPacks);
   const workerMemoryBlock = (memories: readonly NeoMemory[]) =>
     memories.length
       ? [
@@ -2507,6 +2509,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       }
     },
     drainStarts,
+    recheckPlan: checkPlan,
     async refresh(warn: (message: string, error: unknown) => void): Promise<void> {
       for (const todoId of await sessions.read('unrecordedStarts')) {
         if (drainingStarts || [...starting.values()].includes(todoId)) continue;
@@ -2564,11 +2567,13 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       const jobs = await store.read('listLiveBreakdowns');
       const plans = new Set(checkable.filter((todo) => todo.plan).map(({ id }) => id));
       for (const job of jobs) if (job.breakdown) plans.add(job.breakdown.planId);
-      for (const id of plans)
+      for (const id of plans) {
         await reconcileBreakdown(
           store.getCheckable(id),
           jobs.filter(({ breakdown }) => breakdown?.planId === id)
         ).catch((error) => warn('Plan breakdown pending', error));
+        await checkPlan(id, Date.now()).catch((error) => warn('Plan checker pending', error));
+      }
       for (const listed of checkable) {
         await followLimit(listed.id, health).catch((error) =>
           warn('Todo limit wait pending', error)

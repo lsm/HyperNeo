@@ -15,6 +15,7 @@ export type OperationCallerRole =
 
 export interface OperationCaller {
   readonly consumedInputId?: string;
+  readonly planCheckAttempt?: string;
   readonly desktopTurn?: DesktopTurn | null;
   readonly clientId?: string;
   readonly source: 'rpc' | 'mcp' | 'internal';

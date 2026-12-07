@@ -5,8 +5,8 @@ import {
 import { neoInputWords } from './input-matter.ts';
 import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
+import { rankPlanCheckAlternates } from './plan-check.ts';
 import { getAvailableModels } from '../model-service.ts';
-import { chooseLine } from './pack-selection.ts';
 import {
   neoPlanCheckReads,
   neoPlanCheckWrites,
@@ -1244,15 +1244,33 @@ export class NeoService {
   }
 
   private readonly recordPlanCheck = (superpipe({})('neo.planCheck.record') as PipelineAPI)
-    .input(['sessionId', 'sender', 'check'])
+    .input(['sessionId', 'sender', 'check', 'text'])
     .pipe(
-      async (sessionId: string, sender: string) => {
+      async (
+        sessionId: string,
+        sender: string,
+        check: NonNullable<Parameters<SessionReportHandler>[0]['check']>
+      ) => {
         const ref = this.senderRef(sender);
-        const scope = await this.db.gateway.call(neoPlanCheckReads, 'checkScope', ref, sessionId);
-        return { ...scope, ref };
+        const model =
+          check.attempt && !ref.daemon ? this.db.getSession(ref.id)?.config.model : undefined;
+        const scope = await this.db.gateway.call(
+          neoPlanCheckReads,
+          'checkScope',
+          ref,
+          sessionId,
+          check.attempt,
+          model
+        );
+        return check.attempt &&
+          (!scope.delivery ||
+            sender === sessionId ||
+            this.repo.getBindingBySession(sender)?.kind === 'neo')
+          ? { reason: { kind: 'rejected', reason: 'plan_check_attempt_closed' } }
+          : { value: { ...scope, ref } };
       },
-      ['sessionId', 'sender'],
-      'scope'
+      ['sessionId', 'sender', 'check'],
+      'result:receipt'
     )
     .pipe(
       async (
@@ -1261,41 +1279,54 @@ export class NeoService {
         check: NonNullable<Parameters<SessionReportHandler>[0]['check']>
       ) => {
         const { todo, delivery, doer } = scope;
-        const alternatives =
+        const ranking =
           todo && delivery?.model && (!doer || doer.model)
-            ? getAvailableModels('global')
-                .filter((line) => line.available && line.id !== doer?.model)
-                .map(({ id, provider }) => ({ model: id, provider }))
-            : [];
-        const ranking = alternatives.length
-          ? await chooseLine(this.packs(), 'plan-check', alternatives, {
-              projectId: todo?.projectId ?? undefined,
-            })
-          : null;
+            ? await rankPlanCheckAlternates(
+                getAvailableModels(),
+                this.packs(),
+                doer?.model,
+                todo.projectId
+              )
+            : null;
         return { ...scope, sender, ...check, anotherModelUsable: !!ranking?.ranked.length };
       },
-      ['scope', 'sender', 'check'],
+      ['receipt', 'sender', 'check'],
       'facts'
     )
     .pipe(decidePlanCheck, 'facts', 'result:receipt')
     .pipe(
-      async ({
-        todoId,
-        check,
-      }: Extract<ReturnType<typeof decidePlanCheck>, { value: object }>['value']) => {
-        if (!(await this.db.gateway.call(neoPlanCheckWrites, 'record', todoId, check)))
-          return { reason: { kind: 'rejected' as const, reason: 'steps_changed' } };
+      async (
+        { todoId, check }: Extract<ReturnType<typeof decidePlanCheck>, { value: object }>['value'],
+        input: NonNullable<Parameters<SessionReportHandler>[0]['check']>,
+        text: string | undefined
+      ) => {
+        const report = input.attempt
+          ? {
+              attempt: input.attempt,
+              notes: check.verdict === 'fail' ? (text ?? null) : null,
+              at: Date.now(),
+            }
+          : undefined;
+        const reason = await this.db.gateway.call(
+          neoPlanCheckWrites,
+          'record',
+          todoId,
+          check,
+          report
+        );
+        if (reason) return { reason: { kind: 'rejected' as const, reason } };
         this.notifyChanged();
-        return { value: null };
+        return report ? { reason: { kind: 'recorded', todoId } } : { value: null };
       },
-      'receipt',
+      ['receipt', 'check', 'text'],
       'result:receipt'
     )
     .endAsync('receipt') as (
     sessionId: string,
     sender: string,
-    check: NonNullable<Parameters<SessionReportHandler>[0]['check']>
-  ) => Promise<PlanCheckRefusal | null>;
+    check: NonNullable<Parameters<SessionReportHandler>[0]['check']>,
+    text: string | undefined
+  ) => Promise<PlanCheckRefusal | { kind: 'recorded'; todoId: string } | null>;
 
   readonly handleWorkerQuestion = (superpipe({})('neo.workerQuestionReport') as PipelineAPI)
     .input(['input', 'origin', 'retry'])
@@ -1349,12 +1380,19 @@ export class NeoService {
     )
     .pipe(
       async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        if (!input.check) return { value: null };
         const sender = sessionSender(origin);
-        const refusal =
-          input.check && sender && this.repo.getBindingBySession(input.sessionId)?.kind === 'neo'
-            ? await this.recordPlanCheck(input.sessionId, sender, input.check)
-            : null;
-        return refusal ? { reason: refusal } : { value: null };
+        if (!sender || this.repo.getBindingBySession(input.sessionId)?.kind !== 'neo')
+          return input.check.attempt
+            ? { reason: { kind: 'rejected', reason: 'plan_check_attempt_closed' } }
+            : { value: null };
+        const content = input.message.message.content;
+        const text =
+          typeof content === 'string'
+            ? content
+            : content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+        const outcome = await this.recordPlanCheck(input.sessionId, sender, input.check, text);
+        return outcome ? { reason: outcome } : { value: null };
       },
       ['input', 'origin'],
       'result:receipt'

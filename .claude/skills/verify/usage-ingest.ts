@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -23,6 +23,7 @@ const tokens = (m: number, total: number, input: number) =>
   line({ timestamp: at(m), type: 'event_msg', payload: { type: 'token_count', info: {
     total_token_usage: { total_tokens: total }, last_token_usage: { input_tokens: input, cached_input_tokens: 10, output_tokens: 5 } } } });
 const codexFile = join(run, 'home/.codex/sessions/2026/12/01/rollout-fixture.jsonl');
+const archivedFile = join(run, 'home/.codex/archived_sessions/rollout-fixture.jsonl');
 const claudeFile = join(run, 'home/.claude/projects/-fixture/s-claude.jsonl');
 const codex = [
   line({ timestamp: at(0), type: 'session_meta', payload: { id: 'rollout-fixture' } }),
@@ -76,7 +77,9 @@ async function pass(label: string) {
 const first = await pass('1-before-restart');
 assert.equal(first.calls.length, 4, 'two Claude calls (one stored twice) and two Codex calls before the cut');
 assert.equal(first.nextRun.length, 1, 'the job schedules its next pass');
-appendFileSync(codexFile, codex.slice(split));
+mkdirSync(join(archivedFile, '..'), { recursive: true });
+renameSync(codexFile, archivedFile);
+appendFileSync(archivedFile, codex.slice(split));
 const second = await pass('2-after-restart');
 const third = await pass('3-rerun');
 const keys = second.calls.map((row) => row.key);
@@ -84,4 +87,4 @@ assert.deepEqual(new Set(keys), expectedKeys, 'resumed ledger equals one full re
 assert.equal(keys.length, expectedKeys.size, 'no duplicate rows');
 assert.equal(second.compactions.length, 1);
 assert.deepEqual(third.calls, second.calls, 'a rerun adds no rows');
-console.log(`PASS: ${keys.length} calls (${[...expectedKeys].filter((k) => k.includes('codex')).length} Codex across a restart mid-line, resets kept), 1 compaction; rerun unchanged.`);
+console.log(`PASS: ${keys.length} calls (${[...expectedKeys].filter((k) => k.includes('codex')).length} Codex across a restart mid-line and a move to archived_sessions, resets kept), 1 compaction; rerun unchanged.`);

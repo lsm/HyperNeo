@@ -84,6 +84,20 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'The job or plan changed while the draft was being recorded, or the plan already has steps. Read the current matter before submitting again.',
   breakdown_design_not_ready:
     'This breakdown can start once the design is ready at the job’s recorded revision. Wait for the scheduler to recheck it.',
+  plan_check_unavailable:
+    'Only the Neo that owns an active merged implementation plan with current steps can retry its check.',
+  plan_check_not_retryable:
+    'Retry only after the current attempt ends. Let an open attempt finish or time out.',
+  plan_check_changed:
+    'The plan or its attempt changed before the retry was saved. Read the current matter before retrying.',
+  plan_check_model_unavailable:
+    'No usable model is available for the checker. Restore model availability before retrying the check.',
+  plan_check_start_refused:
+    'The checker could not start. Read the recorded start refusal and correct its cause before retrying.',
+  plan_check_start_unconfirmed:
+    'The daemon could not confirm the checker started. The attempt stays open until its verdict or timeout.',
+  plan_check_attempt_closed:
+    'This report does not identify an open check attempt for the current plan. Ask the Neo that owns the plan for the current checker assignment.',
   invalid_plan_step_dependencies:
     'Use distinct zero-based indexes for dependencies within the submitted step list.',
   ambiguous_target_agent:
