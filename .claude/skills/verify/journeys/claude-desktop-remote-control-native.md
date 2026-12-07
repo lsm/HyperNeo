@@ -66,6 +66,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 While the follow request is pending, the first trusted click reserves one
 blank tab with no opener. Releasing a confirmed link navigates that same tab.
 An off reply carrying a stale URL closes the reserved tab without navigating.
+A blocked popup preserves the confirmed on state and reports that no tab opened.
 A simulated native bridge gets one handoff after the check and opens no
 popup. The proof intercepts the synthetic bridge URL inside Chromium and
 records the results in `open.json`. The Neo card uses its existing action

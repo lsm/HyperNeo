@@ -21,13 +21,15 @@ let checks = 0;
 document.querySelector('button').onclick = async () => {
   const output = document.querySelector('output');
   output.textContent = 'Checking';
-  const state = await openCheckedClaudeSession(() => {
+  const result = await openCheckedClaudeSession(() => {
     document.body.dataset.checks = String(++checks);
     return new Promise((resolve) => {
       window.releaseFollow = resolve;
     });
   });
-  output.textContent = state;
+  output.dataset.opened = String(result.opened);
+  output.dataset.popupBlocked = String(result.popupBlocked === true);
+  output.textContent = result.state;
 };
 </script></html>`;
 const server = Bun.serve({
@@ -86,6 +88,15 @@ try {
   assert.deepEqual(routes, [bridge]);
   assert.equal(await page.locator('body').getAttribute('data-checks'), '2');
 
+  await page.evaluate(() => { window.open = () => null; });
+  await open.click();
+  assert.equal(await page.locator('output').textContent(), 'Checking');
+  await release(source);
+  await page.getByText('on', { exact: true }).waitFor();
+  assert.equal(await page.locator('output').getAttribute('data-opened'), 'false');
+  assert.equal(await page.locator('output').getAttribute('data-popup-blocked'), 'true');
+  assert.equal(context.pages().length, 1);
+
   const nativePage = await context.newPage();
   await nativePage.addInitScript(() => {
     const links: unknown[] = [];
@@ -105,10 +116,11 @@ try {
   const links = await nativePage.evaluate(() => Reflect.get(window, 'nativeLinks'));
   assert.deepEqual(links, [{ command: 'plugin:session-links|open', input: { url: bridge } }]);
   const evidence = {
-    trustedBrowserClicks: 2,
+    trustedBrowserClicks: 3,
     blankTabOpenerCleared: true,
     browserNavigations: routes.length,
     unusedTabClosed: true,
+    blockedPopupPreservedOn: true,
     nativeHandoffs: links.length,
     nativePopups: 0,
   };
