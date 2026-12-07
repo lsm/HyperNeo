@@ -57,10 +57,10 @@ import { JobQueueRepository } from './job-queue-repository.ts';
 import { NEO_ADVISORY_QUESTION, readOpenAskLifecycleFacts } from './neo-ask-lifecycle-facts.ts';
 import {
   mergeAskDesktopApps,
-  type NeoAskInputClaim,
-  neoAskInputReads,
-  neoAskInputWrites,
-} from './neo-ask-input-worker.ts';
+  type NeoMatterInputClaim,
+  neoMatterInputReads,
+  neoMatterInputWrites,
+} from './neo-matter-input-worker.ts';
 import { readNeoAskTopics, readNeoTopicCounts, rewriteNeoTopicPick } from './neo-ask-topic-read.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoQuestionAnswerRepository } from './neo-question-answer-repository.ts';
@@ -720,12 +720,16 @@ export class NeoAskTodoRepository {
     );
   }
 
-  findAskInput(sessionId: string, messageId: string): Promise<string | null> {
-    return gatewayFor(this.db).call(neoAskInputReads, 'owner', sessionId, messageId);
+  findInputMatter(sessionId: string, messageId: string): Promise<string | null> {
+    return gatewayFor(this.db).call(neoMatterInputReads, 'matterOwner', sessionId, messageId);
   }
 
-  async claimNeoInputAsk(input: NeoAskInputClaim): Promise<string | { reason: string }> {
-    const owner = await gatewayFor(this.db).call(neoAskInputWrites, 'claimNeoInputAsk', input);
+  async claimNeoInputMatter(input: NeoMatterInputClaim): Promise<string | { reason: string }> {
+    const owner = await gatewayFor(this.db).call(
+      neoMatterInputWrites,
+      'claimNeoInputMatter',
+      input
+    );
     if (typeof owner === 'string') this.changed();
     return owner;
   }
@@ -758,7 +762,7 @@ export class NeoAskTodoRepository {
     now: number
   ): Promise<NeoAsk | null> {
     const saved = await gatewayFor(this.db).call(
-      neoAskInputWrites,
+      neoMatterInputWrites,
       'addAskDesktopApps',
       id,
       apps,

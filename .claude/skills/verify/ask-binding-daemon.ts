@@ -44,7 +44,7 @@ const client = new Client({ name: 'synthetic-ask-binding', version: '1.0' });
 const [local, remote] = InMemoryTransport.createLinkedPair();
 let ws: WebSocket | undefined;
 let restorePrepare = () => {};
-const evidence: Record<string, unknown> = { transports: ['human WebSocket RPC', 'Neo MCP JSON-RPC over linked SDK transports'] };
+const evidence: Record<string, unknown> = { port: app.server.port, transports: ['human WebSocket RPC', 'Neo MCP JSON-RPC over linked SDK transports'] };
 const call = async (name: string, input: Record<string, unknown>) => {
   const result = await client.callTool({ name: 'invoke', arguments: { name, input } });
   assert(!result.isError, JSON.stringify(result));
@@ -152,9 +152,9 @@ try {
     const askId = target.todo.askId;
     const input = await human(`Continue the ${kind} target`);
     const before = store.listOpenAsks().length;
-    const claim = NeoAskTodoRepository.prototype.claimNeoInputAsk;
-    NeoAskTodoRepository.prototype.claimNeoInputAsk = async function(request) {
-      if (request.askId === askId) {
+    const claim = NeoAskTodoRepository.prototype.claimNeoInputMatter;
+    NeoAskTodoRepository.prototype.claimNeoInputMatter = async function(request) {
+      if (request.matterId === askId) {
         if (kind === 'settled') store.settleAsk(store.getAsk(askId)!, 'dropped', 'Synthetic settlement', Date.now());
         if (kind === 'missing') db.prepare('DELETE FROM neo_matters WHERE id = ?').run(askId);
         if (kind === 'foreign') db.prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?').run('neo:synthetic-other', askId);
@@ -165,7 +165,7 @@ try {
     try {
       refused = await addTodo({ plan: false, after: [], input, askId, title: 'Continue the target', check });
     } finally {
-      NeoAskTodoRepository.prototype.claimNeoInputAsk = claim;
+      NeoAskTodoRepository.prototype.claimNeoInputMatter = claim;
     }
     assert.equal(refused.ok, false, JSON.stringify(refused));
     assert.match(refused.reason, kind === 'settled' ? /^ask_settled:/ : /^not_owned:/);

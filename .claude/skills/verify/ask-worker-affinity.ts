@@ -9,7 +9,7 @@ import type { WorkAdapter, WorkSummary } from '../../../packages/daemon/src/lib/
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
-import { neoAskInputReads } from '../../../packages/daemon/src/storage/repositories/neo-ask-input-worker.ts';
+import { neoMatterInputReads } from '../../../packages/daemon/src/storage/repositories/neo-matter-input-worker.ts';
 import { readReusableWorkers, recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { packWorkerStartFixture } from '../../../packages/daemon/tests/unit/helpers/pack-worker-start.ts';
 
@@ -42,7 +42,7 @@ try {
     adapters: () => [adapter], remote: { list: () => [], invoke: async () => ({}) }, daemonName: 'fixture',
     freeWorkers: (id, todoId, sessionId) => readReusableWorkers(db, id, todoId, sessionId),
     reusePolicy: async (id, todoId, caller) => {
-      const facts = await gatewayFor(db).call(neoAskInputReads, 'sessionReuseFacts', id, todoId!, caller.sessionId!);
+      const facts = await gatewayFor(db).call(neoMatterInputReads, 'sessionReuseFacts', id, todoId!, caller.sessionId!);
       assert(facts);
       return { mode: 'long_lived', sameAsk: facts.sameAsk };
     },

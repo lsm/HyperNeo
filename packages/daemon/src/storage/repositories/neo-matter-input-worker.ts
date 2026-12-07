@@ -16,10 +16,10 @@ export function mergeAskDesktopApps(
   return scope;
 }
 
-export type NeoAskInputClaim = {
+export type NeoMatterInputClaim = {
   sessionId: string;
   messageId: string;
-  askId?: string;
+  matterId?: string;
   title: string;
   topic?: string;
   sourcePlan: string | null;
@@ -65,7 +65,7 @@ export function releaseReuseFacts(
 
 export type SessionReuseFacts = NonNullable<ReturnType<typeof sessionReuseFacts>>;
 
-class NeoAskInputs {
+class NeoMatterInputs {
   constructor(private readonly db: Database) {}
 
   sessionReuseFacts(adapter: string, todoId: string, sessionId: string) {
@@ -96,29 +96,29 @@ class NeoAskInputs {
     );
   }
 
-  owner(sessionId: string, messageId: string): string | null {
+  matterOwner(sessionId: string, messageId: string): string | null {
     const row = this.db
-      .prepare(`SELECT matter_id AS askId FROM neo_ask_inputs
+      .prepare(`SELECT matter_id AS matterId FROM neo_ask_inputs
         WHERE session_id = ? AND message_id = ?
         AND matter_id IN (SELECT id FROM neo_matters WHERE status = 'open')`)
-      .get(sessionId, messageId) as { askId: string } | null;
-    return row?.askId ?? null;
+      .get(sessionId, messageId) as { matterId: string } | null;
+    return row?.matterId ?? null;
   }
 
-  claimNeoInputAsk(input: NeoAskInputClaim): string | { reason: string } {
+  claimNeoInputMatter(input: NeoMatterInputClaim): string | { reason: string } {
     const store = new NeoAskTodoRepository(this.db);
     const owner =
       store.findAsk(input.sessionId, input.messageId, null)?.id ??
-      this.owner(input.sessionId, input.messageId);
+      this.matterOwner(input.sessionId, input.messageId);
     if (owner) return owner;
-    const target = input.askId ? store.getAsk(input.askId) : null;
-    if (input.askId && target?.sessionId !== input.sessionId)
+    const target = input.matterId ? store.getAsk(input.matterId) : null;
+    if (input.matterId && target?.sessionId !== input.sessionId)
       return { reason: 'not_owned: this ask is unknown or belongs to another session.' };
-    if (input.askId && target?.status !== 'open')
+    if (input.matterId && target?.status !== 'open')
       return { reason: 'ask_settled: this ask is no longer open. Omit askId to open a new card.' };
     const now = Date.now();
-    const askId =
-      input.askId ??
+    const matterId =
+      input.matterId ??
       store.openAsk({
         id: crypto.randomUUID(),
         projectId: null,
@@ -134,8 +134,8 @@ class NeoAskInputs {
       .prepare(`INSERT INTO neo_ask_inputs (session_id, message_id, matter_id, bound_at)
         VALUES (?, ?, ?, ?) ON CONFLICT(session_id, message_id) DO UPDATE
         SET matter_id = excluded.matter_id, bound_at = excluded.bound_at`)
-      .run(input.sessionId, input.messageId, askId, now);
-    return askId;
+      .run(input.sessionId, input.messageId, matterId, now);
+    return matterId;
   }
 
   addAskDesktopApps(id: string, apps: readonly NeoDesktopApp[], now: number): boolean {
@@ -151,13 +151,15 @@ class NeoAskInputs {
   }
 }
 
-export const neoAskInputReads = defineRepositoryOp('neo.askInputs.read', 'read', NeoAskInputs, [
-  'owner',
-  'sessionReuseFacts',
-  'sessionReuseQuestionState',
-  'latestHumanContent',
-]);
-export const neoAskInputWrites = defineRepositoryOp('neo.askInputs.write', 'write', NeoAskInputs, [
-  'claimNeoInputAsk',
-  'addAskDesktopApps',
-]);
+export const neoMatterInputReads = defineRepositoryOp(
+  'neo.matterInputs.read',
+  'read',
+  NeoMatterInputs,
+  ['matterOwner', 'sessionReuseFacts', 'sessionReuseQuestionState', 'latestHumanContent']
+);
+export const neoMatterInputWrites = defineRepositoryOp(
+  'neo.matterInputs.write',
+  'write',
+  NeoMatterInputs,
+  ['claimNeoInputMatter', 'addAskDesktopApps']
+);
