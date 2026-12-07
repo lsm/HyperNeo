@@ -20,10 +20,11 @@ a model turn. When one breaks, an approved design has no one working on it. Two 
 seen in practice:
 
 - The checker ended its turn without a verdict. It is recorded with role `check`
-  (`drivers/work-operations.ts`), but nothing reads that role, so no one noticed.
+  (`packages/daemon/src/lib/drivers/work-operations.ts`), but nothing reads that role, so no one noticed.
 - Attention reported the plan todo as `no_worker` ("ready, the daemon cannot start it")
   every few minutes for hours. `nextStepOwner` (`attention/owner.ts`) returns `no_worker`
-  for a todo with no target before it looks at the plan gap.
+  for a todo with no target, before it even reads the todo's blocker, and it never asks
+  the plan gap at all.
 
 ## Principle
 
