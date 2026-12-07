@@ -14,11 +14,15 @@ import { workStartConfiguration } from './start-configuration.ts';
 import { isReplyCommand } from './reply-command-permission.ts';
 import type { WorkDelivery } from './types.ts';
 import { projectCopilotPrompts } from './copilot-prompts.ts';
-import { copilotCliVersion, copilotRuntimeClient } from './copilot-runtime-client.ts';
+import {
+  COPILOT_CLI_VERSION,
+  copilotCliVersion,
+  copilotRuntimeClient,
+} from './copilot-runtime-client.ts';
+export { COPILOT_CLI_VERSION } from './copilot-runtime-client.ts';
 export class CopilotModelUnavailableError extends Error {}
 export class CopilotEffortUnavailableError extends Error {}
 export class CopilotPermissionModeError extends Error {}
-export const COPILOT_CLI_VERSION = '1.0.112';
 type WorkInputReceipt = NonNullable<WorkDelivery['receipt']>;
 
 type InputState = {

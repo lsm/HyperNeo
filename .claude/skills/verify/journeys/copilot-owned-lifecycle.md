@@ -36,7 +36,8 @@ unattended GUI is used. This is protocol/operation proof with synthetic data.
 
 The bundled runtime is CLI 1.0.112, matching SDK 1.0.34 package metadata. The
 default fixture reads and impersonates that version. The `protocol-four` mode
-first refuses a failed version check with a version diagnostic. It then starts
+refuses an unsupported version before startup and returns a version diagnostic
+when the probe fails or exceeds its share of the startup budget. It then starts
 a CLI 1.0.114 peer, resumes its completed session with the original effort
 for a follow-up, and stops it. A plain reply command completes only after the
 permission callback approves it once. A chained command remains pending.
