@@ -71,7 +71,7 @@ import { createDatabaseOperationCatalog } from '../operations/database-catalog.t
 import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
 import { todoWorkerReportTarget } from '../desktop/opt-in.ts';
-import { formatHandoff } from '../desktop/context-handoff.ts';
+import { formatHandoff, supportsDesktopHandoff } from '../desktop/context-handoff.ts';
 import {
   desktopContextHandoffReads,
   desktopContextHandoffWrites,
@@ -1574,10 +1574,7 @@ export class AgentSession
   }
 
   get desktopContextBudget(): DesktopContextBudget | undefined {
-    return this.session.config.toolProfile === 'desktop' &&
-      !isOxapHarness(this.session.config.harness)
-      ? this.desktopBudget
-      : undefined;
+    return supportsDesktopHandoff(this.session) ? this.desktopBudget : undefined;
   }
 
   async startFreshContext(): Promise<void> {
