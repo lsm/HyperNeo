@@ -31,6 +31,7 @@ try {
     await protectedCard.getByRole('button', { name: 'Confirm note' }).waitFor();
     assert.equal(await protectedCard.getByRole('button', { name: remove, exact: true }).count(), 0);
     const card = ask.locator('[data-ask-question="legacy"]');
+    await card.getByRole('button', { name: '\u5408\u5e76', exact: true }).waitFor();
     const discard = card.getByRole('button', { name: remove, exact: true });
     await discard.click();
     const dialog = page.getByRole('dialog', { name: remove, exact: true });

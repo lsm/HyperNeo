@@ -86,14 +86,15 @@ try {
     const pr = { url, head, state: 'OPEN', checks: 'passing', review: 'approved', title: 'Project change', blockers: [] } as const;
     const input = { askId: 'ask', kind: 'choice', text: 'Merge project change?', options: ['Merge'], buttonOnly: true, retireWhen };
     const oldCheck = { ...retireWhen, params: { urls: [url] } };
-    const legacy = store.askQuestion('legacy', 'ask', { text: input.text, kind: 'choice', options: input.options, multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: oldCheck }, at);
+    const localizedMerge = '\u5408\u5e76';
+    const legacy = store.askQuestion('legacy', 'ask', { text: input.text, kind: 'choice', options: [localizedMerge], multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: oldCheck }, at);
     const mcp = createOperationMcpHandler(
       () => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' })
     );
     const discardInput = { questionId: legacy.id, reason: 'Misplaced pull request approval card' };
     const shown = (await rpc('neo.ask.read', { askId: 'ask' })).entry?.questions.find((question) => question.id === legacy.id);
     assert.equal(shown?.discardAction, true, 'the server must declare the discard action');
-    const unboundAnswer = await rpc('neo.question.answer', { questionId: legacy.id, answer: 'Merge' });
+    const unboundAnswer = await rpc('neo.question.answer', { questionId: legacy.id, answer: localizedMerge });
     assert.match(unboundAnswer.reason ?? '', /merge_card_identity/);
     const agentDiscard = await mcp({ name: 'neo.question.discard', input: discardInput });
     assert.equal(agentDiscard.isError, true);
