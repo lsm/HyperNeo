@@ -98,22 +98,31 @@ raise_read = dispatch('get_window_state', {'pid': pid, 'window_id': target['wind
                                            'fixture_away': True, 'capture_mode': 'vision'})
 # The fixture build forwards fixture_away to the real driver, which refuses it: read the raised
 # window again right away, as production reads right after bring_to_front.
-read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id'], 'capture_mode': 'vision'})
+started = time.monotonic()
+read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id']})
+report['read_ms'] = round((time.monotonic() - started) * 1000)
 report['space_after'] = active_space()
-report['read_reason'] = raise_read.get('reason')
+report['raise_read_reason'] = raise_read.get('reason')
 after = dispatch('list_windows', {'pid': pid}).get('structuredContent', {}).get('windows', [])
 report['target_on_current_space_after'] = next(
     (w.get('on_current_space') for w in after if w['window_id'] == target['window_id']), None)
 images = [block for block in read.get('content', []) if block.get('type') == 'image']
 if images:
     open(os.path.join(evidence, 'read.png'), 'wb').write(base64.b64decode(images[0]['data']))
+state = read.get('structuredContent', {})
 report['image_saved'] = bool(images)
-report['screenshot_error'] = read.get('structuredContent', {}).get('screenshot_error')
+report['screenshot_error'] = state.get('screenshot_error')
+report['element_count'] = state.get('element_count', 0)
+report['read_reason'] = read.get('reason')
 report['stop'] = call('stop')
 json.dump(report, open(os.path.join(evidence, 'desktop-off-space.json'), 'w'), indent=2)
-print(json.dumps(report, indent=2))
-ok = report['space_after'] != report['space_before'] and report['target_on_current_space_after'] is True
-print(f"desktop off-space read {'PASS' if ok else 'FAIL'} space_switched={report['space_after'] != report['space_before']} "
-      f"on_current_space_after={report['target_on_current_space_after']} image={report['image_saved']}")
+space_switched = report['space_before'] != report['space_after']
+read_ok = (report['read_reason'] is None and report['element_count'] > 0
+           and state.get('window_id') == target['window_id'])
+ok = space_switched and report['target_on_current_space_after'] is True and read_ok
+print(f"desktop off-space read {'PASS' if ok else 'FAIL'} space_switched={space_switched} "
+      f"on_current_space_after={report['target_on_current_space_after']} "
+      f"read_ms={report['read_ms']} elements={report['element_count']} "
+      f"image={report['image_saved']} reason={report['read_reason']}")
 sys.exit(0 if ok else 1)
 PY
