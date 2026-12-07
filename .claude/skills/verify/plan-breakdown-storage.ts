@@ -35,7 +35,8 @@ async function withDaemon<T>(
   inspect: (
     store: NeoAskTodoRepository,
     db: Awaited<ReturnType<typeof createDaemonApp>>['db'],
-    read: () => Promise<NeoTodo[]>
+    read: () => Promise<NeoTodo[]>,
+    versions: () => number[]
   ) => Promise<T>
 ) {
   const app = await createDaemonApp({ config, verbose: false });
@@ -50,13 +51,21 @@ async function withDaemon<T>(
     await app.jobProcessor.stop();
     hub.registerTransport(transport);
     await transport.connect();
-    return await inspect(new NeoAskTodoRepository(app.db.getDatabase()), app.db, async () => {
-      const { entry } = await hub.request<{ entry: { todos: NeoTodo[] } }>('operation.invoke', {
-        name: 'neo.ask.read',
-        input: { askId },
-      });
-      return entry.todos;
-    });
+    return await inspect(
+      new NeoAskTodoRepository(app.db.getDatabase()),
+      app.db,
+      async () => {
+        const { entry } = await hub.request<{ entry: { todos: NeoTodo[] } }>('operation.invoke', {
+          name: 'neo.ask.read',
+          input: { askId },
+        });
+        return entry.todos;
+      },
+      () =>
+        ['neo_matters', 'neo_todos', 'neo_todo_sessions'].map((table) =>
+          app.reactiveDb.getTableVersion(table)
+        )
+    );
   } finally {
     try {
       await transport.close();
@@ -66,7 +75,7 @@ async function withDaemon<T>(
   }
 }
 
-const jobId = await withDaemon(async (store, database, read) => {
+const jobId = await withDaemon(async (store, database, read, versions) => {
   const db = database.getDatabase();
   db.prepare(
     "INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')"
@@ -85,7 +94,9 @@ const jobId = await withDaemon(async (store, database, read) => {
   assert.deepEqual((await read()).map(({ id }) => id), [planId]);
   const queue = () =>
     store.write('queueBreakdown', planId, revision, plan.updatedAt, 'Draft at this revision.', now);
+  const beforeQueue = versions();
   assert.deepEqual((await Promise.all([queue(), queue()])).sort(), [false, true]);
+  assert.deepEqual(versions(), beforeQueue.map((version) => version + 1), 'queue change events');
   const todos = await read();
   assert.equal(todos.length, 2);
   const job = todos.find(({ id }) => id !== planId);
@@ -97,7 +108,7 @@ const jobId = await withDaemon(async (store, database, read) => {
   return job.id;
 });
 
-const observed = await withDaemon(async (store, database, read) => {
+const observed = await withDaemon(async (store, database, read, versions) => {
   const plan = store.getTodo(planId);
   assert(plan);
   assert.equal(
@@ -111,14 +122,19 @@ const observed = await withDaemon(async (store, database, read) => {
   const verify = { ...draft, id: 'verify', title: 'Verify expiry', dependsOn: [planId, build.id] };
   const record = (steps: (typeof build)[], sender = worker) =>
     store.write('recordBreakdown', jobId, plan.updatedAt, sender, steps, now);
+  const beforeReport = versions();
   assert.equal(await record([build, verify], { ...worker, id: 'another-worker' }), false);
   await assert.rejects(record([build, { ...verify, id: planId }]), /UNIQUE constraint/);
   assert.deepEqual(
     new Set((await read()).map(({ id }) => id)),
     new Set([planId, jobId])
   );
+  assert.deepEqual(versions(), beforeReport, 'refusals and rollback publish no change events');
   assert.equal(await record([build, verify]), true);
+  const expected = beforeReport.map((version, index) => version + Number(index < 2));
+  assert.deepEqual(versions(), expected, 'report change events');
   assert.equal(await record([build, verify]), false);
+  assert.deepEqual(versions(), expected, 'replayed report publishes no change events');
   const final = await read();
   assert.equal(final.length, 4);
   assert.equal(final.find(({ id }) => id === planId)?.state, 'todo');
@@ -130,6 +146,7 @@ const observed = await withDaemon(async (store, database, read) => {
     jobsAfterRecording: (await store.read('listLiveBreakdowns')).length,
     stepsRecorded: 2,
     rollbackObserved: true,
+    reactiveChangesObserved: true,
     publicTodos: final,
   };
 });

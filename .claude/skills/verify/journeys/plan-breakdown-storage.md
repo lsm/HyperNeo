@@ -12,7 +12,8 @@ reads the resulting todos through `neo.ask.read` over WebSocket. It checks
 concurrent queue requests and a replay after daemon restart, a refusal from a
 different worker, and rollback when a second step cannot be inserted. A valid
 receipt finishes the breakdown and attaches the two steps to the unfinished
-plan. Replaying that receipt does not add steps.
+plan. The daemon publishes table changes for each committed write. Refusals,
+rollback and replay leave the published table versions unchanged.
 
 The fixture supplies a revision and a worker binding. The scheduler and worker
 report entry points are wired and verified in the next slice. Keep
