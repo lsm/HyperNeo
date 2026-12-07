@@ -7,6 +7,7 @@ import { sleep } from '../utils/sleep.ts';
 import { findExecutable } from './find-executable.ts';
 
 const run = promisify(execFile);
+const FAILED_START_RETRY_MS = 5_000;
 
 export function desktopAppLauncher(appPath: string) {
   if (process.platform !== 'darwin') return undefined;
@@ -24,6 +25,7 @@ export function createDesktopAppConnection<Endpoint>(
   launcher?: string
 ) {
   let pending: Promise<Endpoint | null> | undefined;
+  let retryAt = 0;
   async function launch(command: string) {
     await run(command, ['-g', '-b', bundleId], { timeout: 5_000 });
     const deadline = performance.now() + 15_000;
@@ -36,9 +38,17 @@ export function createDesktopAppConnection<Endpoint>(
   }
   return async () => {
     const endpoint = readEndpoint();
-    if (endpoint || !launcher) return endpoint;
+    if (endpoint) {
+      retryAt = 0;
+      return endpoint;
+    }
+    if (!launcher || performance.now() < retryAt) return null;
     pending ??= launch(launcher)
       .catch(() => null)
+      .then((ready) => {
+        retryAt = ready ? 0 : performance.now() + FAILED_START_RETRY_MS;
+        return ready;
+      })
       .finally(() => {
         pending = undefined;
       });

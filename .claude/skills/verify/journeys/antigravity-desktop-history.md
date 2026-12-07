@@ -17,6 +17,8 @@ The proof sets up a synthetic catalog, a live advertisement and a fake App that 
 - `work.turns` lists the two finished turns oldest first: the first carries the sent client id as its input and the URL in its reply, and its cursor returns only the second.
 - `work.status` reports `done` with the last reply. A receipt whose client id a step carries is `observed` with that turn's reply; any other receipt is `pending`.
 - With the advertisement removed, the conversation reads as `reply_unavailable`, and `work.status` reports that the control interface is unavailable when the test launcher fails.
+- Immediate operations after a failed launch share one launch attempt. A fresh advertisement lets the next read succeed immediately.
+- A fixture remote transport observes the default deadline for ordinary reads and the longer deadline only for reads with the Antigravity Desktop adapter.
 
 ## Attended live check
 
