@@ -16,6 +16,8 @@ export function JoinApprovePage() {
   if (listing === null) notice = 'Could not read the request. Check the connection and reload.';
   else if (listing?.kind === 'not_paired')
     notice = `This device is not paired on ${location.host}. Approve from the card on a paired browser, or run hyperneo devices approve on the daemon's machine.`;
+  else if (listing?.kind === 'refused')
+    notice = `HyperNeo refuses join approvals on ${location.host}. Open it on its HTTPS address or on the daemon's machine.`;
   else if (listing && !request)
     notice = 'This request is no longer waiting. Ask the new browser to request again.';
 

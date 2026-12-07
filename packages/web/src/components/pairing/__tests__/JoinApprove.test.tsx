@@ -119,6 +119,39 @@ describe('JoinApprovePage', () => {
     await wait();
     page.getByText('This request is no longer waiting. Ask the new browser to request again.');
   });
+
+  it('keeps the code entry after a failed approval so it can be tried again', async () => {
+    openApproveLink('req-linked');
+    const fetchMock = serve(
+      { status: 200, body: { requests: [waiting('req-linked')] } },
+      { status: 503, body: {} }
+    );
+    const page = render(<JoinApprovePage />);
+    await wait();
+    fireEvent.input(page.getByLabelText('Code shown on the new browser'), {
+      target: { value: 'ABCD' },
+    });
+    fireEvent.click(page.getByRole('button', { name: 'Approve' }));
+    await wait();
+    page.getByText('Could not approve. Check the connection and try again.');
+    fireEvent.click(page.getByRole('button', { name: 'Approve' }));
+    await wait();
+    expect(approveCalls(fetchMock)).toEqual([
+      { requestId: 'req-linked', code: 'ABCD' },
+      { requestId: 'req-linked', code: 'ABCD' },
+    ]);
+  });
+
+  it('says when this address cannot reach the join routes instead of calling the device unpaired', async () => {
+    openApproveLink('req-linked');
+    serve({ status: 403, body: { error: 'transport_refused' } });
+    const page = render(<JoinApprovePage />);
+    await wait();
+    page.getByText(
+      `HyperNeo refuses join approvals on ${location.host}. Open it on its HTTPS address or on the daemon's machine.`
+    );
+    expect(page.queryByText(/is not paired/)).toBeNull();
+  });
 });
 
 describe('JoinRequestsCard', () => {

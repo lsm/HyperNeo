@@ -45,12 +45,17 @@ export function JoinRequestEntry({ request }: { request: JoinRequest }) {
         <dt class="text-fg-muted">Time</dt>
         <dd>{timeLeft(request.expiresAt, now)}</dd>
       </dl>
-      {outcome ? (
+      {outcome && outcome !== 'failed' ? (
         <p class="text-sm" role="status">
           {OUTCOME_TEXT[outcome]}
         </p>
       ) : (
         <>
+          {outcome === 'failed' && (
+            <p class="text-sm text-danger" role="alert">
+              {OUTCOME_TEXT.failed}
+            </p>
+          )}
           <FormField label="Code shown on the new browser">
             <input
               class={formControlClass(false)}

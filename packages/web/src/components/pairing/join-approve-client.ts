@@ -6,7 +6,10 @@ export type JoinRequest = {
   address: string;
   expiresAt: number;
 };
-export type JoinListing = { kind: 'list'; requests: JoinRequest[] } | { kind: 'not_paired' };
+export type JoinListing =
+  | { kind: 'list'; requests: JoinRequest[] }
+  | { kind: 'not_paired' }
+  | { kind: 'refused' };
 export type JoinApproveOutcome = 'approved' | 'denied' | 'gone' | 'not_paired' | 'failed';
 
 type Reply = {
@@ -29,7 +32,8 @@ const postJoin = async (path: string, body: object): Promise<Reply> => {
 };
 
 export function toJoinListing(reply: Reply, now: number): JoinListing | null {
-  if (reply.status === 403) return { kind: 'not_paired' };
+  if (reply.status === 403)
+    return { kind: reply.body.error === 'transport_refused' ? 'refused' : 'not_paired' };
   if (reply.status !== 200 || !Array.isArray(reply.body.requests)) return null;
   return {
     kind: 'list',
