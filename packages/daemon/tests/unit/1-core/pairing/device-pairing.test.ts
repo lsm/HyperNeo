@@ -1,5 +1,6 @@
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createPairWaits } from '../../../../src/lib/pairing/pair-waits.ts';
+import { createDeviceRenameOperation } from '../../../../src/lib/pairing/device-rename.ts';
 import { describe, expect, test } from 'bun:test';
 import { createPairingLimiter } from '../../../../src/lib/pairing/pairing-limiter.ts';
 import { createPairRoute } from '../../../../src/lib/pairing/pair-route.ts';
@@ -31,13 +32,16 @@ function setup(start = 1_000_000) {
   const limiter = createPairingLimiter();
   const route = createPairRoute({ waits: createPairWaits(), repo, limiter, now: clock.now });
   const revoked: string[] = [];
-  const ops = createDevicePairingOperations({
-    waits: createPairWaits(),
-    repo: () => repo,
-    limiter,
-    now: clock.now,
-    revoked: (deviceId) => revoked.push(deviceId),
-  });
+  const ops = [
+    ...createDevicePairingOperations({
+      waits: createPairWaits(),
+      repo: () => repo,
+      limiter,
+      now: clock.now,
+      revoked: (deviceId) => revoked.push(deviceId),
+    }),
+    createDeviceRenameOperation(() => db),
+  ];
   const call = (name: string, input: unknown, caller: OperationCaller) => {
     const op = ops.find((item) => item.name === name)!;
     return op.execute(op.inputSchema.parse(input), caller) as Promise<Record<string, any>>;
@@ -65,6 +69,46 @@ const door: OperationCaller = { source: 'mcp', principal: 'session-door', sessio
 const agent: OperationCaller = { source: 'mcp', sessionId: 'neo:root', role: 'neo' };
 
 describe('device pairing', () => {
+  test('a paired human can rename only their current device', async () => {
+    const { db, call, pair } = setup();
+    try {
+      const first = await call('device.pair.create', { kind: 'human' }, door);
+      const browser = await pair(first.code, 'Browser');
+      const current = pairedHuman(browser.body.deviceId);
+      const next = await call('device.pair.create', { kind: 'human' }, current);
+      const phone = await pair(next.code, 'Phone');
+
+      for (const caller of [door, human, agent]) {
+        expect(await call('device.rename', { name: 'Other device' }, caller)).toMatchObject({
+          ok: false,
+        });
+      }
+      await expect(
+        Promise.resolve().then(() =>
+          call('device.rename', { name: 'Other device', deviceId: phone.body.deviceId }, current)
+        )
+      ).rejects.toThrow();
+      expect(await call('device.rename', { name: '  Work browser  ' }, current)).toEqual({
+        ok: true,
+      });
+      expect((await call('device.list', {}, current)).devices).toEqual([
+        expect.objectContaining({ name: 'Work browser', current: true }),
+        expect.objectContaining({ name: 'Phone', current: false }),
+      ]);
+
+      await call('device.revoke', { deviceId: browser.body.deviceId }, door);
+      expect(await call('device.rename', { name: 'Revoked browser' }, current)).toMatchObject({
+        ok: false,
+      });
+      const listed = await call('device.list', {}, pairedHuman(phone.body.deviceId));
+      expect(listed.devices).toContainEqual(
+        expect.objectContaining({ id: browser.body.deviceId, name: 'Work browser' })
+      );
+    } finally {
+      db.close();
+    }
+  });
+
   test('an agent code cannot use the first-human pairing bootstrap', async () => {
     const { db, call } = setup();
     try {

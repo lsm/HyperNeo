@@ -27,6 +27,7 @@ import { peerReads, peerWrites } from '../repositories/neo-peer-repository.ts';
 import {
   pairingRequestReads,
   pairingRequestWrites,
+  renameDeviceWrite,
 } from '../repositories/pairing-request-repository.ts';
 import { neoStallReminderWrite } from '../repositories/neo-stall-reminder-write.ts';
 import { neoCardActionWrites } from '../repositories/neo-card-action-worker.ts';
@@ -430,6 +431,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     peerWrites,
     pairingRequestReads,
     pairingRequestWrites,
+    renameDeviceWrite,
     googleConnectionReads,
     googleConnectionWrites,
     enqueueSessionDelivery,

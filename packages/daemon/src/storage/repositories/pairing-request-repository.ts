@@ -1,7 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { DevicePairingRepository } from './device-pairing-repository.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { isLocalUser } from '../../lib/operations/caller.ts';
+import type { OperationCaller } from '../../lib/operations/registry.ts';
 import {
   decidePairingComplete,
   verifyBoundCancel,
@@ -407,3 +410,44 @@ export const pairingRequestWrites = defineRepositoryOp(
     'grantSetupDevice',
   ] as const
 );
+
+type RenameCaller = Pick<OperationCaller, 'source' | 'principal' | 'device'>;
+type RenameReceipt = { ok: true } | { ok: false; reason: string };
+
+const renameRefused = {
+  ok: false as const,
+  reason: 'not_paired: rename this device from a paired phone or browser.',
+};
+
+const renameDevice = (superpipe({})('device.rename') as PipelineAPI)
+  .input(['db', 'name', 'caller'])
+  .pipe(
+    (caller: RenameCaller) =>
+      isLocalUser(caller) && caller.device?.kind === 'human'
+        ? { value: caller.device.deviceId }
+        : { reason: renameRefused },
+    'caller',
+    'result:renamed'
+  )
+  .pipe(
+    (db: Database, name: string, deviceId: string) =>
+      db
+        .prepare(
+          "UPDATE paired_devices SET name = ? WHERE id = ? AND kind = 'human' AND revoked_at IS NULL"
+        )
+        .run(name, deviceId).changes > 0,
+    ['db', 'name', 'renamed'],
+    'updated'
+  )
+  .pipe(
+    (updated: boolean): RenameReceipt => (updated ? { ok: true } : renameRefused),
+    'updated',
+    'renamed'
+  )
+  .end('renamed') as (db: Database, name: string, caller: RenameCaller) => RenameReceipt;
+
+export const renameDeviceWrite = defineDbOp({
+  name: 'device.rename',
+  mode: 'write',
+  run: (db, input: RenameCaller & { name: string }) => renameDevice(db, input.name, input),
+});
