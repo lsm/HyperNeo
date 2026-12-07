@@ -52,7 +52,7 @@ The upgrade attaches `{deviceId, kind}` to the connection. `CallContext` carries
 | --- | --- | --- |
 | human | `local` | everything, as today |
 | relay | `relay` | read subscriptions plus the operations the push relay reads: `neo.snapshot`, `neo.publication.read`, `client.list`; nothing else |
-| daemon | `peer` | the operations daemons call on each other today: `operations.list`, forwarded `message.send`, and Neo's cross-machine `work.adapters`, `work.find`, `work.queue`, `work.read`, `work.rename`, `work.send`, `work.start`, `work.status`, `work.stop`, `work.withdraw`, and forwarded `neo.session.unarchive`; nothing else |
+| daemon | `peer` | the operations daemons call on each other today: `operations.list`, forwarded `message.send`, and Neo's cross-machine `work.adapters`, `work.find`, `work.queue`, `work.read`, `work.rename`, `work.send`, `work.start`, `work.status`, `work.stop`, `work.withdraw`, and forwarded `neo.session.archive` and `neo.session.unarchive`; nothing else |
 
 **Pairing a new device.**
 1. A **pairing code** is created only from an already trusted place:

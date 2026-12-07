@@ -147,6 +147,7 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
   daemon: new Set([
     'operations.list',
     'message.send',
+    'neo.session.archive',
     'neo.session.unarchive',
     'work.adapters',
     'work.find',

@@ -107,6 +107,10 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
       GIT_COMMITTER_EMAIL: 'proof@example.com',
     },
   });
+  const origin = join(run, 'origin.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'dev', origin], { cwd: run });
+  execFileSync('git', ['remote', 'add', 'origin', origin], { cwd: fixtures });
+  execFileSync('git', ['push', '-qu', 'origin', 'dev'], { cwd: fixtures });
   const worktree = await app.sessionManager.getWorktreeManager().createWorktree({
     sessionId: 'finished',
     repoPath: fixtures,
@@ -139,6 +143,7 @@ if (process.argv.includes('--owner')) {
   } finally {
     await owner.cleanup();
   }
+  process.exit(0);
 } else {
   const evidence: Record<string, unknown> = {};
   mkdirSync(join(run, 'evidence'));
@@ -226,6 +231,12 @@ if (process.argv.includes('--owner')) {
     evidence.lifecycle = { follow, stop, remoteControl };
     assert.deepEqual(stop, { ok: true, value: { stopped: false } });
     assert.equal((remoteControl as { reason: string }).reason, 'unsupported');
+    await assert.rejects(
+      () =>
+        remoteDaemons.invoke('paired-owner', 'neo.session.follow', { session: ref('finished') }),
+      /Operation neo.session.follow is not available to a paired daemon device/
+    );
+    evidence.directPeerFollow = 'forbidden';
 
     const archived = await archive('finished');
     assert(archived.ok && archived.value.archived, JSON.stringify(archived));
@@ -258,11 +269,14 @@ if (process.argv.includes('--owner')) {
     );
   } finally {
     try {
+      remoteDaemons.forget('paired-owner');
       await Promise.all([client.close(), local?.close(), owner?.close()]);
       await caller?.cleanup();
     } finally {
       child.kill('SIGTERM');
+      const deadline = setTimeout(() => child.kill('SIGKILL'), 10_000);
       const exit = await exited;
+      clearTimeout(deadline);
       evidence.ownerExit = exit;
       writeFileSync(join(run, 'evidence/archive.json'), JSON.stringify(evidence, null, 2));
       assert.equal(exit, 0, 'Owner daemon did not stop cleanly');
