@@ -10,6 +10,13 @@ function setupNotice(status: number): string | null {
   return 'Could not finish setup. Check the connection and open the setup link again.';
 }
 
+export type SetupRefusal = { notice: string; hasOwner: boolean };
+
+function setupRefusal(status: number): SetupRefusal | null {
+  const notice = setupNotice(status);
+  return notice ? { notice, hasOwner: status === 409 } : null;
+}
+
 export const redeemSetupLink = (superpipe({})('redeem-setup-link') as PipelineAPI)
   .input(['token'])
   .pipe(
@@ -25,8 +32,8 @@ export const redeemSetupLink = (superpipe({})('redeem-setup-link') as PipelineAP
     'token',
     'status'
   )
-  .pipe(setupNotice, 'status', 'notice')
-  .endAsync('notice') as (token: string) => Promise<string | null>;
+  .pipe(setupRefusal, 'status', 'refusal')
+  .endAsync('refusal') as (token: string) => Promise<SetupRefusal | null>;
 
 type RenameResult = { ok: true } | { ok: false; reason: string };
 

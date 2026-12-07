@@ -12,11 +12,20 @@ bash .claude/skills/verify/resource-check.sh
 RUN=$(mktemp -d "${TMPDIR:-/tmp}/browser-join-web.XXXXXX")
 PID=
 cleanup() {
+  local status=$?
+  trap - EXIT
   if [ -n "$PID" ]; then
     kill "$PID" 2>/dev/null || true
     wait "$PID" 2>/dev/null || true
   fi
+  shopt -s nullglob
+  local logs=("$RUN/"*.log)
+  if [ "${#logs[@]}" -gt 0 ] && ! cp "${logs[@]}" "$SHOTS/"; then
+    echo "Could not save browser join logs. Run retained at $RUN" >&2
+    exit 1
+  fi
   rm -rf "$RUN"
+  exit "$status"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -29,7 +38,7 @@ ENV=(env -i HOME="$RUN/home" PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin:
 PID=$!
 for _ in $(seq 1 30); do
   if curl -fs -o /dev/null "http://127.0.0.1:$PORT/"; then break; fi
-  if ! kill -0 "$PID" 2>/dev/null; then cat "$RUN/daemon.log"; exit 1; fi
+  if ! kill -0 "$PID" 2>/dev/null; then echo "Browser join daemon stopped before becoming ready" >&2; exit 1; fi
   sleep 1
 done
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=browser-join.test \

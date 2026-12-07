@@ -25,7 +25,7 @@ function approvalQr(origin: string, requestId: string) {
   return qr.createDataURL(5);
 }
 
-export function BrowserJoinPage() {
+export function BrowserJoinPage({ setupNotice }: { setupNotice?: string }) {
   const { hostname, protocol, origin, pathname } = location;
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(hostname);
   const transportAllowed = protocol === 'https:' || loopback;
@@ -133,6 +133,7 @@ export function BrowserJoinPage() {
           </>
         ) : (
           <>
+            {setupNotice && !busy && !outcome && <p>{setupNotice}</p>}
             {notice && <p role="status">{notice}</p>}
             {supported && outcome !== 'transport_refused' && (
               <Button fullWidth loading={busy} onClick={() => void ask()}>

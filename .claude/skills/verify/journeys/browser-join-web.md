@@ -10,10 +10,11 @@ bash .claude/skills/verify/browser-join-web.sh 9488 /absolute/screenshot-directo
 
 Use `VERIFY_BROWSER` for an installed Chrome if Playwright's Chromium is absent.
 The script starts an isolated daemon and stops it on exit. It uses a fresh HOME,
-data dir and database, with no provider credentials.
+data dir and database, with no provider credentials. It saves the daemon and
+certificate generation logs alongside the screenshots, including on failure.
 
-The first-device browser receives setup instructions. After owner setup, loading
-the page creates no join. A click sends a raw Ed25519 public key and shows a match
+The first-device browser receives setup instructions. Reopening a used owner
+setup link leads to Request to join. Loading the join page creates no request. A click sends a raw Ed25519 public key and shows a match
 code and a running countdown. The Ed25519 private key stays non-extractable.
 Loopback shows no QR. A wrong code makes the new
 browser offer Request again. A correct code on the paired browser's card signs

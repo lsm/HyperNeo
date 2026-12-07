@@ -52,6 +52,7 @@ const open = async (context, path = '/', origin = base, withClock = false) => {
   await page.goto(origin + path);
   return page;
 };
+let setupToken;
 try {
   const context = await browser.newContext({ viewport: { width: 920, height: 720 } });
   const page = await open(context);
@@ -66,11 +67,18 @@ try {
   await snap(page, 'first-device');
 
   const owner = await browser.newContext();
+  setupToken = readFileSync(`${run}/data/setup-token`, 'utf8').trim();
   const setup = await owner.request.post(base + '/setup', {
     headers: { origin: base },
-    data: { token: readFileSync(`${run}/data/setup-token`, 'utf8').trim() },
+    data: { token: setupToken },
   });
   assert.equal(setup.status(), 200, 'owner setup');
+  const replay = await open(await browser.newContext(), `/setup#${setupToken}`);
+  await replay.getByText(/already has an owner/).waitFor();
+  await replay.getByRole('button', { name: 'Request to join', exact: true }).waitFor();
+  assert.equal(new URL(replay.url()).hash, '');
+  assert.equal(await replay.getByRole('textbox', { name: 'Pairing code' }).count(), 0);
+  pass('a used first-device link opens the browser join page');
   const ownerCookie = (await owner.cookies()).find((cookie) => cookie.name === 'hyperneo_device');
   assert.ok(ownerCookie);
   const settings = JSON.parse(execFileSync('bun', [
@@ -224,6 +232,9 @@ try {
   const legacy = await open(await browser.newContext(), '/pair#EXAMPLE');
   assert.equal(await legacy.getByRole('textbox', { name: 'Pairing code' }).inputValue(), 'EXAMPLE');
   pass('existing pairing code links still open the code form');
+} catch (error) {
+  console.error(setupToken ? String(error).replaceAll(setupToken, '[setup token]') : String(error));
+  process.exitCode = 1;
 } finally {
   await browser.close();
   for (const server of servers) server.close();
