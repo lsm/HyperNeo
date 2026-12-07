@@ -26,3 +26,7 @@ should restore it. Repeated
 archive and restore requests should report no change. The ACP fixture refuses
 every native method outside initialization and listing, so any native
 mutation makes this journey fail.
+
+Repeat with `long-archive` in place of `fixture`. Archive eleven sessions
+that appear one per ACP page. The default listing should still return the
+open session on the twelfth page without marking Cursor unavailable.

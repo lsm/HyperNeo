@@ -90,22 +90,25 @@ async function listSessions(
       throw new Error('Cursor CLI does not support ACP session listing.');
     const sessions = new Map<string, Session>();
     const seenCursors = new Set<string>();
+    const remainingArchived = new Set(query.includeClosed ? [] : archived);
     let cursor: string | undefined;
-    for (let page = 0; page < MAX_PAGES; page++) {
+    let chargedPages = 0;
+    while (chargedPages < MAX_PAGES) {
       const result = SessionList.safeParse(
         await request('session/list', { cwd: query.folder, cursor })
       );
       if (!result.success) throw new Error('Cursor CLI returned invalid session metadata.');
+      let skippedNewArchive = false;
       for (const session of result.data.sessions) {
-        if (
-          sessions.has(session.sessionId) ||
-          (!query.includeClosed && archived.has(session.sessionId)) ||
-          !matches(session, query)
-        )
+        if (sessions.has(session.sessionId) || !matches(session, query)) continue;
+        if (!query.includeClosed && archived.has(session.sessionId)) {
+          if (remainingArchived.delete(session.sessionId)) skippedNewArchive = true;
           continue;
+        }
         sessions.set(session.sessionId, session);
         if (query.id || sessions.size >= query.limit) return [...sessions.values()];
       }
+      if (!skippedNewArchive) chargedPages++;
       const next = result.data.nextCursor;
       if (!next) return [...sessions.values()];
       if (seenCursors.has(next)) throw new Error('Cursor CLI repeated an ACP session cursor.');
