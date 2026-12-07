@@ -63,7 +63,7 @@ import { mirrorNeoWorkspaceProjectsAsync } from '../../neo/packs/coding/project-
 import { NeoRepository } from '../../../storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { planSessionReuse, shouldOpenReuseQuestion } from '../../neo/session-reuse.ts';
-import { neoAskInputReads } from '../../../storage/repositories/neo-ask-input-worker.ts';
+import { neoMatterInputReads } from '../../../storage/repositories/neo-matter-input-worker.ts';
 import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
 import { Logger } from '../../logger.ts';
 import { WorkDeliveryInputRepository } from '../../../storage/repositories/work-delivery-input-repository.ts';
@@ -1087,7 +1087,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       const facts =
         todoId && caller.sessionId
           ? await gatewayFor(db()).call(
-              neoAskInputReads,
+              neoMatterInputReads,
               'sessionReuseFacts',
               adapter,
               todoId,
@@ -1114,7 +1114,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         const { prefix, ...question } = plan.ask;
         const ask = (pendingReuseQuestions.get(prefix) ?? Promise.resolve()).then(async () => {
           const existing = await gatewayFor(db()).call(
-            neoAskInputReads,
+            neoMatterInputReads,
             'sessionReuseQuestionState',
             prefix
           );

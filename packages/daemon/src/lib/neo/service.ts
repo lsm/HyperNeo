@@ -2,7 +2,7 @@ import {
   neoTurnLastShown,
   neoUnresolvedHumanInputs,
 } from '../../storage/repositories/neo-turn-list-worker.ts';
-import { neoInputWords } from './input-ask.ts';
+import { neoInputWords } from './input-matter.ts';
 import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
 import { getAvailableModels } from '../model-service.ts';

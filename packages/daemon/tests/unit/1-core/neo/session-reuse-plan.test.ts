@@ -3,7 +3,7 @@ import {
   planSessionReuse,
   shouldOpenReuseQuestion,
 } from '../../../../src/lib/neo/session-reuse.ts';
-import type { SessionReuseFacts } from '../../../../src/storage/repositories/neo-ask-input-worker.ts';
+import type { SessionReuseFacts } from '../../../../src/storage/repositories/neo-matter-input-worker.ts';
 
 const facts = (saved: boolean): SessionReuseFacts => ({
   askId: 'ask-1',

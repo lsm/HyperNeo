@@ -17,6 +17,11 @@ must also enable Remote Control. `work.status` reports it on and returns a
 remote link. A second worker that starts a headless turn during the wake must
 be refused without retiring the healthy helper.
 
+The quit case stops the fixture's original worker after a bridge has been
+recorded. Expect `work.status` to still return the same bridge URL and
+`remoteControl: true`. Expect `work.remoteControl` to return `delivered: false`
+with zero new native requests.
+
 Inspect `proof.log`, `run-status.json` and `native-events.jsonl` for the
 operation results. The [replacement journey](claude-desktop-helper-replacement.md)
 checks archive and reopen through the same helper. The fixture simulates native

@@ -37,7 +37,7 @@ import {
   NeoTodoTargetSchema,
   neoTargetIdentityRefusal,
 } from './driver-work.ts';
-import { type NeoInputReads, noNeoInputReads, resolveNeoInputAsk } from './input-ask.ts';
+import { type NeoInputReads, noNeoInputReads, resolveNeoInputMatter } from './input-matter.ts';
 import {
   neoAcceptsTodoWait,
   neoTodoRepository,
@@ -874,19 +874,19 @@ export function createNeoTodoOperations(
     .input(['input', 'caller'])
     .pipe(
       (input: z.infer<typeof Add>, caller: OperationCaller) =>
-        resolveNeoInputAsk(
+        resolveNeoInputMatter(
           todos,
           inputs,
           caller,
-          { ...input, statesSourcePlan: true },
+          { ...input, matterId: input.askId, statesSourcePlan: true },
           input.title
         ),
       ['input', 'caller'],
       'binding'
     )
     .pipe(
-      (binding: Awaited<ReturnType<typeof resolveNeoInputAsk>>) =>
-        'reason' in binding ? binding : requireNeoTodoAddAsk(todos.getAsk(binding.value.askId)),
+      (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>) =>
+        'reason' in binding ? binding : requireNeoTodoAddAsk(todos.getAsk(binding.value.matterId)),
       'binding',
       'result:outcome'
     )

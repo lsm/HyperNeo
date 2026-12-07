@@ -13,7 +13,7 @@ export type NeoInputReads = {
 
 export const noNeoInputReads: NeoInputReads = { input: () => null, publication: () => null };
 
-type Binding = { value: { askId: string } } | { reason: { ok: false; reason: string } };
+type Binding = { value: { matterId: string } } | { reason: { ok: false; reason: string } };
 
 export const neoInputWords = (content: NeoConversationAsk['content']) =>
   typeof content === 'string'
@@ -24,7 +24,7 @@ export const neoInputWords = (content: NeoConversationAsk['content']) =>
         )
         .join('\n');
 
-function quotedMessageAskId(
+function quotedMessageMatterId(
   store: NeoAskTodoRepository,
   reads: NeoInputReads,
   sessionId: string,
@@ -39,7 +39,7 @@ function quotedMessageAskId(
 
 type Request = {
   input?: string;
-  askId?: string;
+  matterId?: string;
   sessionId: string;
   statesSourcePlan?: boolean;
   sourcePlan?: string | null;
@@ -49,26 +49,26 @@ const mismatch = (input: string | undefined, owner: string, target: string) =>
   `ask_mismatch: input ${input} belongs to ask ${owner}, not ${target}. Use the owning ask.`;
 const settled = 'ask_settled: this ask is no longer open. Omit askId to open a new card.';
 
-export function planNeoInputAsk(
+export function planNeoInputMatter(
   facts: {
     standaloneCardReply?: boolean;
     replyOwner: string | null;
-    originAsk: NeoAsk | null;
-    boundAsk: string | null;
+    originMatter: NeoAsk | null;
+    boundMatterId: string | null;
     target: NeoAsk | null;
   },
   request: Request
 ): Plan {
   if (facts.standaloneCardReply)
     return { refuse: 'card_reply: this message answered a card; it opens no work.' };
-  const owner = facts.replyOwner ?? facts.originAsk?.id ?? facts.boundAsk;
-  if (owner && request.askId && request.askId !== owner)
-    return { refuse: mismatch(request.input, owner, request.askId) };
-  if (!request.askId) return owner ? { use: owner } : { open: true };
+  const owner = facts.replyOwner ?? facts.originMatter?.id ?? facts.boundMatterId;
+  if (owner && request.matterId && request.matterId !== owner)
+    return { refuse: mismatch(request.input, owner, request.matterId) };
+  if (!request.matterId) return owner ? { use: owner } : { open: true };
   if (!facts.target || facts.target.sessionId !== request.sessionId)
     return { refuse: 'not_owned: this ask is unknown or belongs to another session.' };
   if (facts.target.status !== 'open') return { refuse: settled };
-  return owner ? { use: owner } : { bind: request.askId };
+  return owner ? { use: owner } : { bind: request.matterId };
 }
 
 const SOURCE_PLAN_FIXED =
@@ -86,9 +86,9 @@ function neoInputSourcePlan(plan: Plan, request: Request): Plan {
     : plan;
 }
 
-const neoInputAsk = (superpipe({})('neo.input.ask') as PipelineAPI)
+const neoInputMatter = (superpipe({})('neo.input.matter') as PipelineAPI)
   .input(['facts', 'request', 'claim'])
-  .pipe(planNeoInputAsk, ['facts', 'request'], 'plan')
+  .pipe(planNeoInputMatter, ['facts', 'request'], 'plan')
   .pipe(neoInputSourcePlan, ['plan', 'request'], 'plan')
   .pipe(
     (plan: Plan, claim: (plan: Plan) => Promise<Binding>) => claim(plan),
@@ -97,7 +97,7 @@ const neoInputAsk = (superpipe({})('neo.input.ask') as PipelineAPI)
   )
   .endAsync('binding');
 
-export async function resolveNeoInputAsk(
+export async function resolveNeoInputMatter(
   store: NeoAskTodoRepository,
   reads: NeoInputReads,
   caller: OperationCaller,
@@ -105,10 +105,10 @@ export async function resolveNeoInputAsk(
   title: string
 ): Promise<Binding> {
   if (!request.input)
-    return request.askId && request.statesSourcePlan && request.sourcePlan !== undefined
+    return request.matterId && request.statesSourcePlan && request.sourcePlan !== undefined
       ? { reason: { ok: false, reason: SOURCE_PLAN_FIXED } }
-      : request.askId
-        ? { value: { askId: request.askId } }
+      : request.matterId
+        ? { value: { matterId: request.matterId } }
         : {
             reason: {
               ok: false,
@@ -130,19 +130,19 @@ export async function resolveNeoInputAsk(
     standaloneCardReply: reply?.question?.sessionId !== undefined,
     replyOwner:
       human.replyTo?.kind === 'message'
-        ? quotedMessageAskId(store, reads, sessionId, human.replyTo)
+        ? quotedMessageMatterId(store, reads, sessionId, human.replyTo)
         : (reply?.ask?.id ?? null),
-    originAsk: store.findAsk(sessionId, messageId, null),
-    boundAsk: await store.findAskInput(sessionId, messageId),
-    target: request.askId ? store.getAsk(request.askId) : null,
+    originMatter: store.findAsk(sessionId, messageId, null),
+    boundMatterId: await store.findInputMatter(sessionId, messageId),
+    target: request.matterId ? store.getAsk(request.matterId) : null,
   };
-  return neoInputAsk(facts, { ...request, sessionId }, async (plan: Plan): Promise<Binding> => {
+  return neoInputMatter(facts, { ...request, sessionId }, async (plan: Plan): Promise<Binding> => {
     if ('refuse' in plan) return { reason: { ok: false, reason: plan.refuse } };
-    if ('use' in plan) return { value: { askId: plan.use } };
-    const winner = await store.claimNeoInputAsk({
+    if ('use' in plan) return { value: { matterId: plan.use } };
+    const winner = await store.claimNeoInputMatter({
       sessionId,
       messageId,
-      ...('bind' in plan ? { askId: plan.bind } : {}),
+      ...('bind' in plan ? { matterId: plan.bind } : {}),
       title:
         title
           .split('\n')[0]
@@ -155,6 +155,6 @@ export async function resolveNeoInputAsk(
     if (typeof winner !== 'string') return { reason: { ok: false, reason: winner.reason } };
     if ('bind' in plan && winner !== plan.bind)
       return { reason: { ok: false, reason: mismatch(request.input, winner, plan.bind) } };
-    return { value: { askId: winner } };
+    return { value: { matterId: winner } };
   }) as Promise<Binding>;
 }
