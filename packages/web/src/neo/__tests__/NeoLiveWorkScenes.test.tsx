@@ -140,7 +140,7 @@ describe('Work search input and retry', () => {
         const dialog = await screen.findByRole('dialog', {
           name: state === 'answered' ? 'Answered' : 'No longer needed',
         });
-        expect(within(dialog).getByText(question.text)).toBeTruthy();
+        expect(await within(dialog).findByText(question.text)).toBeTruthy();
         expect(within(dialog).getByText(answer)).toBeTruthy();
         expect(within(dialog).queryByRole('button', { name: 'Keep preference' })).toBeNull();
       }

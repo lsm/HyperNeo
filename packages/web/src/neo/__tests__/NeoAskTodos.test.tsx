@@ -1315,7 +1315,7 @@ describe('NeoAskTodos', () => {
       fireEvent.click(app.getByRole('menuitem', { name: '标记做完' }));
       await waitFor(() =>
         expect(app.getByRole('alert').textContent).toContain(
-          failure instanceof Error ? failure.message : '请求没能关闭，请重试。'
+          failure instanceof Error ? failure.message : '事项没能关闭，请重试。'
         )
       );
       await waitFor(() => expect(app.queryByRole('menu')).toBeNull());
