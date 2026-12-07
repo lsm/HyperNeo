@@ -3,7 +3,7 @@ import { buildFtsQuery, buildShortSearchPattern } from './message-search.ts';
 export type NeoCardSearchField = 'title' | 'meta' | 'body';
 
 export interface NeoCardSearchHit {
-  askId: string;
+  askId: string | null;
   todoId: string | null;
   questionId: string | null;
   field: NeoCardSearchField;
@@ -25,7 +25,7 @@ const SNIPPET_TOKENS = 36;
 
 interface HitRow {
   source: 'ask' | 'todo' | 'question';
-  ask_id: string;
+  ask_id: string | null;
   entity_id: string;
   score: number;
   title_match: number;
@@ -58,13 +58,15 @@ export function searchNeoCards(
   read: (sql: string, bindings: readonly (string | number)[]) => unknown[],
   query: string,
   cursor?: string,
-  limit?: number
+  limit?: number,
+  includeStandalone = false
 ): NeoCardSearchPage {
   const bounded = Math.min(Math.max(limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
   const offset = Math.max(Number.parseInt(cursor ?? '0', 10) || 0, 0);
   const ftsQuery = buildFtsQuery(query);
   const short = !ftsQuery && buildShortSearchPattern(query);
   if (!ftsQuery && !short) return { results: [], nextCursor: null };
+  const attachedOnly = includeStandalone ? '' : 'c.ask_id IS NOT NULL AND ';
   const rows = read(
     short
       ? `SELECT c.source, c.ask_id, c.entity_id, 0 AS score,
@@ -75,7 +77,7 @@ export function searchNeoCards(
         substr(c.meta, max(1, instr(lower(c.meta), lower(?2)) - 40), 160) AS meta_snippet,
         substr(c.body, max(1, instr(lower(c.body), lower(?2)) - 40), 160) AS body_snippet
       FROM neo_card_search_content c
-      WHERE c.ask_id IS NOT NULL AND (c.title LIKE ?1 ESCAPE '\\' OR c.meta LIKE ?1 ESCAPE '\\' OR c.body LIKE ?1 ESCAPE '\\')
+      WHERE ${attachedOnly}(c.title LIKE ?1 ESCAPE '\\' OR c.meta LIKE ?1 ESCAPE '\\' OR c.body LIKE ?1 ESCAPE '\\')
       ORDER BY c.updated_at DESC, c.id LIMIT ?3 OFFSET ?4`
       : `SELECT c.source AS source, c.ask_id AS ask_id, c.entity_id AS entity_id,
         bm25(neo_card_search_fts, ${TITLE_WEIGHT}, ${META_WEIGHT}, ${BODY_WEIGHT}) AS score,
@@ -87,7 +89,7 @@ export function searchNeoCards(
         snippet(neo_card_search_fts, 2, '', '', '…', ${SNIPPET_TOKENS}) AS body_snippet
       FROM neo_card_search_fts
       JOIN neo_card_search_content c ON c.id = neo_card_search_fts.rowid
-      WHERE c.ask_id IS NOT NULL AND neo_card_search_fts MATCH ?
+      WHERE ${attachedOnly}neo_card_search_fts MATCH ?
       ORDER BY score, c.id
       LIMIT ? OFFSET ?`,
     short ? [short, query.trim(), bounded + 1, offset] : [ftsQuery, bounded + 1, offset]

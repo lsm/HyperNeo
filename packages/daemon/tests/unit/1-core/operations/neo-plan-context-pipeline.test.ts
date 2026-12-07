@@ -58,7 +58,7 @@ describe('neo.plan.context', () => {
     }, 1);
     const full = await context('startup');
     for (const ask of asks) expect(full).toContain(`Ask ${ask.id} `);
-    expect(full).toContain('neo.ask.read ask-0');
+    expect(full).toContain('neo.matter.read ask-0');
     fail = true;
     await expect(context('prompt')).rejects.toThrow('Synthetic read failed');
     fail = false;

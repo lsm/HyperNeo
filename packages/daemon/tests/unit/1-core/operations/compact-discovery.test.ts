@@ -160,8 +160,6 @@ describe('Neo compact prefix discovery', () => {
   });
   test('prefix pages contain at most twenty stable names and a continuation cursor', async () => {
     const names = [
-      'neo.ask.doneTodos',
-      'neo.ask.history',
       'neo.coding.assign',
       'neo.coding.merge.human',
       'neo.coding.merge.prepare',
@@ -176,6 +174,8 @@ describe('Neo compact prefix discovery', () => {
       'neo.home.init',
       'neo.home.read',
       'neo.home.save',
+      'neo.matter.doneTodos',
+      'neo.matter.history',
       'neo.pack.read',
       'neo.peer.accept',
       'neo.peer.invite',

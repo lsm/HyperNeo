@@ -219,14 +219,21 @@ import mdToolSessionMute from './neo/tools/neo.session.mute.md' with { type: 'te
 import mdToolSessionTrack from './neo/tools/neo.session.track.md' with { type: 'text' };
 import mdToolPackRead from './neo/tools/neo.pack.read.md' with { type: 'text' };
 import mdToolAskHistory from './neo/tools/neo.ask.history.md' with { type: 'text' };
+import mdToolMatterHistory from './neo/tools/neo.matter.history.md' with { type: 'text' };
 import mdToolSnapshot from './neo/tools/neo.snapshot.md' with { type: 'text' };
 import mdToolProjectSave from './neo/tools/neo.project.save.md' with { type: 'text' };
 import mdToolAskDoneTodos from './neo/tools/neo.ask.doneTodos.md' with { type: 'text' };
+import mdToolMatterDoneTodos from './neo/tools/neo.matter.doneTodos.md' with { type: 'text' };
 import mdToolAskRead from './neo/tools/neo.ask.read.md' with { type: 'text' };
+import mdToolMatterRead from './neo/tools/neo.matter.read.md' with { type: 'text' };
 import mdToolAskPropose from './neo/tools/neo.ask.propose.md' with { type: 'text' };
+import mdToolMatterPropose from './neo/tools/neo.matter.propose.md' with { type: 'text' };
 import mdToolAskOutcome from './neo/tools/neo.ask.outcome.md' with { type: 'text' };
+import mdToolMatterOutcome from './neo/tools/neo.matter.outcome.md' with { type: 'text' };
 import mdToolAskTopic from './neo/tools/neo.ask.topic.md' with { type: 'text' };
+import mdToolMatterTopic from './neo/tools/neo.matter.topic.md' with { type: 'text' };
 import mdToolAskSettle from './neo/tools/neo.ask.settle.md' with { type: 'text' };
+import mdToolMatterSettle from './neo/tools/neo.matter.settle.md' with { type: 'text' };
 import mdToolTopicMerge from './neo/tools/neo.topic.merge.md' with { type: 'text' };
 import mdToolConversationAsksRead from './neo/tools/neo.conversation.asks.read.md' with {
   type: 'text',
@@ -261,6 +268,7 @@ import mdToolPackPreferencesGet from './neo/tools/pack.preferences.get.md' with 
 import mdToolPackPreferencesList from './neo/tools/pack.preferences.list.md' with { type: 'text' };
 import mdToolPackPreferencesSet from './neo/tools/pack.preferences.set.md' with { type: 'text' };
 import mdToolAskSearch from './neo/tools/neo.ask.search.md' with { type: 'text' };
+import mdToolMatterSearch from './neo/tools/neo.matter.search.md' with { type: 'text' };
 import mdToolCodingAssign from './neo/tools/neo.coding.assign.md' with { type: 'text' };
 import mdToolCodingMergeHuman from './neo/tools/neo.coding.merge.human.md' with { type: 'text' };
 import mdToolCodingMergePrepare from './neo/tools/neo.coding.merge.prepare.md' with {
@@ -725,14 +733,21 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.session.track.md': mdToolSessionTrack,
     'neo/tools/neo.pack.read.md': mdToolPackRead,
     'neo/tools/neo.ask.history.md': mdToolAskHistory,
+    'neo/tools/neo.matter.history.md': mdToolMatterHistory,
     'neo/tools/neo.snapshot.md': mdToolSnapshot,
     'neo/tools/neo.project.save.md': mdToolProjectSave,
     'neo/tools/neo.ask.doneTodos.md': mdToolAskDoneTodos,
+    'neo/tools/neo.matter.doneTodos.md': mdToolMatterDoneTodos,
     'neo/tools/neo.ask.read.md': mdToolAskRead,
+    'neo/tools/neo.matter.read.md': mdToolMatterRead,
     'neo/tools/neo.ask.propose.md': mdToolAskPropose,
+    'neo/tools/neo.matter.propose.md': mdToolMatterPropose,
     'neo/tools/neo.ask.outcome.md': mdToolAskOutcome,
+    'neo/tools/neo.matter.outcome.md': mdToolMatterOutcome,
     'neo/tools/neo.ask.topic.md': mdToolAskTopic,
+    'neo/tools/neo.matter.topic.md': mdToolMatterTopic,
     'neo/tools/neo.ask.settle.md': mdToolAskSettle,
+    'neo/tools/neo.matter.settle.md': mdToolMatterSettle,
     'neo/tools/neo.topic.merge.md': mdToolTopicMerge,
     'neo/tools/neo.conversation.asks.read.md': mdToolConversationAsksRead,
     'neo/tools/neo.conversation.image.read.md': mdToolConversationImageRead,
@@ -759,6 +774,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/pack.preferences.list.md': mdToolPackPreferencesList,
     'neo/tools/pack.preferences.set.md': mdToolPackPreferencesSet,
     'neo/tools/neo.ask.search.md': mdToolAskSearch,
+    'neo/tools/neo.matter.search.md': mdToolMatterSearch,
     'neo/tools/neo.coding.assign.md': mdToolCodingAssign,
     'neo/tools/neo.coding.merge.human.md': mdToolCodingMergeHuman,
     'neo/tools/neo.coding.merge.prepare.md': mdToolCodingMergePrepare,

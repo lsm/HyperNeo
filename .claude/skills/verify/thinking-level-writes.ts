@@ -131,12 +131,12 @@ try {
 
   const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: root.sessionId, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) => JSON.parse((await mcp({ name, input })).content[0].text);
-  const opened = await fromNeo('neo.ask.propose', { title: 'Thinking settings', sourcePlan: null, request: 'Verify saved todo efforts.' });
+  const opened = await fromNeo('neo.matter.propose', { title: 'Thinking settings', sourcePlan: null, request: 'Verify saved todo efforts.' });
   assert(opened.ok, JSON.stringify(opened));
   assert.equal((await invoke<{ ok: boolean }>('neo.question.answer', {
-    questionId: proposalQuestionId(opened.ask.id), answer: 'yes',
+    questionId: proposalQuestionId(opened.matter.id), answer: 'yes',
   })).ok, true);
-  const draft = { askId: opened.ask.id, title: 'Verify a queued worker', plan: false, after: [], instruction: 'Read the saved effort.',
+  const draft = { askId: opened.matter.id, title: 'Verify a queued worker', plan: false, after: [], instruction: 'Read the saved effort.',
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'done') } } };
   const prerequisite = await fromNeo('neo.todo.add', { ...draft, title: 'Hold the synthetic worker' });
   assert(prerequisite.ok && prerequisite.todo, JSON.stringify(prerequisite));

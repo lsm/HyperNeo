@@ -120,7 +120,9 @@ export function fitNeoPlanLines(lines: readonly NeoPlanLine[], budget: number): 
       return {
         ...line,
         omitted,
-        text: omitted ? `${line.text} (Steps omitted; use neo.ask.read ${line.askId}.)` : line.text,
+        text: omitted
+          ? `${line.text} (Steps omitted; use neo.matter.read ${line.askId}.)`
+          : line.text,
       };
     });
 }

@@ -1,3 +1,4 @@
+import { matterSchema, toMatter } from './matter-operation.ts';
 import { proposalCardRecord, proposalQuestionId } from './proposal.ts';
 import { humanCardTooLong, openHumanCard, requireHumanCard } from './human-card.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
@@ -11,6 +12,7 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import {
   defineOperation,
+  defineRpcAlias,
   isAgentSessionCaller,
   type OperationCaller,
 } from '../operations/registry.ts';
@@ -182,7 +184,7 @@ export function createNeoAskRecordOperations(
 ) {
   const present = async (result: AskReceipt | Rejection) =>
     result.ok ? { ...result, todos: await project(result.todos) } : result;
-  const open = (superpipe({})('neo.ask.propose') as PipelineAPI)
+  const open = (superpipe({})('neo.matter.propose') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe((caller: OperationCaller) => requireAskSession(caller), 'caller', 'result:outcome')
     .pipe(
@@ -483,7 +485,7 @@ export function createNeoAskRecordOperations(
     caller: OperationCaller
   ) => Promise<AskReceipt | Rejection>;
 
-  const recordOutcome = (superpipe({})('neo.ask.outcome') as PipelineAPI)
+  const recordOutcome = (superpipe({})('neo.matter.outcome') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
       (caller: OperationCaller) =>
@@ -535,7 +537,7 @@ export function createNeoAskRecordOperations(
     caller: OperationCaller
   ) => AskReceipt | Rejection;
 
-  const setTopic = (superpipe({})('neo.ask.topic') as PipelineAPI)
+  const setTopic = (superpipe({})('neo.matter.topic') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
       (caller: OperationCaller) => requireNeoAskSession(caller, isNeoSession),
@@ -588,7 +590,7 @@ export function createNeoAskRecordOperations(
 
   const refKey = (ref: WorkRef | null) =>
     ref ? JSON.stringify([ref.adapter, ref.id, ref.daemon ?? null]) : null;
-  const settle = (superpipe({})('neo.ask.settle') as PipelineAPI)
+  const settle = (superpipe({})('neo.matter.settle') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
       async (input: z.infer<typeof Settle>) => {
@@ -670,8 +672,8 @@ export function createNeoAskRecordOperations(
     caller: OperationCaller
   ) => Promise<AskReceipt | Rejection>;
 
-  return [
-    defineOperation({
+  const [legacyPropose, legacyOutcome, legacyTopic, legacySettle, merge] = [
+    defineRpcAlias({
       name: 'neo.ask.propose',
       description: neoToolDescription('neo.ask.propose'),
       inputSchema: Open,
@@ -682,7 +684,7 @@ export function createNeoAskRecordOperations(
       },
       execute: async (input, caller) => present(await open(input, caller)),
     }),
-    defineOperation({
+    defineRpcAlias({
       name: 'neo.ask.outcome',
       description: neoToolDescription('neo.ask.outcome'),
       inputSchema: Outcome,
@@ -690,7 +692,7 @@ export function createNeoAskRecordOperations(
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async (input, caller) => present(recordOutcome(input, caller)),
     }),
-    defineOperation({
+    defineRpcAlias({
       name: 'neo.ask.topic',
       description: neoToolDescription('neo.ask.topic'),
       inputSchema: TopicInput,
@@ -698,7 +700,7 @@ export function createNeoAskRecordOperations(
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async (input, caller) => present(setTopic(input, caller)),
     }),
-    defineOperation({
+    defineRpcAlias({
       name: 'neo.ask.settle',
       description: neoToolDescription('neo.ask.settle'),
       inputSchema: Settle,
@@ -714,5 +716,47 @@ export function createNeoAskRecordOperations(
       policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async (input, caller) => mergeTopic(input, caller),
     }),
+  ] as const;
+  return [
+    legacyPropose,
+    defineOperation({
+      name: 'neo.matter.propose',
+      description: neoToolDescription('neo.matter.propose'),
+      inputSchema: Open,
+      resultSchema: matterSchema(AskResult),
+      policy: legacyPropose.policy,
+      execute: async (input, caller) => toMatter(await present(await open(input, caller))),
+    }),
+    legacyOutcome,
+    defineOperation({
+      name: 'neo.matter.outcome',
+      description: neoToolDescription('neo.matter.outcome'),
+      inputSchema: Outcome.omit({ askId: true }).extend({ matterId: Text }),
+      resultSchema: matterSchema(AskResult),
+      policy: legacyOutcome.policy,
+      execute: async ({ matterId, ...input }, caller) =>
+        toMatter(await present(await recordOutcome({ ...input, askId: matterId }, caller))),
+    }),
+    legacyTopic,
+    defineOperation({
+      name: 'neo.matter.topic',
+      description: neoToolDescription('neo.matter.topic'),
+      inputSchema: TopicInput.omit({ askId: true }).extend({ matterId: Text }),
+      resultSchema: matterSchema(AskResult),
+      policy: legacyTopic.policy,
+      execute: async ({ matterId, ...input }, caller) =>
+        toMatter(await present(await setTopic({ ...input, askId: matterId }, caller))),
+    }),
+    legacySettle,
+    defineOperation({
+      name: 'neo.matter.settle',
+      description: neoToolDescription('neo.matter.settle'),
+      inputSchema: Settle.omit({ askId: true }).extend({ matterId: Text }),
+      resultSchema: matterSchema(AskResult),
+      policy: legacySettle.policy,
+      execute: async ({ matterId, ...input }, caller) =>
+        toMatter(await present(await settle({ ...input, askId: matterId }, caller))),
+    }),
+    merge,
   ];
 }

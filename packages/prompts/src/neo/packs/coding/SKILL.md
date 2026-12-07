@@ -23,7 +23,7 @@ only after the permitted merge.
 
 Example: for a parser PR followed by a caller PR, use the place from work.find:
 - Add "Extract parser" with coding pr_merged, instruction "Extract the parser and open one PR", and target {verb:"start",adapter:"codex-desktop",place}.
-- Add "Update callers" on that ask with coding pr_merged, after:[parserTodoId], instruction "Update callers and open one PR", and the same start target.
+- Add "Update callers" on that matter with coding pr_merged, after:[parserTodoId], instruction "Update callers and open one PR", and the same start target.
 - When the parser PR opens, call neo.todo.edit {todoId:parserTodoId,addUrls:["https://github.com/example/project/pull/123"]}. Its merge completes that todo and the queue starts the caller todo.
 - When the caller PR opens, call neo.todo.edit {todoId:callerTodoId,addUrls:["https://github.com/example/project/pull/124"]}.
 

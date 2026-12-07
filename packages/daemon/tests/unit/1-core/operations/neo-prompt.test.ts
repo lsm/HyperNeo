@@ -27,7 +27,7 @@ describe('root Neo system prompt', () => {
   });
   test('adds every ask step with after before the first starts', () => {
     expect(NEO_ROOT_PROMPT).toContain(
-      'Add all ask steps as todos, each with after, before the first starts.'
+      'Add all matter steps as todos, each with after, before the first starts.'
     );
   });
   test.each([false, true])(
@@ -35,7 +35,9 @@ describe('root Neo system prompt', () => {
     (enabled) => {
       const prompt = neoPrompt(enabled ? neoSettingsPackBriefs() : []);
       expect(prompt).toContain('pass input for a human request');
-      expect(prompt).toContain('For a plain follow-up to an open ask you own, also pass its askId');
+      expect(prompt).toContain(
+        'For a plain follow-up to an open matter you own, also pass its askId'
+      );
       expect(prompt).not.toContain('Human requests use input, never askId');
     }
   );
@@ -60,7 +62,7 @@ describe('root Neo system prompt', () => {
   test('tells Neo a next-step wake is its own to resolve and how to ask the human', () => {
     for (const line of [
       'You are responsible for resolving each entry',
-      'For a finished ask, write its outcome with neo.ask.settle or add its next todo',
+      'For a finished matter, write its outcome with neo.matter.settle or add its next todo',
       'When a finished todo needs follow-up work, add the follow-up as a dependent todo',
       'Run a step the human already authorized',
       'Ask with neo.question.ask only when the step needs new authority from the human or you cannot tell',
@@ -76,7 +78,7 @@ describe('root Neo system prompt', () => {
   });
 
   test('tells Neo a topic is a lasting area reused from the topic list', () => {
-    expect(NEO_ROOT_TURN_END).toContain('neo.ask.topic');
+    expect(NEO_ROOT_TURN_END).toContain('neo.matter.topic');
     expect(NEO_ROOT_TURN_END).toContain("a lasting topic in the human's language");
     expect(NEO_ROOT_TURN_END).toContain('up to 12 display cells');
     expect(NEO_ROOT_TURN_END).toContain('Count CJK, fullwidth characters and emoji as two cells.');
@@ -84,10 +86,10 @@ describe('root Neo system prompt', () => {
     expect(NEO_ROOT_TURN_END).toContain('其他');
   });
   test('non-Neo proposal callers still get topic guidance', () => {
-    expect(neoToolDescription('neo.ask.propose')).toContain('topic names a lasting area');
+    expect(neoToolDescription('neo.matter.propose')).toContain('topic names a lasting area');
   });
   test('neo.topic.merge tells Neo it rewrites the pick on every ask and leaves project topics', () => {
-    expect(neoToolDescription('neo.topic.merge')).toContain('every ask, open or settled');
+    expect(neoToolDescription('neo.topic.merge')).toContain('every matter, open or settled');
     expect(neoToolDescription('neo.topic.merge')).toContain('Project topics are never rewritten');
   });
   test('keeps the removal, wait and steering rules Neo acts on', () => {
@@ -172,14 +174,14 @@ describe('root Neo system prompt', () => {
 
   test('delivers per-todo reminder guidance while retaining the short root', () => {
     const prompt = neoPrompt([]);
-    expect(prompt).toContain('even when its ask has other work or open questions');
+    expect(prompt).toContain('even when its matter has other work or open questions');
     expect(prompt).toContain('later reminders queue as fresh-turn input every two hours');
     expect(prompt).toContain('stopping after three consumed reminders');
   });
 
   test('settle keeps unfinished asks open', () => {
-    const settle = neoToolDescription('neo.ask.settle');
-    expect(settle).toContain('while todos are unfinished (the ask stays open)');
+    const settle = neoToolDescription('neo.matter.settle');
+    expect(settle).toContain('while todos are unfinished (the matter stays open)');
     expect(settle).toContain('remove them with reasons');
     expect(settle).toContain('dropped when abandoning the request');
   });
@@ -206,10 +208,10 @@ describe('root Neo system prompt', () => {
         'sourceSession',
         'Open session',
         'focused:true',
-        'ask id',
+        'matter ID',
         'explicitly says it is settled',
         'decision, documents and PRs',
-        'neo.ask.outcome',
+        'neo.matter.outcome',
         'existing todos',
         'status only',
         'do not act, reply, forward or treat them as approval',

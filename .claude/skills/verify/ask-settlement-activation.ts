@@ -55,7 +55,7 @@ const seed=(id:string,askId:string,adopted=false)=>{
  if(adopted)sessions.bind(id,{adapter:'hyperneo',id},2);else{sessions.create(id,{verb:'send',ref:{adapter:'hyperneo',id}});sessions.recordRef(id,{adapter:'hyperneo',id},2);}sessions.recordLive(id,'running',undefined);
 };
 const card=(id:string,askId:string,todoId:string|null)=>store.askQuestion(id,askId,{kind:'reply',...(todoId?{todoId}:{}),text:'Choose first',options:null,multiple:false,yesLabel:null,noLabel:null},3);
-const reopen=async(id:string)=>{const result=await mcp({name:'neo.ask.propose',input:{title:id,sourcePlan: null, request:'Keep full work',todos:[]}});assert(!result.isError,JSON.stringify(result));return JSON.parse(result.content[0].text) as Receipt;};
+const reopen=async(id:string)=>{const result=await mcp({name:'neo.matter.propose',input:{title:id,sourcePlan: null, request:'Keep full work',todos:[]}});assert(!result.isError,JSON.stringify(result));return JSON.parse(result.content[0].text) as {ok:true;matter:NeoAsk;todos:NeoTodo[]};};
 const result:Record<string,unknown>={surface:'Real WebSocket settle/Work-card RPCs and actual agent MCP handler; scripted work.stop boundary'};
 try{
  await app.spaceRuntimeService.ready();await app.jobProcessor.stop();await transport.connect();
@@ -64,7 +64,7 @@ try{
  const unfinishedBefore=await stable('unfinished'),stopsBefore=calls.length;
  const denied=await settle('unfinished','done');assert(!denied.ok && denied.reason.startsWith('todos_unfinished:'));
  assert.deepEqual(await stable('unfinished'),unfinishedBefore);assert.equal(calls.length,stopsBefore);
- const deniedMcpReply=await mcp({name:'neo.ask.settle',input:{askId:'unfinished',status:'done',outcome:'Too soon'}});
+ const deniedMcpReply=await mcp({name:'neo.matter.settle',input:{matterId:'unfinished',status:'done',outcome:'Too soon'}});
  const deniedMcp=JSON.parse(deniedMcpReply.content[0].text);assert(!deniedMcp.ok && deniedMcp.reason.startsWith('todos_unfinished:'));
  assert.deepEqual(await stable('unfinished'),unfinishedBefore);assert.equal(calls.length,stopsBefore);result.unfinishedDoneRejectedBeforeStops=true;
  ask('atomic');seed('atomic-worker','atomic');card('atomic-card','atomic','atomic-worker');
@@ -104,9 +104,9 @@ try{
  const human=await settle('human');assert(human.ok && human.todos[0].state==='removed');result.needsHumanPreserved=true;
  ask('parent');ask('child','parent');seed('child-worker','child');card('child-card','child','child-worker');const child=await stable('child'),c=calls.length;
  const beforeReopen=notices,commandBefore=commands.length;
- const parent=await reopen('parent');assert(parent.ok && parent.ask.status==='open');assert.deepEqual(await stable('child'),child);assert.equal(calls.length,c);assert.equal(commands.length,commandBefore);
+ const parent=await reopen('parent');assert(parent.ok && parent.matter.status==='open');assert.deepEqual(await stable('child'),child);assert.equal(calls.length,c);assert.equal(commands.length,commandBefore);
  await reopen('parent');await hub.request('system.health',{});assert.equal(notices,beforeReopen);result.historicalParentStaysOpen=true;
- ask('root-work');ask('root-child','root-work');seed('root-todo','root-work');const rootNotice=notices;const rootWork=await reopen('root-work');assert(rootWork.ok && rootWork.ask.status==='open');assert.equal(store.getTodo('root-todo')!.state,'doing');await hub.request('system.health',{});assert.equal(notices,rootNotice);result.parentWorkPreserved=true;
+ ask('root-work');ask('root-child','root-work');seed('root-todo','root-work');const rootNotice=notices;const rootWork=await reopen('root-work');assert(rootWork.ok && rootWork.matter.status==='open');assert.equal(store.getTodo('root-todo')!.state,'doing');await hub.request('system.health',{});assert.equal(notices,rootNotice);result.parentWorkPreserved=true;
  assert.equal(mainSql,0);result.settlementMainSql=mainSql;result.driverOutsideTransactions=true;result.verified=true;
 }finally{
  watch=false;if(held)db.exec('ROLLBACK');off();db.prepare=prepare;gateway.call=call;gateway.onChanges=replay;await transport.close();await app.cleanup();globalThis.fetch=network;result.resourcesStopped=true;result.mainSql=mainSql;result.commands=commands;result.stopCalls=calls;

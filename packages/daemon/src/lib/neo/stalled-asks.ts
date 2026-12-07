@@ -13,7 +13,7 @@ const neoStalledAskEvent = (ask: StalledAsk): NeoAttentionEvent => ({
   subject: { type: 'ask', id: ask.id },
   since: ask.updatedAt,
   facts: {
-    text: `Ask: ${ask.title} (${ask.id})\nThis ask has nothing in progress. Add the next todo, or settle it.`,
+    text: `Matter: ${ask.title} (${ask.id})\nThis ask has nothing in progress. Add the next todo, or settle it.`,
   },
 });
 
@@ -30,7 +30,7 @@ export const neoLegacyFinishedAskUuids = ({
     neoAttentionUuid(
       { kind: 'ask.finished', subject: { type: 'ask', id }, since, facts: {} },
       step,
-      `Ask: ${title} (${id})\nAll todos are finished: write the outcome with neo.ask.settle, or add the next todo.`
+      `Matter: ${title} (${id})\nAll todos are finished: write the outcome with neo.matter.settle, or add the next todo.`
     )
   );
 

@@ -33,7 +33,7 @@ neo.open openNeo
 neo.pack.read readNeoPack
 neo.session.link linkNeoSession
 neo.front.set setNeoFront
-neo.ask.history readNeoAskHistory
+neo.matter.history readNeoAskHistory
 neo.todo.retarget retargetNeoTodo
 ROUTES
 printf 'Named Neo routes with admission first: %s/8\n' "$matched"

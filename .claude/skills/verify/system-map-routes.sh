@@ -38,7 +38,7 @@ jq -e '[.[] | select(.name == "device.revoke") | .verdict] == ["named"]' "$run/r
 bun run check:pipeline-ratchet
 jq -er '
   [
-    "neo.ask.doneTodos",
+    "neo.matter.doneTodos",
     "neo.project.save",
     "neo.conversation.read",
     "neo.project.forget",

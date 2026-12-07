@@ -6,7 +6,7 @@ import { NEO_RARE_OPERATION_NAMES } from '../packages/daemon/src/lib/operations/
 import { OPERATION_NAMES } from '../packages/shared/src/types/operation-names.ts';
 
 const SOURCE_ROOT = 'packages';
-const DEFINITION = /defineOperation\(\{\s*name:\s*'([^']+)'/g;
+const DEFINITION = /(?:defineOperation|defineRpcAlias)\(\{\s*name:\s*'([^']+)'/g;
 
 function definedNames(): Map<string, string> {
   const found = new Map<string, string>();
@@ -41,7 +41,7 @@ if (missing.length > 0) {
 }
 if (stale.length > 0) {
   console.error(
-    'Names declared in OPERATION_NAMES with no defineOperation call — ' +
+    'Names declared in OPERATION_NAMES with no operation or alias definition — ' +
       'remove them so call sites stop type-checking:'
   );
   for (const name of stale) console.error(`  ${name}`);

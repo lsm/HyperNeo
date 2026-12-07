@@ -97,7 +97,7 @@ try {
   evidence.receipts = { first, bound, reused };
   evidence.askCount = count;
   evidence.todoAskIds = [bound.todo.askId, reused.todo.askId];
-  const settled = await call('neo.ask.settle', { askId: first.todo.askId, status: 'dropped', outcome: 'Synthetic matter ended' });
+  const settled = await call('neo.matter.settle', { matterId: first.todo.askId, status: 'dropped', outcome: 'Synthetic matter ended' });
   assert(settled.ok, JSON.stringify(settled));
   const afterSettlement = await call('neo.todo.add', { plan: false, sourcePlan: null, after: [], input: follow, title: 'Check the query again', check });
   assert(afterSettlement.ok && afterSettlement.todo, JSON.stringify(afterSettlement));

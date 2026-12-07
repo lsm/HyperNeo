@@ -481,14 +481,14 @@ describe('neo.ask.propose and neo.ask.settle', () => {
         listOperationSummaries(registry, { source: 'mcp', sessionId: 'worker-1', role }).map(
           (item) => item.name
         )
-      ).toContain('neo.ask.propose');
+      ).toContain('neo.matter.propose');
     expect(
       listOperationSummaries(registry, {
         source: 'mcp',
         sessionId: 'worker-1',
         role: 'universal_read',
       }).map((item) => item.name)
-    ).not.toContain('neo.ask.outcome');
+    ).not.toContain('neo.matter.outcome');
   });
   const openPlan = async (h: ReturnType<typeof setup>, title: string) => {
     const opened = await h.legacyCall(

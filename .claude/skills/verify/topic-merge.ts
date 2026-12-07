@@ -53,11 +53,11 @@ try {
       ['c-tutor', '孩子'],
       ['d-roof', '家'],
     ]) {
-      const opened = await call('neo.ask.propose', { title, sourcePlan: null, request: 'Synthetic request', topic });
+      const opened = await call('neo.matter.propose', { title, sourcePlan: null, request: 'Synthetic request', topic });
       assert.equal(opened.ok, true);
-      ids[title] = opened.ask.id;
+      ids[title] = opened.matter.id;
     }
-    await call('neo.ask.settle', { askId: ids['b-camp'], status: 'done', outcome: 'Synthetic' });
+    await call('neo.matter.settle', { matterId: ids['b-camp'], status: 'done', outcome: 'Synthetic' });
 
     const moved = db
       .prepare("UPDATE job_queue SET run_at = 0 WHERE queue = ? AND status = 'pending'")
