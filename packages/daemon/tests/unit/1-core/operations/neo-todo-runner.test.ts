@@ -180,6 +180,7 @@ function setup(
     if (
       'latestAt' in event.facts ||
       'focused' in event.facts ||
+      typeof event.facts.wakeKey === 'string' ||
       event.facts.cardWaitProgress === true
     )
       return reports.attend(event);
@@ -2876,6 +2877,44 @@ describe('neoTurnQuestionGone', () => {
 
 describe('a todo session waiting on the human', () => {
   const warn = () => {};
+
+  test('a wait stamped zero after restart retries the durable wake without adding a mailbox entry', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      const question = {
+        id: 'codex-wait:turn',
+        at: 2_000,
+        wait: 2_000,
+        text: 'Review the Codex prompt',
+        actions: [],
+        answerInApp: true as const,
+      };
+      const event = {
+        kind: 'turn.report',
+        subject: { type: 'todo', id: todo.id },
+        since: question.at,
+        facts: { question: true, text: question.text, wakeKey: 'codex-wait:turn:2000' },
+      };
+      h.sessions.stageTurnQuestion(todo.id, question, 2_000, event);
+      await h.reports.attend(event);
+      h.setStatus({
+        ok: true,
+        value: {
+          status: 'needs_you',
+          lastActivityAt: 3_000,
+          turnQuestion: { ...question, at: 3_000, wait: 0 },
+        },
+      });
+      await h.runner.refresh(warn);
+      await h.runner.refresh(warn);
+      expect(h.events.filter(({ kind }) => kind === 'turn.report')).toEqual([event]);
+      expect(h.reports.wakes()).toEqual([event.facts.text]);
+    } finally {
+      h.db.close();
+    }
+  });
 
   test.each([false, true])(
     'tells Neo once with the link, holds sends, and clears when the session runs again (card %s)',

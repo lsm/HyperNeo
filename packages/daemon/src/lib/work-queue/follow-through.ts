@@ -64,6 +64,17 @@ function continuesIncident(prior: FollowThroughIncident, since: number) {
   return since <= prior.since || (prior.at !== undefined && since - prior.at < STEP / 2);
 }
 
+export function liveTurnQuestionStage(prior: FollowThroughIncident | null) {
+  if (prior?.turnQuestionWait === undefined) return {};
+  return {
+    turnQuestion: prior.turnQuestion,
+    turnQuestionWait: prior.turnQuestionWait,
+    turnQuestionWake: prior.turnQuestionWake,
+    turnQuestionCard: prior.turnQuestionCard,
+    workerQuestion: prior.workerQuestion,
+  };
+}
+
 function planFollowThrough(
   incident: FollowThroughIncident,
   now: number,
@@ -82,14 +93,20 @@ export function advanceFollowThrough(
   now: number,
   follow: { remind: boolean; redispatch: boolean; move: boolean }
 ) {
+  const stage = liveTurnQuestionStage(prior);
   const incident =
     prior && continuesIncident(prior, worker.since)
       ? { ...prior, nudges: Math.min(prior.nudges, 2) }
-      : { since: worker.since, nudges: 0, ...(prior?.redispatched ? { redispatched: true } : {}) };
+      : {
+          ...stage,
+          since: worker.since,
+          nudges: 0,
+          ...(prior?.redispatched ? { redispatched: true } : {}),
+        };
   const plan = worker.idle ? planFollowThrough(incident, now, follow) : null;
   const next: FollowThroughIncident =
     plan?.kind === 'redispatch'
-      ? { since: now, nudges: 0, redispatched: true }
+      ? { ...stage, since: now, nudges: 0, redispatched: true }
       : {
           ...incident,
           live: worker.live,

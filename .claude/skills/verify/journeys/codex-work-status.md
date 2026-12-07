@@ -51,7 +51,9 @@ Finally let the synced row look idle long enough for redispatch. The synthetic
 Codex peer acknowledges the stop request and still reports `needs_you`. Neo
 observes a stalled todo with its original worker. When Neo becomes available,
 refresh replays the staged wake through the unchanged worker row and relay
-still opens its linked card.
+still opens its linked card. Repeat with `--refuse-stop` after the helper path
+and a fresh evidence directory to verify the same outcome when Codex refuses
+the stop request.
 
 `codex-work-status.json` records the RPC reads, app-server traffic, attention
 outcomes and relay result. Without the due gate, Neo misses the pre-anchor wait.

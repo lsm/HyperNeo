@@ -18,7 +18,8 @@ import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts'
 import { createNeoOperations, createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
-const run = resolve(process.argv[2]);
+const run = resolve(process.argv.at(-1)!);
+const refuseStop = process.argv.includes('--refuse-stop');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -50,6 +51,7 @@ let holdResume = true;
 const held: (() => void)[] = [];
 const traffic: { from: string; method?: string; params?: unknown }[] = [];
 const sockets: WebSocket[] = [];
+let observer: WebSocket;
 const http = createServer();
 const peer = new WebSocketServer({ server: http });
 peer.on('connection', (socket) => {
@@ -57,7 +59,14 @@ peer.on('connection', (socket) => {
   socket.on('message', (bytes) => {
     const request = JSON.parse(String(bytes));
     traffic.push({ from: 'daemon', method: request.method, params: request.params });
+    if (request.method === 'thread/loaded/list') observer = socket;
     if (request.id === undefined) return;
+    if (request.method === 'turn/interrupt' && refuseStop) {
+      socket.send(JSON.stringify({
+        id: request.id, error: { code: -32000, message: 'Synthetic stop refusal' },
+      }));
+      return;
+    }
     const answer = () => {
       const result =
         request.method === 'thread/loaded/list'
@@ -89,19 +98,19 @@ async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => 
 const edge = (next: Status) => {
   status = next;
   traffic.push({ from: 'codex', method: 'thread/status/changed', params: next });
-  sockets.at(-1)!.send(
+  observer.send(
     JSON.stringify({ method: 'thread/status/changed', params: { threadId: 'synthetic', status: next } })
   );
 };
 
 const ask = (id: number, command: string) =>
-  sockets.at(-1)!.send(JSON.stringify({
+  observer.send(JSON.stringify({
     id,
     method: 'item/commandExecution/requestApproval',
     params: { threadId: 'synthetic', turnId: turn.id, command },
   }));
 const resolvePrompt = (requestId: number) =>
-  sockets.at(-1)!.send(JSON.stringify({
+  observer.send(JSON.stringify({
     method: 'serverRequest/resolved',
     params: { threadId: 'synthetic', requestId },
   }));
@@ -293,7 +302,7 @@ try {
   await neo.refreshDriverWork();
   assert.equal(mailbox().length, 1, 'the open native prompt card covers the later boundary');
   assert.equal(store.getQuestion(cardId)?.state, 'open');
-  assert.equal(wakes.filter(({ event }) => event).length, 2);
+  assert.equal(new Set(wakes.flatMap(({ event }) => event ? [event.facts.wakeKey] : [])).size, 2);
   const covered = wakes.at(-1);
   assert.deepEqual(covered?.outcome, { dropped: 'covered by card' });
   assert.equal(covered?.event?.facts.wakeKey, `${initial.id}:${latestQuestion.wait}`);
@@ -404,10 +413,11 @@ try {
   assert.deepEqual(beforeStop?.outcome, { dropped: 'no_session' });
   assert.equal(traffic.filter(({ method }) => method === 'turn/interrupt').length, 1);
   assert.equal(store.getTodo(todo.id)?.blockedBy, 'stalled');
+  assert.match(store.getTodo(todo.id)?.blockedReason ?? '', refuseStop ? /stop_failed/ : /stop_unconfirmed/);
   assert.deepEqual(todoSessions.readRef(todo.id), ref);
   recipientAvailable = true;
   await neo.refreshDriverWork();
-  assert.equal(mailbox().length, 4, 'an unconfirmed stop leaves the pending wake deliverable');
+  assert.equal(mailbox().length, 4, 'an unsuccessful stop leaves the pending wake deliverable');
   assert.deepEqual(wakes.at(-1)?.event, beforeStop?.event);
   const relay = await invokeOperation(registry, 'neo.question.ask', {
     kind: 'relay', todoId: todo.id, text: 'Review the current Codex prompt', options: [],
@@ -422,7 +432,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS: ${reads.length} RPC read pairs, four distinct wakes, relay at handoff, replay after acknowledgment and delivery failure, and replay after an unconfirmed stop.`
+    `PASS: ${reads.length} RPC read pairs, four distinct wakes, relay at handoff, replay after acknowledgment and delivery failure, and replay after ${refuseStop ? 'a refused' : 'an unconfirmed'} stop.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));

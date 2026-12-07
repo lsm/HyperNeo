@@ -18,6 +18,7 @@ import {
   withWorkerProvenance,
 } from '../drivers/worker-provenance.ts';
 import { createWorkQueue } from '../work-queue/sweep.ts';
+import { liveTurnQuestionStage } from '../work-queue/follow-through.ts';
 import {
   isNeoCardWait,
   isNeoTodoWorking,
@@ -1190,14 +1191,27 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     }
   };
 
+  type TurnQuestionNote = { event: NeoAttentionEvent; question?: WorkTurnQuestion };
   const noteTurnQuestion = (superpipe({})('neo.todo.note-turn-question') as PipelineAPI)
     .input(['todoId', 'question', 'lastInputAt'])
     .pipe(
-      (todoId: string, question: WorkTurnQuestion, lastInputAt: number | null) => {
+      (
+        todoId: string,
+        question: WorkTurnQuestion,
+        lastInputAt: number | null
+      ): { value: TurnQuestionNote } | { reason: undefined } => {
         const todo = store.getTodo(todoId);
-        if (!todo || (!isNeoTodoWorking(todo) && todo.blockedBy !== 'worker'))
-          return { reason: undefined };
+        if (!todo) return { reason: undefined };
+        const followed = isNeoTodoWorking(todo) || todo.blockedBy === 'worker';
         const incident = sessions.readNudge(todoId);
+        if (
+          (followed || todo.blockedBy === 'stalled') &&
+          question.wait !== undefined &&
+          incident?.turnQuestion === question.id &&
+          incident.turnQuestionWake
+        )
+          return { value: { event: incident.turnQuestionWake } };
+        if (!followed) return { reason: undefined };
         const due = neoTurnQuestionDue(
           question,
           {
@@ -1215,27 +1229,34 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             ? store.getQuestion(relay.cardId)
             : null;
         return {
-          value: turnQuestionEvent(todo, question, !!card && neoQuestionCoversTodo(card, todo)),
+          value: {
+            question,
+            event: turnQuestionEvent(todo, question, !!card && neoQuestionCoversTodo(card, todo)),
+          },
         };
       },
       ['todoId', 'question', 'lastInputAt'],
-      'result:event'
+      'result:note'
     )
     .pipe(
-      async (question: WorkTurnQuestion, event: NeoAttentionEvent) => {
-        if (question.wait !== undefined) return event;
+      async ({ question, event }: TurnQuestionNote) => {
+        if (!question || question.wait !== undefined) return event;
         await deps.attend(event);
         return undefined;
       },
-      ['question', 'event'],
+      'note',
       'wake'
     )
     .pipe(
-      async (todoId: string, question: WorkTurnQuestion, wake: NeoAttentionEvent | undefined) => {
-        await sessions.write('stageTurnQuestion', todoId, question, Date.now(), wake);
+      async (
+        todoId: string,
+        { question }: TurnQuestionNote,
+        wake: NeoAttentionEvent | undefined
+      ) => {
+        if (question) await sessions.write('stageTurnQuestion', todoId, question, Date.now(), wake);
         return wake;
       },
-      ['todoId', 'question', 'wake'],
+      ['todoId', 'note', 'wake'],
       'stagedWake'
     )
     .pipe(
@@ -1524,9 +1545,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     }
   };
 
-  const restartLadder = (todoId: string, now: number) => {
+  const restartLadder = (todoId: string, now: number, preserveStage = true) => {
     const prior = sessions.readNudge(todoId);
     sessions.recordNudge(todoId, {
+      ...(preserveStage && liveTurnQuestionStage(prior)),
       since: now,
       nudges: 0,
       ...(prior?.redispatched ? { redispatched: true } : {}),
@@ -1575,7 +1597,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           !store.questionAnswers.pending().some((route) => route.todoId === todo.id)
         ) {
           store.retireQuestion(card, 'The worker moved on from this question.', null, now);
-          if (incident?.turnQuestion === relay?.questionId) restartLadder(todo.id, now);
+          if (incident?.turnQuestion === relay?.questionId) restartLadder(todo.id, now, false);
           deps.changed();
           return;
         }
@@ -2381,8 +2403,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ) => {
         const key = `${kind}:${todoId}`;
         const fact = synced.get(neoWorkerKey(ref) ?? '');
-        if (!neoWorkerStatusDue(fact, statusSeen.get(key))) return;
-        if ((await read()) !== false && fact) statusSeen.set(key, fact);
+        if (kind !== 'report' && sessions.readNudge(todoId)?.turnQuestionWake) {
+          statusSeen.delete(key);
+          await read();
+        } else if (neoWorkerStatusDue(fact, statusSeen.get(key))) {
+          if ((await read()) !== false && fact) statusSeen.set(key, fact);
+        }
       };
       for (const { todoId, ref } of await sessions.read('awaitingReports')) {
         const todo = store.getTodo(todoId);
