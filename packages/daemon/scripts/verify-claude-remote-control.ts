@@ -10,9 +10,12 @@ import {
   probeClaudeRemoteControl,
 } from '../src/lib/drivers/claude-remote-control-probe.ts';
 import {
+  desktopHelperTitle,
   nextClaudeRemoteControlStep,
   planClaudeRemoteControl,
+  runClaudeRemoteControlEnsure,
 } from '../src/lib/drivers/claude-remote-control.ts';
+import reconnect from '../tests/fixtures/claude-remote-control-native/reconnect-records.json';
 import turns from '../tests/fixtures/claude-remote-control-native/turns.json';
 
 const run = process.argv.at(-1)!;
@@ -112,4 +115,63 @@ assert.deepEqual(plan, { freeSlots: [], wake: true });
 assert.deepEqual(nextClaudeRemoteControlStep('off', 'accepted', 2), { state: 'connecting' });
 console.log(
   JSON.stringify({ readRequests: reads, on, late, switches, plan, retryBudgetExhausted: true })
+);
+
+writeFileSync(
+  join(scope, 'local_helper.json'),
+  JSON.stringify({
+    ...helper,
+    title: desktopHelperTitle(helper.cliSessionId),
+  })
+);
+const targetFile = join(scope, 'local_probe.json');
+writeFileSync(targetFile, JSON.stringify({ ...record, ...reconnect['initial-on'] }));
+writeRows([]);
+const cases = ['on', 'off', 'connecting', 'reconnected'] as const;
+let sent = 0;
+const waits: number[] = [];
+const ensureDeps: ClaudeDesktopAdapterDeps = {
+  ...deps,
+  liveSessions: async () => [
+    ...live,
+    { sessionId: record.cliSessionId, owner: 'desktop', status: 'idle', pid: 2 },
+  ],
+  sleep: async (ms) => {
+    waits.push(ms);
+  },
+  sendInbox: async (id, message) => {
+    assert.equal(id, helper.cliSessionId);
+    const name = cases[sent++];
+    assert(name, 'An ensure asked for an extra native tool call');
+    assert.match(
+      message,
+      name === 'connecting' ? /set_remote_control/ : /mcp__ccd_session_mgmt__get_session/
+    );
+    if (name === 'reconnected') {
+      writeFileSync(targetFile, JSON.stringify({ ...record, ...reconnect.reconnected }));
+    }
+    const capture = turns[name];
+    writeRows(capture.rows, 'a');
+    const receipt =
+      'receipt' in capture ? capture.receipt : { executionId: id, inputId: capture.inputId };
+    return { ok: true, value: { delivered: true, receipt } };
+  },
+};
+const ensure = () => runClaudeRemoteControlEnsure(target, ensureDeps, new Map(), context);
+const first = ensure();
+assert.equal(ensure(), first);
+assert.deepEqual(await first, {
+  state: 'on',
+  delivered: false,
+  url: 'https://claude.ai/code/session_Probe1',
+});
+assert.deepEqual(await ensure(), {
+  state: 'on',
+  delivered: true,
+  url: 'https://claude.ai/code/session_Probe2',
+});
+assert.equal(sent, 4);
+assert.deepEqual(waits, [5_000]);
+console.log(
+  JSON.stringify({ nativeRequests: sent, retryWaits: waits, sameProcessReconnect: true })
 );
