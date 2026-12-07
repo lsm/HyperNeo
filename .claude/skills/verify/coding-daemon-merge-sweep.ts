@@ -269,6 +269,12 @@ try{
      assert.equal(refused.kind, 'rejected', 'reject a draft with an invalid completion check');
      assert.match(refused.reason, reason);
    }
+   const claimed = { ...draft, check: { ...draft.check, params: { urls: [url.replace('/7', '/8')] } } };
+   const duplicate = await send('codex-desktop:worker-2', [
+     claimed, { ...claimed, title: 'Duplicate PR', after: [0] },
+   ], 'Duplicate pull request ownership');
+   assert.equal(duplicate.kind, 'rejected', 'reject two draft steps that claim the same PR');
+   assert.match(duplicate.reason, /^check_refused: pr_already_tracked:/);
    assert.deepEqual((await read()).map(({ id, state }) => [id, state]), beforeReport.map(({ id, state }) => [id, state]));
    const cli = Bun.spawn([
      process.execPath, 'packages/cli/main.ts', 'send', root, '--from', 'codex-desktop:worker-2',
@@ -295,7 +301,7 @@ try{
    await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), final.map(({ id }) => id));
    assert.equal(starts.length, 2);
-   evidence.breakdown = { starts, stops, invalid, outside, stale, receipt, cliExit, build, verify, oldListenerClosed: closed, restarted: true };
+   evidence.breakdown = { starts, stops, invalid, outside, stale, duplicate, receipt, cliExit, build, verify, oldListenerClosed: closed, restarted: true };
    evidence.verified = true;
  } else if (process.argv.includes('label-invalidation-race')) {
    rejectSignoff = false;
