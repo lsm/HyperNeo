@@ -761,7 +761,7 @@ export function planNeoQuestion(
       input.replaces
     )
       return fail(
-        'design_scope_kind: a designScope card decides only the scope; leave out signoff, confirm, archive, replaces, retireWhen, multiple, details and recommended.'
+        'design_scope_kind: a designScope card decides only the scope; leave out signoff, buttonOnly (it is button-only already), confirm, archive, replaces, retireWhen, multiple, details and recommended.'
       );
   }
   if (input.buttonOnly && (signoff || input.kind === 'reply'))
