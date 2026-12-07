@@ -1180,7 +1180,7 @@ export class NeoAskTodoRepository {
     const ask = current ? this.getAsk(current.askId) : null;
     if (
       current?.state !== 'open' ||
-      ask?.status !== 'open' ||
+      (current.askId !== undefined && ask?.status !== 'open') ||
       JSON.stringify(
         current.retireWhen ?? (current.todoId ? this.getTodo(current.todoId)?.check : null)
       ) !== JSON.stringify(check)
