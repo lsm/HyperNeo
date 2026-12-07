@@ -44,8 +44,7 @@ function renderApp() {
   if (openingSetup) return render(<SetupPage />, root!);
   if (approvingJoin) return render(<JoinApprovePage />, root!);
   if (location.pathname === '/pair') {
-    const usingCode = location.hash || new URLSearchParams(location.search).has('code');
-    return render(usingCode ? <PairPage /> : <BrowserJoinPage />, root!);
+    return render(location.hash ? <PairPage /> : <BrowserJoinPage />, root!);
   }
   void fetch('/ws', { credentials: 'same-origin', cache: 'no-store' })
     .then((response) => {

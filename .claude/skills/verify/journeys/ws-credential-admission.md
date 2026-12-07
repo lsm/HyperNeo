@@ -23,8 +23,8 @@ credentials are used. It preserves only statuses and boolean outcomes:
 - A random peer credential is unknown to device authentication and cannot open WS.
 - No token is written to proof output; sockets and daemon close before cleanup.
 
-The web entry checks GET /ws using its existing cookie and renders PairPage on
-401. Device pairing's browser journey covers the real PairPage interaction.
+The web entry checks GET /ws using its existing cookie and shows Request to join
+on 401. The browser join journey covers the real page interaction.
 This proof does not claim an attended phone or browser visual acceptance.
 
 Credential startup regressions are in

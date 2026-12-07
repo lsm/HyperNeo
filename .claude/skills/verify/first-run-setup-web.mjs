@@ -101,8 +101,8 @@ try {
         : 'This HyperNeo already has an owner. Ask them to allow this browser.'
     )
     .waitFor();
-  if (later) await replay.getByRole('textbox', { name: 'Pairing code' }).waitFor();
-  else await replay.getByRole('button', { name: 'Request to join', exact: true }).waitFor();
+  await replay.getByRole('button', { name: 'Request to join', exact: true }).waitFor();
+  assert.equal(await replay.getByRole('textbox', { name: 'Pairing code' }).count(), 0);
   assert.equal(new URL(replay.url()).pathname, '/pair');
   assert.equal(new URL(replay.url()).hash.length, 0);
   assert(!(await replayContext.cookies()).some((cookie) => cookie.name === 'hyperneo_device'));
