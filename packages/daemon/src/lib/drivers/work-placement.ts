@@ -225,16 +225,35 @@ export async function folderInUse(directory: string, includeOpenFiles = false): 
   }
 }
 
-function remoteVerificationGit(directory: string): SimpleGit {
+function cleanupGit(directory: string, remote = false): SimpleGit {
   return simpleGit({
     baseDir: directory,
-    abort: AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS),
+    abort: remote ? AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS) : undefined,
+    allowEnvironment: [
+      'GIT_NO_REPLACE_OBJECTS',
+      'GIT_NO_LAZY_FETCH',
+      'GIT_TERMINAL_PROMPT',
+      'GIT_SSL_CAINFO',
+      'GIT_ALLOW_PROTOCOL',
+      'GIT_PROTOCOL_FROM_USER',
+    ],
   }).env({
-    ...process.env,
-    GIT_TERMINAL_PROMPT: '0',
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key]) => !/^(?:GIT_|(?:EDITOR|PAGER|PREFIX|SSH_ASKPASS|VISUAL)$)/i.test(key)
+      )
+    ),
+    GIT_SSL_CAINFO: process.env.GIT_SSL_CAINFO,
+    GIT_ALLOW_PROTOCOL: process.env.GIT_ALLOW_PROTOCOL,
+    GIT_PROTOCOL_FROM_USER: process.env.GIT_PROTOCOL_FROM_USER,
     GIT_NO_REPLACE_OBJECTS: '1',
     GIT_NO_LAZY_FETCH: '1',
+    ...(remote && { GIT_TERMINAL_PROMPT: '0' }),
   });
+}
+
+function remoteVerificationGit(directory: string): SimpleGit {
+  return cleanupGit(directory, true);
 }
 
 function linkedCleanupStatus(directory: string) {
@@ -467,7 +486,7 @@ async function readExclusiveCleanup(
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         const repoGit = simpleGit(common);
-        await repoGit.raw(['--git-dir', common, 'worktree', 'remove', '--force', '--', canonical]);
+        await repoGit.raw(['worktree', 'remove', '--force', '--', canonical]);
         if (branch) {
           try {
             if (sameBranch(await readWorkerBranchHistory(repoGit, common, branchRef)))
@@ -499,11 +518,7 @@ async function readCleanupFacts(
   )
     return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
 
-  const git = simpleGit(canonical).env({
-    ...process.env,
-    GIT_NO_REPLACE_OBJECTS: '1',
-    GIT_NO_LAZY_FETCH: '1',
-  });
+  const git = cleanupGit(canonical);
   if (realpathSync((await git.revparse(['--show-toplevel'])).trim()) !== canonical)
     return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
   const common = (await git.revparse(['--path-format=absolute', '--git-common-dir'])).trim();

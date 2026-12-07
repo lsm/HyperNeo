@@ -1,4 +1,4 @@
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { buildGitHubLookupEnv } from '../../../github/gh-lookup-helpers.ts';
 import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
@@ -25,9 +25,11 @@ export function createCodingBranchPrReader(
     readCodingBranchPrs(query, async (branch) => {
       let repo: string | null;
       try {
-        const git = simpleGit({ baseDir: branch.cwd, timeout: { block: 3000 } }).env(
-          buildGitHubLookupEnv()
-        );
+        const git = simpleGit({
+          baseDir: branch.cwd,
+          timeout: { block: 3_000 },
+          allowEnvironment: ['GIT_SSL_CAINFO'],
+        }).env(buildGitHubLookupEnv());
         const rank = (name: string) => {
           const index = ['upstream', 'github', 'origin'].indexOf(name.toLowerCase());
           return index < 0 ? 3 : index;

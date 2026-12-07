@@ -51,7 +51,7 @@
     "libopus-wasm": "0.4.1",
     "onnxruntime-node": "1.24.3",
     "parse5": "8.1.1",
-    "simple-git": "3.36.0",
+    "simple-git": "4.2.1",
     "smol-toml": "1.9.1",
     "superpipe": "0.21.0",
     "tar": "8.1.0",

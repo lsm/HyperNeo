@@ -1,5 +1,5 @@
 import { NEO_PACK_CODING_WORKTREE_BRIEF } from '@hyperneo/prompts';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { isAbsolute } from 'node:path';
 import { readGithubBranchPrs } from './branch-prs.ts';
