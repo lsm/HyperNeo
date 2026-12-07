@@ -419,6 +419,19 @@ class WorkStartedSessionReads {
     return readTrustedWorkers(this.db, [ref]).size > 0;
   }
 
+  openClaudeCard(ref: { id: string; daemon?: string }): boolean {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM neo_questions
+         WHERE state = 'open'
+           AND json_extract(source_session_json, '$.adapter') = 'claude-desktop'
+           AND json_extract(source_session_json, '$.id') = ?
+           AND json_extract(source_session_json, '$.daemon') IS ?
+         LIMIT 1`
+      )
+      .get(ref.id, ref.daemon ?? null);
+  }
+
   linkedClaudeSession(id: string, now: number): boolean {
     return !!this.db
       .prepare(
@@ -561,6 +574,7 @@ export const workStartedSessionReads = defineRepositoryOp(
     'trustedWorker',
     'linkedClaudeSession',
     'attachedClaudeLinks',
+    'openClaudeCard',
     'slotWorkers',
     'startedIdentity',
     'startedFolders',

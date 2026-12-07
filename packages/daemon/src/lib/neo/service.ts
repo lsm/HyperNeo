@@ -95,6 +95,7 @@ import { parseProcessingState } from '../session/space-session-reads.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { z } from 'zod';
 import { readNeoSessionSource } from './session-open-source.ts';
+import { SessionLinkRetry } from './session-link-retry.ts';
 import { presentNeoPublications } from './publication-presentation.ts';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { fillPrompt, NEO_PREFERENCE_CHANGED, NEO_SESSION_TRACK } from '@hyperneo/prompts';
@@ -272,6 +273,18 @@ export class NeoService {
   readonly notifyPublicationsChanged: (conversationId: string) => void;
   private readonly notifySessionLinkChanged: (ref: WorkRef) => void;
   private readonly warmingSessionLinks = new Set<string>();
+  private readonly sessionLinkRetry = new SessionLinkRetry(
+    (ref) => this.hasLinkedClaudeSession(ref),
+    async (ref) => {
+      const { source } = await this.resolveSessionSource(
+        ref,
+        true,
+        this.defaultSessionId() ?? undefined
+      );
+      return typeof source?.remoteControl === 'string' ? source.remoteControl : undefined;
+    },
+    (error) => this.log.warn('Could not retry a linked Desktop session', error)
+  );
   private triggerTimer?: ReturnType<typeof setTimeout>;
   private readonly triggerDeliveryRetryAt = new Map<string, number>();
   private opening: Promise<string> | null = null;
@@ -287,7 +300,8 @@ export class NeoService {
     hub: MessageHub,
     readonly events: InternalEventBus<DaemonInternalEventMap>,
     readonly publishSettings?: (settings: GlobalSettings) => void,
-    readonly userFolder = neoUserFolder()
+    readonly userFolder = neoUserFolder(),
+    private readonly checkedDesktopLinks = false
   ) {
     this.runDbOp = gatewayFor(db.getDatabase()).run.bind(gatewayFor(db.getDatabase()));
     this.notifyChanged = () => {
@@ -845,6 +859,7 @@ export class NeoService {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.sessionLinkRetry.dispose();
     this.unsubscribe();
     if (this.triggerTimer) clearTimeout(this.triggerTimer);
     this.triggerTimer = undefined;
@@ -860,8 +875,8 @@ export class NeoService {
     return workerIdentity(ref, await this.db.gateway.call(neoTodoSessionReads, 'workerName', ref));
   }
 
-  resolveSessionSource(session: string | WorkRef, follow = false, sessionId?: string) {
-    return readNeoSessionSource(
+  async resolveSessionSource(session: string | WorkRef, follow = false, sessionId?: string) {
+    const result = await readNeoSessionSource(
       session,
       (id) => this.db.getSession(id),
       (name, input) =>
@@ -869,7 +884,36 @@ export class NeoService {
           source: 'internal',
           sessionId,
         }),
-      follow
+      follow,
+      undefined,
+      this.checkedDesktopLinks
+    );
+    const source = result.source;
+    if (
+      this.checkedDesktopLinks &&
+      follow &&
+      !this.disposed &&
+      source?.adapter === 'claude-desktop' &&
+      typeof source.remoteControl === 'string'
+    ) {
+      const { adapter, id, daemon } = source;
+      const ref = { adapter, id, ...(daemon ? { daemon } : {}) };
+      this.sessionLinkRetry.observe(ref, source.remoteControl);
+      this.notifySessionLinkChanged(ref);
+    }
+    return result;
+  }
+
+  private async hasLinkedClaudeSession(ref: WorkRef) {
+    const { gateway } = this.db;
+    if (await gateway.call(workStartedSessionReads, 'openClaudeCard', ref)) return true;
+    const now = Date.now();
+    if (!ref.daemon)
+      return gateway.call(workStartedSessionReads, 'linkedClaudeSession', ref.id, now);
+    const links = await gateway.call(workStartedSessionReads, 'attachedClaudeLinks', now);
+    return links.some(
+      (row) =>
+        neoWorkerKey(row.ref ?? sessionWorkerRef(row.publication, false)) === neoWorkerKey(ref)
     );
   }
 
