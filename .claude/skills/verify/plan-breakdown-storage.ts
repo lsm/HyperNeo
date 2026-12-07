@@ -122,6 +122,12 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   const verify = { ...draft, id: 'verify', title: 'Verify expiry', dependsOn: [planId, build.id] };
   const record = (steps: (typeof build)[], sender = worker) =>
     store.write('recordBreakdown', jobId, plan.updatedAt, sender, steps, now);
+  const reportedBuild = {
+    ...build,
+    breakdown: { planId, revision },
+    plan: true,
+    producesFollowUp: true,
+  };
   const beforeReport = versions();
   assert.equal(await record([]), false, 'an empty report must leave the breakdown available');
   assert.equal((await read()).find(({ id }) => id === jobId)?.state, 'todo');
@@ -132,7 +138,7 @@ const observed = await withDaemon(async (store, database, read, versions) => {
     new Set([planId, jobId])
   );
   assert.deepEqual(versions(), beforeReport, 'refusals and rollback publish no change events');
-  assert.equal(await record([build, verify]), true);
+  assert.equal(await record([reportedBuild, verify]), true);
   const expected = beforeReport.map((version, index) => version + Number(index < 2));
   assert.deepEqual(versions(), expected, 'report change events');
   assert.equal(await record([build, verify]), false);
@@ -143,9 +149,47 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   assert.equal(final.find(({ id }) => id === jobId)?.state, 'done');
   assert.deepEqual(final.find(({ id }) => id === build.id)?.dependsOn, [planId]);
   assert.deepEqual(final.find(({ id }) => id === verify.id)?.dependsOn, [planId, build.id]);
+  const closedAsk = store.openAsk({
+    id: 'closed-ask',
+    projectId: null,
+    sessionId: root,
+    originMessageId: null,
+    title: 'Dropped design',
+    request: 'A stored matter with an unfinished job.',
+    createdAt: now,
+  });
+  const closedPlan = store.addTodo(
+    'closed-plan',
+    closedAsk.id,
+    { ...draft, plan: true, approvedAt: now },
+    now
+  );
+  assert.equal(
+    await store.write(
+      'queueBreakdown',
+      closedPlan.id,
+      revision,
+      closedPlan.updatedAt,
+      'Draft the dropped design.',
+      now
+    ),
+    true
+  );
+  database
+    .getDatabase()
+    .prepare("UPDATE neo_matters SET status = 'dropped' WHERE id = ?")
+    .run(closedAsk.id);
+  const persistedStep = await store.read('getTodo', build.id);
+  assert(persistedStep);
+  const jobMetadata = [persistedStep.breakdown, persistedStep.plan, persistedStep.producesFollowUp];
+  const liveJobs = await store.read('listLiveBreakdowns');
+  assert.deepEqual(
+    { jobMetadata, liveJobIds: liveJobs.map(({ id }) => id).sort() },
+    { jobMetadata: [undefined, undefined, undefined], liveJobIds: [] }
+  );
   return {
     jobsAfterRestart: 1,
-    jobsAfterRecording: (await store.read('listLiveBreakdowns')).length,
+    jobsAfterRecording: liveJobs.length,
     stepsRecorded: 2,
     rollbackObserved: true,
     reactiveChangesObserved: true,
