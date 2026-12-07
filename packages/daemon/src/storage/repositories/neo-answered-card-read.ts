@@ -63,3 +63,50 @@ export function readNeoConversationQuestion(db: Database, root: string, id: stri
     ? { ...question, askId: question.askId }
     : null;
 }
+
+export function readNeoReviewActivity(
+  db: Database,
+  root: string,
+  after: number | null,
+  through: number
+) {
+  const since = after ?? -1;
+  const todos = db
+    .prepare(`SELECT t.title, t.state AS endState, t.finished_at AS finishedAt
+    FROM neo_todos t WHERE t.finished_at > ?2 AND t.finished_at <= ?3
+      AND t.ask_id IN (SELECT a.id ${ASK_FAMILY_IN_CONVERSATION})
+    ORDER BY t.finished_at, t.id`)
+    .all(root, since, through) as { title: string; endState: string; finishedAt: number }[];
+  const answers = db
+    .prepare(`SELECT q.text AS question, q.answer, q.answered_at AS answeredAt,
+      q.kind, q.yes_label AS yesLabel, q.no_label AS noLabel
+    FROM neo_questions q
+    WHERE q.answered_by IN ('button', 'chat') AND q.answer IS NOT NULL
+      AND q.answered_at > ?2 AND q.answered_at <= ?3
+      AND (q.session_id = ?1 OR q.ask_id IN (SELECT a.id ${ASK_FAMILY_IN_CONVERSATION}))
+    ORDER BY q.answered_at, q.id`)
+    .all(root, since, through) as {
+    question: string;
+    answer: string;
+    answeredAt: number;
+    kind: string;
+    yesLabel: string | null;
+    noLabel: string | null;
+  }[];
+  const todoTitle = db.prepare('SELECT title FROM neo_todos WHERE id = ?');
+  const cards = answers.map(({ question, answer, answeredAt, kind, yesLabel, noLabel }) => ({
+    question,
+    answeredAt,
+    answer: ([JSON.parse(answer)] as (string | string[])[])
+      .flat()
+      .map((value) => {
+        if (kind === 'start')
+          return (todoTitle.get(value) as { title: string } | null)?.title ?? value;
+        if (kind === 'yesno' && value === 'yes') return yesLabel ?? value;
+        if (kind === 'yesno' && value === 'no') return noLabel ?? value;
+        return value;
+      })
+      .join(', '),
+  }));
+  return { todos, cards };
+}

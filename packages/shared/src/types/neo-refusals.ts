@@ -120,6 +120,7 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'This needs the human’s own message behind it, and none was found for this turn. Use it while answering the human’s chat message.',
   memory_not_authorized:
     'Only Neo saves and deletes memories, and only Neo or the local user reads them; workers report learnings to Neo instead.',
+  no_pending_review: 'There is no pending nightly memory review to complete.',
   reader_not_authorized:
     'Conversation history is available to the human or a bound Neo coordinator during its live turn.',
   human_only: 'Only the human can do this, from the app. Ask the human instead.',

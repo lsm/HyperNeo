@@ -16,6 +16,8 @@ import { nextScheduleRun, requireNextRun } from './session-schedule-cadence.ts';
 import { decideWaitProbe } from '../neo/wait-probe.ts';
 import { workerInputReads } from '../../storage/repositories/worker-input-worker.ts';
 
+export type ScheduleWakeUpdate = { previousNote: string | null; note: string; title: string };
+
 export interface ScheduleSource {
   kind: string;
   alwaysFire?: boolean;
@@ -26,7 +28,7 @@ export interface ScheduleSource {
         digest: string;
         summary: string;
         commit?: () => void;
-        note?: string;
+        wakeUpdate?: ScheduleWakeUpdate;
         expiresAt?: number;
       }
     | 'not_due'
@@ -227,8 +229,7 @@ export class SessionScheduler {
     digest = schedule.factsDigest,
     messageId = schedule.lastMessageId,
     now = Date.now(),
-    commit?: () => void,
-    note?: string
+    commit?: () => void
   ): boolean {
     return this.db.transaction(() => {
       if (outcome !== 'progress')
@@ -238,16 +239,7 @@ export class SessionScheduler {
           messageId !== schedule.lastMessageId ? messageId : null,
           now
         );
-      if (
-        !this.repo.recordOutcome(
-          schedule,
-          outcome,
-          digest,
-          messageId,
-          outcome === 'fired' ? (note ?? null) : null
-        )
-      )
-        return false;
+      if (!this.repo.recordOutcome(schedule, outcome, digest, messageId)) return false;
       if (outcome === 'fired' || outcome === 'skipped_unchanged') commit?.();
       const once = schedule.cadence.kind === 'once';
       const settled =
