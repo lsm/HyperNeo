@@ -135,6 +135,8 @@ try{
    assert.match((await ready()).reason, /head_base_or_state_changed/);
    publish({ reviews: [[{ ...review, commit_id: 'b'.repeat(40) }]] });
    assert.deepEqual(await ready(), { reason: 'matching_head_bot_approval_required' });
+   publish({ pr: { ...pr, mergeStateStatus: 'BLOCKED' } });
+   assert.deepEqual(await ready(), { reason: 'github_merge_not_ready' });
    publish({ pr: { ...pr, state: 'CLOSED' } });
    assert.deepEqual(await ready(), { reason: 'design_pr_closed', terminal: true });
    publish();
