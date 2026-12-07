@@ -1,6 +1,7 @@
 import { eastAsianWidth } from 'get-east-asian-width';
 import type { ArtifactProjection, ArtifactRef, PublicHandoffReference } from './artifact-file.ts';
 import type { WorkerIdentity } from './worker-identity.ts';
+import type { RemoteControlState } from './remote-control.ts';
 
 export type NeoAskStatus = 'open' | 'done' | 'dropped';
 
@@ -181,7 +182,7 @@ export function isAgentResolvedQuestion(
 export interface NeoQuestionSource extends WorkerIdentity {
   provider: string;
   link: string | null;
-  remoteControl?: boolean;
+  remoteControl?: RemoteControlState | boolean;
 }
 
 export interface NeoAnswerProvenance {

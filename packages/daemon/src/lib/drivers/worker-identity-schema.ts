@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { WorkRemoteControlStateSchema } from './remote-control-state.ts';
 export const WorkerIdentitySchema = z.object({
   id: z.string(),
   adapter: z.string(),
@@ -9,5 +10,5 @@ export const WorkerIdentitySchema = z.object({
 export const WorkerOpenSourceSchema = WorkerIdentitySchema.extend({
   provider: z.string(),
   link: z.string().nullable(),
-  remoteControl: z.boolean().optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
 });

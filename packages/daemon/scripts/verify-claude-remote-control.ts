@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import {
   type ClaudeDesktopAdapterDeps,
   claudeTranscriptPath,
+  createClaudeDesktopAdapter,
 } from '../src/lib/drivers/claude-desktop-adapter.ts';
 import {
   awaitClaudeRemoteControlSwitch,
@@ -14,7 +15,15 @@ import {
   nextClaudeRemoteControlStep,
   planClaudeRemoteControl,
   runClaudeRemoteControlEnsure,
+  withCheckedClaudeRemoteControl,
 } from '../src/lib/drivers/claude-remote-control.ts';
+import {
+  createWorkVerbOperations,
+  RemoteControlWorkResultSchema,
+  WorkStatusResultSchema,
+} from '../src/lib/drivers/work-operations.ts';
+import { invokeOperation } from '../src/lib/operations/invoke.ts';
+import { createOperationRegistry } from '../src/lib/operations/registry.ts';
 import reconnect from '../tests/fixtures/claude-remote-control-native/reconnect-records.json';
 import turns from '../tests/fixtures/claude-remote-control-native/turns.json';
 
@@ -165,13 +174,87 @@ assert.deepEqual(await first, {
   delivered: false,
   url: 'https://claude.ai/code/session_Probe1',
 });
-assert.deepEqual(await ensure(), {
-  state: 'on',
-  delivered: true,
-  url: 'https://claude.ai/code/session_Probe2',
+const ref = { adapter: 'claude-desktop', id: target.sessionId };
+const driver = withCheckedClaudeRemoteControl(
+  createClaudeDesktopAdapter(ensureDeps),
+  ensureDeps,
+  async () => ({ ok: true, value: { delivered: true, remoteControl: false } })
+);
+const owner = createOperationRegistry(
+  createWorkVerbOperations({
+    adapters: () => [driver],
+    daemonName: 'probe-owner',
+    remote: {
+      list: () => [],
+      invoke: async () => {
+        throw new Error('Unexpected owner forwarding');
+      },
+    },
+  })
+);
+const invoke = async (registry: typeof owner, name: string, input: unknown) => {
+  const outcome = await invokeOperation(registry, name, input, context.caller);
+  assert.equal(outcome.kind, 'completed');
+  return outcome.value;
+};
+const cold = WorkStatusResultSchema.parse(await invoke(owner, 'work.status', { ref }));
+assert(cold.ok);
+assert.equal(cold.value.remoteControl, undefined);
+assert.equal(cold.value.remoteLink, undefined);
+const attached = createOperationRegistry(
+  createWorkVerbOperations({
+    adapters: () => [],
+    daemonName: 'probe-attached',
+    remote: {
+      list: () => [{ daemonId: 'probe-owner' }],
+      invoke: (peer, name, input) => {
+        assert.equal(peer, 'probe-owner');
+        assert.deepEqual(input, { ref });
+        return invoke(owner, name, input);
+      },
+    },
+  })
+);
+const routed = await invoke(attached, 'work.remoteControl', {
+  ref: { ...ref, daemon: 'probe-owner' },
+});
+assert.deepEqual(routed, {
+  ok: true,
+  value: {
+    state: 'on',
+    delivered: true,
+    url: 'https://claude.ai/code/session_Probe2',
+  },
+});
+assert.equal(
+  RemoteControlWorkResultSchema.safeParse({ ok: true, value: { delivered: false } }).success,
+  true
+);
+assert.equal(
+  RemoteControlWorkResultSchema.safeParse({
+    ok: true,
+    value: { delivered: false, state: 'connecting', url: 'https://claude.ai/code/session_Probe1' },
+  }).success,
+  false
+);
+const known = WorkStatusResultSchema.parse(await invoke(owner, 'work.status', { ref }));
+assert(known.ok);
+assert.equal(known.value.remoteControl, 'on');
+assert.equal(known.value.remoteLink, undefined);
+assert.deepEqual(await driver.send!(ref, 'A synthetic work message', context), {
+  ok: true,
+  value: { delivered: true, remoteControl: 'on' },
 });
 assert.equal(sent, 4);
 assert.deepEqual(waits, [5_000]);
 console.log(
-  JSON.stringify({ nativeRequests: sent, retryWaits: waits, sameProcessReconnect: true })
+  JSON.stringify({
+    nativeRequests: sent,
+    retryWaits: waits,
+    sameProcessReconnect: true,
+    startStateUnknown: true,
+    statusContainsBridge: false,
+    routedBridge: true,
+    deliveryState: 'on',
+  })
 );

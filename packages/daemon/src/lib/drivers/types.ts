@@ -8,6 +8,10 @@ import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import type { UsageSourceId } from '../usage/calls.ts';
+import {
+  WorkRemoteControlStateSchema,
+  type RemoteControlWorkValue,
+} from './remote-control-state.ts';
 
 export const WorkStatusSchema = z.enum([
   'queued',
@@ -94,12 +98,7 @@ export const WorkSummarySchema = z.object({
     .describe('Last observed assistant runtime identity; not a prediction of the next turn.')
     .optional(),
   remoteLink: z.string().optional(),
-  remoteControl: z
-    .boolean()
-    .describe(
-      "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone."
-    )
-    .optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
   score: z.number().optional(),
   hits: z.number().int().nonnegative().optional(),
   lastHitAt: z.number().optional(),
@@ -218,12 +217,7 @@ export const WorkDeliverySchema = z.object({
   startedTurnId: z.string().min(1).optional(),
   clientMessageId: z.string().min(1).optional(),
   confirmedAt: z.number().optional(),
-  remoteControl: z
-    .boolean()
-    .describe(
-      "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone."
-    )
-    .optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
 });
 
 export type WorkDelivery = z.infer<typeof WorkDeliverySchema>;
@@ -477,7 +471,7 @@ export interface WorkAdapter {
   readonly remoteControl?: (
     ref: WorkRef,
     context?: WorkCallContext
-  ) => Promise<Result<{ delivered: boolean }>>;
+  ) => Promise<Result<RemoteControlWorkValue>>;
   readonly compact?: (
     ref: WorkRef,
     context: WorkCallContext
