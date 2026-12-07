@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+const run = resolve(process.argv[2]);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data/daemon.db')));
+const codex = join(run, 'home/.codex');
+for (const dir of ['data', 'bin', 'evidence', 'workspace', 'home/.codex/app-server-control'])
+  mkdirSync(join(run, dir), { recursive: true });
+writeFileSync(join(run, 'bin/ps'), '#!/bin/sh\n', { mode: 0o700 });
+writeFileSync(join(run, 'bin/open'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+writeFileSync(
+  join(run, 'rollout.jsonl'),
+  `${JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } })}\n`
+);
+const THREAD_TIME = 1_000;
+const state = new Database(join(codex, 'state_5.sqlite'));
+state.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT);
+CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
+CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);`);
+state
+  .prepare("INSERT INTO threads VALUES ('synthetic', 'Synthetic', '', '', ?, 'desktop', 0, ?, ?, 'never')")
+  .run(join(run, 'workspace'), THREAD_TIME, join(run, 'rollout.jsonl'));
+state.close();
+
+type Status = { type: string; activeFlags?: string[] };
+let status: Status = { type: 'active', activeFlags: ['waitingOnUserInput'] };
+let turn = { id: 'turn-1', status: 'inProgress' };
+let holdResume = true;
+const held: (() => void)[] = [];
+const traffic: { from: string; method?: string; params?: unknown }[] = [];
+const sockets: WebSocket[] = [];
+const http = createServer();
+const peer = new WebSocketServer({ server: http });
+peer.on('connection', (socket) => {
+  sockets.push(socket);
+  socket.on('message', (bytes) => {
+    const request = JSON.parse(String(bytes));
+    traffic.push({ from: 'daemon', method: request.method, params: request.params });
+    if (request.id === undefined) return;
+    const answer = () => {
+      const result =
+        request.method === 'thread/loaded/list'
+          ? { data: ['synthetic'], nextCursor: null }
+          : request.method === 'thread/resume'
+            ? { thread: { id: 'synthetic', status, turns: [turn] } }
+            : request.method === 'thread/unsubscribe'
+              ? { status: 'unsubscribed' }
+              : {};
+      socket.send(JSON.stringify({ id: request.id, result }));
+    };
+    if (request.method === 'thread/resume' && holdResume) held.push(answer);
+    else answer();
+  });
+});
+await new Promise<void>((done) =>
+  http.listen(join(codex, 'app-server-control/app-server-control.sock'), done)
+);
+
+async function until<T>(what: string, read: () => Promise<T>, ok: (value: T) => boolean, ms = 10_000) {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const value = await read();
+    if (ok(value)) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(value)}`);
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
+const edge = (next: Status) => {
+  status = next;
+  traffic.push({ from: 'codex', method: 'thread/status/changed', params: next });
+  sockets.at(-1)!.send(
+    JSON.stringify({ method: 'thread/status/changed', params: { threadId: 'synthetic', status: next } })
+  );
+};
+
+let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
+const reads: { step: string; status?: unknown; find?: unknown }[] = [];
+try {
+  app = await createDaemonApp({
+    config: {
+      ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }),
+      disableGoalProcessing: true,
+      disableWorktrees: true,
+    },
+    verbose: false,
+  });
+  const hub = new MessageHub({ defaultSessionId: 'global' });
+  const socket = new WebSocketClientTransport({
+    url: `ws://127.0.0.1:${app.server.port}/ws`,
+    autoReconnect: false,
+    createSocket: (url) => createLocalSocket(url),
+  });
+  hub.registerTransport(socket);
+  await socket.connect();
+  type Detail = { ok: boolean; reason?: string; value?: { status: string } };
+  type Place = { work: { ref: { id: string }; status: string; lastActivityAt: number }[] };
+  type Groups = { places?: Place[]; value?: { places: Place[] } };
+  const ref = { adapter: 'codex-desktop', id: 'synthetic' };
+  const read = (step: string) => async () => {
+    const detail = await hub.request<Detail>('operation.invoke', { name: 'work.status', input: { ref } });
+    const groups = await hub.request<Groups>('operation.invoke', {
+      name: 'work.find',
+      input: { adapters: ['codex-desktop'], includeClosed: true, localOnly: true },
+    });
+    const row = (groups.value?.places ?? groups.places ?? []).flatMap((group) => group.work).find((work) => work.ref.id === 'synthetic');
+    const entry = { step, status: detail, find: row ?? groups };
+    reads.push(entry);
+    return { detail, row };
+  };
+  const statusOf = ({ detail }: { detail: Detail }) =>
+    detail.ok ? detail.value?.status : detail.reason;
+
+  await until('a held connect-time resume', async () => held.length, (count) => count > 0);
+  const unconfirmed = await read('resume held')();
+  assert.equal(statusOf(unconfirmed), 'busy', 'an open turn with no settled live fact refuses busy');
+  assert.equal(unconfirmed.row?.status, 'running', 'the listing reads running while reconciliation is pending');
+
+  holdResume = false;
+  for (const answer of held.splice(0)) answer();
+  const waiting = await until('a settled wait', read('wait settled'), (value) => statusOf(value) === 'needs_you');
+  assert.equal(waiting.row?.status, 'needs_you');
+  assert(waiting.row!.lastActivityAt > THREAD_TIME, 'a changed listing moves lastActivityAt');
+
+  edge({ type: 'active', activeFlags: [] });
+  await until('a settled running turn', read('wait cleared'), (value) => statusOf(value) === 'running');
+
+  turn = { id: 'turn-1', status: 'completed' };
+  edge({ type: 'idle' });
+  await until('turn evidence reads done', read('turn completed'), (value) => statusOf(value) === 'done');
+
+  await socket.close();
+  console.log(
+    `PASS work.status refused busy until the observer settled, then read needs_you, running and done; work.find tracked it with a newer lastActivityAt. ${run}/evidence/codex-work-status.json`
+  );
+} finally {
+  writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic }, null, 2));
+  await app?.cleanup();
+  peer.close();
+  http.close();
+}

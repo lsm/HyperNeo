@@ -555,7 +555,9 @@ describe('withCodexDesktopIpc', () => {
         await accepted.promise;
         turn('task_started', startedId);
         append({ type: 'compacted', payload: {} });
-        expect(await driver.status!(ref)).toMatchObject({ ok: true, value: { status: 'running' } });
+        expect(await driver.status!(ref)).toMatchObject(
+          startedId ? { ok: false, reason: 'busy' } : { ok: true, value: { status: 'running' } }
+        );
         expect(await driver.compact!(ref, context)).toMatchObject({ ok: false, reason: 'busy' });
         if (startedId) turn('task_complete', 'other');
         const beforeDelivery = f.seen.length;

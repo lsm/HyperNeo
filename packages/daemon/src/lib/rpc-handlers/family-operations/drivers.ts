@@ -614,7 +614,8 @@ function codexDesktopAdapters(
   prepareExecution: WorkExecutionPreparer,
   admitWork: FamilyOperationContext['deps']['admitCodexWork'],
   recoverAppServer: () => Promise<boolean>,
-  syncSessions: () => void
+  syncSessions: () => void,
+  startLiveRequests: () => CodexLiveRequests
 ): WorkAdapter[] {
   const codexHome = codexWorkerHome();
   const statePath = codexStatePath(homedir());
@@ -622,6 +623,7 @@ function codexDesktopAdapters(
   return [
     createCodexDesktopAdapter({
       statePath,
+      liveRequests: startLiveRequests(),
       readSnapshot,
       desktopSocketPath: join(codexHome, 'ipc', 'ipc.sock'),
       prepareExecution,
@@ -766,19 +768,17 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const recoverCodexAppServer = async () => (await context.deps.codexSetup?.recover()) ?? false;
   let codexLive: CodexLiveRequests | undefined;
   context.driverCleanup?.push(async () => codexLive?.close());
-  const codex = () => {
-    const created = codexDesktopAdapters(
+  const codex = () =>
+    codexDesktopAdapters(
       (statePath, includeClosed, idPrefix, fullTitles) =>
         context.deps.db.readCodexSnapshotAsync(statePath, includeClosed, idPrefix, fullTitles),
       searchChats,
       prepareExecution,
       context.deps.admitCodexWork,
       recoverCodexAppServer,
-      () => syncSessions('codex-desktop')
+      () => syncSessions('codex-desktop'),
+      () => (codexLive = startCodexLiveRequests(recoverCodexAppServer))
     ).map(gate);
-    if (created.length) codexLive = startCodexLiveRequests(recoverCodexAppServer);
-    return created;
-  };
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
     (query, id) =>

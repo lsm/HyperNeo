@@ -19,9 +19,11 @@ import {
   codexInputEvidence,
   codexRecentInputs,
   codexTurnState,
+  type CodexDesktopAdapterDeps,
   createCodexDesktopAdapter,
   queueCodexMessage,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
+import type { CodexThreadFacts } from '../../../../src/lib/drivers/codex-live-requests';
 import { WorkDetailSchema } from '../../../../src/lib/drivers/types';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations';
 import * as sandbox from '../../../../src/lib/drivers/worker-sandbox';
@@ -618,6 +620,7 @@ describe('codex-desktop adapter status and send', () => {
       desktopRunning?: () => Promise<boolean>;
       desktopSocketPath?: string;
       admitWork?: ReturnType<typeof createCodexCutover>['admit'];
+      liveRequests?: CodexDesktopAdapterDeps['liveRequests'];
     } = {}
   ) {
     const spawn: SpawnFn = (args) => {
@@ -660,10 +663,84 @@ describe('codex-desktop adapter status and send', () => {
       homeDir: '/Users/test',
       gitCheckout: async () => null,
       newId: overrides.newId ?? (() => 'abcd1234-0000'),
+      liveRequests: overrides.liveRequests ?? live({ busy: settledRun }).requests,
     });
   }
 
   const ref = (id: string) => ({ adapter: 'codex-desktop', id });
+  const settledRun = { live: { active: true, waiting: false, turnId: 'turn-1', settled: true } };
+  const settledWait = { live: { active: true, waiting: true, turnId: 'turn-1', settled: true } };
+  function live(facts: Record<string, Partial<CodexThreadFacts>>) {
+    const reconciled: [string, string | undefined][] = [];
+    return {
+      reconciled,
+      facts,
+      requests: {
+        facts: (threadId: string): CodexThreadFacts => ({
+          terminal: new Set(),
+          reconciling: false,
+          ...facts[threadId],
+        }),
+        reconcile: (threadId: string, rolloutTurn?: string) => {
+          reconciled.push([threadId, rolloutTurn]);
+        },
+      },
+    };
+  }
+
+  test('status refuses busy and asks to reconcile an open turn with no live fact', async () => {
+    const observer = live({});
+    const driver = adapter(0, '', undefined, '/codex/worktrees', '', {
+      liveRequests: observer.requests,
+    });
+    expect(await driver.status!(ref('busy'))).toMatchObject({ ok: false, reason: 'busy' });
+    expect(observer.reconciled).toEqual([['busy', 'turn-1']]);
+    observer.facts.busy = settledWait;
+    expect(await driver.status!(ref('busy'))).toMatchObject({
+      ok: true,
+      value: { status: 'needs_you' },
+    });
+    observer.facts.busy = { terminal: new Set(['turn-1']) };
+    expect(await driver.status!(ref('busy'))).toMatchObject({
+      ok: true,
+      value: { status: 'done' },
+    });
+    expect(observer.reconciled).toHaveLength(1);
+  });
+
+  test('a missing rollout reads busy until the observer settles the thread', async () => {
+    rmSync(join(dir, 'running.jsonl'));
+    const observer = live({});
+    const driver = adapter(0, '', undefined, '/codex/worktrees', '', {
+      liveRequests: observer.requests,
+    });
+    expect(await driver.status!(ref('busy'))).toMatchObject({ ok: false, reason: 'busy' });
+    expect(observer.reconciled).toEqual([['busy', undefined]]);
+    observer.facts.busy = settledWait;
+    expect(await driver.status!(ref('busy'))).toMatchObject({
+      ok: true,
+      value: { status: 'needs_you' },
+    });
+  });
+
+  test('sessions and find report reconciliation and settled waits with a newer activity time', async () => {
+    const observer = live({});
+    const driver = adapter(0, '', undefined, '/codex/worktrees', '', {
+      liveRequests: observer.requests,
+    });
+    const listed = async () => {
+      const rows = await driver.sessions!();
+      const groups = await driver.find({ includeClosed: true, limit: 0 });
+      const found = groups.flatMap((group) => group.work).find((work) => work.ref.id === 'idle');
+      const row = rows.find((session) => session.id === 'idle');
+      return [row?.status, row?.lastActivityAt, found?.status, found?.lastActivityAt];
+    };
+    expect(await listed()).toEqual(['done', NOW - 600_000, 'done', NOW - 600_000]);
+    observer.facts.idle = { ...settledWait, reconciling: true };
+    expect(await listed()).toEqual(['running', NOW - 599_999, 'running', NOW - 599_999]);
+    observer.facts.idle = settledWait;
+    expect(await listed()).toEqual(['needs_you', NOW - 599_998, 'needs_you', NOW - 599_998]);
+  });
 
   test('holds a desktop send until an idle cutover completes', async () => {
     const gate = createCodexCutover(async () => true);
