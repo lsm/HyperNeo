@@ -359,6 +359,39 @@ describe('createCodexLiveRequests', () => {
     expect(live.facts('t').prompts).toEqual([{ turnId: 'T1', text: 'older' }]);
   });
 
+  test('distinct waits in one millisecond advance the stamp and a new turn resets it', async () => {
+    const h = harness();
+    const live = createCodexLiveRequests({ ...h.deps, now: () => 100 });
+    await tick();
+    const server = h.server();
+    const ask = (id: number) =>
+      server.ask(id, 'item/fileChange/requestApproval', { threadId: 't', turnId: 'T1' });
+    const resolve = (requestId: number) =>
+      server.send('serverRequest/resolved', { threadId: 't', requestId });
+    server.send('thread/status/changed', { threadId: 't', status: waiting });
+    server.take('thread/resume').resolve(thread(waiting, [{ id: 'T1', status: 'inProgress' }]));
+    ask(1);
+    await tick();
+    expect(live.facts('t').waitBoundary).toEqual({ turnId: 'T1', wait: 0, at: 100 });
+
+    resolve(1);
+    ask(1);
+    expect(live.facts('t').waitBoundary).toEqual({ turnId: 'T1', wait: 0, at: 100 });
+    resolve(1);
+    ask(2);
+    resolve(2);
+    ask(3);
+    expect(live.facts('t').waitBoundary).toEqual({ turnId: 'T1', wait: 101, at: 100 });
+
+    server.send('turn/completed', { threadId: 't', turn: { id: 'T1', status: 'completed' } });
+    server.send('turn/started', { threadId: 't', turn: { id: 'T2', status: 'inProgress' } });
+    server.send('thread/status/changed', { threadId: 't', status: waiting });
+    server.take('thread/resume').resolve(thread(waiting, [{ id: 'T2', status: 'inProgress' }]));
+    await tick();
+    expect(live.facts('t').waitBoundary).toEqual({ turnId: 'T2', wait: 0, at: 100 });
+    await live.close();
+  });
+
   test('a detach or a new attach clears prompts, and a prompt during a pending detach is dropped', async () => {
     const h = harness();
     const live = createCodexLiveRequests(h.deps);
