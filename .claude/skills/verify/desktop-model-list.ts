@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { Session } from '../../../packages/shared/src/mod.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -26,8 +27,10 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (path.endsWith('/models')) return Response.json({ data: [] });
   if (path.endsWith('/count_tokens')) return Response.json({ input_tokens: 20 });
   if (!path.endsWith('/messages')) return Response.json({});
-  const body = await request.json() as { model: string; stream?: boolean; messages?: unknown[] };
-  if (body.stream) seen.push(body.model);
+  const body = await request.json() as { model: string; stream?: boolean; messages?: { role: string; content: unknown }[] };
+  const input = body.messages?.findLast((message) => message.role === 'user');
+  if (body.stream && input && JSON.stringify(input.content).includes('Desktop model journey instruction:'))
+    seen.push(body.model);
   if (overloaded.has(body.model))
     return Response.json({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }, { status: 529 });
   const usage = { input_tokens: 20, output_tokens: 5 };
@@ -134,7 +137,7 @@ async function verifyDesktopStart() {
   const list = [
     { provider: 'custom:eyes-off', model: 'eyes-off' },
     { provider: 'custom:desk-first', model: 'desk-first', thinkingLevel: 'low' },
-    { provider: 'custom:desk-second', model: 'desk-second' },
+    { provider: 'custom:desk-second', model: 'desk-second', thinkingLevel: 'low' },
   ];
   await hub.request('settings.global.update', { updates: { desktopControlModels: list } });
   const sql = app.db.getDatabase();
@@ -156,7 +159,7 @@ async function verifyDesktopStart() {
     });
     assert(answered.ok, JSON.stringify(answered));
     return fromNeo('neo.todo.add', {
-      askId: opened.ask.id, title, plan: false, after: [], instruction: `${title}.`, desktopApps: ['com.apple.calculator'],
+      askId: opened.ask.id, title, plan: false, after: [], instruction: `Desktop model journey instruction: ${title}.`, desktopApps: ['com.apple.calculator'],
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'done') } },
       ...(identity ? { target: { verb: 'start', adapter: 'hyperneo', ...identity } } : {}),
     });
@@ -178,7 +181,7 @@ async function verifyDesktopStart() {
   assert(added.ok && added.todo, JSON.stringify(added));
   assert.deepEqual(eligible, [false, true, true]);
   assert(ref, JSON.stringify(added));
-  const worker = (await app.sessionManager.getSessionAsync(ref.id))!.getSessionData();
+  const { session: worker } = await hub.request<{ session: Session }>('session.get', { sessionId: ref.id });
   for (let i = 0; i < 300 && !seen.length; i++) await delay(100);
   const started = {
     template: worker.metadata.workerTemplate,
@@ -191,13 +194,60 @@ async function verifyDesktopStart() {
   writeFileSync(join(run, 'evidence/desktop-model-list-start.json'), JSON.stringify(started, null, 2));
   assert.deepEqual(started, {
     template: 'worker.desktop',
-    model: 'desk-first',
-    provider: 'custom:desk-first',
+    model: 'desk-second',
+    provider: 'custom:desk-second',
     effort: 'low',
-    chain: list.slice(1),
-    modelRequests: ['desk-first'],
+    chain: [list[2], list[1]],
+    modelRequests: ['desk-second'],
   });
-  console.log('desktop model list start PASS model=desk-first chain=2 skipped=eyes-off');
+  const read = () => fromNeo('neo.todo.read', { todoId: added.todo.id });
+  const picked = await read();
+  assert.deepEqual(picked.startConfiguration, {
+    requestedModel: 'desk-second', requestedEffort: null, actualModel: 'desk-second', actualEffort: 'low',
+  });
+  console.log('desktop model pick PASS model=desk-second chain=2');
+
+  const unlisted = await desktopTodo('Refuse an unlisted model', { model: 'not-listed' });
+  assert.equal(unlisted.ok, false, JSON.stringify(unlisted));
+  assert.match(unlisted.reason, /desktop_model_not_in_list.*custom:desk-first\/desk-first.*custom:desk-second\/desk-second/);
+  assert.equal(unlisted.todo, undefined);
+  console.log('desktop model admission PASS refused=1');
+
+  const beforeOrdered = seen.length;
+  const ordered = await desktopTodo('Use the saved order');
+  assert(ordered.ok && ordered.todo, JSON.stringify(ordered));
+  const orderedRead = await fromNeo('neo.todo.read', { todoId: ordered.todo.id });
+  assert.equal(orderedRead.startConfiguration.requestedModel, null);
+  assert.equal(orderedRead.startConfiguration.actualModel, 'desk-first');
+  for (let i = 0; i < 300 && seen.length === beforeOrdered; i++) await delay(100);
+  assert.deepEqual(seen.slice(beforeOrdered), ['desk-first']);
+  console.log('desktop model order PASS model=desk-first');
+
+  const rejectedEdit = await fromNeo('neo.todo.edit', {
+    todoId: added.todo.id, target: { verb: 'start', adapter: 'hyperneo', model: 'not-listed' },
+  });
+  assert.equal(rejectedEdit.ok, false, JSON.stringify(rejectedEdit));
+  assert.match(rejectedEdit.reason, /desktop_model_not_in_list/);
+  assert.deepEqual((await read()).startConfiguration, picked.startConfiguration);
+  const edited = await fromNeo('neo.todo.edit', {
+    todoId: added.todo.id, target: { verb: 'start', adapter: 'hyperneo', model: 'desk-first', effort: 'medium' },
+  });
+  assert(edited.ok, JSON.stringify(edited));
+  assert.deepEqual((await read()).startConfiguration, { ...picked.startConfiguration, requestedModel: 'desk-first' });
+  const beforeRetarget = seen.length;
+  const moved = await fromNeo('neo.todo.retarget', { todoId: added.todo.id, fromRef: ref });
+  assert(moved.ok, JSON.stringify(moved));
+  const movedRef = new NeoTodoSessionRepository(sql).readRef(added.todo.id);
+  assert(movedRef && movedRef.id !== ref.id, JSON.stringify(moved));
+  const { session: replacement } = await hub.request<{ session: Session }>('session.get', { sessionId: movedRef.id });
+  assert.equal(replacement.config.model, 'desk-first');
+  assert.equal(replacement.config.thinkingLevel, 'low');
+  for (let i = 0; i < 300 && seen.length === beforeRetarget; i++) await delay(100);
+  assert.deepEqual(seen.slice(beforeRetarget), ['desk-first']);
+  writeFileSync(join(run, 'evidence/desktop-model-list-picks.json'), JSON.stringify({
+    picked: picked.startConfiguration, unlisted, rejectedEdit, retargeted: (await read()).startConfiguration,
+  }, null, 2));
+  console.log('desktop model retarget PASS model=desk-first edits=2');
 
   await hub.request('settings.global.update', {
     updates: { desktopControlModels: [], model: 'desk-first', modelProvider: 'custom:desk-first' },
@@ -222,9 +272,9 @@ async function verifyDesktopStart() {
   });
   console.log('desktop model list empty PASS model=desk-first chain=0');
 
-  await hub.request('settings.global.update', { updates: { desktopControlModels: list.slice(0, 1) } });
   const requestsBefore = seen.length;
-  const refused = await desktopTodo('Read the Calculator display again');
+  await hub.request('settings.global.update', { updates: { desktopControlModels: list } });
+  const refused = await desktopTodo('Refuse a listed model without screenshot support', { model: 'eyes-off' });
   const refusedTodo = refused.todo ? ask.getTodo(refused.todo.id) : null;
   const outcome = {
     added: refused.ok,
@@ -236,9 +286,9 @@ async function verifyDesktopStart() {
   };
   writeFileSync(join(run, 'evidence/desktop-model-list-refused.json'), JSON.stringify(outcome, null, 2));
   assert.equal(outcome.bound, false, JSON.stringify(outcome));
-  assert(!outcome.modelRequests.includes('eyes-off'), JSON.stringify(outcome));
-  assert.match(JSON.stringify(outcome), /desktop-control model list/, JSON.stringify(outcome));
-  console.log('desktop model list exhausted PASS refused without the default model');
+  assert.deepEqual(outcome.modelRequests, [], JSON.stringify(outcome));
+  assert.match(JSON.stringify(outcome), /custom:eyes-off\/eyes-off.*desktop-control model list/, JSON.stringify(outcome));
+  console.log('desktop model pick unavailable PASS no fallback');
 
   if (!eligibilityOnly) {
     await hub.request('settings.global.update', { updates: { desktopControlModels: list } });

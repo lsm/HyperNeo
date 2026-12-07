@@ -17,7 +17,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import {
   DESKTOP_WORKER_TEMPLATE_KEY,
-  withoutDesktopWorkerIdentity,
+  withoutDesktopWorkerEffort,
 } from '../desktop/worker-profile.ts';
 import { RemoteNotSentError } from '../remote-daemons/registry.ts';
 import { qualifyRemoteOrigin } from '../mailbox/address.ts';
@@ -1581,7 +1581,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
   .pipe(usesDesktopWorkerSettings, ['outcome', 'caller'], 'desktop')
   .pipe(
     (resolved: StartInput, desktop: boolean) =>
-      desktop ? withoutDesktopWorkerIdentity(resolved) : resolved,
+      desktop ? withoutDesktopWorkerEffort(resolved) : resolved,
     ['outcome', 'desktop'],
     'input'
   )

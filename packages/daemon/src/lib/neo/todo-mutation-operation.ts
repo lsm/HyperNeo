@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { FallbackModelEntry } from '@hyperneo/shared';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
@@ -20,6 +21,7 @@ import type { AdapterIdentity } from '../drivers/types.ts';
 import { canonicalNeoTarget, neoTargetIdentityRefusal } from './driver-work.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { getDataDir } from '../data-dir.ts';
+import { planDesktopTodoTarget } from './todo-add-operation.ts';
 import { livePlanSteps } from './todo-follow-up.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import {
@@ -47,6 +49,7 @@ interface Dependencies {
   stop(todo: NeoTodo): Promise<string | null>;
   resolveTarget: NeoTodoControls['resolveTarget'];
   identity?(adapter: string, daemon?: string): Promise<AdapterIdentity | undefined>;
+  desktopModels?: NeoTodoControls['desktopModels'];
   advance(): Promise<unknown>;
   askDoer?(todoId: string): Promise<void>;
   changed(): void;
@@ -72,7 +75,22 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
     .input(['request', 'caller'])
     .pipe(
       async (request: Input) => {
+        const todo =
+          request.kind === 'edit' && request.target
+            ? await deps.gateway.call(neoTodoReads, 'getTodo', request.todoId)
+            : null;
+        return todo?.desktopApps?.length ? (deps.desktopModels?.() ?? []) : null;
+      },
+      'request',
+      'desktopModels'
+    )
+    .pipe(
+      async (request: Input, desktopModels: readonly FallbackModelEntry[] | null) => {
         if (request.kind !== 'edit' || !request.target) return { value: request };
+        if (desktopModels) {
+          const target = planDesktopTodoTarget(request.target, desktopModels);
+          return 'reason' in target ? target : { value: { ...request, target: target.value } };
+        }
         const resolved =
           request.target.verb === 'send' ? await deps.resolveTarget(request.target.ref) : null;
         if (resolved && 'reason' in resolved) return { reason: resolved.reason };
@@ -92,7 +110,7 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
           ? { reason: { ok: false as const, reason: refused } }
           : { value: { ...edited, target: target.value } };
       },
-      'request',
+      ['request', 'desktopModels'],
       'result:outcome'
     )
     .pipe(

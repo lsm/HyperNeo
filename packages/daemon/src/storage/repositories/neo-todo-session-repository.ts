@@ -645,10 +645,12 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return 'message';
   }
 
-  create(todoId: string, target: NeoDriverTarget): void {
+  create(todoId: string, target: NeoDriverTarget, replace = false): void {
     this.db
-      .prepare('INSERT OR IGNORE INTO neo_todo_sessions (todo_id, target) VALUES (?, ?)')
-      .run(todoId, JSON.stringify(neoTargetForStorage(target)));
+      .prepare(`INSERT OR IGNORE INTO neo_todo_sessions (todo_id, target) VALUES (?, ?)
+        ON CONFLICT(todo_id) DO UPDATE SET target = excluded.target WHERE ?`)
+      .run(todoId, JSON.stringify(neoTargetForStorage(target)), Number(replace));
+    if (replace) this.changes?.notifyChange('neo_todo_sessions');
   }
 
   recordIdentity(

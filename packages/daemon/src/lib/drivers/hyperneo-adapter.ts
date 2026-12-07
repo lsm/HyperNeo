@@ -873,7 +873,14 @@ export async function stopHyperneoWork(
 
 const runHyperneoStart = (superpipe({})('hyperneo-start-work') as PipelineAPI)
   .input(['request', 'context', 'deps'])
-  .pipe(requireHyperneoStartConfiguration, ['request', 'deps'], 'result:outcome')
+  .pipe(
+    (request: StartRequest, deps: HyperneoAdapterDeps, { caller }: WorkCallContext) =>
+      caller.source === 'internal' && caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY
+        ? { value: request }
+        : requireHyperneoStartConfiguration(request, deps),
+    ['request', 'deps', 'context'],
+    'result:outcome'
+  )
   .pipe((request: StartRequest) => request, 'outcome', 'configured')
   .pipe(selectStartFolder, ['configured', 'deps'], 'result:outcome')
   .pipe(createHyperneoSession, ['outcome', 'configured', 'deps', 'context'], 'result:outcome')

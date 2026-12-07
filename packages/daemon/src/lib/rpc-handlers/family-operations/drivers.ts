@@ -286,6 +286,8 @@ export async function createDriverSession(
           }
         : {}),
     });
+  if (template?.key === DESKTOP_WORKER_TEMPLATE_KEY)
+    return create(model ? { model, provider: provider as Provider | undefined } : undefined);
   const selected = model
     ? await resolveDriverModel(usableModels(await availableModels(), provider), model)
     : null;

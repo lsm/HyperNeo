@@ -33,6 +33,11 @@ import { NeoAskTodoRepository, type NeoTodoPatch } from './neo-ask-todo-reposito
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { waitProbeWorker } from '../../lib/neo/wait-probe.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import type { NeoTodoTarget } from '../../lib/neo/driver-work.ts';
+import {
+  isLocalDesktopStart,
+  withoutDesktopWorkerEffort,
+} from '../../lib/desktop/worker-profile.ts';
 
 type Input =
   | ({ kind: 'edit'; workerRemotes?: readonly string[] } & Parameters<typeof planNeoTodoEdit>[1])
@@ -47,6 +52,7 @@ type Plan = {
   records?: string[];
   removal?: ReturnType<typeof planNeoTodoRemoval<NeoTodo>>;
   probeTarget?: WorkRef;
+  desktopTarget?: NeoTodoTarget;
 };
 type Outcome =
   | { ok: false; reason: string }
@@ -147,12 +153,33 @@ class NeoTodoMutationPlanner {
         'result:outcome'
       )
       .pipe(
-        (todo: NeoTodo, input: Input, now: number) =>
-          input.kind === 'edit'
-            ? planNeoTodoEdit(todo, input, now)
-            : input.kind === 'done'
-              ? planNeoTodoDone(todo, input, now)
-              : planNeoTodoRemove(todo, todos.listTodos(todo.askId), input),
+        (todo: NeoTodo, input: Input, now: number) => {
+          if (input.kind === 'done') return planNeoTodoDone(todo, input, now);
+          if (input.kind === 'remove')
+            return planNeoTodoRemove(todo, todos.listTodos(todo.askId), input);
+          const sessions = new NeoTodoSessionRepository(this.db);
+          const existing = input.target && todo.desktopApps?.length ? sessions.get(todo.id) : null;
+          if (
+            existing?.verb === 'start' &&
+            isLocalDesktopStart(existing) &&
+            input.target?.verb === 'start' &&
+            isLocalDesktopStart(input.target)
+          ) {
+            if (todo.state === 'doing' && !sessions.readRef(todo.id))
+              return {
+                reason: {
+                  ok: false as const,
+                  reason: 'worker_starting: retry the model edit once the worker starts.',
+                },
+              };
+            const planned = planNeoTodoEdit(todo, { ...input, target: undefined }, now);
+            if ('reason' in planned) return planned;
+            const { model, provider } = input.target;
+            const desktopTarget = withoutDesktopWorkerEffort({ ...existing, model, provider });
+            return { value: { ...planned.value, desktopTarget } };
+          }
+          return planNeoTodoEdit(todo, input, now);
+        },
         ['outcome', 'input', 'now'],
         'result:outcome'
       )
@@ -175,7 +202,7 @@ class NeoTodoMutationPlanner {
           const draft = {
             ...plan.todo,
             check: input.check ?? plan.todo.check,
-            target: input.target,
+            target: plan.desktopTarget ?? input.target,
           };
           const ask = todos.getAsk(plan.todo.askId);
           const placeless = neoTodoPlaceRefusal(draft, this.policies, {
@@ -195,6 +222,7 @@ class NeoTodoMutationPlanner {
         (plan: Plan, input: Input) =>
           input.kind === 'edit' &&
           input.target &&
+          !plan.desktopTarget &&
           new NeoTodoSessionRepository(this.db).get(plan.todo.id)
             ? {
                 reason: {

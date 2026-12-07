@@ -3,11 +3,18 @@ import catalog from './tool-catalog.json' with { type: 'json' };
 
 export const DESKTOP_WORKER_TEMPLATE_KEY = 'worker.desktop';
 
-export function withoutDesktopWorkerIdentity<
-  T extends { provider?: string; model?: string; effort?: string },
->(request: T): Omit<T, 'provider' | 'model' | 'effort'> {
-  const { provider: _provider, model: _model, effort: _effort, ...rest } = request;
+export function withoutDesktopWorkerEffort<T extends object>(request: T & { effort?: string }): T {
+  const rest = { ...request };
+  delete rest.effort;
   return rest;
+}
+
+export function isLocalDesktopStart(target: {
+  verb: string;
+  adapter?: string;
+  place?: { daemon?: string };
+}): boolean {
+  return target.verb === 'start' && target.adapter === 'hyperneo' && !target.place?.daemon;
 }
 
 export const DESKTOP_MCP_SERVER_NAME = 'desktop';

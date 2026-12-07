@@ -190,15 +190,18 @@ export class SessionLifecycle {
 
     const globalSettings = this.db.getGlobalSettings();
 
+    const desktopModels = globalSettings.desktopControlModels ?? [];
+    const desktopRequest = params.config?.model
+      ? { model: params.config.model, provider: params.config.provider }
+      : undefined;
     const desktop =
       params.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY &&
-      !params.config?.model &&
-      !params.config?.provider &&
-      globalSettings.desktopControlModels?.length
+      (desktopRequest || desktopModels.length)
         ? await selectDesktopControlModel(
-            globalSettings.desktopControlModels,
+            desktopModels,
             globalSettings.customEndpoints,
-            liveDesktopModelSources((id) => this.db.providers.getProviderByProviderId(id))
+            liveDesktopModelSources((id) => this.db.providers.getProviderByProviderId(id)),
+            desktopRequest
           )
         : null;
     const { id: modelId, provider: resolvedProvider } = desktop
@@ -208,7 +211,9 @@ export class SessionLifecycle {
           params.config?.provider,
           globalSettings
         );
-    const provider = (params.config?.provider ?? resolvedProvider) as Provider;
+    const provider = (
+      desktop ? resolvedProvider : (params.config?.provider ?? resolvedProvider)
+    ) as Provider;
     const sandbox = params.config?.sandbox
       ? { ...globalSettings.sandbox, ...params.config.sandbox }
       : globalSettings.sandbox;
@@ -323,7 +328,7 @@ export class SessionLifecycle {
         temperature: params.config?.temperature || this.config.temperature,
         autoScroll: params.config?.autoScroll ?? globalSettings.autoScroll,
         thinkingLevel:
-          params.config?.thinkingLevel ??
+          (desktop && desktopRequest ? undefined : params.config?.thinkingLevel) ??
           (desktop?.selected &&
             canonicalThinkingLevel(desktop.selected, storedThinking).thinkingLevel) ??
           (harness === 'oxap-codex'
