@@ -35,9 +35,9 @@ describe('activated ask settlement', () => {
     const gateway = gatewayFor(db),
       call = gateway.call.bind(gateway);
     gateway.call = (async (op, method, ...args) => {
-      if (op.name === 'neo.askSettlementWrites') await beforeWrite();
+      if (op.name === 'neo.matterSettlementWrites') await beforeWrite();
       const result = await Reflect.apply(call, gateway, [op, method, ...args]);
-      if (op.name === 'neo.askSettlementWrites') await afterWrite();
+      if (op.name === 'neo.matterSettlementWrites') await afterWrite();
       return result;
     }) as typeof gateway.call;
     ops = Reflect.apply(createNeoAskRecordOperations, undefined, [
@@ -352,7 +352,7 @@ describe('activated ask settlement', () => {
 
   test('a competing settle wins without an overwrite or a new publication', async () => {
     beforeWrite = () => {
-      store.settleAsk(store.getAsk('ask')!, 'dropped', 'Other actor', 3);
+      store.settleMatter(store.getAsk('ask')!, 'dropped', 'Other actor', 3);
     };
     expect(await settle()).toMatchObject({
       ok: false,
@@ -363,7 +363,7 @@ describe('activated ask settlement', () => {
   });
 
   test('missing and settled asks cause neither stops nor publications', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'done', 'Ended', 3);
+    store.settleMatter(store.getAsk('ask')!, 'done', 'Ended', 3);
     expect(await settle()).toMatchObject({ ok: false, reason: 'ask_settled: this ask is done.' });
     db.prepare('DELETE FROM neo_matters WHERE id=?').run('ask');
     expect(await settle()).toMatchObject({
@@ -375,7 +375,7 @@ describe('activated ask settlement', () => {
 
   test('a failed stop cannot claim an already-settled ask is still open', async () => {
     onStop = async () => {
-      store.settleAsk(store.getAsk('ask')!, 'dropped', 'Other actor ended it', 3);
+      store.settleMatter(store.getAsk('ask')!, 'dropped', 'Other actor ended it', 3);
       return 'stop_failed: offline';
     };
     expect(await settle()).toMatchObject({

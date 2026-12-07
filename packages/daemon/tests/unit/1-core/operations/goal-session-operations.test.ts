@@ -147,7 +147,7 @@ describe('goal creation from an ask', () => {
     try {
       const asks = new NeoAskTodoRepository(db);
       if (kind !== 'missing') openAsk(db, 'ask', kind === 'foreign' ? 'neo:other' : 'neo:root');
-      if (kind === 'settled') asks.settleAsk(asks.getAsk('ask')!, 'done', 'Closed', 2);
+      if (kind === 'settled') asks.settleMatter(asks.getAsk('ask')!, 'done', 'Closed', 2);
       if (kind === 'taken') await call('goal.session.create', { ...draft, askId: 'ask' });
       const before = (await call('goal.session.list', {})).goals.length;
       const linked = asks.getAsk('ask')?.goalId;
@@ -168,7 +168,7 @@ describe('goal creation from an ask', () => {
       const asks = new NeoAskTodoRepository(f.db);
       openAsk(f.db, 'ask');
       f.started.push = (...args) => {
-        asks.settleAsk(asks.getAsk('ask')!, 'done', 'Closed', 2);
+        asks.settleMatter(asks.getAsk('ask')!, 'done', 'Closed', 2);
         return Array.prototype.push.apply(f.started, args);
       };
       expect(

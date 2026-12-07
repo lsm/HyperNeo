@@ -173,7 +173,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
             request: 'Filed work',
             createdAt: 1,
           });
-          h.store.settleAsk(first.matter, 'done', 'Finished', 2);
+          h.store.settleMatter(first.matter, 'done', 'Finished', 2);
         }
         const before = h.store.listTodos(first.matter.id);
         gone = true;
@@ -209,7 +209,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         request: 'Filed work',
         createdAt: 1,
       });
-      h.store.settleAsk(h.ask, 'done', 'Finished', 2);
+      h.store.settleMatter(h.ask, 'done', 'Finished', 2);
       const before = h.store.listTodos(h.ask.id);
       const reply = await h.call('neo.matter.propose', {
         sourcePlan: null,
@@ -384,7 +384,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         request: 'Filed work',
         createdAt: 1,
       });
-      h.store.settleAsk(h.ask, 'done', 'Finished request', 2);
+      h.store.settleMatter(h.ask, 'done', 'Finished request', 2);
       const before = h.store.listTodos(h.ask.id);
       const result = await h.call('neo.matter.propose', {
         sourcePlan: null,

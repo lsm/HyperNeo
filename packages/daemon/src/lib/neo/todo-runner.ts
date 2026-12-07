@@ -845,7 +845,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           : null,
     });
     sessions.clearRetries(todo.id);
-    if (!committed.askOpen)
+    if (!committed.matterOpen)
       await deps.invoke(caller(ask), 'work.stop', { ref: result.ref }).catch(() => null);
     if (moved)
       await note('todo.line_moved', todo, Date.now(), moved).catch((error) =>

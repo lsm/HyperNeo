@@ -173,7 +173,7 @@ describe('Neo goal card handler', () => {
       ask('q1', 'Which city?');
       await needsHuman();
       db.prepare("UPDATE neo_goals SET status = 'archived' WHERE id = ?").run(goal.id);
-      store.settleAsk(store.getAsk('ask')!, 'done', 'Shipped.', 3);
+      store.settleMatter(store.getAsk('ask')!, 'done', 'Shipped.', 3);
       await needsHuman();
       expect(cards()).toEqual([]);
       expect(store.listGoalAsks(goal.id).map((item) => item.status)).not.toContain('open');
@@ -253,7 +253,7 @@ describe('Neo goal card handler', () => {
     try {
       ask('q1', 'Which city?');
       await needsHuman();
-      store.settleAsk(store.getAsk('ask')!, 'done', 'Shipped.', 3);
+      store.settleMatter(store.getAsk('ask')!, 'done', 'Shipped.', 3);
       expect(cards()).toEqual([]);
       await needsHuman();
       const reopened = cards();

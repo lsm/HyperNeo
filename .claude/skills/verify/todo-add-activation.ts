@@ -82,7 +82,7 @@ try{
  const multi=await openCall('Multi-repo work',[codingDraft('First repo','one'),codingDraft('Second repo','two')]);assert(multi.ok && multi.matter.status==='open' && multi.todos.length===2);
  store.openAsk({id:'quiet',parentId:null,projectId:null,sessionId:root,originMessageId:null,title:'Settled door',sourcePlan: null, request:'Refuse new work',createdAt:1});
  store.openAsk({id:'quiet-child',parentId:'quiet',projectId:null,sessionId:root,originMessageId:null,title:'Child',sourcePlan: null, request:'Open child',createdAt:1});
- store.settleAsk(store.getAsk('quiet')!,'done','Finished',2);
+ store.settleMatter(store.getAsk('quiet')!,'done','Finished',2);
  const refused=await add({...input('late work'),askId:'quiet'});
  assert(!refused.ok && refused.reason.startsWith('ask_settled: this ask is done; the todo was not added.') && refused.reason.includes('neo.matter.propose'),'The public add must refuse a settled ask and name the next step');result.settledAdd=refused;
  const extended=await openCall('Settled door',[codingDraft('Additional work','one')]);

@@ -97,7 +97,7 @@ describe('Read-only todo mutation plans', () => {
   test.each(['done', 'dropped'] as const)(
     'a %s ask returns successful unchanged bookkeeping',
     async (status) => {
-      store.settleAsk(store.getAsk('ask')!, status, 'Human settled it', 2);
+      store.settleMatter(store.getAsk('ask')!, status, 'Human settled it', 2);
       const result = await plan({ kind: 'edit', todoId: 'first', title: 'Ignored' });
       expect(result).toMatchObject({
         ok: true,

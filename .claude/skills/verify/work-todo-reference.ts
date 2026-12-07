@@ -36,7 +36,7 @@ try {
   for (const id of ['open', 'closed', 'foreign']) {
     const ask = store.openAsk({ id, projectId: null, sessionId: id === 'foreign' ? worker : root, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Synthetic admission proof', createdAt: Date.now() });
     store.addTodo(id + '-todo', ask.id, { title: 'Synthetic todo', doneWhen: 'Tracked', instruction: null, named: null, check: null }, Date.now());
-    if (id === 'closed') store.settleAsk(ask, 'done', 'Synthetic closure', Date.now());
+    if (id === 'closed') store.settleMatter(ask, 'done', 'Synthetic closure', Date.now());
   }
   const registry = app.sessionManager.getOperationRegistry();
   const caller = { sessionId: root, role: 'neo' as const };

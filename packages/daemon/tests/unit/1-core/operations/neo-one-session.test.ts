@@ -100,7 +100,7 @@ describe('Neo as one session', () => {
 
   test('m393 moves what holders own and is live to root, and a rerun changes nothing', () => {
     openAsk('open', holder);
-    service.todos.settleAsk(openAsk('settled', holder), 'done', 'Shipped', 2);
+    service.todos.settleMatter(openAsk('settled', holder), 'done', 'Shipped', 2);
     openAsk('mine', root);
     migrateHolderOwnership();
     migrateHolderOwnership();

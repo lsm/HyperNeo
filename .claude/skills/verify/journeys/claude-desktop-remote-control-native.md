@@ -51,3 +51,23 @@ Desktop process again on the next request. When the native read says off
 despite the retained bridge ID, expect one switch, a follow-up native read,
 and the newly appended bridge URL. The proof creates no Desktop sessions
 or provider turns. The Open operation still uses its existing reader.
+
+## Exercise the checked Open action in Chromium
+
+Run the bundled production helper behind a standalone Open button. Set
+`NODE_PATH` for Playwright and `VERIFY_BROWSER` for the installed Chromium
+when needed. This proof needs neither a daemon nor a provider.
+
+```bash
+bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
+  .claude/skills/verify/claude-remote-control-open.ts
+```
+
+While the follow request is pending, the first trusted click reserves one
+blank tab with no opener. Releasing a confirmed link navigates that same tab.
+An off reply carrying a stale URL closes the reserved tab without navigating.
+A blocked popup preserves the confirmed on state and reports that no tab opened.
+A simulated native bridge gets one handoff after the check and opens no
+popup. The proof intercepts the synthetic bridge URL inside Chromium and
+records the results in `open.json`. The Neo card uses its existing action
+until the wiring slice.

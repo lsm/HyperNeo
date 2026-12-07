@@ -430,7 +430,7 @@ describe('repository steps on one card', () => {
         title: 'Historical child',
       });
       const existing = store.addTodo('legacy', child.id, pr('ops', 2), 2, 'github.com/lsm/ops');
-      store.settleAsk(original.ask, 'done', 'Historical settlement', 3);
+      store.settleMatter(original.ask, 'done', 'Historical settlement', 3);
       const parentTodos = store.listTodos(original.ask.id);
       const added = await add({ askId: child.id, ...pr('web', 3) });
       expect(added.todo.askId).toBe(child.id);

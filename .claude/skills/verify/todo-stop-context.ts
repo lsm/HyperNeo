@@ -94,7 +94,7 @@ try{
  assert.notEqual((await refresh()).todo!.blockedBy,'needs-human');
  seed('pending-answer');card('pending-answer');store.questionAnswers.bind('pending-answer-card','pending-answer',{adapter:'hyperneo',id:'pending-answer'});store.answerQuestion(store.getQuestion('pending-answer-card')!,'yes','button',22);store.updateTodo(store.getTodo('pending-answer')!,{state:'blocked',blockedBy:'needs-human',blockedReason:'Deliver answer'},23);
  const pending=await app.db.gateway.call(neoTodoRunnerWrites,'recompute','pending-answer',null,{},24,{state:'no_opinion'});assert.equal(pending.todo!.blockedBy,'needs-human');result.needsHumanPreserved=true;
- seed('settled-work','settled');store.settleAsk(store.getAsk('settled')!,'done','Settled',30);const settled=await visible('settled'),count=calls.length;
+ seed('settled-work','settled');store.settleMatter(store.getAsk('settled')!,'done','Settled',30);const settled=await visible('settled'),count=calls.length;
  for(const kind of ['done','remove'] as const){const noop=await mutate(kind,'settled-work');assert(noop.ok && noop.records?.some(line=>line.startsWith('ask_settled:')));}
  assert.deepEqual(await visible('settled'),settled);assert.equal(calls.length,count);result.settledNoops=true;
  assert.equal(mainSql,0);result.stopMainSql=mainSql;result.driverOutsideTransaction=true;result.verified=true;

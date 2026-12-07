@@ -14,7 +14,7 @@ const log = new Logger('neo-dropped-work');
 async function readCounts(service: NeoService, now: number) {
   const todos = await service.todos.read('listCheckable');
   return {
-    'stalled asks': (await service.todos.read('listStalledAsks', now - STALLED_ASK_AFTER_MS))
+    'stalled asks': (await service.todos.read('listStalledMatters', now - STALLED_ASK_AFTER_MS))
       .length,
     'todos waiting >2h': todos.filter(
       (todo) => todo.state === 'todo' && todo.updatedAt <= now - WAITING_AFTER_MS

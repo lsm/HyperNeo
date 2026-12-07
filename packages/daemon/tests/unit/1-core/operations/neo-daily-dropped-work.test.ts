@@ -95,7 +95,7 @@ test('one daily message separates core counts from enabled pack counts and keeps
   ask('stalled');
   ask('recent', clock - 2 * hour + 1);
   const closed = ask('closed');
-  service.todos.settleAsk(closed, 'done', 'Settled', clock - 3 * hour);
+  service.todos.settleMatter(closed, 'done', 'Settled', clock - 3 * hour);
   todo('waiting', 'todo');
   todo('recent-wait', 'todo', null, null, clock - 2 * hour + 1);
   todo('idle', 'doing', 'stopped');
@@ -157,7 +157,7 @@ test('one daily message separates core counts from enabled pack counts and keeps
   clock += hour;
   await service.sweepPacks();
   expect(history()).toHaveLength(1);
-  service.todos.settleAsk(service.todos.getAsk('stalled')!, 'done', 'Settled', clock);
+  service.todos.settleMatter(service.todos.getAsk('stalled')!, 'done', 'Settled', clock);
   clock += 24 * hour;
   await service.sweepPacks();
   expect(history()).toHaveLength(2);

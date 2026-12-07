@@ -39,7 +39,7 @@ export const wakeStalledAsks = (superpipe({})('neo-stalled-ask-wake') as Pipelin
   .input(['store', 'tell', 'now'])
   .pipe(
     (store: NeoAskTodoRepository, now: number) =>
-      store.listStalledAsks(now - STALLED_ASK_AFTER_MS, false, 'idle'),
+      store.listStalledMatters(now - STALLED_ASK_AFTER_MS, false, 'idle'),
     ['store', 'now'],
     'asks'
   )

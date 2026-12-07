@@ -288,7 +288,7 @@ describe('neo.session.track', () => {
     const [todo] = service.todos.listTodos(first.id);
     expect(await service.todoRunner.stop(todo)).toBeNull();
     expect(stopped).not.toHaveBeenCalled();
-    service.todos.settleAsk(first, 'dropped', 'Not needed', 2_000);
+    service.todos.settleMatter(first, 'dropped', 'Not needed', 2_000);
     await service.trackSession('neo:root', notice(), 3_000);
     expect(told).toHaveLength(2);
     expect(new Set(told).size).toBe(2);

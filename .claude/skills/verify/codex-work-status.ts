@@ -665,7 +665,7 @@ async function verify() {
     await todoSessions.write('stageTurnQuestion', todo.id, questionAfterDrop, Date.now());
     await relayRefusal(relayPrompt(), /^no_worker_question:/);
     assert.equal(store.listQuestions(askId).filter((card) => card.state === 'open').length, 0);
-    store.settleAsk(store.getAsk(askId)!, 'done', 'The Codex turn ended.', Date.now());
+    store.settleMatter(store.getAsk(askId)!, 'done', 'The Codex turn ended.', Date.now());
     neo.sessionWatcher.sessionNotices = [{
       key: neoSessionKey(ref), ref, title, kind: 'needs_you', at: questionAfterDrop.at, question: questionAfterDrop,
     }];

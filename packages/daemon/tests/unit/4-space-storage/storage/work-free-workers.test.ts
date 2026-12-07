@@ -433,10 +433,10 @@ describe('readFreeWorkers', () => {
         createdAt: 1,
       });
       bind('old-work', 'shared', 'done', 'older', 10);
-      store.settleAsk(store.getAsk('older')!, 'done', 'Observed', 100);
+      store.settleMatter(store.getAsk('older')!, 'done', 'Observed', 100);
       bind('new-work', 'shared', 'done', 'ask', 20);
       expect(readReusableWorkers(db, 'claude-desktop').get('shared')?.settledAt).toBeNull();
-      store.settleAsk(store.getAsk('ask')!, 'done', 'Observed', 300);
+      store.settleMatter(store.getAsk('ask')!, 'done', 'Observed', 300);
       expect(readReusableWorkers(db, 'claude-desktop').get('shared')?.settledAt).toBe(300);
     });
   });

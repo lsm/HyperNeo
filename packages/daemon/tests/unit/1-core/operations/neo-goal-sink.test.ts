@@ -330,7 +330,7 @@ describe('Neo todo sink', () => {
         "UPDATE goal_steps SET note = 'ask_not_accepted: waiting.' WHERE id = 'held'"
       ).run();
       expect(store.linkAskGoal('ask', goalId, 3)).toBe(true);
-      store.settleAsk(store.getAsk('ask')!, 'dropped', 'The human dropped it.', 4);
+      store.settleMatter(store.getAsk('ask')!, 'dropped', 'The human dropped it.', 4);
       expect(jobs.listJobs({ queue: GOAL_STEP_SUBMIT }).map((job) => job.payload)).toEqual([
         { stepId: 'held', goalId },
       ]);

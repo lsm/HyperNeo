@@ -12,7 +12,7 @@ export function codexSetupQuestion(store: NeoAskTodoRepository, ensureNeo: () =>
     const question = store.getQuestion(id);
     const ask = question && store.getAsk(question.askId);
     if (ask?.status === 'open')
-      store.settleAsk(
+      store.settleMatter(
         ask,
         approved ? 'done' : 'dropped',
         approved ? 'Codex setup approved.' : 'Codex setup declined.',

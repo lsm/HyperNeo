@@ -438,7 +438,7 @@ describe('the Neo attention sweep', () => {
     await sweep(T0);
     expect(wakes()).toHaveLength(1);
     expect(wakes()[0]).toContain('Ask "Cache layer" (ask-1): all todos are finished');
-    store.settleAsk(store.getAsk('ask-1')!, 'done', 'Shipped', T0);
+    store.settleMatter(store.getAsk('ask-1')!, 'done', 'Shipped', T0);
     await sweep(T0 + HOUR);
     expect(wakes()).toHaveLength(1);
   });
@@ -447,7 +447,7 @@ describe('the Neo attention sweep', () => {
     const plan = add('todo-plan', { producesFollowUp: true });
     store.updateTodo(plan, { state: 'done', finishedAt: T0 }, T0);
     failed(started(add('todo-1'), 'done'));
-    store.settleAsk(store.getAsk('ask-1')!, 'dropped', 'Not needed', T0);
+    store.settleMatter(store.getAsk('ask-1')!, 'dropped', 'Not needed', T0);
     await sweep(T0);
     expect(wakes()).toEqual([]);
   });

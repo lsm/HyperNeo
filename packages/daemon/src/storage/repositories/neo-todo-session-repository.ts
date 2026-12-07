@@ -201,7 +201,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const todos = new NeoAskTodoRepository(this.db);
     return {
       todo: todos.getTodo(input.todoId),
-      askOpen: todos.getAsk(input.askId)?.status === 'open',
+      matterOpen: todos.getAsk(input.askId)?.status === 'open',
     };
   }
 
@@ -550,7 +550,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
           family.some((todo) => todo.askId === ask.id && todo.state === 'done')
         )
         .map(({ ask, family }) => ({ ask, family })),
-      finishedAsks: includeFinishedAsks ? store.listStalledAsks(null, false, 'finished') : [],
+      finishedAsks: includeFinishedAsks ? store.listStalledMatters(null, false, 'finished') : [],
       steps: asks.flatMap(({ ask, family, cards }) =>
         family
           .filter((todo) => todo.askId === ask.id && LIVE_TODO_STATES.includes(todo.state))

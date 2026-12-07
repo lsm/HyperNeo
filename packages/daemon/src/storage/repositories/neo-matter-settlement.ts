@@ -1,29 +1,35 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
-import { decideNeoAskLifecycle } from '../../lib/neo/ask-lifecycle.ts';
+import { decideNeoMatterLifecycle } from '../../lib/neo/matter-lifecycle.ts';
 import { neoLegacyFinishedAskUuids } from '../../lib/neo/stalled-asks.ts';
 import { requireNeoOpenAsk } from '../../lib/neo/todo-operations.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { readOpenAskLifecycleFacts } from './neo-ask-lifecycle-facts.ts';
+import { readOpenMatterLifecycleFacts } from './neo-matter-lifecycle-facts.ts';
 import { NEO_ANSWER_NOTE, NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { neoNoteBatches } from './neo-wake-queue-repository.ts';
 import { SESSION_BILLING_TERMINAL, CONSUMED_INPUT } from './sdk-message-input-predicates.ts';
 
-type Input = { askId: string; status: 'done' | 'dropped'; outcome: string; todosVersion?: string };
+type Input = {
+  matterId: string;
+  status: 'done' | 'dropped';
+  outcome: string;
+  todosVersion?: string;
+};
 
-export const neoAskTodosVersion = (todos: readonly Pick<NeoTodo, 'id' | 'state' | 'updatedAt'>[]) =>
-  todos.map((todo) => `${todo.id}:${todo.state}:${todo.updatedAt}`).join(',');
+export const neoMatterTodosVersion = (
+  todos: readonly Pick<NeoTodo, 'id' | 'state' | 'updatedAt'>[]
+) => todos.map((todo) => `${todo.id}:${todo.state}:${todo.updatedAt}`).join(',');
 
-const ASK_CHANGED: Rejection = {
+const MATTER_CHANGED: Rejection = {
   ok: false,
   reason: 'ask_changed: its todos changed while it was settling. Read the ask and settle again.',
 };
-type Snapshot = { ask: NeoAsk; todos: NeoTodo[] };
+type Snapshot = { matter: NeoAsk; todos: NeoTodo[] };
 type Rejection = { ok: false; reason: string };
 type Receipt = {
   ok: true;
@@ -31,7 +37,7 @@ type Receipt = {
 } & Snapshot;
 type Changes = Pick<ReactiveDatabase, 'notifyChange'> | undefined;
 
-const snapshot = (superpipe({})('neo.ask.settlement-snapshot') as PipelineAPI)
+const snapshot = (superpipe({})('neo.matter.settlement-snapshot') as PipelineAPI)
   .input(['store', 'id'])
   .pipe(
     (store: NeoAskTodoRepository, id: string) => requireNeoOpenAsk(store.getAsk(id)),
@@ -39,13 +45,16 @@ const snapshot = (superpipe({})('neo.ask.settlement-snapshot') as PipelineAPI)
     'result:outcome'
   )
   .pipe(
-    (store: NeoAskTodoRepository, ask: NeoAsk) => ({ ask, todos: store.listTodos(ask.id) }),
+    (store: NeoAskTodoRepository, matter: NeoAsk) => ({
+      matter,
+      todos: store.listTodos(matter.id),
+    }),
     ['store', 'outcome'],
     'outcome'
   )
   .end('outcome') as (store: NeoAskTodoRepository, id: string) => Snapshot | Rejection;
 
-export function requireNeoAskSettlement(
+export function requireNeoMatterSettlement(
   current: Snapshot | Rejection,
   input: Input
 ): { value: Snapshot } | { reason: Rejection } {
@@ -66,20 +75,20 @@ export function requireNeoAskSettlement(
     : { value: current };
 }
 
-const settle = (superpipe({})('neo.ask.commit-settlement') as PipelineAPI)
+const settle = (superpipe({})('neo.matter.commit-settlement') as PipelineAPI)
   .input(['store', 'sessions', 'input', 'now', 'changes'])
   .pipe(
     (store: NeoAskTodoRepository, input: Input) =>
-      requireNeoAskSettlement(snapshot(store, input.askId), input),
+      requireNeoMatterSettlement(snapshot(store, input.matterId), input),
     ['store', 'input'],
     'result:outcome'
   )
   .pipe(
     (store: NeoAskTodoRepository, current: Snapshot, input: Input) =>
       input.todosVersion === undefined ||
-      neoAskTodosVersion(store.listFamilyTodos(input.askId)) === input.todosVersion
+      neoMatterTodosVersion(store.listFamilyTodos(input.matterId)) === input.todosVersion
         ? { value: current }
-        : { reason: ASK_CHANGED },
+        : { reason: MATTER_CHANGED },
     ['store', 'outcome', 'input'],
     'result:outcome'
   )
@@ -94,17 +103,17 @@ const settle = (superpipe({})('neo.ask.commit-settlement') as PipelineAPI)
     ): Receipt => {
       const before = current.todos;
       const questionOpen = store
-        .listQuestions(current.ask.id)
+        .listQuestions(current.matter.id)
         .some((question) => question.state === 'open');
-      const ask = store.settleAsk(current.ask, input.status, input.outcome, now);
-      const todos = store.listTodos(ask.id);
+      const matter = store.settleMatter(current.matter, input.status, input.outcome, now);
+      const todos = store.listTodos(matter.id);
       changes?.notifyChange('neo_matters');
       if (before.some((todo) => ['todo', 'doing', 'blocked'].includes(todo.state)))
         changes?.notifyChange('neo_todos');
       if (questionOpen) changes?.notifyChange('neo_questions');
       return {
         ok: true,
-        ask,
+        matter,
         todos,
         refs: todos.map((todo) => ({ todoId: todo.id, ref: sessions.readRef(todo.id) })),
       };
@@ -120,7 +129,7 @@ const settle = (superpipe({})('neo.ask.commit-settlement') as PipelineAPI)
   changes: Changes
 ) => Receipt | Rejection;
 
-class NeoAskSettlement {
+class NeoMatterSettlement {
   private readonly store: NeoAskTodoRepository;
   private readonly sessions: NeoTodoSessionRepository;
   constructor(
@@ -138,16 +147,16 @@ class NeoAskSettlement {
   }
 }
 
-export const neoAskSettlementReads = defineRepositoryOp(
-  'neo.askSettlementReads',
+export const neoMatterSettlementReads = defineRepositoryOp(
+  'neo.matterSettlementReads',
   'read',
-  NeoAskSettlement,
+  NeoMatterSettlement,
   ['snapshot']
 );
-export const neoAskSettlementWrites = defineRepositoryOp(
-  'neo.askSettlementWrites',
+export const neoMatterSettlementWrites = defineRepositoryOp(
+  'neo.matterSettlementWrites',
   'write',
-  NeoAskSettlement,
+  NeoMatterSettlement,
   ['settle']
 );
 
@@ -213,10 +222,10 @@ const wakeTurnEnded = (
   sessionId: string,
   terminal: { seq: number; timestamp: string } | null,
   wakeSeqs: number[],
-  askUpdatedAt: number
+  matterUpdatedAt: number
 ): boolean => {
   if (!terminal) return false;
-  const since = new Date(askUpdatedAt).toISOString();
+  const since = new Date(matterUpdatedAt).toISOString();
   if (terminal.timestamp >= since) return wakeSeqs.some((seq) => seq <= terminal.seq);
   const ended =
     db.prepare(`SELECT 1 AS ended FROM sdk_messages INDEXED BY idx_sdk_messages_session_consumed
@@ -236,32 +245,32 @@ const sessionFacts = (db: Database, sessionId: string): SessionFacts => ({
 
 type Recipients = Map<string, Map<string, string[]>>;
 
-const wakeRecipients = (db: Database, asks: readonly Candidate[]): Recipients => {
+const wakeRecipients = (db: Database, matters: readonly Candidate[]): Recipients => {
   const neo = new NeoRepository(db).defaultBinding()?.sessionId;
   return new Map(
-    asks.map((ask) => {
+    matters.map((matter) => {
       const sessions = new Map(
-        [ask.session_id, neo ?? ask.session_id].map((id) => [id, [...ask.uuids]])
+        [matter.session_id, neo ?? matter.session_id].map((id) => [id, [...matter.uuids]])
       );
-      for (const { sessionId, batchUuid } of neoNoteBatches(db, `ask.idle:${ask.id}`))
+      for (const { sessionId, batchUuid } of neoNoteBatches(db, `ask.idle:${matter.id}`))
         sessions.set(sessionId, [...(sessions.get(sessionId) ?? []), batchUuid]);
-      return [ask.id, sessions];
+      return [matter.id, sessions];
     })
   );
 };
 
-const askWakeEnded = (
+const matterWakeEnded = (
   db: Database,
-  ask: Candidate,
+  matter: Candidate,
   recipients: Recipients,
   facts: Map<string, SessionFacts>
 ): boolean => {
-  if (ask.answer_note && !wakeTurnSeqs(db, ask.session_id, [ask.answer_note], 0).length)
+  if (matter.answer_note && !wakeTurnSeqs(db, matter.session_id, [matter.answer_note], 0).length)
     return false;
   let ended = false;
-  for (const [sessionId, uuids] of recipients.get(ask.id) ?? []) {
-    const wakeSeqs = wakeTurnSeqs(db, sessionId, uuids, ask.since);
-    if (!wakeSeqs.length && sessionId !== ask.session_id) continue;
+  for (const [sessionId, uuids] of recipients.get(matter.id) ?? []) {
+    const wakeSeqs = wakeTurnSeqs(db, sessionId, uuids, matter.since);
+    if (!wakeSeqs.length && sessionId !== matter.session_id) continue;
     let fact = facts.get(sessionId);
     if (!fact) facts.set(sessionId, (fact = sessionFacts(db, sessionId)));
     if (
@@ -269,13 +278,17 @@ const askWakeEnded = (
       (fact.lastTerminal === null || fact.lastTerminal.seq < fact.maxConsumedInput)
     )
       return false;
-    ended ||= wakeTurnEnded(db, sessionId, fact.lastTerminal, wakeSeqs, ask.updated_at);
+    ended ||= wakeTurnEnded(db, sessionId, fact.lastTerminal, wakeSeqs, matter.updated_at);
   }
   return ended;
 };
 
-const selectSettlementCandidates = (asks: ReturnType<typeof readOpenAskLifecycleFacts>): string[] =>
-  asks.filter((ask) => decideNeoAskLifecycle(ask).settlementCandidate).map((ask) => ask.id);
+const selectSettlementCandidates = (
+  matters: ReturnType<typeof readOpenMatterLifecycleFacts>
+): string[] =>
+  matters
+    .filter((matter) => decideNeoMatterLifecycle(matter).settlementCandidate)
+    .map((matter) => matter.id);
 
 const confirmCandidateWakeTurns = (db: Database, ids: string[]): string[] => {
   if (!ids.length) return [];
@@ -286,12 +299,14 @@ const confirmCandidateWakeTurns = (db: Database, ids: string[]): string[] => {
   ).map(candidate);
   const recipients = wakeRecipients(db, candidates);
   const facts = new Map<string, SessionFacts>();
-  return candidates.filter((ask) => askWakeEnded(db, ask, recipients, facts)).map((ask) => ask.id);
+  return candidates
+    .filter((matter) => matterWakeEnded(db, matter, recipients, facts))
+    .map((matter) => matter.id);
 };
 
-const settleReadyAsks = (superpipe({})('neo.turnedAskSettleReads') as PipelineAPI)
+const settleReadyMatters = (superpipe({})('neo.turnedMatterSettleReads') as PipelineAPI)
   .input(['db'])
-  .pipe(readOpenAskLifecycleFacts, 'db', 'facts')
+  .pipe(readOpenMatterLifecycleFacts, 'db', 'facts')
   .pipe(selectSettlementCandidates, 'facts', 'ids')
   .pipe(confirmCandidateWakeTurns, ['db', 'ids'], 'ready')
   .end('ready') as (db: Database) => string[];
@@ -313,7 +328,7 @@ const settleOutcomeSentence = (todos: readonly NeoTodo[]): string => {
 
 type TurnedSnapshot = Snapshot & { questions: NeoQuestion[]; children: NeoAsk[] };
 
-export function requireNeoAskTurnedSettle(
+export function requireNeoMatterTurnedSettle(
   current: TurnedSnapshot | Rejection
 ): { value: TurnedSnapshot } | { reason: Rejection } {
   if ('ok' in current) return { reason: current };
@@ -327,14 +342,14 @@ export function requireNeoAskTurnedSettle(
   return { value: current };
 }
 
-const turnedSettle = (superpipe({})('neo.ask.turned-settle') as PipelineAPI)
+const turnedSettle = (superpipe({})('neo.matter.turned-settle') as PipelineAPI)
   .input(['store', 'id', 'now', 'changes'])
   .pipe(
     (store: NeoAskTodoRepository, id: string) => {
       const current = snapshot(store, id);
       return 'ok' in current
         ? current
-        : requireNeoAskTurnedSettle({
+        : requireNeoMatterTurnedSettle({
             ...current,
             questions: store.listBlockingQuestions(id),
             children: store.listChildAsks(id),
@@ -351,14 +366,14 @@ const turnedSettle = (superpipe({})('neo.ask.turned-settle') as PipelineAPI)
       changes: Changes
     ): string => {
       const status = current.todos.some((todo) => todo.state === 'done') ? 'done' : 'dropped';
-      const ask = store.settleAsk(
-        current.ask,
+      const matter = store.settleMatter(
+        current.matter,
         status,
-        current.ask.outcome ?? settleOutcomeSentence(current.todos),
+        current.matter.outcome ?? settleOutcomeSentence(current.todos),
         now
       );
       changes?.notifyChange('neo_matters');
-      return ask.id;
+      return matter.id;
     },
     ['store', 'outcome', 'now', 'changes'],
     'outcome'
@@ -370,36 +385,36 @@ const turnedSettle = (superpipe({})('neo.ask.turned-settle') as PipelineAPI)
   changes: Changes
 ) => string | Rejection;
 
-export const neoAskTurnedSettleReads = defineDbOp<Record<string, never>, string[]>({
-  name: 'neo.turnedAskSettleReads',
+export const neoMatterTurnedSettleReads = defineDbOp<Record<string, never>, string[]>({
+  name: 'neo.turnedMatterSettleReads',
   mode: 'read',
   run(db) {
-    return settleReadyAsks(db);
+    return settleReadyMatters(db);
   },
 });
 
-export const neoAskTurnedSettleWrites = defineDbOp<
+export const neoMatterTurnedSettleWrites = defineDbOp<
   { now: number; ids: string[]; versions?: Record<string, string> },
   string[]
 >({
-  name: 'neo.turnedAskSettles',
+  name: 'neo.turnedMatterSettles',
   mode: 'write',
   run(db, { now, ids, versions }, changes) {
     const store = new NeoAskTodoRepository(db, undefined, undefined, undefined, changes);
     if (!ids.length) return [];
-    const asks = ids.flatMap((id) => {
+    const matters = ids.flatMap((id) => {
       const row = db.prepare(`${CANDIDATE_SELECT} WHERE id = ?`).get(id) as
         | Parameters<typeof candidate>[0]
         | undefined;
       return row?.since == null ? [] : [candidate(row)];
     });
-    const recipients = wakeRecipients(db, asks);
+    const recipients = wakeRecipients(db, matters);
     const facts = new Map<string, SessionFacts>();
     const settled: string[] = [];
-    for (const ask of asks) {
-      const id = ask.id;
-      if (versions && neoAskTodosVersion(store.listFamilyTodos(id)) !== versions[id]) continue;
-      if (!askWakeEnded(db, ask, recipients, facts)) continue;
+    for (const matter of matters) {
+      const id = matter.id;
+      if (versions && neoMatterTodosVersion(store.listFamilyTodos(id)) !== versions[id]) continue;
+      if (!matterWakeEnded(db, matter, recipients, facts)) continue;
       const outcome = turnedSettle(store, id, now, changes);
       if (typeof outcome === 'string') settled.push(outcome);
     }

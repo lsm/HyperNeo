@@ -33,11 +33,11 @@ import { neoAskPlanGap } from './todo-follow-up.ts';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import {
-  neoAskSettlementReads,
-  requireNeoAskSettlement,
-  neoAskSettlementWrites,
-  neoAskTodosVersion,
-} from '../../storage/repositories/neo-ask-settlement.ts';
+  neoMatterSettlementReads,
+  requireNeoMatterSettlement,
+  neoMatterSettlementWrites,
+  neoMatterTodosVersion,
+} from '../../storage/repositories/neo-matter-settlement.ts';
 import type { WorkRef } from '../drivers/types.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import { NeoTopicFrom, NeoTopicPick } from './ask-topic.ts';
@@ -590,25 +590,26 @@ export function createNeoAskRecordOperations(
 
   const refKey = (ref: WorkRef | null) =>
     ref ? JSON.stringify([ref.adapter, ref.id, ref.daemon ?? null]) : null;
+  type MatterSettlementInput = Omit<z.infer<typeof Settle>, 'askId'> & { matterId: string };
   const settle = (superpipe({})('neo.matter.settle') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
-      async (input: z.infer<typeof Settle>) => {
+      async (input: MatterSettlementInput) => {
         const snapshot = await settlement.gateway.call(
-          neoAskSettlementReads,
+          neoMatterSettlementReads,
           'snapshot',
-          input.askId
+          input.matterId
         );
-        return requireNeoAskSettlement(snapshot, input);
+        return requireNeoMatterSettlement(snapshot, input);
       },
       'input',
       'result:outcome'
     )
     .pipe(
-      async (current: { ask: NeoAsk; todos: NeoTodo[] }, input: z.infer<typeof Settle>) => {
+      async (current: { matter: NeoAsk; todos: NeoTodo[] }, input: MatterSettlementInput) => {
         const gap =
           input.status === 'done'
-            ? neoAskPlanGap(input.askId, await store.read('listFamilyTodos', input.askId))
+            ? neoAskPlanGap(input.matterId, await store.read('listFamilyTodos', input.matterId))
             : null;
         return gap ? { reason: { ok: false as const, reason: gap.reason } } : { value: current };
       },
@@ -618,7 +619,7 @@ export function createNeoAskRecordOperations(
     .pipe(
       async (
         { todos }: { todos: NeoTodo[] },
-        input: z.infer<typeof Settle>
+        input: MatterSettlementInput
       ): Promise<AskReceipt | Rejection> => {
         const failed: string[] = [];
         const stopped: string[] = [];
@@ -632,9 +633,9 @@ export function createNeoAskRecordOperations(
         }
         if (failed.length) {
           const current = await settlement.gateway.call(
-            neoAskSettlementReads,
+            neoMatterSettlementReads,
             'snapshot',
-            input.askId
+            input.matterId
           );
           if ('ok' in current) return current;
           return {
@@ -644,31 +645,35 @@ export function createNeoAskRecordOperations(
             }, and those sessions may still run.`,
           };
         }
-        const fresh = await settlement.gateway.call(neoAskSettlementReads, 'snapshot', input.askId);
+        const fresh = await settlement.gateway.call(
+          neoMatterSettlementReads,
+          'snapshot',
+          input.matterId
+        );
         if ('ok' in fresh) return fresh;
-        const family = await store.read('listFamilyTodos', input.askId);
-        const late = input.status === 'done' ? neoAskPlanGap(input.askId, family) : null;
+        const family = await store.read('listFamilyTodos', input.matterId);
+        const late = input.status === 'done' ? neoAskPlanGap(input.matterId, family) : null;
         if (late) return { ok: false, reason: late.reason };
         const committed = await settlement.gateway.call(
-          neoAskSettlementWrites,
+          neoMatterSettlementWrites,
           'settle',
-          { ...input, todosVersion: neoAskTodosVersion(family) },
+          { ...input, todosVersion: neoMatterTodosVersion(family) },
           Date.now()
         );
         if (!committed.ok) return committed;
-        const { refs, ...receipt } = committed;
+        const { refs, matter, ...receipt } = committed;
         settlement.changed();
         for (const { todoId, ref } of refs) {
           const todo = receipt.todos.find((todo) => todo.id === todoId);
           if (todo && ref && swept.get(todoId) !== refKey(ref)) await controls.stop(todo);
         }
-        return receipt;
+        return { ...receipt, ask: matter };
       },
       ['outcome', 'input'],
       'outcome'
     )
     .endAsync('outcome') as (
-    input: z.infer<typeof Settle>,
+    input: MatterSettlementInput,
     caller: OperationCaller
   ) => Promise<AskReceipt | Rejection>;
 
@@ -706,7 +711,8 @@ export function createNeoAskRecordOperations(
       inputSchema: Settle,
       resultSchema: AskResult,
       policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: async (input, caller) => present(await settle(input, caller)),
+      execute: async ({ askId, ...input }, caller) =>
+        present(await settle({ ...input, matterId: askId }, caller)),
     }),
     defineOperation({
       name: 'neo.topic.merge',
@@ -754,8 +760,7 @@ export function createNeoAskRecordOperations(
       inputSchema: Settle.omit({ askId: true }).extend({ matterId: Text }),
       resultSchema: matterSchema(AskResult),
       policy: legacySettle.policy,
-      execute: async ({ matterId, ...input }, caller) =>
-        toMatter(await present(await settle({ ...input, askId: matterId }, caller))),
+      execute: async (input, caller) => toMatter(await present(await settle(input, caller))),
     }),
     merge,
   ];

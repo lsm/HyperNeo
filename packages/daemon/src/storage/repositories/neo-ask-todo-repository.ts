@@ -29,7 +29,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { renderAddress } from '../../lib/mailbox/address.ts';
 import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
 import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
-import { decideNeoAskLifecycle } from '../../lib/neo/ask-lifecycle.ts';
+import { decideNeoMatterLifecycle } from '../../lib/neo/matter-lifecycle.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { neoTodoRepository, type NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { neoBreakdownHead, neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
@@ -54,7 +54,10 @@ import type { ReactiveDatabase } from '../reactive-database.ts';
 import { neoInputText, type NeoUnansweredInput } from '../../lib/neo/plan-context.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
-import { NEO_ADVISORY_QUESTION, readOpenAskLifecycleFacts } from './neo-ask-lifecycle-facts.ts';
+import {
+  NEO_ADVISORY_QUESTION,
+  readOpenMatterLifecycleFacts,
+} from './neo-matter-lifecycle-facts.ts';
 import {
   mergeAskDesktopApps,
   type NeoMatterInputClaim,
@@ -812,14 +815,14 @@ export class NeoAskTodoRepository {
     return this.getAsk(id)!;
   }
 
-  settleAsk(ask: NeoAsk, status: 'done' | 'dropped', outcome: string, now: number): NeoAsk {
+  settleMatter(matter: NeoAsk, status: 'done' | 'dropped', outcome: string, now: number): NeoAsk {
     this.db
       .prepare(
         "UPDATE neo_matters SET status = ?, outcome = ?, settled_at = ?, updated_at = ? WHERE id = ? AND status = 'open'"
       )
-      .run(status, outcome, now, now, ask.id);
-    queueHeldGoalStepSubmits(new JobQueueRepository(this.db), this.db, ask);
-    for (const todo of this.listTodos(ask.id))
+      .run(status, outcome, now, now, matter.id);
+    queueHeldGoalStepSubmits(new JobQueueRepository(this.db), this.db, matter);
+    for (const todo of this.listTodos(matter.id))
       if (['todo', 'doing', 'blocked'].includes(todo.state))
         queueNeoRequestReply(
           this.db,
@@ -830,16 +833,16 @@ export class NeoAskTodoRepository {
             now
           ),
           outcome,
-          ask.sessionId
+          matter.sessionId
         );
-    queueNeoRequestSettledReply(this.db, ask.id, ask.sessionId);
-    const retired = this.retireQuestions(ask.id, now);
+    queueNeoRequestSettledReply(this.db, matter.id, matter.sessionId);
+    const retired = this.retireQuestions(matter.id, now);
     queueRetiredGoalCards(
       new JobQueueRepository(this.db),
       this.db,
       retired.map((question) => question.id)
     );
-    return this.getAsk(ask.id)!;
+    return this.getAsk(matter.id)!;
   }
 
   private withTopics(asks: readonly NeoAsk[]) {
@@ -891,7 +894,7 @@ export class NeoAskTodoRepository {
     return (this.db.prepare(`${ASK_SELECT} WHERE status = 'open'`).all() as AskRow[]).map(toAsk);
   }
 
-  listStalledAsks(
+  listStalledMatters(
     before: number | null,
     includeBlocked = true,
     kind: 'any' | 'idle' | 'finished' = 'any'
@@ -903,8 +906,8 @@ export class NeoAskTodoRepository {
     updatedAt: number;
   }[] {
     const scan = { before, includeBlocked, kind };
-    return readOpenAskLifecycleFacts(this.db, kind === 'finished').flatMap((facts) => {
-      if (!decideNeoAskLifecycle(facts, scan).stalled) return [];
+    return readOpenMatterLifecycleFacts(this.db, kind === 'finished').flatMap((facts) => {
+      if (!decideNeoMatterLifecycle(facts, scan).stalled) return [];
       const { id, sessionId, title, since, updatedAt } = facts;
       return [{ id, sessionId, title, since, updatedAt }];
     });
@@ -1134,7 +1137,7 @@ export class NeoAskTodoRepository {
       todo,
       change,
       judgement,
-      askOpen: this.getAsk(todo.askId)?.status === 'open',
+      matterOpen: this.getAsk(todo.askId)?.status === 'open',
       order: this.db
         .prepare(
           `SELECT id, state, started_at AS startedAt FROM neo_todos
@@ -1647,7 +1650,7 @@ export class NeoAskTodoRepository {
         if (isProposal && answer === 'no') {
           const ask = this.getAsk(question.askId);
           if (ask?.status === 'open')
-            this.settleAsk(ask, 'dropped', 'The human declined the proposal.', now);
+            this.settleMatter(ask, 'dropped', 'The human declined the proposal.', now);
         }
         if (isProposal && answer !== 'no')
           queueHeldGoalStepSubmits(
@@ -1685,7 +1688,7 @@ export class NeoAskTodoRepository {
       this.listChildAsks(ask.id).some((child) => child.status === 'open')
     )
       return;
-    this.settleAsk(
+    this.settleMatter(
       ask,
       applied ? 'done' : 'dropped',
       applied ? 'The human applied the change.' : 'The human kept the current values.',
@@ -1934,7 +1937,7 @@ export const neoTodoReads = defineRepositoryOp(
     'listTodosForAsks',
     'listFamilyTodos',
     'followedRefs',
-    'listStalledAsks',
+    'listStalledMatters',
     'listGoalAsks',
     'todoLinks',
   ]

@@ -26,11 +26,11 @@ import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoSessionTrackWrites } from '../../storage/repositories/neo-session-track-write.ts';
 import {
-  neoAskSettlementWrites,
-  neoAskTurnedSettleReads,
-  neoAskTurnedSettleWrites,
-  neoAskTodosVersion,
-} from '../../storage/repositories/neo-ask-settlement.ts';
+  neoMatterSettlementWrites,
+  neoMatterTurnedSettleReads,
+  neoMatterTurnedSettleWrites,
+  neoMatterTodosVersion,
+} from '../../storage/repositories/neo-matter-settlement.ts';
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
 import { applyWorkerCardAction } from './worker-card-action.ts';
 import { wakeFailedHyperneoSession } from './query-failure.ts';
@@ -1165,10 +1165,10 @@ export class NeoService {
         } finally {
           if (!relayed?.ok) {
             await gatewayFor(this.db.getDatabase()).call(
-              neoAskSettlementWrites,
+              neoMatterSettlementWrites,
               'settle',
               {
-                askId: tracked.ask.id,
+                matterId: tracked.ask.id,
                 status: 'dropped',
                 outcome: 'The question card could not open.',
               },
@@ -1953,18 +1953,18 @@ export class NeoService {
       await this.runDbOp(neoStallReminderWrite, { now: Date.now() }).catch((error) =>
         this.log.warn('Stalled todo reminders pending', error)
       );
-      const settleReady = await this.runDbOp(neoAskTurnedSettleReads, {}).catch((error) => {
+      const settleReady = await this.runDbOp(neoMatterTurnedSettleReads, {}).catch((error) => {
         this.log.warn('Ask auto-settle pending', error);
         return null;
       });
       const versions: Record<string, string> = {};
       for (const id of settleReady ?? []) {
         const family = await this.todos.read('listFamilyTodos', id);
-        if (!neoAskPlanGap(id, family)) versions[id] = neoAskTodosVersion(family);
+        if (!neoAskPlanGap(id, family)) versions[id] = neoMatterTodosVersion(family);
       }
       const settleIds = Object.keys(versions);
       if (settleIds.length)
-        await this.runDbOp(neoAskTurnedSettleWrites, {
+        await this.runDbOp(neoMatterTurnedSettleWrites, {
           now: Date.now(),
           ids: settleIds,
           versions,

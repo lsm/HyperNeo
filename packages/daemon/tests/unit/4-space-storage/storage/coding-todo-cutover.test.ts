@@ -64,7 +64,7 @@ test('startup prepares the pack table before a default writer needs it', () => {
 test.each([
   ['neo.todoReads', 'getTodo', ['stored'], (r: unknown) => r as NeoTodo],
   [
-    'neo.askSettlementReads',
+    'neo.matterSettlementReads',
     'snapshot',
     ['ask'],
     (r: unknown) => (r as { todos: NeoTodo[] }).todos[0],

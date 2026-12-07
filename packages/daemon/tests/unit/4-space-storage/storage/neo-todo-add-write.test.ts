@@ -120,7 +120,7 @@ describe('Whole todo-add writer', () => {
     expect(store.listQuestions('ask')).toEqual([]);
   });
   test('settled ask refuses the todo and changes nothing', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'dropped', 'No longer needed', 2);
+    store.settleMatter(store.getAsk('ask')!, 'dropped', 'No longer needed', 2);
     expect(await add('one')).toMatchObject({
       ok: false,
       reason: expect.stringMatching(/^ask_settled: this ask is dropped; the todo was not added\./),

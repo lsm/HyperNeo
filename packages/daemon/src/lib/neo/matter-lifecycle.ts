@@ -1,4 +1,4 @@
-export type NeoAskLifecycleFacts = {
+export type NeoMatterLifecycleFacts = {
   todoStates: readonly string[];
   openQuestionAdvisory: readonly number[];
   hasOpenChild: number;
@@ -13,7 +13,7 @@ type StallScan = {
   kind: 'any' | 'idle' | 'finished';
 };
 
-export function decideNeoAskLifecycle(facts: NeoAskLifecycleFacts, scan?: StallScan) {
+export function decideNeoMatterLifecycle(facts: NeoMatterLifecycleFacts, scan?: StallScan) {
   const { todoStates, openQuestionAdvisory, hasOpenChild, sessionStatus, goalStatus, updatedAt } =
     facts;
   const inProgress = todoStates.includes('todo') || todoStates.includes('doing');

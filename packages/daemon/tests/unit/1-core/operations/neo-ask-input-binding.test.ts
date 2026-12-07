@@ -169,7 +169,7 @@ describe('neo ask binding from human input', () => {
       const f = setup();
       try {
         const input = f.human('Also check the count query');
-        if (kind === 'settled') f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+        if (kind === 'settled') f.store.settleMatter(f.slow, 'done', 'Finished', 2);
         if (kind === 'foreign')
           f.db
             .prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?')
@@ -269,7 +269,7 @@ describe('neo ask binding from human input', () => {
         const input = f.human('Also check the count query');
         const claim = f.store.claimNeoInputMatter.bind(f.store);
         f.store.claimNeoInputMatter = async (...args) => {
-          if (kind === 'settled') f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+          if (kind === 'settled') f.store.settleMatter(f.slow, 'done', 'Finished', 2);
           if (kind === 'missing')
             f.db.prepare('DELETE FROM neo_matters WHERE id = ?').run(f.slow.id);
           if (kind === 'foreign')
@@ -299,7 +299,7 @@ describe('neo ask binding from human input', () => {
     try {
       const input = f.human('Also check the count query');
       expect((await f.add({ input, askId: f.slow.id })).ok).toBe(true);
-      f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+      f.store.settleMatter(f.slow, 'done', 'Finished', 2);
       const next = await f.add({ sourcePlan: null, input, title: 'Check again' });
       expect(next.ok && next.todo?.askId).toBeTruthy();
       if (!next.ok || !next.todo) throw new Error('The follow-up did not open a new ask');
@@ -318,7 +318,7 @@ describe('neo ask binding from human input', () => {
     try {
       const input = f.human('Also check the count query');
       expect((await f.add({ input, askId: f.slow.id })).ok).toBe(true);
-      f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+      f.store.settleMatter(f.slow, 'done', 'Finished', 2);
       const other = f.open('other', 'New request');
       const rebound = await f.add({ input, askId: other.id });
       expect(rebound.ok && rebound.todo?.askId).toBe(other.id);
@@ -450,7 +450,7 @@ describe('neo ask binding from human input', () => {
       const asked = await f.ask({ askId: f.slow.id });
       if (!asked.ok) throw new Error(asked.reason);
       const input = f.human('Use the index', { kind: 'question', id: asked.question.id });
-      f.store.settleAsk(f.slow, 'done', 'Finished', 2);
+      f.store.settleMatter(f.slow, 'done', 'Finished', 2);
       expect(await f.add({ input })).toEqual({
         ok: false,
         reason:

@@ -460,7 +460,7 @@ describe('projectNeoAskEntries todo order and done todos', () => {
     expect(shown.todoAsks[0].doneCount).toBe(21);
     expect(shown.todoAsks[0].state).toBe('doing');
     expect(shown.pinned).toHaveLength(22);
-    store.settleAsk(opened, 'done', 'Shipped', 3);
+    store.settleMatter(opened, 'done', 'Shipped', 3);
     const settledAsks = [store.getAsk('ask')!];
     const settled = projectNeoAskEntries(settledAsks, facts(store, sessions, settledAsks), []);
     expect(neoSnapshotAskEntries(settled).pinned).toEqual([]);
@@ -792,7 +792,7 @@ describe('neoWorkCounts', () => {
     ask('settled', null, 1);
     store.addTodo('other-todo', 'carded', { ...draft, title: 'Other' }, 1);
     store.updateTodo(store.getTodo('other-todo')!, { state: 'doing' }, 2);
-    store.settleAsk(store.getAsk('settled')!, 'dropped', 'Not needed', 3);
+    store.settleMatter(store.getAsk('settled')!, 'dropped', 'Not needed', 3);
     const { openWork } = store.snapshot(undefined, 1, true);
     expect(neoWorkCounts(openWork.todos, openWork.questions, openWork.awaitingNeo)).toEqual({
       needsYou: 3,
