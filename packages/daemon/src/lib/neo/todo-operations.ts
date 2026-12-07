@@ -347,6 +347,12 @@ const Edit = z.object({
   artifacts: z.array(ArtifactRefSchema).min(1).max(16).optional(),
   priority: TodoPriority.optional(),
   instruction: Text.optional(),
+  deliveryScope: z
+    .enum(['design', 'implementation'])
+    .optional()
+    .describe(
+      'implementation makes a plan require a step after it before its ask settles. design is refused: only the human’s press on a neo.question.ask designScope:true card stops a plan at its design.'
+    ),
   target: NeoTodoTargetSchema.optional(),
   hold: z
     .never({
@@ -497,6 +503,7 @@ export const NeoTodoSchema = z.object({
   approvalQuestionId: z.string().nullable(),
   producesFollowUp: z.literal(true).optional(),
   plan: z.literal(true).optional(),
+  deliveryScope: z.enum(['design', 'implementation']).optional(),
   report: z.string().nullable(),
   evidence: z.string().nullable(),
   artifacts: z.array(ArtifactRefSchema).readonly().optional(),
@@ -558,6 +565,12 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     const { url, reason } = observed.failure;
     return { value: { todo, patch: { wait: { ...todo.wait, failed: { url, reason, at: now } } } } };
   }
+  if (input.deliveryScope && !todo.plan)
+    return fail('not_a_plan: only a plan todo has a delivery scope.');
+  if (input.deliveryScope === 'design' && todo.deliveryScope !== 'design')
+    return fail(
+      'design_scope_human: only the human can stop a plan at its design; ask with neo.question.ask designScope:true and the plan todoId.'
+    );
   if (input.target && !input.instruction)
     return fail('work_incomplete: a target needs an instruction in the same edit.');
   if (
@@ -610,6 +623,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
         ...(input.artifacts ? { artifacts: input.artifacts } : {}),
         ...(input.priority ? { priority: input.priority } : {}),
         ...(input.instruction ? { instruction: input.instruction } : {}),
+        ...(input.deliveryScope ? { deliveryScope: input.deliveryScope } : {}),
         ...(input.hold
           ? {
               state: 'blocked',

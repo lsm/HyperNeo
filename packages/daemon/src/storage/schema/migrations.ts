@@ -1,5 +1,6 @@
 import { runMigration569 } from './m569-browser-join-requests.ts';
 import { runMigration568 } from './m568-neo-turn-told.ts';
+import { runMigration570 } from './m570-neo-todo-delivery-scope.ts';
 import { runMigration567 } from './m567-exclusive-worker-workspace.ts';
 import { runMigration566 } from './m566-thinking-levels.ts';
 import { runMigration565 } from './m565-neo-question-action.ts';
@@ -1173,6 +1174,7 @@ export function runMigrations(
   run(migrationMarkerKey(567), () => runMigration567(db));
   run(migrationMarkerKey(568), () => runMigration568(db));
   run(migrationMarkerKey(569), () => runMigration569(db));
+  run(migrationMarkerKey(570), () => runMigration570(db));
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { neoDaemonCardCodes } from './daemon-cards.ts';
 import { NeoStatusCodesSchema } from './status-codes.ts';
 import { neoRemovedPrerequisiteCodes } from './todo-removal.ts';
+import { neoDesignScopeCodes } from './plan-design-scope.ts';
 
 const RECORD_BYTES = 1024;
 export const NEO_ANSWERED_CARDS_LIMIT = 30;
@@ -71,18 +72,28 @@ export function fitNeoAnsweredCard(card: NeoAnsweredCard): NeoAnsweredCard {
 }
 
 export function neoQuestionCodes(
-  question: Pick<NeoQuestion, 'cause' | 'text' | 'todos' | 'options'>,
+  question: Pick<NeoQuestion, 'cause' | 'text' | 'todos' | 'options' | 'todoId'>,
   todos: readonly NeoTodo[]
 ) {
   return {
     ...neoRemovedPrerequisiteCodes(question, todos),
     ...neoDaemonCardCodes(question, todos),
+    ...neoDesignScopeCodes(question, todos),
   };
 }
 
 type AnsweredQuestion = Pick<
   Extract<NeoQuestion, { askId: string }>,
-  'id' | 'askId' | 'text' | 'yesLabel' | 'noLabel' | 'cause' | 'todos' | 'options' | 'answer'
+  | 'id'
+  | 'askId'
+  | 'todoId'
+  | 'text'
+  | 'yesLabel'
+  | 'noLabel'
+  | 'cause'
+  | 'todos'
+  | 'options'
+  | 'answer'
 > &
   Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'>;
 

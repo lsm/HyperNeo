@@ -50,6 +50,7 @@ import {
   NEO_PLAN_SIGNOFF,
   samePlanSteps,
 } from './todo-follow-up.ts';
+import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCard } from './plan-design-scope.ts';
 
 const ReportLine = z
   .string()
@@ -386,6 +387,12 @@ const AskKinds = z.discriminatedUnion('kind', [
     kind: z.literal('choice'),
     options: z.array(Text).min(1).max(6),
     signoff: z.literal(true).optional().describe('Ask the human to sign off on a plan.'),
+    designScope: z
+      .literal(true)
+      .optional()
+      .describe(
+        'Ask the human whether the plan todoId stops at its design. The daemon writes the card text and its one option; your text and options are replaced. Their button press makes the plan design-only.'
+      ),
     todos: z.array(Text).min(1).optional().describe('Exact live step IDs for a plan sign-off.'),
     details: z
       .record(Text, Text)
@@ -683,6 +690,7 @@ function planStandaloneCard(input: z.infer<typeof Ask>, caller: OperationCaller)
     input.kind !== 'choice' ||
     !input.buttonOnly ||
     input.signoff ||
+    input.designScope ||
     input.todos ||
     input.confirm ||
     input.archive ||
@@ -706,6 +714,15 @@ type QuestionPlan = {
   records?: string[];
 };
 
+export function requireNeoQuestionCard(
+  draft: NeoQuestionDraft,
+  language: Parameters<typeof requireHumanCard>[1]
+) {
+  return draft.cause === NEO_PLAN_DESIGN_SCOPE
+    ? { value: draft }
+    : requireHumanCard(draft, language);
+}
+
 export function planNeoQuestion(
   ask: NeoAsk,
   questions: readonly NeoQuestion[],
@@ -722,10 +739,31 @@ export function planNeoQuestion(
     requestedTodoId &&
     todo?.id === requestedTodoId &&
     todo.askId === ask.id &&
-    !['done', 'removed'].includes(todo.state)
+    (input.kind === 'choice' && input.designScope
+      ? todo.state !== 'removed'
+      : !['done', 'removed'].includes(todo.state))
       ? requestedTodoId
       : undefined;
   const signoff = input.kind === 'choice' && input.signoff === true;
+  const designScope = input.kind === 'choice' && input.designScope === true;
+  if (designScope) {
+    if (!todoId || !todo?.plan) return fail('plan_required: designScope needs a plan todoId.');
+    if (todo.deliveryScope === 'design') return fail('already_design: the plan is design-only.');
+    if (
+      signoff ||
+      input.multiple ||
+      input.confirm ||
+      input.retireWhen ||
+      input.buttonOnly ||
+      input.details ||
+      input.recommended ||
+      input.archive ||
+      input.replaces
+    )
+      return fail(
+        'design_scope_kind: a designScope card decides only the scope; leave out signoff, buttonOnly (it is button-only already), confirm, archive, replaces, retireWhen, multiple, details and recommended.'
+      );
+  }
   if (input.buttonOnly && (signoff || input.kind === 'reply'))
     return fail('button_only_kind: buttonOnly needs a choice card without plan sign-off.');
   if (input.kind === 'choice' && input.todos && !signoff)
@@ -742,7 +780,7 @@ export function planNeoQuestion(
     const unchecked = neoPlanRefusal(planFacts, 'check');
     if (unchecked) return fail(unchecked);
   }
-  if (!signoff && !input.retireWhen && (!todoId || !todo?.check))
+  if (!signoff && !designScope && !input.retireWhen && (!todoId || !todo?.check))
     return fail(
       'retire_when_required: no linked todo check; supply retireWhen {pack, kind, params}.'
     );
@@ -784,8 +822,10 @@ export function planNeoQuestion(
           draft: {
             ...draft.value,
             ...(signoff ? { cause: NEO_PLAN_SIGNOFF, todos: input.todos } : {}),
+            ...(designScope ? { cause: NEO_PLAN_DESIGN_SCOPE } : {}),
             ...(sourceSession ? { sourceSession } : {}),
             ...(todoId ? { todoId } : {}),
+            ...(designScope && todo ? neoDesignScopeCard(todo) : {}),
           },
           ...records,
         },
@@ -1201,7 +1241,7 @@ export function createNeoQuestionOperations(
             reason = 'card_scope_changed: retry with current tracking.';
             return null;
           }
-          const card = requireHumanCard(plan.draft, language());
+          const card = requireNeoQuestionCard(plan.draft, language());
           if ('reason' in card) {
             reason = card.reason.reason;
             return null;

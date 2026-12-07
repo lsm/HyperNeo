@@ -122,7 +122,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
       change: NeoTodoPatch,
       now: number,
       judgement: NeoTodoJudgement,
-      { reason, standalone }: ReturnType<typeof neoPlanCompletion>
+      { reason }: ReturnType<typeof neoPlanCompletion>
     ) => {
       return reason
         ? store.commitState(
@@ -131,12 +131,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
             now,
             { state: 'no_opinion' }
           )
-        : store.commitState(
-            id,
-            standalone ? { ...change, producesFollowUp: undefined } : change,
-            now,
-            judgement
-          );
+        : store.commitState(id, change, now, judgement);
     },
     ['store', 'id', 'change', 'now', 'judgement', 'planCompletion'],
     'outcome'

@@ -4,6 +4,7 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import { neoCardPolicy } from './card-policy.ts';
 import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
+import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 
 export function questionCheckTodo(
@@ -56,7 +57,8 @@ export function createQuestionRetirement(
       (question: NeoQuestion) =>
         question.askId === undefined ||
         question.cause === NEO_PLAN_SIGNOFF ||
-        question.cause === NEO_GOAL_CONFIRM
+        question.cause === NEO_GOAL_CONFIRM ||
+        question.cause === NEO_PLAN_DESIGN_SCOPE
           ? { reason: null }
           : { value: question },
       'question',

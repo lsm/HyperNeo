@@ -4,9 +4,20 @@ import {
   neoAskPlanGap,
   neoPackPlanFacts,
   neoPlanCheckBrief,
+  neoPlanCompletion,
   neoRecordedPlanFacts,
   neoPlanRefusal,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
+import type { NeoTodoJudgement } from '../../../../src/lib/neo/pack-contract.ts';
+import { NeoTodoDraftSchema, planNeoTodoEdit } from '../../../../src/lib/neo/todo-operations.ts';
+import {
+  NEO_PLAN_DESIGN_SCOPE,
+  neoDesignScopeCard,
+} from '../../../../src/lib/neo/plan-design-scope.ts';
+import {
+  planNeoQuestion,
+  requireNeoQuestionCard,
+} from '../../../../src/lib/neo/question-operations.ts';
 import {
   CodingTodoPrRepository,
   createCodingTodoPack,
@@ -97,6 +108,272 @@ describe('neoAskPlanGap', () => {
       5
     );
     expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+  });
+});
+
+describe('delivery scope of a merged plan with no steps', () => {
+  const merged: NeoTodoJudgement = {
+    state: 'done',
+    evidence: '#1 merged',
+    completesStandalonePlan: true,
+  };
+
+  for (const producesFollowUp of [undefined, false]) {
+    test(`finishes the design but refuses to settle without a successor (producesFollowUp ${producesFollowUp})`, () => {
+      const h = setup();
+      const plan = h.store.addTodo(
+        'todo-design',
+        h.ask.id,
+        { ...draft, title: 'Design', plan: true, producesFollowUp },
+        2
+      );
+      expect(plan.deliveryScope).toBe('implementation');
+      const facts = neoRecordedPlanFacts(plan, h.store.listTodos(h.ask.id), []);
+      expect(neoPlanCompletion(facts, merged)).toEqual({});
+      h.store.updateTodo(plan, { state: 'done' }, 3);
+      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
+        'successor_missing'
+      );
+      h.store.addTodo(
+        'todo-slice',
+        h.ask.id,
+        { ...draft, title: 'Build slice 2', dependsOn: [plan.id] },
+        4
+      );
+      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+    });
+  }
+
+  test('settles an explicit design-only plan without steps', () => {
+    const h = setup();
+    const plan = h.store.addTodo(
+      'todo-design',
+      h.ask.id,
+      { ...draft, title: 'Design', plan: true, deliveryScope: 'design' },
+      2
+    );
+    expect(h.store.getTodo(plan.id)?.deliveryScope).toBe('design');
+    const facts = neoRecordedPlanFacts(plan, h.store.listTodos(h.ask.id), []);
+    expect(neoPlanCompletion(facts, merged)).toEqual({});
+    h.store.updateTodo(plan, { state: 'done' }, 3);
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+  });
+});
+
+describe('plans recorded before delivery scope existed', () => {
+  const STOP = neoDesignScopeCard({ title: 'Design' }).options[0];
+
+  function upgraded() {
+    const h = setup();
+    const other = h.store.openAsk({
+      id: 'ask-2',
+      title: 'Search index',
+      request: 'Plan and build the search index',
+      sessionId: 'neo-a',
+      projectId: null,
+      originMessageId: null,
+      createdAt: 1,
+    });
+    h.store.addTodo('todo-design', h.ask.id, { ...draft, title: 'Design', plan: true }, 2);
+    h.store.addTodo('todo-build-plan', other.id, { ...draft, title: 'Build plan', plan: true }, 2);
+    h.db.exec(
+      "UPDATE neo_todos SET delivery_scope = NULL, produces_follow_up = 0, state = 'done' WHERE plan = 1"
+    );
+    const card = (id: string) => {
+      const plan = h.store.getTodo('todo-design')!;
+      return h.store.askQuestion(
+        id,
+        h.ask.id,
+        {
+          ...neoDesignScopeCard(plan),
+          kind: 'choice',
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          todoId: plan.id,
+          cause: NEO_PLAN_DESIGN_SCOPE,
+        },
+        3
+      );
+    };
+    const gap = (askId: string) => neoAskPlanGap(askId, h.store.listTodos(askId))?.reason ?? null;
+    const edit = (deliveryScope: 'design' | 'implementation', now: number) => {
+      const plan = h.store.getTodo('todo-design')!;
+      const planned = planNeoTodoEdit(plan, { todoId: plan.id, deliveryScope }, now);
+      if ('reason' in planned) return planned.reason.reason;
+      h.store.updateTodo(plan, planned.value.patch, now);
+      return null;
+    };
+    return { ...h, other, card, gap, edit };
+  }
+
+  test('only a human button press on the daemon-worded card stops a plan at its design', () => {
+    const h = upgraded();
+    expect(h.gap(h.ask.id)).toContain('successor_missing');
+    expect(h.gap(h.other.id)).toContain('successor_missing');
+    expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('implementation');
+
+    expect(h.edit('design', 3)).toContain('design_scope_human');
+    expect(h.store.answerQuestionWithPlanGuard(h.card('scope-chat'), STOP, 'chat', 4)).not.toBe(
+      null
+    );
+    expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('implementation');
+
+    h.store.answerQuestionWithPlanGuard(h.card('scope-button'), STOP, 'button', 5);
+    expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('design');
+    expect(h.gap(h.ask.id)).toBeNull();
+    expect(h.gap(h.other.id)).toContain('successor_missing');
+    expect(h.store.getTodo('todo-build-plan')?.deliveryScope).toBe('implementation');
+  });
+
+  test('an answered card cannot authorize a later downgrade', () => {
+    const h = upgraded();
+    const pressed = h.card('scope-once');
+    h.store.answerQuestionWithPlanGuard(pressed, STOP, 'button', 4);
+    expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('design');
+
+    expect(h.edit('implementation', 5)).toBeNull();
+    expect(h.gap(h.ask.id)).toContain('successor_missing');
+    expect(h.edit('design', 6)).toContain('design_scope_human');
+    expect(h.store.answerQuestionWithPlanGuard(pressed, STOP, 'button', 7)).toBeNull();
+    expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('implementation');
+
+    h.store.answerQuestionWithPlanGuard(h.card('scope-again'), STOP, 'button', 8);
+    expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('design');
+  });
+
+  test('replaces Neo-authored wording and ignores a generic option', () => {
+    const h = upgraded();
+    const plan = h.store.getTodo('todo-design')!;
+    const planned = planNeoQuestion(
+      h.store.getAsk(h.ask.id)!,
+      [],
+      {
+        askId: h.ask.id,
+        todoId: plan.id,
+        kind: 'choice',
+        designScope: true,
+        text: 'Approve?',
+        options: ['Yes'],
+        multiple: false,
+      } as Parameters<typeof planNeoQuestion>[2],
+      plan
+    );
+    if ('reason' in planned) throw new Error(planned.reason.reason);
+    expect(planned.value.draft.text).toContain('"Design"');
+    expect(planned.value.draft.text).toContain('implementation will no longer be required');
+    expect(planned.value.draft.options).toEqual([STOP]);
+    expect(planned.value.draft.cause).toBe(NEO_PLAN_DESIGN_SCOPE);
+
+    const generic = h.store.askQuestion(
+      'scope-generic',
+      h.ask.id,
+      {
+        text: 'Approve?',
+        kind: 'choice',
+        options: ['Yes'],
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todoId: plan.id,
+        cause: NEO_PLAN_DESIGN_SCOPE,
+      },
+      3
+    );
+    h.store.answerQuestionWithPlanGuard(generic, 'Yes', 'button', 4);
+    expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('implementation');
+  });
+
+  test('refuses a scope card that carries any other effect', () => {
+    const h = upgraded();
+    const plan = h.store.getTodo('todo-design')!;
+    const base = {
+      askId: h.ask.id,
+      todoId: plan.id,
+      kind: 'choice',
+      designScope: true,
+      text: 'Stop at the design and archive the old sessions?',
+      options: ['Yes'],
+      multiple: false,
+    };
+    for (const extra of [
+      { archive: { refs: [{ adapter: 'hyperneo', id: 'session-old' }] } },
+      { replaces: 'question-other' },
+      { buttonOnly: true },
+    ]) {
+      const planned = planNeoQuestion(
+        h.store.getAsk(h.ask.id)!,
+        [],
+        { ...base, ...extra } as Parameters<typeof planNeoQuestion>[2],
+        plan
+      );
+      expect('reason' in planned && planned.reason.reason).toContain('design_scope_kind');
+    }
+  });
+
+  test('the daemon-worded card passes the language gate and localizes in recent answers', () => {
+    const h = upgraded();
+    const plan = h.store.getTodo('todo-design')!;
+    const draft = {
+      ...neoDesignScopeCard(plan),
+      kind: 'choice' as const,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      todoId: plan.id,
+      cause: NEO_PLAN_DESIGN_SCOPE,
+    };
+    expect('value' in requireNeoQuestionCard(draft, 'zh-Hans')).toBe(true);
+    const generic = requireNeoQuestionCard({ ...draft, cause: undefined }, 'zh-Hans');
+    expect('reason' in generic && generic.reason.reason).toContain('card_language');
+
+    h.store.answerQuestionWithPlanGuard(h.card('scope-recent'), STOP, 'button', 4);
+    const recent = h.store
+      .snapshot(null, 50, false, undefined, [], { id: null, readAnswers: true })
+      .answeredCards?.find((card) => card.questionId === 'scope-recent');
+    expect(recent?.textCodes).toEqual([
+      { code: 'question.designScope', params: { plan: 'Design' } },
+    ]);
+    expect(recent?.picked[0]?.code).toEqual({ code: 'question.designScopeStop', params: {} });
+  });
+
+  test('a design-only plan finishes without steps under any completion check', () => {
+    const h = setup();
+    const design = h.store.addTodo(
+      'todo-design',
+      h.ask.id,
+      { ...draft, title: 'Design', plan: true, deliveryScope: 'design' },
+      2
+    );
+    const build = h.store.addTodo(
+      'todo-build-plan',
+      h.ask.id,
+      { ...draft, title: 'Build plan', plan: true },
+      2
+    );
+    const evidence: NeoTodoJudgement = { state: 'done', evidence: 'Design written' };
+    const facts = (todo: typeof design) =>
+      neoRecordedPlanFacts(todo, h.store.listTodos(h.ask.id), []);
+    expect(neoPlanCompletion(facts(design), evidence)).toEqual({ reason: null });
+    expect(neoPlanCompletion(facts(build), evidence).reason).toContain('plan_steps_missing');
+  });
+
+  test('a new plan cannot be created design-only without the human press', () => {
+    const h = setup();
+    expect(NeoTodoDraftSchema.shape).not.toHaveProperty('deliveryScope');
+    const plan = h.store.addTodo(
+      'todo-new-plan',
+      h.ask.id,
+      { ...draft, title: 'Design', plan: true },
+      2
+    );
+    expect(plan.deliveryScope).toBe('implementation');
+  });
+
+  test('refuses a delivery scope on a todo that is not a plan', () => {
+    const h = setup();
+    const refused = planNeoTodoEdit(h.plan, { todoId: h.plan.id, deliveryScope: 'design' }, 2);
+    expect('reason' in refused && refused.reason.reason).toContain('not_a_plan');
   });
 });
 

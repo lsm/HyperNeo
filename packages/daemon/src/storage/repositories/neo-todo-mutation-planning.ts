@@ -271,7 +271,7 @@ class NeoTodoMutationPlanner {
                 reason: 'todo_changed: completion check changed; retry with the current check.',
               },
             };
-          const { reason = null, standalone } =
+          const { reason = null } =
             patch.state === 'done' && todo.plan
               ? neoPlanCompletion(
                   neoRecordedPlanFacts(todo, family, todos.listQuestions(todo.askId)),
@@ -290,13 +290,7 @@ class NeoTodoMutationPlanner {
               : null);
           return refused
             ? { reason: { ok: false as const, reason: refused } }
-            : {
-                value: {
-                  ...plan,
-                  removal,
-                  ...(standalone ? { patch: { ...patch, producesFollowUp: undefined } } : {}),
-                },
-              };
+            : { value: { ...plan, removal } };
         },
         ['outcome', 'input', 'now'],
         'result:outcome'

@@ -24770,6 +24770,13 @@
                     "createdAt": {
                       "type": "number"
                     },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
+                    },
                     "dependsOn": {
                       "anyOf": [
                         {
@@ -26056,6 +26063,13 @@
                           "createdAt": {
                             "type": "number"
                           },
+                          "deliveryScope": {
+                            "enum": [
+                              "design",
+                              "implementation"
+                            ],
+                            "type": "string"
+                          },
                           "dependsOn": {
                             "anyOf": [
                               {
@@ -26699,6 +26713,13 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
                     },
                     "dependsOn": {
                       "anyOf": [
@@ -27702,6 +27723,13 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
                     },
                     "dependsOn": {
                       "anyOf": [
@@ -28961,6 +28989,13 @@
                             "createdAt": {
                               "type": "number"
                             },
+                            "deliveryScope": {
+                              "enum": [
+                                "design",
+                                "implementation"
+                              ],
+                              "type": "string"
+                            },
                             "dependsOn": {
                               "anyOf": [
                                 {
@@ -29731,6 +29766,13 @@
                     "createdAt": {
                       "type": "number"
                     },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
+                    },
                     "dependsOn": {
                       "anyOf": [
                         {
@@ -30315,6 +30357,13 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
                     },
                     "dependsOn": {
                       "anyOf": [
@@ -34264,6 +34313,13 @@
                     "createdAt": {
                       "type": "number"
                     },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
+                    },
                     "dependsOn": {
                       "anyOf": [
                         {
@@ -35550,6 +35606,13 @@
                           "createdAt": {
                             "type": "number"
                           },
+                          "deliveryScope": {
+                            "enum": [
+                              "design",
+                              "implementation"
+                            ],
+                            "type": "string"
+                          },
                           "dependsOn": {
                             "anyOf": [
                               {
@@ -36193,6 +36256,13 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
                     },
                     "dependsOn": {
                       "anyOf": [
@@ -37196,6 +37266,13 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
                     },
                     "dependsOn": {
                       "anyOf": [
@@ -38455,6 +38532,13 @@
                             "createdAt": {
                               "type": "number"
                             },
+                            "deliveryScope": {
+                              "enum": [
+                                "design",
+                                "implementation"
+                              ],
+                              "type": "string"
+                            },
                             "dependsOn": {
                               "anyOf": [
                                 {
@@ -39258,6 +39342,13 @@
                     "createdAt": {
                       "type": "number"
                     },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
+                    },
                     "dependsOn": {
                       "anyOf": [
                         {
@@ -39842,6 +39933,13 @@
                     },
                     "createdAt": {
                       "type": "number"
+                    },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
                     },
                     "dependsOn": {
                       "anyOf": [
@@ -43160,6 +43258,13 @@
                           },
                           "createdAt": {
                             "type": "number"
+                          },
+                          "deliveryScope": {
+                            "enum": [
+                              "design",
+                              "implementation"
+                            ],
+                            "type": "string"
                           },
                           "dependsOn": {
                             "anyOf": [
@@ -47606,6 +47711,11 @@
                       "sha256"
                     ],
                     "type": "object"
+                  },
+                  "designScope": {
+                    "const": true,
+                    "description": "Ask the human whether the plan todoId stops at its design. The daemon writes the card text and its one option; your text and options are replaced. Their button press makes the plan design-only.",
+                    "type": "boolean"
                   },
                   "details": {
                     "additionalProperties": {
@@ -55331,6 +55441,13 @@
                           "createdAt": {
                             "type": "number"
                           },
+                          "deliveryScope": {
+                            "enum": [
+                              "design",
+                              "implementation"
+                            ],
+                            "type": "string"
+                          },
                           "dependsOn": {
                             "anyOf": [
                               {
@@ -56612,6 +56729,13 @@
                   "createdAt": {
                     "type": "number"
                   },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
+                  },
                   "dependsOn": {
                     "anyOf": [
                       {
@@ -57006,6 +57130,13 @@
                   },
                   "createdAt": {
                     "type": "number"
+                  },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
                   },
                   "dependsOn": {
                     "anyOf": [
@@ -57402,6 +57533,13 @@
                   "createdAt": {
                     "type": "number"
                   },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
+                  },
                   "dependsOn": {
                     "anyOf": [
                       {
@@ -57741,6 +57879,14 @@
               "kind"
             ],
             "type": "object"
+          },
+          "deliveryScope": {
+            "description": "implementation makes a plan require a step after it before its ask settles. design is refused: only the human’s press on a neo.question.ask designScope:true card stops a plan at its design.",
+            "enum": [
+              "design",
+              "implementation"
+            ],
+            "type": "string"
           },
           "done": {
             "enum": [
@@ -58142,6 +58288,13 @@
                   },
                   "createdAt": {
                     "type": "number"
+                  },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
                   },
                   "dependsOn": {
                     "anyOf": [
@@ -58550,6 +58703,13 @@
                   },
                   "createdAt": {
                     "type": "number"
+                  },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
                   },
                   "dependsOn": {
                     "anyOf": [
@@ -58979,6 +59139,13 @@
                   "createdAt": {
                     "type": "number"
                   },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
+                  },
                   "dependsOn": {
                     "anyOf": [
                       {
@@ -59388,6 +59555,13 @@
                   },
                   "createdAt": {
                     "type": "number"
+                  },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
                   },
                   "dependsOn": {
                     "anyOf": [
@@ -59801,6 +59975,13 @@
                   },
                   "createdAt": {
                     "type": "number"
+                  },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
                   },
                   "dependsOn": {
                     "anyOf": [
@@ -60230,6 +60411,13 @@
                   },
                   "createdAt": {
                     "type": "number"
+                  },
+                  "deliveryScope": {
+                    "enum": [
+                      "design",
+                      "implementation"
+                    ],
+                    "type": "string"
                   },
                   "dependsOn": {
                     "anyOf": [

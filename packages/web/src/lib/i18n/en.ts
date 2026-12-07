@@ -467,6 +467,9 @@ export const en = {
     '{removed} were removed. Continue {steps} without them, or remove these steps too?',
   'question.removedContinue': 'Continue',
   'question.removedRemove': 'Remove these',
+  'question.designScope':
+    'Stop plan "{plan}" at its design? Its implementation will no longer be required, and no build step has to follow.',
+  'question.designScopeStop': 'Stop at the design',
   'question.workerBlocker':
     '{steps} is blocked: {reason}. Reply to its worker, mark it done, or remove it?',
   'question.retriesExhausted':
