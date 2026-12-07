@@ -28,7 +28,7 @@ mkdirSync(data);
 mkdirSync(join(run, 'workspace'));
 mkdirSync(evidence);
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-writeFileSync(pidFile, String(process.pid));
+writeFileSync(pidFile, '1');
 utimesSync(pidFile, 0, 0);
 
 const main = fileURLToPath(new URL('../../../packages/daemon/main.ts', import.meta.url));
@@ -184,6 +184,14 @@ try {
   await reused.ready();
   await reused.stop('SIGTERM');
 
+  writeFileSync(pidFile, '');
+  await daemon('current-boot-empty-lock-preserved').refused(/Cannot verify an empty legacy lock/);
+  assert.equal(readFileSync(pidFile, 'utf8'), '');
+  utimesSync(pidFile, 0, 0);
+  const emptyRecovered = daemon('previous-boot-empty-lock-recovered');
+  await emptyRecovered.ready();
+  await emptyRecovered.stop('SIGTERM');
+
   const alias = join(data, 'alias.db');
   linkSync(db, alias);
   await daemon('hard-linked-database-refused').refused(/multiple hard links/);
@@ -203,7 +211,7 @@ try {
     await downgraded.ready();
     await downgraded.stop('SIGTERM');
   }
-  console.log(`Verified ${legacySource ? 10 : 5} startup outcomes`);
+  console.log(`Verified ${legacySource ? 12 : 7} startup outcomes`);
 } finally {
   terminate();
   await Promise.all(owned.map((daemon) => daemon.exited));

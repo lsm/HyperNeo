@@ -61,6 +61,8 @@ before offline maintenance.
 
 When upgrading on macOS, the daemon can reclaim a previous-boot PID record
 if the OS confirms that the live process started after the record was written.
+It can also reclaim an empty record that predates the current boot. An empty
+record from the current boot can still belong to an older daemon starting up.
 On Linux and Windows, an old PID-only record naming another live process still
 blocks startup. Confirm that the old daemon and any offline rebuild are stopped
 before removing the stale `<db>.lock` record. Once the newer daemon has started,

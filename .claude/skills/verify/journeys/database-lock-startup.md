@@ -6,15 +6,18 @@ Use the shared isolation and resource setup in [Verify](../SKILL.md).
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/database-lock-startup.ts
 ```
 
-On macOS, the helper seeds a fresh database directory with a previous-boot lock pointing
-to the live proof process. It starts the source daemon with an ephemeral loopback
-port, isolated home and no provider configuration. The baseline exits before
-listening and reports that another daemon owns the database.
+On macOS, the helper seeds a fresh database directory with a previous-boot lock
+pointing to the system's PID 1, which usually has a different UID. It starts the
+source daemon with an ephemeral loopback port, isolated home and no provider
+configuration. The baseline exits before listening and reports that another
+daemon owns the database.
 
 Require a reachable listener, a second daemon's lock refusal after hiding only
 the PID file, and a successful restart after SIGKILL with the compatibility PID
 reassigned to the proof process. A graceful shutdown must remove that record.
 Require startup when a legacy record names the starting process itself.
+Require refusal for an empty current-boot legacy record and recovery for an
+empty record that predates the boot.
 Require the daemon to refuse a database with a hard-link alias, whose separate
 path could otherwise select a different lock.
 

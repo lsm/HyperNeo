@@ -88,7 +88,7 @@ function count(root: string): Counts {
         if (path === 'storage/database-lock.ts') {
           text = text
             .replace('new Database(`${this.lockPath}.sqlite`)', '')
-            .replace("lease.exec('BEGIN EXCLUSIVE')", '');
+            .replace("lease.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE')", '');
         }
         for (const key of Object.keys(patterns) as Array<keyof Counts>) {
           counts[key] += [...text.matchAll(patterns[key])].length;

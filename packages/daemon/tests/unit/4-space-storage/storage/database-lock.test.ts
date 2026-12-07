@@ -10,7 +10,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readProcessIdentity } from '../../../../src/lib/runtime-process-identity.ts';
 import { DatabaseLock } from '../../../../src/storage/database-lock';
 
 describe('DatabaseLock', () => {
@@ -142,7 +141,7 @@ describe('DatabaseLock', () => {
 
       const lock = new DatabaseLock(dbPath);
       try {
-        if (readProcessIdentity(unrelatedPid)) expect(() => lock.acquire()).not.toThrow();
+        if (process.platform === 'darwin') expect(() => lock.acquire()).not.toThrow();
         else expect(() => lock.acquire()).toThrow('Another HyperNeo daemon is already running');
       } finally {
         lock.release();
@@ -183,7 +182,7 @@ describe('DatabaseLock', () => {
         lock.release();
       } catch (err) {
         threw = true;
-        expect(String(err)).toContain('A legacy lock is being created');
+        expect(String(err)).toContain('Cannot verify an empty legacy lock');
       }
       expect(threw).toBe(true);
       expect(existsSync(lockPath)).toBe(true);

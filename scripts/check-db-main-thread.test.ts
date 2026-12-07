@@ -73,7 +73,7 @@ test('only the companion file open and exclusive transaction are exempt from the
   const f = fixture();
   const path = 'packages/daemon/src/storage/database-lock.ts';
   const lease =
-    "const lease = new Database(`${this.lockPath}.sqlite`); lease.exec('BEGIN EXCLUSIVE');";
+    "const lease = new Database(`${this.lockPath}.sqlite`); lease.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');";
   f.put(path, lease);
   expect(f.run().code).toBe(0);
 

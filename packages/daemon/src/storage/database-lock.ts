@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import {
   closeSync,
   fstatSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -14,7 +16,6 @@ import {
 import { uptime } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { readProcessIdentity, type ProcessIdentity } from '../lib/runtime-process-identity.ts';
 import { isSqliteBusyError } from './busy-retry.ts';
 import { Database } from './sqlite-compat.ts';
 
@@ -31,23 +32,38 @@ function isProcessAlive(pid: number): boolean {
   }
 }
 
+function readProcessStartedAt(pid: number): number | null {
+  if (process.platform !== 'darwin') return null;
+  try {
+    const started = execFileSync('/bin/ps', ['-p', String(pid), '-o', 'lstart='], {
+      encoding: 'utf8',
+      env: { LC_ALL: 'C', TZ: 'UTC' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 2_000,
+    }).trim();
+    const time = Date.parse(`${started} UTC`);
+    return Number.isFinite(time) ? time : null;
+  } catch {
+    return null;
+  }
+}
+
 const legacyLockBlocks = (superpipe({})('database-lock.legacy-admission') as PipelineAPI)
-  .input(['raw', 'modifiedAt', 'bootedAt', 'pidAlive', 'identity'])
+  .input(['raw', 'modifiedAt', 'bootedAt', 'pidAlive', 'startedAt'])
   .pipe(
     (
       raw: string,
       modifiedAt: number,
       bootedAt: number,
       pidAlive: boolean,
-      identity: ProcessIdentity | null
+      startedAt: number | null
     ) => {
-      if (raw === '') return true;
-      if (raw.split('\n')[1] === SQLITE_OWNER || !pidAlive) return false;
-      if (!identity) return true;
-      const startedAt = identity.seconds * 1_000 + identity.microseconds / 1_000;
-      return modifiedAt >= Math.min(bootedAt, startedAt) - BOOT_TIME_MARGIN_MS;
+      if (raw !== '' && (!pidAlive || raw.split('\n')[1] === SQLITE_OWNER)) return false;
+      return (
+        startedAt === null || modifiedAt >= Math.min(bootedAt, startedAt) - BOOT_TIME_MARGIN_MS
+      );
     },
-    ['raw', 'modifiedAt', 'bootedAt', 'pidAlive', 'identity'],
+    ['raw', 'modifiedAt', 'bootedAt', 'pidAlive', 'startedAt'],
     'blocked'
   )
   .end('blocked') as (
@@ -55,7 +71,7 @@ const legacyLockBlocks = (superpipe({})('database-lock.legacy-admission') as Pip
   modifiedAt: number,
   bootedAt: number,
   pidAlive: boolean,
-  identity: ProcessIdentity | null
+  startedAt: number | null
 ) => boolean;
 
 export class DatabaseLock {
@@ -97,17 +113,8 @@ export class DatabaseLock {
 
     const lease = new Database(`${this.lockPath}.sqlite`);
     try {
-      lease.exec('BEGIN EXCLUSIVE');
-      this.fenceLegacyStarts();
-      try {
-        this.removeAbandonedLegacyFile(this.lockPath);
-        writeFileSync(this.lockPath, `${process.pid}\n${SQLITE_OWNER}\n`, {
-          flag: 'wx',
-          mode: 0o600,
-        });
-      } finally {
-        rmdirSync(this.legacyFence);
-      }
+      lease.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE');
+      this.publishLegacyPid();
     } catch (error) {
       lease.close();
       if (isSqliteBusyError(error) || (error as NodeJS.ErrnoException).code === 'EEXIST')
@@ -119,10 +126,31 @@ export class DatabaseLock {
     process.once('exit', this.releaseOnExit);
   }
 
-  private fenceLegacyStarts(): void {
-    if (lstatSync(this.legacyFence, { throwIfNoEntry: false })?.isDirectory()) return;
-    this.removeAbandonedLegacyFile(this.legacyFence);
-    mkdirSync(this.legacyFence, { mode: 0o700 });
+  private publishLegacyPid(): void {
+    if (!lstatSync(this.legacyFence, { throwIfNoEntry: false })?.isDirectory()) {
+      this.removeAbandonedLegacyFile(this.legacyFence);
+      mkdirSync(this.legacyFence, { mode: 0o700 });
+    }
+    const staged = join(this.legacyFence, 'pid');
+    try {
+      rmSync(staged, { force: true });
+      this.removeAbandonedLegacyFile(this.lockPath);
+      const marker = `${process.pid}\n${SQLITE_OWNER}\n`;
+      writeFileSync(staged, marker, { flag: 'wx', mode: 0o600 });
+      try {
+        linkSync(staged, this.lockPath);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== 'EPERM' && code !== 'ENOTSUP' && code !== 'EOPNOTSUPP') throw error;
+        writeFileSync(this.lockPath, marker, { flag: 'wx', mode: 0o600 });
+      }
+    } finally {
+      try {
+        rmSync(staged, { force: true });
+      } finally {
+        rmdirSync(this.legacyFence);
+      }
+    }
   }
 
   private removeAbandonedLegacyFile(path: string): void {
@@ -139,10 +167,13 @@ export class DatabaseLock {
       const pid = Number.parseInt(raw, 10);
       const pidAlive = pid !== process.pid && isProcessAlive(pid);
       const bootedAt = Date.now() - uptime() * 1_000;
-      const identity = pidAlive && file.mtimeMs < bootedAt ? readProcessIdentity(pid) : null;
-      if (legacyLockBlocks(raw, file.mtimeMs, bootedAt, pidAlive, identity))
+      const startedAt =
+        file.mtimeMs < bootedAt && (pidAlive || raw === '')
+          ? readProcessStartedAt(raw === '' ? 1 : pid)
+          : null;
+      if (legacyLockBlocks(raw, file.mtimeMs, bootedAt, pidAlive, startedAt))
         throw this.lockedError(
-          raw === '' ? 'A legacy lock is being created.' : `Legacy lock PID: ${pid}.`
+          raw === '' ? `Cannot verify an empty legacy lock at ${path}.` : `Legacy lock PID: ${pid}.`
         );
       const current = lstatSync(path, { throwIfNoEntry: false });
       if (!current) return;
