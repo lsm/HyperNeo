@@ -302,7 +302,7 @@ describe('todo automatic start', () => {
       });
       const [a, b] = opened.todos;
       const child = store.openMatter({
-        ...store.getAsk(a.askId)!,
+        ...store.getMatter(a.askId)!,
         id: 'historical-child',
         parentId: a.askId,
       });

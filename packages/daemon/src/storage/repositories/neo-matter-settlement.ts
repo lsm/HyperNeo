@@ -40,7 +40,7 @@ type Changes = Pick<ReactiveDatabase, 'notifyChange'> | undefined;
 const snapshot = (superpipe({})('neo.matter.settlement-snapshot') as PipelineAPI)
   .input(['store', 'id'])
   .pipe(
-    (store: NeoAskTodoRepository, id: string) => requireNeoOpenAsk(store.getAsk(id)),
+    (store: NeoAskTodoRepository, id: string) => requireNeoOpenAsk(store.getMatter(id)),
     ['store', 'id'],
     'result:outcome'
   )

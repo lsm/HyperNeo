@@ -94,7 +94,7 @@ try {
   assert.equal(bound.todo.askId, first.todo.askId);
   assert.equal(reused.todo.askId, first.todo.askId);
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  const count = store.listOpenAsks().length;
+  const count = store.listOpenMatters().length;
   assert.equal(count, 1);
   const question = await call('neo.question.ask', {
     kind: 'reply', input: follow, askId: first.todo.askId,
@@ -110,7 +110,7 @@ try {
   const afterSettlement = await addTodo({ plan: false, sourcePlan: null, after: [], input: follow, title: 'Check the query again', check });
   assert(afterSettlement.ok && afterSettlement.todo, JSON.stringify(afterSettlement));
   assert.notEqual(afterSettlement.todo.askId, first.todo.askId);
-  assert.equal(store.getAsk(first.todo.askId)?.status, 'dropped');
+  assert.equal(store.getMatter(first.todo.askId)?.status, 'dropped');
   const parallelInput = await human('Check another query');
   const parallel = await Promise.all([
     addTodo({ plan: false, sourcePlan: null, after: [], input: parallelInput, title: 'Index another query', check }),
@@ -118,14 +118,14 @@ try {
   ]);
   for (const receipt of parallel) assert(receipt.ok && receipt.todo, JSON.stringify(receipt));
   assert.equal(parallel[0].todo.askId, parallel[1].todo.askId);
-  assert.equal(store.listOpenAsks().length, 2);
+  assert.equal(store.listOpenMatters().length, 2);
   evidence.afterSettlement = afterSettlement;
   evidence.parallel = parallel;
   console.log('PASS settled input opens a fresh ask; parallel input calls share one ask');
   const mixed = [];
   for (const firstClaim of ['open', 'bind']) {
     const input = await human(`Continue the query with ${firstClaim} submitted first`);
-    const before = store.listOpenAsks().length;
+    const before = store.listOpenMatters().length;
     const base = { plan: false, after: [], input, title: 'Check the query', check };
     const open = { ...base, sourcePlan: null };
     const bind = { ...base, askId: afterSettlement.todo.askId };
@@ -140,7 +140,7 @@ try {
     }
     const repeated = await addTodo({ ...base, title: 'Verify the chosen owner' });
     assert(repeated.ok && repeated.todo.askId === winner, JSON.stringify(repeated));
-    assert.equal(store.listOpenAsks().length, before + Number(winner !== bind.askId));
+    assert.equal(store.listOpenMatters().length, before + Number(winner !== bind.askId));
     mixed.push({ firstSubmitted: firstClaim, winner, receipts, repeated });
   }
   evidence.mixed = mixed;
@@ -151,11 +151,11 @@ try {
     assert(target.ok && target.todo, JSON.stringify(target));
     const askId = target.todo.askId;
     const input = await human(`Continue the ${kind} target`);
-    const before = store.listOpenAsks().length;
+    const before = store.listOpenMatters().length;
     const claim = NeoAskTodoRepository.prototype.claimNeoInputMatter;
     NeoAskTodoRepository.prototype.claimNeoInputMatter = async function(request) {
       if (request.matterId === askId) {
-        if (kind === 'settled') store.settleMatter(store.getAsk(askId)!, 'dropped', 'Synthetic settlement', Date.now());
+        if (kind === 'settled') store.settleMatter(store.getMatter(askId)!, 'dropped', 'Synthetic settlement', Date.now());
         if (kind === 'missing') db.prepare('DELETE FROM neo_matters WHERE id = ?').run(askId);
         if (kind === 'foreign') db.prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?').run('neo:synthetic-other', askId);
       }
@@ -170,7 +170,7 @@ try {
     assert.equal(refused.ok, false, JSON.stringify(refused));
     assert.match(refused.reason, kind === 'settled' ? /^ask_settled:/ : /^not_owned:/);
     assert.equal(store.findMatter(root, input, null), null);
-    assert.equal(store.listOpenAsks().length, before - Number(kind !== 'foreign'));
+    assert.equal(store.listOpenMatters().length, before - Number(kind !== 'foreign'));
     assert.equal(store.listTodos(askId).length, Number(kind !== 'missing'));
     claimRefusals.push({ kind, refused, noNewAsk: true, noNewTodo: true });
   }

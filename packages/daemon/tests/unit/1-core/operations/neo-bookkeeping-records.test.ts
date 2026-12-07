@@ -203,7 +203,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
             : { ok: true, records: [expect.stringContaining('ask_settled:')] }
         );
         expect(h.store.listTodos(h.ask.id)).toEqual(before);
-        expect(h.store.getAsk(h.ask.id)?.status).toBe('dropped');
+        expect(h.store.getMatter(h.ask.id)?.status).toBe('dropped');
         expect(h.calls).toEqual([]);
       } finally {
         h.db.close();

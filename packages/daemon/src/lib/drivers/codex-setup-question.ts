@@ -10,7 +10,7 @@ const text =
 export function codexSetupQuestion(store: NeoAskTodoRepository, ensureNeo: () => Promise<string>) {
   const settle = (id: string, approved: boolean) => {
     const question = store.getQuestion(id);
-    const ask = question && store.getAsk(question.askId);
+    const ask = question && store.getMatter(question.askId);
     if (ask?.status === 'open')
       store.settleMatter(
         ask,

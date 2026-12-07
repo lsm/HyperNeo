@@ -128,9 +128,9 @@ try {
     const deferredAsk = `edited-${ref.id}`;
     todos.openMatter({ id: deferredAsk, sessionId: sender, projectId: null, originMessageId: null, title: 'Edited repository', sourcePlan: null, request: 'Introduce a coding check later', createdAt: 1 });
     const deferred = await call('neo.todo.add', { plan: false, after: [], askId: deferredAsk, title: 'Unassigned coding work', check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'synthetic-question' } } });
-    assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getAsk(deferredAsk) }), null);
+    assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getMatter(deferredAsk) }), null);
     assert.equal((await call('neo.todo.edit', { todoId: deferred.todo.id, check })).ok, true);
-    assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getAsk(deferredAsk) }), 'github.com/example/repo');
+    assert.equal(coding.repository(todos.getTodo(deferred.todo.id)!, { ask: todos.getMatter(deferredAsk) }), 'github.com/example/repo');
     const deferredCount = todos.listTodos(deferredAsk).length;
     refusal(await call('neo.todo.add', { plan: false, after: [], askId: deferredAsk, title: 'Bound coding work', check, target: { verb: 'bind', ref } }));
     assert.equal(todos.listTodos(deferredAsk).length, deferredCount);

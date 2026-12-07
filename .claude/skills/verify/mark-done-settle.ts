@@ -136,13 +136,13 @@ try {
     { stdout: 'inherit', stderr: 'inherit' }
   );
   assert.equal(await child.exited, 0, 'headless Mark done journey');
-  evidence.asks = askIds.map((id) => store.getAsk(id));
+  evidence.asks = askIds.map((id) => store.getMatter(id));
   if (mode === 'verify') {
-    assert.equal(store.getAsk('finish')?.status, 'done');
-    assert.equal(store.getAsk('stop-failure')?.status, 'open');
-    assert.equal(store.getAsk('unfinished')?.status, 'open');
-    assert.equal(store.getAsk('legacy-removed')?.status, 'open');
-  } else assert.equal(store.getAsk('finish')?.status, 'open');
+    assert.equal(store.getMatter('finish')?.status, 'done');
+    assert.equal(store.getMatter('stop-failure')?.status, 'open');
+    assert.equal(store.getMatter('unfinished')?.status, 'open');
+    assert.equal(store.getMatter('legacy-removed')?.status, 'open');
+  } else assert.equal(store.getMatter('finish')?.status, 'open');
   evidence.verified = true;
 } finally {
   front.stop(true);

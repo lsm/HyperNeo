@@ -58,7 +58,7 @@ function setup(
     db.prepare('SELECT answer, answered_at AS answeredAt FROM goal_questions WHERE id = ?').get(id);
   const cards = () =>
     store
-      .listQuestionsForAsks(store.listGoalAsks(goal.id).map((item) => item.id))
+      .listQuestionsForAsks(store.listGoalMatters(goal.id).map((item) => item.id))
       .filter((card) => card.state === 'open');
   return {
     db,
@@ -121,7 +121,7 @@ describe('Neo goal card handler', () => {
       });
       await needsHuman();
       expect(cards().map((card) => card.id)).toEqual(['q1']);
-      expect(store.listGoalAsks(goal.id)).toHaveLength(1);
+      expect(store.listGoalMatters(goal.id)).toHaveLength(1);
     } finally {
       db.close();
     }
@@ -132,7 +132,7 @@ describe('Neo goal card handler', () => {
     try {
       ask('q1', 'Which city?');
       await needsHuman();
-      const asks = store.listGoalAsks(goal.id);
+      const asks = store.listGoalMatters(goal.id);
       expect(asks).toEqual([
         expect.objectContaining({
           sessionId: 'neo:root',
@@ -156,7 +156,7 @@ describe('Neo goal card handler', () => {
       ask('q1', 'Which city?');
       await needsHuman();
       expect(opened).toEqual(['neo:opened']);
-      expect(store.listGoalAsks(goal.id)).toEqual([
+      expect(store.listGoalMatters(goal.id)).toEqual([
         expect.objectContaining({ sessionId: 'neo:opened', status: 'open' }),
       ]);
       expect(cards().map((card) => card.id)).toEqual(['q1']);
@@ -173,10 +173,10 @@ describe('Neo goal card handler', () => {
       ask('q1', 'Which city?');
       await needsHuman();
       db.prepare("UPDATE neo_goals SET status = 'archived' WHERE id = ?").run(goal.id);
-      store.settleMatter(store.getAsk('ask')!, 'done', 'Shipped.', 3);
+      store.settleMatter(store.getMatter('ask')!, 'done', 'Shipped.', 3);
       await needsHuman();
       expect(cards()).toEqual([]);
-      expect(store.listGoalAsks(goal.id).map((item) => item.status)).not.toContain('open');
+      expect(store.listGoalMatters(goal.id).map((item) => item.status)).not.toContain('open');
     } finally {
       db.close();
     }
@@ -253,7 +253,7 @@ describe('Neo goal card handler', () => {
     try {
       ask('q1', 'Which city?');
       await needsHuman();
-      store.settleMatter(store.getAsk('ask')!, 'done', 'Shipped.', 3);
+      store.settleMatter(store.getMatter('ask')!, 'done', 'Shipped.', 3);
       expect(cards()).toEqual([]);
       await needsHuman();
       const reopened = cards();
@@ -264,7 +264,7 @@ describe('Neo goal card handler', () => {
           kind: 'reply',
         },
       ]);
-      expect(store.getAsk(reopened[0]!.askId)).toMatchObject({
+      expect(store.getMatter(reopened[0]!.askId)).toMatchObject({
         goalId: goal.id,
         status: 'open',
       });

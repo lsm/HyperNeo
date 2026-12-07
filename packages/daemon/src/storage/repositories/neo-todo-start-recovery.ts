@@ -32,7 +32,7 @@ export function readTodoStartRecovery(
     (target?.verb !== 'send' && target?.verb !== 'start')
   )
     return null;
-  const ask = store.getAsk(todo.askId);
+  const ask = store.getMatter(todo.askId);
   const input = sessions.inputs
     .list(id)
     .findLast((input) => input.acceptedAt >= todo.startedAt! && input.target.verb !== 'todo');
@@ -74,7 +74,7 @@ function commitRecovery(
       sent: recovered.sent ?? null,
       keepIdentity: true,
     });
-  return { todo: receipt.todo!, ask: store.getAsk(ask.id)! };
+  return { todo: receipt.todo!, ask: store.getMatter(ask.id)! };
 }
 
 export const recoverNeoTodoStart = (superpipe({})('neo.todo.recover-start-state') as PipelineAPI)

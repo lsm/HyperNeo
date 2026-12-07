@@ -139,7 +139,7 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     const context = (await sessions.read('nudgeFacts', 't0'))!;
     expect(context).toEqual({
       todo: todos.getTodo('t0')!,
-      ask: todos.getAsk('a')!,
+      ask: todos.getMatter('a')!,
       ref,
       verb: 'send',
       cards: [],

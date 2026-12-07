@@ -118,7 +118,7 @@ function setup(gate?: Promise<void>) {
       acceptedTodo: (todoId) => !!store.getTodo(todoId),
       isOpenTodo: (todoId, sessionId) => {
         const todo = store.getTodo(todoId);
-        const ask = todo ? store.getAsk(todo.askId) : null;
+        const ask = todo ? store.getMatter(todo.askId) : null;
         return (
           !!todo &&
           ['todo', 'doing', 'blocked'].includes(todo.state) &&

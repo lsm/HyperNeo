@@ -347,7 +347,7 @@ export function createNeoMatterRecordOperations(
           drafts.push(resolved.value);
         }
         const current = priorMatter
-          ? store.getAsk(priorMatter.id)
+          ? store.getMatter(priorMatter.id)
           : store.findMatter(sessionId, origin, input.title, goalId);
         if (priorMatter && !current) return { ok: false, reason: 'not_found: no such ask.' };
         if (
@@ -363,7 +363,7 @@ export function createNeoMatterRecordOperations(
           ? null
           : neoMatterKeyRefusal(
               { ...input, projectId },
-              store.listOpenAsks().filter((ask) => ask.sessionId === sessionId),
+              store.listOpenMatters().filter((ask) => ask.sessionId === sessionId),
               policies
             );
         if (taken) return { ok: false, reason: taken };
@@ -457,7 +457,7 @@ export function createNeoMatterRecordOperations(
                 store,
                 sessions,
                 controls,
-                store.getAsk(matter.id)!,
+                store.getMatter(matter.id)!,
                 { ...todo, after },
                 policies
               )
@@ -474,7 +474,7 @@ export function createNeoMatterRecordOperations(
         if (card?.state === 'open') records.unshift(proposalCardRecord(card.id));
         return {
           ok: true,
-          ask: store.getAsk(matter.id) ?? matter,
+          ask: store.getMatter(matter.id) ?? matter,
           todos: family(matter),
           ...(records.length ? { records } : {}),
         };
@@ -503,7 +503,7 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof Outcome>) => requireNeoOpenAsk(store.getAsk(input.askId)),
+      (input: z.infer<typeof Outcome>) => requireNeoOpenAsk(store.getMatter(input.askId)),
       'input',
       'result:outcome'
     )
@@ -548,7 +548,7 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof TopicInput>) => requireNeoOpenAsk(store.getAsk(input.askId)),
+      (input: z.infer<typeof TopicInput>) => requireNeoOpenAsk(store.getMatter(input.askId)),
       'input',
       'result:outcome'
     )

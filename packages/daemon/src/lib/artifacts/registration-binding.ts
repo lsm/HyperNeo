@@ -94,7 +94,7 @@ export function loadArtifactOwnershipBinding(
 ): ArtifactContextBinding | null {
   const work = new NeoAskTodoRepository(db);
   const todo = context.kind === 'todo' ? work.getTodo(context.id) : null;
-  const ask = work.getAsk(todo?.askId ?? context.id);
+  const ask = work.getMatter(todo?.askId ?? context.id);
   if (!ask || (context.kind === 'todo' && !todo)) return null;
   const ref = todo ? new NeoTodoSessionRepository(db).readRef(todo.id) : null;
   if (ref?.daemon || (ref && !NATIVE_ADAPTERS.includes(ref.adapter))) return null;

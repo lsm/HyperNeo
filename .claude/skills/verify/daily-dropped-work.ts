@@ -77,7 +77,7 @@ try {
   await open();
   await sweepNeoPacks(app!.jobQueue, service!);
   await read('restart does not repeat today', 1);
-  service!.todos.settleMatter(service!.todos.getAsk('stalled')!, 'done', 'Settled', clock);
+  service!.todos.settleMatter(service!.todos.getMatter('stalled')!, 'done', 'Settled', clock);
   clock += 24 * hour;
   await sweepNeoPacks(app!.jobQueue, service!);
   const messages = await read('next day keeps history and new counts', 2);

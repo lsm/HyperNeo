@@ -154,7 +154,7 @@ describe('neo.session.track', () => {
             }
           : { kind: 'failed', code: 'execution_failed' }
       );
-      expect(service.todos.listOpenAsks()).toEqual([]);
+      expect(service.todos.listOpenMatters()).toEqual([]);
       expect(await service.followedCardRefs(Date.now())).toEqual([]);
       expect(stopped).not.toHaveBeenCalled();
       source.mockResolvedValue({
@@ -166,8 +166,8 @@ describe('neo.session.track', () => {
       });
       const retried = await relay();
       expect(retried).toMatchObject({ kind: 'completed', value: { ok: true } });
-      expect(service.todos.listOpenAsks()).toHaveLength(1);
-      const [ask] = service.todos.listOpenAsks();
+      expect(service.todos.listOpenMatters()).toHaveLength(1);
+      const [ask] = service.todos.listOpenMatters();
       expect(ask.originMessageId).not.toContain(':relay-pending');
       expect(service.todos.listQuestions(ask.id)).toMatchObject([
         { state: 'open', text: 'Continue?', sourceSession: ref, cause: 'relay-session-proposal' },
@@ -190,7 +190,7 @@ describe('neo.session.track', () => {
         )
       )
     );
-    expect(service.todos.listOpenAsks()).toHaveLength(1);
+    expect(service.todos.listOpenMatters()).toHaveLength(1);
   });
 
   test('a done page keeps its worker and link from the same snapshot during rebinding', async () => {
@@ -258,7 +258,7 @@ describe('neo.session.track', () => {
     Object.assign(service, { deliver: async () => {} });
     const tapped = Date.now();
     await service.trackSession('neo:root', notice({ link: 'codex://threads/t1' }), tapped);
-    const [ask] = service.todos.listOpenAsks();
+    const [ask] = service.todos.listOpenMatters();
     expect(ask).toMatchObject({ sessionId: 'neo:root', title: 'Quiet-model research' });
     const [todo] = service.todos.listTodos(ask.id);
     expect(todo).toMatchObject({
@@ -284,7 +284,7 @@ describe('neo.session.track', () => {
       },
     });
     await service.trackSession('neo:root', notice(), 1_000);
-    const [first] = service.todos.listOpenAsks();
+    const [first] = service.todos.listOpenMatters();
     const [todo] = service.todos.listTodos(first.id);
     expect(await service.todoRunner.stop(todo)).toBeNull();
     expect(stopped).not.toHaveBeenCalled();

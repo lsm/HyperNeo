@@ -63,7 +63,7 @@ export function readPublicFileSource(
   if (key.kind === 'question') {
     const work = new NeoAskTodoRepository(db);
     const question = work.getQuestion(key.id);
-    const ask = question ? work.getAsk(question.askId) : null;
+    const ask = question ? work.getMatter(question.askId) : null;
     const owner = question?.sourceSession;
     return question && ask
       ? located(
@@ -81,7 +81,7 @@ export function readPublicFileSource(
   if (key.kind === 'todo') {
     const work = new NeoAskTodoRepository(db);
     const todo = work.getTodo(key.id);
-    const ask = todo ? work.getAsk(todo.askId) : null;
+    const ask = todo ? work.getMatter(todo.askId) : null;
     return todo && ask
       ? located(
           [

@@ -507,7 +507,7 @@ describe('neo.question operations', () => {
           focused: true,
         });
         await reading;
-        f.store.settleMatter(f.store.getAsk('ask')!, 'dropped', 'No longer needed', 2);
+        f.store.settleMatter(f.store.getMatter('ask')!, 'dropped', 'No longer needed', 2);
         release({
           adapter: 'codex-desktop',
           id: 'worker',
@@ -518,7 +518,7 @@ describe('neo.question operations', () => {
         });
         expect(await pending).toEqual({ ok: false, reason: 'ask_settled: this ask is dropped.' });
         expect(f.store.listQuestions('ask').filter((q) => q.state === 'open')).toEqual([]);
-        expect(f.store.getAsk('ask')).not.toHaveProperty('focusedSession');
+        expect(f.store.getMatter('ask')).not.toHaveProperty('focusedSession');
       } finally {
         f.db.close();
       }
@@ -546,7 +546,7 @@ describe('neo.question operations', () => {
     const { asked, call, store } = setup();
     const sourceSession = { adapter: 'codex-desktop', id: 'discussion' };
     const ordinary = await asked({ kind: 'reply', text: 'Ordinary report?', sourceSession });
-    expect(store.getAsk('ask')).not.toHaveProperty('focusedSession');
+    expect(store.getMatter('ask')).not.toHaveProperty('focusedSession');
     const ready = await asked({
       kind: 'reply',
       text: 'Prepared discussion?',
@@ -555,7 +555,7 @@ describe('neo.question operations', () => {
       replaces: ordinary.id,
     });
     const captured = ready.sourceSession;
-    expect(store.getAsk('ask')).toMatchObject({ focusedSession: captured });
+    expect(store.getMatter('ask')).toMatchObject({ focusedSession: captured });
     await call('neo.question.retire', { questionId: ready.id, reason: 'Discuss directly' });
     await call('neo.question.retire', { questionId: ordinary.id, reason: 'Superseded' });
     await asked({
@@ -563,9 +563,9 @@ describe('neo.question operations', () => {
       text: 'Unrelated worker?',
       sourceSession: { ...sourceSession, id: 'other' },
     });
-    expect(store.getAsk('ask')).toMatchObject({ focusedSession: captured });
-    expect(store.getAsks(['ask'])[0]).toMatchObject({ focusedSession: captured });
-    expect(store.listAsks(undefined, 10)[0]).toMatchObject({ focusedSession: captured });
+    expect(store.getMatter('ask')).toMatchObject({ focusedSession: captured });
+    expect(store.getMatters(['ask'])[0]).toMatchObject({ focusedSession: captured });
+    expect(store.listMatters(undefined, 10)[0]).toMatchObject({ focusedSession: captured });
   });
 
   test('refuses a focused card without a single readable session', async () => {
@@ -582,7 +582,7 @@ describe('neo.question operations', () => {
       ).toMatchObject({ ok: false });
     }
     expect(store.listQuestions('ask')).toEqual([]);
-    expect(store.getAsk('ask')).not.toHaveProperty('focusedSession');
+    expect(store.getMatter('ask')).not.toHaveProperty('focusedSession');
   });
 
   test('retains one explicit source session through read, answer and list payloads', async () => {

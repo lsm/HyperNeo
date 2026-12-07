@@ -118,7 +118,7 @@ test('mirror storage round trips through the registered gateway', async () => {
 });
 
 test('marker survives the tracker body', () => {
-  const owner = { kind: 'ask' as const, ask: todos.getAsk('ask')! };
+  const owner = { kind: 'ask' as const, ask: todos.getMatter('ask')! };
   const marker = neoTrackerMarker(owner);
   expect(marker).toBe('hyperneo:ask:ask');
   expect(plan()[0].item.body).toBe(`Plan\n\n<!-- ${marker} -->`);

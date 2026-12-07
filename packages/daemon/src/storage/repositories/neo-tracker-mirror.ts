@@ -22,10 +22,10 @@ export class NeoTrackerMirrorRepository {
     const asks = [
       ...new Map(
         [
-          ...store.listOpenAsks(),
+          ...store.listOpenMatters(),
           ...mirrors.flatMap((row) => {
             const askId = row.ownerKind === 'ask' ? row.ownerId : store.getTodo(row.ownerId)?.askId;
-            return askId ? (store.getAsk(askId) ?? []) : [];
+            return askId ? (store.getMatter(askId) ?? []) : [];
           }),
         ].map((ask) => [ask.id, ask])
       ).values(),

@@ -82,8 +82,8 @@ try {
   assert.match((await call('question opens ask without sourcePlan', 'neo.question.ask', { ...question, input: await human('Carry out the plan') })).reason, /^source_plan_required:/);
   const input = await human('Carry out docs/plan.md');
   const asked = await call('question opens ask with a source plan', 'neo.question.ask', { ...question, input, sourcePlan: 'https://example.test/plan' });
-  assert.equal(store.getAsk(asked.question.askId)!.sourcePlan, 'https://example.test/plan');
-  observed.push({ step: 'question ask source plan', sourcePlan: store.getAsk(asked.question.askId)!.sourcePlan });
+  assert.equal(store.getMatter(asked.question.askId)!.sourcePlan, 'https://example.test/plan');
+  observed.push({ step: 'question ask source plan', sourcePlan: store.getMatter(asked.question.askId)!.sourcePlan });
   assert.match((await call('question restates source plan', 'neo.question.ask', { ...question, input, sourcePlan: null })).reason, /^source_plan_fixed:/);
   console.log('PASS: card shows source plan; plan required; lanes refused unless after the plan on add, edit and removal; source plan fixed; question input states source plan; refusals=8');
 } catch (error) {

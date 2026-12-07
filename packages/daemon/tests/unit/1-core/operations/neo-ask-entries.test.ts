@@ -291,11 +291,13 @@ describe('projectNeoMatterEntries', () => {
     sessions.create(row.id, { verb: 'send', ref: { adapter: 'hyperneo', id: 'w1' } });
     sessions.recordRef(row.id, { adapter: 'hyperneo', id: 'w1' });
     store.claimStart(row, 2);
-    expect(store.listAsks('p', 10).map((item) => item.id)).toEqual(['ask']);
-    expect(store.listAsks('other', 10)).toEqual([]);
-    expect([store.countAsks('p'), store.countAsks('other'), store.countAsks(undefined)]).toEqual([
-      1, 0, 1,
-    ]);
+    expect(store.listMatters('p', 10).map((item) => item.id)).toEqual(['ask']);
+    expect(store.listMatters('other', 10)).toEqual([]);
+    expect([
+      store.countMatters('p'),
+      store.countMatters('other'),
+      store.countMatters(undefined),
+    ]).toEqual([1, 0, 1]);
     const [entry] = projectNeoMatterEntries([opened], facts(store, sessions, [opened]), []);
     expect(entry).toMatchObject({
       state: 'doing',
@@ -461,7 +463,7 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
     expect(shown.todoAsks[0].state).toBe('doing');
     expect(shown.pinned).toHaveLength(22);
     store.settleMatter(opened, 'done', 'Shipped', 3);
-    const settledAsks = [store.getAsk('ask')!];
+    const settledAsks = [store.getMatter('ask')!];
     const settled = projectNeoMatterEntries(settledAsks, facts(store, sessions, settledAsks), []);
     expect(neoSnapshotMatterEntries(settled).pinned).toEqual([]);
   });
@@ -792,7 +794,7 @@ describe('neoWorkCounts', () => {
     ask('settled', null, 1);
     store.addTodo('other-todo', 'carded', { ...draft, title: 'Other' }, 1);
     store.updateTodo(store.getTodo('other-todo')!, { state: 'doing' }, 2);
-    store.settleMatter(store.getAsk('settled')!, 'dropped', 'Not needed', 3);
+    store.settleMatter(store.getMatter('settled')!, 'dropped', 'Not needed', 3);
     const { openWork } = store.snapshot(undefined, 1, true);
     expect(neoWorkCounts(openWork.todos, openWork.questions, openWork.awaitingNeo)).toEqual({
       needsYou: 3,

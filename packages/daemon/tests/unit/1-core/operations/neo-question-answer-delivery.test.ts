@@ -593,7 +593,7 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
   const f = await fixture();
   const peer = { ...f.source, id: 'unavailable-peer', daemon: 'synthetic-remote' };
   const sessions = new NeoTodoSessionRepository(f.db);
-  const owner = f.store.getAsk('ask')!;
+  const owner = f.store.getMatter('ask')!;
   f.store.openMatter({ ...owner, id: 'other-ask', createdAt: 2 });
   const other = f.store.addTodo(
     'other',

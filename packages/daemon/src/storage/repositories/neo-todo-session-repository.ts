@@ -200,7 +200,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const todos = new NeoAskTodoRepository(this.db);
     return {
       todo: todos.getTodo(input.todoId),
-      matterOpen: todos.getAsk(input.askId)?.status === 'open',
+      matterOpen: todos.getMatter(input.askId)?.status === 'open',
     };
   }
 
@@ -223,7 +223,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   ): void {
     const store = new NeoAskTodoRepository(this.db);
     const todo = store.getTodo(todoId);
-    if (!todo || store.getAsk(todo.askId)?.status !== 'open') return;
+    if (!todo || store.getMatter(todo.askId)?.status !== 'open') return;
     if (hasPendingTodoDecision(store.listQuestions(todo.askId), todo.id)) return;
     this.recordStartedAt(todoId, 'queued' in delivered ? null : (delivered.startedAt ?? null));
     this.recordSent(todoId, sent);
@@ -342,7 +342,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   nudgeContext(todoId: string) {
     const store = new NeoAskTodoRepository(this.db),
       todo = store.getTodo(todoId);
-    const ask = todo && store.getAsk(todo.askId),
+    const ask = todo && store.getMatter(todo.askId),
       ref = this.readRef(todoId),
       verb = this.get(todoId)?.verb;
     return todo && ask && ref ? { todo, ask, ref, verb } : null;
@@ -361,7 +361,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   private openAskFacts() {
     const store = new NeoAskTodoRepository(this.db);
-    const asks = store.listOpenAsks();
+    const asks = store.listOpenMatters();
     const roots = [...new Set(asks.map((ask) => ask.parentId ?? ask.id))];
     const children = store.listChildAsksOf(roots);
     const members = (root: string) => [
@@ -841,7 +841,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     return todo
       ? {
           todo,
-          ask: store.getAsk(todo.askId),
+          ask: store.getMatter(todo.askId),
           ref: this.readRef(id),
           live: this.readLiveStatus(id),
           adopted: this.get(id)?.verb === 'adopt',

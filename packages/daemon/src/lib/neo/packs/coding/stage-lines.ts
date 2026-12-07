@@ -132,6 +132,6 @@ export async function rankCodingTargets<T extends Candidate>(
 export function codingLineScope(db: Database, todoId: string, repo?: string): NeoLineScope {
   const asks = new NeoAskTodoRepository(db);
   const todo = asks.getTodo(todoId);
-  const projectId = todo ? asks.getAsk(todo.askId)?.projectId : null;
+  const projectId = todo ? asks.getMatter(todo.askId)?.projectId : null;
   return { ...(repo ? { repo } : {}), ...(projectId ? { projectId } : {}) };
 }

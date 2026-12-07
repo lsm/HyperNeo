@@ -8,7 +8,7 @@ export class NeoGoalAskLink {
   ) {}
 
   goalAskProblem(askId: string, owner: string): string | null {
-    const ask = this.asks.getAsk(askId);
+    const ask = this.asks.getMatter(askId);
     if (!ask || ask.sessionId !== this.neoSession(owner))
       return 'ask_not_found: no such ask of this Neo.';
     if (ask.status !== 'open') return `ask_settled: this ask is ${ask.status}.`;

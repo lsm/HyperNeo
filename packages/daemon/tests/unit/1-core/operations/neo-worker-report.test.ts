@@ -804,7 +804,7 @@ test('a question from a session with no open todo appears on Neo’s recurring t
       'stranger'
     );
     expect(sent).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
-    const asks = service.todos.listOpenAsks().filter((ask) => ask.id !== 'ask');
+    const asks = service.todos.listOpenMatters().filter((ask) => ask.id !== 'ask');
     expect(asks).toHaveLength(1);
     const [request] = service.todos.listTodos(asks[0].id);
     expect(request).toMatchObject({ title: 'Close the merged todo', state: 'todo' });
@@ -821,7 +821,7 @@ test('a question from a session with no open todo appears on Neo’s recurring t
     expect(
       await send({ to: 'neo', kind: 'question', text: 'Which region should I use?' }, 'worker')
     ).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
-    expect(service.todos.listOpenAsks().filter((ask) => ask.id !== 'ask')).toHaveLength(1);
+    expect(service.todos.listOpenMatters().filter((ask) => ask.id !== 'ask')).toHaveLength(1);
   } finally {
     clock.mockRestore();
     service.dispose();
@@ -838,7 +838,7 @@ test('a request names its ask on the session message, and a worker report on an 
       .map((job) => JSON.stringify(job.payload));
   try {
     await send({ to: 'neo', kind: 'question', text: 'Label the pull request' }, 'stranger');
-    const [ask] = service.todos.listOpenAsks().filter((item) => item.id !== 'ask');
+    const [ask] = service.todos.listOpenMatters().filter((item) => item.id !== 'ask');
     const request = delivered().find((text) => text.includes('Label the pull request'));
     expect(request).toContain(`from-session=\\"stranger\\" ask=\\"${ask.id}\\"`);
     await send({ to: 'neo', kind: 'question', text: 'Which region should I use?' }, 'worker');
@@ -874,7 +874,7 @@ test('a request todo names its sender, and a repeat after Neo closes it records 
     const { messageId } = first.value as {
       messageId: `${string}-${string}-${string}-${string}-${string}`;
     };
-    const [ask] = service.todos.listOpenAsks().filter((item) => item.id !== 'ask');
+    const [ask] = service.todos.listOpenMatters().filter((item) => item.id !== 'ask');
     const [todo] = service.todos.listTodos(ask.id);
     expect(todo.named).toEqual({ requestFrom: 'stranger' });
     const job = db.getJobQueueRepo().dequeue('mailbox')[0];
@@ -931,7 +931,7 @@ test('a retried request whose todo failed to record records it on the retry, wak
       kind: 'completed',
       value: { kind: 'accepted' },
     });
-    const asks = service.todos.listOpenAsks().filter((ask) => ask.id !== 'ask');
+    const asks = service.todos.listOpenMatters().filter((ask) => ask.id !== 'ask');
     expect(asks).toHaveLength(1);
     expect(service.todos.listTodos(asks[0].id)).toHaveLength(1);
     expect(wakes()).toHaveLength(1);
@@ -999,7 +999,7 @@ async function replySetup(forward: RemoteSendForwarder) {
       messageId: 'request-message',
       now: 1,
     });
-    const [ask] = service.todos.listOpenAsks();
+    const [ask] = service.todos.listOpenMatters();
     const [todo] = service.todos.listTodos(ask.id);
     const closed = await gatewayFor(db.getDatabase()).run(neoTodoMutations, {
       input: { kind: 'done', todoId: todo.id, reason: 'Merged' },
@@ -1179,7 +1179,7 @@ test('the settle reply keeps its own key apart from the close reply, also throug
       messageId: 'request-message',
       now: 1,
     });
-    const [ask] = service.todos.listOpenAsks();
+    const [ask] = service.todos.listOpenMatters();
     const [request] = service.todos.listTodos(ask.id);
     service.todos.addTodo(
       'label',
@@ -1196,7 +1196,7 @@ test('the settle reply keeps its own key apart from the close reply, also throug
       { state: 'done', reason: 'Labelled', finishedAt: start },
       start
     );
-    service.todos.settleMatter(service.todos.getAsk(ask.id)!, 'done', 'All done', start);
+    service.todos.settleMatter(service.todos.getMatter(ask.id)!, 'done', 'All done', start);
     const queue = db.getJobQueueRepo();
     const deliver = async () => {
       const kinds: string[] = [];
@@ -1241,7 +1241,7 @@ test('seven answers to one sender within a minute all arrive; the rate-limited o
         messageId: `request-message-${i}`,
         now: 1,
       });
-      const ask = service.todos.listOpenAsks().find((item) => item.title === `Request ${i}`)!;
+      const ask = service.todos.listOpenMatters().find((item) => item.title === `Request ${i}`)!;
       const [todo] = service.todos.listTodos(ask.id);
       await gatewayFor(db.getDatabase()).run(neoTodoMutations, {
         input: { kind: 'done', todoId: todo.id, reason: 'Merged' },
@@ -1287,7 +1287,7 @@ test('a lost answer wakes Neo even under an open ask card, and a replayed job wa
       messageId: 'request-message',
       now: 1,
     });
-    const [ask] = service.todos.listOpenAsks();
+    const [ask] = service.todos.listOpenMatters();
     const [todo] = service.todos.listTodos(ask.id);
     service.todos.askQuestion(
       'shared',

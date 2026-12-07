@@ -357,7 +357,7 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
           observed: round?.measure?.observed,
           card,
           goal: question && deps.goals.get(question.goalId),
-          asks: question ? deps.store.listGoalAsks(question.goalId) : [],
+          asks: question ? deps.store.listGoalMatters(question.goalId) : [],
           neo: needed ? await deps.neoSession() : undefined,
         };
       },

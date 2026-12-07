@@ -1029,7 +1029,7 @@ export class NeoService {
           staged &&
           ref &&
           sessionId &&
-          this.todos.getAsk(todo.askId)?.sessionId === sessionId
+          this.todos.getMatter(todo.askId)?.sessionId === sessionId
           ? {
               value: {
                 staged,
@@ -1303,7 +1303,7 @@ export class NeoService {
         const ref = this.senderRef(sender);
         const bound = this.todoSessions.doingTodoOn(ref, null, ['doing', 'blocked']);
         const job = bound && this.todos.getCheckable(bound.id);
-        const ask = job && this.todos.getAsk(job.askId);
+        const ask = job && this.todos.getMatter(job.askId);
         if (!job?.breakdown || ask?.sessionId !== input.sessionId)
           return reject('no_live_breakdown');
         const plan = this.todos.getCheckable(job.breakdown.planId);
@@ -1528,7 +1528,7 @@ export class NeoService {
           return receipt;
         }
         const todo = this.todos.getTodo(input.question.todoId);
-        if (!todo || this.todos.getAsk(todo.askId)?.sessionId !== input.sessionId)
+        if (!todo || this.todos.getMatter(todo.askId)?.sessionId !== input.sessionId)
           return {
             kind: 'rejected',
             reason: 'report_assignment: choose a todo owned by the receiving Neo.',

@@ -384,7 +384,7 @@ describe('repository steps on one card', () => {
       expect(steps[1].dependsOn).toEqual([steps[0].id]);
       const extra = await add({ askId: result.ask.id, ...pr('web', 3) });
       expect(extra.todo.askId).toBe(result.ask.id);
-      expect(store.getAsk(result.ask.id)?.status).toBe('open');
+      expect(store.getMatter(result.ask.id)?.status).toBe('open');
       expect(store.listChildAsks(result.ask.id)).toEqual([]);
     } finally {
       db.close();
@@ -408,7 +408,7 @@ describe('repository steps on one card', () => {
         'github.com/lsm/ops',
       ]);
       expect(store.listChildAsks(first.ask.id)).toEqual([]);
-      expect(store.getAsk(first.ask.id)?.status).toBe('open');
+      expect(store.getMatter(first.ask.id)?.status).toBe('open');
     } finally {
       db.close();
     }
@@ -434,7 +434,10 @@ describe('repository steps on one card', () => {
       const parentTodos = store.listTodos(original.ask.id);
       const added = await add({ askId: child.id, ...pr('web', 3) });
       expect(added.todo.askId).toBe(child.id);
-      expect(store.getAsk(child.id)).toMatchObject({ parentId: original.ask.id, status: 'open' });
+      expect(store.getMatter(child.id)).toMatchObject({
+        parentId: original.ask.id,
+        status: 'open',
+      });
       expect(store.listChildAsks(original.ask.id).map((ask) => ask.id)).toEqual([child.id]);
       expect(store.listChildAsks(child.id)).toEqual([]);
       expect(store.getTodo(existing.id)).toEqual(existing);

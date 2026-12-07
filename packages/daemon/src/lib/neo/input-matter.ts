@@ -134,7 +134,7 @@ export async function resolveNeoInputMatter(
         : (reply?.ask?.id ?? null),
     originMatter: store.findMatter(sessionId, messageId, null),
     boundMatterId: await store.findInputMatter(sessionId, messageId),
-    target: request.matterId ? store.getAsk(request.matterId) : null,
+    target: request.matterId ? store.getMatter(request.matterId) : null,
   };
   return neoInputMatter(facts, { ...request, sessionId }, async (plan: Plan): Promise<Binding> => {
     if ('refuse' in plan) return { reason: { ok: false, reason: plan.refuse } };

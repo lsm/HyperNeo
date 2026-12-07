@@ -303,15 +303,15 @@ test('an idle ask whose reminder was read settles once the card answer is read, 
   );
   row('result');
   await service.refreshDriverWork();
-  expect(service.todos.getAsk('quiet')?.status).toBe('open');
+  expect(service.todos.getMatter('quiet')?.status).toBe('open');
   clock += hour;
   service.todos.answerQuestion(card, true as never, 'button', clock);
   await service.refreshDriverWork();
-  expect(service.todos.getAsk('quiet')?.status).toBe('open');
+  expect(service.todos.getMatter('quiet')?.status).toBe('open');
   row('user', 'neo-question:card');
   row('result');
   await service.refreshDriverWork();
-  expect(service.todos.getAsk('quiet')?.status).toBe('dropped');
+  expect(service.todos.getMatter('quiet')?.status).toBe('dropped');
   expect(digests()).toEqual([idle('quiet')]);
 });
 

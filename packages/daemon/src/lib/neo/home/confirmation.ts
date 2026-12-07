@@ -39,7 +39,7 @@ export function requireHomeConfirmation(
     [question.answer].flat().join('\n') !== option ||
     question.answeredAt === null ||
     !sessionId ||
-    store.getAsk(question.askId)?.sessionId !== sessionId ||
+    store.getMatter(question.askId)?.sessionId !== sessionId ||
     !confirm ||
     confirm.path !== input.path ||
     confirm.sha256 !== sha256

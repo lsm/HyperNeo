@@ -157,7 +157,7 @@ test('one daily message separates core counts from enabled pack counts and keeps
   clock += hour;
   await service.sweepPacks();
   expect(history()).toHaveLength(1);
-  service.todos.settleMatter(service.todos.getAsk('stalled')!, 'done', 'Settled', clock);
+  service.todos.settleMatter(service.todos.getMatter('stalled')!, 'done', 'Settled', clock);
   clock += 24 * hour;
   await service.sweepPacks();
   expect(history()).toHaveLength(2);

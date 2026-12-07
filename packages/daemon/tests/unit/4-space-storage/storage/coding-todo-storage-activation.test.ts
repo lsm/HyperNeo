@@ -93,7 +93,7 @@ test('a late injected storage failure rolls back insertion without announcing a 
   core = candidate(() => {
     notices++;
   });
-  const before = core.getAsk('ask');
+  const before = core.getMatter('ask');
   db.exec(
     "CREATE TRIGGER fail_pack BEFORE INSERT ON pack_coding_todos BEGIN SELECT RAISE(ABORT,'late failure'); END"
   );
@@ -101,6 +101,6 @@ test('a late injected storage failure rolls back insertion without announcing a 
     'late failure'
   );
   expect(core.getTodo('failed')).toBeNull();
-  expect(core.getAsk('ask')).toEqual(before);
+  expect(core.getMatter('ask')).toEqual(before);
   expect(notices).toBe(0);
 });

@@ -90,7 +90,7 @@ describe('NeoAskTodoRepository while the writer lane holds a write', () => {
   test('commits a read-then-write transaction after the writer commits', async () => {
     const outcome = await whileWriterHolds(() =>
       store.inTransaction(() => {
-        const ask = store.getAsk('ask');
+        const ask = store.getMatter('ask');
         store.retireQuestions('ask', 30);
         return ask?.id;
       })

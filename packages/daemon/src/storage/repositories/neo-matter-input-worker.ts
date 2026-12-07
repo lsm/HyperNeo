@@ -111,7 +111,7 @@ class NeoMatterInputs {
       store.findMatter(input.sessionId, input.messageId, null)?.id ??
       this.matterOwner(input.sessionId, input.messageId);
     if (owner) return owner;
-    const target = input.matterId ? store.getAsk(input.matterId) : null;
+    const target = input.matterId ? store.getMatter(input.matterId) : null;
     if (input.matterId && target?.sessionId !== input.sessionId)
       return { reason: 'not_owned: this ask is unknown or belongs to another session.' };
     if (input.matterId && target?.status !== 'open')
@@ -139,7 +139,7 @@ class NeoMatterInputs {
   }
 
   addMatterDesktopApps(id: string, apps: readonly NeoDesktopApp[], now: number): boolean {
-    const ask = new NeoAskTodoRepository(this.db).getAsk(id);
+    const ask = new NeoAskTodoRepository(this.db).getMatter(id);
     if (!ask || ask.status !== 'open') return false;
     const scope = mergeMatterDesktopApps(ask.desktopApps ?? [], apps);
     this.db

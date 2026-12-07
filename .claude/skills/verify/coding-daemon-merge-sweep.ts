@@ -568,7 +568,7 @@ try{
      home: mirrorHome, ref: `${mirrorHome}#21`, parentRef: null, state: 'bound' as const, failures: 0, updatedAt: 3 };
    if (linkedNoRow) {
      db.prepare("UPDATE pack_coding_todos SET repo=NULL WHERE todo_id='mirror-todo'").run();
-     assert.equal(pack.tracker!.enabled({ kind: 'todo', ask: store.getAsk('mirror-ask')!, todo: store.getTodo('mirror-todo')! }), false);
+     assert.equal(pack.tracker!.enabled({ kind: 'todo', ask: store.getMatter('mirror-ask')!, todo: store.getTodo('mirror-todo')! }), false);
      publish({ labels: [[]] });
      await runSweep();
      assert.equal(mergeCalls().length, 1);
