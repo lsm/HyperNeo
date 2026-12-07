@@ -1,4 +1,4 @@
-import type { OxapInitDetails } from '@hyperneo/shared/types/oxap-harnesses';
+import type { OxapInitDetails, OxapPartialCatalog } from '@hyperneo/shared/types/oxap-harnesses';
 import type { ChatErrorRowAction } from '../ChatErrorRow.tsx';
 import { ChevronRightGlyph } from '../icons/common-glyphs.tsx';
 import type { JSX } from 'preact';
@@ -154,6 +154,11 @@ function isToolResultUserMessage(message: SDKMessage): boolean {
   );
 }
 
+function PartialCatalogNote({ partial }: { partial?: OxapPartialCatalog }) {
+  if (!partial) return null;
+  return <div>{['Partial list', partial.reason].filter(Boolean).join(': ')}</div>;
+}
+
 function SystemInitPill({ message }: { message: SystemInitMessage }) {
   const [expanded, setExpanded] = useState(false);
   const oxap = (message as { oxap?: OxapInitDetails }).oxap;
@@ -220,10 +225,24 @@ function SystemInitPill({ message }: { message: SystemInitMessage }) {
             </div>
           )}
 
-          {message.tools && message.tools.length > 0 && (
+          {message.tools && (oxap || message.tools.length > 0) && (
             <div>
               <span class="font-semibold text-fg-muted">Tools ({message.tools.length}): </span>
               <span class="font-mono">{message.tools.join(', ')}</span>
+              <PartialCatalogNote partial={oxap?.toolsPartial} />
+            </div>
+          )}
+
+          {oxap?.skills && (
+            <div>
+              <span class="font-semibold text-fg-muted">Skills ({oxap.skills.length}): </span>
+              <PartialCatalogNote partial={oxap.skillsPartial} />
+              {oxap.skills.map(({ name, description, enabled }) => (
+                <div key={name}>
+                  <span class="font-mono">{name}</span> ({enabled ? 'Enabled' : 'Disabled'})
+                  {description && <div>{description}</div>}
+                </div>
+              ))}
             </div>
           )}
 
