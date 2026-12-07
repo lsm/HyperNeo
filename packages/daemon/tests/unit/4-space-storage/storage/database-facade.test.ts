@@ -43,9 +43,9 @@ describe('Database Facade', () => {
     await db.initialize(reactiveDb);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     try {
-      db?.close();
+      await db?.close();
     } finally {
       rmSync(dirname(dbPath), { recursive: true, force: true });
     }
@@ -199,7 +199,7 @@ describe('Database Facade', () => {
 
   describe('message search indexing (deferred)', () => {
     it('indexes saved messages via the startup flush after a restart', async () => {
-      db.close();
+      await db.close();
       const first = new Database(dbPath, { messageSearchIndexFlushIntervalMs: 0 });
       const reactiveDb1 = createReactiveDatabase(first);
       await first.initialize(reactiveDb1);
@@ -210,7 +210,7 @@ describe('Database Facade', () => {
         message: { role: 'user', content: [{ type: 'text', text: 'restart recovery marker' }] },
       } as SDKMessage;
       expect(await first.saveSDKMessage('test-session-id', message)).toBe(true);
-      first.close();
+      await first.close();
 
       db = new Database(dbPath, { messageSearchIndexFlushIntervalMs: 0 });
       const reactiveDb2 = createReactiveDatabase(db);
@@ -222,7 +222,7 @@ describe('Database Facade', () => {
     });
 
     it('auto-flushes pending index updates on the configured interval', async () => {
-      db.close();
+      await db.close();
       db = new Database(dbPath, { messageSearchIndexFlushIntervalMs: 20 });
       const reactiveDbTimer = createReactiveDatabase(db);
       await db.initialize(reactiveDbTimer);

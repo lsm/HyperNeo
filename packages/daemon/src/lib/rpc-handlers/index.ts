@@ -15,7 +15,11 @@ import { NeoHomeRepository } from '../neo/packs/coding/home/repository.ts';
 import { neoFolderPath } from '../neo/folder.ts';
 import { homedir } from 'node:os';
 import { SessionScheduler } from '../scheduler/session-schedules.ts';
-import { ensureMemoryReview, memoryReviewSource } from '../neo/memory-review-source.ts';
+import {
+  createMemoryReviewDoneOperation,
+  ensureMemoryReview,
+  memoryReviewSource,
+} from '../neo/memory-review-source.ts';
 import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import { createSessionScheduleOperations } from '../scheduler/operations.ts';
@@ -557,6 +561,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ...(space?.familyOperations(boundFamilyContext) ?? []),
     ...deps.extensions.operations(),
     createDaemonExtensionsOperation(deps.extensions),
+    createMemoryReviewDoneOperation({
+      scheduler: sessionScheduler,
+      defaultSessionId: () => neoService.defaultSessionId(),
+    }),
     ...createNeoOperations(neoService, codingProjectIdentity, readCodingTodoWorker, stagedImages),
     ...createVoiceTestOperations(deps.settingsManager, providerCredentialManager),
     createVoicePresetOperation(deps.db.gateway, (settings) =>

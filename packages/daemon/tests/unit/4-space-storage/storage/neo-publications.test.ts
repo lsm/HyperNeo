@@ -330,7 +330,7 @@ describe('migration 288 publication durability', () => {
         .getDatabase()
         .prepare('DELETE FROM migration_markers WHERE key = ?')
         .run('migration_288');
-      daemon.close();
+      await daemon.close();
       daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
       await daemon.initialize(createReactiveDatabase(daemon));
       expect(
@@ -342,7 +342,7 @@ describe('migration 288 publication durability', () => {
       const writer = new NeoPublicationRepository(daemon.getDatabase());
       const first = writer.append(input);
       expect(first.accepted).toBe(true);
-      daemon.close();
+      await daemon.close();
       daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
       await daemon.initialize(createReactiveDatabase(daemon));
       const repo = new NeoPublicationRepository(daemon.getDatabase());
@@ -351,7 +351,7 @@ describe('migration 288 publication durability', () => {
       );
       expect(repo.append(input)).toEqual({ ...first, created: false });
     } finally {
-      daemon?.close();
+      await daemon?.close();
       rmSync(directory, { recursive: true, force: true });
     }
   });

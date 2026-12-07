@@ -1,5 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, spyOn } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseLock } from '../../../../src/storage/database-lock';
@@ -47,14 +55,18 @@ describe('DatabaseLock', () => {
       lock.release();
     });
 
-    it('should register exactly one process.on("exit") listener', () => {
-      const before = process.listenerCount('exit');
+    it('should refuse an independent owner in the same process until release', () => {
       const lock = new DatabaseLock(dbPath);
-      lock.acquire();
-
-      expect(process.listenerCount('exit')).toBe(before + 1);
-
-      lock.release();
+      const contender = new DatabaseLock(dbPath);
+      try {
+        lock.acquire();
+        expect(() => contender.acquire()).toThrow('Another HyperNeo daemon is already running');
+        lock.release();
+        expect(() => contender.acquire()).not.toThrow();
+      } finally {
+        lock.release();
+        contender.release();
+      }
     });
 
     it('should not register an exit listener for in-memory databases', () => {
@@ -120,6 +132,22 @@ describe('DatabaseLock', () => {
   });
 
   describe('stale lock detection', () => {
+    it('should reclaim a previous-boot lock only with evidence that the live PID was reused', () => {
+      const unrelatedPid = process.ppid;
+      expect(unrelatedPid).toBeGreaterThan(0);
+      process.kill(unrelatedPid, 0);
+      writeFileSync(lockPath, String(unrelatedPid));
+      utimesSync(lockPath, 0, 0);
+
+      const lock = new DatabaseLock(dbPath);
+      try {
+        if (process.platform === 'darwin') expect(() => lock.acquire()).not.toThrow();
+        else expect(() => lock.acquire()).toThrow('Another HyperNeo daemon is already running');
+      } finally {
+        lock.release();
+      }
+    });
+
     it('should take over a stale lock from a dead process', () => {
       writeFileSync(lockPath, '2147483647', 'utf-8');
 
@@ -154,7 +182,7 @@ describe('DatabaseLock', () => {
         lock.release();
       } catch (err) {
         threw = true;
-        expect(String(err)).toContain('after repeated attempts');
+        expect(String(err)).toContain('Cannot verify an empty legacy lock');
       }
       expect(threw).toBe(true);
       expect(existsSync(lockPath)).toBe(true);
@@ -180,7 +208,7 @@ describe('DatabaseLock', () => {
       expect(existsSync(join(realDir, 'daemon.db.lock'))).toBe(false);
     });
 
-    it('should refuse while a takeover marker is present and leave it untouched', () => {
+    it('should preserve an active legacy takeover', () => {
       writeFileSync(lockPath, '999999999', 'utf-8');
       writeFileSync(`${lockPath}.takeover`, String(process.ppid ?? 1), 'utf-8');
 
@@ -191,23 +219,37 @@ describe('DatabaseLock', () => {
         lock.release();
       } catch (err) {
         threw = true;
-        expect(String(err)).toContain('after repeated attempts');
-        expect(String(err)).toContain('.takeover');
+        expect(String(err)).toContain('Another HyperNeo daemon is already running');
       }
       expect(threw).toBe(true);
       expect(existsSync(`${lockPath}.takeover`)).toBe(true);
     });
 
-    it('should take over a lock naming its own pid', () => {
+    it('should reclaim a legacy lock naming its own pid', () => {
       writeFileSync(lockPath, String(process.pid), 'utf-8');
 
       const lock = new DatabaseLock(dbPath);
-      expect(() => lock.acquire()).not.toThrow();
+      try {
+        expect(() => lock.acquire()).not.toThrow();
+        expect(readFileSync(lockPath, 'utf-8')).toContain('hyperneo-sqlite-lock');
+        expect(existsSync(`${lockPath}.takeover`)).toBe(false);
+      } finally {
+        lock.release();
+      }
+    });
 
-      const content = readFileSync(lockPath, 'utf-8');
-      expect(parseInt(content, 10)).toBe(process.pid);
-
-      lock.release();
+    it('should preserve a live legacy lock after a forward wall-clock step', () => {
+      writeFileSync(lockPath, String(process.ppid));
+      const advanced = Date.now() + 365 * 24 * 60 * 60 * 1_000;
+      const clock = spyOn(Date, 'now').mockReturnValue(advanced);
+      const lock = new DatabaseLock(dbPath);
+      try {
+        expect(() => lock.acquire()).toThrow('Another HyperNeo daemon is already running');
+        expect(readFileSync(lockPath, 'utf-8')).toBe(String(process.ppid));
+      } finally {
+        clock.mockRestore();
+        lock.release();
+      }
     });
 
     it('should throw when another live process holds the lock', () => {

@@ -29,6 +29,9 @@ Counting preserves the approved design's lexical occurrence method over daemon
 `.ts`/`.tsx` files, including multiline whitespace and multiple calls per line.
 `storage/schema/` and the fixed worker entrypoints listed in the script are
 excluded; worker helpers and shared repositories remain conservatively counted.
+The daemon's companion lock file exempts its one open and exclusive transaction
+from counting. Require the CLI fixture to reject an additional SQL call in the
+same file.
 Each method has its own ceiling: prepare, transaction, exec, query, run, plus
 `new Database`/`new DatabaseSync`. The initial prepare count is 1,416. The other
 APIs cover alternate synchronous SQL entrypoints; lexical exec/query/run counts
