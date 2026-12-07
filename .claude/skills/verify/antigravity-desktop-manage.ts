@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { hostname } from 'node:os';
@@ -63,6 +63,14 @@ const fakeApp = createServer(async (request, response) => {
 await new Promise<void>((resolve) => fakeApp.listen(0, '127.0.0.1', resolve));
 const { port } = fakeApp.address() as AddressInfo;
 const advertisement = join(root, 'daemon', `hub_${port}.json`);
+const staged = join(home, 'fake-app-advertisement');
+const launches = join(home, 'fake-app-launches');
+writeFileSync(staged, JSON.stringify({ pid: process.pid, httpPort: port, csrfToken: token }), { mode: 0o600 });
+writeFileSync(join(run, 'bin/open'), `#!/bin/sh
+[ "$*" = "-g -b com.google.antigravity" ] || exit 1
+printf 'opened\n' >> "$HOME/fake-app-launches"
+cp -p "$HOME/fake-app-advertisement" "$HOME/.gemini/antigravity/daemon/hub_${port}.json"
+`, { mode: 0o700 });
 
 const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true, disableGoalProcessing: true },
@@ -96,16 +104,12 @@ try {
   await app.jobProcessor.stop();
   await socket.connect();
   const closedApp = await capabilities();
-  assert.deepEqual(closedApp, ['find']);
-  const refused = await start();
-  assert(!refused.ok && refused.reason === 'unsupported', JSON.stringify(refused));
-  assert.equal(calls.length, 0);
-  writeFileSync(advertisement, JSON.stringify({ pid: process.pid, httpPort: port, csrfToken: token }));
-  chmodSync(advertisement, 0o600);
-  const openApp = await capabilities();
-  assert.deepEqual(openApp, ['find', 'start', 'rename', 'send', 'stop', 'status', 'turns', 'archive']);
   const started = await start();
   assert(started.ok, JSON.stringify(started));
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\n');
+  const openApp = await capabilities();
+  assert.deepEqual(closedApp, openApp);
+  assert.deepEqual(openApp, ['find', 'start', 'rename', 'send', 'stop', 'status', 'turns', 'archive']);
   const ref = started.value.ref;
   assert.deepEqual(ref, { adapter: desktop, id: created });
   assert.equal(started.value.place.folder, realpathSync(folder));
@@ -119,9 +123,11 @@ try {
   const renamed = await rpc<Result<{ renamed: boolean; title: string }>>('work.rename', { ref, title: 'Renamed proof' });
   assert(renamed.ok && renamed.value.title === 'Renamed proof', JSON.stringify(renamed));
   assert.equal(annotations[created].title, 'Renamed proof');
+  rmSync(advertisement);
   const archived = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
   assert.equal(annotations[created].archived, true);
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\n');
   const listed = async (includeClosed: boolean) => {
     const result = await rpc<{ places: { work: { ref: { id: string }; archived?: boolean }[] }[] }>('work.find', { adapters: [desktop], localOnly: true, includeClosed });
     return result.places.flatMap((place) => place.work).filter((work) => work.ref.id === created);
@@ -136,11 +142,12 @@ try {
   const unknown = await rpc<Result<unknown>>('work.rename', { ref: { adapter: desktop, id: 'no-such-conversation' }, title: 'x' });
   assert(!unknown.ok && unknown.reason === 'not_found', JSON.stringify(unknown));
   rmSync(advertisement);
-  assert.deepEqual(await capabilities(), ['find']);
+  assert.deepEqual(await capabilities(), openApp);
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\n');
   const proof = {
     passed: true,
     closedApp,
-    refusedBeforeOpen: refused.ok ? null : refused.reason,
+    launches: readFileSync(launches, 'utf8').trim().split('\n').length,
     openApp,
     started: { id: ref.id, title: started.value.title, delivered: started.value.delivery?.delivered },
     renamed: renamed.value.title,

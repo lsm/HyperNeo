@@ -22,6 +22,7 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const fixtures = join(run, 'fixtures');
 const root = 'neo:archive-proof';
+const desktopId = 'local_archive-proof';
 const ref = (id: string) => ({ adapter: 'hyperneo', id });
 const now = new Date().toISOString();
 const session = {
@@ -73,6 +74,7 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
   for (const id of [root, 'doing', 'running', 'unowned'])
     await app.db.createSession({ ...session, id, workspacePath: run });
   for (const id of ['doing', 'running', 'finished']) recordWorkerStarted(raw, ref(id));
+  recordWorkerStarted(raw, { adapter: 'claude-desktop', id: desktopId });
   raw
     .prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
     .run(JSON.stringify({ status: 'processing' }), 'running');
@@ -134,6 +136,14 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
 }
 
 if (process.argv.includes('--owner')) {
+  const desktopRecords = join(
+    process.env.HOME!, 'Library/Application Support/Claude/claude-code-sessions/account/scope'
+  );
+  mkdirSync(desktopRecords, { recursive: true });
+  writeFileSync(
+    join(desktopRecords, desktopId + '.json'),
+    JSON.stringify({ sessionId: desktopId, title: 'Claude Desktop archive proof', isArchived: false })
+  );
   const owner = await start();
   try {
     await seedOwner(owner);
@@ -148,6 +158,12 @@ if (process.argv.includes('--owner')) {
   const evidence: Record<string, unknown> = {};
   mkdirSync(join(run, 'evidence'));
   writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+  writeFileSync(join(run, 'bin/script'), '#!/bin/sh\nsleep 12\nexit 1\n', { mode: 0o700 });
+  writeFileSync(
+    join(run, 'bin/claude'),
+    '#!/bin/sh\ncase "$1" in\nagents) echo "[]"; exit 0 ;;\n-p) exit 0 ;;\nesac\nexit 1\n',
+    { mode: 0o700 }
+  );
   const dir = join(run, 'b');
   for (const part of ['data', 'home', 'tmp']) mkdirSync(join(dir, part), { recursive: true });
   const child = spawn(process.execPath, [import.meta.path, '--owner', dir], {
@@ -264,6 +280,12 @@ if (process.argv.includes('--owner')) {
     });
     evidence.onward = onward;
     assert.equal((onward as { reason: string }).reason, 'invalid_place');
+    const desktop = await call<Result<WorkArchived>>('neo.session.archive', {
+      ref: { adapter: 'claude-desktop', id: desktopId, daemon: 'paired-owner' },
+    });
+    evidence.desktopHandoff = desktop;
+    assert(!desktop.ok && desktop.reason === 'not_delivered', JSON.stringify(desktop));
+    assert.match(desktop.detail, /Desktop handoff failed/);
     console.log(
       'PASS: one archive receipt, one kept dirty worktree, one retained conversation, and four refusals.'
     );
