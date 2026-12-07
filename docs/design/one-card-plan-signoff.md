@@ -327,8 +327,8 @@ existing start gate. Nothing after the signature needs Neo or the human.
 - Frozen plan: after a button answer, editing a step, adding a step, attaching an
   existing todo by its `after`, and removing a step are all refused before the plan is
   done; after it is done, removal is allowed and the rest stay refused. Removing the
-  signed plan todo is refused while a merge attempt for its revision runs; after a new
-  head, the plan can be removed and the PR stays held.
+  signed plan todo is refused until it is done, including while its merge runs; after a
+  new head, the plan can be removed and the PR stays held.
 - Checker verdicts: a report that arrives before `work.start` returns counts; after a
   restart with an open attempt no second checker starts; a second report for the same
   attempt, or one for a stale attempt, is refused; an attempt with no verdict goes
