@@ -30,6 +30,10 @@ import {
   withRemoteControl,
 } from './claude-desktop-adapter.ts';
 import type { Result, WorkAdapter, WorkCallContext, WorkDelivery } from './types.ts';
+import type {
+  ClaudeRemoteControlRead,
+  ClaudeRemoteControlSwitch,
+} from './claude-remote-control-probe.ts';
 import { reject } from './work-operations.ts';
 
 const HELPER_NAME = 'Claude Desktop helper';
@@ -111,6 +115,13 @@ function readyHelper(record: RcToggle['record'], liveSessions: readonly ClaudeLi
     : { value: { record, liveSessions } };
 }
 
+function remoteControlOptedOut(
+  record: ClaudeDesktopRecord,
+  turnedOff: ReadonlyMap<string, number>
+) {
+  return record.remoteControlUserEnabled === false && !turnedOff.has(record.sessionId);
+}
+
 export function requireDisconnectedTarget(
   target: RemoteControlTarget,
   records: readonly ClaudeDesktopRecord[],
@@ -126,8 +137,7 @@ export function requireDisconnectedTarget(
       reason: reject('not_found', `${target.sessionId} is not a Claude Desktop session.`),
     };
   if (isDesktopHelper(record)) return alreadySet;
-  if (record.remoteControlUserEnabled === false && !turnedOff.has(record.sessionId))
-    return alreadySet;
+  if (remoteControlOptedOut(record, turnedOff)) return alreadySet;
   if (claudeRemoteLink(record)) return alreadySet;
   return { value: target };
 }
@@ -650,6 +660,41 @@ export function planDesktopSlot(
       `Claude Desktop runs at most ${cap} sessions and has no free slot for ${target.title}. ${helperRuns ? 'HyperNeo may not free one: the human named or recently opened them, or they are not HyperNeo workers.' : `${HELPER_NAME} is not running to free one.`} Sessions holding slots: ${names.join(', ')}. Close one or turn its Remote Control off, then ask again.`
     ),
   };
+}
+
+export function planClaudeRemoteControl(
+  target: RemoteControlTarget,
+  records: readonly ClaudeDesktopRecord[],
+  liveSessions: readonly ClaudeLiveSession[],
+  workers: readonly SlotWorker[],
+  followed: ReadonlyMap<string, number>,
+  turnedOff: ReadonlyMap<string, number>,
+  now: number,
+  cap?: number
+): { state: 'off' | 'connecting' } | { freeSlots: SlotFree[]; wake: boolean } {
+  const record = records.find((candidate) => candidate.sessionId === target.sessionId);
+  if (!record?.cliSessionId || record.isArchived) return { state: 'connecting' };
+  if (isDesktopHelper(record) || remoteControlOptedOut(record, turnedOff)) return { state: 'off' };
+  const owner = requireNoOutsideTurn(target, records, liveSessions);
+  if ('reason' in owner) return { state: 'connecting' };
+  const slots = planDesktopSlot(target, records, liveSessions, workers, followed, now, cap);
+  if ('reason' in slots) return { state: 'connecting' };
+  return { freeSlots: slots.value, wake: !isDesktopLive(record.cliSessionId, liveSessions) };
+}
+
+const NATIVE_READ_DELAYS_MS = [5_000, 20_000];
+
+export function nextClaudeRemoteControlStep(
+  read: ClaudeRemoteControlRead,
+  switched: ClaudeRemoteControlSwitch | undefined,
+  readsAfterSwitch: number
+): { state: 'on' | 'connecting' | 'refused' } | { action: 'enable' } | { readAfterMs: number } {
+  if (read === 'on') return { state: 'on' };
+  if (switched === 'refused') return { state: 'refused' };
+  if (switched === undefined)
+    return read === 'off' ? { action: 'enable' } : { state: 'connecting' };
+  const readAfterMs = NATIVE_READ_DELAYS_MS[readsAfterSwitch];
+  return readAfterMs === undefined ? { state: 'connecting' } : { readAfterMs };
 }
 
 async function awaitRecord(
