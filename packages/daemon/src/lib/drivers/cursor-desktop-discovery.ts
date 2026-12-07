@@ -1,5 +1,6 @@
 import { basename, isAbsolute, join, win32 } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { readCursorDesktopHistory } from './cursor-desktop-history.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter } from './types.ts';
 
@@ -70,6 +71,20 @@ const find = (superpipe({})('cursor-desktop-find') as PipelineAPI)
   .pipe(groupSessions, ['sessions', 'machine'], 'groups')
   .endAsync('groups') as (query: FindQuery, read: Read, machine: string) => Promise<PlaceGroup[]>;
 
-export function createCursorDesktopDiscovery(read: Read, machine: string): WorkAdapter {
-  return { id: ADAPTER, capabilities: ['find'], find: (query) => find(query, read, machine) };
+export function createCursorDesktopDiscovery(
+  read: Read,
+  machine: string,
+  home: string
+): WorkAdapter {
+  return {
+    id: ADAPTER,
+    capabilities: ['find'],
+    find: (query) => find(query, read, machine),
+    async readTurns(id, around, before, after, cursor) {
+      const [session] = await read({ id, includeClosed: true, limit: 1 }).catch(() => []);
+      return session
+        ? readCursorDesktopHistory(home, session.folder, id, around, before, after, cursor)
+        : null;
+    },
+  };
 }

@@ -15,8 +15,20 @@ daemon. Open the Session Started details and check that the attached
 `hyperneo-operations` source appears under MCP Servers. The hub describes it
 as `kind: remote` and `protocol: mcp`. The tool catalog shows one tool,
 `mcp.hyperneo-operations.verify_lookup`, with the partial listing reason
-"MCP tools only". The skill catalog shows one disabled skill, `summarize`,
-and its description. `session-mcp.png` shows the expanded details.
+"MCP tools only". The skill catalog shows the disabled skill `summarize`
+with its description and the enabled skill `draft`. `session-mcp.png`
+shows the expanded details.
+
+The first Codex turn uses the full catalog. In the expanded details, turn
+off `hyperneo-operations` and `draft` and check both receipts say the
+choice applies to the next query. `session-choices.png` captures the
+receipts. On the second turn the synthetic Codex server must receive
+overrides excluding `verify_lookup` and `draft`. Then restore both
+choices. The third turn must use the full catalog, and its submission
+must omit both choice fields and the degradation opt-in. See
+`native-turns.jsonl` and `submissions.json`. Append `--choices-rpc` after
+RELEASE-NAME to run the same delivery check through the public RPC without
+a browser.
 
 The proof also checks the tool row, the run's token totals and the context
 ring at 42%. The ring uses the window Codex reports, not the catalog's.

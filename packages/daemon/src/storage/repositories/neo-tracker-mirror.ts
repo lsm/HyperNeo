@@ -30,7 +30,7 @@ export class NeoTrackerMirrorRepository {
         ].map((ask) => [ask.id, ask])
       ).values(),
     ];
-    const todos = store.listTodosForAsks(asks.map((ask) => ask.id));
+    const todos = store.listTodosForMatters(asks.map((ask) => ask.id));
     const owners = [
       ...asks.map((ask) => ['ask', ask.id]),
       ...todos.map((todo) => ['todo', todo.id]),

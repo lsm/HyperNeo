@@ -352,7 +352,7 @@ const turnedSettle = (superpipe({})('neo.matter.turned-settle') as PipelineAPI)
         : requireNeoMatterTurnedSettle({
             ...current,
             questions: store.listBlockingQuestions(id),
-            children: store.listChildAsks(id),
+            children: store.listChildMatters(id),
           });
     },
     ['store', 'id'],
