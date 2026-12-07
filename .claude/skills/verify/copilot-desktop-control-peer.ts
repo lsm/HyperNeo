@@ -9,7 +9,7 @@ import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts'
 
 type StartupPolicy = 'permission-fallback' | 'mode-fallback' | 'permission-rejected' | 'mode-rejected' | 'managed-defaults';
 
-export async function startCopilotDesktopPeer(home: string, state: string, compaction: 'applied' | 'failed' | 'refused' = 'applied', legacy = false, startupPolicy?: StartupPolicy) {
+export async function startCopilotDesktopPeer(home: string, state: string, compaction: 'applied' | 'failed' | 'refused' = 'applied', legacy = false, startupPolicy?: StartupPolicy, cold = false) {
   const dir = join(home, '.copilot/run');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const secret = randomUUID();
@@ -24,8 +24,11 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
   });
   const address = server.address();
   assert(address && typeof address !== 'string');
-  writeFileSync(join(dir, 'ws.port'), `${address.port}\n${process.pid}\n`, { mode: 0o600 });
-  writeFileSync(join(dir, 'ws.token'), `${secret}\n${process.pid}\n`, { mode: 0o600 });
+  function advertise() {
+    writeFileSync(join(dir, 'ws.port'), `${address.port}\n${process.pid}\n`, { mode: 0o600 });
+    writeFileSync(join(dir, 'ws.token'), `${secret}\n${process.pid}\n`, { mode: 0o600 });
+  }
+  if (!cold) advertise();
   const db = new Database(state);
   assert.deepEqual(db.prepare('PRAGMA journal_mode = WAL').get(), { journal_mode: 'wal' });
   db.exec('ALTER TABLE sessions ADD COLUMN model TEXT; ALTER TABLE sessions ADD COLUMN reasoning_effort TEXT;');
@@ -178,6 +181,7 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
     startupPolicy,
     messages,
     ref,
+    advertise,
     get kickoffSettings() { return kickoffSettings; },
     async close() {
       for (const client of server.clients) client.terminate();

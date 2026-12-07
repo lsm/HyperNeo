@@ -25,7 +25,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
 const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
 const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
-const desktopOnlyControl = ['control', 'compact-failure', 'compact-refused', ...startupModes];
+const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', ...startupModes];
 assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
 const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
@@ -72,10 +72,18 @@ if (desktop) {
     JSON.stringify({ ...event, timestamp: `2026-11-19T15:00:0${i}Z` })).join('\n') + '\n');
 }
 const before = desktop ? readFileSync(state) : null;
+const cold = mode === 'cold-control';
+const launchLog = join(run, 'desktop-launches');
+if (cold) writeFileSync(join(run, 'bin/open'), `#!/bin/sh\n[ "$*" = '-g -b com.github.githubapp' ] || exit 1\necho launch >> '${launchLog}'\n`, { mode: 0o700 });
 const compaction = mode === 'compact-failure' ? 'failed' : mode === 'compact-refused' ? 'refused' : 'applied';
 const peer = ['both-control', ...desktopOnlyControl].includes(mode)
-  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy)
+  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy, cold)
   : undefined;
+const advertiseAfterLaunch = cold ? setInterval(() => {
+  if (!existsSync(launchLog)) return;
+  clearInterval(advertiseAfterLaunch);
+  peer?.advertise();
+}, 100) : undefined;
 globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 process.chdir(run);
 const app = await createDaemonApp({
@@ -321,9 +329,10 @@ try {
     };
     await verifyCopilotDesktopControl(
       rpc, run, peer, cli ? 'auto' : 'desktop',
-      startupModes.includes(mode) ? undefined : verifyCompaction,
+      cold || startupModes.includes(mode) ? undefined : verifyCompaction,
       mode === 'control-manual' ? 'default' : undefined
     );
+    if (cold) assert.equal(readFileSync(launchLog, 'utf8'), 'launch\n');
   } else {
   const query = { adapters: [adapter], localOnly: true };
   const found = await rpc<z.infer<typeof FindWorkResultSchema>>('work.find', query);
@@ -515,6 +524,7 @@ try {
   const guidance = await rpc<{ description: string }>('operations.describe', { name: 'work.send' });
   assert.match(guidance.description, /best-effort immediate input that may start a later turn/);
 } finally {
+  clearInterval(advertiseAfterLaunch);
   socket?.close();
   await app.cleanup();
   await peer?.close();
