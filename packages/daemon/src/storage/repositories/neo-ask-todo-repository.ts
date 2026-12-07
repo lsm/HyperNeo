@@ -484,13 +484,21 @@ export class NeoAskTodoRepository {
 
   private recentAnswers(root: string | null) {
     const rows = readNeoRecentAnswerRows(this.db, root);
-    const questions = rows.reverse().map((row) => ({
+    const questions = rows.reverse().map(({ todoId, ...row }) => ({
       ...row,
+      ...(todoId ? { todoId } : {}),
       options: parsed<string[]>(row.options),
       answer: parsed<NeoQuestionAnswer>(row.answer),
       todos: JSON.parse(row.todos) as string[],
     }));
-    const todoIds = [...new Set(questions.flatMap((question) => question.todos))];
+    const todoIds = [
+      ...new Set(
+        questions.flatMap((question) => [
+          ...question.todos,
+          ...(question.todoId ? [question.todoId] : []),
+        ])
+      ),
+    ];
     const todos = todoIds.length ? this.getTodos(todoIds) : [];
     return questions.map((question) => previewNeoAnsweredCard(question, todos));
   }

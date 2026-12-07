@@ -14,7 +14,10 @@ import {
   NEO_PLAN_DESIGN_SCOPE,
   neoDesignScopeCard,
 } from '../../../../src/lib/neo/plan-design-scope.ts';
-import { planNeoQuestion } from '../../../../src/lib/neo/question-operations.ts';
+import {
+  planNeoQuestion,
+  requireNeoQuestionCard,
+} from '../../../../src/lib/neo/question-operations.ts';
 import {
   CodingTodoPrRepository,
   createCodingTodoPack,
@@ -306,6 +309,53 @@ describe('plans recorded before delivery scope existed', () => {
       );
       expect('reason' in planned && planned.reason.reason).toContain('design_scope_kind');
     }
+  });
+
+  test('the daemon-worded card passes the language gate and localizes in recent answers', () => {
+    const h = upgraded();
+    const plan = h.store.getTodo('todo-design')!;
+    const draft = {
+      ...neoDesignScopeCard(plan),
+      kind: 'choice' as const,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      todoId: plan.id,
+      cause: NEO_PLAN_DESIGN_SCOPE,
+    };
+    expect('value' in requireNeoQuestionCard(draft, 'zh-Hans')).toBe(true);
+    const generic = requireNeoQuestionCard({ ...draft, cause: undefined }, 'zh-Hans');
+    expect('reason' in generic && generic.reason.reason).toContain('card_language');
+
+    h.store.answerQuestionWithPlanGuard(h.card('scope-recent'), STOP, 'button', 4);
+    const recent = h.store
+      .snapshot(null, 50, false, undefined, [], { id: null, readAnswers: true })
+      .answeredCards?.find((card) => card.questionId === 'scope-recent');
+    expect(recent?.textCodes).toEqual([
+      { code: 'question.designScope', params: { plan: 'Design' } },
+    ]);
+    expect(recent?.picked[0]?.code).toEqual({ code: 'question.designScopeStop', params: {} });
+  });
+
+  test('a design-only plan finishes without steps under any completion check', () => {
+    const h = setup();
+    const design = h.store.addTodo(
+      'todo-design',
+      h.ask.id,
+      { ...draft, title: 'Design', plan: true, deliveryScope: 'design' },
+      2
+    );
+    const build = h.store.addTodo(
+      'todo-build-plan',
+      h.ask.id,
+      { ...draft, title: 'Build plan', plan: true },
+      2
+    );
+    const evidence: NeoTodoJudgement = { state: 'done', evidence: 'Design written' };
+    const facts = (todo: typeof design) =>
+      neoRecordedPlanFacts(todo, h.store.listTodos(h.ask.id), []);
+    expect(neoPlanCompletion(facts(design), evidence)).toEqual({ reason: null });
+    expect(neoPlanCompletion(facts(build), evidence).reason).toContain('plan_steps_missing');
   });
 
   test('refuses a delivery scope on a todo that is not a plan', () => {

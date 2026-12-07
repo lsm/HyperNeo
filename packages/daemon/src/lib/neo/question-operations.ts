@@ -658,6 +658,15 @@ type QuestionPlan = {
   records?: string[];
 };
 
+export function requireNeoQuestionCard(
+  draft: NeoQuestionDraft,
+  language: Parameters<typeof requireHumanCard>[1]
+) {
+  return draft.cause === NEO_PLAN_DESIGN_SCOPE
+    ? { value: draft }
+    : requireHumanCard(draft, language);
+}
+
 export function planNeoQuestion(
   ask: NeoAsk,
   questions: readonly NeoQuestion[],
@@ -1092,7 +1101,7 @@ export function createNeoQuestionOperations(
       ): QuestionReceipt | Rejection => {
         let reason = 'question_closed: the question to replace is no longer open.';
         const question = store.writeCardReply(reply.context, reply.mutationId, () => {
-          const card = requireHumanCard(plan.draft, language());
+          const card = requireNeoQuestionCard(plan.draft, language());
           if ('reason' in card) {
             reason = card.reason.reason;
             return null;

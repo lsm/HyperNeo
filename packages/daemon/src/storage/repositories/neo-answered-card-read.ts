@@ -8,7 +8,7 @@ const ASK_FAMILY_IN_CONVERSATION = `FROM neo_asks a
   WHERE (COALESCE(parent.session_id, a.session_id) = ?1
     OR substr(COALESCE(parent.session_id, a.session_id), 1, 4) <> 'neo:')`;
 
-export const NEO_RECENT_ANSWERS = `SELECT q.id, q.ask_id AS askId, q.kind, q.text, q.options, q.todos,
+export const NEO_RECENT_ANSWERS = `SELECT q.id, q.ask_id AS askId, q.todo_id AS todoId, q.kind, q.text, q.options, q.todos,
     q.cause, q.yes_label AS yesLabel, q.no_label AS noLabel, q.answer,
     q.answered_at AS answeredAt, q.answered_by AS answeredBy
   FROM neo_questions q
@@ -21,6 +21,7 @@ type RecentAnswerRow = Pick<
   'id' | 'askId' | 'cause' | 'text' | 'yesLabel' | 'noLabel'
 > &
   Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'> & {
+    todoId: string | null;
     options: string | null;
     todos: string;
     answer: string | null;
