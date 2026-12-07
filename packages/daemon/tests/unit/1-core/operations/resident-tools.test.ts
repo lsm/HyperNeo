@@ -165,6 +165,39 @@ describe('resident family tools', () => {
     expect(executions).toBe(1);
   });
 
+  test('shows each action input fields and types in the tool description', () => {
+    const registry = createOperationRegistry([
+      defineOperation({
+        name: 'neo.todo.wait',
+        description: 'Wait on a todo.',
+        inputSchema: z.object({
+          todoId: z.string(),
+          reviewAt: z.number().optional(),
+          place: z.object({ machine: z.string(), name: z.string() }).optional(),
+        }),
+        resultSchema: z.unknown(),
+        execute: async () => ({}),
+      }),
+      defineOperation({
+        name: 'neo.speech.say',
+        description: 'Say it.',
+        inputSchema: z.object({ text: z.string() }),
+        resultSchema: z.unknown(),
+        execute: async () => ({}),
+      }),
+    ]);
+    const server = createOperationMcpServer(registry, () => ({ role: 'neo' }), undefined, 'neo');
+    const tools = (
+      server.instance as unknown as {
+        _registeredTools: Record<string, { description: string }>;
+      }
+    )._registeredTools;
+    expect(tools.neo_todo.description).toContain(
+      '### wait {todoId: string, reviewAt?: number, place?: {machine: string, name: string}}\nWait on a todo.'
+    );
+    expect(tools.neo_speech.description).toBe('input {text: string}\nSay it.');
+  });
+
   test('keeps non-Neo sessions on the invoke tool', async () => {
     const server = createOperationMcpServer(createOperationRegistry([]), () => ({
       role: 'workflow_worker',
