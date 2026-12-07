@@ -1026,6 +1026,7 @@ export class NeoAskTodoRepository {
     steps: readonly (NeoTodoDraft & { id: string })[],
     now: number
   ) {
+    if (steps.length === 0) return false;
     const recorded = this.inTransaction(() => {
       const job = this.getCheckable(jobId);
       const binding = job?.breakdown;
