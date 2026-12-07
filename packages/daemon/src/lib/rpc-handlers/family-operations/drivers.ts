@@ -608,7 +608,8 @@ function codexDesktopAdapters(
     statePath: string,
     includeClosed: boolean,
     idPrefix?: string,
-    fullTitles?: boolean
+    fullTitles?: boolean,
+    reconcileIndexed?: boolean
   ) => Promise<CodexSnapshot>,
   readApprovalReviews: FamilyOperationContext['deps']['db']['readCodexApprovalReviewsAsync'],
   searchChats: (text: string, kinds: readonly WorkChatKind[]) => Promise<readonly WorkChatMatch[]>,
@@ -772,8 +773,14 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   context.driverCleanup?.push(async () => codexLive?.close());
   const codex = () =>
     codexDesktopAdapters(
-      (statePath, includeClosed, idPrefix, fullTitles) =>
-        context.deps.db.readCodexSnapshotAsync(statePath, includeClosed, idPrefix, fullTitles),
+      (statePath, includeClosed, idPrefix, fullTitles, reconcileIndexed) =>
+        context.deps.db.readCodexSnapshotAsync(
+          statePath,
+          includeClosed,
+          idPrefix,
+          fullTitles,
+          reconcileIndexed
+        ),
       (statePath) => context.deps.db.readCodexApprovalReviewsAsync(statePath),
       searchChats,
       prepareExecution,

@@ -162,7 +162,8 @@ export interface CodexDesktopAdapterDeps {
     statePath: string,
     includeClosed: boolean,
     idPrefix?: string,
-    fullTitles?: boolean
+    fullTitles?: boolean,
+    reconcileIndexed?: boolean
   ) => Promise<CodexSnapshot>;
   readApprovalReviews?: () => Promise<CodexApprovalReview[]>;
   desktopSocketPath?: string;
@@ -343,11 +344,18 @@ export function buildCodexGroups(
 export async function loadCodexSnapshot(
   query: FindQuery,
   deps: CodexDesktopAdapterDeps,
-  fullTitles = false
+  fullTitles = false,
+  reconcileIndexed = false
 ): Promise<CodexSnapshot> {
   return runLagPhase('scanner:codex_desktop', () =>
     deps.readSnapshot
-      ? deps.readSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
+      ? deps.readSnapshot(
+          deps.statePath,
+          query.includeClosed,
+          query.idPrefix,
+          fullTitles,
+          reconcileIndexed
+        )
       : readCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
   );
 }
@@ -2135,12 +2143,14 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
         list
       ),
     sessions: async () =>
-      (await loadCodexSnapshot({ includeClosed: true, limit: 0 }, deps)).threads.map((thread) => ({
-        id: thread.id,
-        name: thread.title,
-        ...list(thread),
-        ...(thread.archived ? { archived: true } : {}),
-      })),
+      (await loadCodexSnapshot({ includeClosed: true, limit: 0 }, deps, false, true)).threads.map(
+        (thread) => ({
+          id: thread.id,
+          name: thread.title,
+          ...list(thread),
+          ...(thread.archived ? { archived: true } : {}),
+        })
+      ),
     resolveStartConfiguration: (request) =>
       withCodexAppServer({ appServer: deps.bootstrapServer }, (server) =>
         selectCodexConfiguration({ model: request.model, effort: request.effort }, server)
