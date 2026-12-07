@@ -7,6 +7,7 @@ import { CodingStageFactsRepository } from '../../../packages/daemon/src/lib/neo
 import { codingSessionAssignmentReads } from '../../../packages/daemon/src/lib/neo/packs/coding/session-assignments-worker.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTrackerMirrorRepository } from '../../../packages/daemon/src/storage/repositories/neo-tracker-mirror.ts';
+import { setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
 import { seedPrOwner } from './seed-pr-owner.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
@@ -31,6 +32,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 
 const crossModel = process.argv.includes('cross-model');
 const planBreakdown = process.argv.includes('plan-breakdown');
+const planCheck = process.argv.includes('plan-check');
 const cancelReview = process.argv.includes('bot-review-cancel');
 const botReviewRepro = process.argv.includes('bot-review-repro') || cancelReview;
 const assignedReview = process.argv.includes('assigned-review') || botReviewRepro;
@@ -86,7 +88,7 @@ try{
  assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'global',key:''},key:'watchedRepos',value:['synthetic/merge']})).ok);
  const db=app.db.getDatabase(),ledger=new CodingPrLedgerRepository(db);
  const conversation='20000000-0000-4000-8000-000000009601',root=`neo:${conversation}`;
- if(humanDefault||ciRetry||assignedReview||planBreakdown){
+ if(humanDefault||ciRetry||assignedReview||planBreakdown||planCheck){
  db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(root,run);
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
  }
@@ -155,6 +157,168 @@ try{
    assert.deepEqual(merged, { ready: true, revision: mergeHead });
    evidence.planReadiness = { open, merged, mergeCalls: mergeCalls().length };
    evidence.verified = true;
+ } else if (planCheck) {
+   neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+   const starts: string[] = [];
+   const titles: unknown[] = [];
+   const model = 'claude-sonnet-4-6';
+   const seedModels = () => setModelsCache(new Map([['global', [{ id: model, provider: 'anthropic', available: true }]]]));
+   seedModels();
+   const checker = 'checker';
+   db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic checker',?,'2026-11-03','2026-11-03','active','worker',?,'{}')")
+     .run(checker, run, JSON.stringify({ model }));
+   let original = app.sessionManager.getOperationRegistry();
+   const send = async (attempt: string, verdict: 'pass' | 'fail', sessionId = checker) => {
+     const outcome = await invokeOperation(original, 'message.send', {
+       to: root, text: 'The steps omit expiry coverage.',
+       check: { attempt, verdict, stepIds: ['check-step'] },
+     }, { source: 'internal', role: 'direct_task_worker', sessionId });
+     assert.equal(outcome.kind, 'completed', JSON.stringify(outcome));
+     return outcome.value;
+   };
+   const recorded = { kind: 'recorded', todoId: 'check-plan' };
+   const rejected = { kind: 'rejected', reason: 'plan_check_attempt_closed' };
+   const installWorkerFixture = () => app!.sessionManager.setOperationRegistryProvider(() => createOperationRegistry(original.entries.map((entry) =>
+     entry.name === 'work.start' ? { ...entry, execute: async (input: Record<string, unknown>, caller) => {
+       assert.equal(input.checkPlan, true);
+       const attempt = caller.planCheckAttempt;
+       assert(attempt);
+       starts.push(attempt);
+       titles.push(input.title);
+       if (starts.length === 2) assert.deepEqual(await send(attempt, 'fail'), recorded);
+       if (starts.length === 3) return { ok: false, reason: 'unsupported_model', detail: 'The checker model was removed.', notSent: true };
+       if (starts.length === 4) assert.deepEqual(await send(attempt, 'pass'), recorded);
+       return { ok: false, reason: 'unreachable', detail: 'Synthetic start response lost.' };
+     } } : entry
+   )));
+   installWorkerFixture();
+   neo.todos.openMatter({ id: 'check-ask', projectId: null, sessionId: root, originMessageId: null,
+     title: 'Implement the design', request: 'Implement after sign-off', createdAt: tick });
+   neo.todos.addTodo('check-plan', 'check-ask', {
+     title: 'Design work', doneWhen: 'Design PR merges', instruction: 'Write the design',
+     check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+     named: null, plan: true, approvedAt: tick,
+   }, tick);
+   neo.todos.addTodo('check-step', 'check-ask', {
+     title: 'Implement expiry', doneWhen: 'Expiry is implemented', instruction: 'Preserve key semantics',
+     check: null, named: null, dependsOn: ['check-plan'],
+   }, tick);
+   new CodingTodoPrRepository(db).record('check-plan', [
+     { url, head, state: 'OPEN', checks: 'passing', review: 'approved' },
+   ], tick);
+   const refresh = () => neo!.todoRunner.refresh((message, error) => { throw new Error(message, { cause: error }); });
+   await runSweep();
+   await refresh();
+   assert.equal(starts.length, 0, 'an open design must keep the current merge-first order');
+   const [receipt] = await ledger.write('daemonMerge', { kind: 'begin', url, head, actor: 'daemon:fixture', at: tick });
+   await ledger.write('daemonMerge', { ...receipt, kind: 'finish', commit: 'c'.repeat(40), at: tick + 1 });
+   pr.state = 'MERGED';
+   publish();
+   await refresh();
+   assert.equal(starts.length, 1, 'the daemon must start a checker after the design merges');
+   assert.match(String(titles[0]), /^HyperNeo .+ 1$/);
+   const readPlan = async () => {
+     const { entry } = await hub.request<{ entry: { todos: NeoTodo[] } }>(
+       'operation.invoke', { name: 'neo.ask.read', input: { askId: 'check-ask' } }
+     );
+     return entry.todos.find(({ id }) => id === 'check-plan')!;
+   };
+   const attempt = async () => {
+     const check = neo!.todos.getTodo('check-plan')?.planCheck;
+     assert(check && 'attempt' in check);
+     return check.attempt;
+   };
+   const recheck = async (reason: string, sessionId = root) => {
+     const result = await invokeOperation(original, 'neo.plan.recheck', { todoId: 'check-plan', reason },
+       { source: 'internal', role: 'neo', sessionId });
+     assert.equal(result.kind, 'completed');
+     return result.value;
+   };
+   assert.equal((await readPlan()).state, 'todo');
+   const first = await attempt();
+   assert.equal(first.outcome, null);
+   assert.equal(first.key.revision, head);
+   assert.deepEqual(await send(first.id, 'pass', root), rejected);
+   assert.deepEqual(await recheck('Previous attempt is open'), { accepted: false, reason: 'plan_check_not_retryable' });
+   const port = app.server.port;
+   await transport.close();
+   transport = undefined;
+   await neo.dispose();
+   neo = undefined;
+   await app.cleanup();
+   app = undefined;
+   const oldListenerClosed = await Bun.connect({ hostname: '127.0.0.1', port, socket: { data() {} } })
+     .then((socket) => { socket.end(); return false; }, () => true);
+   assert(oldListenerClosed);
+   app = await createDaemonApp({ config, verbose: false });
+   await app.spaceRuntimeService.ready();
+   await app.jobProcessor.stop();
+   hub = new MessageHub({ defaultSessionId: 'global' });
+   transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
+   hub.registerTransport(transport);
+   await transport.connect();
+   original = app.sessionManager.getOperationRegistry();
+   installWorkerFixture();
+   seedModels();
+   neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+   await refresh();
+   assert.equal(starts.length, 1, 'an uncertain start must never start twice after daemon restart');
+   const restartedDb = app.db.getDatabase();
+   const wakeCount = (reason: string) => (restartedDb.prepare("SELECT COUNT(*) AS count FROM job_queue WHERE queue = 'mailbox' AND instr(payload, ?) > 0").get(reason) as { count: number }).count;
+   restartedDb.prepare("UPDATE neo_todos SET plan_check_json = json_set(plan_check_json, '$.attempt.startedAt', ?) WHERE id = 'check-plan'")
+     .run(Date.now() - 30 * 60_000);
+   await refresh();
+   assert.equal((await attempt()).outcome, 'silent');
+   await refresh();
+   assert.equal(wakeCount('plan_check_silent'), 1);
+   assert.deepEqual(await send(first.id, 'pass'), rejected);
+   assert.deepEqual(await recheck('Retry from someone else', checker), { accepted: false, reason: 'plan_check_unavailable' });
+   assert.deepEqual(await recheck('Lost dispatch'), { accepted: true });
+   const second = await attempt();
+   assert.equal(second.n, 2);
+   assert.equal(second.outcome, 'fail');
+   assert.equal(second.notes, 'The steps omit expiry coverage.');
+   assert.equal(second.reason, 'Lost dispatch');
+   assert.deepEqual(await send(second.id, 'pass'), rejected);
+   await refresh();
+   assert.equal(starts.length, 2);
+   await refresh();
+   assert.equal(wakeCount('plan_check_failed'), 1);
+   setModelsCache(new Map());
+   assert.deepEqual(await recheck('No model is configured'), { accepted: false, reason: 'plan_check_model_unavailable' });
+   assert.equal(starts.length, 2);
+   assert.equal((await attempt()).outcome, 'silent');
+   assert.match((await attempt()).notes, /No usable checker model/);
+   assert.equal(wakeCount('plan_check_silent'), 2);
+   seedModels();
+   assert.deepEqual(await recheck('The provider is back'), { accepted: false, reason: 'plan_check_start_refused' });
+   assert.equal(starts.length, 3);
+   assert.equal((await attempt()).outcome, 'silent');
+   assert.match((await attempt()).notes, /checker model was removed/);
+   assert.equal(wakeCount('plan_check_silent'), 3);
+   await refresh();
+   assert.equal(starts.length, 3, 'confirmed refusals wait for an explicit retry or changed steps');
+   assert.equal(wakeCount('plan_check_silent'), 3);
+   const edited = await invokeOperation(original, 'neo.todo.edit', { todoId: 'check-step', instruction: 'Preserve key semantics and check expiry' },
+     { source: 'internal', role: 'neo', sessionId: root });
+   assert(edited.kind === 'completed' && edited.value.ok, JSON.stringify(edited));
+   assert.deepEqual(await send(second.id, 'pass'), rejected);
+   await refresh();
+   const third = await attempt();
+   assert.equal(third.n, 1);
+   assert.equal(third.outcome, 'pass');
+   assert.notEqual(third.key.fingerprint, second.key.fingerprint);
+   assert.deepEqual(await send(third.id, 'fail'), rejected);
+   assert.equal(starts.length, 4);
+   const card = await invokeOperation(original, 'neo.question.ask', {
+     kind: 'choice', askId: 'check-ask', todoId: 'check-plan', text: 'Sign the implementation plan?',
+     options: ['Sign'], signoff: true, todos: ['check-step'],
+   }, { source: 'internal', role: 'neo', sessionId: root });
+   assert(card.kind === 'completed' && card.value.ok, JSON.stringify(card));
+   const subject = neo.todos.getQuestion(card.value.question.id)?.subject;
+   assert.equal(subject?.attempt, third.id);
+   evidence.planChecker = { starts: starts.length, titles, attempts: [first, second, third], card: subject, oldListenerClosed, wakes: { silent: wakeCount('plan_check_silent'), failed: wakeCount('plan_check_failed') } };
+   evidence.verified = true;
  } else if (planBreakdown) {
    rejectSignoff = false;
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
@@ -185,7 +349,7 @@ try{
    })));
    }
    installWorkerFixture();
-   neo.todos.openAsk({ id: 'breakdown-ask', projectId: null, sessionId: root, originMessageId: null,
+   neo.todos.openMatter({ id: 'breakdown-ask', projectId: null, sessionId: root, originMessageId: null,
      title: 'Implement the design', request: 'Implement the design after sign-off', createdAt: tick });
    neo.todos.addTodo('breakdown-plan', 'breakdown-ask', {
      title: 'Design work', doneWhen: 'Design PR merges', instruction: 'Write the design',

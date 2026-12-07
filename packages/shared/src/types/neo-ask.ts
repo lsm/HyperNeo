@@ -115,10 +115,27 @@ export type NeoTodoBlocker =
   | 'held'
   | 'waiting';
 
-export type NeoPlanSubject = { revision: string; scope: NeoDeliveryScope; fingerprint: string };
+export type NeoPlanSubject = {
+  revision: string;
+  scope: NeoDeliveryScope;
+  fingerprint: string;
+  attempt?: string;
+};
+
+export type NeoPlanAttempt = {
+  id: string;
+  n: number;
+  key: NeoPlanSubject;
+  startedAt: number;
+  outcome: 'pass' | 'fail' | 'silent' | null;
+  notes: string | null;
+  at: number | null;
+  reason?: string;
+};
 
 export type NeoPlanCheck =
   | { legacy: true }
+  | { attempt: NeoPlanAttempt }
   | {
       session: string;
       model: string;

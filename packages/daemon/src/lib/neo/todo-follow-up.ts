@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { canonicalJson } from '../agent/prompt-comparison.ts';
 import type {
+  NeoPlanAttempt,
   NeoPlanCheck,
   NeoPlanSubject,
   NeoQuestion,
@@ -109,7 +110,8 @@ type PlanCheckFacts = PlanCheckScope & {
   verdict?: 'pass' | 'fail';
 };
 
-type PlanCheckWrite = { todoId: string; check: Exclude<NeoPlanCheck, { legacy: true }> };
+export type RecordedPlanCheck = Extract<NeoPlanCheck, { stepIds: string[] }>;
+type PlanCheckWrite = { todoId: string; check: RecordedPlanCheck };
 export type PlanCheckRefusal = {
   kind: 'rejected';
   reason:
@@ -120,7 +122,8 @@ export type PlanCheckRefusal = {
     | `steps_differ: expected ${string}`
     | 'checker_is_doer'
     | 'same_model_as_doer'
-    | 'steps_changed';
+    | 'steps_changed'
+    | 'plan_check_attempt_closed';
 };
 
 export function decidePlanCheck({
@@ -171,8 +174,21 @@ export function decidePlanCheck({
   };
 }
 
-function currentPlanCheck({ todo, steps, subject }: PlanFacts): boolean {
+export function recordedPlanAttempt({
+  planCheck,
+}: Pick<NeoTodo, 'planCheck'>): NeoPlanAttempt | undefined {
+  return planCheck && 'attempt' in planCheck ? planCheck.attempt : undefined;
+}
+
+export function currentPlanAttempt({ todo, subject }: PlanFacts): NeoPlanAttempt | undefined {
+  const attempt = recordedPlanAttempt(todo);
+  return attempt && matchesPlanSubject(attempt.key, subject) ? attempt : undefined;
+}
+
+export function currentPlanCheck(facts: PlanFacts): boolean {
+  const { todo, steps, subject } = facts;
   const check = todo.planCheck;
+  if (check && 'attempt' in check) return currentPlanAttempt(facts)?.outcome === 'pass';
   return (
     !!check &&
     !('legacy' in check) &&
@@ -230,12 +246,26 @@ export function neoPlanRefusal(
     return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
   }
   const gap = neoLivePlanGap(facts, through);
+  if (gap === 'plan_check_missing' && recordedPlanAttempt(todo))
+    return 'plan_check_missing: Wait for the daemon to check the current steps. To retry after a transient failure, use neo.plan.recheck.';
   return gap ? `${gap}: ${LIVE_PLAN_GAPS[gap]}` : null;
 }
 
-export function neoPlanAttention(facts: PlanFacts): NeoLivePlanGap | 'signoff_open' | null {
+export type PlanCheckAttention = 'plan_check_running' | 'plan_check_failed' | 'plan_check_silent';
+
+export function neoPlanAttention(
+  facts: PlanFacts
+): NeoLivePlanGap | PlanCheckAttention | 'signoff_open' | null {
   if (!facts.plan) return null;
   const gap = neoLivePlanGap(facts);
+  if (gap === 'plan_check_missing' && recordedPlanAttempt(facts.todo)) {
+    const outcome = currentPlanAttempt(facts)?.outcome;
+    return outcome === 'fail'
+      ? 'plan_check_failed'
+      : outcome === 'silent'
+        ? 'plan_check_silent'
+        : 'plan_check_running';
+  }
   if (
     gap === 'plan_signoff_missing' &&
     facts.cards.some(
@@ -274,7 +304,8 @@ export function neoPlanCheckBrief(
   todo: NeoTodo,
   steps: readonly NeoTodo[],
   notes: string,
-  facts: readonly string[]
+  facts: readonly string[],
+  report?: { id: string; to: string }
 ): string {
   const plan = {
     title: todo.title,
@@ -287,8 +318,15 @@ export function neoPlanCheckBrief(
   return [
     'Check whether the recorded steps cover the recorded plan. Review its evidence and artifacts.',
     'Fail if any step’s done condition can pass before that step’s work is done, for example a check on the first of several PRs.',
-    'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
-    'From Bash use hyperneo send <neo> --check pass|fail --steps <id,id,…> "verdict and evidence". In a desktop worker use report with kind "done", text and the same check object.',
+    ...(report
+      ? [
+          `Use message.send with to: "${report.to}", text: your evidence, and check: { verdict: "pass" or "fail", stepIds: the IDs below, attempt: "${report.id}" }.`,
+          `From Bash use hyperneo send ${report.to} --check pass|fail --steps <id,id,…> --attempt ${report.id} "verdict and evidence".`,
+        ]
+      : [
+          'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
+          'From Bash use hyperneo send <neo> --check pass|fail --steps <id,id,…> "verdict and evidence". In a desktop worker use report with kind "done", text and the same check object.',
+        ]),
     'Send questions and remaining work separately. A refused plan check rejects the whole report.',
     'If the plan-check receipt is refused and you cannot fix it by resending, report the reason with --kind blocked in the CLI or kind "blocked" in desktop report.',
     JSON.stringify(plan, null, 2),

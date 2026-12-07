@@ -440,6 +440,7 @@ describe('Neo MVP', () => {
       'neo.conversation.read',
       'neo.conversation.asks.read',
       'neo.conversation.image.read',
+      'neo.plan.recheck',
       'neo.rule.ask',
       'neo.rule.applyAnswer',
       'pack.preferences.ask',

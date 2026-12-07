@@ -187,7 +187,9 @@ export function createNeoAttentionSweep(deps: {
     )
     .pipe(
       async (steps: NeoStepRow[], facts: Facts, now: number) =>
-        neoTurnListOf(steps, facts, now, await deps.messages?.(now)),
+        neoTurnListOf(steps, facts, now, await deps.messages?.(now)).filter(
+          ({ reason }) => reason !== 'plan_check_failed' && reason !== 'plan_check_silent'
+        ),
       ['steps', 'facts', 'now'],
       'turnList'
     )
