@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -7,13 +7,16 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = process.argv.at(-1)!;
 const home = join(run, 'home');
 assert.equal(process.env.NODE_ENV, 'test');
+writeFileSync(join(run, 'bin/open'), '#!/bin/sh\necho launch >> "$HOME/app-launches"\nexit 1\n', { mode: 0o700 });
 assert.equal(process.env.HOME, home);
+mkdirSync(join(home, 'Applications/Antigravity.app'), { recursive: true });
 const root = join(home, '.gemini', 'antigravity');
 const token = 'synthetic-csrf-token-0123456789';
 const calls: { method: string; token: unknown }[] = [];
@@ -121,7 +124,31 @@ try {
   const closedApp = await read({ sessionId: 'desktop-proof' });
   assert.deepEqual(brief(closedApp), { availability: 'reply_unavailable', turns: [] });
   const closedStatus = await status({ executionId: 'desktop-proof', inputId: 'input-1' });
-  assert(!closedStatus.ok && closedStatus.reason === 'unsupported', JSON.stringify(closedStatus));
+  assert(!closedStatus.ok && closedStatus.reason === (process.platform === 'darwin' ? 'unreachable' : 'unsupported'), JSON.stringify(closedStatus));
+  writeFileSync(advertisement, JSON.stringify({ pid: process.pid, httpPort: port, csrfToken: token }), { mode: 0o600 });
+  const restored = await read({ sessionId: 'desktop-proof' });
+  assert.deepEqual(brief(restored), brief(latest));
+  const launches = process.platform === 'darwin'
+    ? readFileSync(join(home, 'app-launches'), 'utf8').trim().split('\n').length
+    : 0;
+  const deadlines: (number | undefined)[] = [];
+  const invokeRemote = remoteDaemons.invoke;
+  remoteDaemons.invoke = async (daemon, operation, input, options) => {
+    assert.equal(daemon, 'fixture-owner');
+    assert.equal(operation, 'work.read');
+    deadlines.push(options?.timeoutMs);
+    return { ok: true, value: { sessionId: (input as { sessionId: string }).sessionId, turns: [] } };
+  };
+  try {
+    assert((await read({ daemon: 'fixture-owner', sessionId: 'ordinary-work' })).ok);
+    assert((await read({ daemon: 'fixture-owner', sessionId: 'desktop-proof', adapter: 'antigravity-desktop' })).ok);
+  } finally {
+    remoteDaemons.invoke = invokeRemote;
+  }
+  assert.deepEqual({ deadlines, launches }, {
+    deadlines: [undefined, 60_000],
+    launches: process.platform === 'darwin' ? 1 : 0,
+  });
   const proof = {
     passed: true,
     latest: brief(latest),
@@ -136,6 +163,8 @@ try {
     foreign: foreign.ok ? null : foreign.reason,
     closedApp: brief(closedApp),
     appCalls: calls.length,
+    launches,
+    deadlines: deadlines.map((deadline) => deadline ?? 'default'),
   };
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(join(run, 'evidence', 'antigravity-desktop-history.json'), JSON.stringify(proof, null, 2));

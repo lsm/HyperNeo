@@ -118,7 +118,7 @@ import {
 } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import {
   NeoPublicationRepository,
@@ -229,7 +229,7 @@ export class NeoService {
   readonly asks: NeoConversationAskRepository;
   readonly publish: ReturnType<typeof createNeoPublicationOperation>['publish'];
   readonly publicationOperation: ReturnType<typeof createNeoPublicationOperation>['operation'];
-  readonly todos: NeoAskTodoRepository;
+  readonly todos: NeoMatterRepository;
   readonly todoSessions: NeoTodoSessionRepository;
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
@@ -419,7 +419,7 @@ export class NeoService {
     );
     this.publications = new NeoPublicationRepository(db.getDatabase());
     this.asks = new NeoConversationAskRepository(db.getDatabase());
-    this.todos = new NeoAskTodoRepository(db.getDatabase(), this.notifyChanged, (setting) => {
+    this.todos = new NeoMatterRepository(db.getDatabase(), this.notifyChanged, (setting) => {
       if (setting === 'preferences') {
         void this.refreshPackPreferences();
         return;

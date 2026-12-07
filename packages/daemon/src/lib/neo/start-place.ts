@@ -4,7 +4,7 @@ import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { homedir } from 'node:os';
 import { existsSync, mkdirSync } from 'node:fs';
 import { isAbsolute, normalize } from 'node:path';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { extractTextBlockContents } from '../../storage/repositories/sdk-message-projections.ts';
@@ -69,7 +69,7 @@ export function neoStartPlace(deps: {
 }): NonNullable<WorkVerbDeps['startPlace']> {
   return (input, caller) => {
     if (caller.role !== 'neo' && input.place) return { value: { ...input, place: input.place } };
-    const store = new NeoAskTodoRepository(deps.db);
+    const store = new NeoMatterRepository(deps.db);
     const todo = input.todoId ? store.getTodo(input.todoId) : null;
     const candidate = todo ? store.getMatter(todo.askId) : null;
     const ask =

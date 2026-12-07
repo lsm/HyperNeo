@@ -10,13 +10,13 @@ env -i PATH="$PATH" HOME="$RUN/home" NODE_ENV=test \
   bun .claude/skills/verify/coding-branch-db.ts verify "$RUN"
 ```
 
-The helper owns an ephemeral non-8399 daemon, two synthetic Git checkouts and a
-fake gh that accepts only branch PR-list commands. Real `work.find`,
-`work.status`, `neo.snapshot` RPCs and the existing driver-refresh job exercise
-the default branch reader. Concurrent demand for one repository/branch must
-collect once; another checkout and a daemon restart must reuse committed
-coverage. The comparison remains one initial lookup, two direct legacy lookups,
-and zero lookups after reopening.
+The helper owns an ephemeral non-8399 daemon, synthetic Git checkouts and a
+fake gh that accepts only branch PR-list commands. It calls the default coding
+branch reader and also exercises `work.find`, `work.status`, `neo.snapshot`
+and the driver-refresh job. Another checkout and a daemon restart must reuse
+committed coverage. Expect one initial lookup, two direct lookups that resolve
+the branch from Git, and zero lookups after reopening. Set a synthetic
+`GIT_SSL_CAINFO` path in the fixture to exercise explicit Git environment handling.
 
 The main connection is instrumented only during live reads and jobs. No branch
 snapshot, canonicalization or observation SQL may run there. Read-only fixture

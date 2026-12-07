@@ -13,7 +13,8 @@ worktrees with a local bare origin and seeds merged, closed and open PRs.
 Archive and sweep retain every legacy checkout, including clean published work,
 squash-merged work, Finder metadata and known build-info files. They also keep
 local-only commits, uncommitted and ignored files, open references and reopened
-workers. The proof checks preserved branch IDs, remote-tracking refs and existing
+workers. Archiving a dirty worktree reports that it has uncommitted changes.
+The proof checks preserved branch IDs, remote-tracking refs and existing
 keep markers. An absent checkout clears its stale session worktree entry.
 
 A loopback Git remote stalls deliberately. Archive returns within the verification

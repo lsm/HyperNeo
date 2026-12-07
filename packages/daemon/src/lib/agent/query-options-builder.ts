@@ -7,7 +7,7 @@ import {
 } from '@hyperneo/shared/thinking';
 import { neoTurnContext } from '../neo/turn-context.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { neoPlanContextHooks } from './neo-plan-hook.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import type {
@@ -1338,7 +1338,7 @@ export class QueryOptionsBuilder {
     const postFailureHooks: NonNullable<Options['hooks']>['PostToolUseFailure'] = [];
     postFailureHooks.push({ hooks: [loopDetectorHooks.postToolUseFailure] });
     if (rootNeo) {
-      const todos = new NeoAskTodoRepository(this.ctx.db!.getDatabase());
+      const todos = new NeoMatterRepository(this.ctx.db!.getDatabase());
       const memories = new NeoMemoryRepository(this.ctx.db!.gateway, () =>
         this.ctx.db!.getEmbedder()
       );

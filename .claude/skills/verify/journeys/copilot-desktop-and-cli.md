@@ -90,6 +90,15 @@ Neo now tries a fresh session after either outcome. The peer cannot create
 that replacement, so these modes currently fail at the second creation and
 leave replacement delivery unverified.
 
+On macOS, repeat with `cold-control`. The isolated launcher checks that the
+daemon opens the correct app in the background. The peer advertises its
+listener only after the launcher runs. The same RPC completes through that
+listener. Withdraw the advertisement before archive and check that archive
+also launches the app exactly once and reports the archived session.
+Use `both-cold-control` to repeat with the CLI installed. Choosing the CLI
+must leave the Desktop peer uncontacted. Choosing Desktop must still start it,
+and archiving that Desktop-owned session must go through the App.
+
 The peer proves routing and receipt handling in an isolated daemon. With
 separate approval to use the signed-in macOS App's local connection credential
 for this run, verify the driver directly:

@@ -3,7 +3,7 @@ import { GoalStepRepository } from '../../../storage/repositories/goal-step-repo
 import { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
 import { McpAuditLogRepository } from '../../../storage/repositories/mcp-audit-log-repository.ts';
 import { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
-import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../storage/repositories/neo-matter-repository.ts';
 import { SessionGoalRepository } from '../../../storage/repositories/session-goal-repository.ts';
 import {
   createGoalRoundActions,
@@ -47,7 +47,7 @@ export function registerSessionGoalOperations(
   const goals = new SessionGoalRepository(db, context.deps.reactiveDb);
   const rounds = new GoalRoundRepository(db);
   const steps = new GoalStepRepository(db);
-  const asks = new NeoAskTodoRepository(db);
+  const asks = new NeoMatterRepository(db);
   context.deps.jobProcessor.register(GOAL_PLACE, (job) => runGoalPlace(job, rounds));
   context.deps.jobProcessor.register(GOAL_WAKE, (job) => runGoalPlace(job, rounds));
   context.deps.jobProcessor.register(GOAL_NEEDS_HUMAN, (job) =>

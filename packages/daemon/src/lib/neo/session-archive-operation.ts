@@ -26,6 +26,7 @@ import {
 } from '../drivers/types.ts';
 import {
   forwardWork,
+  remoteSessionLifecycleTimeout,
   pickRoute,
   syncLocalSessions,
   reject,
@@ -126,7 +127,8 @@ async function archiveSession(
         ref: { adapter: ref.adapter, id: ref.id },
       },
       ResultSchema,
-      deps.remote
+      deps.remote,
+      remoteSessionLifecycleTimeout(ref.adapter)
     );
   try {
     const sessions = new NeoTodoSessionRepository(raw);

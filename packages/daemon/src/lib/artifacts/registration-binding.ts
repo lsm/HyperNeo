@@ -1,5 +1,5 @@
 import type { Database } from '../../storage/sqlite-compat.ts';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { ArtifactContext, ArtifactContextBinding } from './file-policy.ts';
 import { homedir } from 'node:os';
@@ -92,7 +92,7 @@ export function loadArtifactOwnershipBinding(
   daemonId: string,
   context: ArtifactContext
 ): ArtifactContextBinding | null {
-  const work = new NeoAskTodoRepository(db);
+  const work = new NeoMatterRepository(db);
   const todo = context.kind === 'todo' ? work.getTodo(context.id) : null;
   const ask = work.getMatter(todo?.askId ?? context.id);
   if (!ask || (context.kind === 'todo' && !todo)) return null;

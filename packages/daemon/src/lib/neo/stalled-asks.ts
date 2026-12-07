@@ -1,11 +1,12 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { Logger } from '../logger.ts';
 import { type NeoAttentionEvent, neoAttentionUuid } from './attention/decide.ts';
 
 export const STALLED_ASK_AFTER_MS = 2 * 60 * 60 * 1000;
 const log = new Logger('neo-stalled-asks');
 type StalledAsk = { id: string; title: string; updatedAt: number };
+type Store = Pick<NeoMatterRepository, 'listStalledMatters'>;
 type Tell = (event: NeoAttentionEvent, now: number) => Promise<unknown>;
 
 const neoStalledAskEvent = (ask: StalledAsk): NeoAttentionEvent => ({
@@ -38,7 +39,7 @@ export const neoLegacyFinishedAskUuids = ({
 export const wakeStalledAsks = (superpipe({})('neo-stalled-ask-wake') as PipelineAPI)
   .input(['store', 'tell', 'now'])
   .pipe(
-    (store: NeoAskTodoRepository, now: number) =>
+    (store: Store, now: number) =>
       store.listStalledMatters(now - STALLED_ASK_AFTER_MS, false, 'idle'),
     ['store', 'now'],
     'asks'
@@ -56,4 +57,4 @@ export const wakeStalledAsks = (superpipe({})('neo-stalled-ask-wake') as Pipelin
     ['asks', 'tell', 'now'],
     'result'
   )
-  .endAsync('result') as (store: NeoAskTodoRepository, tell: Tell, now: number) => Promise<void>;
+  .endAsync('result') as (store: Store, tell: Tell, now: number) => Promise<void>;

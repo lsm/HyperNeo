@@ -143,7 +143,8 @@ export function createCursorStart(
   machine: string,
   adapter: string,
   readOwnedFolder: (id: string) => Promise<string | undefined> = async () => undefined,
-  writeSession: (session: WorkSessionFact) => void = () => {}
+  writeSession: (session: WorkSessionFact) => void = () => {},
+  isArchived: (id: string) => boolean = () => false
 ) {
   const running = new Set<ProcessJsonRpcTransport>();
   const activePrompts = new Map<string, ActivePrompt>();
@@ -468,18 +469,26 @@ export function createCursorStart(
       : { reason: reject('not_started_by_us', 'Choose a session started by HyperNeo.', true) };
   };
 
-  const resume = async (
-    ref: WorkRef,
-    cwd: string,
-    message: string
-  ): Promise<Result<WorkDelivery>> => {
-    const { id } = ref;
-    const previous = sessions.get(id);
-    if (reserved.has(id) || previous?.status === 'running')
+  const withIdleSession = async <Value>(
+    id: string,
+    effect: () => Promise<Result<Value>>
+  ): Promise<Result<Value>> => {
+    if (reserved.has(id) || activePrompts.has(id) || sessions.get(id)?.status === 'running')
       return reject('busy', 'Cursor CLI is already working in this session.', true);
     if (closing) return reject('unreachable', 'The Cursor CLI driver is shutting down.', true);
     reserved.add(id);
     try {
+      return await effect();
+    } finally {
+      reserved.delete(id);
+    }
+  };
+
+  const resume = (ref: WorkRef, cwd: string, message: string): Promise<Result<WorkDelivery>> =>
+    withIdleSession(ref.id, async () => {
+      const { id } = ref;
+      if (isArchived(id)) return reject('not_open', 'Restore this Cursor CLI session first.', true);
+      const previous = sessions.get(id);
       const opened = await connect(
         cwd,
         id,
@@ -497,10 +506,7 @@ export function createCursorStart(
       };
       launchTurn(opened.value, target, message, receipt);
       return { ok: true, value: { delivered: false, unconfirmed: true, receipt } };
-    } finally {
-      reserved.delete(id);
-    }
-  };
+    });
 
   const send = (superpipe({})('cursor-send') as PipelineAPI)
     .input(['ref', 'message'])
@@ -569,6 +575,7 @@ export function createCursorStart(
   };
 
   return {
+    withIdleSession,
     start: (request: StartRequest) => launchStart(request),
     permissionModes: ['bypassPermissions', 'acceptEdits'] as const,
     send: async (ref: WorkRef, message: string) => answerHeld(ref, message) ?? send(ref, message),

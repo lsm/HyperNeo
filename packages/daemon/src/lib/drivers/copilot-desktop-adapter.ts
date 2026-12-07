@@ -102,8 +102,10 @@ export function createCopilotDesktopAdapter(
   read: Read,
   machine: string,
   home: string,
-  controlAvailable?: () => boolean
+  controlAvailable?: () => boolean,
+  launcher?: string
 ): WorkAdapter {
+  const canControl = () => !!launcher || controlAvailable?.();
   const readInput = createCopilotInputReader();
   const startupNotices = new Map<string, string>();
   type Projection = ReturnType<typeof readCopilotJournal>;
@@ -143,6 +145,7 @@ export function createCopilotDesktopAdapter(
   const control = createCopilotDesktopControl({
     machine,
     homeDir: home,
+    launcher,
     folderExists: existsSync,
     makeFolder: (folder) => mkdirSync(folder),
     find: async (id) => (await read({ includeClosed: true, limit: 1 }, id))[0],
@@ -160,14 +163,14 @@ export function createCopilotDesktopAdapter(
     id: COPILOT_CLIENT.id,
     identity: { fixedProvider: 'github-copilot', configurable: true },
     get copilotClients(): NonNullable<WorkAdapter['copilotClients']> {
-      return controlAvailable?.() ? ['desktop'] : [];
+      return canControl() ? ['desktop'] : [];
     },
     get permissionModes() {
-      return controlAvailable?.() ? (['bypassPermissions', 'default'] as const) : undefined;
+      return canControl() ? (['bypassPermissions', 'default'] as const) : undefined;
     },
     steerBehavior: 'best_effort',
     get capabilities(): WorkAdapter['capabilities'] {
-      return controlAvailable?.()
+      return canControl()
         ? [
             'find',
             'status',
@@ -185,7 +188,7 @@ export function createCopilotDesktopAdapter(
         : ['find', 'status', 'turns'];
     },
     get unsupportedCapabilities() {
-      return controlAvailable?.()
+      return canControl()
         ? {}
         : {
             start: DESKTOP_CONTROL,

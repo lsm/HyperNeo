@@ -1,6 +1,6 @@
 import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
-import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
@@ -132,7 +132,7 @@ export function createCodingPack(deps: {
       ),
     (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
   );
-  const trackerOwners = () => new NeoAskTodoRepository(deps.database());
+  const trackerOwners = () => new NeoMatterRepository(deps.database());
   const planReady = async (todo: NeoTodo): Promise<NeoPlanReadiness> => {
     const urls = deps.todoPrs.planUrls(todo);
     const url = urls[0];
