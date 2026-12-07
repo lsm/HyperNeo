@@ -1968,12 +1968,25 @@ async function readCodexApprovalReviewParent(path: string): Promise<unknown> {
 
 type AdmitRelatedArchive = NonNullable<Parameters<NonNullable<WorkAdapter['archive']>>[3]>;
 
+async function requestCodexThreadArchive(
+  server: CodexAppServer,
+  threadId: string
+): Promise<Rejected | null> {
+  try {
+    await server.call('thread/archive', { threadId });
+    return null;
+  } catch (error) {
+    if (codexAppHoldsThread(error, threadId)) return reject('busy', CODEX_APP_HOLDS_THREAD);
+    throw error;
+  }
+}
+
 async function archiveCodexApprovalReviews(
   server: CodexAppServer,
   reviews: CodexApprovalReview[],
   worker: string,
   admit: AdmitRelatedArchive
-): Promise<void> {
+): Promise<Rejected | null> {
   for (const { id, rolloutPath } of reviews) {
     if ((await readCodexApprovalReviewParent(rolloutPath)) !== worker) continue;
     const marker = latestCodexTurnMarker(await readRolloutTail(rolloutPath))?.type;
@@ -1981,9 +1994,11 @@ async function archiveCodexApprovalReviews(
       (marker === 'task_complete' || marker === 'turn_aborted') &&
       admit({ adapter: 'codex-desktop', id })
     ) {
-      await server.call('thread/archive', { threadId: id });
+      const refused = await requestCodexThreadArchive(server, id);
+      if (refused) return refused;
     }
   }
+  return null;
 }
 
 async function archiveCodexThread(
@@ -1998,15 +2013,17 @@ async function archiveCodexThread(
     const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
     const nativeArchive = await withCodexAppServer({ appServer }, async (server) => {
       if (!archived) {
-        try {
-          await server.call('thread/archive', { threadId: id });
-        } catch (error) {
-          if (codexAppHoldsThread(error, id)) return reject('busy', CODEX_APP_HOLDS_THREAD);
-          throw error;
-        }
+        const refused = await requestCodexThreadArchive(server, id);
+        if (refused) return refused;
       }
       if (admitRelated && readReviews) {
-        await archiveCodexApprovalReviews(server, await readReviews(), id, admitRelated);
+        const refused = await archiveCodexApprovalReviews(
+          server,
+          await readReviews(),
+          id,
+          admitRelated
+        );
+        if (refused) return refused;
       }
       return { ok: true, value: undefined };
     });
