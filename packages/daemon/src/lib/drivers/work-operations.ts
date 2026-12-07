@@ -743,6 +743,10 @@ export function remoteDesktopWorkTimeout(adapter: string): number | undefined {
   return adapter === 'antigravity-desktop' || adapter === COPILOT_ADAPTER_ID ? 60_000 : undefined;
 }
 
+export function remoteSessionLifecycleTimeout(adapter: string): number | undefined {
+  return adapter === 'claude-desktop' ? 480_000 : remoteDesktopWorkTimeout(adapter);
+}
+
 export async function forwardWork<Result>(
   daemon: string,
   name: string,

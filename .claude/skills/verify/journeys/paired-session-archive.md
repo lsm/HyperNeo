@@ -15,6 +15,11 @@ shows the session stayed active. A synthetic Claude Desktop handoff takes longer
 than the default peer deadline. The paired archive waits for the owner's
 actual handoff refusal instead of timing out at the transport.
 
+Repeat with `--desktop-unarchive` after the script path. This starts with an
+archived Claude Desktop fixture and checks that paired unarchive also returns
+the owner's handoff refusal after the default peer deadline. Each invocation
+uses fresh daemons so a previous helper failure cannot affect the result.
+
 `archive.json` also records the lifecycle replies through Neo on A. No model
 or provider is used. The helper shuts down both daemons before the wrapper
 saves the evidence and removes their temporary data.
