@@ -93,6 +93,7 @@ export const NEO_RARE_OPERATION_NAMES = [
   'schedule.session.runs',
   'usage.query',
   'voice.applyProviderPreset',
+  'voice.setPart',
   'voice.testConnection',
   'voice.testLive',
   'voice.testSpeech',
