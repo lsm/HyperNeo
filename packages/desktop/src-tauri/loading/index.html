@@ -73,6 +73,25 @@
             white-space: pre-wrap;
             word-break: break-word;
         }
+        .choice {
+            display: none;
+            text-align: left;
+        }
+        .choice button, .choice input {
+            width: 100%;
+            margin-top: 10px;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid #333;
+            background: #161616;
+            color: #fff;
+            font-size: 14px;
+        }
+        .choice button { cursor: pointer; text-align: left; }
+        .choice button:hover { border-color: #667eea; }
+        .choice form { display: none; margin-top: 16px; }
+        .choice .hint { color: #888; font-size: 13px; line-height: 1.5; margin-top: 12px; }
+        .choice .refusal { color: #ff6b6b; font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
         .error-hint {
             color: #888;
             font-size: 12px;
@@ -85,23 +104,23 @@
         <div class="logo">HyperNeo</div>
         <div class="spinner" id="spinner"></div>
         <div class="status" id="status">Starting AI assistant...</div>
+        <div class="choice" id="choice">
+            <button type="button" id="run-here">Run HyperNeo on this computer</button>
+            <button type="button" id="connect">Connect to a HyperNeo on another computer</button>
+            <form id="connect-form">
+                <div class="hint">On a device already paired with that HyperNeo, open Settings and pair a new device to get a pairing code.</div>
+                <input id="connect-address" placeholder="Address, for example https://my-mac.example.ts.net" autocomplete="off" spellcheck="false">
+                <input id="connect-code" placeholder="Pairing code" autocomplete="off" spellcheck="false">
+                <button type="submit" id="connect-submit">Connect</button>
+                <div class="refusal" id="connect-refusal" role="alert"></div>
+            </form>
+        </div>
         <div class="error" id="error">
             <div class="error-title">HyperNeo could not start</div>
             <div class="error-detail" id="error-detail"></div>
             <div class="error-hint">Quit HyperNeo from the tray menu and try again.</div>
         </div>
     </div>
-    <script>
-        window.__hyperneoShowStartupError = function (message) {
-            var status = document.getElementById('status');
-            var spinner = document.getElementById('spinner');
-            var box = document.getElementById('error');
-            var detail = document.getElementById('error-detail');
-            if (detail) detail.textContent = message;
-            if (spinner) spinner.style.display = 'none';
-            if (status) status.style.display = 'none';
-            if (box) box.style.display = 'block';
-        };
-    </script>
+    <script src="/splash.js"></script>
 </body>
 </html>
