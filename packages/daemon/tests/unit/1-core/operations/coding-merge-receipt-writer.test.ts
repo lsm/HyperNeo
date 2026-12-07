@@ -87,7 +87,7 @@ for (const readOnly of [false, true]) {
       runMigrations(db, () => {});
       createCodingPackTables(db, 0);
       db.exec(
-        "INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES('ask','fixture','Merge','Merge',1,1); INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES('todo','ask',1,'Merge','Deliver','doing',1,1)"
+        "INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES('ask','fixture','Merge','Merge',1,1); INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES('todo','ask',1,'Merge','Deliver','doing',1,1)"
       );
     }
     const gateway = new DbGateway(':memory:', writer);

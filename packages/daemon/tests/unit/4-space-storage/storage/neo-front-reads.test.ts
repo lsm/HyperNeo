@@ -29,12 +29,12 @@ beforeEach(async () => {
       .run(id, text, n === 0 ? 'done' : 'open');
     sql
       .prepare(`INSERT INTO neo_todos
-      (id,ask_id,position,title,done_when,state,blocked_reason,instruction,created_at,updated_at)
+      (id,matter_id,position,title,done_when,state,blocked_reason,instruction,created_at,updated_at)
       VALUES (?,?,0,?,'Done condition',?,'Visible blocker','Private instructions',0,10)`)
       .run(id, id, text, n === 0 ? 'done' : 'todo');
     sql
       .prepare(`INSERT INTO neo_questions
-      (id,ask_id,text,kind,state,options,created_at) VALUES (?,?,?,'choice',?,'["One","Two"]',10)`)
+      (id,matter_id,text,kind,state,options,created_at) VALUES (?,?,?,'choice',?,'["One","Two"]',10)`)
       .run(id, id, text, n === 0 ? 'answered' : 'open');
   }
 });

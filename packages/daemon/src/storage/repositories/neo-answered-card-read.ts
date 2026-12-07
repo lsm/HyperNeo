@@ -8,12 +8,12 @@ const ASK_FAMILY_IN_CONVERSATION = `FROM neo_matters a
   WHERE (COALESCE(parent.session_id, a.session_id) = ?1
     OR substr(COALESCE(parent.session_id, a.session_id), 1, 4) <> 'neo:')`;
 
-export const NEO_RECENT_ANSWERS = `SELECT q.id, q.ask_id AS askId, q.todo_id AS todoId, q.kind, q.text, q.options, q.todos,
+export const NEO_RECENT_ANSWERS = `SELECT q.id, q.matter_id AS askId, q.todo_id AS todoId, q.kind, q.text, q.options, q.todos,
     q.cause, q.yes_label AS yesLabel, q.no_label AS noLabel, q.answer,
     q.answered_at AS answeredAt, q.answered_by AS answeredBy
   FROM neo_questions q
   WHERE q.answered_by IS NOT NULL AND q.answered_at IS NOT NULL
-    AND EXISTS (SELECT 1 ${ASK_FAMILY_IN_CONVERSATION} AND a.id = q.ask_id)
+    AND EXISTS (SELECT 1 ${ASK_FAMILY_IN_CONVERSATION} AND a.id = q.matter_id)
   ORDER BY q.answered_at DESC, q.id DESC LIMIT ${NEO_ANSWERED_CARDS_LIMIT}`;
 
 type RecentAnswerRow = Pick<
@@ -45,7 +45,7 @@ export function readNeoRecentAnswerRows(db: Database, root: string | null) {
 export function readNeoConversationQuestion(db: Database, root: string, id: string) {
   const question = db
     .prepare(
-      `SELECT q.ask_id AS askId, q.state, q.held_at AS heldAt, EXISTS (
+      `SELECT q.matter_id AS askId, q.state, q.held_at AS heldAt, EXISTS (
         SELECT 1 FROM neo_conversation_asks m WHERE m.conversation_id = substr(?2, 5)
           AND m.created_at > strftime('%Y-%m-%dT%H:%M:%fZ', q.created_at / 1000.0, 'unixepoch')
           AND json_extract(m.payload_json, '$.replyTo.kind') = 'question'
@@ -74,7 +74,7 @@ export function readNeoReviewActivity(
   const todos = db
     .prepare(`SELECT t.title, t.state AS endState, t.finished_at AS finishedAt
     FROM neo_todos t WHERE t.finished_at > ?2 AND t.finished_at <= ?3
-      AND t.ask_id IN (SELECT a.id ${ASK_FAMILY_IN_CONVERSATION})
+      AND t.matter_id IN (SELECT a.id ${ASK_FAMILY_IN_CONVERSATION})
     ORDER BY t.finished_at, t.id`)
     .all(root, since, through) as { title: string; endState: string; finishedAt: number }[];
   const answers = db
@@ -83,7 +83,7 @@ export function readNeoReviewActivity(
     FROM neo_questions q
     WHERE q.answered_by IN ('button', 'chat') AND q.answer IS NOT NULL
       AND q.answered_at > ?2 AND q.answered_at <= ?3
-      AND (q.session_id = ?1 OR q.ask_id IN (SELECT a.id ${ASK_FAMILY_IN_CONVERSATION}))
+      AND (q.session_id = ?1 OR q.matter_id IN (SELECT a.id ${ASK_FAMILY_IN_CONVERSATION}))
     ORDER BY q.answered_at, q.id`)
     .all(root, since, through) as {
     question: string;

@@ -29,8 +29,8 @@ export const NEO_WAKE_SELECT = `SELECT
 export const NEO_WAKE_ADDITIONS = `WITH asks AS (
         SELECT id, title FROM neo_matters WHERE session_id = ?1 AND origin_message_id = ?2)
       SELECT 'ask' AS kind, id, title AS label FROM asks
-      UNION ALL SELECT 'todo', t.id, t.title FROM neo_todos t JOIN asks a ON a.id = t.ask_id
-      UNION ALL SELECT 'question', q.id, q.text FROM neo_questions q JOIN asks a ON a.id = q.ask_id
+      UNION ALL SELECT 'todo', t.id, t.title FROM neo_todos t JOIN asks a ON a.id = t.matter_id
+      UNION ALL SELECT 'question', q.id, q.text FROM neo_questions q JOIN asks a ON a.id = q.matter_id
       UNION ALL SELECT 'publication', publication_id, json_extract(payload_json, '$.shortText')
         FROM neo_publications WHERE conversation_id = ?3 AND created_at >= ?5 AND (
           (json_extract(payload_json, '$.producerInput.sessionId') = ?1 AND json_extract(payload_json, '$.producerInput.messageId') = ?2)

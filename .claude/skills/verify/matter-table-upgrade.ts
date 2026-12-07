@@ -51,11 +51,10 @@ if (process.argv[2] === '--phase') {
     hub.registerTransport(transport);
     await transport.initialize();
     const db = app.db.getDatabase();
-    const table = phase === 'seed' ? 'neo_asks' : 'neo_matters';
-    assert.deepEqual(
-      db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('neo_asks', 'neo_matters')").all(),
-      [{ name: table }],
-    );
+    const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('neo_asks', 'neo_matters')").all();
+    const table = phase === 'seed' && tables[0]?.name === 'neo_asks' ? 'neo_asks' : 'neo_matters';
+    const column = phase === 'seed' ? 'ask_id' : 'matter_id';
+    assert.deepEqual(tables, [{ name: table }]);
     const { sessionId } = await call('neo.open');
     assert(sessionId);
     if (phase === 'seed') {
@@ -65,16 +64,33 @@ if (process.argv[2] === '--phase') {
       insert.run('matter', sessionId, null, 'Orchard plans', 'open');
       insert.run('child', sessionId, 'matter', 'Child plan', 'done');
       db.exec(`
-        INSERT INTO neo_todos(id, ask_id, position, title, done_when, created_at, updated_at)
+        INSERT INTO neo_todos(id, ${column}, position, title, done_when, created_at, updated_at)
         VALUES ('todo', 'matter', 0, 'Make a plan', 'Plan ready', 1, 1);
-        INSERT INTO neo_questions(id, ask_id, text, kind, created_at)
+        INSERT INTO neo_questions(id, ${column}, text, kind, created_at)
         VALUES ('attached', 'matter', 'Where should it go?', 'reply', 1);
+        INSERT INTO work_started_sessions(adapter, id, started_at, ${column})
+        VALUES ('hyperneo', 'synthetic-worker', 1, 'matter');
       `);
+      db.prepare(`INSERT INTO neo_ask_inputs(session_id, message_id, ${column}, bound_at)
+        VALUES (?, 'synthetic-input', 'matter', 1)`).run(sessionId);
       db.prepare(`INSERT INTO neo_questions(id, session_id, text, kind, state, answer, created_at)
         VALUES ('standalone', ?, 'Other plans?', 'reply', 'answered', '"Cedar grove"', 1)`).run(sessionId);
     }
     assert.deepEqual(db.prepare("SELECT parent_id FROM " + table + " WHERE id = 'child'").get(), { parent_id: 'matter' });
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    const references = Object.fromEntries(
+      ['neo_todos', 'neo_questions', 'neo_card_search_content', 'neo_ask_inputs', 'work_started_sessions'].map(
+        (name) => [name, db.prepare(`SELECT count(*) AS count FROM ${name} WHERE ${column} = 'matter'`).get()?.count]
+      )
+    );
+    assert.deepEqual(references, {
+      neo_todos: 1,
+      neo_questions: 1,
+      neo_card_search_content: 3,
+      neo_ask_inputs: 1,
+      work_started_sessions: 1,
+    });
+    observed.storage = { table, column, references };
     assert.deepEqual(db.prepare("SELECT id, source FROM neo_card_search_content WHERE entity_id = 'matter'").get()?.source, 'ask');
     db.exec("INSERT INTO neo_card_search_fts(neo_card_search_fts, rank) VALUES ('integrity-check', 1)");
 

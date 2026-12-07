@@ -60,11 +60,11 @@ beforeEach(async () => {
   await mkdir(join(root, 'desktop'));
   db = new Database(':memory:');
   db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
-    CREATE TABLE neo_todos(id TEXT, ask_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
+    CREATE TABLE neo_todos(id TEXT, matter_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
     CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
     CREATE TABLE mcp_audit_log(id TEXT PRIMARY KEY, timestamp INTEGER NOT NULL, agent_name TEXT, session_id TEXT, tool_name TEXT NOT NULL, params_summary TEXT, space_id TEXT, task_id TEXT, workflow_run_id TEXT);
     INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
-    INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
+    INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('todo','{"adapter":"hyperneo","id":"worker-a"}');`);
   requests = [];
   reason = null;
@@ -367,7 +367,7 @@ test.each([
   "UPDATE neo_matters SET status='closed'",
   'UPDATE neo_todos SET desktop_apps=NULL',
   "UPDATE neo_todos SET desktop_apps='[]'",
-  `INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('second','ask','Other','doing',1,'{"desktopControl":true}'); INSERT INTO neo_todo_sessions VALUES('second','{"adapter":"hyperneo","id":"worker-a"}')`,
+  `INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('second','ask','Other','doing',1,'{"desktopControl":true}'); INSERT INTO neo_todo_sessions VALUES('second','{"adapter":"hyperneo","id":"worker-a"}')`,
   `UPDATE neo_todo_sessions SET ref='{"adapter":"hyperneo","id":"worker-a","daemon":"remote"}'`,
 ])('refuses an uncovered or ambiguous binding before any host request', async (sql) => {
   db.exec(sql);
@@ -379,7 +379,7 @@ test.each([
 });
 
 test('an archived, ended or deleted worker’s todo is no longer live for the desktop line', async () => {
-  db.exec(`INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('other','ask','Other','blocked',1,'{"desktopControl":true}');
+  db.exec(`INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('other','ask','Other','blocked',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('other','{"adapter":"hyperneo","id":"worker-b"}')`);
   await call();
   for (const status of ['archived', 'ended', 'deleted'] as const) {
@@ -395,8 +395,8 @@ test('an archived, ended or deleted worker’s todo is no longer live for the de
 });
 
 test('the tab sweep sends closeEnded with the live list desktop.call sends', async () => {
-  db.exec(`INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('other','ask','Other','blocked',1,'{"desktopControl":true}');
-    INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES('gone','ask','Gone','done',1,'{"desktopControl":true}');
+  db.exec(`INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('other','ask','Other','blocked',1,'{"desktopControl":true}');
+    INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('gone','ask','Gone','done',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('other','{"adapter":"hyperneo","id":"worker-b"}');
     INSERT INTO neo_todo_sessions VALUES('gone','{"adapter":"hyperneo","id":"worker-a"}')`);
   const getSession = (id: string) => ({ status: id === 'worker-b' ? workerB : 'active' });

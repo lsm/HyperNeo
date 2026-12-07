@@ -14,7 +14,7 @@ INSERT INTO neo_project_workspaces (alias, project_id)
 INSERT INTO neo_matters (id, session_id, project_id, title, request, status, repo, created_at, updated_at)
   VALUES ('ask-merge', '$ROOT', 'project:web-copy', 'Tidy the header', 'Tidy the header', 'done',
     'github.com/verify-test/web', $NOW_MS, $NOW_MS);
-INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
+INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
   VALUES ('todo-merge', 'ask-merge', 1, 'Tidy the header', 'Header tidied', 'done', $NOW_MS, $NOW_MS);
 INSERT INTO pack_coding_todos (todo_id, repo) VALUES ('todo-merge', 'github.com/verify-test/other');"
 VERIFY_PORT=${VERIFY_PORT:?set VERIFY_PORT} bun "$(dirname "$0")/rpc.ts" neo.projects.reorganize '{"apply":true}' \

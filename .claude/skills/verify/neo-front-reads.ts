@@ -44,12 +44,12 @@ try {
       .run(id, text, i === 0 ? 'done' : 'open', (i * 7) % 31);
     sql
       .prepare(
-        `INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,blocked_reason,created_at,updated_at) VALUES (?,?,0,?,'Synthetic completion',?,'Visible blocker',?,10)`
+        `INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,blocked_reason,created_at,updated_at) VALUES (?,?,0,?,'Synthetic completion',?,'Visible blocker',?,10)`
       )
       .run(id, id, text, i === 0 ? 'done' : 'todo', (i * 7) % 31);
     sql
       .prepare(
-        `INSERT INTO neo_questions(id,ask_id,text,kind,state,options,created_at) VALUES (?,?,?,'choice',?,'["One","Two"]',?)`
+        `INSERT INTO neo_questions(id,matter_id,text,kind,state,options,created_at) VALUES (?,?,?,'choice',?,'["One","Two"]',?)`
       )
       .run(id, id, text, i === 0 ? 'answered' : 'open', (i * 7) % 31);
   }

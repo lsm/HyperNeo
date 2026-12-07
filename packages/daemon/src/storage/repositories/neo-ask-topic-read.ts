@@ -22,10 +22,10 @@ export function readNeoAskTopics(
   const todos = new Map<string, NeoAskTopicTodo[]>();
   for (const row of db
     .prepare(
-      `SELECT t.ask_id AS askId, json_extract(t.named, '$.requestFrom') AS requestFrom,
+      `SELECT t.matter_id AS askId, json_extract(t.named, '$.requestFrom') AS requestFrom,
         COALESCE(s.ref, json_extract(s.target, '$.ref')) AS ref, json_extract(s.target, '$.place') AS place
       FROM neo_todos t LEFT JOIN neo_todo_sessions s ON s.todo_id = t.id
-      WHERE t.ask_id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at, t.position`
+      WHERE t.matter_id IN (SELECT value FROM json_each(?)) ORDER BY t.created_at, t.position`
     )
     .all(json(known.keys())) as {
     askId: string;

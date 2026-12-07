@@ -136,7 +136,12 @@ describe('neo.message.send replyTo', () => {
     runMigration565(mailbox.db);
     runMigration570(mailbox.db);
     runMigration571(mailbox.db);
-    mailbox.db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
+    mailbox.db.exec(`
+      ALTER TABLE neo_asks RENAME TO neo_matters;
+      ALTER TABLE neo_todos RENAME COLUMN ask_id TO matter_id;
+      ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id;
+      ALTER TABLE neo_card_search_content RENAME COLUMN ask_id TO matter_id;
+    `);
     prepareCodingTodoStorage(mailbox.db);
     for (const id of [root, holder])
       mailbox.db.prepare('INSERT INTO sessions (id) VALUES (?)').run(id);

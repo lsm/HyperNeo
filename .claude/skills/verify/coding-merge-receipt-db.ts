@@ -38,7 +38,7 @@ let ws: WebSocket | undefined;
 try {
   await app.spaceRuntimeService.ready();await app.jobProcessor.stop(); assert.notEqual(app.server.port, 8399);instrument();
   const db = app.db.getDatabase(), todos = new CodingTodoPrRepository(db), assignments = new CodingAssignmentsRepository(db);
-  db.exec("INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES('ask','fixture-neo','Admission','Admission',1,1); INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES('todo','ask',1,'Admission','Gated delivery','doing',1,1)");
+  db.exec("INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES('ask','fixture-neo','Admission','Admission',1,1); INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES('todo','ask',1,'Admission','Gated delivery','doing',1,1)");
   new NeoTodoSessionRepository(db).bind('todo', author, 1);
   await todos.write('record', 'todo', [{ url, head, state: 'OPEN', checks: 'passing', review: 'approved' }], Date.now());
   await todos.write('claim', 'todo', [{ url, claim: 'named' }], 1);
@@ -85,7 +85,7 @@ try {
   const altered={...receipt.gate,qa:{adapter:'fixture',id:'conflicting-qa'}};
   app.db.getDatabase().prepare('UPDATE pack_coding_delivery_facts SET gate_json=? WHERE todo_id=?').run(JSON.stringify(altered),'todo');
   assert.equal((await prepare()).accepted,false,'Conflicting immutable receipt must refuse');assert.deepEqual(stored.read('todo',url,head)?.gate,altered);
-  app.db.getDatabase().exec("INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES('race','ask',2,'Race','One winner','doing',1,1)");
+  app.db.getDatabase().exec("INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES('race','ask',2,'Race','One winner','doing',1,1)");
   const largeEvidence='artifact:'+('甲乙🙂'.repeat(5000));
   const candidate={url,head,open:true,requiredCiGreen:true,findingsResolved:true,humanSignoffSatisfied:true,ciEvidence:[`${url}/checks`],reviewEvidence:[`${url}#review-1`]};
   app.jobProcessor.register('verify.merge.receipt',async()=>{

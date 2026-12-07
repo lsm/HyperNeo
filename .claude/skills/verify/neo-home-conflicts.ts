@@ -58,7 +58,7 @@ try {
   assert(String(q.document).includes(localHead)); assert(String(q.document).includes(remoteHead));
   evidence.question = await rpc('neo.question.get', { questionId: q.id });
   assert.equal((evidence.question as { question: { document: string } }).question.document, q.document);
-  assert.equal(q.ask_id, null);
+  assert.equal(q.matter_id, null);
   assert.equal(q.session_id, (evidence.open as { sessionId: string }).sessionId);
   evidence.questionId = q.id;
   console.log('PASS: one compact question, both full immutable versions, unchanged local/remote history.');

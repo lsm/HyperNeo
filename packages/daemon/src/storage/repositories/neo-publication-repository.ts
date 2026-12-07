@@ -132,9 +132,9 @@ function appendImmutable(
     }
     if (input.cardReply) {
       const target = db
-        .prepare('SELECT ask_id FROM neo_questions WHERE id = ?')
-        .get(input.cardReply.questionId) as { ask_id: string } | null;
-      if (target?.ask_id !== input.cardReply.askId)
+        .prepare('SELECT matter_id FROM neo_questions WHERE id = ?')
+        .get(input.cardReply.questionId) as { matter_id: string } | null;
+      if (target?.matter_id !== input.cardReply.askId)
         return { accepted: false, reason: 'invalid_publication' };
       const prior = findCardReply(db, input.conversationId, input.cardReply);
       if (prior) {

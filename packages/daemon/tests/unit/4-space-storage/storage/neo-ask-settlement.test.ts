@@ -91,7 +91,7 @@ describe('Data-only atomic ask settlement', () => {
       createdAt: 3,
     });
   const moveToChild = (id: string) => {
-    db.prepare('UPDATE neo_todos SET ask_id = ? WHERE id = ?').run('child', id);
+    db.prepare('UPDATE neo_todos SET matter_id = ? WHERE id = ?').run('child', id);
     db.prepare(
       `INSERT INTO pack_coding_todos (todo_id, repo) VALUES (?, ?)
         ON CONFLICT(todo_id) DO UPDATE SET repo = excluded.repo`

@@ -28,7 +28,7 @@ try {
     for (let i = 0; i < 40; i++) {
       raw.prepare(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at)
         VALUES (?, ?, ?, ?, 'open', ?, ?)`).run(`ask-${i}`, sessionId, 'Synthetic long title '.repeat(80), 'Synthetic long request '.repeat(200), i, i);
-      raw.prepare(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,instruction,report,created_at,updated_at)
+      raw.prepare(`INSERT INTO neo_todos (id,matter_id,position,title,done_when,instruction,report,created_at,updated_at)
         VALUES (?,?,0,?,?,?,?,?,?)`).run(`todo-${i}`, `ask-${i}`, 'Synthetic todo '.repeat(80), 'Synthetic completion '.repeat(80), 'Instruction '.repeat(400), 'Report '.repeat(400), i, i);
     }
   })();

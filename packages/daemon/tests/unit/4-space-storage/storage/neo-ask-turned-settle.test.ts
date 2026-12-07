@@ -76,7 +76,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   };
   const wakeUuid = (askId: string, which = 0) => {
     const row = db
-      .prepare(`SELECT title, (SELECT MAX(updated_at) FROM neo_todos WHERE ask_id = neo_matters.id)
+      .prepare(`SELECT title, (SELECT MAX(updated_at) FROM neo_todos WHERE matter_id = neo_matters.id)
         AS since FROM neo_matters WHERE id = ?`)
       .get(askId) as { title: string; since: number | null } | undefined;
     return neoLegacyFinishedAskUuids({
@@ -402,7 +402,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   test('a digest read before the last todo change does not settle the ask', async () => {
     add('removed', 'removed', { reason: 'Not needed' });
     consumedWake('ask');
-    db.prepare('UPDATE neo_todos SET updated_at = ? WHERE ask_id = ?').run(
+    db.prepare('UPDATE neo_todos SET updated_at = ? WHERE matter_id = ?').run(
       new Date('2026-01-02').getTime(),
       'ask'
     );
@@ -416,7 +416,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   test('a wake told before the last todo change does not settle the ask', async () => {
     add('finished', 'done');
     const earlier = wakeUuid('ask');
-    db.prepare('UPDATE neo_todos SET updated_at = 2 WHERE ask_id = ?').run('ask');
+    db.prepare('UPDATE neo_todos SET updated_at = 2 WHERE matter_id = ?').run('ask');
     sdk('user', earlier, 20);
     sdk('result', 'direct-result', 21);
     expect(await sweep()).toEqual([]);

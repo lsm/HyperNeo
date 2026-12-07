@@ -61,9 +61,9 @@ try {
     VALUES ('ask-garden', 'neo:proof', 'Release the garden catalog', 'Upload the finished catalog to the shared drive', 'Published', 1, 1)`);
   db.exec(`INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at)
     VALUES ('ask-seeds', 'neo:proof', 'Order seedlings', 'Order the spring seedlings', 1, 1)`);
-  db.exec(`INSERT INTO neo_todos (id, ask_id, position, title, state, report, evidence, next_action, created_at, updated_at, done_when)
+  db.exec(`INSERT INTO neo_todos (id, matter_id, position, title, state, report, evidence, next_action, created_at, updated_at, done_when)
     VALUES ('todo-pack', 'ask-garden', 0, 'Pack the catalog', 'doing', 'Upload finished with exit 0', 'logs/upload.txt', 'waiting on review', 1, 2, 'catalog packed')`);
-  db.exec(`INSERT INTO neo_questions (id, ask_id, text, kind, answer, created_at)
+  db.exec(`INSERT INTO neo_questions (id, matter_id, text, kind, answer, created_at)
     VALUES ('q-first', 'ask-seeds', 'Catalog or seedlings first?', 'choice', '"Catalog finale"', 1)`);
   db.exec(`INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at)
     VALUES ('ask-bracket','neo:proof','[draft] collection','Finish herbarium',1,1)`);
@@ -75,12 +75,12 @@ try {
     VALUES ('q-standalone', 'neo:proof', 'Catalog 构建', 'reply', 3)`);
   db.exec(`UPDATE neo_questions SET state = 'answered', answer = '"Index-only answer"', answered_at = 4
     WHERE id = 'q-standalone'`);
-  evidence.standaloneIndexed = db.prepare(`SELECT ask_id, body FROM neo_card_search_content
+  evidence.standaloneIndexed = db.prepare(`SELECT matter_id, body FROM neo_card_search_content
     WHERE entity_id = 'q-standalone'`).get();
-  assert.deepEqual(evidence.standaloneIndexed, { ask_id: null, body: 'Index-only answer' });
+  assert.deepEqual(evidence.standaloneIndexed, { matter_id: null, body: 'Index-only answer' });
   assert.throws(() => db.exec(`INSERT INTO neo_questions (id, text, kind, created_at)
     VALUES ('q-ownerless', 'Missing owner', 'reply', 3)`), /CHECK constraint/);
-  assert.throws(() => db.exec(`INSERT INTO neo_questions (id, ask_id, session_id, text, kind, created_at)
+  assert.throws(() => db.exec(`INSERT INTO neo_questions (id, matter_id, session_id, text, kind, created_at)
     VALUES ('q-two-owners', 'ask-seeds', 'neo:proof', 'Two owners', 'reply', 3)`), /CHECK constraint/);
   assert.throws(() => db.exec(`INSERT INTO neo_questions (id, session_id, todo_id, text, kind, created_at)
     VALUES ('q-with-todo', 'neo:proof', 'todo-pack', 'Standalone todo', 'reply', 3)`), /CHECK constraint/);

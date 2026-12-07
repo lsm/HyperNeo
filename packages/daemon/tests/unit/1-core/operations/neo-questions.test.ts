@@ -798,7 +798,7 @@ describe("Neo's start question", () => {
   test('an old answered start row reads as the multiple choice it was', async () => {
     const { db, store, call } = setup();
     db.prepare(
-      `INSERT INTO neo_questions (id, ask_id, text, kind, options, multiple, todos, state, answer, answered_by, answered_at, created_at)
+      `INSERT INTO neo_questions (id, matter_id, text, kind, options, multiple, todos, state, answer, answered_by, answered_at, created_at)
        VALUES ('old', 'ask', 'Start these 2?', 'start', NULL, 0, '["t1","t2"]', 'answered', '["t1"]', 'button', 2, 2)`
     ).run();
     expect(store.getQuestion('old')).toMatchObject({
@@ -1278,7 +1278,7 @@ describe('todo-owned question cards', () => {
         createdAt: 1,
       });
       h.store.updateTodo(h.fix, { state: 'removed' }, 3);
-      h.db.prepare('UPDATE neo_todos SET ask_id = ? WHERE id = ?').run('foreign', h.rows.id);
+      h.db.prepare('UPDATE neo_todos SET matter_id = ? WHERE id = ?').run('foreign', h.rows.id);
       for (const todoId of ['unknown', h.fix.id, h.rows.id]) {
         const result = await h.call('neo.question.ask', {
           askId: 'ask',

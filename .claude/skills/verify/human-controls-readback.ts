@@ -8,11 +8,11 @@ assert.equal(process.env.NODE_ENV, 'test');
 const db = new Database(join(run, 'data/daemon.db'), { readonly: true });
 try {
   const todos = db
-    .prepare("SELECT id, state, priority FROM neo_todos WHERE ask_id = 'controls' ORDER BY id")
+    .prepare("SELECT id, state, priority FROM neo_todos WHERE matter_id = 'controls' ORDER BY id")
     .all() as { id: string; state: string; priority: string }[];
   const cards = db
     .prepare(
-      "SELECT cause, state, answer, todos, document, actions_applied_at AS actionsAppliedAt FROM neo_questions WHERE ask_id = 'controls' ORDER BY created_at"
+      "SELECT cause, state, answer, todos, document, actions_applied_at AS actionsAppliedAt FROM neo_questions WHERE matter_id = 'controls' ORDER BY created_at"
     )
     .all();
   const settings = db.prepare("SELECT settings FROM global_settings LIMIT 1").get() as { settings: string };

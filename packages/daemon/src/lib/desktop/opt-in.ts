@@ -25,7 +25,7 @@ export function readDesktopTodos(db: Pick<Database, 'prepare'>, worker?: string)
         (t.state IN ('todo', 'doing', 'blocked') AND t.approved_at IS NOT NULL AND a.status = 'open') AS active,
         (t.state IN ('done', 'removed')) AS finished,
         (t.state = 'doing') AS doing
-      FROM neo_todos t JOIN neo_matters a ON a.id = t.ask_id JOIN neo_todo_sessions s ON s.todo_id = t.id
+      FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id JOIN neo_todo_sessions s ON s.todo_id = t.id
       WHERE json_extract(s.ref, '$.daemon') IS NULL)
       WHERE worker IS NOT NULL AND (? IS NULL OR worker = ?) AND (? IS NOT NULL OR active)`
     )

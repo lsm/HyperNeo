@@ -25,7 +25,7 @@ const SNIPPET_TOKENS = 36;
 
 interface HitRow {
   source: 'ask' | 'todo' | 'question';
-  ask_id: string | null;
+  matter_id: string | null;
   entity_id: string;
   score: number;
   title_match: number;
@@ -45,7 +45,7 @@ function toHit(row: HitRow): NeoCardSearchHit {
   const matched = fields.find(([, matched]) => matched > 0);
   const [, , snippet] = matched ?? fields[fields.length - 1];
   return {
-    askId: row.ask_id,
+    askId: row.matter_id,
     todoId: row.source === 'todo' ? row.entity_id : null,
     questionId: row.source === 'question' ? row.entity_id : null,
     field: matched?.[0] ?? 'body',
@@ -66,10 +66,10 @@ export function searchNeoCards(
   const ftsQuery = buildFtsQuery(query);
   const short = !ftsQuery && buildShortSearchPattern(query);
   if (!ftsQuery && !short) return { results: [], nextCursor: null };
-  const attachedOnly = includeStandalone ? '' : 'c.ask_id IS NOT NULL AND ';
+  const attachedOnly = includeStandalone ? '' : 'c.matter_id IS NOT NULL AND ';
   const rows = read(
     short
-      ? `SELECT c.source, c.ask_id, c.entity_id, 0 AS score,
+      ? `SELECT c.source, c.matter_id, c.entity_id, 0 AS score,
         c.title LIKE ?1 ESCAPE '\\' AS title_match,
         c.meta LIKE ?1 ESCAPE '\\' AS meta_match,
         c.body LIKE ?1 ESCAPE '\\' AS body_match,
@@ -79,7 +79,7 @@ export function searchNeoCards(
       FROM neo_card_search_content c
       WHERE ${attachedOnly}(c.title LIKE ?1 ESCAPE '\\' OR c.meta LIKE ?1 ESCAPE '\\' OR c.body LIKE ?1 ESCAPE '\\')
       ORDER BY c.updated_at DESC, c.id LIMIT ?3 OFFSET ?4`
-      : `SELECT c.source AS source, c.ask_id AS ask_id, c.entity_id AS entity_id,
+      : `SELECT c.source AS source, c.matter_id AS matter_id, c.entity_id AS entity_id,
         bm25(neo_card_search_fts, ${TITLE_WEIGHT}, ${META_WEIGHT}, ${BODY_WEIGHT}) AS score,
         highlight(neo_card_search_fts, 0, char(1), char(2)) IS NOT c.title AS title_match,
         highlight(neo_card_search_fts, 1, char(1), char(2)) IS NOT c.meta AS meta_match,

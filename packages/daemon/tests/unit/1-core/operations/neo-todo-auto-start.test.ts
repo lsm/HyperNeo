@@ -306,7 +306,7 @@ describe('todo automatic start', () => {
         id: 'historical-child',
         parentId: a.askId,
       });
-      db.prepare('UPDATE neo_todos SET ask_id = ? WHERE id = ?').run(child.id, b.id);
+      db.prepare('UPDATE neo_todos SET matter_id = ? WHERE id = ?').run(child.id, b.id);
       const parent = reply(a.askId);
       store.updateTodo(store.getTodo(a.id)!, { state: 'done' }, Date.now());
       expect(await runner.start(b.id)).toMatchObject({

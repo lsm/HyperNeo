@@ -21,9 +21,9 @@ export function readOpenAskLifecycleFacts(db: Database, ignoreTurnCard = false) 
         WHEN t.state = 'removed' THEN t.updated_at
         WHEN t.state = 'done' THEN COALESCE(t.finished_at, t.updated_at)
       END), 'states', json_group_array(DISTINCT t.state))
-      FROM neo_todos t WHERE t.ask_id = a.id) AS todos,
+      FROM neo_todos t WHERE t.matter_id = a.id) AS todos,
     (SELECT json_group_array(DISTINCT ${NEO_ADVISORY_QUESTION('q')}) FROM neo_questions q
-      WHERE q.ask_id = a.id AND q.state = 'open'
+      WHERE q.matter_id = a.id AND q.state = 'open'
         AND (NOT ?1 OR q.cause IS NOT (?2 || a.id))) AS openQuestionAdvisory,
     a.id IN (SELECT parent_id FROM neo_matters WHERE status = 'open' AND parent_id IS NOT NULL) AS hasOpenChild,
     (SELECT s.status FROM sessions s WHERE s.id = a.session_id) AS sessionStatus,

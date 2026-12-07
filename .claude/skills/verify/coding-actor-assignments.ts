@@ -111,7 +111,7 @@ try {
         git(origin, 'update-ref', `refs/pull/${number}/head`, head);
         metadata[url] = { body: 'Agent: gpt-6-sol (effort: high) via fixture-author', headRefOid: head, state: 'OPEN' }; publish();
         db.prepare('INSERT INTO neo_matters (id,session_id,title,request,created_at,updated_at) VALUES (?,?,?,?,1,1)').run(`ask-${name}`, 'fixture-neo', name, name);
-        db.prepare("INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES (?,?,1,?,'Merged','doing',1,1)").run(name, `ask-${name}`, name);
+        db.prepare("INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES (?,?,1,?,'Merged','doing',1,1)").run(name, `ask-${name}`, name);
         const write = { adapter: 'fixture-author', id: `author-${name}` };
         new NeoTodoSessionRepository(db).bind(name, write, 1); db.prepare('UPDATE neo_todos SET check_json = ? WHERE id = ?').run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [url] } }), name); ledger.stageFacts.observeHead(url, head, 1);
         return { todoId: name, url, head, acceptanceContract: `artifact:contract-${name}` };

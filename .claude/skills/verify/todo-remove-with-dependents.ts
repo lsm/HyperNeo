@@ -38,11 +38,11 @@ try {
     };
     const rows = (askId: string) =>
       Object.fromEntries(
-        (db.prepare('SELECT title, state, depends_on AS dependsOn FROM neo_todos WHERE ask_id = ? ORDER BY position').all(askId) as { title: string; state: string; dependsOn: string }[])
+        (db.prepare('SELECT title, state, depends_on AS dependsOn FROM neo_todos WHERE matter_id = ? ORDER BY position').all(askId) as { title: string; state: string; dependsOn: string }[])
           .map((row) => [row.title, `${row.state} ${row.dependsOn}`])
       );
     const cards = (askId: string) =>
-      (db.prepare('SELECT id, state, kind, options, todos, cause, text FROM neo_questions WHERE ask_id = ? AND cause IS NOT NULL').all(askId) as { id: string; state: string; kind: string; options: string; todos: string; cause: string; text: string }[]);
+      (db.prepare('SELECT id, state, kind, options, todos, cause, text FROM neo_questions WHERE matter_id = ? AND cause IS NOT NULL').all(askId) as { id: string; state: string; kind: string; options: string; todos: string; cause: string; text: string }[]);
     const chain = async (name: string) => {
       const ask = await invoke(`${name}: open the ask`, 'neo.matter.propose', { title: `Synthetic ${name}`, sourcePlan: null, request: `Synthetic request for ${name}` });
       assert.equal(ask.ok, true, JSON.stringify(ask));

@@ -153,10 +153,10 @@ try {
       'INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
     );
     const todo = prepare(
-      "INSERT INTO neo_todos(id,ask_id,position,title,done_when,report,evidence,reason,blocked_reason,next_action,state,approved_at,depends_on,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'todo',1,'[]',1,1)"
+      "INSERT INTO neo_todos(id,matter_id,position,title,done_when,report,evidence,reason,blocked_reason,next_action,state,approved_at,depends_on,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'todo',1,'[]',1,1)"
     );
     const question = prepare(
-      "INSERT INTO neo_questions(id,ask_id,text,kind,state,created_at) VALUES(?,?,?,'reply','open',1)"
+      "INSERT INTO neo_questions(id,matter_id,text,kind,state,created_at) VALUES(?,?,?,'reply','open',1)"
     );
     for (const id of ids) {
       ask.run(id, root, `Plan ${id}`, detail);

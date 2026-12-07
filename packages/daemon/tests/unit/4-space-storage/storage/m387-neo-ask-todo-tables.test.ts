@@ -17,14 +17,14 @@ describe('the ask and todo tables', () => {
       "INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at) VALUES ('a', 'neo', 'Ship', 'Ship it', 1, 1)"
     ).run();
     db.prepare(
-      `INSERT INTO neo_todos (id, ask_id, position, title, done_when, check_json, created_at, updated_at)
+      `INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, created_at, updated_at)
        VALUES ('t', 'a', 0, 'Merge', 'PR merged', '{"pack":"coding","kind":"pr_merged","params":{}}', 1, 1)`
     ).run();
     db.prepare(
       `INSERT INTO neo_todo_sessions (todo_id, target) VALUES ('t', '{"kind":"hyperneo"}')`
     ).run();
     db.prepare(
-      `INSERT INTO neo_questions (id, ask_id, text, kind, todos, created_at)
+      `INSERT INTO neo_questions (id, matter_id, text, kind, todos, created_at)
        VALUES ('q', 'a', 'Start these?', 'start', '["t"]', 1)`
     ).run();
     db.prepare(

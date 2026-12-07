@@ -5,12 +5,12 @@ export function seedNeoSnapshotFixture(db: Database): void {
     (id,project_id,session_id,title,request,status,created_at,updated_at)
     VALUES (?,NULL,'synthetic',?,'Synthetic human request',?,?,?)`);
   const todo = db.prepare(`INSERT INTO neo_todos
-    (id,ask_id,position,title,done_when,instruction,report,created_at,updated_at)
+    (id,matter_id,position,title,done_when,instruction,report,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?)`);
   const link = db.prepare(`INSERT INTO neo_todo_sessions(todo_id,target,link)
     VALUES (?,'{}',?)`);
   const question = db.prepare(`INSERT INTO neo_questions
-    (id,ask_id,text,kind,state,answer,answered_by,answered_at,created_at)
+    (id,matter_id,text,kind,state,answer,answered_by,answered_at,created_at)
     VALUES (?,?,'Synthetic question','reply','answered','"Yes"','chat',?,?)`);
   db.transaction(() => {
     for (let i = 0; i < 181; i++)
@@ -57,7 +57,9 @@ export function observeNeoSnapshotQueries(db: Database, delayMs = 0, onFirstChil
         if (key === 'all' || key === 'get')
           return (...bindings: unknown[]) => {
             const child =
-              /from (neo_todos|neo_questions|neo_todo_sessions) where (ask_id|todo_id)/.test(sql);
+              /from (neo_todos|neo_questions|neo_todo_sessions) where (matter_id|todo_id)/.test(
+                sql
+              );
             queries.push({
               sql,
               child,

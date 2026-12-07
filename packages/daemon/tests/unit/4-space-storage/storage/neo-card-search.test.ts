@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { searchNeoCards as readCards } from '../../../../src/storage/neo-card-search.ts';
-import { runMigration461 } from '../../../../src/storage/schema/m461-neo-card-search-fts.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTestDb } from '../../../helpers/database.ts';
 
@@ -10,41 +10,9 @@ function searchNeoCards(db: Database, query: string, cursor?: string, limit?: nu
 
 function cardDb() {
   const db = new Database(':memory:');
-  db.exec(`CREATE TABLE neo_asks (
-    id TEXT PRIMARY KEY,
-    session_id TEXT NOT NULL,
-    title TEXT NOT NULL,
-    request TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'open',
-    outcome TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-  CREATE TABLE neo_todos (
-    id TEXT PRIMARY KEY,
-    ask_id TEXT NOT NULL REFERENCES neo_asks(id) ON DELETE CASCADE,
-    position INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'todo',
-    report TEXT,
-    evidence TEXT,
-    next_action TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-  );
-  CREATE TABLE neo_questions (
-    id TEXT PRIMARY KEY,
-    ask_id TEXT NOT NULL REFERENCES neo_asks(id) ON DELETE CASCADE,
-    text TEXT NOT NULL,
-    kind TEXT NOT NULL,
-    state TEXT NOT NULL DEFAULT 'open',
-    answer TEXT,
-    answered_at INTEGER,
-    created_at INTEGER NOT NULL
-  );
-  PRAGMA foreign_keys = ON;`);
-  runMigration461(db);
-  db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
+  db.exec('PRAGMA foreign_keys = ON');
+  createTables(db);
+  runMigrations(db, () => {});
   db.prepare(
     `INSERT INTO neo_matters (id, session_id, title, request, outcome, created_at, updated_at)
      VALUES ('ask-1', 'neo:c', 'Release the garden catalog', 'Upload the finished catalog to the shared drive', 'Published', 1, 1)`
@@ -54,11 +22,11 @@ function cardDb() {
      VALUES ('ask-2', 'neo:c', 'Order seedlings', 'Order the spring seedlings', 1, 1)`
   ).run();
   db.prepare(
-    `INSERT INTO neo_todos (id, ask_id, position, title, state, report, evidence, next_action, created_at, updated_at)
-     VALUES ('todo-1', 'ask-1', 0, 'Pack the catalog', 'doing', 'Upload finished with exit 0', 'logs/upload.txt', 'waiting on review', 1, 2)`
+    `INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, report, evidence, next_action, created_at, updated_at)
+     VALUES ('todo-1', 'ask-1', 0, 'Pack the catalog', 'Catalog is ready', 'doing', 'Upload finished with exit 0', 'logs/upload.txt', 'waiting on review', 1, 2)`
   ).run();
   db.prepare(
-    `INSERT INTO neo_questions (id, ask_id, text, kind, answer, created_at)
+    `INSERT INTO neo_questions (id, matter_id, text, kind, answer, created_at)
      VALUES ('q-1', 'ask-2', 'Catalog or seedlings first?', 'choice', '"Catalog finale"', 1)`
   ).run();
   return db;

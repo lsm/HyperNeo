@@ -136,7 +136,10 @@ beforeEach(() => {
   createNeoTables(db);
   runMigration361(db);
   runMigration387(db);
-  db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
+  db.exec(`
+    ALTER TABLE neo_asks RENAME TO neo_matters;
+    ALTER TABLE neo_todos RENAME COLUMN ask_id TO matter_id;
+  `);
   repo = new NeoRepository(db);
   for (const id of ['source', 'target', 'child', 'next'])
     repo.saveProject({ id, title: id, summary: id, context: id }, 0);
@@ -203,7 +206,7 @@ describe('Neo project merge storage', () => {
   test("moves the source's asks to the target and leaves their todos' repos alone", () => {
     db.exec(`INSERT INTO neo_matters (id, project_id, session_id, title, request, status, created_at, updated_at)
         VALUES ('ask', 'source', 'neo:root', 'Fix', 'Fix it', 'open', 1, 1);
-      INSERT INTO neo_todos (id, ask_id, position, title, done_when, repo, created_at, updated_at)
+      INSERT INTO neo_todos (id, matter_id, position, title, done_when, repo, created_at, updated_at)
         VALUES ('todo', 'ask', 0, 'Fix', 'Merged', 'github.com/lsm/web', 1, 1)`);
     expect(repo.projectMerges.merge(input).ok).toBe(true);
     expect(db.prepare('SELECT project_id FROM neo_matters').get()).toEqual({

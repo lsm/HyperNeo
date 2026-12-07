@@ -166,7 +166,7 @@ export class CodingTurnPrRepository {
     );
     const active = this.db
       .prepare(`SELECT t.id, s.ref FROM neo_todos t
-      JOIN neo_matters a ON a.id = t.ask_id
+      JOIN neo_matters a ON a.id = t.matter_id
       JOIN neo_todo_sessions s ON s.todo_id = t.id
       WHERE a.status = 'open' AND t.state = 'doing'
         AND json_extract(t.check_json, '$.pack') = 'coding' AND s.ref IS NOT NULL`)
@@ -183,7 +183,7 @@ export class CodingTurnPrRepository {
     });
     const claims = this.db
       .prepare(`WITH active AS (
-      SELECT t.check_json FROM neo_todos t JOIN neo_matters a ON a.id = t.ask_id
+      SELECT t.check_json FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
       WHERE a.status = 'open' AND t.state IN ('todo', 'doing', 'blocked'))
       SELECT urls.value AS url FROM active, json_each(active.check_json, '$.params.urls') urls
       UNION SELECT json_extract(check_json, '$.params.url') AS url FROM active
