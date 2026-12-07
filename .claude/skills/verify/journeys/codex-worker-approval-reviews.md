@@ -9,8 +9,10 @@ env -i PATH="$PATH" NODE_ENV=test CODEX_CLI_PATH=/absolute/codex-executable \
   bun .claude/skills/verify/codex-shared-archive.ts --guardian
 ```
 
-The worker and its finished review are archived. Its active review and a
-finished review belonging to a different parent stay open. The archive flags
+The first archive attempt injects Codex's active-writer error for the finished
+review. The adapter returns `busy` and Codex has already archived the worker.
+After that error is lifted, retry archives the finished review. The active
+review and a finished review belonging to a different parent stay open. The archive flags
 are read from Codex's database. No account, approval action, or model is used.
 
 Codex indexes approval reviews as `threads.thread_source = 'guardian_review'`.

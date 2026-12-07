@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  CodexRequestError,
   connectCodexAppServer,
   startCodexBootstrapServer,
 } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
@@ -53,6 +54,7 @@ try {
     assert.deepEqual(loaded, { data: [threadId], nextCursor: null });
     console.log('PASS throwaway thread is open on the shared app-server');
 
+    let blockedReview: string | undefined;
     const adapter = createCodexDesktopAdapter({
       statePath,
       readApprovalReviews: () => reader.readCodexApprovalReviews(statePath),
@@ -60,7 +62,19 @@ try {
       machine: 'synthetic',
       now: Date.now,
       spawn: spawnProcess,
-      appServer: () => connectCodexAppServer(socket),
+      appServer: async () => {
+        const server = await connectCodexAppServer(socket);
+        return {
+          call: async (method, params) => {
+            if (blockedReview && method === 'thread/archive' && params.threadId === blockedReview) {
+              const message = `thread ${blockedReview} already has an active writer`;
+              throw new CodexRequestError(message, { code: -32600, message });
+            }
+            return server.call(method, params);
+          },
+          close: () => server.close(),
+        };
+      },
       bootstrapServer: () => startCodexBootstrapServer(codex),
       prepareDesktopProject: async () => {
         throw new Error('Unexpected project registration');
@@ -105,11 +119,21 @@ try {
         state.close();
       }
     }
-    const result = await adapter.archive?.({ adapter: adapter.id, id: threadId }, () => null, undefined,
+    const archive = () => adapter.archive?.({ adapter: adapter.id, id: threadId }, () => null, undefined,
       guardian ? () => true : undefined);
+    if (guardian) {
+      blockedReview = children[0]!.id;
+      const blocked = await archive();
+      const parentArchived = readCodexThread(statePath, threadId)?.thread.archived;
+      console.log(JSON.stringify({ reviewArchiveRefusal: blocked, parentArchived }));
+      assert.equal(blocked?.ok === false && blocked.reason, 'busy');
+      assert.equal(parentArchived, 1);
+      blockedReview = undefined;
+    }
+    const result = await archive();
     const archived = readCodexThread(statePath, threadId)?.thread.archived;
     console.log(JSON.stringify({ result, archived }));
-    assert.deepEqual(result, { ok: true, value: { archived: true } });
+    assert.deepEqual(result, { ok: true, value: { archived: !guardian } });
     assert.equal(archived, 1);
     console.log('PASS work archive persists the archived state');
     if (guardian) {
