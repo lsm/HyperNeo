@@ -1,14 +1,19 @@
 import { execFile } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { sleep } from '../utils/sleep.ts';
 import { findExecutable } from './find-executable.ts';
 
 const run = promisify(execFile);
 
-export function desktopAppLauncher() {
+export function desktopAppLauncher(appPath: string) {
   if (process.platform !== 'darwin') return undefined;
-  if (process.env.NODE_ENV !== 'test') return '/usr/bin/open';
+  const inHome = existsSync(join(homedir(), 'Applications', basename(appPath)));
+  if (process.env.NODE_ENV !== 'test')
+    return inHome || existsSync(appPath) ? '/usr/bin/open' : undefined;
+  if (!inHome) return undefined;
   const fixture = findExecutable('open');
   if (fixture && realpathSync(fixture) !== '/usr/bin/open') return fixture;
 }

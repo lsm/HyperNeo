@@ -16,6 +16,10 @@ On macOS, the proof runs a fake App (a local Connect server owned by the proof) 
 - After the archive, `work.find` leaves the conversation out of open work, lists it as archived with `includeClosed`, and `work.send` is refused with `not_open`.
 - Renaming an unknown id is `not_found`. Archive opens a closed App and confirms the annotation.
 
+Repeat with `--missing-app` after the script path. The stale catalog still
+offers discovery, but start returns the unsupported control-interface hint.
+The launcher and the fake App must receive zero calls.
+
 ## Attended live check
 
 Needs Antigravity Desktop open and signed in. The check makes its own throwaway conversation in a temporary folder and deletes it at the end; it never touches existing conversations.

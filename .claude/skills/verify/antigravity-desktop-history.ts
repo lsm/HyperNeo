@@ -15,6 +15,7 @@ const home = join(run, 'home');
 assert.equal(process.env.NODE_ENV, 'test');
 writeFileSync(join(run, 'bin/open'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 assert.equal(process.env.HOME, home);
+mkdirSync(join(home, 'Applications/Antigravity.app'), { recursive: true });
 const root = join(home, '.gemini', 'antigravity');
 const token = 'synthetic-csrf-token-0123456789';
 const calls: { method: string; token: unknown }[] = [];

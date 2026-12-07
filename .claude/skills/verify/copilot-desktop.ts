@@ -74,7 +74,10 @@ if (desktop) {
 const before = desktop ? readFileSync(state) : null;
 const cold = mode === 'cold-control' || mode === 'both-cold-control';
 const launchLog = join(run, 'desktop-launches');
-if (cold) writeFileSync(join(run, 'bin/open'), `#!/bin/sh\n[ "$*" = '-g -b com.github.githubapp' ] || exit 1\necho launch >> '${launchLog}'\n`, { mode: 0o700 });
+if (cold) {
+  mkdirSync(join(home, 'Applications/GitHub Copilot.app'), { recursive: true });
+  writeFileSync(join(run, 'bin/open'), `#!/bin/sh\n[ "$*" = '-g -b com.github.githubapp' ] || exit 1\necho launch >> '${launchLog}'\n`, { mode: 0o700 });
+}
 const compaction = mode === 'compact-failure' ? 'failed' : mode === 'compact-refused' ? 'refused' : 'applied';
 const peer = ['both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode)
   ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy, cold)

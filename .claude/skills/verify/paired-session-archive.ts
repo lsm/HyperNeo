@@ -294,7 +294,7 @@ if (process.argv.includes('--owner')) {
     assert(!desktop.ok && desktop.reason === 'not_delivered', JSON.stringify(desktop));
     assert.match(desktop.detail, /Desktop handoff failed/);
     console.log(
-      'PASS: one archive receipt, one kept dirty worktree, one retained conversation, and four refusals.'
+      'PASS: one archive receipt, one kept dirty worktree, one retained conversation, and five lifecycle refusals.'
     );
   } finally {
     try {

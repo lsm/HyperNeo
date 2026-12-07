@@ -793,11 +793,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       () => (codexLive = startCodexLiveRequests(recoverCodexAppServer))
     ).map(gate);
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
-  const desktopLauncher = desktopAppLauncher();
-  const copilotLauncher =
-    process.env.NODE_ENV === 'test' || existsSync(COPILOT_CLIENT.app.path)
-      ? desktopLauncher
-      : undefined;
+  const copilotLauncher = desktopAppLauncher(COPILOT_CLIENT.app.path);
   const copilotDesktopOnline = () => copilotDesktopControlAvailable(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
     (query, id) =>
@@ -839,7 +835,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     {
       homeDir: homedir(),
       available: () => antigravityDesktopControlAvailable(homedir()),
-      launcher: desktopLauncher,
+      launcher: desktopAppLauncher('/Applications/Antigravity.app'),
     }
   );
   const antigravity = antigravityPath
