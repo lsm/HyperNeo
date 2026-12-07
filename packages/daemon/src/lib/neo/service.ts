@@ -119,6 +119,7 @@ import {
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
 import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
+import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import {
   NeoPublicationRepository,
@@ -435,6 +436,11 @@ export class NeoService {
     });
     this.todoRunner = createNeoTodoRunner({
       write: gatewayFor(db.getDatabase()).run.bind(gatewayFor(db.getDatabase())),
+      memories: (query) =>
+        new NeoMemoryRepository(this.db.gateway, () => this.db.getEmbedder()).searchForInjection(
+          query,
+          3
+        ),
       store: this.todos,
       sessions: this.todoSessions,
       queueFollowUp: (todoId, message, origin, ref) =>

@@ -151,7 +151,6 @@ function setup(
   let sendResult: unknown;
   let found: (cursor: unknown) => unknown = () => ({ places: [], unreachable: [] });
   const recall = vi.fn<(_query: string) => Promise<NeoMemory[]>>().mockResolvedValue([]);
-  const memoryDeps = { memories: recall };
   let history: unknown;
   let result: NeoTodoCheckResult | null | undefined;
   const pack = {
@@ -191,7 +190,7 @@ function setup(
     toldKeys.push(event.kind);
   };
   const runner = createNeoTodoRunner({
-    ...memoryDeps,
+    memories: recall,
     limits: () => ({ running: 99, perGroup: 99 }),
     write: gatewayFor(db).run.bind(gatewayFor(db)),
     store,

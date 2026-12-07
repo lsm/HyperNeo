@@ -28,6 +28,7 @@ import {
 import { neoStartRetryDue } from './daemon-cards.ts';
 import { neoTodoPrerequisiteRefusal, neoTodoStartRefusal } from './todo-start-gate.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
+import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
 import { neoTodoRunnerWrites } from '../../storage/repositories/neo-todo-runner-state.ts';
 import { parseNeoWorkerBlocker } from './worker-blocker.ts';
@@ -140,6 +141,7 @@ export interface NeoTodoRunnerDeps {
     ref?: WorkRef
   ) => Promise<string>;
   workerTemplate?: (ref: WorkRef) => string | undefined;
+  memories?: (query: string) => Promise<readonly NeoMemory[]>;
   workerNames?: () => NeoWorkerNameSource | undefined;
   workerCompact?: WorkerCompact;
   store: NeoAskTodoRepository;
@@ -446,11 +448,19 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     (deps.packs().find((pack) => pack.workGoal)?.workGoal ?? withWorkGoal)(instruction, goal);
   const { store, sessions } = deps;
   const enabledPacks = () => deps.enabledPacks?.() ?? deps.packs();
+  const workerMemoryBlock = (memories: readonly NeoMemory[]) =>
+    memories.length
+      ? [
+          "Neo's saved memories that may apply to this task:",
+          ...memories.map(({ key, content }) => `- ${key}: ${content.slice(0, 500)}`),
+        ].join('\n')
+      : undefined;
   const workerBrief = (
     todo: NeoTodo,
     instruction: string,
     harness: string,
     existing: boolean,
+    memoryBlock: string | undefined,
     template?: string
   ) => {
     if (
@@ -465,6 +475,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       ...enabledPacks().map((pack) =>
         template && pack.workerTemplate?.(todo) === template ? null : pack.workerContext?.()
       ),
+      memoryBlock,
       instruction,
     ]
       .filter(Boolean)
@@ -699,6 +710,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           .find((pack) => pack.workerTemplate?.(todo) === workerTemplate)
           ?.workerTemplateBrief?.(todo)
       : undefined;
+    let memoryBlock: string | undefined;
+    if (target.verb === 'start' && templateBrief === undefined && deps.memories) {
+      try {
+        memoryBlock = workerMemoryBlock(
+          await deps.memories(`${todo.title}\n${todo.instruction ?? ''}`)
+        );
+      } catch (error) {
+        log.warn('Worker brief memory lookup failed', { todoId: todo.id }, error);
+      }
+    }
     const card = neoTodoCard(todo, ask, prepare?.workerRules);
     card.instruction =
       templateBrief === undefined
@@ -709,6 +730,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
               .join('\n\n'),
             target.verb === 'start' ? target.adapter : target.ref.adapter,
             target.verb === 'send',
+            memoryBlock,
             workerTemplate
           )
         : [
