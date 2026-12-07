@@ -1010,7 +1010,8 @@ export class NeoAskTodoRepository {
       ['planId', 'revision', 'expectedAt', 'instruction', 'now'],
       'queued'
     )
-    .end('queued') as (
+    .pipe((queued: boolean) => this.notifyBreakdownChanges(queued, true), 'queued', 'changed')
+    .end('changed') as (
     planId: string,
     revision: string,
     expectedAt: number,
@@ -1025,7 +1026,7 @@ export class NeoAskTodoRepository {
     steps: readonly (NeoTodoDraft & { id: string })[],
     now: number
   ) {
-    return this.inTransaction(() => {
+    const recorded = this.inTransaction(() => {
       const job = this.getCheckable(jobId);
       const binding = job?.breakdown;
       const plan = binding && this.getCheckable(binding.planId);
@@ -1047,6 +1048,15 @@ export class NeoAskTodoRepository {
       );
       return true;
     });
+    return this.notifyBreakdownChanges(recorded, false);
+  }
+
+  private notifyBreakdownChanges(written: boolean, targetChanged: boolean): boolean {
+    if (!written) return false;
+    this.changes?.notifyChange('neo_matters');
+    this.changes?.notifyChange('neo_todos');
+    if (targetChanged) this.changes?.notifyChange('neo_todo_sessions');
+    return true;
   }
 
   private insertTodo(
