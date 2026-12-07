@@ -161,6 +161,7 @@ export interface NeoTodo extends ArtifactProjection {
   plan?: true;
   deliveryScope?: NeoDeliveryScope;
   planCheck?: NeoPlanCheck;
+  breakdown?: { planId: string; revision: string };
 }
 
 export type NeoDeliveryScope = 'design' | 'implementation';

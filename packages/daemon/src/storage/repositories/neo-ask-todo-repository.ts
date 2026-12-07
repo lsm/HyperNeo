@@ -74,7 +74,13 @@ import {
 } from '../../lib/neo/goal-sink.ts';
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
 import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
-import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
+import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
+import {
+  BREAKDOWN_OBSOLETE,
+  breakdownId,
+  needsPlanBreakdown,
+} from '../../lib/neo/plan-breakdown.ts';
+import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 
 export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instruction' | 'named'> &
@@ -82,6 +88,7 @@ export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instr
     producesFollowUp?: boolean;
     plan?: boolean;
     deliveryScope?: NeoTodo['deliveryScope'];
+    breakdown?: NeoTodo['breakdown'];
     desktopScope?: NeoDesktopApp[];
   };
 
@@ -190,7 +197,8 @@ const TODO_SELECT = `SELECT id, matter_id AS askId, position, title, done_when A
   updated_at AS updatedAt, started_at AS startedAt, finished_at AS finishedAt,
   approved_at AS approvedAt, approval_question_id AS approvalQuestionId, hold_json AS holdJson, wait_json AS waitJson,
   produces_follow_up AS producesFollowUp, desktop_apps AS desktopAppsJson,
-  plan, delivery_scope AS deliveryScope, plan_check_json AS planCheckJson FROM neo_todos`;
+  plan, delivery_scope AS deliveryScope, plan_check_json AS planCheckJson,
+  breakdown_json AS breakdownJson FROM neo_todos`;
 
 export type NeoQuestionDraft = Pick<
   NeoQuestion,
@@ -344,6 +352,7 @@ type TodoRow = Omit<
   plan: number;
   deliveryScope: NeoTodo['deliveryScope'] | null;
   planCheckJson: string | null;
+  breakdownJson: string | null;
   dependsOnJson: string | null;
   artifactsJson: string | null;
   named: string | null;
@@ -360,6 +369,7 @@ const toTodo = ({
   plan,
   deliveryScope,
   planCheckJson,
+  breakdownJson,
   desktopAppsJson,
   holdJson,
   waitJson,
@@ -371,6 +381,7 @@ const toTodo = ({
   ...(desktopAppsJson ? { desktopApps: JSON.parse(desktopAppsJson) as NeoDesktopApp[] } : {}),
   ...(plan === 1 ? { plan: true as const, deliveryScope: deliveryScope ?? 'implementation' } : {}),
   ...(planCheckJson ? { planCheck: JSON.parse(planCheckJson) as NeoTodo['planCheck'] } : {}),
+  ...(breakdownJson ? { breakdown: JSON.parse(breakdownJson) as NeoTodo['breakdown'] } : {}),
   ...(producesFollowUp === 1 ? { producesFollowUp: true as const } : {}),
   dependsOn: parsed<string[]>(dependsOnJson),
   ...(artifactsJson ? { artifacts: JSON.parse(artifactsJson) as NeoTodo['artifacts'] } : {}),
@@ -947,6 +958,116 @@ export class NeoAskTodoRepository {
     return todo;
   }
 
+  readonly queueBreakdown = (superpipe({})('neo.plan.queue-breakdown') as PipelineAPI)
+    .input(['planId', 'revision', 'expectedAt', 'instruction', 'now'])
+    .pipe(
+      (planId: string, revision: string, expectedAt: number, instruction: string, now: number) =>
+        this.inTransaction(() => {
+          const plan = this.getCheckable(planId);
+          if (!plan || plan.updatedAt !== expectedAt) return false;
+          const family = this.listFamilyTodos(plan.askId);
+          const id = breakdownId(planId, revision);
+          const previous = this.getTodo(id);
+          if (
+            !needsPlanBreakdown(plan, family) ||
+            (previous &&
+              (previous.state !== 'removed' || previous.reason !== BREAKDOWN_OBSOLETE)) ||
+            family.some(
+              (todo) =>
+                todo.breakdown?.planId === planId && !['done', 'removed'].includes(todo.state)
+            )
+          )
+            return false;
+          if (previous) {
+            this.writeTodo(
+              previous,
+              { state: 'todo', reason: null, startedAt: null, finishedAt: null },
+              now
+            );
+          } else
+            this.addTodo(
+              id,
+              plan.askId,
+              {
+                title: 'Draft implementation steps',
+                instruction,
+                doneWhen: 'The daemon records implementation steps for this design revision.',
+                named: null,
+                check: null,
+                approvedAt: now,
+                breakdown: { planId, revision },
+              },
+              now
+            );
+          new NeoTodoSessionRepository(this.db).create(
+            id,
+            { verb: 'start', adapter: 'hyperneo' },
+            false,
+            !!previous
+          );
+          return true;
+        }),
+      ['planId', 'revision', 'expectedAt', 'instruction', 'now'],
+      'queued'
+    )
+    .pipe((queued: boolean) => this.notifyBreakdownChanges(queued, true), 'queued', 'changed')
+    .end('changed') as (
+    planId: string,
+    revision: string,
+    expectedAt: number,
+    instruction: string,
+    now: number
+  ) => boolean;
+
+  recordBreakdown(
+    jobId: string,
+    expectedPlanAt: number,
+    sender: WorkRef,
+    steps: readonly (Pick<
+      NeoTodoDraft,
+      'title' | 'instruction' | 'doneWhen' | 'check' | 'named' | 'dependsOn'
+    > & { id: string })[],
+    now: number
+  ) {
+    if (steps.length === 0) return false;
+    const recorded = this.inTransaction(() => {
+      const job = this.getCheckable(jobId);
+      const binding = job?.breakdown;
+      const plan = binding && this.getCheckable(binding.planId);
+      const sessions = new NeoTodoSessionRepository(this.db);
+      if (
+        !job ||
+        !plan ||
+        plan.updatedAt !== expectedPlanAt ||
+        neoWorkerKey(sessions.readRef(jobId)) !== neoWorkerKey(sender) ||
+        !needsPlanBreakdown(plan, this.listFamilyTodos(plan.askId))
+      )
+        return false;
+      for (const { id, title, instruction, doneWhen, check, named, dependsOn } of steps)
+        this.addTodo(
+          id,
+          plan.askId,
+          { title, instruction, doneWhen, check, named, dependsOn, approvedAt: now },
+          now
+        );
+      this.updateTodo(
+        job,
+        { state: 'done', finishedAt: now, evidence: 'Implementation steps recorded.' },
+        now
+      );
+      return true;
+    });
+    return this.notifyBreakdownChanges(recorded, false);
+  }
+
+  private notifyBreakdownChanges(written: boolean, targetChanged: boolean): boolean {
+    if (!written) return false;
+    this.changes?.notifyChange('neo_matters');
+    this.changes?.notifyChange('neo_todos');
+    if (targetChanged) this.changes?.notifyChange('neo_todo_sessions');
+    return true;
+  }
+
   private insertTodo(
     id: string,
     askId: string,
@@ -957,10 +1078,10 @@ export class NeoAskTodoRepository {
     this.db
       .prepare(
         `INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, instruction, named,
-           added_after_start, priority, depends_on, approved_at, produces_follow_up, plan, delivery_scope, desktop_apps, created_at, updated_at)
+           added_after_start, priority, depends_on, approved_at, produces_follow_up, plan, delivery_scope, desktop_apps, created_at, updated_at, breakdown_json)
          VALUES (?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM neo_todos WHERE matter_id = ?), ?, ?, ?, ?, ?,
            EXISTS (SELECT 1 FROM neo_todos WHERE matter_id = ? AND started_at IS NOT NULL), ?,
-           ?, ?, ?, ?, ?, ?, ?, ?)`
+           ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -980,7 +1101,8 @@ export class NeoAskTodoRepository {
         draft.plan ? (draft.deliveryScope ?? 'implementation') : null,
         draft.desktopScope?.length ? JSON.stringify(draft.desktopScope) : null,
         now,
-        now
+        now,
+        draft.breakdown ? JSON.stringify(draft.breakdown) : null
       );
     if (draft.dependsOn?.length) this.pruneQuestions(askId, now);
     this.touchAsk(askId, now, notify);
@@ -1155,17 +1277,18 @@ export class NeoAskTodoRepository {
     );
   }
 
-  listCheckable(stalledBefore?: number, queuedBefore?: number): NeoTodo[] {
+  listCheckable(stalledBefore?: number, queuedBefore?: number, breakdownOnly = false): NeoTodo[] {
     return (
       this.db
         .prepare(
           `${TODO_SELECT} WHERE state IN ('todo', 'doing', 'blocked')
              AND matter_id IN (SELECT id FROM neo_matters WHERE status = 'open')
+             AND ((?3 AND breakdown_json IS NOT NULL) OR (NOT ?3
              AND (?1 IS NULL OR (((state = 'blocked' AND blocked_by IN ('stalled', 'environment') AND updated_at <= ?1)
                OR (state = 'todo' AND created_at <= ?2 AND check_json IS NOT NULL AND COALESCE(TRIM(instruction), '') = ''))
-               AND matter_id IN (SELECT a.id FROM neo_matters a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))`
+               AND matter_id IN (SELECT a.id FROM neo_matters a JOIN sessions s ON s.id = a.session_id WHERE s.status = 'active')))))`
         )
-        .all(stalledBefore ?? null, queuedBefore ?? null) as TodoRow[]
+        .all(stalledBefore ?? null, queuedBefore ?? null, Number(breakdownOnly)) as TodoRow[]
     ).map((row) => toTodo(row));
   }
 
@@ -1177,6 +1300,10 @@ export class NeoAskTodoRepository {
       )
       .get(id) as TodoRow | null;
     return row ? toTodo(row) : null;
+  }
+
+  listLiveBreakdowns(): NeoTodo[] {
+    return this.listCheckable(undefined, undefined, true);
   }
 
   planFacts(
@@ -1794,6 +1921,7 @@ export const neoTodoReads = defineRepositoryOp(
     'doneTodoFacts',
     'askFacts',
     'listCheckable',
+    'listLiveBreakdowns',
     'listAwaitingNeoDecision',
     'listOpenAsks',
     'listTodosForAsks',
@@ -1813,5 +1941,5 @@ export const neoTodoWrites = defineRepositoryOp(
       super(db, undefined, undefined, undefined, changes);
     }
   },
-  ['commitState', 'retireCheckedQuestion']
+  ['commitState', 'retireCheckedQuestion', 'queueBreakdown', 'recordBreakdown']
 );
