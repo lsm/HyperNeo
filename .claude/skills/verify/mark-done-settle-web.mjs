@@ -44,8 +44,8 @@ try {
       await page.getByRole('menuitem', { name: markDone }).click();
       const message = await unfinished.getByRole('alert').innerText();
       assert.equal(message, chinese
-        ? '这个请求还有未完成的步骤：Review the draft、Send the report'
-        : 'This request still has unfinished steps: Review the draft, Send the report');
+        ? '该事项还有未完成的步骤：Review the draft、Send the report'
+        : 'This matter still has unfinished steps: Review the draft, Send the report');
       assert.equal(await unfinished.getAttribute('data-ask-state'), beforeState);
       await unfinished.getByRole('button', { name: actions }).click();
       await page.getByRole('menuitem', { name: markDone }).waitFor();
@@ -60,8 +60,8 @@ try {
         await page.getByRole('menuitem', { name: markDone }).click();
         const legacyMessage = await legacy.getByRole('alert').innerText();
         assert.equal(legacyMessage, chinese
-          ? '这个请求还有未完成的步骤：Unfinished stage'
-          : 'This request still has unfinished steps: Unfinished stage');
+          ? '该事项还有未完成的步骤：Unfinished stage'
+          : 'This matter still has unfinished steps: Unfinished stage');
         await legacy.screenshot({ path: `${run}/evidence/legacy-removed-${locale}.png` });
         evidence.refusals.at(-1).legacyMessage = legacyMessage;
       }
