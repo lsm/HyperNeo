@@ -8,7 +8,7 @@ import {
   createNeoTodoOperations,
   type NeoTodoControls,
 } from '../../../../src/lib/neo/todo-operations.ts';
-import type { NeoInputReads } from '../../../../src/lib/neo/input-ask.ts';
+import type { NeoInputReads } from '../../../../src/lib/neo/input-matter.ts';
 import { wireNeoTodoMutations } from '../../../../src/lib/neo/todo-mutation-operation.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createTodoCheckPacks } from '../../helpers/todo-check-packs.ts';

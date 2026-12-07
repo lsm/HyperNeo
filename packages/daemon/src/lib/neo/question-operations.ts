@@ -27,7 +27,7 @@ import { requireLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { isVisibleHomeProposal, requireHomePath } from './home/save.ts';
 import { TodoCheck, requireNeoOpenAsk } from './todo-operations.ts';
-import { noNeoInputReads, resolveNeoInputAsk, type NeoInputReads } from './input-ask.ts';
+import { noNeoInputReads, resolveNeoInputMatter, type NeoInputReads } from './input-matter.ts';
 import { ArtifactRefSchema } from '../artifacts/file-contracts.ts';
 import { readCardArtifactFacts, unverifiedCardArtifact } from './card-artifact-admission.ts';
 import { PublicHandoffReference } from '../handoffs/outbox.ts';
@@ -1080,15 +1080,15 @@ export function createNeoQuestionOperations(
           caller.source !== 'rpc'
         )
           return fail('not_owned: the tracked matter belongs to another session.');
-        const binding = await resolveNeoInputAsk(
+        const binding = await resolveNeoInputMatter(
           store,
           inputs,
           caller,
-          { ...input, ...scope, statesSourcePlan: true },
+          { ...input, matterId: scope?.askId ?? input.askId, statesSourcePlan: true },
           input.text
         );
         if ('reason' in binding) return binding;
-        if (scope && binding.value.askId !== scope.askId)
+        if (scope && binding.value.matterId !== scope.askId)
           return fail('ask_mismatch: the input belongs to a different matter than this approval.');
         return { value: { ...binding.value, todoId: scope?.todoId ?? input.todoId } };
       },
@@ -1096,7 +1096,7 @@ export function createNeoQuestionOperations(
       'binding'
     )
     .pipe(
-      (binding: Awaited<ReturnType<typeof resolveNeoInputAsk>> | { reason: QuestionReceipt }) =>
+      (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>> | { reason: QuestionReceipt }) =>
         'reason' in binding ? binding : { value: null },
       'binding',
       'result:outcome'
@@ -1105,10 +1105,10 @@ export function createNeoQuestionOperations(
       (
         input: z.infer<typeof Ask>,
         caller: OperationCaller,
-        binding: { value: { askId: string; todoId?: string } }
+        binding: { value: { matterId: string; todoId?: string } }
       ) => ({
         ...input,
-        askId: binding.value.askId,
+        askId: binding.value.matterId,
         todoId: binding.value.todoId,
         replyTo: input.replyTo?.filter((id) => receivedHumanInput(caller, id)),
       }),

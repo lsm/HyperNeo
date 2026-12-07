@@ -1,4 +1,4 @@
-import type { SessionReuseFacts } from '../../storage/repositories/neo-ask-input-worker.ts';
+import type { SessionReuseFacts } from '../../storage/repositories/neo-matter-input-worker.ts';
 import type { NeoPackPreferenceDeclaration } from './pack-contract.ts';
 
 export const SESSION_REUSE_VALUES = ['long_lived', 'per_ask', 'per_todo'] as const;

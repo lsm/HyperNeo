@@ -10,7 +10,7 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { OperationCaller, OperationDefinition } from '../operations/registry.ts';
 import { neoUserFolder } from './folder.ts';
-import { type NeoInputReads, resolveNeoInputAsk } from './input-ask.ts';
+import { type NeoInputReads, resolveNeoInputMatter } from './input-matter.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
 import type {
@@ -165,21 +165,21 @@ export function wireNeoTodoAdd(
     .input(['input', 'caller'])
     .pipe(
       (input: AddInput, caller: OperationCaller) =>
-        resolveNeoInputAsk(
+        resolveNeoInputMatter(
           store,
           inputs,
           caller,
-          { ...input, statesSourcePlan: true },
+          { ...input, matterId: input.askId, statesSourcePlan: true },
           input.title
         ),
       ['input', 'caller'],
       'binding'
     )
     .pipe(
-      async (binding: Awaited<ReturnType<typeof resolveNeoInputAsk>>, input: AddInput) =>
+      async (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>, input: AddInput) =>
         'reason' in binding
           ? binding
-          : requireNeoTodoAddAsk(await store.read('getAsk', binding.value.askId), !input.input),
+          : requireNeoTodoAddAsk(await store.read('getAsk', binding.value.matterId), !input.input),
       ['binding', 'input'],
       'result:outcome'
     )

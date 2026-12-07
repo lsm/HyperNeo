@@ -76,7 +76,7 @@ import {
 } from './session-watch.ts';
 import { findNeoSessionNotice } from './session-track.ts';
 import { createNeoQuestionOperations, StandaloneQuestionSchema } from './question-operations.ts';
-import type { NeoInputReads } from './input-ask.ts';
+import type { NeoInputReads } from './input-matter.ts';
 import {
   createNeoTodoOperations,
   TodoResult,

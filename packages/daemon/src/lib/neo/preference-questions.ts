@@ -4,7 +4,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import { neoAskInputReads } from '../../storage/repositories/neo-ask-input-worker.ts';
+import { neoMatterInputReads } from '../../storage/repositories/neo-matter-input-worker.ts';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { applyPackPreferenceAnswer } from '../../storage/repositories/pack-preference-answer.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
@@ -82,7 +82,7 @@ export function createPackPreferenceQuestions(
         const selected = language();
         const payload =
           input.alternatives && (!selected || selected === 'system')
-            ? await gatewayFor(db).call(neoAskInputReads, 'latestHumanContent')
+            ? await gatewayFor(db).call(neoMatterInputReads, 'latestHumanContent')
             : null;
         return cardLanguage(payload, selected);
       },
