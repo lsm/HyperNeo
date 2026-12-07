@@ -117,6 +117,7 @@ describe('SetupPage', () => {
     const invalid = openSetup(401);
     await invalid.findByText('This setup link is invalid or expired. Open a fresh setup link.');
     expect(invalid.queryByText(/already has an owner/)).toBeNull();
-    expect(invalid.getByLabelText('Pairing code')).toBeTruthy();
+    expect(await invalid.findByRole('button', { name: 'Request to join' })).toBeTruthy();
+    expect(invalid.queryByLabelText('Pairing code')).toBeNull();
   });
 });

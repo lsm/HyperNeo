@@ -68,7 +68,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function PairPage({ notice }: { notice?: string } = {}) {
+export function PairPage() {
   const [code, setCode] = useState(() => location.hash.slice(1));
   const [name, setName] = useState('Browser');
   const [state, setState] = useState<PairState>({ kind: 'idle' });
@@ -176,25 +176,10 @@ export function PairPage({ notice }: { notice?: string } = {}) {
           </div>
         ) : (
           <form class="space-y-4" onSubmit={pair}>
-            {notice && <p class="text-sm text-fg-muted">{notice}</p>}
-            <p class="text-sm text-fg-muted">
-              Enter the code from hyperneo pair or from a paired device.
-            </p>
             <p class="text-xs text-fg-muted">
               If pairing was interrupted after the code was used, check Devices on a paired device
               before making a new code.
             </p>
-            <FormField label="Pairing code">
-              <input
-                class={formControlClass(state.kind === 'failed')}
-                value={code}
-                disabled={busy}
-                autocomplete="off"
-                autocapitalize="characters"
-                spellcheck={false}
-                onInput={(event) => setCode(event.currentTarget.value)}
-              />
-            </FormField>
             <FormField label="Name for this browser">
               <input
                 class={formControlClass()}

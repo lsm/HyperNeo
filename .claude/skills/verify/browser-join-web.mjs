@@ -58,6 +58,7 @@ try {
   const page = await open(context);
   const request = page.getByRole('button', { name: 'Request to join', exact: true });
   await request.waitFor();
+  assert.equal(await page.getByRole('link', { name: 'Use a pairing code' }).count(), 0);
   await snap(page, 'request-to-join');
   const firstResponse = page.waitForResponse((response) => response.url().endsWith('/join/request'));
   await request.click();
@@ -65,6 +66,14 @@ try {
   await page.getByText(/run hyperneo open on the daemon/i).waitFor();
   pass('new daemon directs the first user to hyperneo open');
   await snap(page, 'first-device');
+
+  const invalid = await open(await browser.newContext(), '/setup#invalid-setup-link');
+  await invalid.getByText(/this setup link is invalid or expired/i).waitFor();
+  await invalid.getByRole('button', { name: 'Request to join', exact: true }).waitFor();
+  assert.equal(new URL(invalid.url()).hash, '');
+  assert.equal(await invalid.getByRole('textbox', { name: 'Pairing code' }).count(), 0);
+  pass('an invalid setup link shows its notice on the join page');
+  await snap(invalid, 'invalid-setup');
 
   const owner = await browser.newContext();
   setupToken = readFileSync(`${run}/data/setup-token`, 'utf8').trim();
@@ -229,9 +238,21 @@ try {
   pass('remote HTTP offers HTTPS and SSH instructions without making a request');
   await snap(httpPage, 'http-notice');
 
-  const legacy = await open(await browser.newContext(), '/pair#EXAMPLE');
-  assert.equal(await legacy.getByRole('textbox', { name: 'Pairing code' }).inputValue(), 'EXAMPLE');
-  pass('existing pairing code links still open the code form');
+  const codeLinkContext = await browser.newContext();
+  const oldEntry = await open(codeLinkContext, '/pair?code');
+  await oldEntry.getByRole('button', { name: 'Request to join', exact: true }).waitFor();
+  assert.equal(await oldEntry.getByRole('textbox', { name: 'Pairing code' }).count(), 0);
+  pass('the old code-entry URL opens the join page without a code field');
+  await snap(oldEntry, 'old-code-entry');
+
+  const linked = await open(codeLinkContext, '/pair#ZZZZZZZZZZ');
+  const confirm = linked.getByRole('button', { name: 'Pair this browser' });
+  await confirm.waitFor();
+  assert.equal(await linked.getByRole('textbox', { name: 'Pairing code' }).count(), 0);
+  await confirm.click();
+  await linked.getByText(/that code is wrong or expired/i).waitFor();
+  assert.equal(new URL(linked.url()).hash, '');
+  pass('a pairing link uses its embedded code without showing a code field');
 } catch (error) {
   console.error(setupToken ? String(error).replaceAll(setupToken, '[setup token]') : String(error));
   process.exitCode = 1;

@@ -140,9 +140,6 @@ export function BrowserJoinPage({ setupNotice }: { setupNotice?: string }) {
                 {outcome ? 'Request again' : 'Request to join'}
               </Button>
             )}
-            <a class="text-sm font-medium text-accent hover:underline" href="/pair?code">
-              Use a pairing code
-            </a>
           </>
         )}
       </div>

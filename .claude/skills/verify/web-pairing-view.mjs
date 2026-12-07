@@ -10,8 +10,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const base = `http://127.0.0.1:${port}`;
 const width = mode === 'paired' ? 1280 : 390;
 const browser = await chromium.launch({ headless: true });
-const shot = (page, name, mask = []) =>
-  page.screenshot({ path: `${run}/evidence/${name}-${width}.png`, mask });
+const shot = (page, name) => page.screenshot({ path: `${run}/evidence/${name}-${width}.png` });
 try {
   const context = await browser.newContext({ viewport: { width, height: mode === 'paired' ? 800 : 760 } });
   const page = await context.newPage();
@@ -44,7 +43,7 @@ try {
     result.appUrl = page.url();
   } else {
     result.awaiting = await page.getByText('Waiting for Allow on a paired phone or browser.', { exact: false }).innerText();
-    await shot(page, 'awaiting', [page.getByLabel('Pairing code')]);
+    await shot(page, 'awaiting');
   }
   writeFileSync(`${run}/evidence/web-pairing-${mode}.json`, JSON.stringify({ wrong, ...result }, null, 2));
   console.log(JSON.stringify({ mode, width, wrong, ...result }));
