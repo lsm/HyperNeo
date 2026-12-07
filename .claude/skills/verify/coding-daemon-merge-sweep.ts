@@ -229,7 +229,21 @@ try{
    const outside = await send('worker-1', [{ ...draft, after: [2] }], 'Dependency outside the draft');
    assert.deepEqual(outside, { kind: 'rejected', reason: 'invalid_plan_step_dependencies' });
    const next = 'b'.repeat(40);
-   publish({ pr: { ...pr, headRefOid: next }, reviews: [[{ ...review, commit_id: next }]] });
+   const gateway = app.db.gateway;
+   const call = gateway.call;
+   gateway.call = (async (...args: Parameters<typeof call>) => {
+     if (args[0].name === 'neo.todoWrites' && args[1] === 'recordBreakdown') {
+       publish({ pr: { ...pr, headRefOid: next }, reviews: [[{ ...review, commit_id: next }]] });
+       await runSweep();
+       assert.equal(ledger.list()[0]?.head, next);
+     }
+     return call.apply(gateway, args);
+   }) as typeof call;
+   const raced = await send('worker-1', [draft], 'Head moved during recording').finally(() => {
+     gateway.call = call;
+   });
+   assert.equal(raced.kind, 'rejected', 'reject the draft when the head moves before commit');
+   assert.deepEqual((await read()).map(({ id, state }) => [id, state]), before.map(({ id, state }) => [id, state]));
    const stale = await send('worker-1', [draft], 'Stale draft');
    assert.deepEqual(stale, { kind: 'rejected', reason: 'breakdown_revision_changed' });
    await runSweep();
@@ -301,7 +315,7 @@ try{
    await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), final.map(({ id }) => id));
    assert.equal(starts.length, 2);
-   evidence.breakdown = { starts, stops, invalid, outside, stale, duplicate, receipt, cliExit, build, verify, oldListenerClosed: closed, restarted: true };
+   evidence.breakdown = { starts, stops, invalid, outside, raced, stale, duplicate, receipt, cliExit, build, verify, oldListenerClosed: closed, restarted: true };
    evidence.verified = true;
  } else if (process.argv.includes('label-invalidation-race')) {
    rejectSignoff = false;

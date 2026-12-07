@@ -93,8 +93,9 @@ log for zero merge commands from this journey.
 Run the same helper with `plan-breakdown` to verify the automatic breakdown of
 an implementation plan. The design still needs sign-off when the worker starts.
 Replaying the sweep and restarting the daemon with the same database preserve
-one job. A moved head rejects the old worker's report, stops that worker and
-starts one worker for the new head. Cyclic drafts and drafts with invalid
+one job. A moved head rejects the old worker's report even if the ledger changes
+after readiness was read. The next sweep stops the old worker and starts one
+worker for the new head. Cyclic drafts and drafts with invalid
 completion checks or duplicate PR claims are refused in full. A valid draft derives its completion
 criteria from the pack, records its dependencies and finishes the breakdown
 while the design is open. The replacement worker submits the valid draft
