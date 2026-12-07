@@ -853,7 +853,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const cursorState = cursorDesktopStatePath(homedir());
   const cursorDesktop = createCursorDesktopDiscovery(
     (query) => context.deps.db.readCursorDesktopAsync({ statePath: cursorState, query }),
-    machine
+    machine,
+    homedir()
   );
   const adapters = [
     createHyperneoAdapter({
@@ -1261,7 +1262,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     after: number,
     cursor?: WorkTurnPage['nextCursor']
   ) => {
-    const desktopHistory = existsSync(antigravityDesktopState) ? [antigravityDesktop] : [];
+    const desktopHistory = [
+      ...(existsSync(antigravityDesktopState) ? [antigravityDesktop] : []),
+      ...(existsSync(cursorState) ? [cursorDesktop] : []),
+    ];
     for (const adapter of [...adapters, ...copilot(), ...desktopHistory]) {
       const page = await adapter.readTurns?.(sessionId, around, before, after, cursor);
       if (page) return page;
