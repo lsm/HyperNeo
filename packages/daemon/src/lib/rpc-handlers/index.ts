@@ -41,7 +41,7 @@ import type { SpaceRpc, SpaceRpcFactory } from './space-rpc.ts';
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { neoUserFolder } from '../neo/folder.ts';
 import { createNeoService, neoPacksExtension } from '../neo/packs/runtime.ts';
-import type { OperationRegistry } from '../operations/registry.ts';
+import type { OperationDefinition, OperationRegistry } from '../operations/registry.ts';
 import { createDaemonExtensionsOperation, type DaemonExtensions } from '../extensions/contract.ts';
 import { refreshNeoDriverWork, scheduleDriverRefresh } from '../neo/driver-refresh.ts';
 import { NEO_PACK_SWEEP, schedulePackSweep, sweepNeoPacks } from '../neo/pack-sweep.ts';
@@ -142,6 +142,7 @@ import type { ExternalEventExtensionContext } from '../external-events/types.ts'
 export interface RPCHandlerDependencies {
   admitCodexWork?: <T>(send: () => Promise<T>) => Promise<T>;
   codexSetup?: ReturnType<typeof createCodexSetup>;
+  setupLinkOperation?: OperationDefinition;
   extensions: DaemonExtensions;
   watchSessionRepo?: (owner: string, repo: string) => Promise<string | null>;
   messageHub: MessageHub;
@@ -551,6 +552,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
   };
   const familyOperations = [
     createCodexSetupOperation(deps.codexSetup),
+    ...(deps.setupLinkOperation ? [deps.setupLinkOperation] : []),
     createSessionToolActivationOperation({
       write: persistToolPreferences,
       exclusive: exclusiveToolPreferences,
