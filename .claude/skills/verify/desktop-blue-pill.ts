@@ -34,7 +34,7 @@ const startDaemon = () => createDaemonApp({
 });
 let app = await startDaemon();
 const mode = process.argv.at(-2);
-assert(mode && ['turn-end', 'restart-before', 'restart-after', 'missing', 'interrupt', 'reset', 'notice', 'gate'].includes(mode));
+assert(mode && ['turn-end', 'restart-before', 'restart-after', 'missing', 'interrupt', 'reset', 'notice', 'gate', 'early-gate'].includes(mode));
 
 const model = 'blue-pill-proof';
 const task = 'Inspect the support queue window for the red badge.';
@@ -42,7 +42,10 @@ const note = 'The queue opened. Check the lower pane for the badge next.';
 const heading = 'Handoff from your earlier context';
 const notice = 'Context is 70% full. Finish the step you are on, then call `blue_pill` with a handoff note (task, where you got to, next step) and end your turn.';
 const denial = 'Context is nearly full. Call blue_pill with your handoff (task, progress, next step) before any other tool.';
-const thresholdMode = mode === 'notice' || mode === 'gate';
+const earlyGate = mode === 'early-gate';
+const thresholdMode = mode === 'notice' || mode === 'gate' || earlyGate;
+const contextWindow = earlyGate ? 80_000 : 200_000;
+const originalTaskTokens = earlyGate ? 30_000 : mode === 'notice' ? 141_000 : 155_000;
 const probe = 'BLUE_PILL_PROBE_ABOVE_GATE';
 const listSchedules = 'mcp__desktop__schedule_self_list';
 const thresholdResults: string[] = [];
@@ -63,7 +66,7 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, async f
     const payload = await request.text();
     const originalTask = thresholdMode && payload.includes(task) && !payload.includes(heading);
     if (originalTask && mode === 'notice') await dispatchCommitted.promise;
-    const inputTokens = originalTask ? (mode === 'notice' ? 141_000 : 155_000) : 20;
+    const inputTokens = originalTask ? originalTaskTokens : 20;
     return Response.json({ input_tokens: inputTokens });
   }
   if (!path.endsWith('/messages')) return Response.json({});
@@ -154,7 +157,7 @@ try {
   await transport.connect();
   await hub.request('customEndpoints.add', { endpoint: {
     id: model, name: 'Synthetic local endpoint', type: 'anthropic-messages',
-    baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id: model, name: 'Synthetic local model', capabilities: { toolUse: true, maxContextTokens: 200_000 } }],
+    baseUrl: `http://127.0.0.1:${mock.port}`, models: [{ id: model, name: 'Synthetic local model', capabilities: { toolUse: true, maxContextTokens: contextWindow } }],
   } });
   await hub.request('models.list', { forceRefresh: true });
   await hub.request('settings.global.update', { updates: {
@@ -236,11 +239,12 @@ try {
       assert.match(allowed, /schedules/);
     } else {
       evidence.gateUsage = await until('reported gate-level usage', () =>
-        sample(({ totalUsed, sdkAutoCompactThreshold }) =>
+        sample(({ totalUsed, totalCapacity, sdkAutoCompactThreshold }) =>
           sdkAutoCompactThreshold !== undefined &&
           totalUsed >= sdkAutoCompactThreshold - 20_000 &&
           totalUsed < sdkAutoCompactThreshold &&
-          totalUsed < 170_000
+          totalCapacity === contextWindow &&
+          totalUsed < contextWindow * (earlyGate ? 0.7 : 0.85)
         )
       );
       const trigger = await hub.request<{ messageId: string }>('message.send', {
@@ -337,7 +341,7 @@ try {
       const notices = modelLog.filter(({ last }) => last.includes(notice)).length;
       assert.equal(notices, mode === 'notice' ? 1 : 0);
       assert(!compacted.has(worker.id), 'desktop worker compacted during the threshold journey');
-      console.log(`desktop-blue-pill threshold mode=${mode} notices=${notices} denied=${mode === 'gate' ? 1 : 0} fresh_allowed=1 compact=0`);
+      console.log(`desktop-blue-pill threshold mode=${mode} notices=${notices} denied=${mode === 'notice' ? 0 : 1} fresh_allowed=1 compact=0`);
     }
     const recoveredTodos = new NeoTodoSessionRepository(app.db.getDatabase());
     assert.equal(recoveredTodos.readRef(todoId)?.id, worker.id);

@@ -71,6 +71,20 @@ describe('decideContextBudgetCompaction', () => {
     ).toMatchObject({ action: 'none' });
   });
 
+  test('the fixed desktop reserve can gate an empty context before the notice', () => {
+    expect(
+      decideContextBudgetCompaction(
+        baseInput({
+          desktop: true,
+          noticed: false,
+          totalUsed: 0,
+          configuredWindow: 16_000,
+          autoCompactThreshold: 14_400,
+        })
+      )
+    ).toMatchObject({ action: 'gate' });
+  });
+
   test('no valid window short-circuits every downstream arm', () => {
     for (const configuredWindow of [undefined, 0, -1, Number.NaN]) {
       expect(
