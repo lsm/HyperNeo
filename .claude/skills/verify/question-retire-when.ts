@@ -158,8 +158,21 @@ try {
     tracking.record(waiting.id, [{ ...pr, blockers: [] }], at + 3);
     assert.match((await rpc('neo.question.ask', input)).reason ?? '', /merge_card_ambiguous/);
     tracking.record(waiting.id, [], at + 4);
-    tracking.stageFacts.observeHead(url, 'b'.repeat(40), at + 5);
+    const nextHead = 'b'.repeat(40);
+    tracking.record(tracked.id, [{ ...pr, head: nextHead, blockers: [] }], at + 5);
     assert.match((await rpc('neo.question.ask', input)).reason ?? '', /merge_card_untracked/);
+    const staleAnswer = await rpc('neo.question.answer', { questionId: newCard.question.id, answer: 'Merge' });
+    assert.equal(staleAnswer.ok, false, 'the old Merge button must refuse after a push');
+    assert.match(staleAnswer.reason ?? '', /question_superseded/);
+    const expired = await rpc('neo.question.get', { questionId: newCard.question.id });
+    assert.equal(expired.question?.state, 'retired');
+    assert.equal(expired.question?.answer, null);
+    assert.equal(expired.answeredByHuman, false);
+    const atNextHead = await rpc('neo.question.ask', {
+      ...input, replaces: newCard.question.id, retireWhen: { ...retireWhen, params: { urls: [url], head: nextHead } },
+    });
+    assert.equal(atNextHead.question?.askId, 'merge');
+    assert.equal(atNextHead.question?.state, 'open');
     console.log('PASS: two foreign scopes corrected, missing, wrong, stale and ambiguous heads refused, one human discard recorded and one replacement opened. The merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
