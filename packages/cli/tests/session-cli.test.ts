@@ -56,6 +56,25 @@ describe('hyperneo send, question and build', () => {
     ])
       expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
   });
+  test('send --breakdown submits a done report with structured steps', () => {
+    const steps = [{ title: 'Build', instruction: 'Update the reader', after: [] }];
+    const json = JSON.stringify(steps);
+    expect(
+      planSessionCommand(['send', 'neo:root', '--breakdown', json, 'Drafted.'], 'worker')
+    ).toEqual({
+      value: {
+        name: 'message.send',
+        input: { to: 'neo:root', text: 'Drafted.', kind: 'done', steps },
+      },
+    });
+    for (const args of [
+      ['--breakdown', 'invalid JSON', 'Drafted.'],
+      ['--breakdown', '[]', 'Drafted.'],
+      ['--breakdown', json],
+      ['--kind', 'done', '--breakdown', json, 'Drafted.'],
+    ])
+      expect(planSessionCommand(['send', 'neo:root', ...args], 'worker')).toHaveProperty('reason');
+  });
   test('a misplaced --from flag fails instead of silently becoming report text', () => {
     for (const args of [
       ['send', 'neo:root', '--kind', 'done', '--from', 'copilot-cli:w1', 'shipped'],

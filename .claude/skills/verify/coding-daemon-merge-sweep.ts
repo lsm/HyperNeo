@@ -168,8 +168,9 @@ try{
      if (entry.name === 'work.start') return { ...entry, execute: async (input: Record<string, unknown>) => {
        const id = String(input.todoId);
        starts.push({ id, message: String(input.message) });
-       const ref = { adapter: 'hyperneo', id: `worker-${starts.length}` };
-       workerDb.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic breakdown worker',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(ref.id, run);
+       const ref = { adapter: starts.length === 1 ? 'hyperneo' : 'codex-desktop', id: `worker-${starts.length}` };
+       if (ref.adapter === 'hyperneo')
+         workerDb.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic breakdown worker',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(ref.id, run);
        return { ok: true, value: { ref, place, title: 'Draft steps', status: 'running', lastActivityAt: Date.now() } };
      } };
      if (entry.name === 'work.status') return { ...entry, execute: async (input: { ref: { id: string } }) =>
@@ -264,13 +265,23 @@ try{
      [{ ...draft.check, kind: 'unknown' }, /^check_unsupported:/],
      [{ ...draft.check, params: { urls: ['invalid'] } }, /^check_refused: pr_merged_invalid_urls:/],
    ] as const) {
-     const refused = await send('worker-2', [draft, { ...draft, check, after: [0] }], String(reason));
+     const refused = await send('codex-desktop:worker-2', [draft, { ...draft, check, after: [0] }], String(reason));
      assert.equal(refused.kind, 'rejected', 'reject a draft with an invalid completion check');
      assert.match(refused.reason, reason);
    }
    assert.deepEqual((await read()).map(({ id, state }) => [id, state]), beforeReport.map(({ id, state }) => [id, state]));
-   const receipt = await send('worker-2', [draft, { ...draft, title: 'Verify expiry', after: [0] }]);
-   assert.deepEqual(receipt, { kind: 'recorded', todoId: replaced.id });
+   const cli = Bun.spawn([
+     process.execPath, 'packages/cli/main.ts', 'send', root, '--from', 'codex-desktop:worker-2',
+     '--breakdown', JSON.stringify([draft, { ...draft, title: 'Verify expiry', after: [0] }]),
+     'Drafted implementation steps',
+   ], { stdout: 'pipe', stderr: 'pipe' });
+   const [cliExit, stdout, stderr] = await Promise.all([
+     cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text(),
+   ]);
+   assert.equal(cliExit, 0, stderr);
+   const receipt = JSON.parse(stdout);
+   assert.deepEqual(receipt, { kind: 'recorded', todoId: replaced.id }, 'the CLI must record structured steps');
+   assert.match(starts[1].message, /hyperneo send <neo> --breakdown/);
    const final = await read();
    const build = final.find((todo) => todo.title === draft.title);
    const verify = final.find((todo) => todo.title === 'Verify expiry');
@@ -284,7 +295,7 @@ try{
    await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), final.map(({ id }) => id));
    assert.equal(starts.length, 2);
-   evidence.breakdown = { starts, stops, invalid, outside, stale, receipt, build, verify, oldListenerClosed: closed, restarted: true };
+   evidence.breakdown = { starts, stops, invalid, outside, stale, receipt, cliExit, build, verify, oldListenerClosed: closed, restarted: true };
    evidence.verified = true;
  } else if (process.argv.includes('label-invalidation-race')) {
    rejectSignoff = false;
