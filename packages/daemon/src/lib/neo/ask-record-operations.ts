@@ -141,17 +141,17 @@ export function requireNeoAskProject(
   };
 }
 
-export function neoAskMatterRefusal(
+export function neoMatterKeyRefusal(
   draft: Pick<NeoAsk, 'title' | 'request' | 'projectId'>,
   open: readonly Pick<NeoAsk, 'id' | 'title' | 'request' | 'projectId' | 'createdAt'>[],
-  packs: readonly Pick<NeoPack, 'matter'>[]
+  packs: readonly Pick<NeoPack, 'matterKey'>[]
 ): string | null {
-  const matter = (ask: Pick<NeoAsk, 'title' | 'request' | 'projectId'>) =>
-    packs.map((pack) => pack.matter?.(ask)).find(Boolean) ?? null;
-  const key = matter(draft);
+  const matterKey = (matter: Pick<NeoAsk, 'title' | 'request' | 'projectId'>) =>
+    packs.map((pack) => pack.matterKey?.(matter)).find(Boolean) ?? null;
+  const key = matterKey(draft);
   const first = key
     ? open
-        .filter((ask) => matter(ask) === key)
+        .filter((matter) => matterKey(matter) === key)
         .sort((left, right) => left.createdAt - right.createdAt)[0]
     : null;
   return first
@@ -359,7 +359,7 @@ export function createNeoAskRecordOperations(
           };
         const taken = current
           ? null
-          : neoAskMatterRefusal(
+          : neoMatterKeyRefusal(
               { ...input, projectId },
               store.listOpenAsks().filter((ask) => ask.sessionId === sessionId),
               policies
