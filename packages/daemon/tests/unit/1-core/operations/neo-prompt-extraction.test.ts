@@ -61,7 +61,7 @@ const extractedToolDescriptions = {
     'neo.snapshot',
     'neo.project.save',
   ],
-  'ask-entries.ts': ['neo.ask.doneTodos', 'neo.ask.read'],
+  'matter-entries.ts': ['neo.ask.doneTodos', 'neo.ask.read'],
   'ask-record-operations.ts': [
     'neo.ask.propose',
     'neo.ask.outcome',

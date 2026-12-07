@@ -311,7 +311,7 @@ describe('human-approved standing rules', () => {
       );
 
     test.each(['ask', 'unknown-ask', undefined])('whatever askId says (%s)', async (askId) => {
-      service.todos.setAskTopic('ask', '研究', 2);
+      service.todos.setMatterTopic('ask', '研究', 2);
       addTodo('ask');
       const before = service.todos.getAsk('ask');
       const questionId = await ask('own-ask', askId ? { askId } : {});

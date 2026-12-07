@@ -116,9 +116,9 @@ try {
   const cards = await gateway.call(neoTodoReads, 'snapshot', undefined, 50);
   const page = await gateway.call(neoTodoReads, 'doneTodoFacts', 'bun-read-missing');
   const checks = await gateway.call(neoTodoReads, 'listCheckable');
-  assert(Array.isArray(cards.asks));
+  assert(Array.isArray(cards.matters));
   assert(cards.facts.links instanceof Map);
-  assert.equal(page.ask, null);
+  assert.equal(page.matter, null);
   assert.deepEqual(page.todos, []);
   assert(Array.isArray(checks));
   evidence.readerSnapshots = true;

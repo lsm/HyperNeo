@@ -10,7 +10,7 @@ import type {
   NeoTodoEntry,
 } from '@hyperneo/shared/types/neo-ask';
 import { neoOptionLabels } from '@hyperneo/shared/types/neo-ask';
-import { NeoTopicLabelSchema } from './ask-topic.ts';
+import { NeoTopicLabelSchema } from './matter-topic.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
@@ -104,14 +104,14 @@ export function neoTodoStatusLine(
   return coded(todo.report ? 'todo.reportedDone' : 'todo.done');
 }
 
-export function neoAskEntryState(
-  ask: NeoAsk,
+export function neoMatterEntryState(
+  matter: NeoAsk,
   todos: readonly NeoTodo[],
   questions: readonly NeoQuestion[],
   cards: readonly NeoQuestion[] = questions
 ): NeoAskEntryState {
-  if (ask.status === 'dropped') return 'dropped';
-  if (ask.status === 'done') return 'done';
+  if (matter.status === 'dropped') return 'dropped';
+  if (matter.status === 'done') return 'done';
   const unheld = cards.filter((card) => !card.heldAt);
   if (
     questions.some((question) => question.state === 'open' && !question.heldAt) ||
@@ -153,7 +153,7 @@ export function neoWorkCounts(
 export const NEO_DONE_TODOS_SHOWN = 3;
 const NEO_QUESTION_DOCUMENT_PREVIEW_CHARS = 2000;
 
-export function summarizeNeoAskEntry(entry: NeoAskEntry): NeoAskEntry {
+export function summarizeNeoMatterEntry(entry: NeoAskEntry): NeoAskEntry {
   const line = (text: string) => text.split(/\r?\n/, 1)[0].slice(0, 200);
   return {
     ...entry,
@@ -219,7 +219,7 @@ function neoTodoListOrder<T extends NeoTodo>(todos: readonly T[]): T[] {
   return [...todos].sort((a, b) => NEO_TODO_LIST_ORDER[a.state] - NEO_TODO_LIST_ORDER[b.state]);
 }
 
-export function neoSnapshotAskEntries(
+export function neoSnapshotMatterEntries(
   entries: readonly NeoAskEntry[],
   doneTodosShown = NEO_DONE_TODOS_SHOWN
 ): {
@@ -265,19 +265,19 @@ function projectNeoTodoEntries(
   }));
 }
 
-export function projectNeoAskEntries(
-  asks: readonly NeoAsk[],
+export function projectNeoMatterEntries(
+  matters: readonly NeoAsk[],
   facts: ReturnType<NeoAskTodoRepository['snapshot']>['facts'],
   packs: readonly NeoPack[]
 ): NeoAskEntry[] {
-  if (!asks.length) return [];
+  if (!matters.length) return [];
   const { todos: allTodos, questions: allQuestions, links } = facts;
-  return asks.map((ask) => {
-    const todos = allTodos.filter((todo) => todo.askId === ask.id);
-    const questions = allQuestions.filter((question) => question.askId === ask.id);
+  return matters.map((matter) => {
+    const todos = allTodos.filter((todo) => todo.askId === matter.id);
+    const questions = allQuestions.filter((question) => question.askId === matter.id);
     return {
-      ask,
-      state: neoAskEntryState(ask, todos, questions, allQuestions),
+      ask: matter,
+      state: neoMatterEntryState(matter, todos, questions, allQuestions),
       todos: projectNeoTodoEntries(neoTodoListOrder(todos), todos, links, packs, questions),
       doneCount: todos.filter((todo) => todo.state === 'done').length,
       questions: questions.map((card) => {
@@ -303,7 +303,7 @@ const NeoTodoEntrySchema = NeoTodoSchema.extend({
   remoteLink: Nullable,
 });
 
-export const NeoAskEntrySchema = z.object({
+export const NeoMatterEntrySchema = z.object({
   summary: z
     .object({
       todoCount: z.number(),
@@ -353,8 +353,10 @@ const DoneTodos = z.object({
 type Rejection = { ok: false; reason: string };
 type DonePage = { ok: true; todos: NeoTodoEntry[]; doneCount: number; nextOffset: number | null };
 
-export function requireNeoAskFound(ask: NeoAsk | null): { value: NeoAsk } | { reason: Rejection } {
-  return ask ? { value: ask } : { reason: { ok: false, reason: 'not_found: no such ask.' } };
+export function requireNeoMatterFound(
+  matter: NeoAsk | null
+): { value: NeoAsk } | { reason: Rejection } {
+  return matter ? { value: matter } : { reason: { ok: false, reason: 'not_found: no such ask.' } };
 }
 
 export function pageNeoDoneTodos(
@@ -386,7 +388,8 @@ export function createNeoDoneTodosOperations(
       'facts'
     )
     .pipe(
-      (facts: ReturnType<NeoAskTodoRepository['doneTodoFacts']>) => requireNeoAskFound(facts.ask),
+      (facts: ReturnType<NeoAskTodoRepository['doneTodoFacts']>) =>
+        requireNeoMatterFound(facts.matter),
       'facts',
       'result:outcome'
     )
@@ -450,7 +453,7 @@ export function createNeoDoneTodosOperations(
   ] as const;
 }
 
-export function createNeoAskReadOperations(
+export function createNeoMatterReadOperations(
   store: NeoAskTodoRepository,
   packs: () => readonly NeoPack[],
   admit: (caller: OperationCaller) => { value: OperationCaller } | { reason: Rejection },
@@ -466,15 +469,21 @@ export function createNeoAskReadOperations(
   const read = (superpipe({})('neo.matter.read') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admit, 'caller', 'result:outcome')
-    .pipe((input: z.infer<typeof inputSchema>) => store.read('askFacts', input), 'input', 'facts')
     .pipe(
-      (facts: ReturnType<NeoAskTodoRepository['askFacts']>) => requireNeoAskFound(facts.ask),
+      ({ askId: matterId, ...input }: z.infer<typeof inputSchema>) =>
+        store.read('matterFacts', { ...input, matterId }),
+      'input',
+      'facts'
+    )
+    .pipe(
+      (facts: ReturnType<NeoAskTodoRepository['matterFacts']>) =>
+        requireNeoMatterFound(facts.matter),
       'facts',
       'result:outcome'
     )
     .pipe(
-      async (facts: ReturnType<NeoAskTodoRepository['askFacts']>) => {
-        const entry = projectNeoAskEntries([facts.ask!], facts, packs())[0]!;
+      async (facts: ReturnType<NeoAskTodoRepository['matterFacts']>) => {
+        const entry = projectNeoMatterEntries([facts.matter!], facts, packs())[0]!;
         return { ok: true as const, entry: { ...entry, todos: await project(entry.todos) } };
       },
       'facts',
@@ -506,7 +515,7 @@ export function createNeoAskReadOperations(
       z.object({ ok: z.literal(false), reason: z.string() }),
       z.object({
         ok: z.literal(true),
-        entry: NeoAskEntrySchema.extend({
+        entry: NeoMatterEntrySchema.extend({
           todos: z.array(z.union([NeoTodoEntrySchema, TodoLine])),
         }),
       }),

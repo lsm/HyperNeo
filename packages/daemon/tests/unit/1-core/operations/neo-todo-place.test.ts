@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { neoWorkCounts, projectNeoAskEntries } from '../../../../src/lib/neo/ask-entries.ts';
+import { neoWorkCounts, projectNeoMatterEntries } from '../../../../src/lib/neo/matter-entries.ts';
 import { neoTodoStartRefusal } from '../../../../src/lib/neo/todo-start-gate.ts';
 import { decideNeoTodoNudge } from '../../../../src/lib/neo/nudge.ts';
 import {
@@ -105,7 +105,7 @@ describe('todo place and nudge admission', () => {
       );
       return {
         place: neoTodoPlace(step, store.todoCards(step)),
-        section: projectNeoAskEntries(snapshot.asks, snapshot.facts, [])[0]?.state,
+        section: projectNeoMatterEntries(snapshot.matters, snapshot.facts, [])[0]?.state,
         nudged: !!nudge?.plan && sessions.claimNudge(facts, nudge.next),
       };
     };
@@ -116,7 +116,7 @@ describe('todo place and nudge admission', () => {
   });
 });
 
-describe('projectNeoAskEntries', () => {
+describe('projectNeoMatterEntries', () => {
   test('the sections, the counts and the runner agree on a child todo that a parent card covers', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
@@ -178,10 +178,10 @@ describe('projectNeoAskEntries', () => {
     const facts = () => {
       const snapshot = store.snapshot(undefined, 10, true);
       const step = store.getTodo('step')!;
-      const detail = store.askFacts({ askId: 'child' });
+      const detail = store.matterFacts({ matterId: 'child' });
       return {
-        detail: projectNeoAskEntries([detail.ask!], detail, [])[0],
-        section: projectNeoAskEntries(snapshot.asks, snapshot.facts, []).find(
+        detail: projectNeoMatterEntries([detail.matter!], detail, [])[0],
+        section: projectNeoMatterEntries(snapshot.matters, snapshot.facts, []).find(
           (entry) => entry.ask.id === 'child'
         )?.state,
         needsYou: neoWorkCounts(

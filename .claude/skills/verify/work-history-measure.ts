@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
-import { projectNeoAskEntries, neoSnapshotAskEntries, summarizeNeoAskEntry } from '../../../packages/daemon/src/lib/neo/ask-entries.ts';
+import { projectNeoMatterEntries, neoSnapshotMatterEntries, summarizeNeoMatterEntry } from '../../../packages/daemon/src/lib/neo/matter-entries.ts';
 
 const [source, destination] = process.argv.slice(2);
 if (!source || !destination) throw new Error('Pass a read-only source database and evidence JSON destination.');
@@ -11,7 +11,7 @@ try {
   const repository = new NeoAskTodoRepository(db);
   const retained = repository.snapshot(undefined, 10, true);
   const raw = repository.snapshot(undefined, Number.MAX_SAFE_INTEGER);
-  const all = neoSnapshotAskEntries(projectNeoAskEntries(raw.asks, raw.facts, []), 20).todoAsks;
+  const all = neoSnapshotMatterEntries(projectNeoMatterEntries(raw.matters, raw.facts, []), 20).todoAsks;
   const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
   const tally = (entries: typeof all) => ({
     asks: entries.length,
@@ -33,10 +33,10 @@ try {
     method: 'Read-only DB, production repository and card projection with no domain pack, RPC done-todo limit 20. Bytes cover todoAsks only, not the full live RPC snapshot or worker/pack enrichment.',
     all: tally(all),
     currentTop50: tally(before),
-    currentTop50Summaries: tally(before.map(summarizeNeoAskEntry)),
-    retainedSummaries: tally(neoSnapshotAskEntries(projectNeoAskEntries(
-      retained.asks, retained.facts, []
-    ), 20).todoAsks.map(summarizeNeoAskEntry)),
+    currentTop50Summaries: tally(before.map(summarizeNeoMatterEntry)),
+    retainedSummaries: tally(neoSnapshotMatterEntries(projectNeoMatterEntries(
+      retained.matters, retained.facts, []
+    ), 20).todoAsks.map(summarizeNeoMatterEntry)),
     open: tally(open),
     candidate24Hours: tally(all.filter(entry => protectedEntry(entry) || (entry.ask.settledAt ?? entry.ask.updatedAt) >= cutoff)),
     candidateMostRecent5: tally([...all.filter(protectedEntry), ...all.filter(entry => !protectedEntry(entry)).slice(0, 5)]),

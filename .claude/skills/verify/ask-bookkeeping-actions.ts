@@ -10,7 +10,7 @@ import { recordOperationRefusal } from '../../../packages/daemon/src/storage/rep
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { createNeoAskRecordOperations } from '../../../packages/daemon/src/lib/neo/ask-record-operations.ts';
 import { createNeoWorkerQuestionWriter, createNeoQuestionOperations } from '../../../packages/daemon/src/lib/neo/question-operations.ts';
-import { createNeoAskReadOperations, createNeoDoneTodosOperations, createNeoTodoReadOperation } from '../../../packages/daemon/src/lib/neo/ask-entries.ts';
+import { createNeoMatterReadOperations, createNeoDoneTodosOperations, createNeoTodoReadOperation } from '../../../packages/daemon/src/lib/neo/matter-entries.ts';
 import { createOperationRegistry, type OperationCaller, type OperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createDiscoveryOperations } from '../../../packages/daemon/src/lib/operations/discovery.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
@@ -54,7 +54,7 @@ for (const phase of ['initial', 'reopen']) {
 ),
       ...createNeoQuestionOperations(store, unexpected),
       ...createNeoTodoOperations(store, sessions, controls, () => packs, () => null),
-      ...createNeoAskReadOperations(store, () => [], admit, project),
+      ...createNeoMatterReadOperations(store, () => [], admit, project),
       ...createNeoDoneTodosOperations(store, sessions, () => [], admit, project),
       createNeoTodoReadOperation(store, sessions, admit, project),
     ]);

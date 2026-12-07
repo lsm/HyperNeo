@@ -16,7 +16,7 @@ import {
   isAgentSessionCaller,
   type OperationCaller,
 } from '../operations/registry.ts';
-import { NeoAskEntrySchema } from './ask-entries.ts';
+import { NeoMatterEntrySchema } from './matter-entries.ts';
 import {
   resolveNeoTodoDraft,
   type NeoTodoControls,
@@ -40,7 +40,7 @@ import {
 } from '../../storage/repositories/neo-matter-settlement.ts';
 import type { WorkRef } from '../drivers/types.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
-import { NeoTopicFrom, NeoTopicPick } from './ask-topic.ts';
+import { NeoTopicFrom, NeoTopicPick } from './matter-topic.ts';
 
 type Rejection = { ok: false; reason: string };
 type Gate<T> = { value: T } | { reason: Rejection };
@@ -86,9 +86,9 @@ const AskResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({
     ok: z.literal(true),
-    ask: NeoAskEntrySchema.shape.ask,
+    ask: NeoMatterEntrySchema.shape.ask,
     records: z.array(z.string()).optional(),
-    todos: NeoAskEntrySchema.shape.todos.element
+    todos: NeoMatterEntrySchema.shape.todos.element
       .omit({ status: true, link: true, remoteLink: true })
       .array(),
   }),
@@ -557,7 +557,7 @@ export function createNeoAskRecordOperations(
     .pipe(
       (ask: NeoAsk, input: z.infer<typeof TopicInput>): AskReceipt => ({
         ok: true,
-        ask: store.setAskTopic(ask.id, input.topic, Date.now()),
+        ask: store.setMatterTopic(ask.id, input.topic, Date.now()),
         todos: store.listTodos(ask.id),
       }),
       ['outcome', 'input'],
