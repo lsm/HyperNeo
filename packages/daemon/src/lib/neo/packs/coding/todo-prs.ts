@@ -165,16 +165,9 @@ export class CodingTodoPrRepository {
       [url]
     );
     if (receipts.length) return true;
-    const named = this.db
-      .prepare(
-        `SELECT check_json AS checkJson FROM neo_todos
-         WHERE state IN ('todo', 'doing', 'blocked')
-           AND json_extract(check_json, '$.pack') = 'coding'`
-      )
-      .all() as { checkJson: string }[];
-    return named.some(({ checkJson }) =>
-      codingNamedPrKeys({ check: JSON.parse(checkJson) }).includes(url)
-    );
+    return new NeoAskTodoRepository(this.db)
+      .listCheckable()
+      .some((todo) => todo.check?.pack === 'coding' && codingNamedPrKeys(todo).includes(url));
   }
 
   holder(url: string, ref: WorkRef): string | undefined {
