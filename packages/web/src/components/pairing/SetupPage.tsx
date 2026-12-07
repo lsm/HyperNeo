@@ -44,14 +44,15 @@ function ProviderStep({ onNext }: { onNext: () => void }) {
   );
 }
 
-export function SetupPage() {
-  const [step, setStep] = useState<Step>('opening');
+export function SetupPage({ resuming = false }: { resuming?: boolean }) {
+  const [step, setStep] = useState<Step>(resuming ? 'name' : 'opening');
   const [notice, setNotice] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [naming, setNaming] = useState(false);
   const [nameError, setNameError] = useState(false);
 
   useEffect(() => {
+    if (resuming) return;
     let active = true;
     const token = location.hash.slice(1);
     history.replaceState(null, '', location.pathname);
@@ -61,13 +62,16 @@ export function SetupPage() {
         history.replaceState(null, '', '/pair');
         setNotice(notice);
       } else {
+        history.replaceState({ setupGranted: true }, '', location.pathname);
         setStep('name');
       }
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [resuming]);
+
+  const clearSetup = () => history.replaceState(null, '', location.pathname);
 
   const rename = async (event: Event) => {
     event.preventDefault();
@@ -124,8 +128,17 @@ export function SetupPage() {
         {step === 'provider' && <ProviderStep onNext={() => setStep('phone')} />}
         {step === 'phone' && (
           <div class="space-y-4">
-            <PairPhoneFlow onPaired={() => location.assign('/neo')} />
-            <a class="text-sm font-medium text-accent hover:underline" href="/neo">
+            <PairPhoneFlow
+              onPaired={() => {
+                clearSetup();
+                location.assign('/neo');
+              }}
+            />
+            <a
+              class="text-sm font-medium text-accent hover:underline"
+              href="/neo"
+              onClick={clearSetup}
+            >
               Skip and open Neo
             </a>
           </div>
