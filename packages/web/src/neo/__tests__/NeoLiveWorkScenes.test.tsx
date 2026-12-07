@@ -79,6 +79,71 @@ afterEach(() => {
 const root = 'neo:550e8400-e29b-41d4-a716-446655440000';
 
 describe('Work search input and retry', () => {
+  it.each(['open', 'answered', 'retired'] as const)(
+    'opens a standalone search result using its current %s state',
+    async (state) => {
+      locale.value = 'en';
+      const question = {
+        id: 'standalone',
+        sessionId: root,
+        text: 'Standalone preference',
+        kind: 'yesno',
+        state,
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: 'Keep preference',
+        todos: [],
+        answer: state === 'answered' ? 'Saved preference' : null,
+        answeredBy: null,
+        answeredAt: null,
+        retiredReason: state === 'retired' ? 'Preference was superseded' : null,
+        replacedBy: null,
+        createdAt: 1,
+      } satisfies NeoQuestionEntry;
+      const request = vi.fn(async (_method: string, params: { name: string }) => {
+        if (params.name === 'neo.matter.search')
+          return {
+            ok: true,
+            results: [{ questionId: question.id, snippet: 'Preference match' }],
+            nextCursor: null,
+          };
+        if (params.name === 'neo.question.get') return { ok: true, question };
+        return { schedules: [] };
+      });
+      vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+      const { model } = mount(true, true);
+      act(() => {
+        model.value = {
+          ...model.value,
+          snapshot: {
+            ...model.value.snapshot,
+            ...({
+              standaloneQuestions: [{ ...question, state: 'open' }],
+              humanQueue: {
+                counts: {},
+                items: [{ step: 'you', questionId: question.id, text: question.text, todos: [] }],
+              },
+            } satisfies Partial<NeoSnapshot>),
+          },
+        };
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Search work', exact: true }));
+      fireEvent.input(screen.getByRole('searchbox'), { target: { value: 'Preference' } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Preference match' }));
+      if (state === 'open') {
+        const inbox = await screen.findByRole('button', { name: 'Keep preference' });
+        expect(inbox.closest('[data-human-queue]')).toBeTruthy();
+        expect(screen.queryByRole('searchbox')).toBeNull();
+      } else {
+        const answer = state === 'answered' ? 'Saved preference' : 'Preference was superseded';
+        const dialog = await screen.findByRole('dialog', { name: 'Standalone preference' });
+        expect(within(dialog).getByText(answer)).toBeTruthy();
+        expect(within(dialog).queryByRole('button', { name: 'Keep preference' })).toBeNull();
+      }
+    }
+  );
+
   it.each(['to do', 'ok?'])(
     'keeps short local query %s usable without a false server error',
     async (query) => {
