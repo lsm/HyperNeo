@@ -3,7 +3,38 @@ use std::sync::Mutex;
 use std::time::Duration;
 use tauri::Runtime;
 
-pub(crate) struct ChoiceGate(pub Mutex<Option<tokio::sync::oneshot::Sender<()>>>);
+#[derive(Default)]
+pub(crate) struct ChoiceGate(Mutex<Option<Choice>>);
+
+struct Choice {
+	run_here: tokio::sync::oneshot::Sender<()>,
+	unreachable: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PendingChoice {
+	unreachable: Option<String>,
+}
+
+impl ChoiceGate {
+	pub(crate) fn open(&self, unreachable: Option<String>) -> tokio::sync::oneshot::Receiver<()> {
+		let (run_here, chosen) = tokio::sync::oneshot::channel();
+		if let Ok(mut pending) = self.0.lock() {
+			*pending = Some(Choice { run_here, unreachable });
+		}
+		chosen
+	}
+
+	fn pending(&self) -> Option<PendingChoice> {
+		let pending = self.0.lock().ok()?;
+		pending.as_ref().map(|choice| PendingChoice { unreachable: choice.unreachable.clone() })
+	}
+
+	fn close(&self) -> Option<Choice> {
+		self.0.lock().ok().and_then(|mut pending| pending.take())
+	}
+}
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -83,9 +114,13 @@ pub(crate) fn remember(path: &Path, server: &JoinedServer) -> std::io::Result<()
 	Ok(())
 }
 
-fn refusal(status: reqwest::StatusCode, error: Option<&str>) -> String {
+fn refusal(status: reqwest::StatusCode, error: Option<&str>, retry_after_ms: Option<u64>) -> String {
 	match (status.as_u16(), error) {
-		(429, _) => "Too many tries. Wait a minute, then try again.".into(),
+		(429, _) => {
+			let minutes = retry_after_ms.unwrap_or(60_000).div_ceil(60_000).max(1);
+			let unit = if minutes == 1 { "minute" } else { "minutes" };
+			format!("Too many tries. Try again in {minutes} {unit}.")
+		}
 		(_, Some("awaiting_approval")) => {
 			"That code still needs approval. Allow it on the paired device, then try again.".into()
 		}
@@ -128,7 +163,7 @@ async fn redeem(server: &tauri::Url, code: &str) -> Result<JoinedServer, String>
 			device_id: device_id.into(),
 			credential,
 		}),
-		_ => Err(refusal(status, body["error"].as_str())),
+		_ => Err(refusal(status, body["error"].as_str(), body["retryAfterMs"].as_u64())),
 	}
 }
 
@@ -148,20 +183,48 @@ pub(crate) fn open<R: Runtime>(
 		cookie.set_secure(true);
 	}
 	window.set_cookie(cookie).map_err(|error| error.to_string())?;
+	grant_daemon_page(window, &url);
 	window.navigate(url).map_err(|error| error.to_string())
 }
 
+fn grant_daemon_page<R: Runtime>(window: &tauri::WebviewWindow<R>, url: &tauri::Url) {
+	if matches!(url.host_str(), Some("localhost" | "127.0.0.1")) {
+		return;
+	}
+	let capability = tauri::ipc::CapabilityBuilder::new("joined-daemon-page")
+		.window(window.label())
+		.remote(format!("{}/*", url.origin().ascii_serialization()))
+		.permission("core:window:allow-start-dragging")
+		.permission("core:window:allow-internal-toggle-maximize")
+		.permission("session-links:allow-open")
+		.permission("shell:allow-open");
+	if let Err(error) = tauri::Manager::add_capability(window, capability) {
+		log::warn!("Could not grant the joined HyperNeo its window permissions: {error}");
+	}
+}
+
 pub(crate) fn ask<R: Runtime>(window: &tauri::WebviewWindow<R>) {
-	let js = "(function(){var t=0;function a(){if(typeof window.__hyperneoChoose!=='function')return false;window.__hyperneoChoose();return true;}if(!a()){var i=setInterval(function(){if(a()||++t>200)clearInterval(i);},50);}})();";
+	let js = "if(typeof window.__hyperneoOfferChoice==='function')window.__hyperneoOfferChoice();";
 	if let Err(error) = window.eval(js) {
 		log::error!("Could not show the first-launch choice: {error}");
 	}
 }
 
 #[tauri::command]
+pub(crate) fn pending_choice(gate: tauri::State<'_, ChoiceGate>) -> Option<PendingChoice> {
+	let pending = gate.pending();
+	if pending.is_some() {
+		log::info!("The splash is showing the first-launch choice");
+	}
+	pending
+}
+
+#[tauri::command]
 pub(crate) fn run_here(gate: tauri::State<'_, ChoiceGate>) -> bool {
-	let sender = gate.0.lock().ok().and_then(|mut pending| pending.take());
-	sender.is_some_and(|sender| sender.send(()).is_ok())
+	if gate.pending().is_none_or(|choice| choice.unreachable.is_some()) {
+		return false;
+	}
+	gate.close().is_some_and(|choice| choice.run_here.send(()).is_ok())
 }
 
 #[tauri::command]
@@ -171,21 +234,18 @@ pub(crate) async fn connect_server(
 	address: String,
 	code: String,
 ) -> Result<(), String> {
-	let pending = gate.0.lock().map(|pending| pending.is_some()).unwrap_or(false);
-	if !pending {
+	if gate.pending().is_none() {
 		return Err("HyperNeo is already set up on this computer.".into());
 	}
 	let (server, code) = join_target(&address, &code)?;
 	let joined = redeem(&server, &code).await?;
-	if !gate.0.lock().map(|pending| pending.is_some()).unwrap_or(false) {
+	if gate.pending().is_none() {
 		return Err("HyperNeo is already starting on this computer.".into());
 	}
 	let path = store_path().ok_or("Could not find the settings folder")?;
 	remember(&path, &joined).map_err(|error| format!("Could not save the joined server: {error}"))?;
 	open(&window, &joined)?;
-	if let Ok(mut pending) = gate.0.lock() {
-		pending.take();
-	}
+	gate.close();
 	Ok(())
 }
 
@@ -230,6 +290,13 @@ mod tests {
 		assert_eq!(code, "ABC123");
 		let (url, _) = join_target("http://100.64.0.9:9283/x?y", "ABC123").unwrap();
 		assert_eq!(url.as_str(), "http://100.64.0.9:9283/");
+	}
+
+	#[test]
+	fn a_rate_limit_names_the_wait_the_server_gave() {
+		let limited = reqwest::StatusCode::TOO_MANY_REQUESTS;
+		assert_eq!(refusal(limited, Some("pairing_locked"), Some(14 * 60_000 + 1)), "Too many tries. Try again in 15 minutes.");
+		assert_eq!(refusal(limited, Some("pairing_rate_limited"), Some(20_000)), "Too many tries. Try again in 1 minute.");
 	}
 
 	#[test]

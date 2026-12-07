@@ -106,7 +106,9 @@ if listening "$DESKTOP_PORT" || [ -e "$RUN/join/data/data/daemon.db" ]; then
   echo "FAIL: a fresh Desktop started a local daemon without asking" >&2
   exit 1
 fi
-echo "Fresh Desktop is waiting for the choice: no local daemon, no database"
+grep -q "showing the first-launch choice" "$RUN/desktop-fresh.log" ||
+  { echo "FAIL: the splash never asked for the first-launch choice" >&2; exit 1; }
+echo "Fresh Desktop is showing the choice: no local daemon, no database"
 if [ "$MODE" = --interactive ]; then
   echo "Address: $SERVER"
   echo "Pairing code: $(made_code)"

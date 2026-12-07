@@ -509,6 +509,7 @@ pub fn run() {
 	let builder = builder.invoke_handler(tauri::generate_handler![
 		desktop_permissions::desktop_permission_status,
 		desktop_permissions::open_desktop_permission_settings,
+		desktop_join::pending_choice,
 		desktop_join::run_here,
 		desktop_join::connect_server
 	]);
@@ -518,6 +519,7 @@ pub fn run() {
 		permissions_page::desktop_setup_status,
 		permissions_page::setup_locked_use,
 		permissions_page::finish_desktop_setup,
+		desktop_join::pending_choice,
 		desktop_join::run_here,
 		desktop_join::connect_server
 	]);
@@ -530,7 +532,7 @@ pub fn run() {
 			child: Default::default(),
 		})
 		.manage(StartupState::default())
-		.manage(desktop_join::ChoiceGate(Default::default()))
+		.manage(desktop_join::ChoiceGate::default())
 		.setup(|app| {
 			// Setup logging.
 			app.handle().plugin(
@@ -719,6 +721,7 @@ pub fn run() {
 
 					let joined = desktop_join::store_path().and_then(|path| desktop_join::last_joined(&path));
 					let mut choice = desktop_join::decide_startup(settings.has_local_data(), joined);
+					let mut unreachable = None;
 					if let desktop_join::Startup::Joined(server) = &choice {
 						let reopened = if probe_daemon(&client, &server.url, 2, Duration::from_millis(500)).await {
 							desktop_join::open(&window, server)
@@ -729,6 +732,7 @@ pub fn run() {
 							Ok(()) => return,
 							Err(error) => {
 								log::warn!("Could not reopen the joined HyperNeo, asking again: {error}");
+								unreachable = Some(server.url.clone());
 								choice = desktop_join::Startup::Ask;
 							}
 						}
@@ -736,10 +740,7 @@ pub fn run() {
 					match choice {
 						desktop_join::Startup::Local | desktop_join::Startup::Joined(_) => {}
 						desktop_join::Startup::Ask => {
-							let (choice, chosen) = tokio::sync::oneshot::channel();
-							if let Ok(mut pending) = app_handle.state::<desktop_join::ChoiceGate>().0.lock() {
-								*pending = Some(choice);
-							}
+							let chosen = app_handle.state::<desktop_join::ChoiceGate>().open(unreachable);
 							desktop_join::ask(&window);
 							if chosen.await.is_err() {
 								return;

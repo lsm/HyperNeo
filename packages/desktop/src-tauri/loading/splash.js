@@ -8,7 +8,7 @@ window.__hyperneoShowStartupError = (message) => {
   if (status) status.style.display = 'none';
   if (box) box.style.display = 'block';
 };
-window.__hyperneoChoose = () => {
+const showChoice = (pending) => {
   var invoke = window.__TAURI_INTERNALS__.invoke;
   var status = document.getElementById('status');
   var spinner = document.getElementById('spinner');
@@ -16,14 +16,22 @@ window.__hyperneoChoose = () => {
   var form = document.getElementById('connect-form');
   var refusal = document.getElementById('connect-refusal');
   var submit = document.getElementById('connect-submit');
-  var choices = [document.getElementById('run-here'), document.getElementById('connect')];
+  var choices = [document.getElementById('connect')];
+  var runHere = document.getElementById('run-here');
+  if (pending.unreachable) {
+    runHere.style.display = 'none';
+  } else {
+    choices.push(runHere);
+  }
   var showChoices = (shown) => {
     choices.forEach((button) => {
       button.style.display = shown ? 'block' : 'none';
     });
   };
   spinner.style.display = 'none';
-  status.textContent = 'How do you want to use HyperNeo?';
+  status.textContent = pending.unreachable
+    ? `Could not reach the HyperNeo at ${pending.unreachable}. Reopen HyperNeo to try again, or connect with a new pairing code.`
+    : 'How do you want to use HyperNeo?';
   choice.style.display = 'block';
   document.getElementById('run-here').onclick = () => {
     choice.style.display = 'none';
@@ -52,3 +60,9 @@ window.__hyperneoChoose = () => {
     });
   };
 };
+window.__hyperneoOfferChoice = () => {
+  window.__TAURI_INTERNALS__.invoke('pending_choice').then((pending) => {
+    if (pending) showChoice(pending);
+  });
+};
+window.__hyperneoOfferChoice();
