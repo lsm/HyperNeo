@@ -274,3 +274,42 @@ describe('readNeoSessionSource', () => {
     ]);
   });
 });
+
+describe('readNeoSessionSource with checked Desktop links', () => {
+  test('only exposes the owner-confirmed URL for this follow, including on an attached daemon', async () => {
+    const worker = { ...ref, daemon: 'paired' };
+    const confirmed = 'https://claude.ai/code/session_01Fresh';
+    const requests: unknown[] = [];
+    let result: unknown = { delivered: true, state: 'on', url: confirmed };
+    const read: Parameters<typeof readNeoSessionSource>[2] = async (name, input) => {
+      if (name === 'work.remoteControl') requests.push(input);
+      return {
+        kind: 'completed',
+        value: {
+          ok: true,
+          value:
+            name === 'work.remoteControl'
+              ? result
+              : { ...summary, ref: worker, remoteControl: 'on', remoteLink },
+        },
+      };
+    };
+    const readSource = (follow: boolean) =>
+      readNeoSessionSource(worker, () => null, read, follow, undefined, true);
+    expect((await readSource(false)).source).toMatchObject({ remoteControl: 'on', link: null });
+    expect(requests).toEqual([]);
+    expect((await readSource(true)).source).toMatchObject({ remoteControl: 'on', link: confirmed });
+    result = { delivered: false, state: 'connecting' };
+    expect((await readSource(true)).source).toMatchObject({
+      remoteControl: 'connecting',
+      link: null,
+    });
+    expect(requests).toEqual([{ ref: worker }, { ref: worker }]);
+  });
+
+  test('withholds links from an older daemon that only reports delivery', async () => {
+    const { read } = reader([true], { ok: true, value: { delivered: true } });
+    const outcome = await readNeoSessionSource(ref, () => null, read, true, undefined, true);
+    expect(outcome.source).toMatchObject({ remoteControl: 'connecting', link: null });
+  });
+});

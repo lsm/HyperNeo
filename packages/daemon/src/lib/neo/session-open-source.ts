@@ -4,6 +4,7 @@ import { workerIdentity, workerEngine } from '@hyperneo/shared/types/worker-iden
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { FindWorkResultSchema } from '../drivers/find-operation.ts';
+import { RemoteControlWorkValueSchema } from '../drivers/remote-control-state.ts';
 import { WorkSummarySchema, type WorkRef } from '../drivers/types.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import { neoSafeSessionLink } from '../../storage/repositories/neo-todo-session-repository.ts';
@@ -39,6 +40,7 @@ const completed = (outcome: OperationOutcome) =>
   outcome.kind === 'completed' ? outcome.value : null;
 const Current = z.object({ ok: z.literal(true), value: WorkSummarySchema });
 const Busy = z.object({ ok: z.literal(false), reason: z.literal('busy') });
+const Checked = z.object({ ok: z.literal(true), value: RemoteControlWorkValueSchema });
 
 async function findWork(ref: WorkRef, read: Read) {
   const found = FindWorkResultSchema.safeParse(
@@ -64,9 +66,11 @@ async function turnRemoteControlOn(
   plan: Plan,
   follow: boolean | undefined,
   read: Read,
-  sleep: Sleep | undefined
+  sleep: Sleep | undefined,
+  checkedDesktop: boolean | undefined
 ) {
-  if (follow !== true || plan.local) return { value: plan };
+  if (follow !== true || plan.local || (checkedDesktop && plan.ref.adapter === 'claude-desktop'))
+    return { value: plan };
   const off = RemoteOff.safeParse(completed(await read('work.status', { ref: plan.ref })));
   if (!off.success) return { value: plan };
   const asked = await read('work.remoteControl', { ref: plan.ref });
@@ -93,8 +97,29 @@ async function turnRemoteControlOn(
   );
 }
 
+async function checkedRemoteControl(
+  ref: WorkRef,
+  current: z.infer<typeof WorkSummarySchema>,
+  read: Read,
+  follow?: boolean
+) {
+  if (!follow)
+    return {
+      remoteControl: typeof current.remoteControl === 'string' ? current.remoteControl : undefined,
+      link: null,
+    };
+  const ensured = Checked.safeParse(completed(await read('work.remoteControl', { ref }))).data
+    ?.value;
+  if (!ensured || !('state' in ensured))
+    return { remoteControl: 'connecting' as const, link: null };
+  return {
+    remoteControl: ensured.state,
+    link: ensured.state === 'on' ? neoSafeSessionLink(ensured.url, true) : null,
+  };
+}
+
 export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as PipelineAPI)
-  .input(['session', 'getLocal', 'read', 'follow', 'sleep'])
+  .input(['session', 'getLocal', 'read', 'follow', 'sleep', 'checkedDesktop'])
   .pipe(
     (session: string | WorkRef, getLocal: (id: string) => Session | null): Plan => {
       const ref = typeof session === 'string' ? sessionWorkerRef(session, false) : session;
@@ -133,9 +158,13 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
     ['target', 'read'],
     'result:target'
   )
-  .pipe(turnRemoteControlOn, ['target', 'follow', 'read', 'sleep'], 'result:target')
   .pipe(
-    async ({ ref, local }: Plan, read: Read) => {
+    turnRemoteControlOn,
+    ['target', 'follow', 'read', 'sleep', 'checkedDesktop'],
+    'result:target'
+  )
+  .pipe(
+    async ({ ref, local }: Plan, read: Read, follow?: boolean, checkedDesktop?: boolean) => {
       if (local)
         return {
           value: {
@@ -158,14 +187,24 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
             ? 'not_found'
             : 'unavailable'
         );
+      const identity = {
+        ...workerIdentity(ref, current.title),
+        provider: workerEngine(ref.adapter),
+      };
+      if (checkedDesktop && ref.adapter === 'claude-desktop')
+        return {
+          value: {
+            status: 'found',
+            source: { ...identity, ...(await checkedRemoteControl(ref, current, read, follow)) },
+          },
+        };
       const remoteControl = ref.adapter === 'claude-desktop' ? current.remoteControl : undefined;
       const remoteLink = neoSafeSessionLink(current.remoteLink, true);
       return {
         value: {
           status: 'found',
           source: {
-            ...workerIdentity(ref, current.title),
-            provider: workerEngine(ref.adapter),
+            ...identity,
             ...(remoteControl === undefined ? {} : { remoteControl }),
             link:
               (remoteControl ? remoteLink : null) ??
@@ -175,7 +214,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
         },
       };
     },
-    ['target', 'read'],
+    ['target', 'read', 'follow', 'checkedDesktop'],
     'result:target'
   )
   .endAsync('target') as (
@@ -183,5 +222,6 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
   getLocal: (id: string) => Session | null,
   read: Read,
   follow?: boolean,
-  sleep?: Sleep
+  sleep?: Sleep,
+  checkedDesktop?: boolean
 ) => Promise<Outcome>;
