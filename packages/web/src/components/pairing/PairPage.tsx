@@ -68,7 +68,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function PairPage() {
+export function PairPage({ notice }: { notice?: string } = {}) {
   const [code, setCode] = useState(() => location.hash.slice(1));
   const [name, setName] = useState('Browser');
   const [state, setState] = useState<PairState>({ kind: 'idle' });
@@ -176,6 +176,7 @@ export function PairPage() {
           </div>
         ) : (
           <form class="space-y-4" onSubmit={pair}>
+            {notice && <p class="text-sm text-fg-muted">{notice}</p>}
             <p class="text-sm text-fg-muted">
               Enter the code from hyperneo pair or from a paired device.
             </p>

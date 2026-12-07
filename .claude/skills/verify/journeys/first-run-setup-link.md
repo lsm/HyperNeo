@@ -1,4 +1,4 @@
-# First-run setup token (slice 1 of docs/design/first-run-setup.md)
+# First-run setup link
 
 Build the web bundle first (`cd packages/web && bun run build`), then run on a free
 port (never 8399):
@@ -15,7 +15,6 @@ and credentials stay in shell variables and are never echoed; the run is removed
 
 End state:
 - A new daemon writes a 43-character token to `<data-dir>/setup-token`, mode `600`.
-  The daemon prints no link yet: the web `/setup` page that consumes it is slice 2.
 - A WebSocket without a device answers `401`; a wrong token answers `401 invalid_token`.
 - The file token answers `200 human` with a device cookie; that cookie opens the
   WebSocket (`101`); one active owner exists.
@@ -30,3 +29,20 @@ End state:
 - Each line prints `PASS` or `FAIL`; the script exits 1 if any expectation fails.
 
 Windows file ACLs (`checkWindowsCredential`) are not covered here; this runs on POSIX only.
+
+## Web setup
+
+Build the web bundle and run the same harness with two free ports and an installed
+Chromium executable. It starts its own daemon and temporary HTTPS front and
+stops both on exit.
+
+```bash
+VERIFY_BROWSER="<Chromium executable>" bash .claude/skills/verify/setup-link.sh 9471 --web
+```
+
+The headless browser follows the fresh setup link and observes the device cookie
+and cleared fragment before it enters a name. It saves a name, sees the Claude
+and OpenAI sign-in choices, opens the real phone QR, then skips to Neo. A new
+browser using the same link sees the pairing form and the confirmed owner wording,
+with no device cookie. The proof never signs in to a real provider or pairs a
+physical phone. The script redacts the disposable token from reported errors.
