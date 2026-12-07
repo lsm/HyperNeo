@@ -2,7 +2,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import type { SessionSchedule } from '../../storage/repositories/session-schedule-repository.ts';
 import type { WorkRef, WorkStatus } from '../drivers/types.ts';
-import type { SessionScheduler } from './session-schedules.ts';
+import type { SessionScheduler, ScheduleWakeUpdate } from './session-schedules.ts';
 
 export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_open';
 
@@ -13,7 +13,8 @@ export interface ScheduleFireDeps {
     schedule: SessionSchedule,
     messageId: string,
     text: string,
-    expiresAt?: number
+    expiresAt?: number,
+    wakeUpdate?: ScheduleWakeUpdate
   ): Promise<void | 'target_gone' | 'unconfirmed'>;
 }
 
@@ -28,7 +29,7 @@ type Delivery = {
   digest: string | null;
   text: string;
   commit?: () => void;
-  note?: string;
+  wakeUpdate?: ScheduleWakeUpdate;
   expiresAt?: number;
 };
 type Gate<T> = { value: T } | { reason: Outcome };
@@ -136,7 +137,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             outcome: 'fired',
             digest: facts.digest,
             commit: facts.commit,
-            note: facts.note,
+            wakeUpdate: facts.wakeUpdate,
             expiresAt: facts.expiresAt,
             text,
           },
@@ -152,7 +153,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         digest,
         text,
         commit,
-        note,
+        wakeUpdate,
         expiresAt,
       }: Delivery): Promise<Outcome> => {
         const current = scheduler.repo.get(schedule.id);
@@ -161,7 +162,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const occurrence =
           schedule.cadence.kind === 'once' ? schedule.cadence.at : schedule.nextRunAt;
         const messageId = `schedule:${schedule.id}:${occurrence}`;
-        const delivery = await deps.deliver(schedule, messageId, text, expiresAt);
+        const delivery = await deps.deliver(schedule, messageId, text, expiresAt, wakeUpdate);
         if (delivery === 'target_gone') return finish(schedule, 'target_gone').reason;
         if (delivery === 'unconfirmed')
           return {
@@ -175,15 +176,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
               : 'superseded',
           };
         return {
-          outcome: scheduler.finishRun(
-            schedule,
-            outcome,
-            digest,
-            messageId,
-            Date.now(),
-            commit,
-            note
-          )
+          outcome: scheduler.finishRun(schedule, outcome, digest, messageId, Date.now(), commit)
             ? outcome
             : 'superseded',
         };
