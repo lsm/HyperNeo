@@ -1566,6 +1566,14 @@ describe('neo todo runner', () => {
       expected: 'https://example.test/remote/claude',
     },
     {
+      label: 'a Claude Desktop bridge left behind after quitting',
+      adapter: 'claude-desktop',
+      daemon: undefined,
+      link: 'claude://claude.ai/epitaxy/local_synthetic_worker',
+      remoteLink: 'https://claude.ai/code/session_01Stale',
+      expected: 'https://claude.ai/code/session_01Stale',
+    },
+    {
       label: 'unsafe links',
       adapter: 'hyperneo',
       daemon: 'synthetic-peer',
@@ -2916,9 +2924,13 @@ describe('a todo session waiting on the human', () => {
     }
   });
 
-  test.each([false, true])(
-    'tells Neo once with the link, holds sends, and clears when the session runs again (card %s)',
-    async (covered) => {
+  test.each([
+    { covered: false, remoteLink: undefined },
+    { covered: true, remoteLink: undefined },
+    { covered: false, remoteLink: 'https://claude.ai/code/session_01Stale' },
+  ])(
+    'tells Neo once with the link and holds sends (card $covered, bridge $remoteLink)',
+    async ({ covered, remoteLink }) => {
       const { store, runner, told, events, calls, add, setStatus } = setup();
       const todo = add();
       await runner.start(todo.id);
@@ -2930,6 +2942,7 @@ describe('a todo session waiting on the human', () => {
           lastActivityAt: 2_000,
           waitingFor: 'permission prompt',
           link: 'claude://claude.ai/epitaxy/local_x',
+          remoteLink,
         },
       };
       setStatus(waiting);
@@ -2937,7 +2950,7 @@ describe('a todo session waiting on the human', () => {
       await runner.refresh(warn);
       const notes = told.filter((note) => note.includes('waiting on the human'));
       expect(notes).toEqual([
-        'Todo "Rows": its session is waiting on the human (permission prompt). Ask the human once to answer it there: claude://claude.ai/epitaxy/local_x. Do not send to it until it runs again.',
+        `Todo "Rows": its session is waiting on the human (permission prompt). Ask the human once to answer it there: ${remoteLink ?? waiting.value.link}. Do not send to it until it runs again.`,
       ]);
       expect(events.at(-1)).toMatchObject({
         kind: 'turn.report',
