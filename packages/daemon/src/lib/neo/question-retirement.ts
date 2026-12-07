@@ -45,6 +45,27 @@ export function passedQuestionCheck(result: NeoTodoCheckResult | null) {
     : { reason: null };
 }
 
+export function retireSupersededCard(
+  store: NeoAskTodoRepository,
+  packs: readonly Pick<NeoPack, 'supersededCard'>[],
+  question: NeoQuestion,
+  now: number
+) {
+  const check = question.retireWhen;
+  if (!check) return null;
+  return store.inTransaction(() => {
+    for (const pack of packs) {
+      const reason = pack.supersededCard?.(question);
+      if (reason)
+        return {
+          reason,
+          retired: store.retireCheckedQuestion(question, check, reason, now),
+        };
+    }
+    return null;
+  });
+}
+
 export function createQuestionRetirement(
   store: NeoAskTodoRepository,
   packs: () => readonly NeoPack[]
@@ -59,6 +80,14 @@ export function createQuestionRetirement(
           ? { reason: null }
           : { value: question },
       'question',
+      'result:retired'
+    )
+    .pipe(
+      (question: NeoQuestion, now: number) => {
+        const superseded = retireSupersededCard(store, packs(), question, now);
+        return superseded ? { reason: superseded.retired } : { value: question };
+      },
+      ['question', 'now'],
       'result:retired'
     )
     .pipe(questionCheckTodo, ['question', 'todo'], 'checked')

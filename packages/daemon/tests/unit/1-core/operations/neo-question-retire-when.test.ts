@@ -105,6 +105,7 @@ import {
 import type { NeoTodoCheckResult } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   codingMergeCardScope,
+  codingSupersededCard,
   isCodingMergeCard,
 } from '../../../../src/lib/neo/packs/coding/merge-card.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -648,7 +649,7 @@ test.each(['linked', 'standalone'] as const)(
   }
 );
 
-test('neo.question.ask scopes exact-head approvals and neo.question.discard records no consent', async () => {
+test('merge approval operations enforce the tracked head and retire without consent', async () => {
   const { db, store, todo } = fixture();
   const neo = { source: 'mcp', sessionId: 'neo', role: 'neo' } as const;
   const human = { source: 'rpc', principal: 'local' } as const;
@@ -662,6 +663,8 @@ test('neo.question.ask scopes exact-head approvals and neo.question.discard reco
       protectedCardScope: (check: NonNullable<typeof todo.check>) =>
         codingMergeCardScope(tracking, check),
       discardableCard: isCodingMergeCard,
+      supersededCard: (question: Parameters<typeof isCodingMergeCard>[0]) =>
+        codingSupersededCard(tracking, question),
     }),
   }));
   const registry = createOperationRegistry(
@@ -776,6 +779,35 @@ test('neo.question.ask scopes exact-head approvals and neo.question.discard reco
       value: { ok: false, reason: expect.stringContaining('merge_card_ambiguous') },
     });
     expect(store.listQuestions('ask').map(({ id }) => id)).toEqual([legacy.id]);
+
+    const [old, current] = store.listQuestions('pr-matter');
+    const nextHead = 'b'.repeat(40);
+    tracking.record(tracked.id, [{ ...pr, head: nextHead, blockers: [] }], 6);
+    expect(
+      await call('neo.question.answer', { questionId: old.id, answer: 'Merge' }, human)
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('question_superseded') },
+    });
+    expect(await call('neo.question.get', { questionId: old.id })).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, answeredByHuman: false, question: { state: 'retired', answer: null } },
+    });
+    const sweep = createQuestionRetirement(store, () => packs);
+    expect(await sweep(current, tracked, 7)).toMatchObject({ state: 'retired', answer: null });
+    expect(
+      await call('neo.question.ask', {
+        ...approval,
+        replaces: old.id,
+        retireWhen: {
+          ...check,
+          params: { urls: [url], head: nextHead },
+        },
+      })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, question: { askId: 'pr-matter', state: 'open', answer: null } },
+    });
   } finally {
     db.close();
   }

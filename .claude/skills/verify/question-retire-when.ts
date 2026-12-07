@@ -84,7 +84,6 @@ try {
     const tracked = store.addTodo('tracked', 'merge', { title: 'Track project change', doneWhen: 'Merged', check: retireWhen, instruction: null, named: null }, at);
     const tracking = new CodingTodoPrRepository(db);
     const pr = { url, head, state: 'OPEN', checks: 'passing', review: 'approved', title: 'Project change', blockers: [] } as const;
-    tracking.record(tracked.id, [{ ...pr, blockers: [] }], at);
     const input = { askId: 'ask', kind: 'choice', text: 'Merge project change?', options: ['Merge'], buttonOnly: true, retireWhen };
     const oldCheck = { ...retireWhen, params: { urls: [url] } };
     const legacy = store.askQuestion('legacy', 'ask', { text: input.text, kind: 'choice', options: input.options, multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: oldCheck }, at);
@@ -136,6 +135,12 @@ try {
     assert.match(JSON.stringify(notices[0].payload), /Reissue question legacy/);
     receipts.push({ gateBefore, gateAfter: gate(), reissueNotices: notices.length });
 
+    const missingTracking = await rpc('neo.question.ask', input);
+    assert.equal(missingTracking.ok, false);
+    assert.match(missingTracking.reason ?? '', /merge_card_untracked:.*neo.todo.edit addUrls.*current head/);
+    assert(!(await rpc('neo.ask.read', { askId: 'ask' })).entry?.questions.some((question) => question.state === 'open'));
+
+    tracking.record(tracked.id, [{ ...pr, blockers: [] }], at);
     const noTodo = await rpc('neo.question.ask', input);
     assert.equal(noTodo.question?.askId, 'merge', 'a foreign askId without a todo cannot determine the card matter');
     assert.equal(noTodo.question?.todoId, tracked.id);
@@ -173,7 +178,14 @@ try {
     });
     assert.equal(atNextHead.question?.askId, 'merge');
     assert.equal(atNextHead.question?.state, 'open');
-    console.log('PASS: two foreign scopes corrected, missing, wrong, stale and ambiguous heads refused, one human discard recorded and one replacement opened. The merge gate still requires human sign-off.');
+    const retireCurrent = await rpc('neo.question.retire', { questionId: atNextHead.question.id, reason: 'Synthetic latest card' });
+    assert.match(retireCurrent.reason ?? '', /human_decision_required/);
+    tracking.record(tracked.id, [{ ...pr, head: 'c'.repeat(40), blockers: [] }], at + 6);
+    await service.sweepPacks();
+    const autoExpired = await rpc('neo.question.get', { questionId: atNextHead.question.id });
+    assert.equal(autoExpired.question?.state, 'retired');
+    assert.equal(autoExpired.question?.answer, null);
+    console.log('PASS: untracked recovery reports the next step, two foreign scopes corrected, stale button refused, fresh card opened, and a later stale card retired by the sweep. No consent was recorded and the merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);

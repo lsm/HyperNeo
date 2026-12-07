@@ -154,6 +154,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     check: NeoTodoCheck
   ): { askId: string; todoId: string } | { reason: string } | null;
   discardableCard?(question: NeoQuestion): boolean;
+  supersededCard?(question: NeoQuestion): string | null;
   forgetRepositories?(repos: readonly string[]): void;
   operations?: readonly NeoPackOperation[];
   preferences?: Record<string, NeoPackPreferenceDeclaration>;

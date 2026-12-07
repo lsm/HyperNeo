@@ -53,7 +53,7 @@ import { CODING_WORK_KINDS, type CodingLines } from './stage-lines.ts';
 import { createCodingReviewThreadReader } from './connector-review-thread-reader.ts';
 import { createCodingQuotaReader, runCodingGh } from './ledger-quota.ts';
 import { createCodingPlanFacts } from './plan-facts.ts';
-import { codingMergeCardScope, isCodingMergeCard } from './merge-card.ts';
+import { codingMergeCardScope, codingSupersededCard, isCodingMergeCard } from './merge-card.ts';
 
 export const CODING_PACK_BRIEF: NeoPackBrief = {
   id: 'coding',
@@ -136,6 +136,7 @@ export function createCodingPack(deps: {
     buttonOnlyCard: ({ id }) => readHomeGithubProposal(deps.database())?.question_id === id,
     protectedCardScope: (check) => codingMergeCardScope(deps.todoPrs, check),
     discardableCard: isCodingMergeCard,
+    supersededCard: (question) => codingSupersededCard(deps.todoPrs, question),
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,
     recordSmoke: recordCodingSmoke,

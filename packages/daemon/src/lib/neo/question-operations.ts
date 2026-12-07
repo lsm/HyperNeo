@@ -39,6 +39,7 @@ import { isNeoButtonOnlyAnswer, isNeoButtonOnlyCard, NEO_BUTTON_ONLY } from './b
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { neoAskText } from './intake.ts';
 import type { NeoPack } from './pack-contract.ts';
+import { retireSupersededCard } from './question-retirement.ts';
 import {
   neoPlanRefusal,
   neoRecordedPlanFacts,
@@ -884,7 +885,10 @@ export function createNeoQuestionOperations(
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
   inputs: NeoInputReads = noNeoInputReads,
   policies: () => readonly (NeoTodoPolicy &
-    Pick<NeoPack, 'protectedCardScope' | 'discardableCard'>)[] = questionPolicies,
+    Pick<
+      NeoPack,
+      'protectedCardScope' | 'discardableCard' | 'supersededCard'
+    >)[] = questionPolicies,
   relay: (input: Relay, caller: OperationCaller) => Promise<unknown> = async () => ({
     ok: false,
     reason: 'no_worker_question: this todo has no worker question to relay.',
@@ -1251,15 +1255,19 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      async ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) => {
-        const written = store.answerQuestionWithPlanGuard(question, answer, 'button', Date.now());
-        return typeof written === 'string'
-          ? fail(written)
-          : requireNeoQuestionAnswered({
-              question: written,
-              owner: written && store.questionOwner(written),
-            });
-      },
+      ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) =>
+        store.inTransaction(() => {
+          const now = Date.now();
+          const stale = retireSupersededCard(store, policies(), question, now);
+          if (stale) return fail(`question_superseded: ${stale.reason}`);
+          const written = store.answerQuestionWithPlanGuard(question, answer, 'button', now);
+          return typeof written === 'string'
+            ? fail(written)
+            : requireNeoQuestionAnswered({
+                question: written,
+                owner: written && store.questionOwner(written),
+              });
+        }),
       'outcome',
       'result:outcome'
     )

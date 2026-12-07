@@ -32,10 +32,12 @@ For approval before merge, use {pack:"coding",kind:"pr_approved",params:{url:"ht
 For a PR merge approval, use neo.question.ask with a button-only choice and
 retireWhen {pack:"coding",kind:"pr_merged",params:{urls:[PR_URL],head:FULL_HEAD_SHA}}.
 Leave out askId and todoId. The daemon uses the exact-head PR tracking receipts
-to find the owning matter. If tracking is missing or ambiguous, correct it before
+to find the owning matter. If tracking is missing, add the PR URL to the correct
+coding todo with neo.todo.edit addUrls and wait for the current-head receipt
+before reissuing. If tracking is ambiguous, reconcile the owning todos before
 asking again. Verify the current head against the card's head before acting on
 approval. For a misplaced protected card, the human can choose Discard misplaced
-card. When the discard notice arrives, read the card and reissue for the current
+card in Neo Web. Direct iOS users to the same card in Neo Web. When the discard notice arrives, read the card and reissue for the current
 head. Discard supplies no merge consent.
 Use `gh pr view <url> --json number,title,state,headRefOid,statusCheckRollup,reviews`
 for one pull request and `gh issue view <url> --json number,title,state,closedAt`
