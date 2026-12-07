@@ -20,7 +20,6 @@ import {
   readStartedIdentity,
   readStartedWork,
   readCleanWorkerRecord,
-  readTrustedWorkers,
   readSameAskWorkers,
   recordWorkRelease,
   recordStartedWork,
@@ -893,23 +892,26 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
   }[] {
     const match = (column: string, key: string) =>
       `COALESCE(json_extract(o.ref, '$.${key}'), json_extract(o.target, '$.ref.${key}')) ${column} json_extract(s.ref, '$.${key}')`;
-    const rows = (
-      this.db
-        .prepare(
-          `WITH bound_workers AS MATERIALIZED (
+    const rows = this.db
+      .prepare(
+        `WITH bound_workers AS MATERIALIZED (
               SELECT json_extract(ref, '$.adapter') AS adapter, json_extract(ref, '$.id') AS id
               FROM neo_todo_sessions
               WHERE ref IS NOT NULL AND json_extract(ref, '$.daemon') IS NULL
             ), candidates AS (
-              SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope
+              SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope, owned.id IS NOT NULL AS owned
               FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+              LEFT JOIN work_started_sessions owned
+                ON owned.adapter = json_extract(s.ref, '$.adapter')
+                AND owned.id = json_extract(s.ref, '$.id')
+                AND owned.kind = 'worker'
               WHERE t.state IN ('done', 'removed') AND s.ref IS NOT NULL
                 AND (CASE t.state WHEN 'removed' THEN t.updated_at ELSE t.finished_at END > ?
                   OR EXISTS (SELECT 1 FROM pack_facts f
                     WHERE f.todo_id = s.todo_id AND f.pack = 'core' AND f.key IN ('release_kept', 'release_pending')))
               UNION ALL
               SELECT w.todo_id, s.target, json_object('adapter', w.adapter, 'id', w.id),
-                ':' || json_array(w.adapter, w.id)
+                ':' || json_array(w.adapter, w.id), 1
               FROM work_started_sessions w
               JOIN neo_todos t ON t.id = w.todo_id
               JOIN neo_todo_sessions s ON s.todo_id = w.todo_id
@@ -920,7 +922,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                   WHERE f.todo_id = w.todo_id AND f.pack = 'core'
                     AND f.key = 'release_pending:' || json_array(w.adapter, w.id)))
             )
-            SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope,
+            SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope, s.owned,
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
               pending.value_json AS pending,
               EXISTS (SELECT 1 FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
@@ -937,30 +939,26 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             WHERE NOT EXISTS (SELECT 1 FROM pack_facts f
               WHERE f.todo_id = s.todo_id AND f.pack = 'core'
                 AND f.key = 'released' || COALESCE(s.releaseScope, ''))`
-        )
-        .all(since) as {
-        todoId: string;
-        target: string;
-        ref: string;
-        shared: number;
-        humanNamed: number;
-        lastUse: number;
-        releaseScope: string | null;
-        pending: string | null;
-      }[]
-    ).map((row) => ({ ...row, ref: JSON.parse(row.ref) as WorkRef }));
-    const owned = readTrustedWorkers(
-      this.db,
-      rows.map((row) => row.ref)
-    );
+      )
+      .all(since) as {
+      todoId: string;
+      target: string;
+      ref: string;
+      owned: number;
+      shared: number;
+      humanNamed: number;
+      lastUse: number;
+      releaseScope: string | null;
+      pending: string | null;
+    }[];
     return rows.map((row) => ({
       todoId: row.todoId,
       target: JSON.parse(row.target) as NeoDriverTarget,
-      ref: row.ref,
+      ref: JSON.parse(row.ref) as WorkRef,
       releaseScope: row.releaseScope,
       shared: row.shared === 1,
       humanNamed: row.humanNamed === 1,
-      owned: owned.has(JSON.stringify([row.ref.adapter, row.ref.id])),
+      owned: row.owned === 1,
       lastUse: row.lastUse,
       pending: row.pending ? JSON.parse(row.pending) : null,
     }));
