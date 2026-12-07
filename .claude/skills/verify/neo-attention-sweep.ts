@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages/daemon/src/lib/internal-event-bus.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -41,7 +42,8 @@ try {
   await app.jobProcessor.stop();
   assert(app.server.port > 0 && app.server.port !== 8399);
   evidence.port = app.server.port;
-  service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  const events = new InternalEventBus<DaemonInternalEventMap>();
+  service = createNeoService(app.db, app.sessionManager, app.messageHub, events);
   const db = app.db.getDatabase();
   const root = 'neo:00000000-0000-4000-8000-00000000a771';
   db.prepare(
@@ -128,7 +130,7 @@ try {
         )
         .all(root) as { text: string }[]
     ).map((row) => String(row.text));
-  const isList = (text: string) => text.startsWith('Steps waiting on your next move');
+  const isList = (text: string) => text.startsWith('# Neo attention round');
   const sweep = async (name: string, hours: number) => {
     const before = mailbox().length;
     clock = at + hours * HOUR;
@@ -143,7 +145,7 @@ try {
   const first = await sweep('two sweeps at the start', 0);
   assert.equal(first.lists.length, 1, 'one list for the pass, not one wake per step');
   assert.equal(first.wakes.length, 0, 'no per-step wake');
-  assert(first.lists[0]!.includes(`${entry('failed-step')}it failed;`));
+  assert(first.lists[0]!.includes(`${entry('failed-step')}it failed (`));
   for (const id of ['covered-step', 'plan-step'])
     assert(!first.lists[0]!.includes(`(${id})`), `${id} is not Neo's`);
   const second = await sweep('two sweeps an hour later', 1);
@@ -176,8 +178,8 @@ try {
   await service.todoRunner.refresh((message, error) => { throw new Error(message, { cause: error }); });
   const stoppedTold = await sweep('after status refresh finds the blocked workers stopped', 6);
   assert.equal(stoppedTold.lists.length, 1);
-  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-environment')}its worker hit an environment blocker;`));
-  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-check')}its pack judged the check blocked;`));
+  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-environment')}its worker hit an environment blocker (`));
+  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-check')}its pack judged the check blocked (`));
   assert(!stoppedTold.lists[0]!.includes('(stopped-held)'), 'a held todo is not on the list');
   add('active-plan', { plan: true }, clock);
   add('design-only', { plan: true, deliveryScope: 'design' }, clock);
@@ -186,8 +188,8 @@ try {
     assert.equal(told.lists.length, 1);
     assert.equal(told.wakes.length, 0);
     const line = told.lists[0]!.split('\n').find((line) => line.startsWith(entry('active-plan')));
-    assert.equal(line?.split(';')[0], `${entry('active-plan')}${reason}`);
-    assert(told.lists[0]!.includes(`${entry('design-only')}it is ready and the daemon cannot start it;`));
+    assert.equal(line?.split(' (told')[0], `${entry('active-plan')}${reason}`);
+    assert(told.lists[0]!.includes(`${entry('design-only')}it is ready and the daemon cannot start it (`));
   };
   await planLine('plan has no steps', 7, 'the plan is missing implementation steps');
   add('build-step', { dependsOn: ['active-plan'] }, clock);
@@ -221,6 +223,21 @@ try {
   const openSignoff = await sweep('an open sign-off card owns the plan', 10);
   assert.equal(openSignoff.lists.length, 1);
   assert(!openSignoff.lists[0]!.includes('(active-plan)'));
+  clock += 60_000;
+  add('settled-step', { instruction: null }, clock);
+  db.prepare("UPDATE sessions SET processing_state = 'processing' WHERE id = ?").run(root);
+  const beforeSettle = mailbox().length;
+  await service.sweepPacks();
+  assert.equal(mailbox().length, beforeSettle, 'a fresh step waits while Neo is busy');
+  await events.publish('session.updated', { sessionId: stopped, processingState: { status: 'idle' } });
+  assert.equal(mailbox().length, beforeSettle, 'a worker settling does not wake Neo');
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  const afterSettle = mailbox().slice(beforeSettle);
+  assert.equal(afterSettle.length, 1, 'a settled Neo gets one round even if already busy again');
+  assert(afterSettle[0]?.includes(`${entry('settled-step')}it has no instruction`));
+  assert(!afterSettle[0]?.includes('(design-only)'), 'a recently told step does not repeat');
+  (evidence.checks as unknown[]).push({ name: 'settled Neo resumes before delivery', afterSettle });
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
