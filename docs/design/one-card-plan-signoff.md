@@ -285,8 +285,8 @@ the check goes stale or the head moves; pruning is not needed to revoke it.
 **A signed plan is frozen until it is done.** One pure check, `neoPlanFrozen(before,
 after)`, runs on the plan's live steps before and after every todo mutation: in the
 shared mutation commit (`neoTodoMutations`, `storage/repositories/neo-todo-mutation-commit.ts`)
-and in `neo.todo.add`. A plan is signed while a button-answered card names its current
-revision. If a signed plan's mutation would change its fingerprint, or would remove the
+and in `neo.todo.add`. A plan is signed once any of its cards has a button answer, and
+stays signed until the plan todo is done or failed; a head change does not unsign it. If a signed plan's mutation would change its fingerprint, or would remove the
 plan todo itself, it is refused with `plan_step_signed`. That covers editing a
 step, adding a step, attaching an existing todo by editing its `after`, and removing a
 step, so nothing can change between the signature, the merge and the plan's completion.
@@ -295,11 +295,14 @@ After the plan is done, the same check still refuses edits, adds and attachments
 would start unsigned work. Removing a step is then allowed, because it never starts
 anything and the signature has already been used.
 
-So nothing Neo does can withdraw a signed plan while its merge may be in flight. A signed
-plan is changed only after it is done: Neo removes the steps it no longer wants and starts
-a new plan with its own check and card. If the PR gets a new head instead, the card no
-longer names the current revision, the plan is unsigned again, and the merge gate holds
-it, so the plan can be edited or removed. There is no amendment card and no post-merge
+So nothing Neo does can change or withdraw a signed plan while a merge may be in flight,
+whatever happens to the head. A new head only makes the consent stale: the merge gate
+holds the PR, the steps are unchanged, so the check and card run again for the new
+revision and the human signs it. A signed plan is changed only after it ends: Neo removes
+the steps it no longer wants and starts a new plan with its own check and card. To drop a
+signed design, the human closes the PR; the coding pack then fails the plan todo
+(`todo-prs.ts`, "closed without merging"), which ends the freeze, and its steps never
+start because their prerequisite failed. There is no amendment card and no post-merge
 re-sign path.
 
 Two fences keep the signed plan the one that runs:
@@ -327,8 +330,8 @@ existing start gate. Nothing after the signature needs Neo or the human.
 - Frozen plan: after a button answer, editing a step, adding a step, attaching an
   existing todo by its `after`, and removing a step are all refused before the plan is
   done; after it is done, removal is allowed and the rest stay refused. Removing the
-  signed plan todo is refused until it is done, including while its merge runs; after a
-  new head, the plan can be removed and the PR stays held.
+  signed plan todo is refused until it is done or failed, including while its merge runs
+  and after the head moves away and back.
 - Checker verdicts: a report that arrives before `work.start` returns counts; after a
   restart with an open attempt no second checker starts; a second report for the same
   attempt, or one for a stale attempt, is refused; an attempt with no verdict goes
