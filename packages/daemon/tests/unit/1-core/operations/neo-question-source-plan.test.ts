@@ -63,7 +63,7 @@ test('a question whose input opens a new ask must state its source plan', async 
   });
   expect(asked).toMatchObject({ value: { ok: true } });
   const askId = (asked as { value: { question: { askId: string } } }).value.question.askId;
-  expect(service.todos.getAsk(askId)?.sourcePlan).toBe('https://example.test/plan');
+  expect(service.todos.getMatter(askId)?.sourcePlan).toBe('https://example.test/plan');
   expect(await invoke('neo.question.ask', { ...question, input, sourcePlan: null })).toMatchObject({
     value: { ok: false, reason: expect.stringMatching(/^source_plan_fixed:/) },
   });
@@ -74,5 +74,5 @@ test('a question whose input opens a new ask must state its source plan', async 
     sourcePlan: null,
   });
   const noneAsk = (none as { value: { question: { askId: string } } }).value.question.askId;
-  expect(service.todos.getAsk(noneAsk)?.sourcePlan).toBeNull();
+  expect(service.todos.getMatter(noneAsk)?.sourcePlan).toBeNull();
 });

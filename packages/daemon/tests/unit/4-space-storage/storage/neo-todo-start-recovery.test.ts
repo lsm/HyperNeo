@@ -77,7 +77,7 @@ describe('Atomic interrupted-start recovery build', () => {
     });
   const snapshot = () => ({
     todo: store.getTodo('todo'),
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     cards: store.listQuestions('ask'),
     interrupted: sessions.readStartInterrupted('todo'),
   });

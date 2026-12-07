@@ -48,7 +48,7 @@ export class NeoHomeRepository {
     private readonly projects: NeoRepository,
     private readonly questions: Pick<
       NeoAskTodoRepository,
-      'getQuestion' | 'getAsk' | 'reopenChatApproval'
+      'getQuestion' | 'getMatter' | 'reopenChatApproval'
     >,
     private readonly armNetworkTimeout: (fire: () => void) => () => void = (fire) => {
       const timer = setTimeout(fire, NETWORK_TIMEOUT_MS);
@@ -428,7 +428,7 @@ export class NeoHomeRepository {
       approval &&
       sessionId &&
       question?.answeredBy === 'chat' &&
-      this.questions.getAsk(question.askId)?.sessionId === sessionId
+      this.questions.getMatter(question.askId)?.sessionId === sessionId
     ) {
       const option = approval.conflict
         ? homeConflictBinding(question, this.root) && recordedHomeChoice(question)

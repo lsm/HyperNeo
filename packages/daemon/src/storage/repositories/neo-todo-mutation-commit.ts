@@ -129,7 +129,7 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
             target: plan.probeTarget,
             note: null,
             nudgeEvery: 1,
-            createdBySession: todos.getAsk(plan.todo.askId)?.sessionId ?? null,
+            createdBySession: todos.getMatter(plan.todo.askId)?.sessionId ?? null,
           },
           wait.since
         );
@@ -147,7 +147,7 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
           plan.todo,
           committed.todo!,
           args.input.reason,
-          todos.getAsk(plan.todo.askId)?.sessionId ?? null
+          todos.getMatter(plan.todo.askId)?.sessionId ?? null
         );
       return {
         ok: true,

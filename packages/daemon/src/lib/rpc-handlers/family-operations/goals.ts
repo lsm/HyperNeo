@@ -64,7 +64,7 @@ export function registerSessionGoalOperations(
       runGoalStepSubmit(job, {
         steps,
         rounds,
-        sinks: neoGoalSinks((goalId) => asks.listGoalAsks(goalId), {
+        sinks: neoGoalSinks((goalId) => asks.listGoalMatters(goalId), {
           invoke: (name, input, caller) =>
             invokeOperation(
               context.deps.sessionManager.getOperationRegistry(),

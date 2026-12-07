@@ -170,7 +170,7 @@ try {
       source: 'mcp',
       sessionId,
     });
-  const requestAsks = () => todos.listOpenAsks().filter((ask) => ask.id !== 'ask');
+  const requestAsks = () => todos.listOpenMatters().filter((ask) => ask.id !== 'ask');
   const title = 'Close the merged synthetic todo';
   const sent = await send('synthetic-requester', `${title}\nIts pull request merged.`);
   assert.equal((sent as { value?: { kind?: string } }).value?.kind, 'accepted', JSON.stringify(sent));

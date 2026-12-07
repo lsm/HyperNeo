@@ -127,7 +127,7 @@ test('lookup failure preserves creating state and records one failed sweep', asy
 });
 
 test('marker survives the tracker body', () => {
-  const owner = { kind: 'ask' as const, ask: todos.getAsk('ask')! };
+  const owner = { kind: 'ask' as const, ask: todos.getMatter('ask')! };
   const marker = neoTrackerMarker(owner);
   expect(marker).toBe('hyperneo:ask:ask');
   expect(readNeoTrackerMarker(`Body\n<!-- ${marker} -->`)).toBe(marker);

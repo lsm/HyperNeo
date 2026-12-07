@@ -43,7 +43,7 @@ describe('worker turn reports through the attention entry', () => {
   ) =>
     deliverNeoTurnReport(
       {
-        ...store.getAsk('ask-1')!,
+        ...store.getMatter('ask-1')!,
         ...(focused
           ? {
               focusedSession: {

@@ -125,7 +125,7 @@ try {
   );
   assert.equal(await child.exited, 0, 'headless ask Reply journey');
   }
-  assert.equal(store.getAsk('a-api')?.status, 'open');
+  assert.equal(store.getMatter('a-api')?.status, 'open');
   evidence.verified = true;
 } finally {
   front.stop(true);

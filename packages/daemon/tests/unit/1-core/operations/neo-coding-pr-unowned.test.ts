@@ -385,7 +385,7 @@ describe('coding pack newly unowned PR notifications', () => {
         todo = store.updateTodo(todo, { check }, 2);
         if (claim === 'removed') store.updateTodo(todo, { state: 'removed' }, 3);
         if (claim === 'closed-ask')
-          store.settleMatter(store.getAsk('claim-ask')!, 'done', 'Closed', 3);
+          store.settleMatter(store.getMatter('claim-ask')!, 'done', 'Closed', 3);
         expect(
           f.db.prepare("SELECT owner FROM pack_coding_pr_ledger WHERE repo='synthetic/a'").get()
         ).toEqual({ owner: null });

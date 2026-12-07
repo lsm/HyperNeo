@@ -295,7 +295,7 @@ describe('human-approved standing rules', () => {
   );
   describe('standalone and legacy attached rule cards', () => {
     const cardAsk = (questionId: string) =>
-      service.todos.getAsk(service.todos.getQuestion(questionId)!.askId)!;
+      service.todos.getMatter(service.todos.getQuestion(questionId)!.askId)!;
     const ask = async (requestId: string, change: object = {}) =>
       (
         (await invoke('neo.rule.ask', { requestId, ...edit, ...change })) as {
@@ -313,12 +313,12 @@ describe('human-approved standing rules', () => {
     test.each(['ask', 'unknown-ask', undefined])('whatever askId says (%s)', async (askId) => {
       service.todos.setMatterTopic('ask', '研究', 2);
       addTodo('ask');
-      const before = service.todos.getAsk('ask');
+      const before = service.todos.getMatter('ask');
       const questionId = await ask('own-ask', askId ? { askId } : {});
       const question = service.todos.getQuestion(questionId);
       expect(question).toMatchObject({ state: 'open', sessionId: agent.sessionId, todos: [] });
       expect(question).not.toHaveProperty('askId');
-      expect(service.todos.getAsk('ask')).toEqual(before);
+      expect(service.todos.getMatter('ask')).toEqual(before);
       expect(service.todos.listQuestions('ask')).toEqual([]);
       expect(await ask('own-ask')).toBe(questionId);
       expect(await ask('another')).not.toBe(questionId);
@@ -356,7 +356,7 @@ describe('human-approved standing rules', () => {
         status === 'open' ? 'open' : 'answered'
       );
       expect(cardAsk(questionId).status).toBe(status as 'open');
-      expect(service.todos.getAsk('ask')?.status).toBe('open');
+      expect(service.todos.getMatter('ask')?.status).toBe('open');
     });
 
     test('an apply that current rules prevent settles only once it is applied', async () => {

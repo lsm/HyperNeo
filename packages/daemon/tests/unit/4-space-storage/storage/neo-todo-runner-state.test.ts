@@ -84,7 +84,7 @@ describe('Data-only atomic runner state commands', () => {
     return gateway.run(op, { method, args });
   };
   const snapshot = () => ({
-    asks: store.listOpenAsks(),
+    asks: store.listOpenMatters(),
     todos: store.listTodos('ask'),
     cards: store.listQuestions('ask'),
     target: sessions.get('first'),
@@ -265,7 +265,7 @@ describe('Data-only atomic runner state commands', () => {
   );
 
   test('a settled ask is a successful unchanged claim receipt', async () => {
-    store.settleMatter(store.getAsk('ask')!, 'done', 'Settled', 3);
+    store.settleMatter(store.getMatter('ask')!, 'done', 'Settled', 3);
     const before = snapshot();
     expect(await run<Claim>('claim', ['first', 10])).toMatchObject({
       ok: true,

@@ -54,7 +54,7 @@ describe('Atomic todo mutation commits', () => {
     db.close();
   });
   const snapshot = () => ({
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     todos: store.listTodos('ask'),
     cards: store.listQuestions('ask'),
   });
@@ -203,7 +203,7 @@ describe('Atomic todo mutation commits', () => {
   test.each(['done', 'dropped'] as const)(
     'a %s ask returns an unchanged successful receipt',
     async (status) => {
-      store.settleMatter(store.getAsk('ask')!, status, 'Human settled it', 2);
+      store.settleMatter(store.getMatter('ask')!, status, 'Human settled it', 2);
       const before = snapshot();
       expect(await commit({ kind: 'edit', todoId: 'first', title: 'Ignored' })).toMatchObject({
         ok: true,

@@ -53,7 +53,7 @@ export function createNeoHomeGithubOperation(
       sessionId &&
       card.text === row.question_text &&
       card.text === text(row.repository) &&
-      service.todos.getAsk(card.askId)?.sessionId === sessionId
+      service.todos.getMatter(card.askId)?.sessionId === sessionId
       ? card
       : null;
   };
@@ -93,7 +93,7 @@ export function createNeoHomeGithubOperation(
                 'confirmation_required: use the bound root-Neo question where the human picked Create private repo.'
               );
         }
-        const ask = service.todos.getAsk(input.askId);
+        const ask = service.todos.getMatter(input.askId);
         return ask?.status === 'open' &&
           !!service.defaultSessionId() &&
           ask.sessionId === service.defaultSessionId()

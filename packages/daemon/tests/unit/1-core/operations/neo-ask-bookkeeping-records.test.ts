@@ -252,7 +252,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         },
       });
       try {
-        const before = h.store.listAsks(null, 100);
+        const before = h.store.listMatters(null, 100);
         const todos = ['10000000', 'missing'].map((id, index) => ({
           plan: false,
           after: [],
@@ -272,7 +272,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
           ok: false,
           reason: expect.stringContaining('proposal_todos:'),
         });
-        expect(h.store.listAsks(null, 100)).toEqual(before);
+        expect(h.store.listMatters(null, 100)).toEqual(before);
         expect(starts).toEqual([]);
         expect(h.calls).toEqual([]);
       } finally {
@@ -348,7 +348,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         reason: expect.stringContaining('todos_unfinished:'),
       });
       expect(h.store.getTodo(h.todo.id)).toEqual(before);
-      expect(h.store.getAsk(h.ask.id)?.status).toBe('open');
+      expect(h.store.getMatter(h.ask.id)?.status).toBe('open');
       expect(h.calls).toEqual([]);
     } finally {
       h.db.close();
@@ -426,7 +426,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         reason: expect.stringContaining('todos_unfinished:'),
       });
       expect(h.store.getTodo(h.todo.id)).toEqual(before);
-      expect(h.store.getAsk(h.ask.id)?.status).toBe('open');
+      expect(h.store.getMatter(h.ask.id)?.status).toBe('open');
       expect(h.calls).toEqual([]);
     } finally {
       h.db.close();
@@ -480,7 +480,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
         state: 'blocked',
         blockedBy: 'waiting',
       });
-      expect(h.store.getAsk(h.ask.id)?.status).toBe('open');
+      expect(h.store.getMatter(h.ask.id)?.status).toBe('open');
       expect(h.store.listQuestions(h.ask.id)).toMatchObject([
         { state: 'open', answer: null, answeredBy: null },
       ]);

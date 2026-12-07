@@ -42,7 +42,7 @@ function readWorkerBlockerFacts(
   const todo = store.getTodo(id);
   return {
     todo,
-    ask: todo && store.getAsk(todo.askId),
+    ask: todo && store.getMatter(todo.askId),
     current: sessions.readRef(id),
     input: sessions.inputs.list(id).at(-1),
     nudge: sessions.readNudge(id),

@@ -232,7 +232,7 @@ describe('todo target identity at the MCP add door', () => {
   test('does not add a todo if the ask settles during target lookup', async () => {
     const f = fixture({
       beforeLookup: (todos) => {
-        const ask = todos.getAsk('ask')!;
+        const ask = todos.getMatter('ask')!;
         if (ask.status === 'open')
           todos.settleMatter(ask, 'done', 'Settled during lookup', Date.now());
       },

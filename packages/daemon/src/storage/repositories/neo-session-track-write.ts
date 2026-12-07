@@ -100,7 +100,7 @@ const track = (superpipe({})('neo.session.track-commit') as PipelineAPI)
         ok: true,
         root,
         messageId,
-        ask: store.getAsk(ask.id)!,
+        ask: store.getMatter(ask.id)!,
         todo: committed.todo!,
         ref: sessions.readRef(initial.id)!,
         link: sessions.readLinks(initial.id).link,

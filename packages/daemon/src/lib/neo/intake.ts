@@ -310,7 +310,7 @@ export function readNeoReply(
     replyTo,
     question,
     todo,
-    ask: askId ? store.getAsk(askId) : null,
+    ask: askId ? store.getMatter(askId) : null,
     ...(question?.sessionId !== undefined ? { owner: store.questionOwner(question) } : {}),
   };
 }

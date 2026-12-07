@@ -158,7 +158,7 @@ describe('neo.ask.propose', () => {
       ok: false,
       reason: `ask_open: "Review the fix" (${first.ask.id}) is already open for synthetic/proof#7. Add the todos to that ask with neo.todo.add; open another only after it is settled.`,
     });
-    expect(store.listOpenAsks().map((ask) => ask.id)).toEqual([first.ask.id]);
+    expect(store.listOpenMatters().map((ask) => ask.id)).toEqual([first.ask.id]);
   });
 
   test('two asks for the same pull request opened at once leave one open ask', async () => {
@@ -168,8 +168,8 @@ describe('neo.ask.propose', () => {
         call('neo.ask.propose', { title, sourcePlan: null, request: `Handle ${pull}` })
       )
     );
-    const [opened] = store.listOpenAsks();
-    expect(store.listOpenAsks()).toHaveLength(1);
+    const [opened] = store.listOpenMatters();
+    expect(store.listOpenMatters()).toHaveLength(1);
     expect(both.map((result) => result.ok).sort()).toEqual([false, true]);
     expect(both.find((result) => !result.ok)).toEqual({
       ok: false,
@@ -191,7 +191,7 @@ describe('neo.ask.propose', () => {
     expect((await open('Review the next', 'Review synthetic/proof#8')).ok).toBe(true);
     expect((await open('Tidy the notes', 'No reference here')).ok).toBe(true);
     expect((await open('Their review', `Review ${pull}`, as('neo-b'))).ok).toBe(true);
-    expect(store.listOpenAsks()).toHaveLength(4);
+    expect(store.listOpenMatters()).toHaveLength(4);
   });
 
   test('the pull request can be asked about again once the first ask is settled', async () => {

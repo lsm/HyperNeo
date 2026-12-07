@@ -108,7 +108,7 @@ describe('activated ask settlement', () => {
         { source: 'rpc', principal: 'local' }
       ) as Promise<Receipt>;
   const snapshot = () => ({
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     todos: store.listTodos('ask'),
     questions: store.listQuestions('ask'),
   });
@@ -256,7 +256,7 @@ describe('activated ask settlement', () => {
 
   test('current admission, sweeps and receipts avoid the main repository', async () => {
     const report = store.getTodo('first')!.report;
-    vi.spyOn(store, 'getAsk').mockImplementation(() => {
+    vi.spyOn(store, 'getMatter').mockImplementation(() => {
       throw new Error('Main settlement admission');
     });
     vi.spyOn(store, 'listTodos').mockImplementation(() => {
@@ -310,7 +310,7 @@ describe('activated ask settlement', () => {
     };
     const result = await settle('done');
     expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('late (late)') });
-    expect(store.getAsk('ask')?.status).toBe('open');
+    expect(store.getMatter('ask')?.status).toBe('open');
     expect(store.getTodo('first')?.state).toBe('done');
     expect(store.getTodo('late')?.state).toBe('doing');
     expect(effects).toEqual(['stop:first']);
@@ -341,7 +341,7 @@ describe('activated ask settlement', () => {
       expect(await Promise.race([atWrite.then(() => 'write'), pending.then(() => 'early')])).toBe(
         'write'
       );
-      expect(store.getAsk('ask')!.status).toBe('dropped');
+      expect(store.getMatter('ask')!.status).toBe('dropped');
       expect(effects).toEqual(['stop:first']);
     } finally {
       release();
@@ -352,18 +352,18 @@ describe('activated ask settlement', () => {
 
   test('a competing settle wins without an overwrite or a new publication', async () => {
     beforeWrite = () => {
-      store.settleMatter(store.getAsk('ask')!, 'dropped', 'Other actor', 3);
+      store.settleMatter(store.getMatter('ask')!, 'dropped', 'Other actor', 3);
     };
     expect(await settle()).toMatchObject({
       ok: false,
       reason: 'ask_settled: this ask is dropped.',
     });
-    expect(store.getAsk('ask')!.outcome).toBe('Other actor');
+    expect(store.getMatter('ask')!.outcome).toBe('Other actor');
     expect(effects).toEqual(['stop:first']);
   });
 
   test('missing and settled asks cause neither stops nor publications', async () => {
-    store.settleMatter(store.getAsk('ask')!, 'done', 'Ended', 3);
+    store.settleMatter(store.getMatter('ask')!, 'done', 'Ended', 3);
     expect(await settle()).toMatchObject({ ok: false, reason: 'ask_settled: this ask is done.' });
     db.prepare('DELETE FROM neo_matters WHERE id=?').run('ask');
     expect(await settle()).toMatchObject({
@@ -375,14 +375,14 @@ describe('activated ask settlement', () => {
 
   test('a failed stop cannot claim an already-settled ask is still open', async () => {
     onStop = async () => {
-      store.settleMatter(store.getAsk('ask')!, 'dropped', 'Other actor ended it', 3);
+      store.settleMatter(store.getMatter('ask')!, 'dropped', 'Other actor ended it', 3);
       return 'stop_failed: offline';
     };
     expect(await settle()).toMatchObject({
       ok: false,
       reason: 'ask_settled: this ask is dropped.',
     });
-    expect(store.getAsk('ask')!.outcome).toBe('Other actor ended it');
+    expect(store.getMatter('ask')!.outcome).toBe('Other actor ended it');
     expect(effects).toEqual(['stop:first']);
   });
 

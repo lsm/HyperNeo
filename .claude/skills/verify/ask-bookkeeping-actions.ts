@@ -127,7 +127,7 @@ for (const phase of ['initial', 'reopen']) {
       const refusedDone = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Too soon' }, false);
       assert(refusedDone.reason.startsWith('todos_unfinished:'));
       assert.deepEqual(store.listTodos(ask.id), beforeTodos); assert.deepEqual(store.listQuestions(ask.id), beforeQuestions);
-      assert.equal(store.getAsk(ask.id)?.status, 'open');
+      assert.equal(store.getMatter(ask.id)?.status, 'open');
       await call('neo.todo.remove', { todoId: unfinished.id, reason: 'The human abandoned this step' });
       await call('neo.todo.remove', { todoId: failed.id, reason: 'The human abandoned this failed step. check_failed: build exited 7' });
       const settled = await call('neo.matter.settle', { matterId: ask.id, status: 'done', outcome: 'Ended after explicit per-todo decisions' });

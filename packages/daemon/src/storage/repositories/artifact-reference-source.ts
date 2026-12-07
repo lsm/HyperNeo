@@ -75,7 +75,7 @@ export class ArtifactReferenceSourceRepository {
   private binding(context: ArtifactContext): ReferenceBinding | null {
     const work = new NeoAskTodoRepository(this.db);
     const todo = context.kind === 'todo' ? work.getTodo(context.id) : null;
-    const ask = work.getAsk(todo?.askId ?? context.id);
+    const ask = work.getMatter(todo?.askId ?? context.id);
     const local = loadRegistrationBinding(this.db, this.daemonId, context, this.home);
     const ref = todo ? new NeoTodoSessionRepository(this.db).readRef(todo.id) : null;
     const binding =

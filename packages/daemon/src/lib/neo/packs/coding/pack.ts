@@ -194,8 +194,8 @@ export function createCodingPack(deps: {
         const [, kind, id] = marker.split(':');
         if (!id) return null;
         return (
-          (kind === 'ask' ? trackerOwners().getAsk(id) : trackerOwners().getTodo(id))?.createdAt ??
-          null
+          (kind === 'ask' ? trackerOwners().getMatter(id) : trackerOwners().getTodo(id))
+            ?.createdAt ?? null
         );
       },
       enabled: (repo) =>

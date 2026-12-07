@@ -69,7 +69,7 @@ describe('Atomic Track admission build', () => {
     return gateway.run(op, args);
   };
   const snapshot = () => ({
-    asks: store.listOpenAsks(),
+    asks: store.listOpenMatters(),
     todo: store.getTodo('todo-one'),
     refs: store.followedRefs(),
     target: sessions.get('todo-one'),
@@ -97,7 +97,7 @@ describe('Atomic Track admission build', () => {
     expect(sessions.readRef('todo-one')).toEqual(ref);
     expect(sessions.readFollowAnchor('todo-one')).toBe(123);
     expect(sessions.readLinks('todo-one').link).toBe(args.notice.link);
-    expect(store.getAsk('ask-one')?.title).toBe(args.notice.title);
+    expect(store.getMatter('ask-one')?.title).toBe(args.notice.title);
     expect(changes).toContain('neo_matters');
     expect(changes).toContain('neo_todos');
     expect(changes).toContain('neo_todo_sessions');
@@ -108,7 +108,7 @@ describe('Atomic Track admission build', () => {
     expect(results.filter((result) => !result.ok)).toEqual([
       { ok: false, reason: 'A Neo card already follows this session.' },
     ]);
-    expect(store.listOpenAsks()).toHaveLength(1);
+    expect(store.listOpenMatters()).toHaveLength(1);
     expect(store.followedRefs()).toEqual([ref]);
   });
   test('a late anchor failure rolls back the ask, todo, binding and changes', async () => {
@@ -151,7 +151,7 @@ describe('Atomic Track admission build', () => {
     other.notice.ref = { ...ref, id: 'other-worker' };
     other.notice.key = neoSessionKey(other.notice.ref);
     expect(await run(other)).toMatchObject({ ok: true });
-    expect(store.listOpenAsks()).toHaveLength(2);
+    expect(store.listOpenMatters()).toHaveLength(2);
     expect(store.followedRefs()).toHaveLength(2);
   });
 });

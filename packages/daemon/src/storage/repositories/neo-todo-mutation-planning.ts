@@ -129,7 +129,7 @@ class NeoTodoMutationPlanner {
       .pipe((input: Input) => todos.getTodo(input.todoId), 'input', 'current')
       .pipe(
         (todo: NeoTodo | null) => {
-          const ask = todo ? todos.getAsk(todo.askId) : null;
+          const ask = todo ? todos.getMatter(todo.askId) : null;
           return todo && ask && ask.status !== 'open'
             ? {
                 reason: {
@@ -204,7 +204,7 @@ class NeoTodoMutationPlanner {
             check: input.check ?? plan.todo.check,
             target: plan.desktopTarget ?? input.target,
           };
-          const ask = todos.getAsk(plan.todo.askId);
+          const ask = todos.getMatter(plan.todo.askId);
           const placeless = neoTodoPlaceRefusal(draft, this.policies, {
             ask,
             todo: plan.todo,
@@ -284,7 +284,7 @@ class NeoTodoMutationPlanner {
             (removal || patch.dependsOn
               ? (neoPlanStepLoss(family, writes) ??
                 neoSourcePlanRefusal(
-                  todos.getAsk(todo.askId) ?? {},
+                  todos.getMatter(todo.askId) ?? {},
                   neoTodosAfterWrites(family, writes).filter((row) => row.askId === todo.askId)
                 ))
               : null);

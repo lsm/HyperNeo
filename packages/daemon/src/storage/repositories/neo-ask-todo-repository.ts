@@ -463,13 +463,13 @@ export class NeoAskTodoRepository {
     queueIds: readonly string[] = [],
     conversation?: { id: string | null; readAnswers: boolean }
   ) {
-    const listed = this.listAsks(projectId, limit, work, before);
+    const listed = this.listMatters(projectId, limit, work, before);
     const listedIds = new Set(listed.map((matter) => matter.id));
     const queueMatters = new Set(queueIds);
     const extra = queueIds.filter((id) => !listedIds.has(id));
     const resolved = this.withMatterTopics([
       ...listed,
-      ...(extra.length ? this.getAsks(extra) : []),
+      ...(extra.length ? this.getMatters(extra) : []),
     ]);
     const matters = resolved.slice(0, listed.length);
     const ids = matters.map((matter) => matter.id);
@@ -486,7 +486,7 @@ export class NeoAskTodoRepository {
     const last = matters
       .filter((matter) => matter.status !== 'open' && !attention.has(matter.id))
       .at(-1);
-    const unlisted = this.countAsks(projectId) - matters.length;
+    const unlisted = this.countMatters(projectId) - matters.length;
     const root = conversation?.id ? `neo:${conversation.id}` : null;
     return {
       matters,
@@ -533,7 +533,7 @@ export class NeoAskTodoRepository {
   }
 
   planContext(withUnanswered = false) {
-    const asks = this.listOpenAsks();
+    const asks = this.listOpenMatters();
     const families = [...new Set(asks.map((ask) => ask.parentId ?? ask.id))];
     const todos = families.flatMap((id) => this.listFamilyTodos(id));
     return {
@@ -600,7 +600,7 @@ export class NeoAskTodoRepository {
 
   doneTodoFacts(matterId: string) {
     const todos = this.listTodos(matterId);
-    const matter = this.getAsk(matterId);
+    const matter = this.getMatter(matterId);
     return {
       matter: matter && this.withMatterTopics([matter])[0]!,
       todos,
@@ -699,7 +699,7 @@ export class NeoAskTodoRepository {
         matter.sourcePlan ?? null
       );
     this.changed();
-    return this.getAsk(matter.id)!;
+    return this.getMatter(matter.id)!;
   }
 
   linkMatterGoal(id: string, goalId: string, now: number): boolean {
@@ -771,7 +771,7 @@ export class NeoAskTodoRepository {
     ).map(toAsk);
   }
 
-  listGoalAsks(goalId: string): NeoAsk[] {
+  listGoalMatters(goalId: string): NeoAsk[] {
     return (
       this.db
         .prepare(`${ASK_SELECT} WHERE goal_id = ? ORDER BY created_at, id`)
@@ -793,7 +793,7 @@ export class NeoAskTodoRepository {
     );
     if (!saved) return null;
     this.changed();
-    return this.getAsk(id);
+    return this.getMatter(id);
   }
 
   setMatterTopic(id: string, topic: string, now: number): NeoAsk {
@@ -801,7 +801,7 @@ export class NeoAskTodoRepository {
       .prepare("UPDATE neo_matters SET topic = ?, updated_at = ? WHERE id = ? AND status = 'open'")
       .run(topic, now, id);
     this.changed();
-    return this.getAsk(id)!;
+    return this.getMatter(id)!;
   }
 
   mergeTopic(from: string, to: string): number {
@@ -821,7 +821,7 @@ export class NeoAskTodoRepository {
       )
       .run(outcome, now, id);
     this.changed();
-    return this.getAsk(id)!;
+    return this.getMatter(id)!;
   }
 
   settleMatter(matter: NeoAsk, status: 'done' | 'dropped', outcome: string, now: number): NeoAsk {
@@ -851,23 +851,23 @@ export class NeoAskTodoRepository {
       this.db,
       retired.map((question) => question.id)
     );
-    return this.getAsk(matter.id)!;
+    return this.getMatter(matter.id)!;
   }
 
   private withMatterTopics(matters: readonly NeoAsk[]) {
     return readNeoMatterTopics(
       this.db,
       matters,
-      this.getAsks(matters.flatMap((matter) => matter.parentId ?? []))
+      this.getMatters(matters.flatMap((matter) => matter.parentId ?? []))
     );
   }
 
-  getAsk(id: string | undefined): NeoAsk | null {
+  getMatter(id: string | undefined): NeoAsk | null {
     if (id === undefined) return null;
     return foundAsk(this.db.prepare(`${ASK_SELECT} WHERE id = ?`).get(id) as AskRow | null);
   }
 
-  listAsks(
+  listMatters(
     projectId: string | null | undefined,
     limit: number,
     work = false,
@@ -895,7 +895,7 @@ export class NeoAskTodoRepository {
     ).map(toAsk);
   }
 
-  countAsks(projectId: string | null | undefined): number {
+  countMatters(projectId: string | null | undefined): number {
     return (
       this.db
         .prepare('SELECT COUNT(*) AS count FROM neo_matters WHERE (?1 = 0 OR project_id IS ?2)')
@@ -903,7 +903,7 @@ export class NeoAskTodoRepository {
     ).count;
   }
 
-  listOpenAsks(): NeoAsk[] {
+  listOpenMatters(): NeoAsk[] {
     return (this.db.prepare(`${ASK_SELECT} WHERE status = 'open'`).all() as AskRow[]).map(toAsk);
   }
 
@@ -939,7 +939,7 @@ export class NeoAskTodoRepository {
     ).map((row) => toTodo(row));
   }
 
-  getAsks(ids: readonly string[]): NeoAsk[] {
+  getMatters(ids: readonly string[]): NeoAsk[] {
     return (
       this.db
         .prepare(`${ASK_SELECT} WHERE id IN (SELECT value FROM json_each(?))`)
@@ -956,7 +956,7 @@ export class NeoAskTodoRepository {
   }
 
   listFamilyTodos(askId: string): NeoTodo[] {
-    const root = this.getAsk(askId)?.parentId ?? askId;
+    const root = this.getMatter(askId)?.parentId ?? askId;
     return this.listTodosForAsks([root, ...this.listChildAsks(root).map((ask) => ask.id)]);
   }
 
@@ -1150,7 +1150,7 @@ export class NeoAskTodoRepository {
       todo,
       change,
       judgement,
-      matterOpen: this.getAsk(todo.askId)?.status === 'open',
+      matterOpen: this.getMatter(todo.askId)?.status === 'open',
       order: this.db
         .prepare(
           `SELECT id, state, started_at AS startedAt FROM neo_todos
@@ -1346,7 +1346,7 @@ export class NeoAskTodoRepository {
   }
 
   openQuestionChecks() {
-    return this.listQuestionsForAsks(this.listOpenAsks().map((ask) => ask.id))
+    return this.listQuestionsForAsks(this.listOpenMatters().map((ask) => ask.id))
       .filter((question) => question.state === 'open')
       .map((question) => ({
         question,
@@ -1361,7 +1361,7 @@ export class NeoAskTodoRepository {
     now: number
   ): NeoQuestion | null {
     const current = this.getQuestion(question.id);
-    const ask = current ? this.getAsk(current.askId) : null;
+    const ask = current ? this.getMatter(current.askId) : null;
     if (
       current?.state !== 'open' ||
       (current.askId !== undefined && ask?.status !== 'open') ||
@@ -1498,7 +1498,7 @@ export class NeoAskTodoRepository {
   }
 
   questionOwner(question: NeoQuestion): string | null {
-    return question.sessionId ?? this.getAsk(question.askId)?.sessionId ?? null;
+    return question.sessionId ?? this.getMatter(question.askId)?.sessionId ?? null;
   }
 
   standaloneQuestions(): StandaloneQuestion[] {
@@ -1625,7 +1625,7 @@ export class NeoAskTodoRepository {
       return (
         neoPlanStepLoss(family, effects) ??
         neoSourcePlanRefusal(
-          this.getAsk(current.askId) ?? {},
+          this.getMatter(current.askId) ?? {},
           neoTodosAfterWrites(family, effects).filter((todo) => todo.askId === current.askId)
         ) ??
         this.answerQuestion(current, answer, by, now, undefined, provenance, effects, requireUnheld)
@@ -1661,7 +1661,7 @@ export class NeoAskTodoRepository {
         const isProposal =
           question.askId !== undefined && question.id === proposalQuestionId(question.askId);
         if (isProposal && answer === 'no') {
-          const ask = this.getAsk(question.askId);
+          const ask = this.getMatter(question.askId);
           if (ask?.status === 'open')
             this.settleMatter(ask, 'dropped', 'The human declined the proposal.', now);
         }
@@ -1669,7 +1669,7 @@ export class NeoAskTodoRepository {
           queueHeldGoalStepSubmits(
             new JobQueueRepository(this.db),
             this.db,
-            this.getAsk(question.askId)
+            this.getMatter(question.askId)
           );
         for (const { todo, patch } of effects)
           this.commitState(todo.id, patch, now, { state: 'no_opinion' }, false);
@@ -1693,7 +1693,7 @@ export class NeoAskTodoRepository {
   }
 
   settleCardAsk(questionId: string, applied: boolean, now: number): void {
-    const ask = this.getAsk(cardAskId(questionId));
+    const ask = this.getMatter(cardAskId(questionId));
     if (
       ask?.status !== 'open' ||
       this.listTodos(ask.id).some((todo) => ['todo', 'doing', 'blocked'].includes(todo.state)) ||
@@ -1786,17 +1786,17 @@ export class NeoAskTodoRepository {
   }
 
   familyQuestions(askId: string): AttachedQuestion[] {
-    const root = this.getAsk(askId)?.parentId ?? askId;
+    const root = this.getMatter(askId)?.parentId ?? askId;
     return this.listQuestionsForAsks([root, ...this.listChildAsks(root).map((ask) => ask.id)]);
   }
 
   todoCards(todo: Pick<NeoTodo, 'askId'>): AttachedQuestion[] {
-    const ask = this.getAsk(todo.askId);
+    const ask = this.getMatter(todo.askId);
     return ask ? this.gateQuestions(ask) : [];
   }
 
   private pruneQuestions(askId: string, now: number): void {
-    const root = this.getAsk(askId)?.parentId ?? askId;
+    const root = this.getMatter(askId)?.parentId ?? askId;
     for (const id of [root, ...this.listChildAsks(root).map((ask) => ask.id)])
       NeoAskTodoRepository.pruneAskQuestions(this, id, now);
   }
@@ -1889,7 +1889,7 @@ export class NeoAskTodoRepository {
     return candidates.flatMap(({ id }) =>
       neoTodosAwaitingNeoDecision(
         this.listFamilyTodos(id),
-        this.getAsk(id),
+        this.getMatter(id),
         this.familyQuestions(id)
       )
     );
@@ -1937,7 +1937,7 @@ export const neoTodoReads = defineRepositoryOp(
     'getQuestion',
     'standaloneQuestions',
     'getTodo',
-    'getAsk',
+    'getMatter',
     'openQuestionChecks',
     'snapshot',
     'planContext',
@@ -1946,12 +1946,12 @@ export const neoTodoReads = defineRepositoryOp(
     'listCheckable',
     'listLiveBreakdowns',
     'listAwaitingNeoDecision',
-    'listOpenAsks',
+    'listOpenMatters',
     'listTodosForAsks',
     'listFamilyTodos',
     'followedRefs',
     'listStalledMatters',
-    'listGoalAsks',
+    'listGoalMatters',
     'todoLinks',
   ]
 );

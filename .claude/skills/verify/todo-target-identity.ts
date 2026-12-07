@@ -64,7 +64,7 @@ try {
   assert.equal(todos.listTodos('synthetic-ask').length, count);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_delivery_inputs').get().n, 0);
   seedHistoricalAsk(todos, sender, { title: 'Refused target batch', sourcePlan: null, request: 'Resolve every target before recording' });
-  const beforeBatch = todos.listAsks(null, 100);
+  const beforeBatch = todos.listMatters(null, 100);
   const batch = await handler({ name: 'neo.matter.propose', input: {
     title: 'Refused target batch', sourcePlan: null, request: 'Resolve every target before recording',
     todos: [worker.slice(0, 8), 'deadbeef'].map((id, n) => ({ plan: false, after: [], title: `Batch item ${n}`, check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Synthetic instruction', target: { verb: 'send', ref: { adapter: 'hyperneo', id }, ...triple } })),
@@ -74,7 +74,7 @@ try {
   const rejectedBatch = JSON.parse(batch.content[0].text);
   assert.equal(rejectedBatch.ok, false);
   assert.match(rejectedBatch.reason, /^target_not_found:/);
-  assert.deepEqual(todos.listAsks(null, 100), beforeBatch, 'Rejected batch opened an ask or recorded its first todo');
+  assert.deepEqual(todos.listMatters(null, 100), beforeBatch, 'Rejected batch opened an ask or recorded its first todo');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_delivery_inputs').get().n, 0);
   const taskId = 'synthetic-full-space-task';
   db.prepare("INSERT INTO spaces(id,slug,name,workspace_path,created_at,updated_at) VALUES ('synthetic-space','synthetic','Synthetic',?,1,1)").run(join(run, 'space'));

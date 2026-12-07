@@ -72,7 +72,7 @@ try {
   report.beforeSnapshot = await snapshot();
   db.exec("CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END");
   await assert.rejects(apply(10), /synthetic ask stamp refusal/);
-  report.afterRefusal = { todoState: todos.getTodo(id)!.state, questionState: todos.getQuestion('stale-start')!.state, askUpdatedAt: todos.getAsk('state-ask')!.updatedAt };
+  report.afterRefusal = { todoState: todos.getTodo(id)!.state, questionState: todos.getQuestion('stale-start')!.state, askUpdatedAt: todos.getMatter('state-ask')!.updatedAt };
   assert.equal((report.afterRefusal as { todoState: string }).todoState, mode === 'before' ? 'done' : 'doing');
   assert.equal((report.afterRefusal as { questionState: string }).questionState, mode === 'before' ? 'retired' : 'open');
   report.refusedSnapshot = await snapshot();
@@ -104,14 +104,14 @@ try {
         todos.addTodo(gone, 'state-ask', { title: 'Deleted before admission', doneWhen: 'Observed', instruction: null, check: null, named: null }, 11);
         prepare('DELETE FROM neo_todos WHERE id=?').run(gone);
       }
-      const beforeMissing = { todos: todos.listTodos('state-ask'), questions: todos.listQuestions('state-ask'), ask: todos.getAsk('state-ask') };
+      const beforeMissing = { todos: todos.listTodos('state-ask'), questions: todos.listQuestions('state-ask'), ask: todos.getMatter('state-ask') };
       let result: unknown = null, error: string | null = null;
       try { result = await todos.write('commitState', gone, {}, 20, { state: 'done', evidence: 'Late completion' }); }
       catch (caught) { error = String(caught); }
       missingCases.push({ kind: gone, result, error });
       if (mode === 'missing-before') assert(error?.includes('askId'), 'baseline missing IDs reject with the opaque dereference error');
       else { assert.equal(error, null); assert.deepEqual(result, { todo: null, startNext: null }); }
-      assert.deepEqual({ todos: todos.listTodos('state-ask'), questions: todos.listQuestions('state-ask'), ask: todos.getAsk('state-ask') }, beforeMissing);
+      assert.deepEqual({ todos: todos.listTodos('state-ask'), questions: todos.listQuestions('state-ask'), ask: todos.getMatter('state-ask') }, beforeMissing);
     }
     report.missingCases = missingCases;
     report.missingSnapshot = await snapshot();

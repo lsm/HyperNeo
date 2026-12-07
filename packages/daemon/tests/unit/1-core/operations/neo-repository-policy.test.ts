@@ -53,7 +53,7 @@ test('placement admission invokes a pack even when core owns the evidence check'
     named: null,
     target: { verb: 'start', adapter: 'hyperneo' },
   };
-  const scope = { ask: store.getAsk('ask') };
+  const scope = { ask: store.getMatter('ask') };
   const packs = [
     {
       todos: {
@@ -87,7 +87,7 @@ test('placement dispatch leaves completion-only pack validation to its owner', (
     },
   ];
   expect(
-    Reflect.apply(neoTodoPlaceRefusal, undefined, [draft, packs, { ask: store.getAsk('ask') }])
+    Reflect.apply(neoTodoPlaceRefusal, undefined, [draft, packs, { ask: store.getMatter('ask') }])
   ).toBeNull();
 });
 

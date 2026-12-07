@@ -71,7 +71,7 @@ export function neoStartPlace(deps: {
     if (caller.role !== 'neo' && input.place) return { value: { ...input, place: input.place } };
     const store = new NeoAskTodoRepository(deps.db);
     const todo = input.todoId ? store.getTodo(input.todoId) : null;
-    const candidate = todo ? store.getAsk(todo.askId) : null;
+    const candidate = todo ? store.getMatter(todo.askId) : null;
     const ask =
       candidate?.sessionId === caller.sessionId && candidate?.status === 'open' ? candidate : null;
     const repo = new NeoRepository(deps.db);

@@ -106,7 +106,7 @@ try {
   assert.deepEqual(effects.slice(prior),[{name:'changed'}]);
   await runner.recompute(store.getTodo('stable')!); assert.equal(effects.length,prior+1);
   result.pruneOnlyChange=true; result.quietNoops=true;
-  store.settleMatter(store.getAsk('quiet')!,'done','Settled',6);
+  store.settleMatter(store.getMatter('quiet')!,'done','Settled',6);
   const settled=await visible('quiet'),noop=await runner.start('stable');
   assert(noop.ok && noop.records?.some(line=>line.startsWith('ask_settled:')));
   assert.deepEqual(await visible('quiet'),settled); assert.equal(effects.length,prior+1);

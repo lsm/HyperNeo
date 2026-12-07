@@ -51,7 +51,7 @@ try {
     remote: { list: () => [], invoke: async () => { throw new Error('Remote work must not run'); } },
     acceptedTodo: (id) => id === 'open-todo',
     isOpenTodo: (id, sessionId) => {
-      const todo = store.getTodo(id), ask = todo && store.getAsk(todo.askId);
+      const todo = store.getTodo(id), ask = todo && store.getMatter(todo.askId);
       return !!ask && ask.status === 'open' && ask.sessionId === sessionId;
     },
   }));

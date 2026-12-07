@@ -131,7 +131,7 @@ describe('goal creation from an ask', () => {
       openMatter(db, 'ask');
       const created = await call('goal.session.create', { ...draft, askId: 'ask', ownSession });
       expect(created.accepted).toBe(true);
-      expect(new NeoAskTodoRepository(db).getAsk('ask')?.goalId).toBe(created.goal.id);
+      expect(new NeoAskTodoRepository(db).getMatter('ask')?.goalId).toBe(created.goal.id);
     } finally {
       db.close();
     }
@@ -147,16 +147,16 @@ describe('goal creation from an ask', () => {
     try {
       const asks = new NeoAskTodoRepository(db);
       if (kind !== 'missing') openMatter(db, 'ask', kind === 'foreign' ? 'neo:other' : 'neo:root');
-      if (kind === 'settled') asks.settleMatter(asks.getAsk('ask')!, 'done', 'Closed', 2);
+      if (kind === 'settled') asks.settleMatter(asks.getMatter('ask')!, 'done', 'Closed', 2);
       if (kind === 'taken') await call('goal.session.create', { ...draft, askId: 'ask' });
       const before = (await call('goal.session.list', {})).goals.length;
-      const linked = asks.getAsk('ask')?.goalId;
+      const linked = asks.getMatter('ask')?.goalId;
       expect(await call('goal.session.create', { ...draft, askId: 'ask' })).toEqual({
         accepted: false,
         reason: expect.stringContaining(reason),
       });
       expect((await call('goal.session.list', {})).goals).toHaveLength(before);
-      expect(asks.getAsk('ask')?.goalId).toBe(linked);
+      expect(asks.getMatter('ask')?.goalId).toBe(linked);
     } finally {
       db.close();
     }
@@ -168,7 +168,7 @@ describe('goal creation from an ask', () => {
       const asks = new NeoAskTodoRepository(f.db);
       openMatter(f.db, 'ask');
       f.started.push = (...args) => {
-        asks.settleMatter(asks.getAsk('ask')!, 'done', 'Closed', 2);
+        asks.settleMatter(asks.getMatter('ask')!, 'done', 'Closed', 2);
         return Array.prototype.push.apply(f.started, args);
       };
       expect(

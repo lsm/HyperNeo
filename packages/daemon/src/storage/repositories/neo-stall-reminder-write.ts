@@ -127,7 +127,7 @@ export const neoStallReminderWrite = defineDbOp<{ now: number }, void>({
       if (todo.state !== 'todo')
         remindTodo(
           db,
-          { ...todo, since: todo.updatedAt, sessionId: store.getAsk(todo.askId)!.sessionId },
+          { ...todo, since: todo.updatedAt, sessionId: store.getMatter(todo.askId)!.sessionId },
           now
         );
   },

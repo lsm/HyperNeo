@@ -968,7 +968,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       if (
         !todo ||
         caller.role !== 'neo' ||
-        store.getAsk(todo.askId)?.sessionId !== caller.sessionId
+        store.getMatter(todo.askId)?.sessionId !== caller.sessionId
       )
         return { reason: reject('todo_required', 'Choose an open plan on your ask.', true) };
       const facts = store.planFacts(todo);
@@ -1005,7 +1005,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     acceptedTodo: (todoId: string) => {
       const store = new NeoAskTodoRepository(db());
       const todo = store.getTodo(todoId);
-      const ask = todo ? store.getAsk(todo.askId) : null;
+      const ask = todo ? store.getMatter(todo.askId) : null;
       if (
         !todo ||
         !ask ||
@@ -1038,7 +1038,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     isOpenTodo: (todoId: string, sessionId: string) => {
       const store = new NeoAskTodoRepository(db());
       const todo = store.getTodo(todoId);
-      const ask = todo ? store.getAsk(todo.askId) : null;
+      const ask = todo ? store.getMatter(todo.askId) : null;
       return (
         !!todo &&
         ['todo', 'doing', 'blocked'].includes(todo.state) &&

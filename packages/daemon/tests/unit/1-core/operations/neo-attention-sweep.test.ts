@@ -149,7 +149,7 @@ describe('the Neo attention sweep', () => {
       ['follow-up gap takes precedence over settlement', true, true, false, [gap]],
       ['a dependent todo closes the gap', false, true, true, []],
     ])('%s', (_name, allFinished, producesFollowUp, hasDependent, expected) => {
-      const ask = store.getAsk('ask-1')!;
+      const ask = store.getMatter('ask-1')!;
       const plan = {
         ...add('plan', { producesFollowUp }),
         state: 'done' as const,
@@ -438,7 +438,7 @@ describe('the Neo attention sweep', () => {
     await sweep(T0);
     expect(wakes()).toHaveLength(1);
     expect(wakes()[0]).toContain('Ask "Cache layer" (ask-1): all todos are finished');
-    store.settleMatter(store.getAsk('ask-1')!, 'done', 'Shipped', T0);
+    store.settleMatter(store.getMatter('ask-1')!, 'done', 'Shipped', T0);
     await sweep(T0 + HOUR);
     expect(wakes()).toHaveLength(1);
   });
@@ -447,7 +447,7 @@ describe('the Neo attention sweep', () => {
     const plan = add('todo-plan', { producesFollowUp: true });
     store.updateTodo(plan, { state: 'done', finishedAt: T0 }, T0);
     failed(started(add('todo-1'), 'done'));
-    store.settleMatter(store.getAsk('ask-1')!, 'dropped', 'Not needed', T0);
+    store.settleMatter(store.getMatter('ask-1')!, 'dropped', 'Not needed', T0);
     await sweep(T0);
     expect(wakes()).toEqual([]);
   });

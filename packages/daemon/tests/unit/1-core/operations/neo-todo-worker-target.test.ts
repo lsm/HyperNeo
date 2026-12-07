@@ -84,7 +84,7 @@ function world(coding = false) {
       if (name === 'work.start' && failing.start)
         return completed({ ok: false, reason: 'start_failed', detail: 'driver down' });
       if (name === 'work.start' && failing.closeOnStart) {
-        const open = store.getAsk('ask');
+        const open = store.getMatter('ask');
         if (open) store.settleMatter(open, 'dropped', 'Dropped', 2);
       }
       if (name === 'work.start')

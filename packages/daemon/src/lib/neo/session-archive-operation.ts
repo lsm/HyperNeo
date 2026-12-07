@@ -165,7 +165,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
       if (!questionId || isRelease(caller)) return { question: null, ask: null };
       const store = new NeoAskTodoRepository(raw);
       const question = store.getQuestion(questionId);
-      return { question, ask: question ? store.getAsk(question.askId) : null };
+      return { question, ask: question ? store.getMatter(question.askId) : null };
     },
     ['questionId', 'caller', 'raw'],
     'card'

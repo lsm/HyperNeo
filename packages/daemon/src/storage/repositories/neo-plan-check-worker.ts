@@ -41,7 +41,7 @@ class NeoPlanCheckWorker {
         stepIds: input.target.planStepIds,
         subject: input.target.planSubject,
       },
-      todo: todo && { projectId: store.getAsk(todo.askId)?.projectId ?? null },
+      todo: todo && { projectId: store.getMatter(todo.askId)?.projectId ?? null },
       doer: todo && this.doer(todo.id),
     };
   }

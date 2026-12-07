@@ -41,7 +41,7 @@ test('Neo snapshot facts, check lists and done-page facts come from a reader sna
     expect(snapshot.facts.todos).toEqual(expected);
     expect(snapshot.facts.questions).toEqual([]);
     expect(await todos.read('listCheckable')).toEqual(todos.listCheckable());
-    expect(await todos.read('listOpenAsks')).toEqual(todos.listOpenAsks());
+    expect(await todos.read('listOpenMatters')).toEqual(todos.listOpenMatters());
     const page = await todos.read('doneTodoFacts', 'a');
     expect(page.matter?.id).toBe('a');
     expect(page.todos).toEqual(expected);

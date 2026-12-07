@@ -665,12 +665,12 @@ async function verify() {
     await todoSessions.write('stageTurnQuestion', todo.id, questionAfterDrop, Date.now());
     await relayRefusal(relayPrompt(), /^no_worker_question:/);
     assert.equal(store.listQuestions(askId).filter((card) => card.state === 'open').length, 0);
-    store.settleMatter(store.getAsk(askId)!, 'done', 'The Codex turn ended.', Date.now());
+    store.settleMatter(store.getMatter(askId)!, 'done', 'The Codex turn ended.', Date.now());
     neo.sessionWatcher.sessionNotices = [{
       key: neoSessionKey(ref), ref, title, kind: 'needs_you', at: questionAfterDrop.at, question: questionAfterDrop,
     }];
     await relayRefusal(relayPrompt(undefined, { session: neoSessionKey(ref) }), /^no_worker_question:/);
-    assert.equal(store.listOpenAsks().length, 0, 'a stale session notice leaves no card or open matter');
+    assert.equal(store.listOpenMatters().length, 0, 'a stale session notice leaves no card or open matter');
   }
 
   await socket.close();

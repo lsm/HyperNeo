@@ -63,7 +63,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       store: NeoAskTodoRepository,
       input: Input
     ): { value: Plan } | { reason: Receipt } => {
-      const open = requireNeoTodoAddAsk(store.getAsk(input.askId));
+      const open = requireNeoTodoAddAsk(store.getMatter(input.askId));
       if ('reason' in open) return open;
       const ask = open.value;
       const policies = neoTodoPolicies(db);

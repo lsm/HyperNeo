@@ -51,7 +51,7 @@ async function phase(reopen:boolean){
   assert.notEqual(app.server.port,8399);await app.spaceRuntimeService.ready();await app.jobProcessor.stop();await transport.connect();
   assert(db.prepare("SELECT name FROM sqlite_master WHERE name='pack_coding_todos'").get());
   for(const id of ['historical-zero','historical-many']){
-   const todo=await method<NeoTodo>('neo.todoReads','read','getTodo',[id]);const ask=store.getAsk(id);
+   const todo=await method<NeoTodo>('neo.todoReads','read','getTodo',[id]);const ask=store.getMatter(id);
    assert.equal(neoTodoRepository(todo,neoTodoPolicies(db),{ask,todo}),'github.com/synthetic/history');
    assert.equal(db.prepare('SELECT repo FROM pack_coding_todos WHERE todo_id=?').get(id),null);
   }
