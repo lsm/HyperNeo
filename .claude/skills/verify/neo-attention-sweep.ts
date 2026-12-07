@@ -270,6 +270,42 @@ try {
   assert.equal(deferred.messages[0]?.text, afterSettle[0]);
   (evidence.checks as unknown[]).push({ name: 'settled Neo resumes before delivery', deferred });
 
+  clock += 60_000;
+  db.prepare("UPDATE sessions SET processing_state = 'idle' WHERE id = ?").run(root);
+  const crowded = Array.from({ length: 24 }, (_, index) => `crowded-${index}`);
+  for (const id of crowded)
+    todos.addTodo(id, 'ask', {
+      title: `${id} ${'界'.repeat(145)}`, doneWhen: 'Observed', check: null, named: null,
+      instruction: null, approvedAt: clock, dependsOn: [],
+    }, clock);
+  const beforeCrowded = mailbox().length;
+  await service.sweepPacks();
+  const firstPage = mailbox()[beforeCrowded]!;
+  assert(Buffer.byteLength(firstPage) <= 4096, 'round keeps the 4 KiB budget');
+  assert.match(firstPage, /\d+ more not shown/);
+  const firstIds = crowded.filter((id) => firstPage.includes(`(${id}):`));
+  const afterPage = db.prepare(
+    "SELECT id FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step' AND id LIKE 'crowded-%' ORDER BY id"
+  ).all() as { id: string }[];
+  assert.deepEqual(afterPage.map(({ id }) => id), firstIds.toSorted(), 'only visible steps count as told');
+  await service.sweepPacks();
+  const secondPage = mailbox()[beforeCrowded + 1]!;
+  assert(secondPage && Buffer.byteLength(secondPage) <= 4096);
+  assert(firstIds.every((id) => !secondPage.includes(`(${id}):`)), 'overflow stays due');
+
+  db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
+    'neo.turn_list', 'step', 'retired-step', at - 72 * HOUR, 2, at - 72 * HOUR
+  );
+  db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
+    'todo.stalled', 'todo', 'retired-step', at - 72 * HOUR, 2, at - 72 * HOUR
+  );
+  await service.sweepPacks();
+  const retained = db.prepare("SELECT kind FROM neo_turn_told WHERE id = 'retired-step'").all();
+  assert.deepEqual(retained, [{ kind: 'todo.stalled' }], 'pruning only removes inactive step history');
+  (evidence.checks as unknown[]).push({
+    name: 'bounded round and inactive history', firstIds, retained, firstBytes: Buffer.byteLength(firstPage),
+  });
+
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
