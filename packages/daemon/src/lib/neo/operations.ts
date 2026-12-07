@@ -7,8 +7,8 @@ import { WorkRefSchema } from '../drivers/types.ts';
 import type { StagedImages } from '../rpc-handlers/attachment-upload-route.ts';
 import {
   NEO_ANSWER_NOTE,
-  type NeoAskTodoRepository,
-} from '../../storage/repositories/neo-ask-todo-repository.ts';
+  type NeoMatterRepository,
+} from '../../storage/repositories/neo-matter-repository.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { createPeerOperations } from './peer-operations.ts';
 import { neoSessionTrackRootRead } from '../../storage/repositories/neo-session-track-write.ts';
@@ -417,7 +417,7 @@ type ReadSnapshot = (
 
 type SessionSource = Awaited<ReturnType<NeoService['resolveSessionSource']>>['source'];
 type HistoryInput = { projectId?: string; before: z.infer<typeof HistoryCursor> };
-type MatterPage = ReturnType<NeoAskTodoRepository['snapshot']>;
+type MatterPage = ReturnType<NeoMatterRepository['snapshot']>;
 type MatterHistoryResult = {
   ok: true;
   entries: ReturnType<typeof summarizeNeoMatterEntry>[];
@@ -614,6 +614,28 @@ export const retargetNeoTodo = (superpipe({})('neo.todo.retarget') as PipelineAP
     'admission'
   )
   .endAsync('admission') as NeoRunner<RetargetInput, z.infer<typeof TodoResult>>;
+
+const RecheckPlan = z.object({
+  todoId: z.string().trim().min(1),
+  reason: z.string().trim().min(1),
+});
+const recheckPlan = (superpipe({})('neo.plan.recheck') as PipelineAPI)
+  .input(['input', 'caller', 'service'])
+  .pipe(
+    (input: z.infer<typeof RecheckPlan>, caller: OperationCaller, service: NeoService) =>
+      service.todoRunner.recheckPlan(
+        input.todoId,
+        Date.now(),
+        input.reason,
+        caller.role === 'neo' ? (caller.sessionId ?? '') : ''
+      ),
+    ['input', 'caller', 'service'],
+    'outcome'
+  )
+  .endAsync('outcome') as NeoRunner<
+  z.infer<typeof RecheckPlan>,
+  Awaited<ReturnType<NeoService['todoRunner']['recheckPlan']>>
+>;
 
 export function createNeoOperations(
   service: NeoService,
@@ -1043,6 +1065,18 @@ export function createNeoOperations(
     ),
     createNeoConversationImageReadOperation(service.repo, service.asks),
     createNeoDraftRecoveryOperation(service),
+    defineOperation({
+      name: 'neo.plan.recheck',
+      description:
+        'Start another check attempt for the current merged plan after its previous attempt ends. Give the reason for retrying.',
+      inputSchema: RecheckPlan,
+      resultSchema: z.discriminatedUnion('accepted', [
+        z.object({ accepted: z.literal(true) }),
+        z.object({ accepted: z.literal(false), reason: z.string() }),
+      ]),
+      policy: { safetyClass: 'mutate', roles: ['neo'] },
+      execute: (input, caller) => recheckPlan(input, caller, service),
+    }),
     ...createNeoRuleQuestions(service),
     ...createPackPreferenceQuestions(
       service.db.getDatabase(),

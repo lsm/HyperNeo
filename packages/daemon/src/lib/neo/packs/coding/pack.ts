@@ -1,6 +1,6 @@
 import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
-import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
@@ -132,8 +132,8 @@ export function createCodingPack(deps: {
       ),
     (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
   );
-  const trackerOwners = () => new NeoAskTodoRepository(deps.database());
-  const planReady = async (todo: NeoTodo): Promise<NeoPlanReadiness> => {
+  const trackerOwners = () => new NeoMatterRepository(deps.database());
+  const planReady = async (todo: NeoTodo, order?: 'after-merge'): Promise<NeoPlanReadiness> => {
     const urls = deps.todoPrs.planUrls(todo);
     const url = urls[0];
     const pr = url && parsePrUrl(url);
@@ -147,6 +147,7 @@ export function createCodingPack(deps: {
     );
     if (row?.state === 'merged') return { ready: true, revision: row.head };
     if (row?.state === 'closed') return { reason: 'design_pr_closed', terminal: true };
+    if (order === 'after-merge') return { reason: 'design_pr_unmerged' };
     if (
       !row ||
       !['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state)

@@ -13,7 +13,7 @@ import { neoOptionLabels } from '@hyperneo/shared/types/neo-ask';
 import { NeoTopicLabelSchema } from './matter-topic.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { defineOperation, defineRpcAlias, type OperationCaller } from '../operations/registry.ts';
 import type { NeoPack } from './pack-contract.ts';
@@ -267,7 +267,7 @@ function projectNeoTodoEntries(
 
 export function projectNeoMatterEntries(
   matters: readonly NeoAsk[],
-  facts: ReturnType<NeoAskTodoRepository['snapshot']>['facts'],
+  facts: ReturnType<NeoMatterRepository['snapshot']>['facts'],
   packs: readonly NeoPack[]
 ): NeoAskEntry[] {
   if (!matters.length) return [];
@@ -373,7 +373,7 @@ export function pageNeoDoneTodos(
 }
 
 export function createNeoDoneTodosOperations(
-  store: NeoAskTodoRepository,
+  store: NeoMatterRepository,
   _sessions: NeoTodoSessionRepository,
   packs: () => readonly NeoPack[],
   admit: (caller: OperationCaller) => { value: OperationCaller } | { reason: Rejection },
@@ -388,13 +388,13 @@ export function createNeoDoneTodosOperations(
       'facts'
     )
     .pipe(
-      (facts: ReturnType<NeoAskTodoRepository['doneTodoFacts']>) =>
+      (facts: ReturnType<NeoMatterRepository['doneTodoFacts']>) =>
         requireNeoMatterFound(facts.matter),
       'facts',
       'result:outcome'
     )
     .pipe(
-      (facts: ReturnType<NeoAskTodoRepository['doneTodoFacts']>) => facts.todos,
+      (facts: ReturnType<NeoMatterRepository['doneTodoFacts']>) => facts.todos,
       'facts',
       'todos'
     )
@@ -403,7 +403,7 @@ export function createNeoDoneTodosOperations(
       (
         paged: ReturnType<typeof pageNeoDoneTodos>,
         todos: NeoTodo[],
-        facts: ReturnType<NeoAskTodoRepository['doneTodoFacts']>
+        facts: ReturnType<NeoMatterRepository['doneTodoFacts']>
       ): DonePage => ({
         ok: true,
         todos: projectNeoTodoEntries(paged.page, todos, facts.links, packs(), []),
@@ -454,7 +454,7 @@ export function createNeoDoneTodosOperations(
 }
 
 export function createNeoMatterReadOperations(
-  store: NeoAskTodoRepository,
+  store: NeoMatterRepository,
   packs: () => readonly NeoPack[],
   admit: (caller: OperationCaller) => { value: OperationCaller } | { reason: Rejection },
   project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]>
@@ -476,13 +476,13 @@ export function createNeoMatterReadOperations(
       'facts'
     )
     .pipe(
-      (facts: ReturnType<NeoAskTodoRepository['matterFacts']>) =>
+      (facts: ReturnType<NeoMatterRepository['matterFacts']>) =>
         requireNeoMatterFound(facts.matter),
       'facts',
       'result:outcome'
     )
     .pipe(
-      async (facts: ReturnType<NeoAskTodoRepository['matterFacts']>) => {
+      async (facts: ReturnType<NeoMatterRepository['matterFacts']>) => {
         const entry = projectNeoMatterEntries([facts.matter!], facts, packs())[0]!;
         return { ok: true as const, entry: { ...entry, todos: await project(entry.todos) } };
       },
@@ -553,7 +553,7 @@ const TodoStartConfiguration = z.object({
 });
 
 export function createNeoTodoReadOperation(
-  store: NeoAskTodoRepository,
+  store: NeoMatterRepository,
   sessions: NeoTodoSessionRepository,
   admit: (caller: OperationCaller) => { value: OperationCaller } | { reason: Rejection },
   project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]>

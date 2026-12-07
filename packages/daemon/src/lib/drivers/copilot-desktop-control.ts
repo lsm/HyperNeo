@@ -10,6 +10,8 @@ import {
   readCopilotDesktopEndpoint,
 } from './copilot-desktop-channel.ts';
 import type { CopilotDesktopSession } from './copilot-desktop-adapter.ts';
+import { COPILOT_CLIENT } from './copilot-discovery.ts';
+import { createDesktopAppConnection } from './desktop-app-connection.ts';
 import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
@@ -128,18 +130,24 @@ const describeCopilotDesktopStartup = (
 export function createCopilotDesktopControl(
   deps: StartFolderDeps & {
     machine: string;
+    launcher?: string;
     find: (id: string) => Promise<CopilotDesktopSession | undefined>;
     summarize: (session: CopilotDesktopSession) => WorkSummary;
     recordStartupNotice: (id: string, notice: string) => void;
     observedInput: (id: string, inputId: string) => Promise<boolean>;
   }
 ): Required<Controls> {
+  const connect = createDesktopAppConnection(
+    () => readCopilotDesktopEndpoint(deps.homeDir),
+    COPILOT_CLIENT.app.bundleId,
+    deps.launcher
+  );
   const run = async <T>(
     request: CopilotDesktopFrame,
     accept: (frame: CopilotDesktopFrame) => T | undefined,
     timeoutMs?: number
   ): Promise<Result<T>> => {
-    const endpoint = readCopilotDesktopEndpoint(deps.homeDir);
+    const endpoint = await connect();
     return endpoint
       ? callCopilotDesktop(endpoint, request, accept, timeoutMs)
       : reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
@@ -195,7 +203,7 @@ export function createCopilotDesktopControl(
       if (!statSync(path.value).isDirectory())
         return reject('invalid_place', 'Copilot Desktop needs a directory.', true);
       const canonical = realpathSync(path.value);
-      const endpoint = readCopilotDesktopEndpoint(deps.homeDir);
+      const endpoint = await connect();
       if (!endpoint) return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
       const runStart = <T>(
         frame: CopilotDesktopFrame,

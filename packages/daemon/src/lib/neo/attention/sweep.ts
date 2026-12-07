@@ -13,6 +13,7 @@ import {
   type NeoTurnEntry,
   type NeoTurnTold,
   neoTurnList,
+  neoTurnWakeEntries,
   planNeoTurnList,
   planNeoTurnTold,
   renderNeoTurnList,
@@ -189,7 +190,9 @@ export function createNeoAttentionSweep(deps: {
     )
     .pipe(
       async (steps: NeoStepRow[], facts: Facts, now: number) =>
-        turns ? neoTurnListOf(steps, facts, now, await deps.messages?.(now)) : [],
+        turns
+          ? neoTurnWakeEntries(neoTurnListOf(steps, facts, now, await deps.messages?.(now)))
+          : [],
       ['steps', 'facts', 'now'],
       'turnList'
     )

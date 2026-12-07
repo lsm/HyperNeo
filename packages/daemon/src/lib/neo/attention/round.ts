@@ -6,7 +6,7 @@ import type { NeoPack } from '../pack-contract.ts';
 import { type NeoRoundTold, planNeoStepRound, type ScannedNeoAttention } from './round-plan.ts';
 import { type NeoStepRow, neoTurnListOf, readNeoSteps } from './sweep.ts';
 import { type NeoTurnEffects, planNeoTurnCards } from './turn-beat.ts';
-import { type NeoTurnEntry, renderNeoTurnEntry } from './turn-list.ts';
+import { type NeoTurnEntry, neoTurnWakeEntries, renderNeoTurnEntry } from './turn-list.ts';
 
 type History = Awaited<ReturnType<NeoTurnEffects['told']>>;
 type Facts = { entries: NeoTurnEntry[]; steps: NeoStepRow[]; history: History };
@@ -64,7 +64,11 @@ export function createNeoAttentionRound(deps: {
           deps.turns.told(),
           deps.messages(now),
         ]);
-        return { entries: neoTurnListOf(steps, facts, now, messages), steps, history };
+        return {
+          entries: neoTurnWakeEntries(neoTurnListOf(steps, facts, now, messages)),
+          steps,
+          history,
+        };
       },
       'now',
       'facts'

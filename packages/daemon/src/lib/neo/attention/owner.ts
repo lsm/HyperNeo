@@ -1,12 +1,12 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import type { NeoLivePlanGap } from '../todo-follow-up.ts';
+import type { NeoLivePlanGap, PlanCheckAttention } from '../todo-follow-up.ts';
 
 type Step = Pick<NeoTodo, 'state'> & { blockedBy?: NeoTodo['blockedBy'] };
 
 export type NeoStepFacts = {
   todo: Step &
     Pick<NeoTodo, 'createdAt' | 'approvedAt' | 'startedAt' | 'finishedAt'> &
-    Partial<Pick<NeoTodo, 'check' | 'instruction' | 'wait'>>;
+    Partial<Pick<NeoTodo, 'check' | 'instruction' | 'wait' | 'planCheck'>>;
   covered: boolean;
   held: boolean;
   prerequisites: readonly (Step & Pick<NeoTodo, 'finishedAt'> & { failedAt?: number | null })[];
@@ -15,7 +15,7 @@ export type NeoStepFacts = {
   worker: { status: 'running' | 'queued' | 'idle' | 'unknown'; since: number } | null;
   target: boolean;
   packWaiting: boolean;
-  planAttention?: NeoLivePlanGap | 'signoff_open' | 'breakdown' | null;
+  planAttention?: NeoLivePlanGap | PlanCheckAttention | 'signoff_open' | 'breakdown' | null;
   start: 'held' | 'ready' | null;
   now: number;
 };
@@ -26,6 +26,7 @@ export type NeoStepReason =
   | 'no_worker'
   | 'work_missing'
   | NeoLivePlanGap
+  | Exclude<PlanCheckAttention, 'plan_check_running'>
   | NeoAttentionBlocker
   | 'idle_worker'
   | 'wait_failed'
@@ -69,6 +70,12 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
     );
   if (prerequisites.some((item) => !finished(item))) return { owner: 'prerequisite' };
   if (facts.answerPending) return { owner: 'daemon' };
+  if (planAttention === 'plan_check_running') return { owner: 'daemon' };
+  if (planAttention === 'plan_check_failed' || planAttention === 'plan_check_silent')
+    return neo(
+      planAttention,
+      todo.planCheck && 'attempt' in todo.planCheck ? (todo.planCheck.attempt.at ?? began) : began
+    );
   if (worker?.status === 'unknown') return { owner: 'daemon' };
   if (worker?.status === 'running' || worker?.status === 'queued') return { owner: 'worker' };
   if (planAttention === 'signoff_open') return { owner: 'human' };

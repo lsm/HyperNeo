@@ -11,6 +11,8 @@ bash .claude/skills/verify/proof-run.sh /absolute/new-evidence \
 Repeat for `desktop` and `cli`. Each run starts the real daemon and invokes
 its public operations. The standalone Desktop state and transcripts are
 synthetic. The CLI uses the pinned SDK with the framed-protocol fixture.
+Keep only the pinned Bun and system directories on PATH in modes without
+the CLI fixture so the daemon does not discover an installed Copilot CLI.
 
 A single adapter named Copilot should appear in each mode with the available
 start clients. An explicit Desktop selection must report disconnection without
@@ -83,9 +85,19 @@ to belong to the advertised PID before authenticating. The focused daemon
 tests cover stale advertisements, uncorrelated errors, uncertain sends and
 the pre-dispatch-only CLI fallback.
 
-Repeat with `compact-failure` and `compact-refused`. A failed completion or a
-refusal to queue must each still send the next todo. The peer must receive one
-compaction command.
+The `compact-failure` and `compact-refused` modes use a single-session peer.
+Neo now tries a fresh session after either outcome. The peer cannot create
+that replacement, so these modes currently fail at the second creation and
+leave replacement delivery unverified.
+
+On macOS, repeat with `cold-control`. The isolated launcher checks that the
+daemon opens the correct app in the background. The peer advertises its
+listener only after the launcher runs. The same RPC completes through that
+listener. Withdraw the advertisement before archive and check that archive
+also launches the app exactly once and reports the archived session.
+Use `both-cold-control` to repeat with the CLI installed. Choosing the CLI
+must leave the Desktop peer uncontacted. Choosing Desktop must still start it,
+and archiving that Desktop-owned session must go through the App.
 
 The peer proves routing and receipt handling in an isolated daemon. With
 separate approval to use the signed-in macOS App's local connection credential

@@ -10,7 +10,15 @@ import { readTurnCursor } from './antigravity-desktop-history.ts';
 import { createAcpReplayHistory } from './antigravity-history.ts';
 import { createCursorStart } from './cursor-start.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
-import type { FindQuery, PlaceGroup, WorkAdapter, WorkSessionFact, WorkSummary } from './types.ts';
+import type {
+  ArchiveAdmission,
+  FindQuery,
+  PlaceGroup,
+  Result,
+  WorkAdapter,
+  WorkSessionFact,
+  WorkSummary,
+} from './types.ts';
 import { reject } from './work-operations.ts';
 
 const ADAPTER = 'cursor-cli';
@@ -35,6 +43,10 @@ const SessionList = z.object({
 });
 type Session = z.infer<typeof SessionList>['sessions'][number];
 type ReadStore = (read: CursorStoreRead) => Promise<CursorStore | null>;
+type ArchiveState = {
+  read: () => ReadonlySet<string>;
+  save: (session: WorkSessionFact & { archived: boolean }) => Promise<number>;
+};
 const SessionId = z.uuid();
 
 const titleOf = (session: Session) => session.title?.trim() || 'Untitled Cursor session';
@@ -49,7 +61,12 @@ function matches(session: Session, query: FindQuery): boolean {
   );
 }
 
-async function listSessions(command: string, home: string, query: FindQuery) {
+async function listSessions(
+  command: string,
+  home: string,
+  query: FindQuery,
+  archived: ReadonlySet<string>
+) {
   const transport = new ProcessJsonRpcTransport({
     command,
     args: ['acp'],
@@ -73,17 +90,25 @@ async function listSessions(command: string, home: string, query: FindQuery) {
       throw new Error('Cursor CLI does not support ACP session listing.');
     const sessions = new Map<string, Session>();
     const seenCursors = new Set<string>();
+    const remainingArchived = new Set(query.includeClosed ? [] : archived);
     let cursor: string | undefined;
-    for (let page = 0; page < MAX_PAGES; page++) {
+    let chargedPages = 0;
+    while (chargedPages < MAX_PAGES) {
       const result = SessionList.safeParse(
         await request('session/list', { cwd: query.folder, cursor })
       );
       if (!result.success) throw new Error('Cursor CLI returned invalid session metadata.');
+      let skippedNewArchive = false;
       for (const session of result.data.sessions) {
         if (sessions.has(session.sessionId) || !matches(session, query)) continue;
+        if (!query.includeClosed && archived.has(session.sessionId)) {
+          if (remainingArchived.delete(session.sessionId)) skippedNewArchive = true;
+          continue;
+        }
         sessions.set(session.sessionId, session);
         if (query.id || sessions.size >= query.limit) return [...sessions.values()];
       }
+      if (!skippedNewArchive) chargedPages++;
       const next = result.data.nextCursor;
       if (!next) return [...sessions.values()];
       if (seenCursors.has(next)) throw new Error('Cursor CLI repeated an ACP session cursor.');
@@ -108,25 +133,32 @@ async function listSessions(command: string, home: string, query: FindQuery) {
   }
 }
 
-function groupSessions(sessions: readonly Session[], machine: string): PlaceGroup[] {
+function groupSessions(
+  sessions: readonly Session[],
+  machine: string,
+  archived: ReadonlySet<string>
+): PlaceGroup[] {
   const groups = new Map<string, PlaceGroup>();
   for (const session of sessions) {
     const folder = session.cwd;
     const name = basename(folder) || folder;
     const place = { machine, folder, name };
     const lastActivityAt = Date.parse(session.updatedAt ?? '') || 0;
+    const closed = archived.has(session.sessionId);
     const work: WorkSummary = {
       ref: { adapter: ADAPTER, id: session.sessionId },
       place,
       title: titleOf(session),
       lastActivityAt,
-      status: 'done',
+      status: closed ? 'stopped' : 'done',
+      ...(closed ? { archived: true } : {}),
       watchHint: 'Open this session in Cursor CLI. Discovery does not report live turn state.',
     };
     const group = groups.get(folder);
     if (group) {
       group.work.push(work);
-      group.openCount++;
+      if (closed) group.archivedCount++;
+      else group.openCount++;
       group.lastActivityAt = Math.max(group.lastActivityAt, lastActivityAt);
     } else {
       groups.set(folder, {
@@ -134,8 +166,8 @@ function groupSessions(sessions: readonly Session[], machine: string): PlaceGrou
         work: [work],
         adapters: [ADAPTER],
         lastActivityAt,
-        openCount: 1,
-        archivedCount: 0,
+        openCount: closed ? 0 : 1,
+        archivedCount: closed ? 1 : 0,
       });
     }
   }
@@ -143,16 +175,61 @@ function groupSessions(sessions: readonly Session[], machine: string): PlaceGrou
 }
 
 const find = (superpipe({})('cursor-discovery-find') as PipelineAPI)
-  .input(['query', 'command', 'home', 'machine'])
+  .input(['query', 'command', 'home', 'machine', 'archived'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
-  .pipe(listSessions, ['command', 'home', 'query'], 'sessions')
-  .pipe(groupSessions, ['sessions', 'machine'], 'groups')
+  .pipe(listSessions, ['command', 'home', 'query', 'archived'], 'sessions')
+  .pipe(groupSessions, ['sessions', 'machine', 'archived'], 'groups')
   .endAsync('groups') as (
   query: FindQuery,
   command: string,
   home: string,
-  machine: string
+  machine: string,
+  archived: ReadonlySet<string>
 ) => Promise<PlaceGroup[]>;
+
+const changeCursorArchive = (superpipe({})('cursor-cli-archive-state') as PipelineAPI)
+  .input(['id', 'archived', 'command', 'home', 'state', 'admit'])
+  .pipe((state: ArchiveState) => state.read(), 'state', 'current')
+  .pipe((id: string): FindQuery => ({ id, limit: 1, includeClosed: true }), 'id', 'query')
+  .pipe(listSessions, ['command', 'home', 'query', 'current'], 'sessions')
+  .pipe(
+    ([session]: Session[], admit?: ArchiveAdmission) => {
+      if (!session) return { reason: reject('not_found', 'Cursor CLI session not found.') };
+      const refused = admit?.();
+      return refused ? { reason: refused } : { value: session };
+    },
+    ['sessions', 'admit'],
+    'result:outcome'
+  )
+  .pipe(
+    async (
+      session: Session,
+      archived: boolean,
+      current: ReadonlySet<string>,
+      state: ArchiveState
+    ) => {
+      const changed = current.has(session.sessionId) !== archived;
+      if (changed)
+        await state.save({
+          id: session.sessionId,
+          name: titleOf(session),
+          status: 'done',
+          archived,
+          lastActivityAt: Date.parse(session.updatedAt ?? '') || 0,
+        });
+      return { ok: true, value: changed };
+    },
+    ['outcome', 'archived', 'current', 'state'],
+    'outcome'
+  )
+  .endAsync('outcome') as (
+  id: string,
+  archived: boolean,
+  command: string,
+  home: string,
+  state: ArchiveState,
+  admit?: ArchiveAdmission
+) => Promise<Result<boolean>>;
 
 export function createCursorDiscovery(
   command: string,
@@ -162,7 +239,8 @@ export function createCursorDiscovery(
     adapter: string
   ) => Promise<readonly [id: string, folder: string][]> = async () => [],
   readStore?: ReadStore,
-  writeSession?: (session: WorkSessionFact) => void
+  writeSession?: (session: WorkSessionFact) => void,
+  archiveState?: ArchiveState
 ): WorkAdapter & { close: () => Promise<void> } {
   const readOwnedFolder = async (id: string) =>
     (await readOwnedFolders(ADAPTER)).find(([sessionId]) => sessionId === id)?.[1];
@@ -192,8 +270,35 @@ export function createCursorDiscovery(
       }));
       return { ok: true, value: { turns: page } };
     });
+  const readArchived = () => archiveState?.read() ?? new Set<string>();
+  const { withIdleSession, ...control } = createCursorStart(
+    command,
+    machine,
+    ADAPTER,
+    readOwnedFolder,
+    writeSession,
+    (id) => readArchived().has(id)
+  );
+  const archive: WorkAdapter['archive'] =
+    archiveState &&
+    (async (ref, admit) => {
+      const result = await withIdleSession(ref.id, () =>
+        changeCursorArchive(ref.id, true, command, home, archiveState, admit)
+      );
+      return result.ok ? { ok: true, value: { archived: result.value } } : result;
+    });
+  const unarchive: WorkAdapter['unarchive'] =
+    archiveState &&
+    (async (ref) => {
+      const result = await withIdleSession(ref.id, () =>
+        changeCursorArchive(ref.id, false, command, home, archiveState)
+      );
+      return result.ok ? { ok: true, value: { unarchived: result.value } } : result;
+    });
   return {
-    ...createCursorStart(command, machine, ADAPTER, readOwnedFolder, writeSession),
+    ...control,
+    archive,
+    unarchive,
     readTurns: createAcpReplayHistory(command, ['acp'], 'cursor', readOwnedFolder),
     ...(turns ? { turns } : {}),
     id: ADAPTER,
@@ -205,6 +310,7 @@ export function createCursorDiscovery(
       'send',
       'steer',
       'stop',
+      ...(archiveState ? (['archive', 'unarchive'] as const) : []),
       ...(turns ? (['turns'] as const) : []),
     ],
     steerBehavior: 'best_effort',
@@ -212,6 +318,6 @@ export function createCursorDiscovery(
       queue:
         'Cursor CLI never holds a prompt for later. A prompt sent during a turn cancels that turn and runs at once, so HyperNeo offers it as steer.',
     },
-    find: (query) => find(query, command, home, machine),
+    find: (query) => find(query, command, home, machine, readArchived()),
   };
 }

@@ -68,7 +68,7 @@ export interface NeoTodoPack {
   schema(db: Database): void;
   writerAdd?: true;
   plan?: {
-    ready(todo: NeoTodo): Promise<NeoPlanReadiness>;
+    ready(todo: NeoTodo, order?: 'after-merge'): Promise<NeoPlanReadiness>;
     breakdownBrief?(todo: NeoTodo, revision: string): string;
   };
   planRevision?(todo: NeoTodo): string | null;

@@ -59,6 +59,7 @@ export const SessionContentSchema = z.union([
 export const PlanCheckReportSchema = z.object({
   verdict: z.enum(['pass', 'fail']),
   stepIds: z.array(z.string().min(1)),
+  attempt: z.string().min(1).optional(),
 });
 
 export const SendMessageInputSchema = z

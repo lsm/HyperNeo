@@ -15,16 +15,16 @@ with code 1006, resumes the stream, replays full and partial overlaps, then stop
 
 Require exactly the original unique PCM samples at ASR, one complete transcript
 and one final event routed to the rebound connection. First the helper checks
-unpaired legacy append/stop. It then checks nine paired legacy reconnect/start
-cycles without offset or resume: the ninth succeeds and superseded ASR sockets
+legacy append/stop through the isolated local credential. It then checks nine
+paired legacy reconnect/start cycles without offset or resume: the ninth succeeds and superseded ASR sockets
 retire. Unit contracts protect live/other-device capacity, a start/resume race
 and audio retained when a replacement fails.
 
-A separate unpaired connection must fail to take over an unpaired stream after
-its client disconnects. Start must advertise `resumable:false` for that stream.
-Unit contracts also reject the takeover while the original client is connected
-and cover nine unpaired legacy reconnects. Synthetic pairing secrets must be
-absent from retained evidence.
+An unauthenticated socket must receive HTTP 401. After a second paired device
+disconnects from its recording, the first device must fail to take it over and
+the second must be able to cancel it. Synthetic pairing secrets must be absent
+from retained evidence. The test stub refuses all Keychain access and records
+the SDK's blocked probe separately from unexpected credential discovery.
 
 Finally disconnect another paired stream. Its ASR socket must still be open at
 119 seconds, close by the check at 121 seconds without another RPC, and resume

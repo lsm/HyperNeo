@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { hostname } from 'node:os';
@@ -14,6 +14,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 
 const run = process.argv.at(-1)!;
 const home = join(run, 'home');
+const missingApp = process.argv.includes('--missing-app');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, home);
 const desktop = 'antigravity-desktop';
@@ -22,6 +23,7 @@ const token = 'synthetic-csrf-token-0123456789';
 const created = 'desktop-started';
 const folder = join(home, 'work');
 mkdirSync(folder, { recursive: true });
+if (!missingApp) mkdirSync(join(home, 'Applications/Antigravity.app'), { recursive: true });
 const calls: { method: string; body: Record<string, unknown> }[] = [];
 const annotations: Record<string, Record<string, unknown>> = {};
 const steps: Record<string, unknown>[] = [];
@@ -63,6 +65,14 @@ const fakeApp = createServer(async (request, response) => {
 await new Promise<void>((resolve) => fakeApp.listen(0, '127.0.0.1', resolve));
 const { port } = fakeApp.address() as AddressInfo;
 const advertisement = join(root, 'daemon', `hub_${port}.json`);
+const staged = join(home, 'fake-app-advertisement');
+const launches = join(home, 'fake-app-launches');
+writeFileSync(staged, JSON.stringify({ pid: process.pid, httpPort: port, csrfToken: token }), { mode: 0o600 });
+writeFileSync(join(run, 'bin/open'), `#!/bin/sh
+[ "$*" = "-g -b com.google.antigravity" ] || exit 1
+printf 'opened\n' >> "$HOME/fake-app-launches"
+cp -p "$HOME/fake-app-advertisement" "$HOME/.gemini/antigravity/daemon/hub_${port}.json"
+`, { mode: 0o700 });
 
 const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true, disableGoalProcessing: true },
@@ -91,21 +101,23 @@ const start = () =>
     adapter: desktop, title: 'Proof conversation', message: 'hello from the proof',
     place: { machine: hostname(), folder, name: 'work' },
   });
-try {
-  await app.spaceRuntimeService.ready();
-  await app.jobProcessor.stop();
-  await socket.connect();
+async function verify() {
   const closedApp = await capabilities();
-  assert.deepEqual(closedApp, ['find']);
-  const refused = await start();
-  assert(!refused.ok && refused.reason === 'unsupported', JSON.stringify(refused));
-  assert.equal(calls.length, 0);
-  writeFileSync(advertisement, JSON.stringify({ pid: process.pid, httpPort: port, csrfToken: token }));
-  chmodSync(advertisement, 0o600);
-  const openApp = await capabilities();
-  assert.deepEqual(openApp, ['find', 'start', 'rename', 'send', 'stop', 'status', 'turns', 'archive']);
+  if (missingApp) {
+    assert.deepEqual(closedApp, ['find']);
+    const result = await start();
+    assert(!result.ok && result.reason === 'unsupported' && /control interface/.test(result.detail), JSON.stringify(result));
+    assert.equal(existsSync(launches), false);
+    assert.equal(calls.length, 0);
+    console.log('PASS: discovery only, one unsupported start, zero app launches and zero app calls.');
+    return;
+  }
   const started = await start();
   assert(started.ok, JSON.stringify(started));
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\n');
+  const openApp = await capabilities();
+  assert.deepEqual(closedApp, openApp);
+  assert.deepEqual(openApp, ['find', 'start', 'rename', 'send', 'stop', 'status', 'turns', 'archive']);
   const ref = started.value.ref;
   assert.deepEqual(ref, { adapter: desktop, id: created });
   assert.equal(started.value.place.folder, realpathSync(folder));
@@ -119,9 +131,20 @@ try {
   const renamed = await rpc<Result<{ renamed: boolean; title: string }>>('work.rename', { ref, title: 'Renamed proof' });
   assert(renamed.ok && renamed.value.title === 'Renamed proof', JSON.stringify(renamed));
   assert.equal(annotations[created].title, 'Renamed proof');
+  rmSync(advertisement);
+  const [coldRead, coldSend] = await Promise.all([
+    rpc<Result<unknown>>('work.read', { sessionId: ref.id }),
+    rpc<Result<unknown>>('work.send', { ref, message: 'hello after a cold start' }),
+  ]);
+  assert(coldRead.ok && JSON.stringify(coldRead).includes('hello from the proof'), JSON.stringify(coldRead));
+  assert(coldSend.ok, JSON.stringify(coldSend));
+  assert.equal(steps.length, 2);
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\n');
+  rmSync(advertisement);
   const archived = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
   assert.equal(annotations[created].archived, true);
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\nopened\n');
   const listed = async (includeClosed: boolean) => {
     const result = await rpc<{ places: { work: { ref: { id: string }; archived?: boolean }[] }[] }>('work.find', { adapters: [desktop], localOnly: true, includeClosed });
     return result.places.flatMap((place) => place.work).filter((work) => work.ref.id === created);
@@ -132,18 +155,20 @@ try {
   assert.equal(closedAfterArchive[0]?.archived, true);
   const sendAfterArchive = await rpc<Result<unknown>>('work.send', { ref, message: 'after archive' });
   assert(!sendAfterArchive.ok && sendAfterArchive.reason === 'not_open', JSON.stringify(sendAfterArchive));
-  assert.equal(steps.length, 1);
+  assert.equal(steps.length, 2);
   const unknown = await rpc<Result<unknown>>('work.rename', { ref: { adapter: desktop, id: 'no-such-conversation' }, title: 'x' });
   assert(!unknown.ok && unknown.reason === 'not_found', JSON.stringify(unknown));
   rmSync(advertisement);
-  assert.deepEqual(await capabilities(), ['find']);
+  assert.deepEqual(await capabilities(), openApp);
+  assert.equal(readFileSync(launches, 'utf8'), 'opened\nopened\nopened\n');
   const proof = {
     passed: true,
     closedApp,
-    refusedBeforeOpen: refused.ok ? null : refused.reason,
+    launches: readFileSync(launches, 'utf8').trim().split('\n').length,
     openApp,
     started: { id: ref.id, title: started.value.title, delivered: started.value.delivery?.delivered },
     renamed: renamed.value.title,
+    coldReadAndSend: { read: coldRead.ok, sent: coldSend.ok },
     archived: archived.value.archived,
     afterArchive: { open: openAfterArchive.length, closed: closedAfterArchive.length, send: sendAfterArchive.ok ? null : sendAfterArchive.reason },
     unknownRename: unknown.ok ? null : unknown.reason,
@@ -152,6 +177,12 @@ try {
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(join(run, 'evidence', 'antigravity-desktop-manage.json'), JSON.stringify(proof, null, 2));
   console.log(JSON.stringify(proof));
+}
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  await socket.connect();
+  await verify();
 } finally {
   await socket.close();
   await closed;

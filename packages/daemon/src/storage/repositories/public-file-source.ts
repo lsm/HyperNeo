@@ -2,7 +2,7 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoRepository } from './neo-repository.ts';
-import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoConversationAskRepository } from './neo-conversation-ask-repository.ts';
@@ -61,7 +61,7 @@ export function readPublicFileSource(
   }
   if (key.revisionId) return null;
   if (key.kind === 'question') {
-    const work = new NeoAskTodoRepository(db);
+    const work = new NeoMatterRepository(db);
     const question = work.getQuestion(key.id);
     const ask = question ? work.getMatter(question.askId) : null;
     const owner = question?.sourceSession;
@@ -79,7 +79,7 @@ export function readPublicFileSource(
       : null;
   }
   if (key.kind === 'todo') {
-    const work = new NeoAskTodoRepository(db);
+    const work = new NeoMatterRepository(db);
     const todo = work.getTodo(key.id);
     const ask = todo ? work.getMatter(todo.askId) : null;
     return todo && ask

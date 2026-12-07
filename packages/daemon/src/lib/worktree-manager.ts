@@ -1,4 +1,4 @@
-import simpleGit, { SimpleGit } from 'simple-git';
+import { type SimpleGit, simpleGit } from 'simple-git';
 import { execFile } from 'node:child_process';
 import { dirname, join, normalize } from 'node:path';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
@@ -75,7 +75,13 @@ export class WorktreeManager {
 
   private getGit(repoPath: string): SimpleGit {
     if (!this.gitCache.has(repoPath)) {
-      this.gitCache.set(repoPath, simpleGit(repoPath));
+      this.gitCache.set(
+        repoPath,
+        simpleGit({
+          baseDir: repoPath,
+          allowEnvironment: ['GIT_ALLOW_PROTOCOL', 'GIT_PROTOCOL_FROM_USER'],
+        })
+      );
     }
     return this.gitCache.get(repoPath)!;
   }

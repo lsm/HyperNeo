@@ -30,11 +30,11 @@ const RUNTIMES: Record<string, Record<string, string>> = {
     'onnxruntime-common':
       'sha512:vcuaNWgtF2dGQu/EP5P8UI5rEPEYqXG2sPPe5j9lg2TY/biJF8eWklTMwlDO08iuXq48xJo0awqIpK5mPG+IxA==',
   },
-  '1.24.3': {
+  '1.31.1': {
     'onnxruntime-node':
-      'sha512:JH7+czbc8ALA819vlTgcV+Q214/+VjGeBHDjX81+ZCD0PCVCIFGFNtT0V4sXG/1JXypKPgScQcB3ij/hk3YnTg==',
+      'sha512:ijnSghbDHVWaQ2nDPmVccPlCHI8kH1Mx1aJ4a/qzRP16bBcVs4E3EqZQKZCkhWnbqN1tuQWxagimFtDpbPYYQw==',
     'onnxruntime-common':
-      'sha512:GeuPZO6U/LBJXvwdaqHbuUmoXiEdeCjWi/EG7Y1HNnDwJYuk6WUbNXpF6luSUY8yASul3cmUlLGrCCL1ZgVXqA==',
+      'sha512:F+nnYNiQtmNJ95V6R/isBJqiVpdANCrsMEg1OaF+Bkbl3GAtzWLR7Ng17Ld0QtYtYJyotOHPJzOQn1Y6PLZjpg==',
   },
 };
 
@@ -98,7 +98,7 @@ export async function embeddingRuntime(
     throw new UnsupportedEmbeddingPlatform(
       'Unsupported embedding platform: ' + platform + '/' + arch
     );
-  const version = platform === 'darwin' && arch === 'x64' ? '1.22.0' : '1.24.3';
+  const version = platform === 'darwin' && arch === 'x64' ? '1.22.0' : '1.31.1';
   const root = join(cacheDir, 'native', platform + '-' + arch, version);
   const marker = join(root, 'verified.json');
   const binding = join(

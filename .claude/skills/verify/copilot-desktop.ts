@@ -25,8 +25,8 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
 const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
 const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
-const desktopOnlyControl = ['control', 'compact-failure', 'compact-refused', ...startupModes];
-assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
+const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', ...startupModes];
+assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
 const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
 const desktop = mode !== 'cli';
@@ -72,10 +72,24 @@ if (desktop) {
     JSON.stringify({ ...event, timestamp: `2026-11-19T15:00:0${i}Z` })).join('\n') + '\n');
 }
 const before = desktop ? readFileSync(state) : null;
+const cold = mode === 'cold-control' || mode === 'both-cold-control';
+const launchLog = join(run, 'desktop-launches');
+if (cold) {
+  mkdirSync(join(home, 'Applications/GitHub Copilot.app'), { recursive: true });
+  writeFileSync(join(run, 'bin/open'), `#!/bin/sh\n[ "$*" = '-g -b com.github.githubapp' ] || exit 1\necho launch >> '${launchLog}'\n`, { mode: 0o700 });
+}
 const compaction = mode === 'compact-failure' ? 'failed' : mode === 'compact-refused' ? 'refused' : 'applied';
-const peer = ['both-control', ...desktopOnlyControl].includes(mode)
-  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy)
+const peer = ['both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode)
+  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy, cold)
   : undefined;
+let advertised = 0;
+const advertiseAfterLaunch = cold ? setInterval(() => {
+  if (!existsSync(launchLog)) return;
+  const launches = readFileSync(launchLog, 'utf8').trim().split('\n').length;
+  if (launches === advertised) return;
+  advertised = launches;
+  peer?.advertise();
+}, 100) : undefined;
 globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 process.chdir(run);
 const app = await createDaemonApp({
@@ -277,8 +291,10 @@ try {
       place: { machine: hostname(), folder, name: 'Fixture' },
     });
     assert.equal(peer.messages.length, messageCount);
-    if (cli) {
-      assert(forced.ok && forced.value.copilotClient === 'cli', JSON.stringify(forced));
+    if (cli) assert(forced.ok && forced.value.copilotClient === 'cli', JSON.stringify(forced));
+    else assert(!forced.ok && forced.notSent && /CLI is unavailable/.test(forced.detail));
+    if (cold) assert(!existsSync(launchLog));
+    if (cli && !cold && forced.ok) {
       assert(forced.value.receipt);
       let idle = false;
       for (let attempt = 0; !idle && attempt < 50; attempt++) {
@@ -302,17 +318,24 @@ try {
       asks.updateTodo(asks.getTodo('cli-reuse-first')!, { state: 'done', finishedAt: now }, now);
       const outcome = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.start', {
         adapter, title: 'Continue CLI', message: 'settled', place: forced.value.place, todoId: 'cli-reuse-next',
+        model: 'synthetic-effort-model', effort: 'medium',
       }, { source: 'internal', role: 'neo', sessionId });
       assert(outcome.kind === 'completed', JSON.stringify(outcome));
       const reused = outcome.value as Result<WorkStarted>;
       assert(reused.ok && reused.value.reused && reused.value.ref.id === forced.value.ref.id, JSON.stringify(reused));
       assert.equal(peer.messages.length, messageCount);
       console.log('PASS Auto preserved the prior CLI worker while Desktop was available.');
-    } else assert(!forced.ok && forced.notSent && /CLI is unavailable/.test(forced.detail));
+    }
     const verifyCompaction = async (work: WorkStarted) => {
+      const sync = app.jobQueue.enqueue({
+        queue: 'work.sessions.sync.adapter', payload: { adapter }, runAt: Date.now(),
+      });
+      for (let attempt = 0; app.jobQueue.getJob(sync.id)?.status !== 'completed' && attempt < 100; attempt++)
+        await Bun.sleep(50);
+      assert.equal(app.jobQueue.getJob(sync.id)?.status, 'completed');
       const delivered = queueNextTodo(app.db.getDatabase(), work, 'fixture-neo');
       for (let attempt = 0; !delivered() && attempt < 240; attempt++) await Bun.sleep(50);
-      assert(delivered(), 'the next todo must reach the worker whether or not compaction succeeds');
+      assert(delivered(), JSON.stringify(new NeoAskTodoRepository(app.db.getDatabase()).getTodo('compact-next')));
       assert.equal(peer.messages.filter(message => message === 'execute_session_command').length, 1);
       if (compaction === 'applied')
         assert.match(readFileSync(join(home, '.copilot/session-state', work.ref.id, 'events.jsonl'), 'utf8'), /session\.compaction_complete/);
@@ -320,10 +343,15 @@ try {
       console.log(`PASS Desktop compaction ${compaction} ran once before the next todo was sent.`);
     };
     await verifyCopilotDesktopControl(
-      rpc, run, peer, cli ? 'auto' : 'desktop',
-      startupModes.includes(mode) ? undefined : verifyCompaction,
-      mode === 'control-manual' ? 'default' : undefined
+      rpc, run, peer, cli && !cold ? 'auto' : 'desktop',
+      cold || startupModes.includes(mode) ? undefined : verifyCompaction,
+      mode === 'control-manual' ? 'default' : undefined,
+      cold ? peer.withdrawAdvertisement : undefined
     );
+    if (cold) {
+      assert.equal(readFileSync(launchLog, 'utf8'), 'launch\nlaunch\n');
+      console.log('PASS Copilot Desktop started in the background once for start and once for archive.');
+    }
   } else {
   const query = { adapters: [adapter], localOnly: true };
   const found = await rpc<z.infer<typeof FindWorkResultSchema>>('work.find', query);
@@ -515,6 +543,7 @@ try {
   const guidance = await rpc<{ description: string }>('operations.describe', { name: 'work.send' });
   assert.match(guidance.description, /best-effort immediate input that may start a later turn/);
 } finally {
+  clearInterval(advertiseAfterLaunch);
   socket?.close();
   await app.cleanup();
   await peer?.close();

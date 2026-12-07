@@ -120,14 +120,15 @@ export const finishedTurns = (
 export function createAntigravityDesktopHistory(
   homeDir: string,
   find: (id: string) => Promise<AntigravityDesktopSession | undefined>,
-  summarize: (session: AntigravityDesktopSession) => WorkSummary
+  summarize: (session: AntigravityDesktopSession) => WorkSummary,
+  connect = async () => readAntigravityDesktopEndpoint(homeDir)
 ): Required<Pick<WorkAdapter, 'readTurns' | 'status' | 'turns'>> {
   const read = async (id: string, stepOffset = 0) => {
     const session = AntigravityDesktopId.safeParse(id).success
       ? await find(id).catch(() => undefined)
       : undefined;
     if (session?.id !== id) return reject('not_found', NOT_FOUND);
-    const endpoint = readAntigravityDesktopEndpoint(homeDir);
+    const endpoint = await connect();
     if (!endpoint) return reject('unreachable', ANTIGRAVITY_DESKTOP_UNAVAILABLE);
     const steps = await callAntigravityDesktop(
       endpoint,
@@ -160,7 +161,7 @@ export function createAntigravityDesktopHistory(
       if (!AntigravityDesktopId.safeParse(sessionId).success) return null;
       if ((await find(sessionId).catch(() => undefined))?.id !== sessionId) return null;
       const window = replayWindow('agd', sessionId, around, before, after, cursor);
-      const endpoint = window && readAntigravityDesktopEndpoint(homeDir);
+      const endpoint = window && (await connect());
       if (!window || !endpoint) return unavailable;
       const steps = await callAntigravityDesktop(
         endpoint,

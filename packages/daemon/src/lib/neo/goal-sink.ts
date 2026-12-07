@@ -10,7 +10,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
 import { type GoalQuestion, GoalRoundRows } from '../../storage/repositories/goal-round-worker.ts';
 import { type GoalStepReopen, GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
-import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
@@ -241,7 +241,7 @@ type CardPlan = {
   retired: NeoQuestion | null;
 };
 type CardDeps = {
-  store: NeoAskTodoRepository;
+  store: NeoMatterRepository;
   rounds: GoalRoundRepository;
   goals: Pick<SessionGoalRepository, 'get'>;
   neoSession: () => string | undefined | Promise<string | undefined>;
@@ -264,7 +264,7 @@ export function planGoalCard(
   return { value: { ask, neo, question, observed, goal, retired: card } };
 }
 
-function currentCard(store: NeoAskTodoRepository, id: string): NeoQuestion | null {
+function currentCard(store: NeoMatterRepository, id: string): NeoQuestion | null {
   let card = store.getQuestion(id);
   while (card?.state === 'retired' && card.replacedBy) card = store.getQuestion(card.replacedBy);
   return card;
@@ -288,7 +288,7 @@ export function queueRetiredGoalCards(
 }
 
 export type GoalCardSyncStore = {
-  store: NeoAskTodoRepository;
+  store: NeoMatterRepository;
   jobs: JobQueueRepository;
   db: Database;
   changed?: (goal: SessionGoal) => void;
@@ -438,7 +438,7 @@ type Submit = (step: GoalStepSubmit) => Promise<GoalSinkReceipt>;
 
 export const neoAskStartPlace =
   (
-    asks: Pick<NeoAskTodoRepository, 'listTodos'>,
+    asks: Pick<NeoMatterRepository, 'listTodos'>,
     sessions: Pick<NeoTodoSessionRepository, 'readMany'>,
     packs: readonly { todos?: Pick<NeoTodoPack, 'repository'> }[]
   ) =>

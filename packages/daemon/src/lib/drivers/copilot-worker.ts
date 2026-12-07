@@ -12,7 +12,7 @@ import { projectCopilotPrompts } from './copilot-prompts.ts';
 export class CopilotModelUnavailableError extends Error {}
 export class CopilotEffortUnavailableError extends Error {}
 export class CopilotPermissionModeError extends Error {}
-export const COPILOT_CLI_VERSION = '1.0.105';
+export const COPILOT_CLI_VERSION = '1.0.112';
 type WorkInputReceipt = NonNullable<WorkDelivery['receipt']>;
 
 type InputState = {

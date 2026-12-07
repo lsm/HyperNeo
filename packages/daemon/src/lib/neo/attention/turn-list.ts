@@ -23,6 +23,8 @@ export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
   no_worker: 'it is ready and the daemon cannot start it',
   plan_steps_missing: 'the plan is missing implementation steps',
   plan_check_missing: 'the current plan steps need a check',
+  plan_check_failed: 'the checker rejected the plan steps',
+  plan_check_silent: 'the checker returned no verdict',
   plan_signoff_missing: 'the current plan steps need human sign-off',
   work_missing: 'it has no instruction',
   environment: 'its worker hit an environment blocker',
@@ -36,6 +38,9 @@ export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
   follow_up_missing: 'it has no follow-up todo',
   message_unanswered: 'you acknowledged it but it still needs an answer or a next step',
 };
+
+export const neoTurnWakeEntries = (list: readonly NeoTurnEntry[]) =>
+  list.filter(({ reason }) => reason !== 'plan_check_failed' && reason !== 'plan_check_silent');
 
 export function neoTurnList(
   steps: readonly Pick<NeoTodo, 'id' | 'title'>[],
