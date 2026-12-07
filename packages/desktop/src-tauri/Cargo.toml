@@ -28,6 +28,8 @@ tauri-plugin-global-shortcut = "2"
 tokio = { version = "1", features = ["full"] }
 dirs = "6"
 reqwest = { version = "0.12", features = ["json"] }
+ring = "=0.17.14"
+base64 = "=0.22.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "452b880e97253ffe275734061d13942001f47745" }

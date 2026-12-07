@@ -604,6 +604,8 @@ export const en = {
   'dual.saveError': 'Could not save fast replies.',
   'pair.intro': 'Start pairing to connect the Neo app on your phone to this daemon.',
   'pair.scanPrompt': 'Add a phone. Scan this QR with Neo.',
+  'pair.copyLink': 'Copy link',
+  'pair.linkCopied': 'Copied',
   'pair.qrLabel': 'Pairing QR code',
   'pair.expiresIn': 'Expires in {seconds} s',
   'pair.scanned': 'Phone scanned. Waiting for confirmation.',
