@@ -308,22 +308,43 @@ try {
   assert.equal(covered?.event?.facts.wakeKey, `${initial.id}:${latestQuestion.wait}`);
   assert.equal(covered?.event?.facts.cardWaitProgress, undefined);
   assert.deepEqual(todoSessions.readNudge(todo.id)?.turnQuestionWake, covered?.event);
+
+  resolvePrompt(9005);
+  ask(9015, 'newer while covered');
+  const newer = await until(
+    'a newer boundary while the wake is held',
+    read('newer boundary while covered'),
+    (value) => value.detail.value?.waitingFor === 'Approve command: newer while covered'
+  );
+  const newerQuestion = newer.detail.value?.turnQuestion;
+  assert(newerQuestion && newerQuestion.id === latestQuestion.id && newerQuestion.wait > latestQuestion.wait);
+  const attempts = wakes.length;
+  await neo.refreshDriverWork();
+  assert(wakes.length > attempts);
+  assert.deepEqual(wakes.at(-1), covered, 'a later stamp keeps replaying the stored event while the card covers it');
+  assert.equal(mailbox().length, 1);
+
   const acknowledged = await hub.request<{ ok: boolean }>('operation.invoke', {
     name: 'neo.question.answer',
     input: { questionId: cardId, answer: ['I answered in the app'] },
   });
   assert(acknowledged.ok, JSON.stringify(acknowledged));
   assert.equal(store.getQuestion(cardId)?.state, 'answered');
+  const beforeAcknowledgedRefresh = wakes.length;
   await neo.refreshDriverWork();
-  assert.equal(mailbox().length, 2, 'acknowledgment releases the held wake on the unchanged worker row');
-  assert.deepEqual(wakes.at(-1)?.event, covered?.event);
+  const released = wakes[beforeAcknowledgedRefresh];
+  assert(released?.outcome && 'told' in released.outcome);
+  assert.deepEqual(released.event, covered?.event, 'acknowledgment releases the held wake on the unchanged worker row');
+  await neo.refreshDriverWork();
+  assert.equal(mailbox().length, 3, 'the newer boundary gets its own wake after the held event is delivered');
+  assert.equal(wakes.at(-1)?.event?.facts.wakeKey, `${newerQuestion.id}:${newerQuestion.wait}`);
 
   const drained = () => until(
     'the observed prompt resolves while Codex still waits',
     read('prompt drained'),
     (value) => value.detail.value?.waitingFor === initial.text
   );
-  resolvePrompt(9005);
+  resolvePrompt(9015);
   await drained();
   holdResume = true;
   edge({ type: 'active', activeFlags: ['waitingOnApproval'] });
@@ -338,7 +359,7 @@ try {
     read('prompt after reattach'),
     (value) => value.detail.value?.waitingFor === 'Approve command: first in new attachment'
   );
-  assert.deepEqual(reattached.detail.value?.turnQuestion, latestQuestion);
+  assert.deepEqual(reattached.detail.value?.turnQuestion, newerQuestion);
 
   resolvePrompt(9006);
   await drained();
@@ -346,14 +367,14 @@ try {
   sockets.at(-1)!.terminate();
   await until('a second reconnect', async () => sockets.length, (count) => count > nextConnection);
   const retained = await until('the second reconnect settled', read('retained stamp'), (value) => statusOf(value) === 'needs_you');
-  assert.deepEqual(retained.detail.value?.turnQuestion, latestQuestion);
+  assert.deepEqual(retained.detail.value?.turnQuestion, newerQuestion);
   ask(9007, 'first after reconnect');
   const reconnected = await until(
     'the first prompt after reconnect',
     read('prompt after reconnect'),
     (value) => value.detail.value?.waitingFor === 'Approve command: first after reconnect'
   );
-  assert.deepEqual(reconnected.detail.value?.turnQuestion, latestQuestion);
+  assert.deepEqual(reconnected.detail.value?.turnQuestion, newerQuestion);
 
   edge({ type: 'active', activeFlags: [] });
   const cleared = await until('a settled running turn', read('wait cleared'), (value) => statusOf(value) === 'running');
@@ -361,7 +382,7 @@ try {
   edge({ type: 'active', activeFlags: ['waitingOnUserInput'] });
   const nextWait = await until('another settled wait', read('wait after running'), (value) => statusOf(value) === 'needs_you');
   assert.equal(nextWait.detail.value?.turnQuestion?.id, initial.id);
-  assert(nextWait.detail.value!.turnQuestion!.wait > latestQuestion.wait);
+  assert(nextWait.detail.value!.turnQuestion!.wait > newerQuestion.wait);
 
   recipientAvailable = false;
   const runningAt = Date.now();
@@ -378,10 +399,10 @@ try {
   await neo.refreshDriverWork();
   const delivered = wakes.at(-1);
   assert.deepEqual(delivered?.event, unavailable?.event, 'the new ladder incident preserves the original wake');
-  assert.equal(mailbox().length, 3);
+  assert.equal(mailbox().length, 4);
   await neo.refreshDriverWork();
   assert.deepEqual(wakes.at(-1), delivered, 'retry after handoff uses the same mailbox identity');
-  assert.equal(mailbox().length, 3, 'the mailbox deduplicates that retry');
+  assert.equal(mailbox().length, 4, 'the mailbox deduplicates that retry');
 
   edge({ type: 'active', activeFlags: [] });
   await until('running before the socket drops', read('running before drop'), (value) => statusOf(value) === 'running');
@@ -417,7 +438,7 @@ try {
   assert.deepEqual(todoSessions.readRef(todo.id), ref);
   recipientAvailable = true;
   await neo.refreshDriverWork();
-  assert.equal(mailbox().length, 4, 'an unsuccessful stop leaves the pending wake deliverable');
+  assert.equal(mailbox().length, 5, 'an unsuccessful stop leaves the pending wake deliverable');
   assert.deepEqual(wakes.at(-1)?.event, beforeStop?.event);
   const relay = await invokeOperation(registry, 'neo.question.ask', {
     kind: 'relay', todoId: todo.id, text: 'Review the current Codex prompt', options: [],
@@ -432,7 +453,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS: ${reads.length} RPC read pairs, four distinct wakes, relay at handoff, replay after acknowledgment and delivery failure, and replay after ${refuseStop ? 'a refused' : 'an unconfirmed'} stop.`
+    `PASS: ${reads.length} RPC read pairs, five distinct wakes, the held wake delivered before the newer boundary, and replay after failed delivery and ${refuseStop ? 'a refused' : 'an unconfirmed'} stop.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));

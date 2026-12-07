@@ -40,8 +40,11 @@ two prompt boundaries between reads, refresh once. Observe just the latest
 boundary being considered and dropped as covered, with the original card and
 mailbox count unchanged.
 
-Answer the card with `neo.question.answer` while Codex still waits. With the
-same synced worker row, the next refresh sends the held event unchanged.
+Observe another boundary while the wake is held. As the signed design
+requires, the same turn still retries the stored event. Answer the card with
+`neo.question.answer` while Codex waits. With the same synced worker row,
+the next refresh sends the held event unchanged. The next status read sends
+a distinct wake for the newer boundary.
 Make Neo unavailable on a later wait while the synced row shows new activity
 and the direct status still shows `needs_you`. The ladder starts a fresh
 incident. Restore Neo and interrupt once after mailbox handoff. The original
