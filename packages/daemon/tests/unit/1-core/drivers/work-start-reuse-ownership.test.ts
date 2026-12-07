@@ -9,7 +9,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   readReusableWorkers,
-  readSameAskWorkers,
+  readSameMatterWorkers,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker';
 
@@ -109,7 +109,9 @@ function setup(gate?: Promise<void>) {
       freeWorkers: (id, todoId, sessionId) => readReusableWorkers(db, id, todoId, sessionId),
       reusePolicy: async (adapter, todoId) => ({
         mode: 'long_lived',
-        sameAsk: todoId ? readSameAskWorkers(db, 'mine', todoId, adapter).map(({ id }) => id) : [],
+        sameMatter: todoId
+          ? readSameMatterWorkers(db, 'mine', todoId, adapter).map(({ id }) => id)
+          : [],
       }),
       claimWorker: async (ref, todoId) => sessions.claimWorker(ref, todoId ?? null),
       unclaimWorker: async (todoId, ref) => sessions.unclaimWorker(todoId, ref),
