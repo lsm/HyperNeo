@@ -168,7 +168,9 @@ process.exit(1);
       expect(((await declined) as Error).message).toContain('timed out');
       await hub.request('stats');
       await vi.advanceTimersByTimeAsync(200);
-      expect(received.filter((frame) => frame instanceof Error)).toHaveLength(1);
+      await vi.waitFor(() =>
+        expect(received.filter((frame) => frame instanceof Error)).toHaveLength(1)
+      );
       await expect(hub.request('later')).rejects.toThrow('timed out');
     } finally {
       vi.useRealTimers();

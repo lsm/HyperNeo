@@ -78,11 +78,7 @@ describe('OxapEngine', () => {
     const pid = (await first.request('ping')) as number;
     expect(await readFile(calls, 'utf8')).toBe('start\nping\n');
     const launch = JSON.parse(await readFile(join(root, 'launch.json'), 'utf8'));
-    expect(launch.args).toEqual([
-      'serve',
-      '--config',
-      join(root, 'state', 'oap-serve.json'),
-    ]);
+    expect(launch.args).toEqual(['serve', '--config', join(root, 'state', 'oap-serve.json')]);
     delete launch.env.__CF_USER_TEXT_ENCODING;
     expect(launch.env).toEqual(options.hub.environment);
     expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toEqual({
@@ -215,9 +211,11 @@ describe('OxapEngine', () => {
     expect(second).not.toBe(first);
     expect(engine.isCurrentHub(first)).toBe(false);
     await second.request('ping');
-    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject({
-      agent: { adapters: changed.hub.adapters },
-    });
+    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject(
+      {
+        agent: { adapters: changed.hub.adapters },
+      }
+    );
     expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
   });
 
@@ -246,9 +244,11 @@ describe('OxapEngine', () => {
     expect(engine.isCurrentHub(first)).toBe(true);
     expect(engine.servesAdapter('anthropic-copilot:gpt-5')).toBe(true);
     expect(engine.servesAdapter('anthropic-copilot:gpt-5.5')).toBe(false);
-    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject({
-      agent: { adapters: withModels('gpt-5').hub.adapters },
-    });
+    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject(
+      {
+        agent: { adapters: withModels('gpt-5').hub.adapters },
+      }
+    );
     expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
   });
 
@@ -269,9 +269,11 @@ describe('OxapEngine', () => {
     const second = await engine.getHub(read(saved));
     expect(engine.isCurrentHub(second)).toBe(true);
     await second.request('ping');
-    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject({
-      agent: { adapters: saved.hub.adapters },
-    });
+    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject(
+      {
+        agent: { adapters: saved.hub.adapters },
+      }
+    );
     expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
   });
 
