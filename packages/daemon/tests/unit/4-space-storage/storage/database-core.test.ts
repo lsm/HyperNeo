@@ -927,17 +927,20 @@ describe('DatabaseCore', () => {
 				VALUES ('concurrent-1', 'Concurrent Test', '/test', datetime('now'), datetime('now'), 'active', '{}', '{}')
 			`);
 
-      const dbCore2 = new DatabaseCore(dbPath);
-      await dbCore2.initialize();
-      const db2 = dbCore2.getDb();
+      const contender = new DatabaseCore(dbPath);
+      try {
+        await expect(contender.initialize()).rejects.toThrow('Another HyperNeo daemon');
+      } finally {
+        contender.close();
+      }
 
-      const session = db2.prepare('SELECT * FROM sessions WHERE id = ?').get('concurrent-1') as {
-        id: string;
-      };
-      expect(session).toBeDefined();
-      expect(session.id).toBe('concurrent-1');
-
-      dbCore2.close();
+      const reader = new RawDatabase(dbPath, { readonly: true });
+      try {
+        const session = reader.prepare('SELECT id FROM sessions WHERE id = ?').get('concurrent-1');
+        expect(session).toEqual({ id: 'concurrent-1' });
+      } finally {
+        reader.close();
+      }
     });
   });
 

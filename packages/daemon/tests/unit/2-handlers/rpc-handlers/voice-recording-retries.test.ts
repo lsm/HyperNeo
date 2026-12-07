@@ -72,7 +72,7 @@ describe('voice recording retries through registered RPC handlers', () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    db.close();
+    await db.close();
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -103,7 +103,7 @@ describe('voice recording retries through registered RPC handlers', () => {
 
   it('survives database close and reopen without another ASR request', async () => {
     const first = await handler(input, context());
-    db.close();
+    await db.close();
     db = new Database(join(directory, 'daemon.db'));
     await db.initialize();
     handler = register();

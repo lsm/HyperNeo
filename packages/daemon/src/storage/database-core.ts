@@ -372,6 +372,7 @@ export class DatabaseCore {
   }
 
   close(): void {
+    if (this.db === null) return;
     this.stopSdkMessageColumnsBackfill();
     this.bodyAdmissionCancel?.();
     this.bodyCopyClosed = true;
