@@ -22,6 +22,7 @@ const detail = (status: WorkStatus, archived = false): WorkDetail => ({
 const open = (turnId: string): CodexRolloutTurn => ({ state: 'open', turnId });
 const facts = (over: Partial<CodexThreadFacts> = {}): CodexThreadFacts => ({
   terminal: new Set(),
+  prompts: [],
   reconciling: false,
   ...over,
 });
@@ -115,6 +116,38 @@ describe('decideCodexStatus', () => {
       true
     );
     expect(decision).toMatchObject({ outcome: { ok: true, value: { status: 'stopped' } } });
+  });
+});
+
+describe('waitingFor on a needs_you read', () => {
+  const waitingFor = (threadFacts: CodexThreadFacts, rollout: CodexRolloutTurn = open('T')) => {
+    const decision = decideCodexStatus(described(), rollout, threadFacts, false);
+    return 'outcome' in decision && decision.outcome.ok
+      ? decision.outcome.value.waitingFor
+      : undefined;
+  };
+
+  test('shows the newest prompt for the turn, cut to 200 characters', () => {
+    const command = `Approve command: ${'x'.repeat(300)}`;
+    const prompts = [
+      { turnId: 'T', text: 'older' },
+      { turnId: 'T', text: command },
+      { turnId: 'T0', text: 'other turn' },
+    ];
+    expect(waitingFor(facts({ ...settled(true), prompts }))).toBe(command.slice(0, 200));
+    expect(waitingFor(facts({ ...settled(true), prompts }), { state: 'unknown' })).toBe(
+      command.slice(0, 200)
+    );
+  });
+
+  test('falls back to the generic text, and a running thread waits for nothing', () => {
+    const prompts = [{ turnId: 'T0', text: 'other turn' }];
+    expect(waitingFor(facts({ ...settled(true), prompts }))).toBe(
+      'Codex is waiting for you in the app.'
+    );
+    expect(waitingFor(facts({ ...settled(false), prompts: [{ turnId: 'T', text: 'x' }] }))).toBe(
+      undefined
+    );
   });
 });
 

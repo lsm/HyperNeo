@@ -19,6 +19,7 @@ import type { OperationRegistry } from '../operations/registry.ts';
 import { hyperneoWorkStatus } from '../drivers/hyperneo-adapter.ts';
 import { neoSessionStatus } from '../neo/session-status.ts';
 import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
+import type { ScheduleWakeUpdate } from './session-schedules.ts';
 import type { ScheduleTargetStatus } from './session-schedule-fire.ts';
 
 type WorkInputReceipt = z.infer<typeof WorkInputReceiptSchema>;
@@ -90,7 +91,8 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
       schedule: SessionSchedule,
       messageId: string,
       text: string,
-      expiresAt?: number
+      expiresAt?: number,
+      wakeUpdate?: ScheduleWakeUpdate
     ): Promise<void | 'target_gone' | 'unconfirmed'> => {
       const metadata = JSON.stringify({
         scheduleId: schedule.id,
@@ -143,7 +145,12 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
           scheduleId: schedule.id,
           sourceKind: schedule.sourceKind,
           sourceId: schedule.sourceId,
-          title: schedule.note,
+          title: wakeUpdate?.title ?? schedule.note,
+        },
+        wakeUpdate && {
+          pendingJobId: schedule.pendingJobId,
+          previousNote: wakeUpdate.previousNote,
+          note: wakeUpdate.note,
         }
       );
       if (sent === 'target_gone') return sent;

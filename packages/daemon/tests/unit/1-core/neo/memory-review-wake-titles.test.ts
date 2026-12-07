@@ -1,9 +1,11 @@
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import {
+  createMemoryReviewDoneOperation,
   ensureMemoryReview,
   memoryReviewSource,
 } from '../../../../src/lib/neo/memory-review-source';
+import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
 import { createScheduleDelivery } from '../../../../src/lib/scheduler/session-schedule-delivery';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
@@ -20,6 +22,7 @@ let clock: ReturnType<typeof spyOn>;
 let now = Date.now();
 
 beforeEach(async () => {
+  now = Date.parse('2026-12-02T07:45:00Z');
   db = await createTestDb();
   await db.createSession(createTestSession(neo));
   clock = spyOn(Date, 'now').mockImplementation(() => now);
@@ -39,6 +42,7 @@ function setup() {
     conversationId: () => conversation,
     memories: async () => [],
     rules: () => [],
+    defaultSessionId: () => neo,
     isClosed: (id: string) => db.getSession(id)?.status === 'archived',
   };
   scheduler.registerSource(memoryReviewSource(deps));
@@ -49,20 +53,23 @@ function setup() {
     status: delivery.status,
     deliver: delivery.deliver,
   });
-  const due = async () => {
-    const row = scheduler.repo.getBySource('memory_review', neo)!;
-    now = row.nextRunAt!;
-    return fire(db.getJobQueueRepo().getJob(row.pendingJobId!)!);
+  const row = () => scheduler.repo.getBySource('memory_review', neo)!;
+  const due = async (at = row().nextRunAt!) => {
+    now = at;
+    return fire(db.getJobQueueRepo().getJob(row().pendingJobId!)!);
   };
-  return { raw, scheduler, asks, deps, due };
+  return { raw, scheduler, asks, deps, due, row };
 }
 
 test('each memory review wake keeps the title it was delivered with', async () => {
-  const { raw, scheduler, asks, due } = setup();
+  const { raw, asks, deps, due, row } = setup();
+  const registry = createOperationRegistry([createMemoryReviewDoneOperation(deps)]);
+  const done = (role: 'neo' | 'direct_task_worker' = 'neo') =>
+    invokeOperation(registry, 'memory.review.done', {}, { source: 'mcp', role, sessionId: neo });
   const sdk = new SDKMessageRepository(raw);
   let sent = 0;
-  const review = async () => {
-    for (let i = 0; i < 20; i++) {
+  const append = () => {
+    for (let i = 0; i < 5; i++) {
       const requestId = crypto.randomUUID();
       expect(
         asks.append({
@@ -73,8 +80,10 @@ test('each memory review wake keeps the title it was delivered with', async () =
         }).accepted
       ).toBe(true);
     }
-    expect(await due()).toEqual({ outcome: 'fired' });
-    const messageId = scheduler.repo.getBySource('memory_review', neo)!.lastMessageId!;
+  };
+  const review = async (at: number) => {
+    expect(await due(at)).toEqual({ outcome: 'fired' });
+    const messageId = row().lastMessageId!;
     sdk.saveUserMessage(
       neo,
       {
@@ -91,14 +100,42 @@ test('each memory review wake keeps the title it was delivered with', async () =
     return messageId;
   };
 
-  const first = await review();
-  const second = await review();
+  append();
+  const firstAt = Date.parse('2026-12-02T08:00:00Z');
+  const first = await review(firstAt);
+  expect(JSON.parse(row().note!)).toEqual({
+    lastRunAt: null,
+    lastAskSequence: 0,
+    lastTryOn: '2026-12-02',
+    pending: { lastRunAt: firstAt, lastAskSequence: 5 },
+  });
+  expect(await done('direct_task_worker')).toMatchObject({
+    kind: 'completed',
+    value: { accepted: false, reason: 'memory_not_authorized' },
+  });
+  expect(JSON.parse(row().note!).lastAskSequence).toBe(0);
+  expect(await done()).toEqual({ kind: 'completed', value: { accepted: true } });
+  expect(JSON.parse(row().note!)).toEqual({
+    lastRunAt: firstAt,
+    lastAskSequence: 5,
+    lastTryOn: '2026-12-02',
+    pending: null,
+  });
+  expect(await done()).toEqual({
+    kind: 'completed',
+    value: { accepted: false, reason: 'no_pending_review' },
+  });
+
+  append();
+  expect(await due(firstAt + 15 * 60_000)).toEqual({ outcome: 'skipped_not_due' });
+  const second = await review(Date.parse('2026-12-03T08:00:00Z'));
   const wakes = new NeoConversationWakeRepository(raw);
   expect(wakes.get(conversation, first)?.title).toBe('Neo memory review after ask 0');
-  expect(wakes.get(conversation, second)?.title).toBe('Neo memory review after ask 20');
-  expect(scheduler.repo.getBySource('memory_review', neo)?.note).toBe(
-    'Neo memory review after ask 40'
-  );
+  expect(wakes.get(conversation, second)?.title).toBe('Neo memory review after ask 5');
+  expect(JSON.parse(row().note!)).toMatchObject({
+    lastAskSequence: 5,
+    pending: { lastAskSequence: 10 },
+  });
 });
 
 test('the review schedule comes back with its cursor after root Neo is archived and reopened', async () => {

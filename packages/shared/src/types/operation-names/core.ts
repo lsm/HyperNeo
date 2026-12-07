@@ -13,6 +13,7 @@ export const CORE_OPERATION_NAMES = [
   'file.reference.read',
   'memory.delete',
   'memory.read',
+  'memory.review.done',
   'memory.save',
   'memory.search',
   'operations.describe',

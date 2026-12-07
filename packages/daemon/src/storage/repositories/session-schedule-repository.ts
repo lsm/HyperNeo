@@ -84,12 +84,12 @@ export class SessionScheduleRepository {
       .get(sourceKind, sourceId, since) as { fired: number; noticed: number };
   }
 
-  listRuns(scheduleId: string, limit: number): SessionScheduleRun[] {
+  listRuns(scheduleId: string, limit: number, outcome: string | null = null): SessionScheduleRun[] {
     return (
       this.db
         .prepare(`SELECT due_at, fired_at, outcome, message_id FROM session_schedule_runs
-        WHERE schedule_id = ? ORDER BY id DESC LIMIT ?`)
-        .all(scheduleId, limit) as {
+        WHERE schedule_id = ?1 AND (?2 IS NULL OR outcome = ?2) ORDER BY id DESC LIMIT ?3`)
+        .all(scheduleId, outcome, limit) as {
         due_at: number | null;
         fired_at: number;
         outcome: string;
@@ -102,6 +102,18 @@ export class SessionScheduleRepository {
       skipReason: skipReason(row.outcome),
       messageId: row.message_id,
     }));
+  }
+
+  replaceNote(id: string, previous: string | null, note: string): boolean {
+    return (
+      this.db.run(
+        'UPDATE session_schedules SET note = ?, updated_at = ? WHERE id = ? AND note IS ?',
+        note,
+        Date.now(),
+        id,
+        previous
+      ).changes > 0
+    );
   }
 
   recordWake(
@@ -264,20 +276,18 @@ export class SessionScheduleRepository {
     schedule: SessionSchedule,
     outcome: string,
     digest: string | null,
-    messageId: string | null,
-    note: string | null = null
+    messageId: string | null
   ): boolean {
     return (
       this.db
         .prepare(`UPDATE session_schedules SET last_outcome = ?,
-      last_skip_reason = ?, facts_digest = ?, last_message_id = ?, note = COALESCE(?, note),
+      last_skip_reason = ?, facts_digest = ?, last_message_id = ?,
       due_count = ?, updated_at = ? WHERE id = ? AND status = 'active' AND pending_job_id = ?`)
         .run(
           outcome,
           skipReason(outcome),
           digest,
           messageId,
-          note,
           outcome === 'fired' || outcome === 'progress' ? 0 : schedule.dueCount,
           Date.now(),
           schedule.id,

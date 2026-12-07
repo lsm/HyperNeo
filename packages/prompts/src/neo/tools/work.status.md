@@ -5,3 +5,5 @@ Read work by ref: queued, running, needs_you, done, failed or stopped, with its 
 
 - since (epoch ms on that machine) also returns the exchange after that time, oldest first, for HyperNeo, Space, Codex and Claude Code Desktop work; exchangeCut means earlier messages were not read.
 - receipt {executionId, inputId} from work.send returns inputEvidence for that input: observed with its exchange (local HyperNeo adds the reply report), pending, or unavailable. Match the echoed receipt before using it. Missing, incomplete or unavailable history never proves there was no reply, and none of this proves the task is done. Claude Desktop stays ui-unconfirmed: nothing here proves the human saw it.
+- A Codex thread stopped on an approval, question or MCP prompt reads needs_you with waitingFor (that prompt or a generic line) and no turnQuestion; only the human can answer it, in Codex, so tell them instead of sending to the thread. needs_you with turnQuestion is an async ask that HyperNeo relays as usual.
+- busy means the thread is live but its state is still being confirmed: read status again later, and never treat busy as done, failed or free.
