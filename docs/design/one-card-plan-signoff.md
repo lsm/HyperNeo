@@ -161,13 +161,15 @@ for the sign-off, which waits for the steps. Instead it records its purpose in a
   so the breakdown todo is outside the fingerprint, the check, the card and the
   successor test of lsm/HyperNeo#12598.
 - Its start gate is readiness: it starts, through the existing scheduler, only while
-  `plan.ready` returns `R`. A new revision leaves it unstarted, or stops counting its
-  report, and a new breakdown todo for the new revision is added.
+  `plan.ready` returns `R`. When the ready revision changes, the runner removes the old
+  breakdown todo (stopping its worker if it started) in the same pass that adds the one
+  for the new revision, so at most one breakdown todo is live per plan.
 
 Its worker reads the design at `R` and reports the steps through `message.send` with
 `steps: [{ title, instruction, doneWhen, check, after }]`, the same way a checker reports
 `check`. The daemon validates the list (non-empty, dependencies inside the list, no
-cycle) and refuses a report whose `revision` is no longer the plan's ready revision. It
+cycle). It refuses a report whose `revision` is no longer the plan's ready revision, from
+a breakdown todo that is no longer live, or for a plan that already has live steps. It
 adds each step after the plan todo through the same storage path as `neo.todo.add`, in
 one transaction with the breakdown todo's done. Only these output steps depend on the
 plan. A refused list returns the reason to the worker. Neo is not involved.
