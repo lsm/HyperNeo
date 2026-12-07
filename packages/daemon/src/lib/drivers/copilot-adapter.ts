@@ -54,6 +54,7 @@ interface Deps extends StartFolderDeps {
   spawn?: SpawnFn;
   projectFolder?: (folder: string) => string | Promise<string>;
   desktop?: W.WorkAdapter;
+  desktopOnline?: () => boolean;
   saveSessions?: (rows: W.WorkSessionFact[]) => Promise<unknown>;
   readSession?: (id: string) => W.WorkSessionFact | null;
 }
@@ -699,7 +700,11 @@ export function createCopilotAdapter(
       (request.permissionMode && request.copilotClient !== 'desktop')
     )
       return start(request);
-    if (deps.desktop?.capabilities.includes('start') && deps.desktop.start) {
+    if (
+      deps.desktop?.capabilities.includes('start') &&
+      deps.desktop.start &&
+      (request.copilotClient === 'desktop' || deps.desktopOnline?.() !== false)
+    ) {
       const result = await deps.desktop.start(request, context);
       if (
         request.copilotClient === 'desktop' ||
