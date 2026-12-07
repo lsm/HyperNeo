@@ -6,7 +6,7 @@ import { Client } from '../../../packages/daemon/node_modules/@modelcontextproto
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import type { Result, WorkArchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import type { Result, WorkArchived, WorkUnarchived } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
@@ -23,6 +23,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const fixtures = join(run, 'fixtures');
 const root = 'neo:archive-proof';
 const desktopId = 'local_archive-proof';
+const desktopUnarchive = process.argv.includes('--desktop-unarchive');
 const ref = (id: string) => ({ adapter: 'hyperneo', id });
 const now = new Date().toISOString();
 const session = {
@@ -142,7 +143,11 @@ if (process.argv.includes('--owner')) {
   mkdirSync(desktopRecords, { recursive: true });
   writeFileSync(
     join(desktopRecords, desktopId + '.json'),
-    JSON.stringify({ sessionId: desktopId, title: 'Claude Desktop archive proof', isArchived: false })
+    JSON.stringify({
+      sessionId: desktopId,
+      title: 'Claude Desktop archive proof',
+      isArchived: desktopUnarchive,
+    })
   );
   const owner = await start();
   try {
@@ -166,7 +171,8 @@ if (process.argv.includes('--owner')) {
   );
   const dir = join(run, 'b');
   for (const part of ['data', 'home', 'tmp']) mkdirSync(join(dir, part), { recursive: true });
-  const child = spawn(process.execPath, [import.meta.path, '--owner', dir], {
+  const ownerArgs = [import.meta.path, '--owner', ...(desktopUnarchive ? ['--desktop-unarchive'] : []), dir];
+  const child = spawn(process.execPath, ownerArgs, {
     env: {
       ...process.env,
       HOME: join(dir, 'home'),
@@ -280,9 +286,10 @@ if (process.argv.includes('--owner')) {
     });
     evidence.onward = onward;
     assert.equal((onward as { reason: string }).reason, 'invalid_place');
-    const desktop = await call<Result<WorkArchived>>('neo.session.archive', {
-      ref: { adapter: 'claude-desktop', id: desktopId, daemon: 'paired-owner' },
-    });
+    const desktop = await call<Result<WorkArchived | WorkUnarchived>>(
+      desktopUnarchive ? 'neo.session.unarchive' : 'neo.session.archive',
+      { ref: { adapter: 'claude-desktop', id: desktopId, daemon: 'paired-owner' } }
+    );
     evidence.desktopHandoff = desktop;
     assert(!desktop.ok && desktop.reason === 'not_delivered', JSON.stringify(desktop));
     assert.match(desktop.detail, /Desktop handoff failed/);
