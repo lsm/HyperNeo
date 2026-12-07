@@ -209,13 +209,8 @@ try{
    const refresh = () => neo!.todoRunner.refresh((message, error) => { throw new Error(message, { cause: error }); });
    await runSweep();
    await refresh();
-   assert.equal(starts.length, 0, 'an open design must keep the current merge-first order');
-   const [receipt] = await ledger.write('daemonMerge', { kind: 'begin', url, head, actor: 'daemon:fixture', at: tick });
-   await ledger.write('daemonMerge', { ...receipt, kind: 'finish', commit: 'c'.repeat(40), at: tick + 1 });
-   pr.state = 'MERGED';
-   publish();
-   await refresh();
-   assert.equal(starts.length, 1, 'the daemon must start a checker after the design merges');
+   assert.equal(mergeCalls().length, 0, 'the daemon must hold the design until sign-off');
+   assert.equal(starts.length, 1, 'the daemon must start the checker before the design merges');
    assert.match(String(titles[0]), /^HyperNeo .+ 1$/);
    const readPlan = async () => {
      const { entry } = await hub.request<{ entry: { todos: NeoTodo[] } }>(
