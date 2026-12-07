@@ -398,6 +398,7 @@ export type NeoChatQuestionActions = {
   disabled: boolean;
   onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
   onHold: (questionId: string, held: boolean) => void;
+  onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;
   onOpen?: (link: string, title: string) => void;
 };
@@ -447,6 +448,7 @@ function ChatQuestionRow({
         disabled={actions.disabled}
         onOpen={actions.onOpen}
         onAnswer={(answer) => actions.onAnswer(question.id, answer)}
+        onDiscard={actions.onDiscard && (() => actions.onDiscard!(question.id))}
         onReply={actions.onReply && (() => actions.onReply!(question))}
         hold={{ held: false, toggle: () => actions.onHold(question.id, true) }}
       />
