@@ -194,6 +194,9 @@ export function ChatComposer({
                 coordinatorSwitching ||
                 sandboxSwitching
               }
+              voiceCaptureDisabled={
+                isWaitingForInput || modelSwitching || coordinatorSwitching || sandboxSwitching
+              }
               onOpenTools={onOpenTools}
               agentMentionCandidates={agentMentionCandidates}
               placeholder={inputPlaceholder}

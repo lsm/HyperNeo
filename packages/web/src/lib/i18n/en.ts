@@ -448,7 +448,7 @@ export const en = {
   'composer.reading': 'Reading attachments…',
   'composer.attach': 'Attach photos or files',
   'composer.attachTitle': 'Attach photos or text files',
-  'composer.listening': 'Listening. Your words appear here.',
+  'composer.listening': 'Recording. Stop to transcribe.',
   'composer.message': 'Message Neo',
   'composer.placeholderTouch': 'Return adds a line · Tap the arrow to send',
   'composer.placeholderKeys': 'Enter to send · Shift + Enter for a new line',

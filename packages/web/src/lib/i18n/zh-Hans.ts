@@ -442,7 +442,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'composer.reading': '正在读取附件…',
   'composer.attach': '添加照片或文件',
   'composer.attachTitle': '添加照片或文本文件',
-  'composer.listening': '正在听，你说的话会显示在这里。',
+  'composer.listening': '正在录音。停止后开始转写。',
   'composer.message': '给 Neo 发消息',
   'composer.placeholderTouch': '回车换行 · 点箭头发送',
   'composer.placeholderKeys': 'Enter 发送 · Shift + Enter 换行',
