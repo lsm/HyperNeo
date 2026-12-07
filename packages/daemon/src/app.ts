@@ -39,6 +39,7 @@ import { createPairRoute } from './lib/pairing/pair-route.ts';
 import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/setup-token.ts';
 import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
+import { createJoinRoute } from './lib/pairing/join-route.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
 import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
@@ -421,6 +422,7 @@ export interface DaemonAppContext {
   handlePair: (req: Request) => Promise<Response>;
   handleSetup: (req: Request) => Promise<Response>;
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
+  handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAttachmentUpload: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
@@ -1405,6 +1407,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
           })
         : null;
+    const handleJoin = createJoinRoute({
+      db: db.gateway,
+      now: Date.now,
+      port: () => server?.port ?? config.port,
+      httpsHosts: () => settingsManager.getGlobalSettings().allowedHosts ?? [],
+      authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
+    });
     const handleAskMarkdown = createAskMarkdownHandler(
       () => sessionManager.getOperationRegistry(),
       createUpgradeAuthenticator({ db: () => db.gateway, now: Date.now, agentRead: true })
@@ -1559,6 +1568,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
         if (url.pathname === '/pair' && req.method === 'POST') return handlePair(req);
         if (url.pathname === '/setup' && req.method === 'POST') return handleSetup(req);
+        const joined = await handleJoin(req, client?.remoteAddress ?? null);
+        if (joined) return joined;
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
         if (url.pathname === '/neo-peer/message' && req.method === 'POST')
@@ -2023,6 +2034,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handlePair,
       handleSetup,
       handlePair2,
+      handleJoin,
       handleAskMarkdown,
       handleMessageImage,
       handleAttachmentUpload: attachments.handle,
