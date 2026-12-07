@@ -1,7 +1,9 @@
 import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
 import type { NeoAsk, NeoDesktopApp, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { type DesktopAppName, resolveDesktopApps } from '../desktop/app-scope.ts';
-import { withoutDesktopWorkerIdentity } from '../desktop/worker-profile.ts';
+import { isLocalDesktopStart, withoutDesktopWorkerEffort } from '../desktop/worker-profile.ts';
+import type { FallbackModelEntry } from '@hyperneo/shared';
+import { pickDesktopEntry } from '../session/desktop-model-chain.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
@@ -32,20 +34,35 @@ export const DESKTOP_CONTROL_REFUSAL = {
     'desktop_control_requires_permission: Leave desktopControl out. A todo uses only the apps in its own desktopApps; call desktop.access.request {app} first so the Mac asks the human for that app.',
 };
 
-function planTodoWorker(
-  input: AddInput
-): { value: AddInput } | { reason: Extract<Result, { ok: false }> } {
-  if (input.named?.desktopControl === true) return { reason: DESKTOP_CONTROL_REFUSAL };
-  if (!input.desktopApps) return { value: input };
-  const target = input.target ?? { verb: 'start', adapter: 'hyperneo' };
-  if (target.verb !== 'start' || target.adapter !== 'hyperneo' || target.place?.daemon)
+export function planDesktopTodoTarget<T extends NonNullable<AddInput['target']>>(
+  target: T,
+  models: readonly FallbackModelEntry[]
+): { value: T } | { reason: Extract<Result, { ok: false }> } {
+  if (target.verb !== 'start' || !isLocalDesktopStart(target))
     return {
       reason: {
         ok: false,
         reason: 'desktop_worker_required: Use a local HyperNeo start target for desktopApps.',
       },
     };
-  return { value: { ...input, target: withoutDesktopWorkerIdentity(target) } };
+  if (target.model !== undefined) {
+    const picked = pickDesktopEntry(models, { model: target.model, provider: target.provider });
+    if ('reason' in picked) return { reason: { ok: false, reason: picked.reason } };
+  }
+  return { value: withoutDesktopWorkerEffort<T>(target) };
+}
+
+function planTodoWorker(
+  input: AddInput,
+  models: readonly FallbackModelEntry[]
+): { value: AddInput } | { reason: Extract<Result, { ok: false }> } {
+  if (input.named?.desktopControl === true) return { reason: DESKTOP_CONTROL_REFUSAL };
+  if (!input.desktopApps) return { value: input };
+  const target = planDesktopTodoTarget(
+    input.target ?? { verb: 'start', adapter: 'hyperneo' },
+    models
+  );
+  return 'reason' in target ? target : { value: { ...input, target: target.value } };
 }
 
 export function requireNeoTodoAddAsk(
@@ -193,10 +210,11 @@ export function wireNeoTodoAdd(
       'result:outcome'
     )
     .pipe(
-      (_ask: NeoAsk, input: AddInput) => planTodoWorker(input),
-      ['outcome', 'input'],
-      'result:outcome'
+      (input: AddInput) => (input.desktopApps ? (controls.desktopModels?.() ?? []) : []),
+      'input',
+      'desktopModels'
     )
+    .pipe(planTodoWorker, ['input', 'desktopModels'], 'result:outcome')
     .pipe(
       async (input: AddInput) => {
         const { resolveNeoTodoDraft } = await import('./todo-operations.ts');

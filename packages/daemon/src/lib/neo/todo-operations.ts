@@ -1,6 +1,7 @@
 import { neoSourcePlanRefusal } from './source-plan.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { hasPendingTodoDecision } from './proposal.ts';
+import type { FallbackModelEntry } from '@hyperneo/shared';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type {
   NeoAsk,
@@ -79,6 +80,7 @@ type Ran = Promise<{ ok: true; todo: NeoTodo; records?: string[] } | Rejection>;
 
 export interface NeoTodoControls {
   userFolder?: string;
+  desktopModels?(): readonly FallbackModelEntry[];
   resolveTarget(
     ref: WorkRef
   ): Promise<

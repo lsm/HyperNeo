@@ -1,9 +1,9 @@
 # Desktop-control model list at worker start
 
-A Neo todo with `desktopApps` starts a new desktop worker on the first model in
-`desktopControlModels` that can see screenshots, use tools and run now. The
-worker keeps that ordered list in its metadata. An empty list uses the session
-default.
+A Neo todo with `desktopApps` can start on a named model from
+`desktopControlModels`. The saved entry supplies thinking effort and leads the
+worker's recovery chain. Without a pick, the worker starts on the first runnable
+entry. An empty list without a pick uses the session default.
 
 ```bash
 TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
@@ -17,22 +17,26 @@ three custom endpoint rows on one loopback model server: `eyes-off` (OpenAI
 Chat), `desk-first` and `desk-second` (Anthropic Messages). Global settings list
 zero custom endpoints. It saves the desktop model list in order through
 `settings.global.update`. Neo then proposes a desktop todo, the human door
-answers its card, and the todo starts. The first todo supplies an explicit
-provider, model and effort. The following todos omit all three.
+answers its card, and the todo starts. The journey reads the worker via
+`session.get` and compares its settings with `neo.todo.read`. It edits and
+retargets the same todo using a saved model ID in uppercase and confirms the
+opening message reaches the canonical model.
 
-Pass prints `desktop model list start PASS`, `desktop model list empty PASS`,
-and `desktop model list exhausted PASS`:
+The eligibility run prints six PASS lines and saves these observations:
 
 - `desktop-model-list-start.json`: template `worker.desktop`, model
-  `desk-first`, effort `low` from the list, a chain of `desk-first` then
-  `desk-second`, and one turn received by the model server for `desk-first`
-  despite the target naming `desk-second`;
+  `desk-second`, effort `low` from the list, a chain of `desk-second` then
+  `desk-first`, and one turn received by the model server for `desk-second`;
+- `desktop-model-list-picks.json`: the requested and actual model match at
+  start, an unlisted pick is refused on add and edit, and the same todo runs on
+  `desk-first` after its target is edited to `DESK-FIRST` and retargeted;
 - `desktop-model-list-default.json`: with the list cleared and the target
   omitted, a fresh desktop worker runs the session default and has no saved
-  desktop model chain;
-- `desktop-model-list-refused.json`: with only `eyes-off` listed, the next
-  desktop todo is blocked with `unsupported_model` naming the desktop-control
-  model list, binds no worker and sends nothing to `eyes-off`.
+  desktop model chain. A prior todo with a populated list and no pick starts on
+  `desk-first`;
+- `desktop-model-list-refused.json`: asking for the ineligible `eyes-off` model
+  is blocked with a reason naming the entry, binds no worker and sends nothing
+  to any model.
 
 `desktop-model-list-admission.json` records catalog eligibility and whether the
 first todo bound a worker. Without provider-row eligibility, both Messages
@@ -43,8 +47,8 @@ the worker should move from `desk-first` to `desk-second` without recording a
 model limit. Pass prints `desktop model list overload PASS` and saves
 `desktop-model-list-recovered.json`.
 
-Negative control: allowing the pinned identity through makes the first assertion
-fail because the worker starts on `desk-second`. With the
+Negative control: dropping the requested identity makes the first assertion
+fail because the worker starts on `desk-first`. With the
 watchdog's `desktopChain` dependency returning null the overload assertion
 fails, because the worker stays on `desk-first`.
 

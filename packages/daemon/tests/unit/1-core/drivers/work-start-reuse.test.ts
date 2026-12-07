@@ -918,7 +918,7 @@ describe('work.start desktop worker reuse', () => {
     expect(r.value?.ref.id).toBe('fresh');
     expect(run.sent).toEqual([]);
     expect(run.requestedStarts).toEqual([
-      { provider: undefined, model: undefined, effort: undefined },
+      { provider: request.provider, model: request.model, effort: undefined },
     ]);
   });
 });

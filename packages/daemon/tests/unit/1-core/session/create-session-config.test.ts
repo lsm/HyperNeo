@@ -677,21 +677,26 @@ describe('SessionLifecycle.create', () => {
       expect(createdSessions).toEqual([]);
     });
 
-    it('leaves explicit choices and other workers off the list', async () => {
+    it('uses the requested listed model and keeps other workers off the list', async () => {
+      availableProviders.add('desk-a');
       await lifecycle.create({
         workerTemplate: 'worker.desktop',
-        config: { model: 'a1', provider: 'desk-a' as SessionConfig['provider'] },
+        config: { model: 'b1', thinkingLevel: 'xhigh' },
       });
       await lifecycle.create({ workerTemplate: 'worker.coder' });
 
       expect(createdSessions.map((session) => session.config.model)).toEqual([
-        'a1',
+        'b1',
         'claude-sonnet-4-6',
       ]);
       expect(createdSessions.map((session) => session.metadata.desktopControlChain)).toEqual([
-        undefined,
+        [desktopControlModels[1], desktopControlModels[0]],
         undefined,
       ]);
+      expect(createdSessions[0]!.config).toMatchObject({
+        provider: 'desk-b',
+        thinkingLevel: 'medium',
+      });
     });
   });
 });

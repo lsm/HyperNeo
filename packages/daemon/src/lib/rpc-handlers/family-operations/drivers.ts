@@ -286,6 +286,8 @@ export async function createDriverSession(
           }
         : {}),
     });
+  if (template?.key === DESKTOP_WORKER_TEMPLATE_KEY)
+    return create(model ? { model, provider: provider as Provider | undefined } : undefined);
   const selected = model
     ? await resolveDriverModel(usableModels(await availableModels(), provider), model)
     : null;
@@ -415,6 +417,8 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
     effort: (sessionId) =>
       parseThinking(sessionManager.getSessionFromDB(sessionId)?.config?.thinkingLevel) ?? null,
     model: (sessionId) => sessionManager.getSessionFromDB(sessionId)?.config?.model ?? null,
+    desktopStartModel: (sessionId) =>
+      sessionManager.getSessionFromDB(sessionId)?.metadata.desktopControlChain?.[0]?.model,
     provider: (sessionId) => sessionManager.getSessionFromDB(sessionId)?.config?.provider ?? null,
     chooseWorktree: async (sessionId) => {
       await sessionManager.getSessionLifecycle().completeWorktreeChoice(sessionId, 'worktree');

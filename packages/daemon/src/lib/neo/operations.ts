@@ -941,6 +941,7 @@ export function createNeoOperations(
   };
   const todoControls: NeoTodoControls = {
     userFolder: service.userFolder,
+    desktopModels: () => service.db.getGlobalSettings().desktopControlModels ?? [],
     resolveTarget: (ref) =>
       readWorker(ref, (target) =>
         resolveNeoTodoTarget(target, (name, input) =>
@@ -1059,6 +1060,7 @@ export function createNeoOperations(
         stop: (todo) => service.todoRunner.stop(todo),
         resolveTarget: todoControls.resolveTarget,
         identity: todoControls.identity,
+        desktopModels: todoControls.desktopModels,
         advance: () => service.todoRunner.advance(),
         askDoer: (todoId) =>
           service.todoRunner.checkNow([todoId], (message, error) =>
