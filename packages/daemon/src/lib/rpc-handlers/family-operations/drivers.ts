@@ -45,6 +45,7 @@ import {
 } from '../../drivers/copilot-desktop-adapter.ts';
 import { antigravityDesktopControlAvailable } from '../../drivers/antigravity-desktop-channel.ts';
 import { copilotDesktopControlAvailable } from '../../drivers/copilot-desktop-channel.ts';
+import { desktopAppLauncher } from '../../drivers/desktop-app-connection.ts';
 import {
   codexAppServerSocketPath,
   codexWorkerHome,
@@ -557,6 +558,7 @@ function copilotAdapters(
   ownSessions: () => ReadonlySet<string>,
   context: FamilyOperationContext,
   desktop: WorkAdapter,
+  desktopOnline: () => boolean,
   readSession: (id: string) => WorkSessionFact | null
 ): WorkAdapter[] {
   if (!findExecutable(COPILOT_CLIENT.bin)) return [];
@@ -590,6 +592,7 @@ function copilotAdapters(
     folderExists: existsSync,
     makeFolder: (folder) => mkdirSync(folder),
     desktop,
+    desktopOnline,
     saveSessions: (rows) =>
       context.deps.db.gateway.call(
         workSessionWrites,
@@ -790,6 +793,12 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       () => (codexLive = startCodexLiveRequests(recoverCodexAppServer))
     ).map(gate);
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
+  const desktopLauncher = desktopAppLauncher();
+  const copilotLauncher =
+    process.env.NODE_ENV === 'test' || existsSync(COPILOT_CLIENT.app.path)
+      ? desktopLauncher
+      : undefined;
+  const copilotDesktopOnline = () => copilotDesktopControlAvailable(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
     (query, id) =>
       existsSync(copilotDesktopPath)
@@ -797,29 +806,26 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         : Promise.resolve([]),
     machine,
     homedir(),
-    () => copilotDesktopControlAvailable(homedir())
+    copilotDesktopOnline,
+    copilotLauncher
   );
   const copilotCli = copilotAdapters(
     () => new Set(context.deps.db.listAcpSessionIds().map((session) => session.acpSessionId)),
     context,
     copilotDesktop,
+    copilotDesktopOnline,
     (id) => readWorkSession(db(), COPILOT_CLIENT.id, id) as WorkSessionFact | null
   );
   const copilot = () =>
-    copilotCli.length ? copilotCli : existsSync(copilotDesktopPath) ? [copilotDesktop] : [];
+    copilotCli.length
+      ? copilotCli
+      : copilotLauncher || existsSync(copilotDesktopPath)
+        ? [copilotDesktop]
+        : [];
   stopOrphanedSessions(context.deps.db.gateway, ['antigravity-cli', 'cursor-cli'], Date.now());
   const antigravityPath =
     findExecutable('agy') ?? findExecutable('agy', join(homedir(), '.local/bin'));
   const antigravityDesktopState = antigravityDesktopStatePath(homedir());
-  const antigravityLauncher =
-    process.platform === 'darwin'
-      ? process.env.NODE_ENV === 'test'
-        ? findExecutable('open')
-        : '/usr/bin/open'
-      : null;
-  const canLaunchAntigravity =
-    antigravityLauncher &&
-    (process.env.NODE_ENV !== 'test' || realpathSync(antigravityLauncher) !== '/usr/bin/open');
 
   const antigravityDesktop = createAntigravityDesktopDiscovery(
     async (query) =>
@@ -833,7 +839,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     {
       homeDir: homedir(),
       available: () => antigravityDesktopControlAvailable(homedir()),
-      launcher: canLaunchAntigravity ? antigravityLauncher : undefined,
+      launcher: desktopLauncher,
     }
   );
   const antigravity = antigravityPath

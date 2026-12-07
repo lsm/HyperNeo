@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
@@ -182,6 +182,10 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
     messages,
     ref,
     advertise,
+    withdrawAdvertisement() {
+      unlinkSync(join(dir, 'ws.port'));
+      unlinkSync(join(dir, 'ws.token'));
+    },
     get kickoffSettings() { return kickoffSettings; },
     async close() {
       for (const client of server.clients) client.terminate();
@@ -197,7 +201,8 @@ export async function verifyCopilotDesktopControl(
   peer: Awaited<ReturnType<typeof startCopilotDesktopPeer>>,
   copilotClient: 'auto' | 'desktop',
   verifyCompaction: ((work: WorkStarted) => Promise<void>) | undefined,
-  permissionOverride?: 'default'
+  permissionOverride?: 'default',
+  beforeArchive?: () => void
 ) {
   const folder = join(run, 'desktop-workspace');
   mkdirSync(folder);
@@ -267,6 +272,7 @@ export async function verifyCopilotDesktopControl(
   assert(afterCompaction.ok && afterCompaction.value.lastReply === 'DESKTOP REPLY');
   const renamed = await rpc<Result<{ title: string }>>('work.rename', { ref, title: 'Renamed' });
   assert(renamed.ok && renamed.value.title === 'Renamed', JSON.stringify(renamed));
+  beforeArchive?.();
   const archived = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
   const after = await rpc<Result<WorkDetail>>('work.status', { ref });

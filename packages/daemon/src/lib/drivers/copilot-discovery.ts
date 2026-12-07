@@ -31,6 +31,7 @@ export const COPILOT_CLIENT = {
   bin: 'copilot',
   app: {
     path: '/Applications/GitHub Copilot.app',
+    bundleId: 'com.github.githubapp',
     link: (session: CopilotSession) => `ghapp://sessions/${encodeURIComponent(session.sessionId)}`,
   },
 } as const;

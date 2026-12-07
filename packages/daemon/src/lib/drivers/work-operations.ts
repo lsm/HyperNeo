@@ -740,7 +740,7 @@ function localRef(ref: WorkRef): WorkRef {
 }
 
 export function remoteDesktopWorkTimeout(adapter: string): number | undefined {
-  return adapter === 'antigravity-desktop' ? 60_000 : undefined;
+  return adapter === 'antigravity-desktop' || adapter === COPILOT_ADAPTER_ID ? 60_000 : undefined;
 }
 
 export async function forwardWork<Result>(

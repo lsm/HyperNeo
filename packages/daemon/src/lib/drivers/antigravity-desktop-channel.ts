@@ -1,16 +1,13 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { sleep } from '../utils/sleep.ts';
 import { z } from 'zod';
+import { createDesktopAppConnection } from './desktop-app-connection.ts';
 import type { Result } from './types.ts';
 import { reject } from './work-operations.ts';
 
 export const ANTIGRAVITY_DESKTOP_UNAVAILABLE =
   "Antigravity Desktop's control interface is unavailable on this machine.";
-const STARTUP_TIMEOUT_MS = 15_000;
-const run = promisify(execFile);
 const SERVICE = 'exa.language_server_pb.LanguageServerService';
 const Advertisement = z.object({
   pid: z.number().int().gt(1),
@@ -75,27 +72,11 @@ export function antigravityDesktopControlAvailable(home: string) {
 }
 
 export function createAntigravityDesktopConnection(home: string, launcher?: string) {
-  let pending: Promise<AntigravityDesktopEndpoint | null> | undefined;
-  async function launch(command: string) {
-    await run(command, ['-g', '-b', 'com.google.antigravity'], { timeout: 5_000 });
-    const until = performance.now() + STARTUP_TIMEOUT_MS;
-    do {
-      const endpoint = readAntigravityDesktopEndpoint(home);
-      if (endpoint) return endpoint;
-      await sleep(250);
-    } while (performance.now() < until);
-    return null;
-  }
-  return async () => {
-    const endpoint = readAntigravityDesktopEndpoint(home);
-    if (endpoint || !launcher) return endpoint;
-    pending ??= launch(launcher)
-      .catch(() => null)
-      .finally(() => {
-        pending = undefined;
-      });
-    return pending;
-  };
+  return createDesktopAppConnection(
+    () => readAntigravityDesktopEndpoint(home),
+    'com.google.antigravity',
+    launcher
+  );
 }
 
 export async function callAntigravityDesktop<Value>(
