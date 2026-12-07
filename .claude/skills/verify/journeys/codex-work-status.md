@@ -29,7 +29,8 @@ the daemon must:
   reconnect and the next attachment settles as waiting. The old resolution and
   the new request are in different attach generations;
 - read `running` without a question after the wait clears, then advance the
-  stamp on a new settled wait in the same turn;
+  stamp on a new settled wait in the same turn, both with and without a
+  reconnect between the settled reads;
 - read `done` once the turn completes, though the rollout still shows it open.
 
 `codex-work-status.json` records every read and the app-server traffic.

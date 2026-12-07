@@ -249,6 +249,24 @@ try {
   assert.equal(nextWait.detail.value?.turnQuestion?.id, initial.id);
   assert(nextWait.detail.value!.turnQuestion!.wait > latestQuestion.wait);
 
+  edge({ type: 'active', activeFlags: [] });
+  await until('running before the socket drops', read('running before drop'), (value) => statusOf(value) === 'running');
+  const connectionsBeforeDrop = sockets.length;
+  sockets.at(-1)!.terminate();
+  status = { type: 'active', activeFlags: ['waitingOnUserInput'] };
+  await until('a reconnect after a settled clear', async () => sockets.length, (count) => count > connectionsBeforeDrop);
+  const waitAfterDrop = await until(
+    'a settled wait after the socket drops',
+    read('wait after drop'),
+    (value) => statusOf(value) === 'needs_you'
+  );
+  const questionAfterDrop = waitAfterDrop.detail.value?.turnQuestion;
+  assert.equal(questionAfterDrop?.id, initial.id);
+  assert(
+    questionAfterDrop && questionAfterDrop.wait > nextWait.detail.value!.turnQuestion!.wait,
+    'a settled running read followed by a settled wait advances even across a reconnect'
+  );
+
   turn = { id: 'turn-1', status: 'completed' };
   edge({ type: 'idle' });
   const done = await until('turn evidence reads done', read('turn completed'), (value) => statusOf(value) === 'done');
@@ -256,7 +274,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS work.status retained wait across replay, overlap and attach boundaries, advanced it for freshly observed waits within an attachment or after a settled clear, and exposed no live question on busy, running or done. work.find advanced lastActivityAt on the boundary. ${reads.length} RPC read pairs.`
+    `PASS work.status retained wait across replay, overlap and unwitnessed gaps, and advanced it after a settled clear even across a reconnect. work.find advanced lastActivityAt on the boundary. ${reads.length} RPC read pairs.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic }, null, 2));
