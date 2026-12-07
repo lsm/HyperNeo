@@ -40,8 +40,8 @@ export function createSetupLinkOperation(
     .pipe(admitSetupLink, 'caller', 'result:setupLink')
     .pipe(readWindow, 'setupLink', 'window')
     .pipe(currentLink, 'window', 'link')
-    .pipe(buildSetupLink, ['link', 'window'], 'linkResult')
-    .endAsync('linkResult') as (
+    .pipe(buildSetupLink, ['link', 'window'], 'setupLink')
+    .endAsync('setupLink') as (
     _input: unknown,
     caller: OperationCaller
   ) => Promise<SetupLinkResult>;

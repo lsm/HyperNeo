@@ -44,8 +44,9 @@ opener shim records the URL given to the default browser command. The script
 checks that `--print`, SSH and a failed opener print the same link. Chromium
 follows the CLI URL, signs in as the owner and shows the first setup step. A
 second browser sees the owner wording, and a new CLI call returns an error.
-The local socket refuses an unauthenticated request. After `reset-human`, the
-CLI refuses until the daemon restarts, then the new link grants the owner.
+The local socket refuses an unauthenticated request, and the paired browser
+cannot read a link over WebSocket. After `reset-human`, the CLI refuses until
+the daemon restarts, then the new link grants the owner.
 The script stops and waits for the daemon before checking that its port is free.
 
 ## Web setup

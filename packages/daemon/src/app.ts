@@ -1607,8 +1607,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     removeRuntimeDescriptorFile =
       process.env.NODE_ENV === 'test' ? () => {} : writeRuntimeDescriptor(config.host, server.port);
-    const setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_DATA_DIR) {
+      const setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
       await ensureLocalCredential(db.gateway, 'agent', setupOrigin);
       const link = await mintSetupToken(db.gateway);
       if (link) setupLink = { ...link, origin: setupOrigin };

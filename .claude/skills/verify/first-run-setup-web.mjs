@@ -34,7 +34,30 @@ try {
   assert(device?.httpOnly && device.secure === !cli && device.sameSite === 'Strict');
   console.log('PASS opening the link grants a browser cookie and removes the fragment before naming');
 
-  if (!cli) {
+  if (cli) {
+    const refused = await page.evaluate(() => new Promise((resolve, reject) => {
+      const socket = new WebSocket(`ws://${location.host}/ws`);
+      const timer = setTimeout(() => {
+        socket.close();
+        reject(new Error('Timed out checking the browser operation'));
+      }, 5000);
+      const id = 'verify-setup-link';
+      socket.addEventListener('open', () => socket.send(JSON.stringify({
+        id, type: 'REQ', sessionId: 'global', method: 'operation.invoke',
+        data: { name: 'device.setup.link', input: {} },
+        timestamp: new Date().toISOString(), version: '1.0.0',
+      })));
+      socket.addEventListener('message', ({ data }) => {
+        const reply = JSON.parse(data);
+        if (reply.requestId !== id && reply.id !== id) return;
+        clearTimeout(timer);
+        socket.close();
+        resolve(reply.data?.accepted === false && reply.data?.reason === 'Local daemon credential required.');
+      });
+    }));
+    assert(refused, 'The browser received no explicit local-credential refusal');
+    console.log('PASS the paired browser cannot request a setup link over WebSocket');
+  } else {
     await page.getByLabel('Name this device').fill('Setup browser');
     await page.getByRole('button', { name: 'Save and continue' }).click();
     await page.getByRole('button', { name: 'Sign in to Claude' }).waitFor();
