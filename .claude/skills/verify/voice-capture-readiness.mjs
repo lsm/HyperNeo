@@ -42,9 +42,11 @@ try {
     { surface: 'neo', hasTouch: true, streaming: false, send: true },
     { surface: 'session', hasTouch: false, streaming: false },
     { surface: 'session', hasTouch: true, streaming: false },
+    { surface: 'neo', hasTouch: false, streaming: true, offline: true },
+    { surface: 'session', hasTouch: false, streaming: false, offline: true },
   ];
-  for (const { surface, hasTouch, streaming, send } of cases) {
-    const name = `${surface}-${hasTouch ? 'touch' : 'desktop'}${send ? '-send' : ''}`;
+  for (const { surface, hasTouch, streaming, send, offline } of cases) {
+    const name = `${surface}-${hasTouch ? 'touch' : 'desktop'}${send ? '-send' : offline ? '-offline' : ''}`;
     const result = (results[name] = {});
     const context = await browser.newContext({
       storageState,
@@ -84,6 +86,21 @@ try {
         return args[0];
       };
     });
+    let gateway;
+    let disconnect = false;
+    const voiceRequests = [];
+    await context.routeWebSocket('**/ws', (socket) => {
+      if (disconnect) {
+        socket.close({ code: 1012, reason: 'Synthetic network outage' });
+        return;
+      }
+      gateway = socket;
+      const upstream = socket.connectToServer();
+      socket.onMessage((data) => {
+        if (typeof data === 'string' && /voice\.(stream|transcribe)/.test(data)) voiceRequests.push(data);
+        upstream.send(data);
+      });
+    });
     const page = await context.newPage();
     const call = async (path, data) => {
       const reply = await page.request.fetch(
@@ -96,7 +113,8 @@ try {
     const press = (button) => (hasTouch ? button.tap() : button.click());
     try {
       await call('mode', { streaming });
-      await page.goto(`${fixture.base}/${surface === 'neo' ? 'neo' : `session/${fixture.sessionId}`}`);
+      const sessionId = fixture.sessionIds[offline ? 2 : hasTouch ? 1 : 0];
+      await page.goto(`${fixture.base}/${surface === 'neo' ? 'neo' : `session/${sessionId}`}`);
       assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), hasTouch);
       const form = surface === 'neo'
         ? page.locator('form.neo-composer-input')
@@ -113,10 +131,26 @@ try {
       });
       const bars = form.getByTestId('voice-bars');
       const draft = form.locator('textarea');
-      await draft.fill('Typed first');
-      await call('arm', { id: name, text: 'Spoken after startup' });
+      const initialDraft = offline ? '' : 'Typed first';
+      if (surface === 'session') {
+        await page.waitForFunction((text) =>
+          [...document.querySelectorAll('form textarea')].some((field) => field.value === text),
+          initialDraft
+        );
+      } else {
+        await draft.fill(initialDraft);
+      }
+      const spoken = offline ? 'Recovered offline recording' : 'Spoken after startup';
+      await call('arm', { id: name, text: spoken });
       const mic = await start.boundingBox();
       assert(mic);
+      if (offline) {
+        assert(gateway);
+        disconnect = true;
+        await context.setOffline(true);
+        await gateway.close({ code: 1012, reason: 'Synthetic network outage' });
+        await page.waitForFunction(() => !navigator.onLine);
+      }
       await press(start);
       await page.waitForFunction(() => typeof window.releaseCapture === 'function');
       await page.waitForTimeout(500);
@@ -126,11 +160,11 @@ try {
       assert.equal(await cancel.getAttribute('aria-busy'), 'true');
       const spinner = await cancel.boundingBox();
       assert(spinner && Math.abs(spinner.x - mic.x) < 1, 'Spinner must stay in the mic position');
-      assert.equal(await form.getByText('Listening. Your words appear here.').count(), 0);
+      assert.equal(await form.getByText('Recording. Stop to transcribe.').count(), 0);
       await press(cancel);
       await start.waitFor();
-      if (!streaming) assert.equal((await call('stats')).received, 0);
-      assert.equal(await draft.inputValue(), 'Typed first');
+      assert.equal((await call('stats')).received, 0);
+      assert.equal(await draft.inputValue(), initialDraft);
       await page.evaluate(() => window.discardCapture());
 
       await press(start);
@@ -147,6 +181,15 @@ try {
         )
       );
       await page.screenshot({ path: `${run}/evidence/${name}-recording.png` });
+      assert.equal(voiceRequests.length, 0, 'Capture must send no audio requests');
+      if (offline) {
+        await press(stop);
+        assert.equal(await bars.count(), 0, 'Stop must remove the offline waveform');
+        await page.getByText(/recording saved.*(reconnected|reconnect)/i).waitFor();
+        assert.equal((await call('stats')).received, 0, 'Offline stop must keep audio locally');
+        disconnect = false;
+        await context.setOffline(false);
+      }
       const cdp = await context.newCDPSession(page);
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
       await cdp.send('Network.emulateNetworkConditions', {
@@ -158,7 +201,7 @@ try {
       const finish = send
         ? form.getByRole('button', { name: 'Stop recording and send the message', exact: true })
         : stop;
-      await press(finish);
+      if (!offline) await press(finish);
       const deadline = Date.now() + 12_000;
       do {
         result.asr = await call('stats');
@@ -166,39 +209,43 @@ try {
         await new Promise((resolve) => setTimeout(resolve, 25));
       } while (Date.now() < deadline);
       assert(result.asr.held, 'Stopping must submit captured audio for transcription');
-      assert.equal(result.asr.route, streaming ? 'streaming' : 'batch');
-      assert(result.asr.bytes >= (streaming ? 1 : 8_044), 'ASR must receive captured audio');
+      assert.equal(result.asr.route, 'batch');
+      assert(result.asr.bytes >= 8_044, 'ASR must receive captured audio');
       await page.screenshot({ path: `${run}/evidence/${name}-transcribing.png` });
       result.micAvailable = (await start.count()) === 1 && (await start.isEnabled());
       result.waveformVisible = (await form.getByTestId('voice-recording-panel').count()) !== 0;
       assert(result.micAvailable, 'The mic must unlock while transcription is held');
       assert(!result.waveformVisible, 'Stop must remove the waveform');
-      await page.evaluate(() => {
-        window.discardCapture();
-        window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 50);
-        window.cancelAnimationFrame = clearTimeout;
-      });
-      await press(start);
-      await page.waitForFunction(() => typeof window.releaseCapture === 'function');
-      await page.evaluate(() => window.releaseCapture());
-      await bars.waitFor();
-      assert((await call('stats')).held, 'A new recording must run while transcription is held');
       const before = (await call('observed')).receipts.length;
-      await call('release');
-      await page.waitForTimeout(650);
-      const cadence = await bars.locator('div').evaluateAll((columns) => ({
-        available: columns.length,
-        painted: columns.filter((column) => Number(column.style.transform.slice(7, -1)) > 0.1).length,
-      }));
-      result.cadence = cadence;
-      assert(cadence.available >= 18);
-      assert(
-        cadence.painted >= Math.min(25, cadence.available),
-        'Waveform must advance by elapsed time at 20 frames per second'
-      );
-      await page.screenshot({ path: `${run}/evidence/${name}-recording-again.png` });
-      assert(await bars.isVisible(), 'The previous transcript must leave capture running');
-      await press(form.getByRole('button', { name: 'Cancel recording', exact: true }));
+      if (offline) {
+        await call('release');
+      } else {
+        await page.evaluate(() => {
+          window.discardCapture();
+          window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 50);
+          window.cancelAnimationFrame = clearTimeout;
+        });
+        await press(start);
+        await page.waitForFunction(() => typeof window.releaseCapture === 'function');
+        await page.evaluate(() => window.releaseCapture());
+        await bars.waitFor();
+        assert((await call('stats')).held, 'A new recording must run while transcription is held');
+        await call('release');
+        await page.waitForTimeout(650);
+        const cadence = await bars.locator('div').evaluateAll((columns) => ({
+          available: columns.length,
+          painted: columns.filter((column) => Number(column.style.transform.slice(7, -1)) > 0.1).length,
+        }));
+        result.cadence = cadence;
+        assert(cadence.available >= 18);
+        assert(
+          cadence.painted >= Math.min(25, cadence.available),
+          'Waveform must advance by elapsed time at 20 frames per second'
+        );
+        await page.screenshot({ path: `${run}/evidence/${name}-recording-again.png` });
+        assert(await bars.isVisible(), 'The previous transcript must leave capture running');
+        await press(form.getByRole('button', { name: 'Cancel recording', exact: true }));
+      }
       if (send) {
         const sendDeadline = Date.now() + 12_000;
         let seen;
@@ -212,10 +259,10 @@ try {
         assert.equal(seen.durable.length, 1);
         assert.match(JSON.stringify(seen.receipts.at(-1).input), /Spoken after startup/);
       } else {
-        await page.waitForFunction(() =>
+        await page.waitForFunction(({ initialDraft, spoken }) =>
           [...document.querySelectorAll('form textarea')].some(
-            (field) => field.value.includes('Typed first') && field.value.includes('Spoken after startup')
-          )
+            (field) => field.value.includes(initialDraft) && field.value.includes(spoken)
+          ), { initialDraft, spoken }
         );
         result.draft = await draft.inputValue();
         result.sends = (await call('observed')).receipts.length - before;

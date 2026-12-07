@@ -35,7 +35,9 @@ vi.mock('../../hooks/useVoiceRecorder.ts', () => ({
     isStarting: false,
     durationLimitHit: false,
     start: voice.start,
-    stop: vi.fn(),
+    stop: vi.fn(async () => {
+      voice.recording = false;
+    }),
     cancel: vi.fn(),
     getLevel: () => 0,
     recordingStartedAt: null,
@@ -667,7 +669,6 @@ describe('Neo real composer draft recovery', () => {
       const stop = await screen.findByRole('button', {
         name: 'Stop recording and keep the text as a draft',
       });
-      voice.recording = false;
       fireEvent.click(stop);
       await waitFor(() => expect(voice.submit).toHaveBeenCalledOnce());
       if (choice === 'remove') {
@@ -774,7 +775,6 @@ describe('Neo real composer draft recovery', () => {
         const stop = await screen.findByRole('button', {
           name: 'Stop recording and keep the text as a draft',
         });
-        voice.recording = false;
         fireEvent.click(stop);
         await waitFor(() => expect(value()).toBe('Voice-bound draft\nVoice addition'));
         expect(capturedDraft()).toMatchObject({
@@ -1381,7 +1381,6 @@ describe('Neo real composer draft recovery', () => {
     const stop = screen.getByRole('button', {
       name: 'Stop recording and keep the text as a draft',
     });
-    voice.recording = false;
     fireEvent.click(stop);
     await waitFor(() => expect(value()).toBe('Current fictional transcript'));
     expect(capturedDraft()).toMatchObject({

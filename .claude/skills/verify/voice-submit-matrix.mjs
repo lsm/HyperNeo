@@ -50,10 +50,8 @@ const actions = ['recording-send', 'asr-pending-send', 'stop-then-send', 'asr-pe
 const cases =
   fixture.phase === 'before'
     ? [{ ...combinations[0], action: actions[0] }]
-    : ['batch', 'streaming'].flatMap((mode) =>
-        combinations.flatMap((item) =>
-          [...actions, 'stop-only'].map((action) => ({ ...item, action, mode }))
-        )
+    : combinations.flatMap((item) =>
+        [...actions, 'stop-only'].map((action) => ({ ...item, action }))
       );
 process.once('SIGTERM', () => {
   void browser.close().finally(() => process.exit(143));

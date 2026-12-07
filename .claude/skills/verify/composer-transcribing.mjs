@@ -27,7 +27,6 @@ try {
     for (const intent of ['draft', 'send']) {
       await input.fill('Visual preview draft.');
       await form.getByRole('button', { name: 'Start voice input', exact: true }).click();
-      await form.getByTestId('voice-recording-draft').getByText('Preview transcript.', { exact: true }).waitFor();
       const initialTimer = await form.getByTestId('voice-timer').innerText();
       await page.waitForFunction(initial => document.querySelector('[data-testid=voice-timer]')?.textContent !== initial, initialTimer);
       await form.getByRole('button', { name: intent === 'draft' ? 'Stop recording and keep the text as a draft' : 'Stop recording and send the message', exact: true }).click();

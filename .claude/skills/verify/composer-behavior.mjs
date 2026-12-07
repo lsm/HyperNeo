@@ -39,7 +39,6 @@ try {
     const form = page.locator('form.neo-composer-input');
     await form.getByRole('button', { name: 'Start voice input', exact: true }).click();
     await form.getByTestId('voice-timer').waitFor();
-    if (mode !== 'batch') await form.getByTestId('voice-interim-text').waitFor();
     const initial = await form.getByTestId('voice-timer').innerText();
     await page.waitForFunction(value => document.querySelector('[data-testid=voice-timer]')?.textContent !== value, initial);
     return form;
@@ -72,7 +71,7 @@ try {
     await cancel.click();
     await form.getByTestId('voice-transcribing').waitFor({ state: 'hidden' });
     assert.equal(await input.inputValue(), 'Original draft.');
-    if (mode !== 'streaming') await waitForCancellation(context, oldId);
+    await waitForCancellation(context, oldId);
     await page.getByTestId('pending-voice-audio-tray').waitFor({ state: 'hidden' });
     await page.screenshot({ path: `${run}/evidence/${mode}-${width}-${intent}-cancelled.png` });
     const priorNew = await ordinal(context);

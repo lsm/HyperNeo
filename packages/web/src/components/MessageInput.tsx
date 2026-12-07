@@ -49,6 +49,10 @@ import {
 } from '../lib/voice/voice-audio-store.ts';
 import { t } from '../lib/i18n/index.ts';
 import {
+  disconnectAwareVoiceDelay,
+  VOICE_DISCONNECTED_HANDOFF,
+} from '../lib/voice/voice-reconnect.ts';
+import {
   requestVoiceTranscription,
   runVoiceSubmit,
   type VoiceSubmitResult,
@@ -105,29 +109,6 @@ const COMPOSER_CHAR_LIMIT = 100000;
 const QUEUE_FETCH_LIMIT = 1000;
 const QUEUE_EVENT_REFRESH_DEBOUNCE_MS = 300;
 const QUEUE_FALLBACK_POLL_MS = 5000;
-
-const VOICE_DISCONNECTED_HANDOFF = 'Voice submit handed off to the reconnect outbox';
-
-function disconnectAwareDelay(ms: number): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let unsubscribe: (() => void) | null = null;
-    const settle = (failed: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      unsubscribe?.();
-      if (failed) reject(new Error(VOICE_DISCONNECTED_HANDOFF));
-      else resolve();
-    };
-    const timer = setTimeout(() => settle(false), ms);
-    unsubscribe = connectionState.subscribe((state) => {
-      if (state !== 'connected') settle(true);
-    });
-    if (settled) unsubscribe();
-    if (!connectionManager.getHubIfConnected()) settle(true);
-  });
-}
 
 interface VoicePayloadSnapshot {
   before: string;
@@ -191,6 +172,7 @@ interface MessageInputProps {
     deliveryMode?: MessageDeliveryMode
   ) => Promise<void | boolean>;
   disabled?: boolean;
+  voiceCaptureDisabled?: boolean;
   onOpenTools?: () => void;
   agentMentionCandidates?: Array<{ id: string; name: string }>;
   placeholder?: string;
@@ -218,6 +200,7 @@ export default function MessageInput({
   imagesSupported = !isOxapHarness(harness),
   onSend,
   disabled,
+  voiceCaptureDisabled = disabled,
   onOpenTools,
   coordinatorMode = false,
   coordinatorSwitching = false,
@@ -729,7 +712,7 @@ export default function MessageInput({
             deleteRecord: async () => true,
             generateId: () => recordId,
             transcribe: (recording) => requestVoiceTranscription(recording, recordId),
-            delay: disconnectAwareDelay,
+            delay: disconnectAwareVoiceDelay,
             isMounted: () => mountedRef.current,
             currentSessionId: () => sessionIdRef.current,
           }
@@ -805,7 +788,7 @@ export default function MessageInput({
             deleteRecord: async () => true,
             generateId: () => entry.id,
             transcribe: (recording) => requestVoiceTranscription(recording, entry.id),
-            delay: disconnectAwareDelay,
+            delay: disconnectAwareVoiceDelay,
             isMounted: () => mountedRef.current,
             currentSessionId: () => sessionIdRef.current,
           }
@@ -1427,7 +1410,7 @@ export default function MessageInput({
                       if (voiceRecorder.isStarting) cancelRecording();
                       else void handleVoiceClick();
                     }}
-                    disabled={!voiceRecorder.isStarting && disabled}
+                    disabled={!voiceRecorder.isStarting && voiceCaptureDisabled}
                     title={
                       voiceRecorder.isStarting
                         ? 'Cancel microphone startup'

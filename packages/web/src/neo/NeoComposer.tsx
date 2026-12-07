@@ -118,7 +118,6 @@ export function NeoComposer({
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle');
-  const [interim, setInterim] = useState('');
   const voiceBusy = voicePhase !== 'idle';
   const showVoiceRecording = voicePhase === 'recording' || voicePhase === 'working';
   const recordingVoice = voicePhase === 'recording';
@@ -463,7 +462,6 @@ export function NeoComposer({
           start={draft.length}
           end={draft.length}
           transcribing={false}
-          interim={interim}
           newLine
           hint={listening ? t('composer.listening') : undefined}
           minHeightPx={idleHeight.current || undefined}
@@ -570,7 +568,6 @@ export function NeoComposer({
               connected={connected}
               draftText={draft}
               onTranscript={onTranscript}
-              onInterim={setInterim}
               onPrepareSend={() => snapshotVoiceSend(draft, attachments.files, quote, boundPreview)}
               onSendVoice={async (text, recordId) => {
                 const record = await getVoiceRecord(recordId);
@@ -600,7 +597,7 @@ export function NeoComposer({
               type="submit"
               disabled={
                 voicePhase === 'starting' ||
-                noNetwork ||
+                (noNetwork && !recordingVoice && voicePhase !== 'drafting') ||
                 (!voiceBusy && !draft.trim() && !hasAttachments)
               }
               class="neo-composer-turn-control group grid h-11 w-11 shrink-0 place-items-center focus-visible:outline-none disabled:cursor-not-allowed"

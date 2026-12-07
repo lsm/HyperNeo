@@ -3,8 +3,10 @@ import type { NeoPreviewReference } from '@hyperneo/shared/types/neo-preview-con
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useVoiceRecorder, isVoiceRecordingSupported } from '../hooks/useVoiceRecorder.ts';
 import { requestVoiceTranscription, runVoiceSubmit } from '../lib/voice/voice-submit-pipeline.ts';
-import { openVoiceStream, type VoiceLiveStream } from '../lib/voice/voice-stream.ts';
-import { voiceRecorderStore } from '../lib/voice/voice-recorder-store.ts';
+import {
+  disconnectAwareVoiceDelay,
+  VOICE_DISCONNECTED_HANDOFF,
+} from '../lib/voice/voice-reconnect.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import {
   deleteVoiceRecord,
@@ -30,6 +32,7 @@ import { PendingVoiceAudioTray } from '../components/voice/PendingVoiceAudioTray
 import { Button } from '../components/ui/Button.tsx';
 import { NeoIcon } from './NeoIcon.tsx';
 import { t } from '../lib/i18n/index.ts';
+import { toast } from '../lib/toast.ts';
 import { useNeoVoiceSettings } from './useNeoVoiceSettings.ts';
 
 export type VoicePhase = 'idle' | 'starting' | 'recording' | 'working' | 'sending' | 'drafting';
@@ -40,7 +43,6 @@ export function NeoVoice({
   connected,
   draftText,
   onTranscript,
-  onInterim,
   onSendVoice,
   onPrepareSend,
   onSendHandle,
@@ -57,7 +59,6 @@ export function NeoVoice({
   connected: boolean;
   draftText: string;
   onTranscript: (text: string) => void;
-  onInterim?: (text: string) => void;
   onPrepareSend?: () => VoiceSendSnapshot;
   onSendVoice: (text: string, recordId: string) => Promise<VoiceSendOutcome>;
   onSendHandle: (finish: ((intent: 'draft' | 'send') => void) | null) => void;
@@ -65,7 +66,6 @@ export function NeoVoice({
   onPhase: (phase: VoicePhase) => void;
 }) {
   const enabled = useNeoVoiceSettings();
-  const [streamFormat, setStreamFormat] = useState<'opus' | 'pcm16' | 'batch' | null>(null);
   const delivery = useRef({ onSendVoice, onPrepareSend, onTranscript });
   delivery.current = { onSendVoice, onPrepareSend, onTranscript };
   type VoiceTask = {
@@ -75,7 +75,6 @@ export function NeoVoice({
     upgrade?: Promise<boolean>;
     cancelled: boolean;
     delivering: boolean;
-    live: VoiceLiveStream | null;
   };
   const pending = useRef(new Map<string, VoiceTask>());
   const [background, setBackground] = useState<VoiceTask>();
@@ -89,23 +88,11 @@ export function NeoVoice({
   latest.current = recorder;
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
-  const liveStream = useRef<VoiceLiveStream | null>(null);
-  const interim = useRef(onInterim);
   const recordingDraft = useRef<VoiceSendSnapshot | null>(null);
   const captureDraft = (): VoiceSendSnapshot => ({
     sendDraft: draftText,
     ...(previewContext && door !== 'session' ? { previewContext: { ...previewContext } } : {}),
   });
-  interim.current = onInterim;
-  function takeLiveStream(): VoiceLiveStream | null {
-    const live = liveStream.current;
-    liveStream.current = null;
-    return live;
-  }
-  function dropLiveStream() {
-    takeLiveStream()?.close();
-    interim.current?.('');
-  }
   const active = recorder.isRecording || recorder.isStarting || recorder.durationLimitHit;
   const phase: VoicePhase = recorder.isStarting
     ? 'starting'
@@ -130,38 +117,15 @@ export function NeoVoice({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      dropLiveStream();
       void finalizeUnmountedRecording(sessionIdRef.current, latest.current.ownerId);
     };
   }, []);
 
   async function start() {
-    setStreamFormat(null);
-    const snapshot = captureDraft();
-    recordingDraft.current = snapshot;
+    recordingDraft.current = captureDraft();
     onPreviewCapture?.();
     try {
       await recorder.start();
-      const hub = connectionManager.getHubIfConnected();
-      if (!hub || !latest.current.isRecording) return;
-      dropLiveStream();
-      const currentCapture = () => mounted.current && recordingDraft.current === snapshot;
-      const onText = (text: string) => {
-        if (currentCapture()) interim.current?.(text);
-      };
-      const live = openVoiceStream(hub, onText, {
-        onFormat: (format) => {
-          if (currentCapture()) setStreamFormat(format);
-        },
-        onError: (error) => {
-          if (mounted.current)
-            onError(
-              `Live transcription failed: ${error.message}. The recording will use batch transcription.`
-            );
-        },
-      });
-      liveStream.current = live;
-      voiceRecorderStore.setPcmTap(live.push);
     } catch (error) {
       onError(error instanceof Error ? error.message : 'Could not open the microphone.');
     }
@@ -186,12 +150,10 @@ export function NeoVoice({
   async function transcribe(intent: 'draft' | 'send' = 'draft', entry?: VoiceRecordEntry) {
     if (entry && isVoiceAudioBusy(entry.id)) return;
     const id = entry?.id ?? generateUUID();
-    const live = entry ? null : takeLiveStream();
     let persisted: () => void = () => {};
     const task: VoiceTask = {
       id,
       intent,
-      live,
       cancelled: false,
       delivering: false,
       persisted: new Promise<void>((resolve) => {
@@ -207,10 +169,7 @@ export function NeoVoice({
       (intent === 'send'
         ? (delivery.current.onPrepareSend?.() ?? recordingDraft.current ?? captureDraft())
         : (recordingDraft.current ?? captureDraft()));
-    if (!entry) {
-      recordingDraft.current = null;
-      interim.current?.('');
-    }
+    if (!entry) recordingDraft.current = null;
     try {
       if (intent === 'send' && entry?.sendText) {
         await deliverSendIntent(task, entry.id, entry.sendText);
@@ -240,10 +199,7 @@ export function NeoVoice({
           transcribe: async (recording) => {
             if (task.cancelled) return { text: '' };
             try {
-              const text = live ? await live.finish() : null;
-              if (task.cancelled) return { text: '' };
-              const result =
-                text === null ? await requestVoiceTranscription(recording, id) : { text };
+              const result = await requestVoiceTranscription(recording, id);
               return task.cancelled ? { text: '' } : result;
             } catch (error) {
               if (task.cancelled) return { text: '' };
@@ -251,6 +207,7 @@ export function NeoVoice({
             }
           },
           generateId: () => id,
+          delay: disconnectAwareVoiceDelay,
           isMounted: () => mounted.current,
           currentSessionId: () => sessionId,
         }
@@ -280,10 +237,13 @@ export function NeoVoice({
           `${result.message}${result.persisted && !result.dequeued ? ' Your recording is saved below. You can retry.' : ''}`
         );
     } catch (error) {
-      if (!task.cancelled)
+      if (task.cancelled) return;
+      if (error instanceof Error && error.message === VOICE_DISCONNECTED_HANDOFF) {
+        toast.info('Recording saved. Transcription will resume when reconnected.');
+      } else {
         onError(error instanceof Error ? error.message : 'Could not transcribe the recording.');
+      }
     } finally {
-      live?.close();
       persisted();
       if (!task.cancelled) {
         pending.current.delete(id);
@@ -297,20 +257,17 @@ export function NeoVoice({
 
   async function cancelRecording() {
     recordingDraft.current = null;
-    dropLiveStream();
     await recorder.cancel();
   }
 
   async function cancelTranscription(task: VoiceTask) {
     if (task.cancelled || task.delivering) return;
     task.cancelled = true;
-    const closing = task.live?.close();
     try {
       await task.persisted;
       if (task.upgrade) await task.upgrade;
       await deleteVoiceRecord(task.id);
       try {
-        await closing;
         const hub = connectionManager.getHubIfConnected();
         if (hub) await hub.request('voice.transcribe.cancel', { transcriptionId: task.id });
       } catch (error) {
@@ -402,19 +359,6 @@ export function NeoVoice({
               onCancel={() => void cancelRecording()}
             />
           </div>
-          {recorder.isRecording && streamFormat && streamFormat !== 'opus' && (
-            <span
-              role="status"
-              class="shrink-0 text-xs text-fg-muted"
-              title={
-                streamFormat === 'pcm16'
-                  ? 'Opus unavailable; using PCM16'
-                  : 'Using batch transcription'
-              }
-            >
-              {streamFormat === 'pcm16' ? 'PCM16' : 'Batch'}
-            </span>
-          )}
           <button
             type="button"
             class="neo-composer-turn-control group grid h-11 w-11 shrink-0 place-items-center focus-visible:outline-none"
@@ -433,7 +377,7 @@ export function NeoVoice({
             size="sm"
             class="h-11 w-11 min-w-11 shrink-0 px-0 !rounded-full !text-fg-muted"
             variant="ghost"
-            disabled={!recorder.isStarting && (!connected || !isVoiceRecordingSupported())}
+            disabled={!recorder.isStarting && !isVoiceRecordingSupported()}
             title={
               recorder.isStarting
                 ? 'Cancel microphone startup'

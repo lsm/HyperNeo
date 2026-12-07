@@ -21,6 +21,7 @@ new recording running. The waveform must fill 25 bars, or the full row if narrow
 when animation callbacks are spaced 50 ms apart.
 
 Check the screenshots, `capture-readiness.json` and an exit code of 0. The
-Stop cases cover batch uploads and Neo streaming and check that the transcript
-lands in the draft without sending. A Neo Send case checks one durable send. The previous composer
-fails by keeping the mic locked while ASR is held.
+Stop cases verify local capture with no voice requests until stop and check
+that the uploaded transcript lands in the draft. A Neo Send case checks one
+durable send. Two cases disconnect the app gateway during capture, verify that
+stop saves the recording, then reconnect and wait for transcription recovery.

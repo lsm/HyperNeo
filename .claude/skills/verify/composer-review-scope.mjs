@@ -50,7 +50,6 @@ try {
     await page.goto(`${base}/neo`);
     await page.locator('#neo-thought').fill('Synthetic localized preview.');
     await page.getByRole('button', { name: 'Start voice input', exact: true }).click();
-    await page.getByTestId('voice-recording-draft').getByText('Preview transcript.', { exact: true }).waitFor();
     const initialTimer = await page.getByTestId('voice-timer').innerText();
     await page.waitForFunction(initial => document.querySelector('[data-testid=voice-timer]')?.textContent !== initial, initialTimer);
     await page.getByRole('button', { name: 'Stop recording and keep the text as a draft', exact: true }).click();

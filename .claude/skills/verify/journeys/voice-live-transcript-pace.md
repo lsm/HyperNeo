@@ -1,5 +1,8 @@
 # Live transcript flows out smoothly
 
+This journey applies to earlier web builds with live transcription. Current web
+capture uploads only after stop. See [voice capture readiness](voice-capture-readiness.md).
+
 The grey "heard so far" text in the composer flows out evenly whatever bursts
 the recognizer sends. Every display frame a cursor moves through it at a speed
 that eases toward "backlog ÷ 0.45 s", so it trails the newest words by about

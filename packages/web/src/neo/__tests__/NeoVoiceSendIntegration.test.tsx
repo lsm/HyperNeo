@@ -589,7 +589,7 @@ describe('NeoComposer and NeoVoice send integration', () => {
     expect(stopControl().disabled).toBe(false);
   });
 
-  it('keeps Send available but disables Stop once transcription is under way', async () => {
+  it('keeps Send available and removes the recording controls during transcription', async () => {
     let releaseTranscribe: (value: Record<string, unknown>) => void = () => {};
     hubRequest.mockImplementation(async (method: string) => {
       if (method === 'voice.transcribe')
@@ -608,7 +608,11 @@ describe('NeoComposer and NeoVoice send integration', () => {
       expect(hubRequest.mock.calls.some(([method]) => method === 'voice.transcribe')).toBe(true)
     );
     expect(buttonNamed('Send message').disabled).toBe(false);
-    expect(stopControl().disabled).toBe(true);
+    expect(
+      screen.queryByRole('button', {
+        name: 'Stop recording and keep the text as a draft',
+      })
+    ).toBeNull();
     fireEvent.click(buttonNamed('Send message'));
 
     releaseTranscribe({ text: 'spoken second' });

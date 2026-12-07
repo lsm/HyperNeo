@@ -137,7 +137,7 @@ try {
   const conversationId = root.slice(4);
   const publicationId = crypto.randomUUID();
   const at = new Date().toISOString();
-  const sessionId = crypto.randomUUID();
+  const sessionIds = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
   const session = {
     id: root,
     title: 'Synthetic voice send',
@@ -149,8 +149,15 @@ try {
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0 },
   } as const;
   await app.db.createSession(session);
-  if (phase === 'capture-readiness')
-    await app.db.createSession({ ...session, id: sessionId, title: 'Synthetic session voice' });
+  if (phase === 'capture-readiness') {
+    for (const [index, id] of sessionIds.entries())
+      await app.db.createSession({
+        ...session,
+        id,
+        title: 'Synthetic session voice',
+        metadata: { ...session.metadata, inputDraft: index === 2 ? '' : 'Typed first' },
+      });
+  }
   const raw = app.db.getDatabase();
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   raw
@@ -263,7 +270,7 @@ try {
       asr: `http://127.0.0.1:${asr.port}`,
       phase,
       publicationId,
-      sessionId,
+      sessionIds,
       code: pair.code,
     })
   );

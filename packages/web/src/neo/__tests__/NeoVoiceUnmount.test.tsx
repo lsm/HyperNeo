@@ -68,7 +68,6 @@ vi.mock('../../lib/voice/voice-recorder-store.ts', () => ({
     stop: rec.stop,
     cancel: rec.cancel,
     getLevel: () => 0,
-    setPcmTap: vi.fn(),
     orphan: (ownerId: string) => {
       if (rec.ownerId === ownerId) rec.ownerId = null;
     },
@@ -102,9 +101,6 @@ vi.mock('../../lib/voice/voice-transcript-outbox.ts', async (importOriginal) => 
   ...(await importOriginal()),
   enqueueTranscript: vi.fn(() => true),
   removePendingTranscript: vi.fn(),
-}));
-vi.mock('../../lib/voice/voice-stream.ts', () => ({
-  openVoiceStream: vi.fn(() => ({ push: vi.fn(), close: vi.fn(), finish: vi.fn() })),
 }));
 vi.mock('../useNeoVoiceSettings.ts', () => ({ useNeoVoiceSettings: () => true }));
 vi.mock('../../components/voice/VoiceWaveform.tsx', () => ({
