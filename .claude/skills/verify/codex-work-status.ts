@@ -20,6 +20,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 
 const run = resolve(process.argv.at(-1)!);
 const refuseStop = process.argv.includes('--refuse-stop');
+const confirmStop = process.argv.includes('--confirm-stop');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -52,11 +53,12 @@ const held: (() => void)[] = [];
 const traffic: { from: string; method?: string; params?: unknown }[] = [];
 const sockets: WebSocket[] = [];
 let observer: WebSocket;
+let confirmStopped: (() => Promise<unknown>) | undefined;
 const http = createServer();
 const peer = new WebSocketServer({ server: http });
 peer.on('connection', (socket) => {
   sockets.push(socket);
-  socket.on('message', (bytes) => {
+  socket.on('message', async (bytes) => {
     const request = JSON.parse(String(bytes));
     traffic.push({ from: 'daemon', method: request.method, params: request.params });
     if (request.method === 'thread/loaded/list') observer = socket;
@@ -66,6 +68,11 @@ peer.on('connection', (socket) => {
         id: request.id, error: { code: -32000, message: 'Synthetic stop refusal' },
       }));
       return;
+    }
+    if (request.method === 'turn/interrupt' && confirmStop) {
+      turn = { id: 'turn-1', status: 'completed' };
+      edge({ type: 'idle' });
+      await confirmStopped?.();
     }
     const answer = () => {
       const result =
@@ -155,6 +162,7 @@ try {
   };
   const statusOf = ({ detail }: { detail: Detail }) =>
     detail.ok ? detail.value?.status : detail.reason;
+  confirmStopped = () => until('settled stopped turn', read('stop confirmed'), (value) => statusOf(value) === 'done');
 
   await until('a held connect-time resume', async () => held.length, (count) => count > 0);
   const unconfirmed = await read('resume held')();
@@ -203,13 +211,47 @@ try {
     title: 'Follow Codex', request: 'Follow Codex', createdAt: Date.now(),
   });
   const todo = store.addTodo(crypto.randomUUID(), askId, {
-    title: 'Follow Codex', doneWhen: 'Done', instruction: 'Follow Codex', check: null, named: null,
+    title: 'Follow Codex', doneWhen: 'Done', instruction: 'Follow Codex', check: null, named: null, approvedAt: 1,
   }, Date.now());
   const anchor = initial.at + 1;
   todoSessions.bind(todo.id, ref, anchor);
   todoSessions.recordStartedAt(todo.id, anchor);
   store.updateTodo(todo, { state: 'doing', startedAt: anchor }, anchor);
   const registry = createOperationRegistry(createNeoOperations(neo));
+  const relayPrompt = () => invokeOperation(registry, 'neo.question.ask', {
+    kind: 'relay', todoId: todo.id, text: 'Review the current Codex prompt', options: [],
+  }, { source: 'mcp', sessionId: recipient, role: 'neo' });
+  const driverOperations = daemon.sessionManager.getOperationRegistry();
+  let pauseStatus: (() => Promise<void>) | undefined;
+  const replacement = { ...ref, id: 'replacement' };
+  let pendingAtStart: unknown;
+  daemon.sessionManager.setOperationRegistryProvider(() => createOperationRegistry(
+    driverOperations.entries.map((op) => {
+      if (op.name === 'work.status') return {
+        ...op,
+        execute: async (input, caller) => {
+          const pause = pauseStatus;
+          pauseStatus = undefined;
+          await pause?.();
+          return op.execute(input, caller);
+        },
+      };
+      if (confirmStop && op.name === 'work.start') return {
+        ...op,
+        execute: async () => {
+          pendingAtStart = todoSessions.readNudge(todo.id)?.workerQuestion ?? null;
+          return {
+            ok: true,
+            value: {
+              ref: replacement, status: 'running', title: 'Replacement', archived: false,
+              place: { machine: 'local', name: 'Replacement' }, lastActivityAt: Date.now(),
+            },
+          };
+        },
+      };
+      return op;
+    })
+  ));
   const attention = neo.attention;
   let recipientAvailable = true;
   let failAfterHandoff = false;
@@ -406,6 +448,41 @@ try {
 
   edge({ type: 'active', activeFlags: [] });
   await until('running before the socket drops', read('running before drop'), (value) => statusOf(value) === 'running');
+  if (!confirmStop) {
+    edge({ type: 'active', activeFlags: ['waitingOnUserInput'] });
+    const pending = await until('a wait to end before relay', read('wait before delayed relay'), (value) => statusOf(value) === 'needs_you');
+    recipientAvailable = false;
+    await saveSync('needs_you', pending.row!.lastActivityAt);
+    await neo.refreshDriverWork();
+    assert.deepEqual(wakes.at(-1)?.outcome, { dropped: 'no_session' });
+
+    const sourceRead = Promise.withResolvers<void>();
+    const releaseSource = Promise.withResolvers<void>();
+    const readSource = neo.readQuestionSource.bind(neo);
+    neo.readQuestionSource = async (worker) => {
+      const source = await readSource(worker);
+      sourceRead.resolve();
+      await releaseSource.promise;
+      return source;
+    };
+    const lateRelay = relayPrompt();
+    await Promise.race([sourceRead.promise, lateRelay.then(() => { throw new Error('Relay did not read its source'); })]);
+    try {
+      edge({ type: 'active', activeFlags: [] });
+      await until('settled running during relay', read('running during relay'), (value) => statusOf(value) === 'running');
+      await neo.refreshDriverWork();
+    } finally {
+      releaseSource.resolve();
+      neo.readQuestionSource = readSource;
+    }
+    const refusedRelay = await lateRelay;
+    wakes.push({ relay: refusedRelay });
+    assert(refusedRelay.kind === 'completed');
+    assert.match((refusedRelay.value as { reason?: string }).reason ?? '', /^no_worker_question:/);
+    assert.equal(todoSessions.readNudge(todo.id)?.turnQuestionWake, undefined);
+    assert.equal(store.listQuestions(askId).filter((card) => card.state === 'open').length, 0);
+    recipientAvailable = true;
+  }
   const connectionsBeforeDrop = sockets.length;
   sockets.at(-1)!.terminate();
   status = { type: 'active', activeFlags: ['waitingOnUserInput'] };
@@ -433,18 +510,48 @@ try {
   const beforeStop = wakes.at(-1);
   assert.deepEqual(beforeStop?.outcome, { dropped: 'no_session' });
   assert.equal(traffic.filter(({ method }) => method === 'turn/interrupt').length, 1);
-  assert.equal(store.getTodo(todo.id)?.blockedBy, 'stalled');
-  assert.match(store.getTodo(todo.id)?.blockedReason ?? '', refuseStop ? /stop_failed/ : /stop_unconfirmed/);
-  assert.deepEqual(todoSessions.readRef(todo.id), ref);
-  recipientAvailable = true;
-  await neo.refreshDriverWork();
-  assert.equal(mailbox().length, 5, 'an unsuccessful stop leaves the pending wake deliverable');
-  assert.deepEqual(wakes.at(-1)?.event, beforeStop?.event);
-  const relay = await invokeOperation(registry, 'neo.question.ask', {
-    kind: 'relay', todoId: todo.id, text: 'Review the current Codex prompt', options: [],
-  }, { source: 'mcp', sessionId: recipient, role: 'neo' });
-  wakes.push({ relay });
-  assert(relay.kind === 'completed' && (relay.value as { ok: boolean }).ok, JSON.stringify(relay));
+  if (confirmStop) {
+    assert.notEqual(pendingAtStart, undefined, JSON.stringify(store.getTodo(todo.id)));
+    assert.equal(pendingAtStart, null, 'the confirmed stop clears the former prompt before replacement starts');
+    assert.deepEqual(todoSessions.readRef(todo.id), replacement);
+    assert.equal(todoSessions.readNudge(todo.id)?.turnQuestionWake, undefined);
+    const refusal = await relayPrompt();
+    wakes.push({ relay: refusal });
+    assert(refusal.kind === 'completed');
+    assert.match((refusal.value as { reason?: string }).reason ?? '', /^no_worker_question:/);
+  } else {
+    assert.equal(store.getTodo(todo.id)?.blockedBy, 'stalled');
+    assert.match(store.getTodo(todo.id)?.blockedReason ?? '', refuseStop ? /stop_failed/ : /stop_unconfirmed/);
+    assert.deepEqual(todoSessions.readRef(todo.id), ref);
+    recipientAvailable = true;
+    await neo.refreshDriverWork();
+    assert.equal(mailbox().length, 5, 'an unsuccessful stop leaves the pending wake deliverable');
+    assert.deepEqual(wakes.at(-1)?.event, beforeStop?.event);
+    const statusRead = Promise.withResolvers<void>();
+    const releaseStatus = Promise.withResolvers<void>();
+    pauseStatus = async () => {
+      statusRead.resolve();
+      await releaseStatus.promise;
+    };
+    const settling = neo.refreshDriverWork();
+    await Promise.race([statusRead.promise, settling.then(() => { throw new Error('Runner did not read status'); })]);
+    let opened: string;
+    try {
+      const relay = await relayPrompt();
+      wakes.push({ relay });
+      assert(relay.kind === 'completed');
+      const value = relay.value as { ok: boolean; question: { id: string } };
+      assert(value.ok, JSON.stringify(relay));
+      opened = value.question.id;
+      assert.equal(store.getQuestion(opened)?.state, 'open');
+      edge({ type: 'active', activeFlags: [] });
+      await until('settled running after card commit', read('running after card commit'), (value) => statusOf(value) === 'running');
+    } finally {
+      releaseStatus.resolve();
+    }
+    await settling;
+    assert.equal(store.getQuestion(opened)?.state, 'retired', 'the status read finds and retires the concurrently committed card');
+  }
 
   turn = { id: 'turn-1', status: 'completed' };
   edge({ type: 'idle' });
@@ -453,7 +560,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS: ${reads.length} RPC read pairs, five distinct wakes, the held wake delivered before the newer boundary, and replay after failed delivery and ${refuseStop ? 'a refused' : 'an unconfirmed'} stop.`
+    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; ${confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'both wait-end and relay commit orders settled correctly'}.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));

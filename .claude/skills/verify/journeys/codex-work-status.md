@@ -58,6 +58,17 @@ still opens its linked card. Repeat with `--refuse-stop` after the helper path
 and a fresh evidence directory to verify the same outcome when Codex refuses
 the stop request.
 
+The helper pauses relay after reading its source. While it waits, the runner
+sees settled `running` and clears the stage. The relay must refuse with
+`no_worker_question` when it resumes. In the reverse order, pause the runner's
+status read, commit the card through relay, then release the settled read.
+The runner must retire that card.
+
+Repeat with `--confirm-stop` and a fresh evidence directory. Codex confirms
+that the old turn is done, and the runner must clear the stage before it
+dispatches. The helper supplies the replacement worker receipt at the
+`work.start` boundary. Relay for the reassigned todo must refuse.
+
 `codex-work-status.json` records the RPC reads, app-server traffic, attention
 outcomes and relay result. Without the due gate, Neo misses the pre-anchor wait.
 Without staging before delivery, the relay at handoff finds no staged question.
