@@ -90,6 +90,23 @@ describe('root Neo system prompt', () => {
     expect(neoToolDescription('neo.topic.merge')).toContain('every ask, open or settled');
     expect(neoToolDescription('neo.topic.merge')).toContain('Project topics are never rewritten');
   });
+  test('keeps the removal, wait and steering rules Neo acts on', () => {
+    expect(neoToolDescription('neo.todo.remove')).toContain(
+      'todos that waited for the removed one with after wait for the replacement instead'
+    );
+    expect(neoToolDescription('neo.todo.remove')).toContain(
+      'a core.todo_done wait on it is not moved'
+    );
+    expect(neoToolDescription('neo.todo.wait')).toContain(
+      'With until, reviewAt is the deadline when you are reminded'
+    );
+    expect(neoToolDescription('neo.todo.wait')).toContain('alone or added to until');
+    const send = neoToolDescription('work.send');
+    expect(send).toContain('best-effort immediate input that may start a later turn');
+    expect(send).toContain('an explicit queue returns busy while Codex Desktop owns the thread');
+    expect(send).toContain('no queue fallback');
+    expect(send).toContain('Never retry or queue an uncertain steer.');
+  });
   test('tells Neo to bind parallel running work with after: []', () => {
     expect(neoToolDescription('neo.todo.add')).toContain(
       'satisfied prerequisites (after: [] if parallel)'
