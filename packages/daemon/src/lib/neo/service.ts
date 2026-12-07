@@ -54,7 +54,11 @@ import {
   NO_STAGED_WORKER_QUESTION,
   stageNeoWorkerQuestion,
 } from './question-operations.ts';
-import { type TurnQuestionStage, turnQuestionStage } from '../work-queue/follow-through.ts';
+import {
+  type StagedWorkerQuestion,
+  type TurnQuestionStage,
+  turnQuestionStage,
+} from '../work-queue/follow-through.ts';
 import {
   sessionSender,
   type SessionReportHandler,
@@ -124,6 +128,7 @@ import { NeoSessionSeenRepository } from '../../storage/repositories/neo-session
 import {
   NeoTodoSessionRepository,
   neoTodoSessionReads,
+  neoWorkerKey,
 } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { createArtifactRefReader } from '../artifacts/read-operations.ts';
 import { sessionWorkerRef } from './worker-identity.ts';
@@ -140,7 +145,7 @@ import { onHumanDevicesReset } from '../pairing/human-device-reset.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import type { SessionManager } from '../session/session-manager.ts';
-import { driverWorkCaller, readDriverOutcome } from './driver-work.ts';
+import { driverWorkCaller, readDriverLive, readDriverOutcome } from './driver-work.ts';
 import { WorkDeliveryInputRepository } from '../../storage/repositories/work-delivery-input-repository.ts';
 import { catchUpWorkerTurns, planTurnCatchUp, recordWorkerTurns } from './turn-recording.ts';
 import { neoFolderPath, neoUserFolder } from './folder.ts';
@@ -202,6 +207,15 @@ type RemainingFacts = {
   todo: Parameters<typeof planNeoRemainingRecord>[0];
   sender: Parameters<typeof planNeoRemainingRecord>[1];
   report: Parameters<typeof planNeoRemainingRecord>[2];
+};
+
+type WorkerQuestionRelay = { todoId: string; title: string; options: string[] };
+type WorkerQuestionRelayFacts = {
+  staged: StagedWorkerQuestion;
+  ref: WorkRef;
+  sessionId: string;
+  turnId: string | undefined;
+  stage: TurnQuestionStage | null;
 };
 
 export class NeoService {
@@ -956,50 +970,130 @@ export class NeoService {
     )(ref, report);
   }
 
-  async relayWorkerQuestion(
-    input: { todoId: string; title: string; options: string[] },
+  readonly relayWorkerQuestion = (superpipe({})('neo.question.relayWorker') as PipelineAPI)
+    .input(['input', 'sessionId', 'cause'])
+    .pipe(
+      ({ todoId }: WorkerQuestionRelay, sessionId: string | undefined) => {
+        const todo = this.todos.getTodo(todoId);
+        const incident = this.todoSessions.readNudge(todoId);
+        const staged = incident?.workerQuestion;
+        const ref = this.todoSessions.readRef(todoId);
+        return todo &&
+          staged &&
+          ref &&
+          sessionId &&
+          this.todos.getAsk(todo.askId)?.sessionId === sessionId
+          ? {
+              value: {
+                staged,
+                ref,
+                sessionId,
+                turnId: incident.turnQuestion,
+                stage: staged.fromTurn ? turnQuestionStage(incident) : null,
+              },
+            }
+          : { reason: { ok: false, reason: NO_STAGED_WORKER_QUESTION } };
+      },
+      ['input', 'sessionId'],
+      'result:outcome'
+    )
+    .pipe((facts: WorkerQuestionRelayFacts) => facts, 'outcome', 'facts')
+    .pipe(
+      async (
+        { stage, ref, sessionId }: WorkerQuestionRelayFacts,
+        { todoId }: WorkerQuestionRelay
+      ) => {
+        if (!stage) return { value: null };
+        const outcome = await invokeOperation(
+          this.sessions.getOperationRegistry(),
+          'work.status',
+          { ref },
+          driverWorkCaller({ originSessionId: sessionId })
+        );
+        const live = readDriverLive(outcome);
+        if (!live)
+          return {
+            reason: {
+              ok: false,
+              reason: 'worker_status_unavailable: retry when the worker status can be confirmed.',
+            },
+          };
+        if (live.status !== 'needs_you' || live.turnQuestion?.id !== stage.id) {
+          const ended = await this.todoSessions.write(
+            'endTurnQuestion',
+            todoId,
+            ref,
+            stage,
+            Date.now()
+          );
+          if (ended === 'retired') this.notifyChanged();
+          return { reason: { ok: false, reason: NO_STAGED_WORKER_QUESTION } };
+        }
+        if (
+          neoWorkerKey(this.todoSessions.readRef(todoId)) !== neoWorkerKey(ref) ||
+          !this.todoSessions.matchesTurnQuestionStage(todoId, stage)
+        )
+          return { reason: { ok: false, reason: NO_STAGED_WORKER_QUESTION } };
+        const recorded = this.todoSessions.readNudge(todoId)?.turnQuestionCard;
+        const card =
+          recorded?.questionId === stage.id ? this.todos.getQuestion(recorded.cardId) : null;
+        return {
+          value:
+            card?.state === 'open' &&
+            card.todoId === todoId &&
+            neoWorkerKey(card.sourceSession) === neoWorkerKey(ref)
+              ? card
+              : null,
+        };
+      },
+      ['facts', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      (
+        existing: NeoQuestion | null,
+        { staged, ref, turnId, stage }: WorkerQuestionRelayFacts,
+        input: WorkerQuestionRelay,
+        cause?: string
+      ) => {
+        if (existing) return { ok: true as const, question: existing };
+        const setting = this.db.getGlobalSettings().language;
+        if (!staged.action) {
+          const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
+          if ('reason' in card) return card.reason;
+        }
+        const language = expectedReportLanguage(setting);
+        const { fromTurn, answerInApp, ...report } = staged;
+        return this.storeWorkerQuestion(
+          ref,
+          { ...report, ...(report.action ? { todoId: input.todoId } : input), language },
+          (question) => {
+            const current = this.todoSessions.readNudge(input.todoId);
+            if (
+              current &&
+              current.turnQuestion === turnId &&
+              JSON.stringify(current.workerQuestion) === JSON.stringify(staged)
+            )
+              this.todoSessions.recordNudge(input.todoId, {
+                ...current,
+                workerQuestion: undefined,
+                ...(fromTurn &&
+                  turnId && { turnQuestionCard: { questionId: turnId, cardId: question.id } }),
+              });
+          },
+          cause,
+          answerInApp,
+          stage ?? undefined
+        );
+      },
+      ['outcome', 'facts', 'input', 'cause'],
+      'outcome'
+    )
+    .endAsync('outcome') as (
+    input: WorkerQuestionRelay,
     sessionId: string | undefined,
     cause?: string
-  ) {
-    const todo = this.todos.getTodo(input.todoId);
-    const incident = this.todoSessions.readNudge(input.todoId);
-    const staged = incident?.workerQuestion;
-    const ref = this.todoSessions.readRef(input.todoId);
-    if (!todo || !staged || !ref || this.todos.getAsk(todo.askId)?.sessionId !== sessionId)
-      return {
-        ok: false,
-        reason: NO_STAGED_WORKER_QUESTION,
-      };
-    const setting = this.db.getGlobalSettings().language;
-    if (!staged.action) {
-      const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
-      if ('reason' in card) return card.reason;
-    }
-    const language = expectedReportLanguage(setting);
-    const { fromTurn, answerInApp, ...report } = staged;
-    const turnId = incident?.turnQuestion;
-    return this.storeWorkerQuestion(
-      ref,
-      { ...report, ...(report.action ? { todoId: input.todoId } : input), language },
-      (question) => {
-        const current = this.todoSessions.readNudge(input.todoId);
-        if (
-          current &&
-          current.turnQuestion === turnId &&
-          JSON.stringify(current.workerQuestion) === JSON.stringify(staged)
-        )
-          this.todoSessions.recordNudge(input.todoId, {
-            ...current,
-            workerQuestion: undefined,
-            ...(fromTurn &&
-              turnId && { turnQuestionCard: { questionId: turnId, cardId: question.id } }),
-          });
-      },
-      cause,
-      answerInApp,
-      fromTurn ? (turnQuestionStage(incident) ?? undefined) : undefined
-    );
-  }
+  ) => Promise<{ ok: true; question: NeoQuestion } | { ok: false; reason: string }>;
 
   readonly relaySessionQuestion = (superpipe({})('neo.question.relaySession') as PipelineAPI)
     .input(['input', 'sessionId', 'now'])

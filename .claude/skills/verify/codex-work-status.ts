@@ -412,11 +412,15 @@ try {
   holdResume = false;
   for (const answer of held.splice(0)) answer();
   await until('the reattach settled', read('reattached waiting'), (value) => statusOf(value) === 'needs_you');
+  pauseStatus = async () => {
+    throw new Error('Synthetic worker status failure');
+  };
+  await relayRefusal(relayPrompt(), /^worker_status_unavailable:/);
   const reopened = await relayPrompt();
   wakes.push({ relay: reopened });
   assert.equal(reopened.kind, 'completed');
   const nextCard = (reopened.value as { question?: { id: string } }).question;
-  assert(nextCard && nextCard.id !== cardId, 'a busy read keeps the stage available for a new card');
+  assert(nextCard && nextCard.id !== cardId, 'busy and failed reads keep the stage available for a new card');
   const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
     name: 'neo.question.answer',
     input: { questionId: nextCard.id, answer: ['I answered in the app'] },
@@ -623,7 +627,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; ${raceStop ? 'the confirmed stop preserved the newer stage and reported the race' : confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'both wait-end and relay commit orders settled correctly'}.`
+    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; relay reused the open card and retried after busy and failed reads; ${raceStop ? 'the confirmed stop preserved the newer stage and reported the race' : confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'late todo and session relays were refused, and both wait-end and relay commit orders settled correctly'}.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));
