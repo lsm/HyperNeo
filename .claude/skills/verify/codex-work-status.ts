@@ -204,11 +204,42 @@ try {
   assert(latestQuestion && latestQuestion.wait > initial.wait);
   assert(latest.row!.lastActivityAt > overlap.row!.lastActivityAt);
 
+  const drained = () => until(
+    'the observed prompt resolves while Codex still waits',
+    read('prompt drained'),
+    (value) => value.detail.value?.waitingFor === initial.text
+  );
+  resolvePrompt(9005);
+  await drained();
+  holdResume = true;
+  edge({ type: 'active', activeFlags: ['waitingOnApproval'] });
+  await until('a held reattach', async () => held.length, (count) => count > 0);
+  assert.equal(statusOf(await read('reattach held')()), 'busy');
+  holdResume = false;
+  for (const answer of held.splice(0)) answer();
+  await until('the reattach settled', read('reattached waiting'), (value) => statusOf(value) === 'needs_you');
+  ask(9006, 'first in new attachment');
+  const reattached = await until(
+    'the first prompt in the new attachment',
+    read('prompt after reattach'),
+    (value) => value.detail.value?.waitingFor === 'Approve command: first in new attachment'
+  );
+  assert.deepEqual(reattached.detail.value?.turnQuestion, latestQuestion);
+
+  resolvePrompt(9006);
+  await drained();
   const nextConnection = sockets.length;
   sockets.at(-1)!.terminate();
   await until('a second reconnect', async () => sockets.length, (count) => count > nextConnection);
   const retained = await until('the second reconnect settled', read('retained stamp'), (value) => statusOf(value) === 'needs_you');
   assert.deepEqual(retained.detail.value?.turnQuestion, latestQuestion);
+  ask(9007, 'first after reconnect');
+  const reconnected = await until(
+    'the first prompt after reconnect',
+    read('prompt after reconnect'),
+    (value) => value.detail.value?.waitingFor === 'Approve command: first after reconnect'
+  );
+  assert.deepEqual(reconnected.detail.value?.turnQuestion, latestQuestion);
 
   edge({ type: 'active', activeFlags: [] });
   const cleared = await until('a settled running turn', read('wait cleared'), (value) => statusOf(value) === 'running');
@@ -225,7 +256,7 @@ try {
 
   await socket.close();
   console.log(
-    `PASS work.status kept one turn question across replay and overlap, advanced wait for fresh prompts and a settled clear, and exposed no live question on busy, running or done. work.find advanced lastActivityAt on the boundary. ${reads.length} RPC read pairs.`
+    `PASS work.status retained wait across replay, overlap and attach boundaries, advanced it for freshly observed waits within an attachment or after a settled clear, and exposed no live question on busy, running or done. work.find advanced lastActivityAt on the boundary. ${reads.length} RPC read pairs.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic }, null, 2));

@@ -25,6 +25,9 @@ the daemon must:
 - advance the stamp and the listing's `lastActivityAt` when fresh prompts
   follow resolutions between reads, while keeping the question id, and retain
   the advanced stamp across another reconnect;
+- retain the stamp when the observed prompt resolves before a reattach or
+  reconnect and the next attachment settles as waiting. The old resolution and
+  the new request are in different attach generations;
 - read `running` without a question after the wait clears, then advance the
   stamp on a new settled wait in the same turn;
 - read `done` once the turn completes, though the rollout still shows it open.
