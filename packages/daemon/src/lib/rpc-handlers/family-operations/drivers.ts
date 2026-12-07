@@ -50,6 +50,7 @@ import {
 } from '../../drivers/copilot-desktop-adapter.ts';
 import { antigravityDesktopControlAvailable } from '../../drivers/antigravity-desktop-channel.ts';
 import { copilotDesktopControlAvailable } from '../../drivers/copilot-desktop-channel.ts';
+import { desktopAppLauncher } from '../../drivers/desktop-app-connection.ts';
 import {
   codexAppServerSocketPath,
   codexWorkerHome,
@@ -109,6 +110,7 @@ import {
   workSessionRows,
 } from '../../drivers/work-session-sync.ts';
 import {
+  readArchivedWorkSessionIds,
   readWorkSession,
   workSessionWrites,
 } from '../../../storage/repositories/work-session-repository.ts';
@@ -562,6 +564,7 @@ function copilotAdapters(
   ownSessions: () => ReadonlySet<string>,
   context: FamilyOperationContext,
   desktop: WorkAdapter,
+  desktopOnline: () => boolean,
   readSession: (id: string) => WorkSessionFact | null
 ): WorkAdapter[] {
   if (!findExecutable(COPILOT_CLIENT.bin)) return [];
@@ -595,6 +598,7 @@ function copilotAdapters(
     folderExists: existsSync,
     makeFolder: (folder) => mkdirSync(folder),
     desktop,
+    desktopOnline,
     saveSessions: (rows) =>
       context.deps.db.gateway.call(
         workSessionWrites,
@@ -795,6 +799,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       () => (codexLive = startCodexLiveRequests(recoverCodexAppServer))
     ).map(gate);
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
+  const copilotLauncher = desktopAppLauncher(COPILOT_CLIENT.app.path);
+  const copilotDesktopOnline = () => copilotDesktopControlAvailable(homedir());
   const copilotDesktop = createCopilotDesktopAdapter(
     (query, id) =>
       existsSync(copilotDesktopPath)
@@ -802,20 +808,27 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         : Promise.resolve([]),
     machine,
     homedir(),
-    () => copilotDesktopControlAvailable(homedir())
+    copilotDesktopOnline,
+    copilotLauncher
   );
   const copilotCli = copilotAdapters(
     () => new Set(context.deps.db.listAcpSessionIds().map((session) => session.acpSessionId)),
     context,
     copilotDesktop,
+    copilotDesktopOnline,
     (id) => readWorkSession(db(), COPILOT_CLIENT.id, id) as WorkSessionFact | null
   );
   const copilot = () =>
-    copilotCli.length ? copilotCli : existsSync(copilotDesktopPath) ? [copilotDesktop] : [];
+    copilotCli.length
+      ? copilotCli
+      : copilotLauncher || existsSync(copilotDesktopPath)
+        ? [copilotDesktop]
+        : [];
   stopOrphanedSessions(context.deps.db.gateway, ['antigravity-cli', 'cursor-cli'], Date.now());
   const antigravityPath =
     findExecutable('agy') ?? findExecutable('agy', join(homedir(), '.local/bin'));
   const antigravityDesktopState = antigravityDesktopStatePath(homedir());
+
   const antigravityDesktop = createAntigravityDesktopDiscovery(
     async (query) =>
       (
@@ -825,7 +838,11 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         })
       ).sessions,
     machine,
-    { homeDir: homedir(), available: () => antigravityDesktopControlAvailable(homedir()) }
+    {
+      homeDir: homedir(),
+      available: () => antigravityDesktopControlAvailable(homedir()),
+      launcher: desktopAppLauncher('/Applications/Antigravity.app'),
+    }
   );
   const antigravity = antigravityPath
     ? createAntigravityAdapter(
@@ -851,7 +868,17 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         machine,
         (adapter) => gatewayFor(db()).call(workStartedSessionReads, 'startedFolders', adapter),
         (read) => context.deps.db.readCursorStoreAsync(read),
-        ownedSessionWriter(context.deps.db.gateway, 'cursor-cli')
+        ownedSessionWriter(context.deps.db.gateway, 'cursor-cli'),
+        {
+          read: () => readArchivedWorkSessionIds(db(), 'cursor-cli'),
+          save: (session) =>
+            context.deps.db.gateway.call(
+              workSessionWrites,
+              'setArchiveState',
+              { adapter: 'cursor-cli', ...session },
+              Date.now()
+            ),
+        }
       )
     : null;
   if (cursor) context.driverCleanup?.push(cursor.close);

@@ -1,4 +1,5 @@
 import { opusFixture } from '../../../packages/daemon/tests/helpers/opus-fixture.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import WebSocket, { WebSocketServer } from 'ws';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ const isOpus = mode.startsWith('opus');
 const transcript = (bytes: Buffer, fallback: string) => isOpus ? createHash('sha256').update(bytes).digest('hex') : fallback;
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 for (const part of ['data', 'evidence']) mkdirSync(join(run, part), { recursive: true });
 const socketPort = createServer();
 await new Promise<void>((done) => socketPort.listen(0, '127.0.0.1', done));
@@ -47,7 +49,13 @@ asr.on('connection', (socket) => {
   });
 });
 copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
-writeFileSync(join(run, 'bin/security'), '#!/bin/sh\nprintf "unexpected-discovery\\n" >> "$HYPERNEO_DATA_DIR/security-attempts"\nexit 1\n', { mode: 0o700 });
+writeFileSync(join(run, 'bin/security'), `#!/bin/sh
+case "$1:$2" in
+  find-generic-password:-a) printf 'blocked\\n' >> "$HYPERNEO_DATA_DIR/sdk-keychain-probes" ;;
+  *) printf 'unexpected-discovery\\n' >> "$HYPERNEO_DATA_DIR/security-attempts" ;;
+esac
+exit 1
+`, { mode: 0o700 });
 const log = openSync(join(run, 'evidence/daemon.log'), 'w');
 observed.daemonRuntime = binary ? 'compiled-bun' : 'bun';
 const daemon = spawn(binary ?? process.execPath, binary ? ['--port', String(port), '--host', '127.0.0.1', '--db-path', join(run, 'data/daemon.db')] : ['packages/cli/main.ts', '--port', String(port), '--host', '127.0.0.1', '--db-path', join(run, 'data/daemon.db')], {
@@ -87,6 +95,17 @@ async function connect(credential?: string) {
   };
 }
 const pcm = (values: number[]) => Buffer.from(new Int16Array(values).buffer).toString('base64');
+async function pair(admin: Awaited<ReturnType<typeof connect>>, name: string) {
+  const { code } = await admin.call('operation.invoke', { name: 'device.pair.create', input: { kind: 'human', name } });
+  assert.equal(typeof code, 'string');
+  syntheticSecrets.push(String(code));
+  const paired = await fetch(`http://127.0.0.1:${port}/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name }) });
+  assert.equal(paired.status, 200);
+  const { credential } = await paired.json() as { credential: string };
+  assert.equal(typeof credential, 'string');
+  syntheticSecrets.push(credential);
+  return credential;
+}
 try {
   let ready = false;
   for (let i = 0; i < 200; i++) {
@@ -100,25 +119,20 @@ try {
     await sleep(100);
   }
   assert(ready, 'isolated daemon not ready');
-  let first = await connect();
-  await first.call('settings.global.update', { updates: { voice: {
+  const localCredential = readLocalCredential(join(run, 'data/local-rpc.credential'));
+  syntheticSecrets.push(localCredential);
+  const admin = await connect(localCredential);
+  await admin.call('settings.global.update', { updates: { voice: {
     enabled: true, endpoint: `http://127.0.0.1:${asrPort}/v1/transcriptions`, model: 'synthetic',
     mode: 'streaming', streamEndpoint: `ws://127.0.0.1:${asrPort}/v1/listen`, streamProtocol: 'deepgram', allowPrivateNetwork: true,
   } } });
-  const legacy = await first.call('voice.stream.start', { encoding: 'pcm16', sampleRate: 16_000 });
-  await first.call('voice.stream.chunk', { streamId: legacy.streamId, audioBase64: pcm([7, 8]) });
-  await first.call('voice.stream.chunk', { streamId: legacy.streamId, audioBase64: pcm([9]) });
-  observed.legacy = await first.call('voice.stream.stop', { streamId: legacy.streamId });
+  const legacy = await admin.call('voice.stream.start', { encoding: 'pcm16', sampleRate: 16_000 });
+  await admin.call('voice.stream.chunk', { streamId: legacy.streamId, audioBase64: pcm([7, 8]) });
+  await admin.call('voice.stream.chunk', { streamId: legacy.streamId, audioBase64: pcm([9]) });
+  observed.legacy = await admin.call('voice.stream.stop', { streamId: legacy.streamId });
   assert.deepEqual(observed.legacy, { text: transcript(Buffer.from(new Int16Array([7, 8, 9]).buffer), '7,8,9'), via: 'streaming' });
-  const code = await first.call('operation.invoke', { name: 'device.pair.create', input: { kind: 'human', name: 'Synthetic phone' } });
-  assert.equal(typeof code.code, 'string');
-  syntheticSecrets.push(String(code.code));
-  const paired = await fetch(`http://127.0.0.1:${port}/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: code.code, name: 'Synthetic phone' }) });
-  assert.equal(paired.status, 200);
-  const { credential } = await paired.json() as { credential: string };
-  assert.equal(typeof credential, 'string');
-  syntheticSecrets.push(credential);
-  first = await connect(credential);
+  const credential = await pair(admin, 'Synthetic phone');
+  const first = await connect(credential);
   assert.equal((await first.call('operation.invoke', { name: 'device.pair.pending', input: {} })).ok, true);
   observed.pairedIdentityConfirmed = true;
   const fixture = isOpus ? await opusFixture() : null;
@@ -167,14 +181,16 @@ try {
     }
     observed.legacyReconnects = index + 1;
   }
-  const guest = await connect();
-  const stranger = await connect();
-  const unpaired = await guest.call('voice.stream.start', { encoding: 'pcm16', sampleRate: 16_000 });
-  await guest.call('voice.stream.chunk', { streamId: unpaired.streamId, audioBase64: pcm([66]) });
+  await assert.rejects(() => connect(), /Unexpected server response: 401/);
+  const guestCredential = await pair(admin, 'Second synthetic phone');
+  const guest = await connect(guestCredential);
+  const otherDevice = await guest.call('voice.stream.start', { encoding: 'pcm16', sampleRate: 16_000 });
+  await guest.call('voice.stream.chunk', { streamId: otherDevice.streamId, audioBase64: pcm([66]) });
   await guest.drop();
-  await assert.rejects(() => stranger.call('voice.stream.resume', { streamId: unpaired.streamId }), (error: Error & { code?: string }) => error.code === 'VOICE_STREAM_NOT_FOUND');
-  assert.equal(unpaired.resumable, false);
-  observed.unpairedTakeoverRefused = true;
+  await assert.rejects(() => second.call('voice.stream.resume', { streamId: otherDevice.streamId }), (error: Error & { code?: string }) => error.code === 'VOICE_STREAM_NOT_FOUND');
+  const guestReconnected = await connect(guestCredential);
+  assert.deepEqual(await guestReconnected.call('voice.stream.cancel', { streamId: otherDevice.streamId }), { ok: true });
+  observed.otherDeviceTakeoverRefused = true;
   const cancelled = await second.call('voice.stream.start', { encoding: 'pcm16', sampleRate: 16_000 });
   await second.call('voice.stream.chunk', { streamId: cancelled.streamId, audioBase64: pcm([99]) });
   const cancelRecord = records.at(-1)!;
@@ -220,6 +236,7 @@ try {
   observed.daemonExitSignal = status.signal;
   const logText = readFileSync(join(run, 'evidence/daemon.log'), 'utf8');
   observed.syntheticSecretsAbsent = syntheticSecrets.every((secret) => !logText.includes(secret));
+  observed.sdkKeychainProbeBlocked = existsSync(join(run, 'data/sdk-keychain-probes'));
   observed.credentialDiscoveryAbsent = !existsSync(join(run, 'data/security-attempts'));
   observed.databaseClosedErrorAbsent = !/database (?:is|has been) closed/i.test(logText);
   observed.passed = observed.protocolPassed === true && status.code === 0 && status.signal === null && observed.syntheticSecretsAbsent === true && observed.credentialDiscoveryAbsent === true && observed.databaseClosedErrorAbsent === true;
