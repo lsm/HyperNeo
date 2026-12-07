@@ -7,6 +7,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { NeoAttentionEvent } from '../../../packages/daemon/src/lib/neo/attention/decide.ts';
 import type { NeoAttentionOutcome } from '../../../packages/daemon/src/lib/neo/attention/tell.ts';
+import { neoSessionKey } from '../../../packages/daemon/src/lib/neo/session-watch.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
@@ -219,9 +220,15 @@ try {
   todoSessions.recordStartedAt(todo.id, anchor);
   store.updateTodo(todo, { state: 'doing', startedAt: anchor }, anchor);
   const registry = createOperationRegistry(createNeoOperations(neo));
-  const relayPrompt = () => invokeOperation(registry, 'neo.question.ask', {
-    kind: 'relay', todoId: todo.id, text: 'Review the current Codex prompt', options: [],
+  const relayPrompt = (text = 'Review the current Codex prompt', target: { todoId: string } | { session: string } = { todoId: todo.id }) => invokeOperation(registry, 'neo.question.ask', {
+    kind: 'relay', ...target, text, options: [],
   }, { source: 'mcp', sessionId: recipient, role: 'neo' });
+  const relayRefusal = async (operation: ReturnType<typeof relayPrompt>, reason: RegExp) => {
+    const relay = await operation;
+    wakes.push({ relay });
+    assert(relay.kind === 'completed');
+    assert.match((relay.value as { reason?: string }).reason ?? '', reason);
+  };
   const driverOperations = daemon.sessionManager.getOperationRegistry();
   let pauseStatus: (() => Promise<void>) | undefined;
   const replacement = { ...ref, id: 'replacement' };
@@ -351,6 +358,14 @@ try {
   assert.equal(covered?.event?.facts.wakeKey, `${initial.id}:${latestQuestion.wait}`);
   assert.equal(covered?.event?.facts.cardWaitProgress, undefined);
   assert.deepEqual(todoSessions.readNudge(todo.id)?.turnQuestionWake, covered?.event);
+  const reused = await relayPrompt('A different description of the same Codex wait');
+  wakes.push({ relay: reused });
+  assert.equal(reused.kind, 'completed');
+  assert.deepEqual(
+    (reused.value as { question?: unknown }).question,
+    store.getQuestion(cardId),
+    'a reworded relay returns the original card unchanged'
+  );
 
   resolvePrompt(9005);
   ask(9015, 'newer while covered');
@@ -393,9 +408,24 @@ try {
   edge({ type: 'active', activeFlags: ['waitingOnApproval'] });
   await until('a held reattach', async () => held.length, (count) => count > 0);
   assert.equal(statusOf(await read('reattach held')()), 'busy');
+  await relayRefusal(relayPrompt(), /^worker_status_unavailable:/);
   holdResume = false;
   for (const answer of held.splice(0)) answer();
   await until('the reattach settled', read('reattached waiting'), (value) => statusOf(value) === 'needs_you');
+  pauseStatus = async () => {
+    throw new Error('Synthetic worker status failure');
+  };
+  await relayRefusal(relayPrompt(), /^worker_status_unavailable:/);
+  const reopened = await relayPrompt();
+  wakes.push({ relay: reopened });
+  assert.equal(reopened.kind, 'completed');
+  const nextCard = (reopened.value as { question?: { id: string } }).question;
+  assert(nextCard && nextCard.id !== cardId, 'busy and failed reads keep the stage available for a new card');
+  const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
+    name: 'neo.question.answer',
+    input: { questionId: nextCard.id, answer: ['I answered in the app'] },
+  });
+  assert(answered.ok, JSON.stringify(answered));
   ask(9006, 'first in new attachment');
   const reattached = await until(
     'the first prompt in the new attachment',
@@ -583,10 +613,21 @@ try {
   edge({ type: 'idle' });
   const done = await until('turn evidence reads done', read('turn completed'), (value) => statusOf(value) === 'done');
   assert.equal(done.detail.value?.turnQuestion, undefined);
+  if (!confirmStop) {
+    await todoSessions.write('stageTurnQuestion', todo.id, questionAfterDrop, Date.now());
+    await relayRefusal(relayPrompt(), /^no_worker_question:/);
+    assert.equal(store.listQuestions(askId).filter((card) => card.state === 'open').length, 0);
+    store.settleAsk(store.getAsk(askId)!, 'done', 'The Codex turn ended.', Date.now());
+    neo.sessionWatcher.sessionNotices = [{
+      key: neoSessionKey(ref), ref, title, kind: 'needs_you', at: questionAfterDrop.at, question: questionAfterDrop,
+    }];
+    await relayRefusal(relayPrompt(undefined, { session: neoSessionKey(ref) }), /^no_worker_question:/);
+    assert.equal(store.listOpenAsks().length, 0, 'a stale session notice leaves no card or open matter');
+  }
 
   await socket.close();
   console.log(
-    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; ${raceStop ? 'the confirmed stop preserved the newer stage and reported the race' : confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'both wait-end and relay commit orders settled correctly'}.`
+    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; relay reused the open card and retried after busy and failed reads; ${raceStop ? 'the confirmed stop preserved the newer stage and reported the race' : confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'late todo and session relays were refused, and both wait-end and relay commit orders settled correctly'}.`
   );
 } finally {
   writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));
