@@ -17,7 +17,7 @@ import { runMigration393 } from '../../../../src/storage/schema/m393-neo-root-as
 import { runMigration395 } from '../../../../src/storage/schema/m395-neo-archive-holders.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 
-const root = 'neo:root';
+const root = 'neo:00000000-0000-4000-8000-000000000001';
 const holder = 'neo:holder:web';
 
 describe('Neo as one session', () => {
