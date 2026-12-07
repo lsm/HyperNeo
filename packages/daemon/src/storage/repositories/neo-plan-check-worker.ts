@@ -4,6 +4,7 @@ import { neoGoalStepId } from '../../lib/neo/goal-sink.ts';
 import {
   currentPlanAttempt,
   matchesPlanSubject,
+  recordedPlanAttempt,
   type RecordedPlanCheck,
   samePlanSteps,
   type PlanCheckScope,
@@ -176,7 +177,7 @@ class NeoPlanCheckWorker {
         const verdict = { ...attempt, outcome: check.verdict, notes: report.notes, at: report.at };
         return this.save(todoId, { attempt: verdict }, attempt.id);
       }
-      if (todo.planCheck && 'attempt' in todo.planCheck) return false;
+      if (recordedPlanAttempt(todo)) return false;
       return this.save(todoId, check);
     })();
   }

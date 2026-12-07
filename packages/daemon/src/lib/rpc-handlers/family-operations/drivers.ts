@@ -4,6 +4,7 @@ import {
   currentPlanAttempt,
   neoPackPlanFacts,
   neoPlanCheckBrief,
+  recordedPlanAttempt,
 } from '../../neo/todo-follow-up.ts';
 import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
@@ -995,7 +996,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       if (
         caller.planCheckAttempt
           ? attempt?.id !== caller.planCheckAttempt || attempt.outcome !== null
-          : attempt
+          : recordedPlanAttempt(todo)
       )
         return { reason: reject('todo_required', 'The daemon owns the current plan check.', true) };
       const packFacts = await neoPackPlanFacts(todo, facts.steps, context.neoPacks());

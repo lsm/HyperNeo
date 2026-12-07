@@ -21,4 +21,6 @@ the passing attempt.
 
 The worker proof runs the actual start operation and uses the resulting
 worker session to send the verdict through the CLI. Its daemon and model
-provider are isolated. Keep both evidence directories and their exit codes.
+provider are isolated. After a step edit, the manual start is refused before
+another worker starts, and the refusal to sign off tells Neo to wait for the
+daemon. Keep both evidence directories and their exit codes.

@@ -174,10 +174,15 @@ export function decidePlanCheck({
   };
 }
 
+export function recordedPlanAttempt({
+  planCheck,
+}: Pick<NeoTodo, 'planCheck'>): NeoPlanAttempt | undefined {
+  return planCheck && 'attempt' in planCheck ? planCheck.attempt : undefined;
+}
+
 export function currentPlanAttempt({ todo, subject }: PlanFacts): NeoPlanAttempt | undefined {
-  const check = todo.planCheck;
-  if (check && 'attempt' in check && matchesPlanSubject(check.attempt.key, subject))
-    return check.attempt;
+  const attempt = recordedPlanAttempt(todo);
+  return attempt && matchesPlanSubject(attempt.key, subject) ? attempt : undefined;
 }
 
 export function currentPlanCheck(facts: PlanFacts): boolean {
@@ -241,6 +246,8 @@ export function neoPlanRefusal(
     return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
   }
   const gap = neoLivePlanGap(facts, through);
+  if (gap === 'plan_check_missing' && recordedPlanAttempt(todo))
+    return 'plan_check_missing: Wait for the daemon to check the current steps. To retry after a transient failure, use neo.plan.recheck.';
   return gap ? `${gap}: ${LIVE_PLAN_GAPS[gap]}` : null;
 }
 
