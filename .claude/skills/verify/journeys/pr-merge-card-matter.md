@@ -12,8 +12,9 @@ The helper starts an isolated daemon on a free port, seeds a protected legacy
 card on a foreign matter with no tracking receipt. The public card projection
 provides the discard action, and the human answer operation refuses a legacy
 card without a bound head. Neo's normal retirement and attempted discard both
-refuse. A paired browser opens the legacy card, cancels the discard once, then confirms
-it. The open card disappears. The public question reader shows the human
+refuse. A paired browser shows Discard on the legacy card. A second protected
+card has no Discard control, and the discard operation refuses it. The browser
+cancels discard once on the eligible card, then confirms it. The open card disappears. The public question reader shows the human
 discard reason and no answer. Exactly one reissue notice is queued. The
 production merge decision still returns `needs_human_signoff` for the synthetic
 `human-merge` label and saved policy.

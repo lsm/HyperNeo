@@ -21,6 +21,9 @@ try {
   );
   await page.goto(`http://127.0.0.1:${port}/neo`);
   const ask = await revealAsk(page, 'ask');
+  const protectedCard = ask.locator('[data-ask-question="ordinary"]');
+  await protectedCard.getByRole('button', { name: 'Confirm note' }).waitFor();
+  assert.equal(await protectedCard.getByRole('button', { name: /discard/i }).count(), 0);
   const card = ask.locator('[data-ask-question="legacy"]');
   const discard = card.getByRole('button', { name: 'Discard misplaced card' });
   await discard.click();

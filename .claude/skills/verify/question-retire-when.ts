@@ -100,10 +100,13 @@ try {
     receipts.push({ agentDiscard });
     const retired = await rpc('neo.question.retire', { questionId: legacy.id, reason: 'Wrong matter' });
     assert.match(JSON.stringify(retired), /human_decision_required/);
-    const ordinary = store.askQuestion('ordinary', 'merge', { text: 'Need a note?', kind: 'choice', options: ['Yes'], multiple: false, noLabel: null, yesLabel: null }, at);
-    const unsupported = await rpc('neo.question.discard', { ...discardInput, questionId: ordinary.id });
-    assert.match(unsupported.reason ?? '', /discard_unsupported/);
-    assert((await rpc('neo.question.retire', { questionId: ordinary.id, reason: 'Fixture checked' })).ok);
+    const ordinary = store.askQuestion('ordinary', 'ask', { text: 'Confirm the note?', kind: 'choice', options: ['Confirm note'], multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: check }, at);
+    const ordinaryRead = await rpc('neo.question.get', { questionId: ordinary.id });
+    assert.equal(ordinaryRead.question?.state, 'open');
+    assert.equal(ordinaryRead.question?.discardAction, undefined);
+    const ordinaryInput = { ...discardInput, questionId: ordinary.id };
+    assert.match((await rpc('neo.question.discard', ordinaryInput)).reason ?? '', /discard_unsupported/);
+    assert.match((await rpc('neo.question.retire', ordinaryInput)).reason ?? '', /human_decision_required/);
 
     for (const [key, value] of Object.entries({ mergeBy: 'daemon', mergePolicy: 'ci_only', humanSignoff: ['label:human-merge'] })) {
       assert((await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: 'example/project' }, key, value })).ok);
@@ -125,6 +128,10 @@ try {
     } else {
       assert((await rpc('neo.question.discard', discardInput)).ok);
     }
+    const ordinaryOpen = await rpc('neo.question.get', { questionId: ordinary.id });
+    assert.equal(ordinaryOpen.question?.state, 'open');
+    assert.equal(ordinaryOpen.question?.answer, null);
+    assert((await rpc('neo.question.answer', { questionId: ordinary.id, answer: 'Confirm note' })).ok);
     const discardedRead = await rpc('neo.question.get', { questionId: legacy.id });
     assert.equal(discardedRead.question?.state, 'retired');
     assert.equal(discardedRead.question?.answer, null);
@@ -199,7 +206,7 @@ try {
     assert.deepEqual(accepted.question.answer, ['Merge']);
     assert.equal(accepted.question.retireWhen?.params.head, currentHead);
     assert.deepEqual(gate(), gateBefore);
-    console.log('PASS: server declares discard, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
+    console.log('PASS: Web shows discard only for the eligible card, the server refuses discard on the other protected card, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
   } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);
