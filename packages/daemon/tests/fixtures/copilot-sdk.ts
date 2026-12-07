@@ -25,7 +25,12 @@ const version = protocolFour
       ? sdkCliVersion
       : 'fixture-1';
 if (process.argv.includes('--version')) {
-  process.stdout.write(`GitHub Copilot CLI ${version}.\n`);
+  if (process.argv.includes('--failed-version-probe')) {
+    process.stderr.write('Copilot CLI failed its version check.\n');
+    process.exit(1);
+  }
+  const reportedVersion = protocolFour ? version : sdkCliVersion;
+  process.stdout.write(`GitHub Copilot CLI ${reportedVersion}.\n`);
   process.exit(0);
 }
 if (protocolFour && process.argv.includes('--no-remote')) {
