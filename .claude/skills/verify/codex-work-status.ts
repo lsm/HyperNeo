@@ -7,6 +7,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { NeoAttentionEvent } from '../../../packages/daemon/src/lib/neo/attention/decide.ts';
 import type { NeoAttentionOutcome } from '../../../packages/daemon/src/lib/neo/attention/tell.ts';
+import { neoSessionKey, type NeoSessionNotice } from '../../../packages/daemon/src/lib/neo/session-watch.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
@@ -19,6 +20,7 @@ import { createNeoOperations, createNeoService } from '../../../packages/daemon/
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv.at(-1)!);
+const watch = process.argv.includes('--watch');
 const refuseStop = process.argv.includes('--refuse-stop');
 const raceStop = process.argv.includes('--race-stop');
 const confirmStop = raceStop || process.argv.includes('--confirm-stop');
@@ -35,8 +37,8 @@ writeFileSync(
   join(run, 'rollout.jsonl'),
   `${JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'turn-1' } })}\n`
 );
-const THREAD_TIME = 1_000;
 const startedAt = Date.now();
+const THREAD_TIME = watch ? startedAt - 5 * 60_000 : 1_000;
 const state = new Database(join(codex, 'state_5.sqlite'));
 state.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT);
 CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
@@ -127,7 +129,8 @@ let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let service: ReturnType<typeof createNeoService> | undefined;
 const reads: { step: string; status?: unknown; find?: unknown }[] = [];
 const wakes: { event?: NeoAttentionEvent; outcome?: NeoAttentionOutcome; relay?: unknown }[] = [];
-try {
+const notices: NeoSessionNotice[] = [];
+async function verify() {
   app = await createDaemonApp({
     config: {
       ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }),
@@ -165,11 +168,37 @@ try {
     detail.ok ? detail.value?.status : detail.reason;
   confirmStopped = () => until('settled stopped turn', read('stop confirmed'), (value) => statusOf(value) === 'done');
 
+  const daemon = app;
+  const db = daemon.db.getDatabase();
+  const recipient = 'synthetic-neo';
+  const now = new Date().toISOString();
+  await daemon.db.createSession({
+    id: recipient,
+    title: 'Neo',
+    workspacePath: join(run, 'workspace'),
+    createdAt: now,
+    lastActiveAt: now,
+    status: 'active',
+    config: { queryMode: 'manual' },
+    metadata: {},
+  } as never);
+  new NeoRepository(db).reserveBinding({ sessionId: recipient, projectId: null, kind: 'neo' });
+  const neo = service = createNeoService(daemon.db, daemon.sessionManager, daemon.messageHub, daemon.internalEventBus);
+  const store = new NeoAskTodoRepository(db);
+  const key = neoSessionKey(ref);
+
   await until('a held connect-time resume', async () => held.length, (count) => count > 0);
   const unconfirmed = await read('resume held')();
   assert.equal(statusOf(unconfirmed), 'busy', 'an open turn with no settled live fact refuses busy');
   assert.equal(unconfirmed.detail.value?.turnQuestion, undefined);
   assert.equal(unconfirmed.row?.status, 'running', 'the listing reads running while reconciliation is pending');
+  if (watch) {
+    hub.onEvent<NeoSessionNotice>('neo.session.notice', (notice) => {
+      if (notice.key === key) notices.push(notice);
+    });
+    await neo.refreshDriverWork();
+    assert.equal(neo.sessionNotices.length, 0, 'baseline emits no notice');
+  }
 
   holdResume = false;
   for (const answer of held.splice(0)) answer();
@@ -188,23 +217,43 @@ try {
   });
   assert(initial && initial.at >= startedAt && initial.at <= Date.now(), 'at is daemon milliseconds');
 
-  const daemon = app;
-  const db = daemon.db.getDatabase();
-  const recipient = 'synthetic-neo';
-  const now = new Date().toISOString();
-  await daemon.db.createSession({
-    id: recipient,
-    title: 'Neo',
-    workspacePath: join(run, 'workspace'),
-    createdAt: now,
-    lastActiveAt: now,
-    status: 'active',
-    config: { queryMode: 'manual' },
-    metadata: {},
-  } as never);
-  new NeoRepository(db).reserveBinding({ sessionId: recipient, projectId: null, kind: 'neo' });
-  const neo = service = createNeoService(daemon.db, daemon.sessionManager, daemon.messageHub, daemon.internalEventBus);
-  const store = new NeoAskTodoRepository(db);
+  if (watch) {
+    ask(9100, 'first approval');
+    await until('first approval', read('watch A'), (value) =>
+      value.detail.value?.waitingFor === 'Approve command: first approval'
+    );
+    await neo.refreshDriverWork();
+    await until('the first watcher notice over RPC', async () => notices.length, (count) => count === 1);
+    assert.deepEqual(notices[0].question, initial);
+
+    resolvePrompt(9100);
+    ask(9101, 'second approval');
+    const next = await until('second approval', read('watch B'), (value) =>
+      value.detail.value?.waitingFor === 'Approve command: second approval'
+    );
+    const question = next.detail.value!.turnQuestion!;
+    assert.equal(question.id, initial.id);
+    assert(question.wait > initial.wait);
+    assert(next.row!.lastActivityAt > waiting.row!.lastActivityAt);
+    await neo.refreshDriverWork();
+    assert.equal(neo.sessionNotices.length, 2, 'a new wait in the same turn produces a second notice without an intervening clear');
+    await until('the second watcher notice over RPC', async () => notices.length, (count) => count === 2);
+    assert.deepEqual(notices[1].question, question);
+    await neo.refreshDriverWork();
+    assert.equal(neo.sessionNotices.length, 2, 'an unchanged wait produces no additional notice');
+
+    const relay = await invokeOperation(createOperationRegistry(createNeoOperations(neo)), 'neo.question.ask', {
+      kind: 'relay', session: key, text: 'Review the current Codex approval', options: [],
+    }, { source: 'mcp', sessionId: recipient, role: 'neo' });
+    wakes.push({ relay });
+    assert(relay.kind === 'completed');
+    const result = relay.value as { ok: boolean; question?: { id: string } };
+    assert(result.ok && result.question, JSON.stringify(result));
+    assert.equal(store.getQuestion(result.question.id)?.state, 'open');
+    await socket.close();
+    console.log(`PASS: ${notices.length} watcher notices over RPC, waits ${initial.wait} and ${question.wait}; relay opened a card.`);
+    return;
+  }
   const todoSessions = new NeoTodoSessionRepository(db);
   const askId = crypto.randomUUID();
   store.openAsk({
@@ -219,9 +268,15 @@ try {
   todoSessions.recordStartedAt(todo.id, anchor);
   store.updateTodo(todo, { state: 'doing', startedAt: anchor }, anchor);
   const registry = createOperationRegistry(createNeoOperations(neo));
-  const relayPrompt = () => invokeOperation(registry, 'neo.question.ask', {
-    kind: 'relay', todoId: todo.id, text: 'Review the current Codex prompt', options: [],
+  const relayPrompt = (text = 'Review the current Codex prompt', target: { todoId: string } | { session: string } = { todoId: todo.id }) => invokeOperation(registry, 'neo.question.ask', {
+    kind: 'relay', ...target, text, options: [],
   }, { source: 'mcp', sessionId: recipient, role: 'neo' });
+  const relayRefusal = async (operation: ReturnType<typeof relayPrompt>, reason: RegExp) => {
+    const relay = await operation;
+    wakes.push({ relay });
+    assert(relay.kind === 'completed');
+    assert.match((relay.value as { reason?: string }).reason ?? '', reason);
+  };
   const driverOperations = daemon.sessionManager.getOperationRegistry();
   let pauseStatus: (() => Promise<void>) | undefined;
   const replacement = { ...ref, id: 'replacement' };
@@ -351,6 +406,14 @@ try {
   assert.equal(covered?.event?.facts.wakeKey, `${initial.id}:${latestQuestion.wait}`);
   assert.equal(covered?.event?.facts.cardWaitProgress, undefined);
   assert.deepEqual(todoSessions.readNudge(todo.id)?.turnQuestionWake, covered?.event);
+  const reused = await relayPrompt('A different description of the same Codex wait');
+  wakes.push({ relay: reused });
+  assert.equal(reused.kind, 'completed');
+  assert.deepEqual(
+    (reused.value as { question?: unknown }).question,
+    store.getQuestion(cardId),
+    'a reworded relay returns the original card unchanged'
+  );
 
   resolvePrompt(9005);
   ask(9015, 'newer while covered');
@@ -393,9 +456,24 @@ try {
   edge({ type: 'active', activeFlags: ['waitingOnApproval'] });
   await until('a held reattach', async () => held.length, (count) => count > 0);
   assert.equal(statusOf(await read('reattach held')()), 'busy');
+  await relayRefusal(relayPrompt(), /^worker_status_unavailable:/);
   holdResume = false;
   for (const answer of held.splice(0)) answer();
   await until('the reattach settled', read('reattached waiting'), (value) => statusOf(value) === 'needs_you');
+  pauseStatus = async () => {
+    throw new Error('Synthetic worker status failure');
+  };
+  await relayRefusal(relayPrompt(), /^worker_status_unavailable:/);
+  const reopened = await relayPrompt();
+  wakes.push({ relay: reopened });
+  assert.equal(reopened.kind, 'completed');
+  const nextCard = (reopened.value as { question?: { id: string } }).question;
+  assert(nextCard && nextCard.id !== cardId, 'busy and failed reads keep the stage available for a new card');
+  const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
+    name: 'neo.question.answer',
+    input: { questionId: nextCard.id, answer: ['I answered in the app'] },
+  });
+  assert(answered.ok, JSON.stringify(answered));
   ask(9006, 'first in new attachment');
   const reattached = await until(
     'the first prompt in the new attachment',
@@ -583,13 +661,27 @@ try {
   edge({ type: 'idle' });
   const done = await until('turn evidence reads done', read('turn completed'), (value) => statusOf(value) === 'done');
   assert.equal(done.detail.value?.turnQuestion, undefined);
+  if (!confirmStop) {
+    await todoSessions.write('stageTurnQuestion', todo.id, questionAfterDrop, Date.now());
+    await relayRefusal(relayPrompt(), /^no_worker_question:/);
+    assert.equal(store.listQuestions(askId).filter((card) => card.state === 'open').length, 0);
+    store.settleAsk(store.getAsk(askId)!, 'done', 'The Codex turn ended.', Date.now());
+    neo.sessionWatcher.sessionNotices = [{
+      key: neoSessionKey(ref), ref, title, kind: 'needs_you', at: questionAfterDrop.at, question: questionAfterDrop,
+    }];
+    await relayRefusal(relayPrompt(undefined, { session: neoSessionKey(ref) }), /^no_worker_question:/);
+    assert.equal(store.listOpenAsks().length, 0, 'a stale session notice leaves no card or open matter');
+  }
 
   await socket.close();
   console.log(
-    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; ${raceStop ? 'the confirmed stop preserved the newer stage and reported the race' : confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'both wait-end and relay commit orders settled correctly'}.`
+    `PASS: ${reads.length} RPC read pairs, ${mailbox().length} distinct wakes; relay reused the open card and retried after busy and failed reads; ${raceStop ? 'the confirmed stop preserved the newer stage and reported the race' : confirmStop ? 'confirmed stop cleared the old stage before redispatch' : 'late todo and session relays were refused, and both wait-end and relay commit orders settled correctly'}.`
   );
+}
+try {
+  await verify();
 } finally {
-  writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes }, null, 2));
+  writeFileSync(join(run, 'evidence/codex-work-status.json'), JSON.stringify({ reads, traffic, wakes, notices }, null, 2));
   await service?.dispose();
   await app?.cleanup();
   peer.close();

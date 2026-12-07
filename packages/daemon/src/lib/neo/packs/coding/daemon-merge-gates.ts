@@ -39,12 +39,10 @@ const readFacts = (facts: CodingDaemonMergeFacts): Gate =>
         facts.requiredCi.count < 0
       ? { reason: { kind: 'read_failure', reason: 'head_unreadable' } }
       : { value: facts };
-const requireDaemon = (facts: Facts, policy: CodingMergePolicy): Gate =>
-  policy.mergeBy !== 'daemon'
-    ? skip('merge_by_owner')
-    : !policy.mergePolicy
-      ? skip('merge_policy_unresolved')
-      : { value: facts };
+const requireDaemon = (facts: Facts, policy: CodingMergePolicy, planReady?: true): Gate => {
+  if (!planReady && policy.mergeBy !== 'daemon') return skip('merge_by_owner');
+  return policy.mergePolicy ? { value: facts } : skip('merge_policy_unresolved');
+};
 const requireOpen = (facts: Facts): Gate =>
   facts.state === 'OPEN' && !facts.draft && facts.mergeable === 'MERGEABLE'
     ? { value: facts }
@@ -82,8 +80,9 @@ export const codingNoChecksNeedsHuman = (policy: CodingMergePolicy, count: numbe
   !(policy.mergePolicy === 'review_bot' && policy.reviewBot) &&
   !(policy.mergePolicy === 'ci_only' && policy.allowNoChecksMerge === true);
 
-const requireNoSignoff = (facts: Facts, policy: CodingMergePolicy): Gate => {
+const requireNoSignoff = (facts: Facts, policy: CodingMergePolicy, planReady?: true): Gate => {
   const signoff = codingHumanSignoff(policy.humanSignoff ?? [], facts.files, facts.labels);
+  if (planReady && signoff !== null) return { value: facts };
   return policy.mergePolicy === 'human' ||
     signoff === true ||
     codingNoChecksNeedsHuman(policy, facts.requiredCi.count)
@@ -94,15 +93,15 @@ const requireNoSignoff = (facts: Facts, policy: CodingMergePolicy): Gate => {
 };
 
 export const decideCodingDaemonMerge = (superpipe({})('coding.decide-daemon-merge') as PipelineAPI)
-  .input(['facts', 'policy'])
+  .input(['facts', 'policy', 'planReady'])
   .pipe(readFacts, 'facts', 'result:decision')
-  .pipe(requireDaemon, ['decision', 'policy'], 'result:decision')
+  .pipe(requireDaemon, ['decision', 'policy', 'planReady'], 'result:decision')
   .pipe(requireOpen, 'decision', 'result:decision')
   .pipe(requireCi, 'decision', 'result:decision')
   .pipe(requireResolved, 'decision', 'result:decision')
   .pipe(requireCommitReady, 'decision', 'result:decision')
   .pipe(requireReview, ['decision', 'policy'], 'result:decision')
-  .pipe(requireNoSignoff, ['decision', 'policy'], 'result:decision')
+  .pipe(requireNoSignoff, ['decision', 'policy', 'planReady'], 'result:decision')
   .pipe(requireCrossModelReview, ['decision', 'policy'], 'result:decision')
   .pipe(
     (facts: Facts): Gate =>
@@ -111,7 +110,11 @@ export const decideCodingDaemonMerge = (superpipe({})('coding.decide-daemon-merg
     'result:decision'
   )
   .pipe((facts: Facts): Decision => ({ kind: 'merge', head: facts.head }), 'decision', 'decision')
-  .end('decision') as (facts: CodingDaemonMergeFacts, policy: CodingMergePolicy) => Decision;
+  .end('decision') as (
+  facts: CodingDaemonMergeFacts,
+  policy: CodingMergePolicy,
+  planReady?: true
+) => Decision;
 
 export const decideCodingHumanHandoff = (
   superpipe({})('coding.decide-human-handoff') as PipelineAPI

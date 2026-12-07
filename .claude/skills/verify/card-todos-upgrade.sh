@@ -54,7 +54,7 @@ INSERT INTO neo_questions (id, ask_id, text, kind, start_todos, created_at) VALU
   ('q-start', 'ask-start', 'Start this?', 'start', '[\"waiting\"]', $NOW);
 ALTER TABLE neo_questions DROP COLUMN todos;
 CREATE VIEW neo_asks AS SELECT * FROM neo_matters;
-DELETE FROM migration_markers WHERE key IN ('migration_502', 'migration_513', 'migration_514', 'migration_524', 'migration_564', 'migration_573');"
+DELETE FROM migration_markers WHERE key IN ('migration_502', 'migration_513', 'migration_514', 'migration_524', 'migration_564', 'migration_574');"
 [ "$(sqlite3 -readonly "$DB" "SELECT count(*) FROM pragma_table_info('neo_questions') WHERE name = 'todos'")" = 0 ]
 echo "seeded legacy cards: no todos column, migration 502 marker removed"
 

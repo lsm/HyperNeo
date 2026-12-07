@@ -38,13 +38,18 @@ settled wait. Its first refresh queues one native prompt wake. Relay that wake
 at mailbox handoff through `neo.question.ask` and observe an open card. After
 two prompt boundaries between reads, refresh once. Observe just the latest
 boundary being considered and dropped as covered, with the original card and
-mailbox count unchanged.
+mailbox count unchanged. Relay the later boundary with different wording and
+observe the same card ID, text and options.
 
 Observe another boundary while the wake is held. As the signed design
 requires, the same turn still retries the stored event. Answer the card with
 `neo.question.answer` while Codex waits. With the same synced worker row,
 the next refresh sends the held event unchanged. The next status read sends
 a distinct wake for the newer boundary.
+Try relaying after the next reattach starts while its resume is held. The
+relay refuses while status reads `busy`. When the resume settles, inject
+one failed status call and observe another retryable refusal. The same stage
+can then open a new card.
 Make Neo unavailable on a later wait while the synced row shows new activity
 and the direct status still shows `needs_you`. The ladder starts a fresh
 incident. Restore Neo and interrupt once after mailbox handoff. The original
@@ -66,6 +71,11 @@ sees settled `running` and clears the stage. The relay must refuse with
 status read, commit the card through relay, then release the settled read.
 The runner must retire that card.
 
+After the Codex turn ends, relay a staged prompt for it through the todo
+route and then through a cached session notice. Both replies must be
+`no_worker_question`, with no new card. The watcher notice is seeded by the
+helper.
+
 Repeat with `--confirm-stop` and a fresh evidence directory. Codex confirms
 that the old turn is done, and the runner must clear the stage before it
 dispatches. The helper supplies the replacement worker receipt at the
@@ -79,3 +89,15 @@ outcomes and relay result. Without the due gate, Neo misses the pre-anchor wait.
 Without staging before delivery, the relay at handoff finds no staged question.
 Without stored replay, acknowledging the first card leaves the mailbox at one
 wake.
+
+## Session watcher
+
+Run the same helper with `--watch` and a fresh evidence directory. The
+watcher takes a baseline of the unassigned thread while the resume is held.
+After it settles, watch approval A emit a `neo.session.notice` over the
+daemon socket with wait 0. Resolve A and send approval B within the same turn,
+without a watcher refresh between them. The next refresh must emit one more
+notice with the same question id and a new wait. A further refresh on B must
+stay quiet. Relay the real session notice through `neo.question.ask` as Neo
+and confirm the card opens. The helper records both socket notices and the
+relay result in `codex-work-status.json`.

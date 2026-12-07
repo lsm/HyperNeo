@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 
-export const runMigration573 = (superpipe({})('database.migrate.matter-columns') as PipelineAPI)
+export const runMigration574 = (superpipe({})('database.migrate.matter-columns') as PipelineAPI)
   .input(['db'])
   .pipe(
     (db: Database) => {
