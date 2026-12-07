@@ -282,11 +282,33 @@ mod tests {
 
 	#[test]
 	fn the_address_becomes_the_server_origin() {
-		let (url, code) = join_target(" neo.example.ts.net/settings ", " ABC123 ").unwrap();
+		let (url, join) = join_target(" neo.example.ts.net/settings ", " ABC123 ").unwrap();
 		assert_eq!(url.as_str(), "https://neo.example.ts.net/");
-		assert_eq!(code, "ABC123");
+		assert_eq!(join, Join::Code("ABC123".into()));
 		let (url, _) = join_target("http://100.64.0.9:9283/x?y", "ABC123").unwrap();
 		assert_eq!(url.as_str(), "http://100.64.0.9:9283/");
+	}
+
+	#[test]
+	fn a_ticket_link_carries_its_own_address() {
+		let link = "hyperneo://pair2?v=2&t=TICKET-abcdefghijklmnop&a=https%3A%2F%2Fneo.example.ts.net%2Fx";
+		for (address, code) in [("", link), (link, ""), ("https://other.example", link)] {
+			let (url, join) = join_target(address, code).unwrap();
+			assert_eq!(url.as_str(), "https://neo.example.ts.net/");
+			assert_eq!(join, Join::Ticket("TICKET-abcdefghijklmnop".into()));
+		}
+		assert!(join_target("", "hyperneo://pair2?v=3&t=TICKET-abcdefghijklmnop&a=https%3A%2F%2Fa").is_err());
+		assert!(join_target("", "hyperneo://pair2?v=2&a=https%3A%2F%2Fa").is_err());
+		assert!(join_target("", "hyperneo://pair2?v=2&t=TICKET-abcdefghijklmnop").is_err());
+	}
+
+	#[test]
+	fn a_ticket_refusal_says_what_the_owner_did() {
+		let forbidden = reqwest::StatusCode::FORBIDDEN;
+		assert!(refusal(forbidden, Some("ticket_unusable"), None).contains("link"));
+		assert!(refusal(forbidden, Some("denied"), None).contains("declined"));
+		assert!(refusal(forbidden, Some("expired"), None).contains("expired"));
+		assert!(refusal(reqwest::StatusCode::NOT_FOUND, Some("not_found"), None).contains("pairing code instead"));
 	}
 
 	#[test]
@@ -314,10 +336,21 @@ mod tests {
 		let code = std::env::var("VERIFY_JOIN_CODE").unwrap();
 		assert!(join_target(&address, "").is_err());
 		let (server, code) = join_target(&address, &code).unwrap();
-		let joined = redeem(&server, &code).await.unwrap();
+		let joined = join(&server, &code).await.unwrap();
 		remember(&store_path().unwrap(), &joined).unwrap();
-		let reused = redeem(&server, &code).await.unwrap_err();
+		let reused = join(&server, &code).await.unwrap_err();
 		assert!(reused.contains("not accepted"), "{reused}");
+	}
+
+	#[tokio::test]
+	#[ignore = "needs a live daemon and its owner's Allow; run by .claude/skills/verify/desktop-join.sh"]
+	async fn joins_a_live_daemon_with_a_ticket_link() {
+		let link = std::env::var("VERIFY_JOIN_LINK").unwrap();
+		let (server, ticket) = join_target("", &link).unwrap();
+		let joined = join(&server, &ticket).await.unwrap();
+		remember(&store_path().unwrap(), &joined).unwrap();
+		let reused = join(&server, &ticket).await.unwrap_err();
+		assert!(reused.contains("already used"), "{reused}");
 	}
 
 	#[test]
@@ -338,5 +371,18 @@ mod tests {
 			let mode = std::fs::metadata(&path).unwrap().permissions().mode();
 			assert_eq!(mode & 0o777, 0o600);
 		}
+	}
+
+	#[test]
+	fn a_switched_server_is_the_one_the_next_launch_opens() {
+		let dir = tempfile::tempdir().unwrap();
+		let path = dir.path().join("servers.json");
+		remember(&path, &server("https://a/", "d1")).unwrap();
+		remember(&path, &server("https://b/", "d2")).unwrap();
+		assert_eq!(joined_servers(&path).len(), 2);
+		assert_eq!(switch_to(&path, "https://a/"), Some(server("https://a/", "d1")));
+		assert_eq!(last_joined(&path), Some(server("https://a/", "d1")));
+		assert_eq!(switch_to(&path, "https://gone/"), None);
+		assert_eq!(last_joined(&path), Some(server("https://a/", "d1")));
 	}
 }
