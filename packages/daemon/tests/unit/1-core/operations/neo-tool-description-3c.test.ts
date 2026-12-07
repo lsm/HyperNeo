@@ -6,6 +6,10 @@ import type { SessionManager } from '../../../../src/lib/session/session-manager
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { describeOperationDefinition } from '../../../../src/lib/operations/discovery.ts';
+import {
+  NEO_RESIDENT_FAMILIES,
+  residentToolDescription,
+} from '../../../../src/lib/operations/resident-tools.ts';
 import { createNeoService, createNeoOperations } from '../../helpers/neo-service.ts';
 import { createTestDb } from '../../../helpers/database.ts';
 const moved = [
@@ -119,6 +123,17 @@ test.each(moved)('$name is loaded verbatim from the prompts package', ({ file, n
   const source = readFileSync(new URL(`../../../../src/lib/neo/${file}`, import.meta.url), 'utf8');
   expect(source).toContain(`description: neoToolDescription('${name}')`);
   expect(source).not.toContain(text);
+});
+
+test('the neo_todo edit signature shows real fields and hides the forbidden hold and wait', () => {
+  const family = NEO_RESIDENT_FAMILIES.find(({ name }) => name === 'neo_todo')!;
+  const heading = residentToolDescription(family, registry)
+    .split('\n')
+    .find((line) => line.startsWith('### edit '))!;
+  expect(heading).toContain('### edit {todoId: string, title?: string');
+  expect(heading).not.toContain('hold?');
+  expect(heading).not.toContain('wait?');
+  expect(heading).not.toContain(': any');
 });
 
 test('todo tools no longer promise cards the daemon stopped writing', () => {

@@ -137,6 +137,7 @@ type JsonSchemaNode = {
   items?: JsonSchemaNode;
   properties?: Record<string, JsonSchemaNode>;
   required?: string[];
+  not?: object;
 };
 
 function signatureType(node: JsonSchemaNode, compact = false): string {
@@ -178,6 +179,7 @@ function signatureType(node: JsonSchemaNode, compact = false): string {
 function signatureFields(node: JsonSchemaNode, compact = false): string {
   const required = new Set(node.required ?? []);
   return Object.entries(node.properties ?? {})
+    .filter(([, child]) => !(child.not && Object.keys(child.not).length === 0))
     .map(
       ([field, child]) =>
         `${field}${required.has(field) ? '' : '?'}${compact && child.type === 'string' && !child.enum && child.const === undefined ? '' : `${compact ? ':' : ': '}${signatureType(child, compact)}`}`
