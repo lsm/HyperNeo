@@ -347,6 +347,7 @@ async fn needs_local_sign_in<R: Runtime>(
 ) -> bool {
 	// WebKit's URL-scoped lookup compares DNS domains, which IP addresses lack.
 	let Ok(cookies) = window.cookies() else {
+		log::warn!("Skipping local sign-in fallback because the webview cookies could not be read");
 		return false;
 	};
 	let Some(cookie) = cookies.iter().find(|cookie| {
@@ -357,14 +358,26 @@ async fn needs_local_sign_in<R: Runtime>(
 		return true;
 	};
 	let Ok(target) = daemon.join("/ws") else {
+		log::warn!("Skipping local sign-in fallback because the daemon probe URL is invalid");
 		return false;
 	};
-	client
+	let probe = client
 		.get(target)
 		.header(reqwest::header::COOKIE, format!("{}={}", cookie.name(), cookie.value()))
 		.send()
-		.await
-		.is_ok_and(|response| response.status() == reqwest::StatusCode::UNAUTHORIZED)
+		.await;
+	match probe.map(|response| response.status()) {
+		Ok(reqwest::StatusCode::UNAUTHORIZED) => true,
+		Ok(reqwest::StatusCode::NO_CONTENT) => false,
+		Ok(status) => {
+			log::warn!("Keeping the stored device cookie after the sign-in probe returned {status}");
+			false
+		}
+		Err(_) => {
+			log::warn!("Keeping the stored device cookie because the sign-in probe failed");
+			false
+		}
+	}
 }
 
 fn authorize_local_device<R: Runtime>(window: &tauri::WebviewWindow<R>, settings: &DesktopSettings) {
@@ -399,6 +412,9 @@ async fn navigate<R: Runtime>(
 			.no_proxy()
 			.redirect(reqwest::redirect::Policy::none())
 			.build()
+			.inspect_err(|_| {
+				log::warn!("Skipping local sign-in because the daemon probe client could not be created");
+			})
 			.ok(),
 		_ => None,
 	};
