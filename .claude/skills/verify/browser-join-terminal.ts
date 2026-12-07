@@ -87,7 +87,8 @@ try {
     assert(!cancelled.out.includes('Phone fixture'));
     assert.deepEqual(await complete(safari), { ok: false, reason: 'not_approved' });
 
-    const approved = await cli(`2\n${safari.matchCode}\n`, 'approve');
+    const letters = safari.matchCode.toLowerCase();
+    const approved = await cli(`2\n${letters.slice(0, 2)}-${letters.slice(2)}\n`, 'approve');
     evidence.approvedExit = approved.exit;
     assert.equal(approved.exit, 0);
     assert.match(approved.out, /Browser join approved/);
@@ -107,6 +108,12 @@ try {
       socket.close();
     }
     evidence.joinedWebSocket = true;
+
+    const malformed = await cli('invalid input\n', 'approve');
+    evidence.malformedExit = malformed.exit;
+    assert.equal(malformed.exit, 1);
+    assert.deepEqual(await complete(firefox), { ok: false, reason: 'not_approved' });
+    assert.match(malformed.error, /No approval was submitted/);
 
     const wrong = firefox.matchCode === 'BBBB' ? 'CCCC' : 'BBBB';
     const denied = await cli(`${wrong}\n`, 'approve');
