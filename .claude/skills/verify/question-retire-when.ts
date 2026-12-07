@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
+import { NEO_BUTTON_ONLY } from '../../../packages/daemon/src/lib/neo/button-only-card.ts';
 import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -71,6 +73,40 @@ try {
     headers: { authorization: `Bearer ${await readLocalCredential()}` },
   } as unknown as string[]);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
+  if (process.argv.includes('--merge-card')) {
+    const url = 'https://github.com/example/project/pull/78';
+    const head = 'a'.repeat(40);
+    const retireWhen = { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } };
+    store.openAsk({ id: 'merge', sessionId: owner, projectId: null, originMessageId: null, title: 'Merge the project change', request: 'Track the pull request', createdAt: at });
+    const tracked = store.addTodo('tracked', 'merge', { title: 'Track project change', doneWhen: 'Merged', check: retireWhen, instruction: null, named: null }, at);
+    const tracking = new CodingTodoPrRepository(db);
+    const pr = { url, head, state: 'OPEN', checks: 'passing', review: 'approved', title: 'Project change', blockers: [] } as const;
+    tracking.record(tracked.id, [{ ...pr, blockers: [] }], at);
+    const input = { askId: 'ask', kind: 'choice', text: 'Merge project change?', options: ['Merge'], buttonOnly: true, retireWhen };
+
+    const legacy = store.askQuestion('legacy', 'ask', { text: input.text, kind: 'choice', options: input.options, multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: { ...retireWhen, params: { urls: [url] } } }, at);
+    const retired = await rpc('neo.question.retire', { questionId: legacy.id, reason: 'Wrong matter' });
+    assert.match(JSON.stringify(retired), /human_decision_required/);
+    const discarded = await rpc('neo.question.discard', { questionId: legacy.id, reason: 'Wrong matter' });
+    const discardedRead = await rpc('neo.question.get', { questionId: legacy.id });
+
+    const noTodo = await rpc('neo.question.ask', input);
+    if (noTodo.question) store.retireQuestion(noTodo.question, 'Synthetic first case', null, at);
+    const foreignTodo = await rpc('neo.question.ask', { ...input, todoId: waiting.id });
+    if (foreignTodo.question) store.retireQuestion(foreignTodo.question, 'Synthetic second case', null, at);
+    const wrongHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'b'.repeat(40) } } });
+    assert.equal(noTodo.question?.askId, 'merge', 'a foreign askId without a todo cannot determine the card matter');
+    assert.equal(noTodo.question?.todoId, tracked.id);
+    assert.equal(foreignTodo.question?.askId, 'merge', 'a foreign askId and todoId cannot determine the card matter');
+    assert.equal(foreignTodo.question?.todoId, tracked.id);
+    assert.match(wrongHead.reason ?? '', /merge_card_untracked/);
+    assert.equal(discarded.ok, true);
+    assert.equal(discardedRead.question?.state, 'retired');
+    assert.equal(discardedRead.question?.answer, null);
+    assert.equal(discardedRead.question?.answeredAt, null);
+    assert.match(discardedRead.question?.retiredReason ?? '', /Discarded by the human.*Wrong matter/);
+    console.log('PASS: two foreign scopes corrected, one wrong head refused, one protected card discarded without an answer.');
+  } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);
   assert.match(JSON.stringify(invalid), /retireWhen is required without a linked todo/);
@@ -149,6 +185,7 @@ try {
   receipts.push({ beforeCard, afterCard, releasedTodo: store.getTodo(waiting.id), neoNotice: notices()[0].payload, isolatedPort: app.server.port });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ passed: true, receipts, limits: 'Real isolated daemon, pack sweep and WebSocket operation receipts. No browser layout, provider, model or live database.' }, null, 2));
   console.log('PASS: the real operation door rejects unchecked unlinked cards; unmet facts keep the hold; passed facts atomically retire with evidence, release the hold and enqueue one Neo line; enqueue failure rolls back and a later sweep recovers.');
+  }
 } finally {
   ws?.close();
   await app?.cleanup();
