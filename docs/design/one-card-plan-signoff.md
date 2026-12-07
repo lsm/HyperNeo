@@ -93,13 +93,25 @@ A new gate `requirePlanConsent` in `decideCodingDaemonMerge`
 `consentNeeded` is true, whatever the repository's merge policy. Today a repository with
 no human sign-off rule would merge a design PR as soon as the bot approves; the hold stops
 that. It skips with `plan_consent_required` until `neoPlanConsent` answers `consented` for
-the PR's head. It replaces `requireNoSignoff` for these PRs only; other PRs keep today's
-gates.
+the PR's head. It is added; no existing gate is removed or replaced.
+
+Consent satisfies only the human sign-off that `requireNoSignoff` asks for by path or
+label. Every other gate keeps its meaning:
+
+| Repository policy | What the card says | Who merges |
+|---|---|---|
+| `mergeBy: daemon`, `mergePolicy` `review_bot` or `ci_only`, required checks present | "Sign: the daemon merges and these steps start" | the daemon sweep |
+| `mergePolicy: human`, `mergeBy` not `daemon`, or no required checks without `allowNoChecksMerge` (`codingNoChecksNeedsHuman`) | "Sign: then merge the PR yourself; these steps start after it merges" | the human, as today |
+
+The pack picks the row from the same policy the sweep reads, so a card never promises a
+daemon merge the sweep would refuse. In the second row `decideCodingHumanHandoff` keeps
+sending its manual-merge note, and the steps still start only through the consent below.
 
 ### 1. Design ready means every other prerequisite passes
 
-The pack runs the same merge decision with the consent gate treated as passed, in the
-same order, after the same sweep admission (`packs/coding/daemon-merge-sweep.ts`): open,
+The pack runs the same merge decision with the consent gate treated as passed (and, for
+the second policy row, with `requireDaemon` and the human-merge checks treated as the
+human's), in the same order, after the same sweep admission (`packs/coding/daemon-merge-sweep.ts`): open,
 CI, resolved threads, commit readiness, review bot at head, cross-model review, linked
 issue. Only a `merge` result is `ready`, with `revision` the head that result names. Any
 other result is the reason. This is one pipeline with one flag input, not a second copy
@@ -125,11 +137,13 @@ todo it returns:
 The attempt is recorded once, in `neo_todos.plan_check_json`, which today holds only a
 pass (`neo-plan-check-worker.ts`). It becomes:
 
-`{ attempt: { key, session, startedAt, nudgedAt, outcome, notes, at } }`
+`{ attempt: { id, n, key, session, startedAt, nudgedAt, outcome, notes, at } }`
 
+- `id` is a fresh id per attempt; `n` counts attempts for the same `key`.
 - `key` is `revision + fingerprint`.
-- `outcome` is `null` while running, then `pass`, `fail` or `silent`.
-- `notes` is the checker's text for a fail.
+- `session` is null until the checker session is known.
+- `outcome` is `null` while running, then `pass`, `fail`, `silent` or `start_failed`.
+- `notes` is the checker's text for a fail, or the start error.
 
 A new pipeline `neo.plan.check` in the todo runner decides with a pure
 `planNeoCheckAttempt(facts)`:
@@ -138,15 +152,19 @@ A new pipeline `neo.plan.check` in the todo runner decides with a pure
 |---|---|
 | not ready, or no steps | nothing |
 | no attempt, or its `key` is stale | start |
+| attempt has no session, started before a restart | adopt or start (below) |
 | attempt running, the checker's turn is live | nothing |
 | attempt running, turn ended, no verdict, not nudged | nudge once |
 | attempt running, turn ended again or session gone | record `silent` |
 | outcome recorded | nothing |
 
-Start is idempotent. The work session's idempotency key is derived from the todo id and
-`key`, and the attempt row is written in the same transaction that records the start
-receipt. After a daemon restart the runner reads the attempt and the session's status;
-it never starts a second checker for the same `key`. The checker starts through the same
+Spawning a session cannot share a database transaction, so start is two writes around
+the effect. First the attempt row is written with `session: null`. Then `work.start`
+runs; it records the session with role `check` on the todo (`neo_todo_sessions`) as part
+of the start. Then the attempt row gets the session. After a crash between the two, the
+runner adopts a `check` session on this todo started after `startedAt`; only when there is
+none does it start one, under the same attempt id. So there is at most one live checker
+per attempt. A start that returns an error records `start_failed`. The checker starts through the same
 `work.start` path with role `check`, the existing brief (`neoPlanCheckBrief` with pack
 `planFacts`) and the existing model rule (`decidePlanCheck`).
 
@@ -154,8 +172,14 @@ Verdicts arrive through `message.send` with `check`, as today. `neo.workerQuesti
 (`service.ts`) today records only `pass`; it records `fail` too, with the report text as
 `notes`, and only from the attempt's session for the current `key`.
 
-A terminal `fail` or `silent` wakes Neo once, through the owner reasons above. No new
-attempt starts until the revision or the fingerprint changes, which Neo's step fix does.
+A terminal outcome wakes Neo once, through the owner reasons above. The runner never
+retries on its own, so a failing model cannot loop. Two paths lead to a new attempt:
+
+- the revision or the fingerprint changes, which Neo's step fix does;
+- `neo.plan.recheck {todoId, reason}`, for a transient failure (crash, model unavailable,
+  lost delivery). It is allowed only when the current attempt is terminal and refused
+  while one is running, so one attempt stays live. It writes a new attempt with `n + 1`
+  and the reason, so every retry is on record.
 
 ### 4. The daemon posts one button-only card
 
@@ -164,19 +188,24 @@ the steps are live and the attempt for `R` and the fingerprint passed. Neo does 
 it:
 
 - cause `plan-signoff`, `todoId` the plan todo, `todos` the step ids;
-- text built from facts: the step titles in order, and what the answer does ("Sign: the
-  design merges and these steps start"); the pack adds its own line and link through
-  `planFacts`;
+- text built from facts: the step titles in order, and what the answer does (the policy
+  row in phase 0); the pack adds its own line and link through `planFacts`;
+- `document`, the card's existing full-detail field: every step's title, instruction,
+  done-when, check and dependencies, rendered from the same rows the fingerprint hashes,
+  plus the pack's link to the design at revision `R`. It is written once with the card,
+  so the human reads exactly what the checker checked and what the signature covers;
 - one option, as today's sign-off card has.
 
 The card stores its binding in a new `neo_questions.subject_json` column,
 `{ revision, fingerprint }`. The migration adds the column only.
 
-The card is button-only. `buttonOnlyCard` covers cause `plan-signoff`, so
-`neo.question.recordReply` refuses it and `neo.question.retire` already refuses it. A
-button answer is recorded only through `neo.question.answer` from the local web UI with
-`answeredBy: 'button'`. `neoPlanRefusal` and `neoPlanConsent` require
-`answeredBy === 'button'` for a card with a subject.
+A card with a subject is button-only. `buttonOnlyCard` covers `plan-signoff` cards that
+have a subject, so `neo.question.recordReply` refuses them; `neo.question.retire` already
+refuses every `plan-signoff` card. A button answer is recorded only through
+`neo.question.answer` from the local web UI with `answeredBy: 'button'`.
+`neoPlanRefusal` and `neoPlanConsent` require `answeredBy === 'button'` only for a card
+with a subject. Cards without one, open or answered, are the ones Neo wrote before this
+change; they keep today's rules unchanged, so no existing card needs migrating.
 
 `planNeoQuestionPrune` (`todo-start-gate.ts`) retires an open card when its revision or
 fingerprint is stale. `neo.question.ask` refuses a button-only card that names a plan
@@ -189,15 +218,27 @@ The consent gate calls `neoPlanConsent` in every merge attempt, with the head th
 read. So an answered card stops counting the moment the todo is removed, a step changes,
 the check goes stale or the head moves; pruning is not needed to revoke it.
 
-The race boundary is the merge call. The attempt reads the plan facts and the head, decides,
-and merges with `--match-head-commit` (`daemon-merge-attempt.ts`). A new head after the read
-fails that call. A step edit between the read and the merge is not covered; the card keeps
-the signed step ids and fingerprint, so the record shows exactly what was signed, and the
-edit is an ordinary step edit after merge.
+Two fences keep the signed plan the one that runs:
 
-After the merge, the `pr_merged` check passes, `neoPlanRefusal` finds the steps, the
-current check and the button signature, the plan todo is done, and the steps start
-through the existing start gate. Nothing after the signature needs Neo or the human.
+- **The design.** The merge uses `--match-head-commit` with the revision consent named
+  (`daemon-merge-attempt.ts`), so only the signed design can merge.
+- **The steps.** A step starts only after the plan todo is done, and `neoPlanRefusal`
+  finishes the plan todo only when the live steps hash to the fingerprint on the
+  button-answered card. `recompute` (`storage/repositories/neo-todo-runner-state.ts`)
+  reads the steps and commits done in one synchronous pipeline with no await between
+  them, so no step edit can land in between. The start gate checks the same
+  fingerprint again before each step starts, until the first step has started.
+
+So a step edit after consent, even one that lands between the consent read and the
+merge, never starts unsigned work. If it lands before the plan todo is done, the plan
+stays open with `plan_signoff_missing`, the check and card run again for the new
+fingerprint, and the human signs the steps again; the merged design is unaffected. On a
+failed or retried merge, the gate reads consent again from scratch.
+
+Without such an edit, after the merge the `pr_merged` check passes, `neoPlanRefusal` finds
+the steps, the current check and the button signature, the plan todo is done, and the
+steps start through the existing start gate. Nothing after the signature needs Neo or the
+human.
 
 ## Limits
 
@@ -205,6 +246,7 @@ through the existing start gate. Nothing after the signature needs Neo or the hu
   head needs a new check and card. The daemon merges right after the answer, so this is
   rare.
 - A non-plan PR that needs human sign-off keeps today's path.
+- In the second policy row the human still merges by hand after signing; the card says so.
 
 ## Slices
 
@@ -214,7 +256,7 @@ production, so knip passes without unwired code, and no rollout flag is needed.
 1. Owner: plan gaps before `no_worker` (`attention/owner.ts`). It only changes the reason
    Neo is told.
 2. Bindings: the steps fingerprint and the pack revision on checks and cards; `fail`
-   verdicts recorded; plan sign-off cards button-only. It tightens today's gate and keeps
+   verdicts recorded; sign-off cards with a subject button-only. It tightens today's gate and keeps
    today's order.
 3. Checker: `neo.plan.check` with the durable attempt, nudge, and `fail`/`silent` wake.
    The daemon starts the checker instead of Neo, still in today's order.
