@@ -229,6 +229,15 @@ try {
   }, caller);
   observed.card = card;
   assert(card.kind === 'completed' && (card.value as { ok: boolean }).ok, JSON.stringify(card));
+  const failedAfterPass = await send(result.value.ref.id, ['step'], 'fail');
+  observed.failedAfterPass = failedAfterPass;
+  assert(failedAfterPass.kind === 'completed' && (failedAfterPass.value as { kind: string }).kind === 'accepted');
+  const retryCard = await invokeOperation(registry, 'neo.question.ask', {
+    askId: 'ask', kind: 'choice', todoId: 'plan', todos: ['step'], signoff: true,
+    text: 'Approve the cache expiry step?', options: ['Approve'],
+  }, caller);
+  observed.cardAfterFail = retryCard;
+  assert(retryCard.kind === 'completed' && (retryCard.value as { reason?: string }).reason?.startsWith('plan_check_missing'), JSON.stringify(retryCard));
   console.log(`PASS: three report paths; ${rejected.length} refusal reasons; fail delivered without a passing check; sign-off card opened`);
 } catch (error) {
   observed.error = String(error);
