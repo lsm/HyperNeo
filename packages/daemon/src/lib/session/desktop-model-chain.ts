@@ -22,6 +22,8 @@ import { pickCatalogModel } from './new-session-model.ts';
 import { desktopThinkingLevelRefusal } from './desktop-thinking-level.ts';
 
 const log = new Logger('desktop-model-list');
+const catalogNotLoaded =
+  'The model catalog is not loaded yet, so no model in the desktop-control model list can be checked. Try again shortly.';
 
 export class DesktopModelsExhaustedError extends Error {}
 
@@ -133,6 +135,29 @@ export interface DesktopModelSelection {
   selected: FallbackModelEntry;
 }
 
+interface DesktopModelRequest {
+  model: string;
+  provider?: string;
+}
+
+export function pickDesktopEntry(
+  entries: readonly FallbackModelEntry[],
+  requested: DesktopModelRequest
+): { value: FallbackModelEntry } | { reason: string } {
+  const matches = entries.filter(
+    (entry) =>
+      entry.model === requested.model &&
+      (requested.provider === undefined || entry.provider === requested.provider)
+  );
+  const [value] = matches;
+  if (matches.length === 1 && value) return { value };
+  const name = requested.provider ? `${requested.provider}/${requested.model}` : requested.model;
+  const choices = entries.map((entry) => `${entry.provider}/${entry.model}`).join(', ');
+  return {
+    reason: `desktop_model_not_in_list: ${name} must match one entry in the desktop-control model list (${choices || 'empty'}).`,
+  };
+}
+
 async function readCatalog(sources: DesktopModelSources): Promise<ModelInfo[]> {
   try {
     return await sources.catalog();
@@ -158,17 +183,48 @@ function buildChain(
   return desktopControlChain(entries, models, endpoints ?? [], (id) => sources.provider(id));
 }
 
+function pick(
+  chain: FallbackModelEntry[],
+  entries: readonly FallbackModelEntry[],
+  models: ModelInfo[],
+  requested: DesktopModelRequest | undefined
+): DesktopModelSelection | undefined {
+  if (!requested) return;
+  const result = pickDesktopEntry(entries, requested);
+  if ('reason' in result) throw new DesktopModelsExhaustedError(result.reason);
+  const { model, provider } = result.value;
+  if (!models.length)
+    throw new DesktopModelsExhaustedError(`Cannot check ${provider}/${model}. ${catalogNotLoaded}`);
+  const canonical = pickCatalogModel(models, model, provider);
+  const selected = chain.find(
+    (entry) => entry.provider === provider && entry.model === canonical?.id
+  );
+  if (!selected)
+    throw new DesktopModelsExhaustedError(
+      `${provider}/${model} in the desktop-control model list cannot see screenshots and use tools here.`
+    );
+  return { selected, chain: [selected, ...chain.filter((entry) => entry !== selected)] };
+}
+
 async function firstRunnable(
   chain: FallbackModelEntry[],
   models: ModelInfo[],
-  sources: DesktopModelSources
+  sources: DesktopModelSources,
+  picked: DesktopModelSelection | undefined
 ): Promise<DesktopModelSelection> {
+  if (picked) {
+    const { selected } = picked;
+    if (await canRun(selected, models, sources.provider(selected.provider))) return picked;
+    throw new DesktopModelsExhaustedError(
+      `${selected.provider}/${selected.model} in the desktop-control model list is unavailable right now.`
+    );
+  }
   for (const entry of chain)
     if (await canRun(entry, models, sources.provider(entry.provider)))
       return { chain, selected: entry };
   throw new DesktopModelsExhaustedError(
     !models.length
-      ? 'The model catalog is not loaded yet, so no model in the desktop-control model list can be checked. Try again shortly.'
+      ? catalogNotLoaded
       : chain.length
         ? 'No model in the desktop-control model list is available right now.'
         : 'No model in the desktop-control model list can see screenshots and use tools here.'
@@ -195,13 +251,15 @@ export async function canSwitchToDesktopModel(
 export const selectDesktopControlModel = (
   superpipe({})('select-desktop-control-model') as PipelineAPI
 )
-  .input(['entries', 'endpoints', 'sources'])
+  .input(['entries', 'endpoints', 'sources', 'requested'])
   .pipe(warnStoredDesktopThinkingLevels, 'entries')
   .pipe(readCatalog, 'sources', 'models')
   .pipe(buildChain, ['entries', 'endpoints', 'models', 'sources'], 'chain')
-  .pipe(firstRunnable, ['chain', 'models', 'sources'], 'selection')
+  .pipe(pick, ['chain', 'entries', 'models', 'requested'], 'picked')
+  .pipe(firstRunnable, ['chain', 'models', 'sources', 'picked'], 'selection')
   .endAsync('selection') as (
   entries: readonly FallbackModelEntry[],
   endpoints: readonly CustomEndpointConfig[] | undefined,
-  sources: DesktopModelSources
+  sources: DesktopModelSources,
+  requested?: DesktopModelRequest
 ) => Promise<DesktopModelSelection>;

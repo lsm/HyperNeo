@@ -136,7 +136,10 @@ Today `readActiveCodexTurn` returns `null` both for no open turn and for a
 failed read. That becomes the explicit `unknown`, which never falls back to
 raw recency. For a thread whose rollout is not `closed`, the first match wins:
 
-1. Rollout `unknown`: `busy`.
+1. Rollout `unknown`: a fresh live fact settled by a resume with no
+   reconciliation pending decides (`needs_you` if waiting, `running` if
+   active, `done` if idle). Otherwise `busy`. A missing or unreadable rollout
+   then cannot hold a thread at `busy` once the observer settles it.
 2. `T` is a fresh terminal turn: `done`.
 3. Fresh live fact for `T`, waiting, settled by a resume with no
    reconciliation pending: `needs_you`.
