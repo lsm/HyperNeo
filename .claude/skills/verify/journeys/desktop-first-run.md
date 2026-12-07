@@ -25,4 +25,9 @@ link is no longer available. Reopening the window shows Neo signed in with
 the original owner device. Use the helper's PID to select each window and enter `pass` only after
 observing the expected screen.
 
+To reproduce a returning device authentication failure without screenshots, run
+the same helper with `--headless`. It launches the native app twice and checks
+that the first launch creates one human owner and the second authenticates as
+that device. The headless run leaves the two visual checkpoints for a separate run.
+
 This journey covers a debug build attaching to an isolated daemon on macOS.

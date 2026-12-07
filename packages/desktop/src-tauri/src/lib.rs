@@ -382,8 +382,13 @@ async fn navigate<R: Runtime>(
 				return;
 			}
 			if parsed.host_str() == Some(LOCAL_DAEMON_HOST) {
-				let already_paired = window.cookies_for_url(parsed.clone()).is_ok_and(|cookies| {
-					cookies.iter().any(|cookie| cookie.name() == DEVICE_COOKIE)
+				// WebKit's URL-scoped lookup compares DNS domains, which IP addresses lack.
+				let already_paired = window.cookies().is_ok_and(|cookies| {
+					cookies.iter().any(|cookie| {
+						cookie.name() == DEVICE_COOKIE
+							&& cookie.domain() == Some(LOCAL_DAEMON_HOST)
+							&& cookie.path() == Some("/")
+					})
 				});
 				if !already_paired {
 					authorize_local_device(window, settings);
