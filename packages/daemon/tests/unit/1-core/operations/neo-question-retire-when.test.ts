@@ -1,4 +1,5 @@
 import { NEO_GOAL_CONFIRM } from '../../../../src/lib/neo/button-only-card.ts';
+import { NEO_PLAN_DESIGN_SCOPE } from '../../../../src/lib/neo/plan-design-scope.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { createTodoCheckPacks } from '../../helpers/todo-check-packs.ts';
 import { expect, test } from 'bun:test';
@@ -209,6 +210,33 @@ test('neo.question.retire-when keeps a goal confirmation open even when its chec
         noLabel: null,
         yesLabel: null,
         cause: NEO_GOAL_CONFIRM,
+        retireWhen: f.check,
+      },
+      2
+    );
+    expect(await f.retire(card, null, 3)).toBeNull();
+    expect(f.store.getQuestion(card.id)?.state).toBe('open');
+    expect(f.notes).toEqual([]);
+  } finally {
+    f.db.close();
+  }
+});
+
+test('neo.question.retire-when keeps a design-scope card open while its plan check passes', async () => {
+  const f = fixture();
+  try {
+    const card = f.store.askQuestion(
+      'scope',
+      'ask',
+      {
+        text: 'Stop plan "Work" at its design?',
+        kind: 'choice',
+        options: ['Stop at the design'],
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todoId: 'todo',
+        cause: NEO_PLAN_DESIGN_SCOPE,
         retireWhen: f.check,
       },
       2
