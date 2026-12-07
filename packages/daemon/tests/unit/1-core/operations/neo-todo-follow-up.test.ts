@@ -9,7 +9,7 @@ import {
   neoPlanRefusal,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
 import type { NeoTodoJudgement } from '../../../../src/lib/neo/pack-contract.ts';
-import { planNeoTodoEdit } from '../../../../src/lib/neo/todo-operations.ts';
+import { NeoTodoDraftSchema, planNeoTodoEdit } from '../../../../src/lib/neo/todo-operations.ts';
 import {
   NEO_PLAN_DESIGN_SCOPE,
   neoDesignScopeCard,
@@ -356,6 +356,18 @@ describe('plans recorded before delivery scope existed', () => {
       neoRecordedPlanFacts(todo, h.store.listTodos(h.ask.id), []);
     expect(neoPlanCompletion(facts(design), evidence)).toEqual({ reason: null });
     expect(neoPlanCompletion(facts(build), evidence).reason).toContain('plan_steps_missing');
+  });
+
+  test('a new plan cannot be created design-only without the human press', () => {
+    const h = setup();
+    expect(NeoTodoDraftSchema.shape).not.toHaveProperty('deliveryScope');
+    const plan = h.store.addTodo(
+      'todo-new-plan',
+      h.ask.id,
+      { ...draft, title: 'Design', plan: true },
+      2
+    );
+    expect(plan.deliveryScope).toBe('implementation');
   });
 
   test('refuses a delivery scope on a todo that is not a plan', () => {

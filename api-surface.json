@@ -27050,14 +27050,6 @@
                   ],
                   "type": "object"
                 },
-                "deliveryScope": {
-                  "description": "For a plan: the delivery scope agreed with the human. implementation (default) means the ask cannot settle done until a step lists this plan in after. design means the plan itself is the whole outcome. Ignored when plan is false.",
-                  "enum": [
-                    "design",
-                    "implementation"
-                  ],
-                  "type": "string"
-                },
                 "instruction": {
                   "minLength": 1,
                   "type": "string"
@@ -36603,14 +36595,6 @@
                     "kind"
                   ],
                   "type": "object"
-                },
-                "deliveryScope": {
-                  "description": "For a plan: the delivery scope agreed with the human. implementation (default) means the ask cannot settle done until a step lists this plan in after. design means the plan itself is the whole outcome. Ignored when plan is false.",
-                  "enum": [
-                    "design",
-                    "implementation"
-                  ],
-                  "type": "string"
                 },
                 "instruction": {
                   "minLength": 1,
@@ -56201,14 +56185,6 @@
               "kind"
             ],
             "type": "object"
-          },
-          "deliveryScope": {
-            "description": "For a plan: the delivery scope agreed with the human. implementation (default) means the ask cannot settle done until a step lists this plan in after. design means the plan itself is the whole outcome. Ignored when plan is false.",
-            "enum": [
-              "design",
-              "implementation"
-            ],
-            "type": "string"
           },
           "desktopApps": {
             "description": "Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Uses a new local HyperNeo worker with the Desktop Control Models setting. Leave provider, model and effort out of the target.",
