@@ -19,7 +19,9 @@ const network = globalThis.fetch;
 globalThis.fetch = (() => { throw new Error('External HTTP is disabled'); }) as typeof fetch;
 try {
   const app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
+  const port = app.server.port;
   try {
+    assert.notEqual(port, 8399);
     await app.jobProcessor.stop();
     const db = app.db.getDatabase();
     db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic matter proof', '/tmp', '2026-11-12T00:00:00Z', '2026-11-12T00:00:00Z', 'active', '{}', '{}')").run(sender);
@@ -29,7 +31,7 @@ try {
       const reply = await handler({ name, input });
       const result = JSON.parse(reply.content[0].text);
       evidence.push({ step, name, input, result });
-      console.log(`${step}: ${result.ok ? `ok ask=${result.ask?.id}` : `refused ${result.reason}`}`);
+      console.log(`${step}: ${result.ok ? `ok matter=${result.matter.id}` : `refused ${result.reason}`}`);
       return result;
     };
     const open = () => db.prepare("SELECT id FROM neo_matters WHERE status = 'open' ORDER BY created_at").all().map((row) => (row as { id: string }).id);
@@ -65,6 +67,10 @@ try {
     assert.equal(unbound.ok, true, JSON.stringify(unbound));
     const next = await invoke('project ask for "#10"', 'neo.matter.propose', { projectId: project.id, title: 'Ten', sourcePlan: null, request: 'Merge #10' });
     assert.equal(next.ok, true, JSON.stringify(next));
-  } finally { await app.cleanup(); }
+  } finally {
+    await app.cleanup();
+    await assert.rejects(network(`http://127.0.0.1:${port}`));
+    console.log(`Closed daemon port ${port}`);
+  }
   console.log('PASS: the real daemon refuses a second open ask for the same pull request with the first ask’s id, also when it is written proof#N, #N, PR #N or with leading zeros in a project bound to that repository, and opens it once the first is settled.');
 } finally { globalThis.fetch = network; writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2)); }

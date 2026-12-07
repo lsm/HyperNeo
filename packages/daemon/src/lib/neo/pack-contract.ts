@@ -195,7 +195,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     scope: NeoLineScope
   ): NeoLineRanking | Promise<NeoLineRanking>;
   todos?: NeoTodoPack;
-  matter?(ask: Pick<NeoAsk, 'title' | 'request' | 'projectId'>): string | null;
+  matterKey?(matter: Pick<NeoAsk, 'title' | 'request' | 'projectId'>): string | null;
   tracker?: NeoTrackerAdapter;
   linkExists?(url: string): Promise<boolean | null>;
   sweep?(now: number): Promise<void>;
