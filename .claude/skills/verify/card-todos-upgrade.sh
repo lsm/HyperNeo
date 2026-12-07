@@ -20,7 +20,13 @@ ROOT=$(sqlite3 -readonly "$DB" "SELECT session_id FROM neo_session_bindings WHER
 
 NOW=$(($(date +%s) * 1000))
 TARGET="{\"verb\":\"start\",\"adapter\":\"hyperneo\",\"place\":{\"machine\":\"local\",\"name\":\"Fixture\",\"folder\":\"$RUN/home\"}}"
+bun "$HERE/card-todos-legacy-schema.ts" "$DB"
 sqlite3 "$DB" "
+ALTER TABLE neo_todos RENAME COLUMN matter_id TO ask_id;
+ALTER TABLE neo_questions RENAME COLUMN matter_id TO ask_id;
+ALTER TABLE neo_card_search_content RENAME COLUMN matter_id TO ask_id;
+ALTER TABLE neo_ask_inputs RENAME COLUMN matter_id TO ask_id;
+ALTER TABLE work_started_sessions RENAME COLUMN matter_id TO ask_id;
 INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES
   ('ask-held', '$ROOT', 'Held', 'Held', 'open', $NOW, $NOW),
   ('ask-free', '$ROOT', 'Free', 'Free', 'open', $NOW, $NOW),
@@ -48,7 +54,7 @@ INSERT INTO neo_questions (id, ask_id, text, kind, start_todos, created_at) VALU
   ('q-start', 'ask-start', 'Start this?', 'start', '[\"waiting\"]', $NOW);
 ALTER TABLE neo_questions DROP COLUMN todos;
 CREATE VIEW neo_asks AS SELECT * FROM neo_matters;
-DELETE FROM migration_markers WHERE key IN ('migration_502', 'migration_513', 'migration_514', 'migration_524');"
+DELETE FROM migration_markers WHERE key IN ('migration_502', 'migration_513', 'migration_514', 'migration_524', 'migration_564', 'migration_573');"
 [ "$(sqlite3 -readonly "$DB" "SELECT count(*) FROM pragma_table_info('neo_questions') WHERE name = 'todos'")" = 0 ]
 echo "seeded legacy cards: no todos column, migration 502 marker removed"
 
