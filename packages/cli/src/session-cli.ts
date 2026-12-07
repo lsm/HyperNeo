@@ -4,6 +4,7 @@ import { sessionDoorPath } from '@hyperneo/daemon/lib/messaging/session-door';
 import { readLocalCredential } from '@hyperneo/daemon/lib/pairing/local-credential';
 import { spawnProcess } from '@hyperneo/daemon/lib/runtime-spawn';
 import { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
+import { approveBrowserJoin } from './approve-browser-join.ts';
 import { showSetupLink } from './open-setup.ts';
 import { runPairQr } from './pair-qr.ts';
 import { readCard } from './read-card.ts';
@@ -228,15 +229,20 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
     return 1;
   }
   const door = env.HYPERNEO_SESSION_DOOR ?? sessionDoorPath();
+  const call = async (name: string, input: unknown) => {
+    const reply = await post(door, { sender, name, input }).catch((error: Error) => ({
+      body: { error: `the HyperNeo daemon is not reachable at ${door}: ${error.message}` },
+    }));
+    const { kind, value, error, message } = reply.body as Record<string, unknown>;
+    return kind === 'completed'
+      ? value
+      : { ok: false, accepted: false, reason: error ?? message ?? kind };
+  };
+  if (args.length === 2 && args[0] === 'devices' && args[1] === 'approve')
+    return approveBrowserJoin(call);
   if (args[0] === 'pair' && args.includes('--qr'))
     return runPairQr(args.slice(1), {
-      call: async (name, input) => {
-        const reply = await post(door, { sender, name, input }).catch((error: Error) => ({
-          body: { error: `the HyperNeo daemon is not reachable at ${door}: ${error.message}` },
-        }));
-        const { kind, value, error, message } = reply.body as Record<string, unknown>;
-        return kind === 'completed' ? value : { ok: false, reason: error ?? message ?? kind };
-      },
+      call,
       tailscale,
       ask: async (question) => prompt(question) ?? '',
       print: (text) => console.log(text),

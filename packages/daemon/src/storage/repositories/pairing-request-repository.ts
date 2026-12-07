@@ -361,6 +361,27 @@ export class PairingRequestRepository {
     return this.rowById(id, true);
   }
 
+  terminalPendingJoins() {
+    if (!new DevicePairingRepository(this.db).terminalMayApprove()) return null;
+    return this.db
+      .prepare(
+        `SELECT id AS requestId, name AS browser, client_address AS address, expires_at AS expiresAt
+         FROM pairing_requests
+         WHERE browser_join = 1 AND approved_at IS NULL AND granted_at IS NULL
+           AND denied_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
+           AND COALESCE(created_at > (
+             SELECT reset_at FROM human_device_resets ORDER BY rowid DESC LIMIT 1
+           ), 1)
+         ORDER BY created_at, id`
+      )
+      .all(Date.now()) as {
+      requestId: string;
+      browser: string | null;
+      address: string | null;
+      expiresAt: number;
+    }[];
+  }
+
   lastResetAt(): number | null {
     const reset = this.db
       .prepare('SELECT reset_at FROM human_device_resets ORDER BY rowid DESC LIMIT 1')
@@ -412,6 +433,7 @@ export const pairingRequestReads = defineRepositoryOp(
     'setupWindow',
     'pendingForApproval',
     'joinRow',
+    'terminalPendingJoins',
   ] as const
 );
 
