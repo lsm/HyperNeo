@@ -3,7 +3,17 @@
 Status: proposal for human review. Refs lsm/HyperNeo#12600. Design only; no code in this
 PR. Paths without a prefix are under `packages/daemon/src/lib/neo/`. Builds on
 [todo-kinds](todo-kinds.md) and [plan-steps-finished](plan-steps-finished.md); their plan
-rule (steps, check by another session, human sign-off) stays.
+rule (steps, check by another session, human sign-off) stays. It also builds on two open
+PRs and replaces one issue:
+
+- lsm/HyperNeo#12598 adds a plan's delivery scope (`design` or `implementation`) and
+  refuses to settle an implementation plan with no step after it. This design keeps that
+  guard and reads the scope.
+- lsm/HyperNeo#12587 lets the coding pack own merge cards through `cardPolicy`, with the PR
+  and its exact head in the card's `retireWhen`. This design posts the plan card through
+  that policy instead of a second PR-identity mechanism.
+- lsm/HyperNeo#12599 (queue one planning step after design approval) becomes phase 2
+  below, ordered before the single sign-off instead of after it.
 
 ## Why
 
@@ -33,7 +43,7 @@ decisions in the middle, reads and effects at the ends. The model does only what
 judgement:
 
 - write the design;
-- write the steps from the design;
+- write the steps from the design, in one durable breakdown job;
 - check the steps, from another session on another model when one is usable;
 - fix the steps when the check fails.
 
@@ -81,7 +91,7 @@ revision. PR URLs and heads never enter core.
 |---|---|---|
 | 0. Hold | pack | always, for a plan todo's PR |
 | 1. Design ready | pack | every merge prerequisite except consent passes at revision `R` |
-| 2. Steps | Neo (model) | the plan todo has live steps |
+| 2. Steps | daemon queues one breakdown job, its worker (model) writes the steps | the plan todo has live steps, or its scope is `design` |
 | 3. Check | daemon starts, checker (model) answers | one attempt for `R` and the fingerprint has a verdict |
 | 4. Card | daemon | one button-only card names `R`, the fingerprint and the step ids |
 | 5. Sign | human | a button answer; the pack merges at `R`; steps start |
@@ -121,12 +131,31 @@ preferences (`packs/coding/pack.ts`), so another user's repository brings its ow
 Steps may be written before the design is ready; readiness gates only the check and the
 card.
 
-### 2. Steps: the one step Neo is woken for
+### 2. Steps: one durable breakdown job
+
+When the design is ready at `R`, the scope is `implementation` and the plan has no live
+steps, the runner adds exactly one breakdown todo after the plan todo. Its id is derived
+from the plan todo id and `R` (`neoDerivedId`), so a replay or restart finds the same todo
+instead of adding a second. If steps already exist, no job is added and they are reused.
+
+The breakdown todo is an ordinary todo with a doer, started by the existing scheduler.
+Its worker reads the design at `R` and reports the steps through `message.send` with
+`steps: [{ title, instruction, doneWhen, check, after }]`, the same way a checker reports
+`check`. The daemon validates the list (non-empty, dependencies inside the list, no
+cycle) and adds each step after the plan todo through the same storage path as
+`neo.todo.add`, in one transaction with the breakdown todo's done. A refused list returns
+the reason to the worker. Neo is not involved.
+
+A plan whose scope is `design` has nothing to build. It skips phases 2 and 3: the card is
+posted at readiness with an empty step list, says that nothing is built after the merge,
+and binds the fingerprint of zero steps. So a design-only deliverable can never wait for
+steps that will not come. The scope itself is set as lsm/HyperNeo#12598 defines.
 
 `nextStepOwner` (`attention/owner.ts`) asks the plan gap before `no_worker`. For a plan
 todo it returns:
 
-- `plan_steps_missing` (owner Neo) when there are no live steps;
+- owner `daemon` while the breakdown todo is queued or running, and its usual owner
+  reasons (`idle_worker`, `failed`) when it stalls;
 - owner `pack` with the readiness reason while the design is not ready;
 - owner `daemon` while a check attempt runs or the card is being posted;
 - owner `human` while the card is open;
@@ -184,8 +213,10 @@ retries on its own, so a failing model cannot loop. Two paths lead to a new atte
 ### 4. The daemon posts one button-only card
 
 A new pipeline `neo.plan.signoff-card` posts the card when the design is ready at `R`,
-the steps are live and the attempt for `R` and the fingerprint passed. Neo does not write
-it:
+the steps are live and the attempt for `R` and the fingerprint passed (or, for a
+design-scoped plan, at readiness). Neo does not write it. The card goes through the
+coding pack's `cardPolicy` from lsm/HyperNeo#12587, which supplies the PR and exact head
+in `retireWhen`; core adds the plan fields:
 
 - cause `plan-signoff`, `todoId` the plan todo, `todos` the step ids;
 - text built from facts: the step titles in order, and what the answer does (the policy
@@ -208,9 +239,10 @@ with a subject. Cards without one, open or answered, are the ones Neo wrote befo
 change; they keep today's rules unchanged, so no existing card needs migrating.
 
 `planNeoQuestionPrune` (`todo-start-gate.ts`) retires an open card when its revision or
-fingerprint is stale. `neo.question.ask` refuses a button-only card that names a plan
-todo for which `consentNeeded` is true, with `plan_signoff_is_daemon_owned`, so a
-hand-written merge card cannot come back.
+fingerprint is stale. This card is the only consent path for a plan PR: the coding
+pack's `cardPolicy` rejects any other merge card for a PR that belongs to a plan todo
+for which `consentNeeded` is true, with `plan_signoff_is_daemon_owned`, so a hand-written
+merge card cannot come back.
 
 ### 5. Signing is the merge consent, checked again at the merge
 
@@ -250,17 +282,21 @@ human.
 
 ## Slices
 
-Four PRs off `dev`, each with its tests. Each one is safe alone and reachable from
-production, so knip passes without unwired code, and no rollout flag is needed.
+Five PRs off `dev`, after lsm/HyperNeo#12587 and lsm/HyperNeo#12598 merge, each with its
+tests. Each one is safe alone and reachable from production, so knip passes without
+unwired code, and no rollout flag is needed.
 
 1. Owner: plan gaps before `no_worker` (`attention/owner.ts`). It only changes the reason
    Neo is told.
 2. Bindings: the steps fingerprint and the pack revision on checks and cards; `fail`
-   verdicts recorded; sign-off cards with a subject button-only. It tightens today's gate and keeps
-   today's order.
-3. Checker: `neo.plan.check` with the durable attempt, nudge, and `fail`/`silent` wake.
+   verdicts recorded; sign-off cards with a subject button-only. It tightens today's gate
+   and keeps today's order.
+3. Breakdown (lsm/HyperNeo#12599): the derived breakdown todo and the `steps` report. On
+   its own it adds the steps after a design is approved, in today's order.
+4. Checker: `neo.plan.check` with the durable attempt, nudge, and `fail`/`silent` wake.
    The daemon starts the checker instead of Neo, still in today's order.
-4. Order: the plan merge hold, readiness, the daemon-posted card and the consent gate,
-   together, because a hold without a card would stall every plan PR. The same PR
-   refuses hand-written merge cards for plan PRs, updates the `plan_check_missing` text
-   and Neo's tool descriptions, and removes `checkPlan` from Neo's `work.start`.
+5. Order: the plan merge hold, readiness, the daemon-posted card through `cardPolicy` and
+   the consent gate, together, because a hold without a card would stall every plan PR.
+   The same PR moves the breakdown trigger to readiness, makes the plan card the sole
+   consent path, updates the `plan_check_missing` text and Neo's tool descriptions, and
+   removes `checkPlan` from Neo's `work.start`.
