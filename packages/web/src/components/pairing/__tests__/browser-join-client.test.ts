@@ -21,13 +21,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function start(...replies: Response[]) {
+function serve(...replies: Response[]) {
   const fetchMock = vi.fn<typeof fetch>();
   for (const response of replies) fetchMock.mockResolvedValueOnce(response);
   vi.stubGlobal('fetch', fetchMock);
-  const show = vi.fn();
-  const result = await joinBrowser(await makeJoinKey(), new AbortController(), show);
-  return { result, fetchMock, show };
+  return fetchMock;
 }
 
 describe('joinBrowser', () => {
@@ -36,35 +34,37 @@ describe('joinBrowser', () => {
     [403, 'transport_refused', 'transport_refused'],
     [429, 'address_busy', 'busy'],
   ])('reports request refusal %s %s without polling', async (status, error, expected) => {
-    const { result, fetchMock, show } = await start(reply(status, { error }));
+    const fetchMock = serve(reply(status, { error }));
+    const show = vi.fn();
+    const result = await joinBrowser(await makeJoinKey(), new AbortController(), show);
     expect(result).toBe(expected);
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(['/join/request']);
     expect(show).not.toHaveBeenCalled();
   });
 
   it('reports a missing pending request as expired', async () => {
-    const { result, show } = await start(reply(200, created), reply(404, { error: 'not_found' }));
+    serve(reply(200, created), reply(404, { error: 'not_found' }));
+    const show = vi.fn();
+    const result = await joinBrowser(await makeJoinKey(), new AbortController(), show);
     expect(result).toBe('expired');
     expect(show).toHaveBeenCalledWith(expect.objectContaining({ requestId, matchCode: 'BCDF' }));
   });
 
   it('reports cancellation when completion finds a revoked grant', async () => {
-    const { result } = await start(
-      reply(200, created),
-      reply(200, { state: 'granted' }),
-      reply(403, { error: 'revoked' })
-    );
+    serve(reply(200, created), reply(200, { state: 'granted' }), reply(403, { error: 'revoked' }));
+    const result = await joinBrowser(await makeJoinKey(), new AbortController(), vi.fn());
     expect(result).toBe('cancelled');
   });
 
   it('polls after a completion rate limit and retries with the original signed body', async () => {
-    const { result, fetchMock } = await start(
+    const fetchMock = serve(
       reply(200, created),
       reply(200, { state: 'approved' }),
       reply(429, { error: 'join_rate_limited' }),
       reply(200, { state: 'approved' }),
       reply(200, { kind: 'human' })
     );
+    const result = await joinBrowser(await makeJoinKey(), new AbortController(), vi.fn());
     expect(result).toBe('paired');
     expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
       '/join/request',
