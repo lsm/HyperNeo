@@ -14,6 +14,7 @@ import { CodingStageFactsRepository, codingCrossModelFindings } from './stage-fa
 import { readCodingReviewThreads } from './connector-review-thread-reader.ts';
 
 export const CODING_PR_FRESH_MS = 15 * 60_000;
+const CODING_CI_STALL_MS = 45 * 60_000;
 export const CODING_PR_REMINDERS = NUDGE_STEPS - 1;
 export const CODING_MANUAL_MERGE_NEXT_STEP =
   'Complete all required merge gates, re-read the head, then squash-merge manually with --match-head-commit and the full approved head SHA.';
@@ -58,23 +59,31 @@ export const STATE_TEXT: Partial<Record<CodingPrState, string>> = {
   waiting_cross_review: 'waiting for a cross-model review',
 };
 
+const codingPrAwaitsCi = (state: CodingPrState | null) =>
+  state === 'waiting_ci' || state === 'approved_pending';
+
 const codingPrAwaitsReviewOrCi = (state: CodingPrState | null) =>
-  state === 'waiting_review' || state === 'waiting_ci' || state === 'approved_pending';
+  state === 'waiting_review' || codingPrAwaitsCi(state);
 
 export const codingPrStillChased = (state: CodingPrState | null, nudges: number) =>
   state !== null &&
   !!STATE_TEXT[state] &&
   (codingPrAwaitsReviewOrCi(state) || nudges < NUDGE_STEPS);
 
+const CI_STALLED_NEXT_STEP =
+  'No CI result has arrived for this head. Read its workflow runs: if a run failed to start or sits queued, push an empty commit to start CI again; if CI is still running, leave it.';
+
 const NEXT_STEP: Partial<Record<CodingPrState, string>> = {
   approved_green: CODING_MANUAL_MERGE_NEXT_STEP,
   dirty: 'Merge the base branch in, resolve the conflicts and push.',
   failing: 'Fix the failing CI and push.',
   changes_requested: 'Address the review and push.',
+  waiting_ci: CI_STALLED_NEXT_STEP,
+  approved_pending: CI_STALLED_NEXT_STEP,
 };
 
 function admitCodingPrNudge(row: CodingSweepRow, now: number) {
-  return codingPrAwaitsReviewOrCi(row.state) ||
+  return row.state === 'waiting_review' ||
     (row.state === 'approved_green' && row.mergeBy === 'daemon') ||
     !STATE_TEXT[row.state] ||
     now - row.readAt > CODING_PR_FRESH_MS ||
@@ -84,7 +93,8 @@ function admitCodingPrNudge(row: CodingSweepRow, now: number) {
 }
 
 function dueCodingPrNudge(row: CodingSweepRow, now: number) {
-  const nudge = planNudge({ since: row.stateSince, nudges: row.nudges }, now);
+  const since = row.stateSince + (codingPrAwaitsCi(row.state) ? CODING_CI_STALL_MS : 0);
+  const nudge = planNudge({ since, nudges: row.nudges }, now);
   return nudge ? { value: nudge } : { reason: null };
 }
 

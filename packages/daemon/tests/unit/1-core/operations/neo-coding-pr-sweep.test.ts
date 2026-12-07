@@ -238,7 +238,7 @@ describe('sweepCodingPrs', () => {
 });
 
 describe('planCodingPrNudge', () => {
-  test('keeps review, running CI, and inactive PR states quiet', () => {
+  test('keeps review, CI under 65 minutes, and inactive PR states quiet', () => {
     const row = (state: string, minutes: number) =>
       planCodingPrNudge(
         {
@@ -257,13 +257,38 @@ describe('planCodingPrNudge', () => {
     expect(row('approved_pending', 19)).toBeNull();
     expect(row('approved_pending', 20)).toBeNull();
     expect(row('waiting_ci', 40)).toBeNull();
-    expect(row('approved_pending', 60)).toBeNull();
-    expect(row('waiting_ci', 60)).toBeNull();
+    expect(row('approved_pending', 64)).toBeNull();
+    expect(row('waiting_ci', 64)).toBeNull();
+    expect(row('waiting_ci', 65)).toEqual({ kind: 'remind', nudges: 1 });
+    expect(row('approved_pending', 105)).toEqual({ kind: 'escalate', nudges: 3 });
     expect(row('waiting_review', 19)).toBeNull();
     expect(row('waiting_review', 20)).toBeNull();
     expect(row('waiting_review', 60)).toBeNull();
     expect(row('merged', 600)).toBeNull();
     expect(row('unreviewed', 600)).toBeNull();
+  });
+});
+
+describe('sweepCodingPrs stalled CI', () => {
+  test('a head with no CI result tells its owner at 65 and 85 minutes, then wakes Neo once', async () => {
+    const { insert, told, woken, at, db } = setup();
+    insert(11, 'approved_pending');
+    for (const minutes of [20, 40, 64, 65, 70, 84, 85, 104, 105, 180]) await at(minutes);
+    expect(told.map((item) => item.key)).toEqual([
+      'neo-pr-sweep:lsm/hyperneo#11:abc1234def:approved_pending:1',
+      'neo-pr-sweep:lsm/hyperneo#11:abc1234def:approved_pending:2',
+    ]);
+    expect(told[0].text).toBe(
+      'lsm/hyperneo#11 "Fix login" has been approved with CI still pending for 65 min on head abc1234. No CI result has arrived for this head. Read its workflow runs: if a run failed to start or sits queued, push an empty commit to start CI again; if CI is still running, leave it.'
+    );
+    expect(woken).toEqual([
+      {
+        kind: 'coding.pr_sweep',
+        subject: 'https://github.com/lsm/hyperneo/pull/11@abc1234def',
+        text: expect.stringContaining('approved with CI still pending since'),
+      },
+    ]);
+    db.close();
   });
 });
 
