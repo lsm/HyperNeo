@@ -158,10 +158,15 @@ path is closed too, and the remedy stays `hyperneo devices reset-human`.
   only by a press of Request to join, never by loading the page or by expiry.
 - Join rows do not pile up. Creating one deletes expired join rows in the same
   transaction. A completed join keeps its row, marked granted with the device id, until
-  its 90 seconds run out, so a browser that never received the cookie can retry. A repeat
-  completion with the same bound key, inside that time, issues a new secret for the same
-  device row and replaces the old one, so a lost cookie never works. Once the row
-  expires, a browser that still has no cookie presses Request again. A device that never
+  its 90 seconds run out, so a browser that never received the cookie can retry. Retries
+  never rotate the secret. The browser makes the device secret itself (32 random bytes),
+  keeps it in memory beside the key, and sends it in every signed completion; the grant
+  stores only its hash. Every completion, first or repeated, delayed or overlapping, sets
+  the same cookie and touches the same device row, so whichever response arrives last
+  leaves a working cookie. Each completion runs in one transaction that checks the join
+  row is granted and unexpired, its generation is still current, and its device is not
+  revoked; otherwise it sets no cookie. A revoke or a reset during the window therefore
+  wins over any later retry. Once the row expires, a browser that still has no cookie presses Request again. A device that never
   connected shows no `last_seen_at` in `hyperneo devices` and is removed with `hyperneo
   devices revoke`. The device row keeps the fact after the join row is gone. Nothing deletes `pairing_requests` rows today
   (`daemon/src/storage/repositories/pairing-request-repository.ts`); phone rows are
@@ -251,7 +256,9 @@ Acceptance:
 | One address makes forty join requests in a minute while another browser asks | the first address holds at most 2 open requests; the other browser gets a request and joins |
 | Someone with the QR code polls the request many times | the requester's own polls still succeed |
 | Two browsers join through the same real HTTPS proxy; one uses up its per-address cap | the other still makes a request and joins |
-| A grant commits but the completion response never reaches the browser | a retry with the same key within 90 s signs in, and the first secret no longer works; after expiry `hyperneo devices` shows the unused device with no last seen time and `hyperneo devices revoke` removes it |
+| A grant commits but the completion response never reaches the browser | a retry with the same key within 90 s signs in with one device row; after expiry `hyperneo devices` shows an unused device with no last seen time and `hyperneo devices revoke` removes it |
+| `hyperneo devices revoke`, or `hyperneo devices reset-human`, during the retry window, then a retry | no cookie is set, the device stays revoked, and its secret does not authenticate |
+| Two overlapping completions from the same browser, the first response delayed until after the second | the browser ends with a working cookie and there is one device row |
 | One browser polls its request many times a second | the poll bound refuses the excess; creation and completion are unaffected |
 | Join requests made and completed for an hour | ungranted join rows never exceed the cap; completed joins leave no row once their 90 seconds pass |
 
