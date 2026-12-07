@@ -113,9 +113,13 @@ When several approvers are around, whichever acts first wins. The others' cards 
 
 **4. The same machine needs no approval.** `hyperneo open` asks the daemon over the local
 credential for a one-time link and opens the default browser on it; the link redeems at
-`/setup`. When it cannot open a browser (a headless machine, an SSH session), it prints
-the link instead; the human ran the command, so the link reaches their terminal, not the
-daemon's logs. Over SSH they open it through an SSH port forward or the daemon's HTTPS address. The first-run setup plan owns the web page and the first-device command.
+`/setup`. `hyperneo open --print` prints the link instead of opening a browser, and the
+command prints it on its own when it cannot open one (a headless machine, an SSH session).
+The operator asked for it, so the link reaches their terminal; the daemon never writes a
+setup token to its logs. The link uses the address in `runtime.json`, `127.0.0.1:<port>`
+for the default loopback-only daemon, so over SSH the operator forwards that port first
+(`ssh -L <port>:127.0.0.1:<port> <host>`) and opens the same link in their own browser. A
+daemon published over HTTPS can be opened on that address instead. The first-run setup plan owns the web page and the first-device command.
 
 - In the first-device window it is the setup link and grants the owner. This is the one
   way a human at a terminal gets the setup link. The daemon prints only `Run hyperneo open
@@ -228,6 +232,7 @@ Acceptance:
 | The same with terminal approval off | refused |
 | Another browser that knows only the request id calls complete | refused |
 | `hyperneo open` on the daemon's machine | the default browser opens signed in |
+| `hyperneo open --print` over SSH to a new loopback-only daemon, then the printed link through `ssh -L` | the operator's own browser finishes owner setup; the daemon log has no setup token |
 | The same link redeemed twice, after 60 seconds, or after a reset | one grant; then refused |
 | New daemon, `hyperneo open` | the setup link grants the owner |
 | Forty join requests and forty bad completions in a minute | the cap holds; `hyperneo pair` codes still redeem |
