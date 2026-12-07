@@ -1,5 +1,5 @@
 import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
-import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import { codingPrKey } from './pr-key.ts';
 import {
@@ -154,7 +154,7 @@ export class CodingTurnPrRepository {
     rows: readonly { repo: string; number: number; createdAt: number | null }[],
     mentions: CodingTurnMentions
   ): void {
-    const store = new NeoAskTodoRepository(
+    const store = new NeoMatterRepository(
       this.db,
       () => {
         this.changes?.notifyChange('neo_todos');

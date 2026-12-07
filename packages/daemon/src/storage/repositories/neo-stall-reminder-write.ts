@@ -5,7 +5,7 @@ import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
 import type { FollowThroughIncident } from '../../lib/work-queue/follow-through.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
@@ -116,7 +116,7 @@ export const neoStallReminderWrite = defineDbOp<{ now: number }, void>({
   name: 'neo.stalledTodoReminders',
   mode: 'write',
   run(db, { now }, changes) {
-    const store = new NeoAskTodoRepository(
+    const store = new NeoMatterRepository(
       db,
       () => changes.notifyChange('neo_todos'),
       undefined,
