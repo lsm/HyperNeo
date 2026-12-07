@@ -153,21 +153,37 @@ try {
         assert.equal(refused.ok, false, JSON.stringify(refused));
         assert.match(String(refused.reason), /^successor_missing/);
         if (item.legacy) {
-          const unconfirmed = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
-          assert.match(String(unconfirmed.reason), /^design_scope_unconfirmed/, JSON.stringify(unconfirmed));
-          assert.equal(store.getTodo(item.id)?.deliveryScope, 'implementation');
-          const asked = await rpc('neo.question.ask', { askId: item.id, todoId: item.id, kind: 'choice', designScope: true, options: ['Design only'], text: 'Is the merged design the whole outcome?' });
-          assert.equal(asked.ok, true, JSON.stringify(asked));
-          const card = (asked.question as { id: string; cause?: string });
+          const scope = () => store.getTodo(item.id)?.deliveryScope;
+          const settle = () => rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+          const ask = async () => {
+            const asked = await rpc('neo.question.ask', { askId: item.id, todoId: item.id, kind: 'choice', designScope: true, options: ['Yes'], text: 'Approve?' });
+            assert.equal(asked.ok, true, JSON.stringify(asked));
+            return asked.question as { id: string; cause?: string; text: string; options: string[] };
+          };
+          const neoOnly = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
+          assert.match(String(neoOnly.reason), /^design_scope_human/, JSON.stringify(neoOnly));
+          assert.equal(scope(), 'implementation');
+          const card = await ask();
           assert.equal(card.cause, 'plan-design-scope');
+          assert.match(card.text, /^Stop plan "legacy-design" at its design\? Its implementation will no longer be required/);
+          assert.deepEqual(card.options, ['Stop at the design']);
           const retired = await rpc('neo.question.retire', { questionId: card.id, reason: 'Neo decides' });
           assert.match(String(retired.reason), /^human_decision_required/, JSON.stringify(retired));
-          const pressed = await rpc('neo.question.answer', { questionId: card.id, answer: 'Design only' });
+          const pressed = await rpc('neo.question.answer', { questionId: card.id, answer: 'Stop at the design' });
           assert.equal(pressed.ok, true, JSON.stringify(pressed));
-          const corrected = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
-          assert.equal(corrected.ok, true, JSON.stringify(corrected));
-          assert.equal(store.getTodo(item.id)?.deliveryScope, 'design');
-          const settledLegacy = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+          assert.equal(scope(), 'design');
+          const tightened = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'implementation' });
+          assert.equal(tightened.ok, true, JSON.stringify(tightened));
+          assert.match(String((await settle()).reason), /^successor_missing/);
+          const replayed = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
+          assert.match(String(replayed.reason), /^design_scope_human/, JSON.stringify(replayed));
+          const again = await rpc('neo.question.answer', { questionId: card.id, answer: 'Stop at the design' }).catch((error: Error) => ({ ok: false, reason: error.message }));
+          assert.equal(again.ok, false, JSON.stringify(again));
+          assert.equal(scope(), 'implementation');
+          const fresh = await ask();
+          assert.equal((await rpc('neo.question.answer', { questionId: fresh.id, answer: 'Stop at the design' })).ok, true);
+          assert.equal(scope(), 'design');
+          const settledLegacy = await settle();
           assert.equal(settledLegacy.ok, true, JSON.stringify(settledLegacy));
           continue;
         }
@@ -195,7 +211,7 @@ try {
   await refresh();
   assert.deepEqual(cases.filter(item => item.done && !item.legacy).map(item => store.getTodo(item.id)), observed.filter(item => { const entry = cases.find(entry => entry.id === item.id)!; return entry.done && !entry.legacy; }).map(item => item.todo));
   console.log(process.argv.includes('plan')
-    ? 'PASS: merged design-only plan settled; merged implementation plan finished its design step, refused settle with successor_missing, waited on the successor step and settled once it finished; an upgraded unscoped design plan refused settle and an unconfirmed scope edit, Neo could not retire the scope card, and the human button press let the edit and settle pass; exit_code=0'
+    ? 'PASS: merged design-only plan settled; merged implementation plan finished its design step, refused settle with successor_missing, waited on the successor step and settled once it finished; an upgraded unscoped design plan refused settle and the Neo-only design edit; the daemon-worded card replaced the Neo-written text, Neo could not retire it, the human press set design scope, a later downgrade after tightening needed a fresh press, then the ask settled; exit_code=0'
     : process.argv.includes('named')
     ? `PASS: named_pr_todos=${cases.length} incidental_unknown_prs=1 owned_replacements=1 public_rpc_done=${cases.length} repeat_refresh_stable=1 exit_code=0`
     : 'PASS: scheduled refresh and real RPC show passed checks as done despite old gates, while a legacy done+failed result remains failed.');

@@ -7,6 +7,10 @@ import {
   neoTodosAfterWrites,
   planNeoRemovedPrerequisiteAnswer,
 } from '../../lib/neo/todo-removal.ts';
+import {
+  NEO_PLAN_DESIGN_SCOPE,
+  planNeoDesignScopeAnswer,
+} from '../../lib/neo/plan-design-scope.ts';
 import { proposalQuestionId } from '../../lib/neo/proposal.ts';
 import { queueNeoRequestReply, queueNeoRequestSettledReply } from '../../lib/neo/request-todo.ts';
 import type {
@@ -1368,7 +1372,10 @@ export class NeoAskTodoRepository {
     provenance?: NeoAnswerProvenance,
     requireUnheld = false
   ): NeoQuestion | null | string {
-    if (question.askId === undefined || question.cause !== NEO_REMOVED_PREREQUISITE)
+    if (
+      question.askId === undefined ||
+      (question.cause !== NEO_REMOVED_PREREQUISITE && question.cause !== NEO_PLAN_DESIGN_SCOPE)
+    )
       return this.answerQuestion(
         question,
         answer,
@@ -1384,7 +1391,10 @@ export class NeoAskTodoRepository {
       if (!current?.askId || current.state !== 'open' || (requireUnheld && current.heldAt != null))
         return null;
       const family = this.listFamilyTodos(current.askId);
-      const effects = planNeoRemovedPrerequisiteAnswer(current, family, answer, by, now);
+      const effects = [
+        ...planNeoRemovedPrerequisiteAnswer(current, family, answer, by, now),
+        ...planNeoDesignScopeAnswer(current, family, answer, by),
+      ];
       return (
         neoPlanStepLoss(family, effects) ??
         neoSourcePlanRefusal(

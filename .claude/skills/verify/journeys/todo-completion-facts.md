@@ -39,10 +39,12 @@ scope also finishes on its merged PR, but `neo.ask.settle` done must be refused
 with `successor_missing`. Once a step lists the plan in `after`, settle waits on
 that step (`todos_unfinished`) and succeeds after it finishes. A plan recorded
 before delivery scope existed (null scope) reads as implementation and is
-refused the same way. `neo.todo.edit deliveryScope: 'design'` is refused with
-`design_scope_unconfirmed` until the human presses the option on a
-`neo.question.ask designScope: true` card for that plan; Neo cannot retire that
-card. After the press, the edit and the settle pass.
+refused the same way. `neo.todo.edit deliveryScope: 'design'` is always refused
+with `design_scope_human`. A `neo.question.ask designScope: true` card gets
+daemon wording naming the plan, whatever text Neo sent; Neo cannot retire it,
+and the human's press sets design scope. After tightening back to
+implementation, the old card cannot be pressed again and a fresh press is
+needed before the ask settles.
 
 A synthetic legacy pack is installed at the test daemon's pack seam and returns
 both done and an explicit failure. The scheduled refresh must preserve failure

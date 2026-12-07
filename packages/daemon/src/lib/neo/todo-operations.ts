@@ -60,7 +60,6 @@ import {
 } from './todo-dependencies.ts';
 import { isNeoTodoStartable, neoTodoFailed } from './todo-runner.ts';
 import { NEO_TODO_HOLD_RELEASED, neoTodoCovered } from './todo-state.ts';
-import { neoDesignScopeRefusal } from './todo-follow-up.ts';
 
 type Rejection = { ok: false; reason: string };
 type Gate<T> = { value: T } | { reason: Rejection };
@@ -358,7 +357,7 @@ const Edit = z.object({
     .enum(['design', 'implementation'])
     .optional()
     .describe(
-      'Correct a plan’s delivery scope once the human confirms it. design: the plan itself is the whole outcome. implementation: its ask needs a step after it.'
+      'implementation makes a plan require a step after it before its ask settles. design is refused: only the human’s press on a neo.question.ask designScope:true card stops a plan at its design.'
     ),
   target: NeoTodoTargetSchema.optional(),
   hold: z
@@ -574,6 +573,10 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
   }
   if (input.deliveryScope && !todo.plan)
     return fail('not_a_plan: only a plan todo has a delivery scope.');
+  if (input.deliveryScope === 'design' && todo.deliveryScope !== 'design')
+    return fail(
+      'design_scope_human: only the human can stop a plan at its design; ask with neo.question.ask designScope:true and the plan todoId.'
+    );
   if (input.target && !input.instruction)
     return fail('work_incomplete: a target needs an instruction in the same edit.');
   if (
@@ -912,18 +915,6 @@ export function createNeoTodoOperations(
           input,
           (input.hold ?? input.wait) != null ? todos.todoCards(todo) : []
         ),
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (todo: NeoTodo, input: EditPlan) => {
-        const refused = neoDesignScopeRefusal(
-          todo,
-          input.deliveryScope,
-          todos.listQuestions(todo.askId)
-        );
-        return refused ? fail(refused) : { value: todo };
-      },
       ['outcome', 'input'],
       'result:outcome'
     )

@@ -41386,7 +41386,7 @@
                   },
                   "designScope": {
                     "const": true,
-                    "description": "Ask the human to confirm the plan todoId is design-only; only their button press lets neo.todo.edit set deliveryScope design.",
+                    "description": "Ask the human whether the plan todoId stops at its design. The daemon writes the card text and its one option; your text and options are replaced. Their button press makes the plan design-only.",
                     "type": "boolean"
                   },
                   "details": {
@@ -51424,7 +51424,7 @@
             "type": "object"
           },
           "deliveryScope": {
-            "description": "Correct a plan’s delivery scope once the human confirms it. design: the plan itself is the whole outcome. implementation: its ask needs a step after it.",
+            "description": "implementation makes a plan require a step after it before its ask settles. design is refused: only the human’s press on a neo.question.ask designScope:true card stops a plan at its design.",
             "enum": [
               "design",
               "implementation"

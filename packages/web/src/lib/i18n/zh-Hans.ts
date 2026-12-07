@@ -457,6 +457,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.removedManyMany': '{removed} 已移除。不等它们，继续 {steps}？还是把这些步骤也移除？',
   'question.removedContinue': '继续',
   'question.removedRemove': '一起移除',
+  'question.designScope': '计划“{plan}”到设计为止？之后不再要求实现，也不必再有构建步骤。',
+  'question.designScopeStop': '到设计为止',
   'question.workerBlocker': '{steps} 卡住了：{reason}。回复负责它的会话、标记完成，还是移除？',
   'question.retriesExhausted':
     '{steps} 自动重试 {retries} 次后仍无法开始：{reason}。重试、标记完成，还是移除？',

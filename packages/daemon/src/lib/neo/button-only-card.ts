@@ -1,7 +1,7 @@
 import type { NeoQuestion, NeoQuestionAnswer } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { NEO_DAEMON_CAUSES } from './daemon-cards.ts';
-import { NEO_PLAN_DESIGN_SCOPE } from './todo-follow-up.ts';
+import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import { NEO_REMOVED_PREREQUISITE, NEO_REMOVED_PREREQUISITE_OPTIONS } from './todo-removal.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { neoFolderPath } from './folder.ts';
