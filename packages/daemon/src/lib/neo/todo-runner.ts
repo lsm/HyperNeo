@@ -662,6 +662,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           await sessions.write('recordWorkerReuse', todo.id, {
             worker: target.ref,
             result: 'compacted',
+            ...confirmed,
           });
       }
       const current = store.getTodo(todo.id);

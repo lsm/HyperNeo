@@ -43,8 +43,8 @@ export function planReuseCompaction({
   ref,
   sameMatter,
   compact,
-}: ReusedWorker): { value: { ref: WorkRef; compact: Compact } } | { reason: boolean } {
-  return sameMatter && compact && !ref.daemon ? { value: { ref, compact } } : { reason: false };
+}: ReusedWorker): { value: { ref: WorkRef; compact: Compact } } | { reason: null } {
+  return sameMatter && compact && !ref.daemon ? { value: { ref, compact } } : { reason: null };
 }
 
 export const compactBeforeReuse = (superpipe({})('work-reuse-compaction') as PipelineAPI)
@@ -58,13 +58,13 @@ export const compactBeforeReuse = (superpipe({})('work-reuse-compaction') as Pip
     ) => {
       const failed = (error: unknown) => {
         warn(`Worker ${plan.ref.adapter}:${plan.ref.id} could not be compacted`, error);
-        return { value: false };
+        return { value: null };
       };
       try {
         const result = await plan.compact(plan.ref, { caller, from: 'neo' });
-        return result.ok
-          ? { value: result.value.compacted }
-          : failed(`${result.reason}: ${result.detail}`);
+        if (!result.ok) return failed(`${result.reason}: ${result.detail}`);
+        const { compacted, turnId } = result.value;
+        return { value: compacted ? (turnId ? { turnId } : {}) : null };
       } catch (error) {
         return failed(error);
       }
@@ -76,4 +76,4 @@ export const compactBeforeReuse = (superpipe({})('work-reuse-compaction') as Pip
   worker: ReusedWorker,
   caller: OperationCaller,
   warn: (message: string, error: unknown) => void
-) => Promise<boolean>;
+) => Promise<{ turnId?: string } | null>;

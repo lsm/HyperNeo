@@ -491,7 +491,7 @@ export interface WorkAdapter {
   readonly compact?: (
     ref: WorkRef,
     context: WorkCallContext
-  ) => Promise<Result<{ compacted: boolean }>>;
+  ) => Promise<Result<{ compacted: boolean; turnId?: string }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
   readonly archive?: (
     ref: WorkRef,

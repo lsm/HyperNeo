@@ -80,11 +80,11 @@ export function syncOnCodexTurns(server: CodexAppServer, sync: () => void): Code
 export async function compactCodexThread(
   server: CodexAppServer,
   threadId: string
-): Promise<boolean> {
-  if (!server.onNotification) return false;
+): Promise<string | null> {
+  if (!server.onNotification) return null;
   await server.call('thread/resume', { threadId });
-  let complete!: (compacted: boolean) => void;
-  const completed = new Promise<boolean>((resolve) => {
+  let complete!: (turnId: string | null) => void;
+  const completed = new Promise<string | null>((resolve) => {
     complete = resolve;
   });
   let startedTurn: unknown;
@@ -110,9 +110,9 @@ export async function compactCodexThread(
       typeof compactedTurn === 'string' &&
       params.turn?.id === compactedTurn
     )
-      complete(params.turn.status === 'completed');
+      complete(params.turn.status === 'completed' ? compactedTurn : null);
   });
-  const timeout = setTimeout(() => complete(false), WORKER_COMPACTION_TIMEOUT_MS);
+  const timeout = setTimeout(() => complete(null), WORKER_COMPACTION_TIMEOUT_MS);
   try {
     await server.call('thread/compact/start', { threadId });
     return await completed;

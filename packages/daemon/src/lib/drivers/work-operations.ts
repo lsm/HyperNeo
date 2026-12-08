@@ -1326,7 +1326,11 @@ export async function reuseIdleWorker(
       );
       if (!confirmed) clean = { action: 'fresh', reason: 'not_confirmed' };
       else if (todoId)
-        await deps.recordWorkerReuse?.(todoId, { worker: work.ref, result: 'compacted' });
+        await deps.recordWorkerReuse?.(todoId, {
+          worker: work.ref,
+          result: 'compacted',
+          ...confirmed,
+        });
     }
     if (clean.action === 'fresh') {
       if (todoId) {

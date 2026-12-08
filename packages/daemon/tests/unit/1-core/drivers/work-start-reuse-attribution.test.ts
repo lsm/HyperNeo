@@ -5,6 +5,8 @@ import { readDriverOutcome } from '../../../../src/lib/neo/driver-work';
 import { planTurnTodo } from '../../../../src/lib/neo/turn-todo';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
+import { todoAccountReads } from '../../../../src/storage/repositories/neo-todo-account-worker';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository';
@@ -14,6 +16,7 @@ import {
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker';
 import {
+  deliveryKeys,
   readTurnTodoFacts,
   retargetDeliveryInput,
 } from '../../../../src/storage/repositories/work-turn-todo-worker';
@@ -21,9 +24,19 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat';
 
 const place = { machine: 'imac', folder: '/focus/repo', name: 'repo' };
-const idle = { adapter: 'claude-desktop', id: 'w-idle' };
+let workers = 0;
 
-function setup(send: () => Promise<Result<WorkDelivery>>, markUnusable?: () => Promise<void>) {
+function setup(
+  send: () => Promise<Result<WorkDelivery>>,
+  markUnusable?: () => Promise<void>,
+  compact: (
+    store: NeoAskTodoRepository
+  ) => ReturnType<NonNullable<WorkAdapter['compact']>> = async () => ({
+    ok: true,
+    value: { compacted: true },
+  })
+) {
+  const idle = { adapter: 'claude-desktop', id: `w-idle-${++workers}` };
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -69,7 +82,7 @@ function setup(send: () => Promise<Result<WorkDelivery>>, markUnusable?: () => P
         openCount: 1,
         archivedCount: 0,
         adapters: ['claude-desktop'],
-        work: [{ ref: idle, title: 'w-idle', place, status: 'done' as const, lastActivityAt: 1 }],
+        work: [{ ref: idle, title: idle.id, place, status: 'done' as const, lastActivityAt: 1 }],
       },
     ],
     start: async (request) => ({
@@ -82,7 +95,7 @@ function setup(send: () => Promise<Result<WorkDelivery>>, markUnusable?: () => P
         lastActivityAt: 2,
       },
     }),
-    compact: async () => ({ ok: true, value: { compacted: true } }),
+    compact: () => compact(store),
     send,
   };
   const registry = createOperationRegistry(
@@ -104,6 +117,7 @@ function setup(send: () => Promise<Result<WorkDelivery>>, markUnusable?: () => P
       }),
       claimWorker: async (ref, todoId) => sessions.claimWorker(ref, todoId ?? null),
       unclaimWorker: async (todoId, ref) => sessions.unclaimWorker(todoId, ref),
+      recordWorkerReuse: async (todoId, value) => sessions.recordWorkerReuse(todoId, value),
       markUnusable: markUnusable ?? (async () => {}),
       acceptedTodo: (todoId) => !!store.getTodo(todoId),
       isOpenTodo: (todoId) =>
@@ -142,7 +156,18 @@ function setup(send: () => Promise<Result<WorkDelivery>>, markUnusable?: () => P
   const todoOf = (id: string, inputsSeen: string[] = []) =>
     planTurnTodo({ id, inputs: inputsSeen }, readTurnTodoFacts(db, idle))?.todo ?? null;
   const row = () => inputs.list('second')[0];
-  return { start, todoOf, row };
+  const finish = () => {
+    const second = store.getTodo('second')!;
+    if (second.state !== 'done')
+      store.updateTodo(second, { state: 'done', finishedAt: Date.now() }, Date.now());
+  };
+  const accountWorkers = async (todoId: string) =>
+    (
+      await gatewayFor(db).call(todoAccountReads, 'read', { since: 0, until: Date.now() + 1 })
+    ).accounts.find(({ todo }) => todo.id === todoId)?.workers;
+  const caughtUp = () =>
+    inputs.catchUpWorkerRefs(Date.now() - 24 * 60 * 60_000).map(({ ref }) => ref);
+  return { db, idle, start, todoOf, row, sessions, finish, accountWorkers, caughtUp };
 }
 
 describe('work.start reuse names the worker it may have reached', () => {
@@ -154,7 +179,7 @@ describe('work.start reuse names the worker it may have reached', () => {
     }));
     expect(h.todoOf('before')).toBe('first');
     await h.start();
-    expect(h.row().target).toMatchObject({ ref: idle });
+    expect(h.row().target).toMatchObject({ ref: h.idle });
     expect(h.todoOf('late')).toBeNull();
   });
 
@@ -163,7 +188,7 @@ describe('work.start reuse names the worker it may have reached', () => {
       throw new Error('transport lost');
     });
     expect(await h.start()).toMatchObject({ kind: 'failed' });
-    expect(h.row().target).toMatchObject({ ref: idle });
+    expect(h.row().target).toMatchObject({ ref: h.idle });
     expect(h.todoOf('late')).toBeNull();
   });
 
@@ -197,5 +222,82 @@ describe('work.start reuse names the worker it may have reached', () => {
     }));
     expect(await h.start()).toMatchObject({ kind: 'completed', value: { ok: true } });
     expect(h.todoOf('reused-turn')).toBe('second');
+  });
+});
+
+describe('work.start reuse gives a compaction turn to its todo', () => {
+  const compacted = (turnId?: string) => async () => ({
+    ok: true as const,
+    value: { compacted: true, ...(turnId ? { turnId } : {}) },
+  });
+  const delivered = async () => ({
+    ok: true as const,
+    value: { delivered: true, steeredIntoTurnId: 'reused-turn' },
+  });
+
+  test('a compacted reused start gives the compaction turn to its todo', async () => {
+    const h = setup(delivered, undefined, compacted('compaction-turn'));
+    expect(await h.start()).toMatchObject({ kind: 'completed', value: { ok: true } });
+    expect(h.todoOf('compaction-turn')).toBe('second');
+    expect(h.todoOf('reused-turn')).toBe('second');
+  });
+
+  test('a compaction whose send then fails still gives its turn to the todo', async () => {
+    const h = setup(
+      async () => ({ ok: false, reason: 'not_delivered', detail: 'refused', notSent: true }),
+      undefined,
+      compacted('compaction-turn')
+    );
+    await h.start();
+    expect(h.row().target).not.toHaveProperty('ref');
+    expect(h.todoOf('compaction-turn')).toBe('second');
+    expect(h.caughtUp()).toContainEqual(h.idle);
+    h.finish();
+    expect(await h.accountWorkers('second')).toContainEqual(h.idle);
+  });
+
+  test('a compaction whose todo closes before the send still gives its turn to the todo', async () => {
+    let sent = false;
+    const h = setup(
+      async () => {
+        sent = true;
+        return delivered();
+      },
+      undefined,
+      async (store) => {
+        store.updateTodo(
+          store.getTodo('second')!,
+          { state: 'done', finishedAt: Date.now() },
+          Date.now()
+        );
+        return compacted('compaction-turn')();
+      }
+    );
+    await h.start();
+    expect(sent).toBe(false);
+    expect(h.todoOf('compaction-turn')).toBe('second');
+    expect(h.caughtUp()).toContainEqual(h.idle);
+    expect(await h.accountWorkers('second')).toContainEqual(h.idle);
+  });
+
+  test('a compaction fact naming another worker adds nothing to this worker', async () => {
+    const h = setup(delivered);
+    const other = { adapter: 'claude-desktop', id: 'w-other' };
+    h.sessions.recordWorkerReuse('first', {
+      worker: other,
+      result: 'compacted',
+      turnId: 'other-turn',
+    });
+    expect(readTurnTodoFacts(h.db, h.idle).keys).not.toHaveProperty('other-turn');
+    expect(await h.accountWorkers('first')).toContainEqual(other);
+  });
+
+  test('a confirmed compaction without an id still reuses the worker and adds no key', async () => {
+    const h = setup(delivered, undefined, compacted());
+    expect(await h.start()).toMatchObject({ kind: 'completed', value: { ok: true } });
+    expect(h.todoOf('reused-turn')).toBe('second');
+    expect(Object.keys(readTurnTodoFacts(h.db, h.idle).keys).sort()).toEqual(
+      deliveryKeys(h.row()).sort()
+    );
   });
 });

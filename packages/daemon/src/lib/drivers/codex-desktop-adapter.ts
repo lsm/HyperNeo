@@ -1856,7 +1856,7 @@ const runCodexTurns = (superpipe({})('codex-turns') as PipelineAPI)
   deps: CodexDesktopAdapterDeps
 ) => Promise<Result<{ turns: WorkTurnFact[] }>>;
 
-function completedDesktopCompaction(lines: readonly string[]): boolean {
+function completedDesktopCompaction(lines: readonly string[]): { turnId?: string } | null {
   let turn: { id?: string; persisted: boolean } | undefined;
   for (const line of lines) {
     const entry = parseLine(line);
@@ -1869,10 +1869,11 @@ function completedDesktopCompaction(lines: readonly string[]): boolean {
       continue;
     }
     if (!turn || (turn.id && id && turn.id !== id)) continue;
-    if (type === 'task_complete' && turn.persisted && !error) return true;
+    if (type === 'task_complete' && turn.persisted && !error)
+      return turn.id ? { turnId: turn.id } : {};
     if (type === 'task_complete' || type === 'turn_aborted') turn = undefined;
   }
-  return false;
+  return null;
 }
 
 const codexThreadBusy = () => reject('busy', 'The Codex thread still has a live turn.');
@@ -1892,7 +1893,7 @@ function admitCodexCompactionFailure(error: unknown, threadId: string): Rejected
 async function compactIdleCodexThread(
   detail: CodexThreadDetail,
   deps: CodexDesktopAdapterDeps
-): Promise<Result<{ compacted: boolean }>> {
+): Promise<Result<{ compacted: boolean; turnId?: string }>> {
   const { id, rolloutPath: path } = detail.thread;
   const idle = async () => !(await readActiveCodexTurn(path));
   try {
@@ -1901,16 +1902,18 @@ async function compactIdleCodexThread(
     if (route === 'busy') return codexThreadBusy();
     if (route === 'no_owner') {
       if (!(await idle())) return codexThreadBusy();
-      return await withCodexAppServer(deps, async (server) =>
-        (await compactCodexThread(server, id))
-          ? { ok: true, value: { compacted: true } }
-          : reject('not_delivered', 'The Codex app-server did not confirm compaction.')
-      );
+      return await withCodexAppServer(deps, async (server) => {
+        const turnId = await compactCodexThread(server, id);
+        return turnId
+          ? { ok: true, value: { compacted: true, turnId } }
+          : reject('not_delivered', 'The Codex app-server did not confirm compaction.');
+      });
     }
     const deadline = Date.now() + WORKER_COMPACTION_TIMEOUT_MS;
     do {
       const { lines } = await readTailLines(path, ROLLOUT_TAIL_BYTES, size);
-      if (completedDesktopCompaction(lines)) return { ok: true, value: { compacted: true } };
+      const compacted = completedDesktopCompaction(lines);
+      if (compacted) return { ok: true, value: { compacted: true, ...compacted } };
       await new Promise((resolve) => setTimeout(resolve, 250));
     } while (Date.now() < deadline);
     return reject('not_delivered', 'Codex Desktop did not confirm compaction.');
