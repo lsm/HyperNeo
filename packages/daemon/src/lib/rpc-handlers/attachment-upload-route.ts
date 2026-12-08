@@ -3,6 +3,11 @@ import { lstatSync, renameSync, unlinkSync } from 'node:fs';
 import { mkdir, open, opendir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ImageContent } from '@hyperneo/shared';
+import {
+  UPLOADED_VIDEO_MAX_BYTES,
+  VIDEO_HEADER_BYTES,
+  videoContainerType,
+} from '@hyperneo/shared/types/video-container';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
@@ -28,6 +33,23 @@ const response = (body: string | null, status: number) =>
   new Response(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const MAX_UPLOAD_MESSAGE_IMAGES = 6;
+const VideoType = z.enum(['video/mp4', 'video/quicktime']);
+
+export const UploadVideoSchema = z.strictObject({
+  type: z.literal('file'),
+  source: z.strictObject({
+    type: z.literal('upload'),
+    media_type: VideoType,
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .regex(/^[^/\\\p{Cc}]+$/u),
+  }),
+});
+export type UploadVideo = z.infer<typeof UploadVideoSchema>;
 
 export const UploadImageSchema = z
   .object({
@@ -116,10 +138,16 @@ export function createAttachmentUpload(
 
   async function stage(req: Request, hash: string): Promise<Response> {
     if (!HASH.test(hash) || !req.body) return response('Invalid attachment', 400);
-    const signature = IMAGE_SIGNATURES.get(req.headers.get('content-type')?.toLowerCase() ?? '');
+    const type = req.headers.get('content-type')?.toLowerCase() ?? '';
+    const video = VideoType.safeParse(type).success;
+    const signature = video
+      ? (head: Buffer) => videoContainerType(head) === type
+      : IMAGE_SIGNATURES.get(type);
     if (!signature) return response('Unsupported image media type', 415);
-    if (Number(req.headers.get('content-length')) > MAX_IMAGE_BYTES)
-      return response('Image exceeds size limit', 413);
+    const label = video ? 'Video' : 'Image';
+    const limit = video ? UPLOADED_VIDEO_MAX_BYTES : MAX_IMAGE_BYTES;
+    if (Number(req.headers.get('content-length')) > limit)
+      return response(`${label} exceeds size limit`, 413);
 
     await mkdir(directory, { recursive: true, mode: 0o700 });
     const name = `${randomUUID()}.part`;
@@ -138,16 +166,16 @@ export function createAttachmentUpload(
           const { done, value } = await reader.read();
           if (done) break;
           size += value.byteLength;
-          if (size > MAX_IMAGE_BYTES) return response('Image exceeds size limit', 413);
+          if (size > limit) return response(`${label} exceeds size limit`, 413);
           digest.update(value);
           await file.writeFile(value);
         }
-        const head = Buffer.alloc(12);
+        const head = Buffer.alloc(video ? VIDEO_HEADER_BYTES : 12);
         const { bytesRead } = await file.read(head, 0, head.length, 0);
         if (!signature(head.subarray(0, bytesRead)))
-          return response('Image signature does not match media type', 415);
+          return response(`${label} signature does not match media type`, 415);
         if (digest.digest('hex') !== canonicalHash)
-          return response('Image SHA-256 does not match', 422);
+          return response(`${label} SHA-256 does not match`, 422);
         const now = new Date();
         await file.utimes(now, now);
       } finally {

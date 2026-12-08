@@ -15,7 +15,9 @@ type Receipt = ReturnType<ArtifactFileRepository['save']> & {
   createdAt: number;
 };
 
-const publish = (superpipe({})('artifact.file.row.write.publish') as PipelineAPI)
+export const publishArtifactFileRow = (
+  superpipe({})('artifact.file.row.write.publish') as PipelineAPI
+)
   .input(['db', 'args'])
   .pipe(
     (db: Database, args: PublicationArgs) =>
@@ -61,7 +63,7 @@ class ArtifactFileRowWriter {
   constructor(private readonly db: Database) {}
 
   publish(...args: PublicationArgs) {
-    return publish(this.db, args);
+    return publishArtifactFileRow(this.db, args);
   }
 }
 

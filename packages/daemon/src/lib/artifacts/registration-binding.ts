@@ -92,6 +92,7 @@ export function loadArtifactOwnershipBinding(
   daemonId: string,
   context: ArtifactContext
 ): ArtifactContextBinding | null {
+  if (context.kind === 'message') return null;
   const work = new NeoMatterRepository(db);
   const todo = context.kind === 'todo' ? work.getTodo(context.id) : null;
   const ask = work.getMatter(todo?.askId ?? context.id);

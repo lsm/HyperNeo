@@ -6,8 +6,7 @@ import {
   type ArtifactReadResult,
   ARTIFACT_DEFAULT_LIMITS as limits,
 } from '@hyperneo/shared/types/artifact-file';
-import { VIDEO_MAX_BYTES } from '@hyperneo/shared/types/video-container';
-import { prepareVideoBlob } from './artifact-video-client.ts';
+import { artifactVideoLimit, prepareVideoBlob } from './artifact-video-client.ts';
 import { invokeOperation } from './operations.ts';
 
 export class ArtifactReadRefusal extends Error {
@@ -47,7 +46,10 @@ export async function downloadArtifact(
   signal: AbortSignal,
   write: (bytes: Uint8Array<ArrayBuffer>) => Promise<void>
 ) {
-  if (metadata.artifact.kind === 'video' && metadata.artifact.byteLength > VIDEO_MAX_BYTES)
+  if (
+    metadata.artifact.kind === 'video' &&
+    metadata.artifact.byteLength > artifactVideoLimit(metadata)
+  )
     throw new ArtifactReadRefusal('size_limit');
   const hash = sha256.create();
   let offset = 0;
@@ -79,14 +81,14 @@ export async function readMediaPreview(
 ) {
   const { kind, byteLength } = metadata.artifact;
   if (kind === 'image' || kind === 'video') {
-    if (byteLength > (kind === 'video' ? VIDEO_MAX_BYTES : limits.imageBytes))
-      return { state: 'limit' as const, metadata };
+    const limit = kind === 'video' ? artifactVideoLimit(metadata) : limits.imageBytes;
+    if (byteLength > limit) return { state: 'limit' as const, metadata };
     const parts: Uint8Array<ArrayBuffer>[] = [];
     await downloadArtifact(hub, metadata, signal, async (part) => {
       parts.push(part);
     });
     if (kind === 'video') {
-      const prepared = await prepareVideoBlob(new Blob(parts), metadata.sourcePath);
+      const prepared = await prepareVideoBlob(new Blob(parts), metadata.sourcePath, limit);
       return 'reason' in prepared
         ? {
             state: prepared.reason === 'size_limit' ? ('limit' as const) : ('unsupported' as const),

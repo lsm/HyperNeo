@@ -23,6 +23,7 @@ import {
 import type { JobQueueRepository } from './job-queue-repository.ts';
 import type { SDKMessageRepository } from './sdk-message-repository.ts';
 import type { Database } from '../sqlite-compat.ts';
+import type { PreparedVideo } from '../../lib/neo/staged-video.ts';
 
 const NEO_HUMAN_DELIVERY_PRIORITY = 1;
 
@@ -327,14 +328,15 @@ export class NeoConversationAskRepository {
     message: IntakePrompt,
     hold: PromptHold,
     _sdkMessageRepo: SDKMessageRepository,
-    _jobQueue: JobQueueRepository
+    _jobQueue: JobQueueRepository,
+    videos: PreparedVideo[] = []
   ): Promise<NeoConversationAskAppendResult> {
     const ask = prepareNeoIntakeAsk(conversationId, message);
     if ('reason' in ask) return ask.reason;
     if ('inTransaction' in this.db ? this.db.inTransaction : this.db.isTransaction)
       throw new Error('Public ask intake must own its commit boundary');
     try {
-      return await gatewayFor(this.db).run(sdkNeoIntake, { ask: ask.value, message, hold });
+      return await gatewayFor(this.db).run(sdkNeoIntake, { ask: ask.value, message, hold, videos });
     } catch (error) {
       if (error instanceof Error && error.message.endsWith('already exists with different content'))
         return { accepted: false, reason: 'ask_conflict' };
