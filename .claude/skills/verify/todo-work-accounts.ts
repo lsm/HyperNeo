@@ -5,11 +5,13 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { WorkRef, WorkTurnFact } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { WorkTurnRepository } from '../../../packages/daemon/src/storage/repositories/work-turn-repository.ts';
+import { WorkDeliveryInputRepository } from '../../../packages/daemon/src/storage/repositories/work-delivery-input-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 
@@ -62,8 +64,8 @@ try {
   const day = 24 * 60 * 60 * 1000;
   db.prepare("UPDATE migration_markers SET applied_at = ? WHERE key = 'migration_541'").run(since - 2 * day);
   mkdirSync(join(run, 'evidence'), { recursive: true });
-  for (const [id, finishedAt, started] of [
-    ['recent', since - 60_000, false], ['started', since - 59_000, true], ['expired', since - day - 60_000, false],
+  for (const [id, finishedAt] of [
+    ['recent', since - 60_000], ['started', since - 59_000], ['notice', since - 58_000], ['expired', since - day - 60_000],
   ] as const) {
     const closed = store.openMatter({
       id: crypto.randomUUID(), sessionId, projectId: null, originMessageId: null,
@@ -75,24 +77,56 @@ try {
     const timestamp = new Date(finishedAt - 10).toISOString();
     await app.db.createSession({
       id: worker, title: id, workspacePath: join(run, 'workspace'), createdAt: timestamp,
-      lastActiveAt: timestamp, status: 'archived', config: { queryMode: 'manual' },
+      lastActiveAt: timestamp, status: id === 'notice' ? 'active' : 'archived', config: { queryMode: 'manual' },
       metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
     });
-    if (started) {
+    let inputId = `${id}-input`;
+    if (id === 'started') {
       db.prepare('INSERT INTO work_started_sessions (adapter, id, started_at, todo_id) VALUES (?, ?, ?, ?)')
         .run(ref.adapter, ref.id, finishedAt - 50, id);
+    } else if (id === 'notice') {
+      const sessions = new NeoTodoSessionRepository(db);
+      sessions.create(todo.id, { verb: 'start', adapter: 'hyperneo' });
+      sessions.recordRef(todo.id, ref, finishedAt - 100);
+      const registry = app.sessionManager.getOperationRegistry();
+      const caller = { source: 'internal', role: 'neo', sessionId } as const;
+      await invokeOperation(registry, 'work.status', { ref }, caller);
+      const accepted = await invokeOperation(registry, 'work.send', { ref, notice: true, message: 'Do it' }, caller);
+      assert(accepted.kind === 'completed' && (accepted.value as { ok?: boolean }).ok, JSON.stringify(accepted));
+      app.jobProcessor.start();
+      try {
+        const inputs = new WorkDeliveryInputRepository(db);
+        const deadline = performance.now() + 15_000;
+        for (;;) {
+          const row = inputs.list(ref).find(({ message }) => message === 'Do it');
+          if (row?.outcome) {
+            assert('ref' in row.outcome && row.outcome.receipt, JSON.stringify(row.outcome));
+            inputId = row.outcome.receipt.inputId;
+            break;
+          }
+          assert(performance.now() < deadline, 'the notice did not reach the worker');
+          await new Promise((done) => setTimeout(done, 20));
+        }
+      } finally {
+        await app.jobProcessor.stop();
+      }
+      const consumed = db.prepare(`UPDATE sdk_messages SET timestamp = ?, consumed_seq = 1, send_status = 'consumed'
+        WHERE session_id = ? AND sdk_uuid = ?`).run(timestamp, worker, inputId);
+      assert.equal(consumed.changes, 1, 'the real notice should have one SDK input');
+      db.prepare("UPDATE sessions SET status = 'archived' WHERE id = ?").run(worker);
+      db.prepare('DELETE FROM neo_todo_sessions WHERE todo_id = ?').run(todo.id);
     } else {
       db.prepare(`INSERT INTO work_delivery_inputs
         (id, todo_id, origin_session_id, target, message, accepted_at, deadline_at, outcome)
         VALUES (?, ?, ?, ?, 'synthetic', ?, ?, ?)`)
         .run(`${id}-send`, id, sessionId, JSON.stringify({ verb: 'send', ref }), finishedAt - 100, finishedAt,
-          JSON.stringify({ ref, receipt: { inputId: `${id}-input` } }));
+          JSON.stringify({ ref, receipt: { inputId } }));
     }
     const sdk = db.prepare(`INSERT INTO sdk_messages
       (id, session_id, message_type, message_subtype, sdk_message, timestamp, sdk_uuid, consumed_seq, is_terminal, send_status, first_block_type)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'consumed', ?)`);
-    sdk.run(`${id}-input`, worker, 'user', null, JSON.stringify({ type: 'user', uuid: `${id}-input`, message: { content: 'Do it' } }),
-      timestamp, `${id}-input`, 1, 0, 'text');
+    if (id !== 'notice') sdk.run(inputId, worker, 'user', null, JSON.stringify({ type: 'user', uuid: inputId, message: { content: 'Do it' } }),
+      timestamp, inputId, 1, 0, 'text');
     sdk.run(`${id}-assistant`, worker, 'assistant', null, JSON.stringify({ type: 'assistant', uuid: `${id}-assistant`,
       message: { id: `${id}-call`, model: 'fixture', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: 'Done' }] } }),
       timestamp, `${id}-assistant`, null, 0, 'text');
@@ -101,11 +135,11 @@ try {
     store.updateTodo(todo, { state: 'done', finishedAt }, finishedAt);
     store.settleMatter(closed, 'done', 'Done', finishedAt);
   }
-  const readFinished = async () => {
+  const readFinished = async (from = since - 2 * day) => {
     const response = await hub.request<{
       ok: boolean;
       rows: { todoId: string; turns: { usage?: unknown }[]; usageComplete: boolean }[];
-    }>('operation.invoke', { name, input: { since: since - 2 * day, until: since } });
+    }>('operation.invoke', { name, input: { since: from, until: since } });
     assert.equal(response.ok, true, JSON.stringify(response));
     return response.rows.map(({ todoId, turns, usageComplete }) => ({ todoId, turns: turns.length, usageComplete }));
   };
@@ -114,6 +148,7 @@ try {
     { todoId: 'expired', turns: 0, usageComplete: false },
     { todoId: 'recent', turns: 0, usageComplete: false },
     { todoId: 'started', turns: 0, usageComplete: false },
+    { todoId: 'notice', turns: 0, usageComplete: false },
   ]);
   const sweep = app.jobQueue.enqueue({ queue: 'neo.pack.sweep', payload: { scope: 'neo' }, runAt: Date.now(), maxRetries: 0 });
   app.jobProcessor.start();
@@ -127,13 +162,16 @@ try {
   }
   await app.jobProcessor.stop();
   const afterSweep = await readFinished();
-  writeFileSync(join(run, 'evidence/finished-todo-turns.json'), JSON.stringify({ beforeSweep, afterSweep }, null, 2));
+  const narrowWindow = await readFinished(since - 58_005);
+  writeFileSync(join(run, 'evidence/finished-todo-turns.json'), JSON.stringify({ beforeSweep, afterSweep, narrowWindow }, null, 2));
   assert.deepEqual(afterSweep, [
     { todoId: 'expired', turns: 0, usageComplete: false },
     { todoId: 'recent', turns: 1, usageComplete: true },
     { todoId: 'started', turns: 1, usageComplete: true },
+    { todoId: 'notice', turns: 1, usageComplete: true },
   ]);
-  console.log('PASS pack sweep attributes two archived worker turns with complete usage to their recently finished todos');
+  assert.deepEqual(narrowWindow, [{ todoId: 'notice', turns: 1, usageComplete: true }]);
+  console.log('PASS pack sweep attributes three archived worker turns with complete usage, including a worker reached only by a notice');
 
   for (const [id, state, finishedAt] of [['both', 'blocked', since], ['gap', 'removed', since + 1], ['later', 'done', until]] as const) {
     const todo = store.addTodo(id, matter.id, draft, since - 500);

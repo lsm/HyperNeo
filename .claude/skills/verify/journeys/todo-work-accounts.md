@@ -14,8 +14,10 @@ not affect usage completeness or attribution counts. Unattributed turns affect
 completeness only for todos that reached their worker. A new claim alone
 preserves starter attribution. A subsequent delivery to that worker credits
 its matching turn and leaves earlier unkeyed usage incomplete. An unbound MCP
-session receives the Neo admission refusal. A pack sweep catches up two archived
-workers of recently finished todos, one named by delivery and one by the saved
-start. The accounts RPC then shows complete usage for both todos.
+session receives the Neo admission refusal. A pack sweep catches up three archived
+workers of recently finished todos, one named by delivery, one by the saved
+start and one reached only by a queued `work.send` notice. The accounts RPC
+shows complete usage for all three. The notice's turn also appears when
+it predates the start of the queried interval.
 The sweep leaves a todo finished more than 24 hours ago untouched. The wrapper
 stops the daemon and retains the result JSON and exit log outside the run.
