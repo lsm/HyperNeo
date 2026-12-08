@@ -9,3 +9,7 @@ Inspect `proof.log`,
 `run-status.json` and `native-events.jsonl` for the same replacement ID on the
 forward, the Remote Control request, the archive, and the reopen. The synthetic
 fixture does not verify live Desktop.
+
+The archive fixture delays Desktop's archive record by six seconds after
+helper delivery. Expect `neo.session.archive` to return `archived: true` in
+the same request and `work.status` to read back `archived: true`.
