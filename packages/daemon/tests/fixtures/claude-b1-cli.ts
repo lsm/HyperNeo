@@ -24,6 +24,7 @@ type Session = {
   permissionMode: string;
   pid: number;
   status: string;
+  remoteActive?: boolean;
   waitingFor?: string;
   background?: boolean;
 };
@@ -50,6 +51,42 @@ const append = (s: Session, entry: Record<string, unknown>) =>
   );
 const log = (entry: Record<string, unknown>) =>
   appendFileSync(join(evidence, 'native-events.jsonl'), `${JSON.stringify(entry)}\n`);
+function nativeToolResult(
+  helper: Session,
+  tool: string,
+  target: Session,
+  result: unknown,
+  enabled?: boolean
+) {
+  const id = crypto.randomUUID();
+  append(helper, {
+    type: 'assistant',
+    uuid: crypto.randomUUID(),
+    message: {
+      content: [
+        {
+          type: 'tool_use',
+          name: `mcp__ccd_session_mgmt__${tool}`,
+          id,
+          input: { session_id: `local_${target.id}`, enabled },
+        },
+      ],
+      stop_reason: 'tool_use',
+    },
+  });
+  append(helper, {
+    type: 'user',
+    uuid: crypto.randomUUID(),
+    message: {
+      content: [{ type: 'tool_result', tool_use_id: id, content: JSON.stringify(result) }],
+    },
+  });
+  append(helper, {
+    type: 'assistant',
+    uuid: crypto.randomUUID(),
+    message: { content: [{ type: 'text', text: 'Complete' }], stop_reason: 'end_turn' },
+  });
+}
 const registerNativeSession = (s: Session, entrypoint = 'claude-desktop') => {
   const registrations = join(home, '.claude/sessions');
   mkdirSync(registrations, { recursive: true });
@@ -200,6 +237,12 @@ if (process.argv.includes('--bg')) {
     const id = /local_([\da-f-]+)/.exec(text)![1];
     const target = sessions.find((s) => s.id === id)!;
     const record = JSON.parse(readFileSync(recordPath(target), 'utf8'));
+    if (text.startsWith('Call only the native Desktop tool mcp__ccd_session_mgmt__get_session')) {
+      const remoteControlActive = target.remoteActive ?? record.remoteControlUserEnabled === true;
+      nativeToolResult(helper, 'get_session', target, { remoteControlActive });
+      log({ kind: 'rc-read', target: id, remoteControlActive });
+      process.exit(0);
+    }
     if (text.startsWith('Please archive')) {
       target.pid = 0;
       save();
@@ -216,15 +259,30 @@ if (process.argv.includes('--bg')) {
       process.exit(0);
     }
     const enabled = !text.startsWith('Please turn off Remote Control');
+    const bridges = record.bridgeSessionIds ?? [];
+    const nextBridge = `session_SyntheticNativeB${bridges.length + 1}`;
+    target.remoteActive = enabled;
+    save();
     writeFileSync(
       recordPath(target),
       JSON.stringify({
         ...record,
         remoteControlUserEnabled: enabled,
-        bridgeSessionIds: ['session_SyntheticNativeB1'],
+        bridgeSessionIds: enabled ? [...bridges, nextBridge] : bridges,
       })
     );
     log({ kind: 'rc-request', target: id, mode: helper.permissionMode });
+    if (enabled)
+      nativeToolResult(
+        helper,
+        'set_remote_control',
+        target,
+        {
+          sessionId: `local_${target.id}`,
+          remoteControlState: 'on',
+        },
+        enabled
+      );
   } else if (!forwards) {
     const current = JSON.parse(readFileSync(recordPath(helper), 'utf8'));
     if (existsSync(join(evidence, 'live-mode')))

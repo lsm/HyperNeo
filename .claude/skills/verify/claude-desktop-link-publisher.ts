@@ -47,7 +47,7 @@ try {
   } });
   assert(!reply.isError, JSON.stringify(reply));
   const saved = JSON.parse(reply.content[0].text);
-  assert(saved.ok && saved.question.sourceSession.link, JSON.stringify(saved));
+  assert(saved.ok && saved.question.sourceSession.link === null, JSON.stringify(saved));
   store.askQuestion(crypto.randomUUID(), askId, {
     kind: 'reply', text: 'An old card left open',
     sourceSession: { ...saved.question.sourceSession, id: input.oldCard.id },

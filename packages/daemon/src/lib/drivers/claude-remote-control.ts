@@ -541,7 +541,7 @@ async function relayWake(
     }
     failedSessionId = helper.sessionId;
     if (attempt + 1 === sendLimit) {
-      if (sendLimit === 2) failedDesktopHelpers.get(deps)?.add(failedSessionId);
+      failedDesktopHelpers.get(deps)?.add(failedSessionId);
       if (!sent.ok) return { reason: sent };
     }
   }

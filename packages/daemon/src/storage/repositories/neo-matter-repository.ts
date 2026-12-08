@@ -70,7 +70,10 @@ import {
   rewriteNeoTopicPick,
 } from './neo-matter-topic-read.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
-import { NeoQuestionAnswerRepository } from './neo-question-answer-repository.ts';
+import {
+  NeoQuestionAnswerRepository,
+  neoStoredSessionSource,
+} from './neo-question-answer-repository.ts';
 import { cardAskId } from '../../lib/neo/card-ask.ts';
 import {
   neoGoalStepId,
@@ -188,12 +191,12 @@ type AskRow = Omit<NeoAsk, 'focusedSession' | 'desktopApps'> & {
   focusedSessionJson: string | null;
   desktopAppsJson: string | null;
 };
+const readStoredSource = (json: string) => neoStoredSessionSource(JSON.parse(json));
+
 const toAsk = ({ focusedSessionJson, desktopAppsJson, ...row }: AskRow): NeoAsk => ({
   ...row,
   ...(desktopAppsJson ? { desktopApps: JSON.parse(desktopAppsJson) as NeoDesktopApp[] } : {}),
-  ...(focusedSessionJson
-    ? { focusedSession: JSON.parse(focusedSessionJson) as NeoAsk['focusedSession'] }
-    : {}),
+  ...(focusedSessionJson ? { focusedSession: readStoredSource(focusedSessionJson) } : {}),
 });
 const foundAsk = (row: AskRow | null): NeoAsk | null => (row ? toAsk(row) : null);
 
@@ -321,9 +324,7 @@ const toQuestion = ({
   ...(retireWhenJson ? { retireWhen: JSON.parse(retireWhenJson) as NeoTodoCheck } : {}),
   ...row,
   ...(askId === null ? { sessionId: sessionId! } : { askId }),
-  ...(sourceSessionJson
-    ? { sourceSession: JSON.parse(sourceSessionJson) as NeoQuestion['sourceSession'] }
-    : {}),
+  ...(sourceSessionJson ? { sourceSession: readStoredSource(sourceSessionJson) } : {}),
   ...(artifactsJson ? { artifacts: JSON.parse(artifactsJson) as NeoQuestion['artifacts'] } : {}),
   ...(todoId ? { todoId } : {}),
   ...(replyToJson ? { replyTo: JSON.parse(replyToJson) as string[] } : {}),

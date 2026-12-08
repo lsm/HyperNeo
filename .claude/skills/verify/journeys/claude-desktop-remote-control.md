@@ -29,13 +29,12 @@ The `retire` field lists compacted current helpers.
 
 A new linked publication or source card requests activation in the background.
 The [link warmup journey](claude-desktop-link-warmup.md) checks that both writes
-finish before activation and the background request confirms `work.status`.
-The link indicates when Remote Control is off and uses HTTPS once it is on.
+finish before activation. A source read shows the last state without a bridge URL.
 
-The publication Open button calls `neo.session.follow`. For work whose status
-shows `remoteControl: false` it calls `work.remoteControl`, waits until status
-shows it on and only then returns the link; otherwise it returns `ok: false`
-with a `detail`, which the button shows as its title. An isolated run checks
+Each Desktop Open click calls `neo.session.follow`, which checks the worker on
+its owner daemon. A browser reserves one blank tab and opens the returned URL
+in it when the check confirms `on`. Other states close the tab. The button
+shows `connecting` until a recheck can confirm the result. An isolated run checks
 both operations are registered and that missing sessions are refused without
 any helper request:
 
@@ -60,12 +59,12 @@ invokes the sweep once on an isolated daemon. The timer stays off under
 
 ## Remote Control frees a Desktop slot first
 
-`claude-remote-control-request` plans a slot before it wakes a target Desktop
+`claude-remote-control-ensure` plans a slot before it wakes a target Desktop
 does not run. Desktop runs at most `max(6, floor(RAM / 3 GiB))` sessions and
 only pauses idle ones without Remote Control. When every slot is held, the
 plan archives a released HyperNeo worker, else turns Remote Control off on the
-longest-idle HyperNeo worker not seen for ten minutes, else refuses and names
-the sessions holding the slots. Sessions the human named, opened or started
+longest-idle HyperNeo worker not seen for ten minutes, else returns `connecting`.
+Sessions the human named, opened or started
 are never picked. Read-only plan against this Mac (DB opened read-only; the
 optional third argument lowers the cap to see the refusal):
 
@@ -80,6 +79,8 @@ free slot` in `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 
 ## Remote Control on is confirmed, not assumed
 
-`claude-remote-control-request` asks the helper to enable Remote Control and
-waits for a link in the target's Desktop record. If no link appears, it repeats
-the request once. A second failure returns `not_delivered` to the caller.
+`claude-remote-control-ensure` checks the receipt-bound native read, asks the
+helper to enable Remote Control once if off, and checks again after five and
+twenty seconds if necessary. It returns the current bridge URL only with a
+confirmed `on` result. Linked sessions that stay `connecting` retry after one,
+two, five and ten minutes, then every ten minutes while still linked.
