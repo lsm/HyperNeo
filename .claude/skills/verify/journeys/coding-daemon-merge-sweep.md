@@ -107,7 +107,8 @@ are synthetic, so the journey does not run a model.
 
 Add `zero-required` to reproduce repositories whose reported CI is not required.
 The fake CLI must return exit 1, empty stdout, and the exact
-`no required checks reported on the 'fixture' branch` stderr. The real facts
+`no required checks reported on the 'fixture' branch` stderr. The PR view must
+report a check on the same head. The real facts
 reader and pack sweep must issue one SHA-pinned squash and one confirmation,
 preserve preferences, and never repeat the command on the next sweep. Unit
 regressions cover both owned and unowned PRs, failed/pending required CI, and
@@ -190,10 +191,13 @@ bound remains; oversized patch fixtures must not be downloaded by this reader.
 
 Add `no-checks` to cover repositories with no CI at all. The fake CLI returns
 exit 1, empty stdout and exactly `no checks reported on the 'fixture' branch`
-on stderr. Before admitting that empty required set, the real daemon sweep must
-hold HTTP 502 and 504 failures with no attempt receipt or merge command. After
-restoring the exact no-checks response, it must merge once with the full pinned
-head and persist the daemon receipt, without changing saved preferences.
+on stderr. The real daemon sweep must hold HTTP 502 and 504 failures with no
+attempt receipt or merge command. With an empty check rollup,
+a current-head bot approval must produce zero attempts when
+`allowNoChecksMerge` is false under both CLI diagnostics. Set the preference to
+true through the synthetic
+repository's RPC and verify one squash pinned to the full head and one confirmed
+receipt. The sweep itself leaves preferences unchanged.
 Both no-checks diagnostics still require exit 1 and empty stdout; extra error
 lines, wrong exit codes, invalid JSON, auth errors and timeouts remain unreadable.
 
@@ -224,8 +228,9 @@ existing notice would require the publication's explicit edit/correction path.
 
 Add `approved-no-checks` for a bot-approved PR whose ledger still says
 approved_pending because a check suite exists but no status rollup does. It must
-reach the fresh required-check reader; a known empty set plus current-head bot
-approval must execute one pinned squash, persist the daemon receipt and never
+reach the fresh required-check reader. The PR view's rollup confirms a check
+exists on that head. With current-head bot approval, the
+sweep must execute one pinned squash, persist the daemon receipt and never
 repeat the command. Pending required CI, unreadable checks and an old-head bot
 review remain held. The pending-ledger exception admits only a known zero required
 count; it does not substitute cached review/CI or promote pending nonempty CI.
