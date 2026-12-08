@@ -1,4 +1,5 @@
 import { neoDerivedId } from '../derived-id.ts';
+import type { MessageContent } from '@hyperneo/shared';
 import { coveredNeoAttention } from './coverage.ts';
 import type { NeoAttentionEvent, NeoAttentionKind, NeoAttentionLevel } from './decide.ts';
 import { NEO_TURN_LIST_BUDGET, NEO_TURN_REPEAT } from './turn-list.ts';
@@ -8,21 +9,33 @@ type AttentionLine = Condition & {
   text: string;
   covered: boolean;
   cardWaitProgress?: boolean;
+  details?: MessageContent[];
 };
 type Level = NeoAttentionLevel;
 
 type HeldVersion = { id: string; version: { jobId: string; payloadHash: string } };
 export type HeldNeoAttention = AttentionLine &
-  HeldVersion & { level: Level; heldAt: number; repeats?: boolean };
+  HeldVersion & { level: Level; heldAt: number; repeats?: boolean; workerReport?: boolean };
 export type ScannedNeoAttention = AttentionLine & { ladder?: NeoAttentionKind['ladder'] };
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
 type Trigger = { busy: boolean; settled: boolean; p1?: boolean };
-type RoundLine = Condition & { level: Level; text: string; timesBefore?: number };
+type RoundLine = Condition & {
+  level: Level;
+  text: string;
+  timesBefore?: number;
+  details?: MessageContent[];
+  workerReport?: boolean;
+};
 type RoundPlan = {
   consume: HeldVersion[];
   told: NeoRoundTold[];
-  message: { uuid: string; text: string } | null;
+  message: {
+    uuid: string;
+    text: string;
+    content?: MessageContent[];
+    workerReports?: string[];
+  } | null;
 };
 
 const BUSY_GRACE = 30 * 60_000;
@@ -98,6 +111,8 @@ function renderNeoRound(lines: readonly RoundLine[]) {
   const shown = new Set<RoundLine>();
   let text = ROUND_HEADING;
   let used = bytes(text);
+  const content: MessageContent[] = [];
+  let offset = 0;
   let previousLevel: Level | undefined;
   let previousSubject: string | undefined;
   for (const [index, line] of ordered.entries()) {
@@ -110,15 +125,24 @@ function renderNeoRound(lines: readonly RoundLine[]) {
     const remaining = ordered.length - index - 1;
     const limit = NEO_TURN_LIST_BUDGET - used - (remaining ? bytes(overflow(remaining)) : 0);
     if (bytes(block) > limit && shown.size) break;
-    const visible = bytes(block) <= limit ? block : clipRoundLine(block, limit);
+    const clipped = bytes(block) > limit;
+    const visible = clipped ? clipRoundLine(block, limit) : block;
     text += visible;
     used += bytes(visible);
+    const completeReport = clipped && line.workerReport;
+    if (completeReport || line.details?.length) {
+      content.push({ type: 'text', text: text.slice(offset) });
+      if (completeReport) content.push({ type: 'text', text: line.text });
+      if (line.details) content.push(...line.details);
+      offset = text.length;
+    }
     shown.add(line);
     previousLevel = line.level;
     previousSubject = key;
   }
   if (shown.size < ordered.length) text += overflow(ordered.length - shown.size);
-  return { text, shown };
+  if (offset && offset < text.length) content.push({ type: 'text', text: text.slice(offset) });
+  return { text, shown, content };
 }
 
 function planRound(
@@ -163,7 +187,7 @@ function planRound(
     : stepOnly
       ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
       : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
-  const { text, shown } = renderNeoRound(candidates);
+  const { text, shown, content } = renderNeoRound(candidates);
   const delivered = heldLines.filter(({ line }) => shown.has(line));
   const consumed = new Set([...dropped, ...delivered.map(({ row }) => row)]);
   const consume = ordered
@@ -187,7 +211,17 @@ function planRound(
   const uuid = neoDerivedId(
     JSON.stringify(['neo-attention-round', consume.map(heldIdentity), bumps.map(toldIdentity)])
   );
-  return { consume, told: bumps, message: { uuid, text } };
+  const workerReports = delivered.flatMap(({ row }) => (row.workerReport ? [row.id] : []));
+  return {
+    consume,
+    told: bumps,
+    message: {
+      uuid,
+      text,
+      ...(content.length && { content }),
+      ...(workerReports.length && { workerReports }),
+    },
+  };
 }
 
 export const planNeoRound = (

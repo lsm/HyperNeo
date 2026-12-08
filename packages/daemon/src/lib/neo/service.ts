@@ -39,13 +39,13 @@ import {
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import {
+  findWorkerReportReceipt,
   neoWakeQueueWrite,
   readHeldNeoNotes,
 } from '../../storage/repositories/neo-wake-queue-repository.ts';
 import { sdkNeoWakeQueue } from '../../storage/repositories/sdk-message-transactions.ts';
 import { createMailboxEntry } from '../mailbox/entry.ts';
 import { neoFrontDeliveryWrites } from '../../storage/repositories/neo-front-input-worker.ts';
-import { decodeUlidTimestamp } from '../mailbox/ulid.ts';
 import { requireHumanCard } from './human-card.ts';
 import {
   createNeoWorkerQuestionWriter,
@@ -1502,22 +1502,15 @@ export class NeoService {
         let receipt: z.infer<typeof SendMessageResultSchema> | null = null;
         const wake = (incident: string, note: string, ask?: string) => {
           if (files.length) note += `\n${JSON.stringify({ handoffFiles: files })}`;
-          type Prior = { mailboxId: string; messageId: string };
-          let key = `worker-question:${incident}`;
-          for (;;) {
-            const prior = jobs.submissionReceipt<Prior>(key, key);
-            if (!prior) break;
-            const status = this.db
-              .getSDKMessageRepo()
-              .getUserSendStatus(input.sessionId, prior.messageId);
-            const job = jobs.getLatestByPayload('mailbox', { id: prior.mailboxId });
-            const live = job && ['pending', 'processing', 'completed'].includes(job.status);
-            const recent =
-              !!input.question || Date.now() - decodeUlidTimestamp(prior.mailboxId) < 10 * 60_000;
-            if (status === 'consumed' ? recent : status !== 'failed' && live) break;
-            key = `worker-question:${incident}:${prior.mailboxId}`;
-          }
+          const { key, receipt: prior } = findWorkerReportReceipt(
+            jobs,
+            input.sessionId,
+            incident,
+            !!input.question,
+            Date.now()
+          );
           const submit = () =>
+            prior ??
             jobs.commitSubmissionReceipt(key, key, () => {
               const messageId = neoDerivedId(key);
               const outcome = enqueueMailboxEntry(

@@ -12,7 +12,7 @@ import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 
-import { heldNeoVersion } from './neo-wake-queue-repository.ts';
+import { heldNeoVersion, type NeoNoteProducerReceipt } from './neo-wake-queue-repository.ts';
 
 type Input = {
   sessionId: string;
@@ -55,7 +55,7 @@ function readCommit(jobs: JobQueueRepository, input: Input, key: string) {
 
 function submitRound(jobs: JobQueueRepository, { sessionId, plan, deliveryMode }: Input): Receipt {
   if (!plan.message) return { kind: 'consumed' };
-  const { uuid, text } = plan.message;
+  const { uuid, text, content = text } = plan.message;
   const outcome = enqueueMailboxEntry(
     jobs,
     createMailboxEntry({
@@ -68,7 +68,7 @@ function submitRound(jobs: JobQueueRepository, { sessionId, plan, deliveryMode }
         parent_tool_use_id: null,
         inputKind: 'system',
         neoWakeEvent: true,
-        message: { role: 'user', content: text },
+        message: { role: 'user', content },
       },
     })
   );
@@ -97,12 +97,20 @@ function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows
   const producerReceipt = jobs.db.prepare(
     'INSERT INTO message_send_receipts (key, fingerprint, receipt) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING'
   );
+  const workerReceipt = jobs.db.prepare(
+    "UPDATE message_send_receipts SET receipt=json_set(receipt, '$.roundMessageId', ?) WHERE key=? AND fingerprint=?"
+  );
+  const workerReports = new Set(plan.message?.workerReports);
   for (const row of rows) {
-    complete.run(now, uuid, uuid, row.id);
     const { neoReceipt, neoProducerReceipt } = row.payload;
-    if (uuid && typeof neoReceipt === 'string') delivered.run(JSON.stringify(uuid), neoReceipt);
-    const producer = neoProducerReceipt as { key: string; fingerprint: string } | undefined;
-    if (producer) producerReceipt.run(producer.key, producer.fingerprint, JSON.stringify(receipt));
+    const producer = neoProducerReceipt as NeoNoteProducerReceipt | undefined;
+    const reportId = row.payload.messageUuid ?? row.payload.id;
+    const batch = !producer?.workerReport || workerReports.has(String(reportId)) ? uuid : null;
+    complete.run(now, batch, batch, row.id);
+    if (batch && typeof neoReceipt === 'string') delivered.run(JSON.stringify(batch), neoReceipt);
+    if (producer?.workerReport) workerReceipt.run(batch, producer.key, producer.fingerprint);
+    else if (producer)
+      producerReceipt.run(producer.key, producer.fingerprint, JSON.stringify(receipt));
   }
 
   const bump = jobs.db.prepare(

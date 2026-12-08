@@ -9,12 +9,20 @@ import {
   mailSessionEvent,
   SESSION_EVENT_ORIGIN,
 } from '../../../packages/daemon/src/lib/external-events/session-event-delivery.ts';
+import { handoffDraftDirectory, readHandoff } from '../../../packages/daemon/src/lib/handoffs/outbox.ts';
+import { publishTextHandoff } from '../../../packages/daemon/src/lib/handoffs/publish-text.ts';
+import { enqueueMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/enqueue.ts';
 import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
+import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
 import { planNeoRound } from '../../../packages/daemon/src/lib/neo/attention/round-plan.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { neoAttentionCommitRound } from '../../../packages/daemon/src/storage/repositories/neo-attention-round-write.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
-import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
+import {
+  findWorkerReportReceipt,
+  NeoWakeQueueRepository,
+  readHeldNeoNotes,
+} from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
@@ -187,8 +195,161 @@ try {
   assert.equal(mailbox().length, 0);
   assert.deepEqual(told(), [{ kind: 'ask.idle', id: original.id, times: 1 }]);
   evidence.rejected = { replaced: replacedOutcome, consumed: consumedOutcome, told: told() };
+
+  const image = {
+    type: 'image' as const,
+    source: {
+      type: 'base64' as const,
+      media_type: 'image/png' as const,
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2cAAAAASUVORK5CYII=',
+    },
+  };
+  const dataDir = join(run, 'data');
+  const worker = 'synthetic-worker';
+  const fullReport = 'Synthetic complete report. '.repeat(250);
+  mkdirSync(handoffDraftDirectory(dataDir, worker), { recursive: true, mode: 0o700 });
+  const file = await publishTextHandoff(dataDir, worker, fullReport);
+  assert.equal((await readHandoff(dataDir, file)).kind, 'read');
+  const title = 'The worker included a screenshot and the complete report.';
+  const reportText = `${title} ${'x'.repeat(4_000)} End of report.`;
+  const lookUp = (incident: string, keepConsumed = false, at = now) =>
+    findWorkerReportReceipt(jobs, sessionId, incident, keepConsumed, at);
+  const later = now + 11 * 60_000;
+
+  const legacyKey = 'worker-question:legacy-worker-report';
+  const legacyEntry = createMailboxEntry({
+    to,
+    origin: `session:${worker}`,
+    messageUuid: neoDerivedId(legacyKey),
+    message: {
+      type: 'user',
+      parent_tool_use_id: null,
+      workerReportKind: 'failed',
+      message: { content: 'Worker report admitted by the old producer.' },
+    },
+  });
+  const legacy = jobs.commitSubmissionReceipt(legacyKey, legacyKey, () => {
+    const result = enqueueMailboxEntry(jobs, legacyEntry);
+    assert.equal(result.kind, 'enqueued');
+    return { kind: 'accepted', mailboxId: result.id, messageId: legacyEntry.messageUuid };
+  });
+  assert.deepEqual(lookUp('legacy-worker-report').receipt, legacy);
+  jobs.markDead(mailbox()[0].id, 'synthetic failed legacy delivery');
+  assert.equal(lookUp('legacy-worker-report').key, `${legacyKey}:${legacy.mailboxId}`);
+
+  function holdWorker(incident: string) {
+    const { key, receipt } = lookUp(incident);
+    assert.equal(receipt, null);
+    const entry = createMailboxEntry({
+      to,
+      origin: `session:${worker}`,
+      messageUuid: neoDerivedId(key),
+      message: {
+        type: 'user',
+        parent_tool_use_id: null,
+        workerReportKind: 'failed',
+        message: { content: [{ type: 'text', text: reportText }, image] },
+      },
+    });
+    const producer = { key, fingerprint: key, workerReport: { files: [file] } };
+    const attention = {
+      kind: 'worker.report',
+      level: 1 as const,
+      subject: { type: 'todo', id: incident },
+      since: now,
+      latestOnly: false,
+    };
+    assert.equal(queue.holdOnce(entry, 'worker.report', attention, producer), true);
+    const accepted = {
+      kind: 'accepted',
+      mailboxId: entry.id,
+      messageId: entry.messageUuid,
+      files: [file],
+    };
+    assert.deepEqual(lookUp(incident).receipt, accepted);
+    assert.deepEqual(lookUp(incident, false, later).receipt, accepted, 'a held report stays deduplicated');
+    assert.equal(queue.holdOnce(entry, 'worker.report', attention, producer), false);
+    const row = readHeldNeoNotes(db, sessionId).find(({ id }) => id === entry.messageUuid);
+    assert(row);
+    return { row, accepted };
+  }
+  const incident = 'synthetic-worker-report';
+  const report = holdWorker(incident);
+  const reportRound = (
+    row: typeof report.row,
+    additional: (typeof report.row & { covered: boolean })[] = []
+  ) =>
+    planNeoRound(
+      [{ ...row, covered: false }, ...additional],
+      [],
+      [],
+      { busy: true, settled: false },
+      now
+    );
+  const reportPlan = reportRound(report.row);
+  assert(reportPlan.message);
+  assert(reportPlan.message.text.includes(title));
+  const firstAttempt = await commit(reportPlan);
+  assert.equal(firstAttempt.kind, 'enqueued');
+  assert.deepEqual(lookUp(incident).receipt, report.accepted);
+  jobs.markDead(mailbox()[0].id, 'synthetic failed delivery');
+  assert.equal(lookUp(incident).key, `worker-question:${incident}:${report.accepted.mailboxId}`);
+  const replacement = holdWorker(incident);
+  assert.notEqual(replacement.accepted.messageId, report.accepted.messageId);
+  const covered = holdWorker('synthetic-covered-report');
+  const replacementPlan = reportRound(replacement.row, [{ ...covered.row, covered: true }]);
+  assert(replacementPlan.message);
+  const replacementCommit = await commit(replacementPlan);
+  assert.equal(replacementCommit.kind, 'enqueued');
+  assert.deepEqual(await commit(replacementPlan), replacementCommit);
+  assert.deepEqual(lookUp(incident).receipt, replacement.accepted);
+  assert.deepEqual(lookUp('synthetic-covered-report').receipt, covered.accepted);
+  assert.equal(mailbox().length, 1);
+  const replacementUuid = replacementPlan.message.uuid;
+  app.jobProcessor.start();
+  const reportDeadline = performance.now() + 10_000;
+  while (sdk.getUserSendStatus(sessionId, replacementUuid) !== 'deferred') {
+    assert(performance.now() < reportDeadline, 'the replacement report was not deferred');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  await app.jobProcessor.stop();
+  const reader = await hub.request<typeof deferred>('session.messages.byStatus', {
+    sessionId,
+    status: 'deferred',
+  });
+  assert(
+    reader.messages.some(({ uuid, text }) => uuid === replacementUuid && text.includes(title))
+  );
+  const delivered = sdk.getDeliveryContent(sessionId, replacementUuid);
+  assert(Array.isArray(delivered?.content));
+  assert(delivered.content.some((block) => block.type === 'text' && block.text === reportText));
+  assert.deepEqual(delivered.content.filter((block) => block.type === 'image'), [image]);
+  assert(
+    delivered.content.some(
+      (block) => block.type === 'text' && block.text === JSON.stringify({ handoffFiles: [file] })
+    )
+  );
+  const storedId = sdk.findMessageIdByUuid(sessionId, replacementUuid);
+  assert(storedId);
+  sdk.updateMessageStatus([storedId], 'consumed');
+  assert.equal(sdk.getUserSendStatus(sessionId, replacementUuid), 'consumed');
+  jobs.deleteJob(replacement.row.version.jobId);
+  assert.deepEqual(lookUp(incident, false, now).receipt, replacement.accepted);
+  assert.equal(lookUp(incident, false, later).receipt, null, 'a consumed cardless report can recur');
+  assert.deepEqual(lookUp(incident, true, later).receipt, replacement.accepted);
+  evidence.workerReport = {
+    receivedImageCount: 1,
+    receivedHandoffSha256: file.sha256,
+    legacyReceipt: legacy.messageId,
+    firstReceipt: report.accepted.messageId,
+    replacementReceipt: replacement.accepted.messageId,
+    replacementUuid,
+    coveredReceipt: covered.accepted.messageId,
+  };
   evidence.passed = true;
-  console.log('PASS: one deferred round, original receipt replayed, two stale plans refused');
+  console.log(
+    'PASS: deferred rounds, receipt replay, two stale plans, and one recovered report with an image and handoff'
+  );
 } finally {
   await transport.close();
   hub.cleanup();

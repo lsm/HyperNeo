@@ -8,6 +8,8 @@ import { JobQueueRepository } from './job-queue-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { type MailboxEntry, type MailboxMessageContent } from '../../lib/mailbox/entry.ts';
 import { decodeUlidTimestamp } from '../../lib/mailbox/ulid.ts';
+import type { SendMessageResultSchema } from '../../lib/messaging/message-send.ts';
+import type { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';
 import type { HeldNeoAttention } from '../../lib/neo/attention/round-plan.ts';
 import { canonicalJson, PromptContentConflictError } from '../../lib/agent/prompt-comparison.ts';
@@ -16,7 +18,50 @@ const LANE = 'neo_notes';
 const INTERVAL = 15 * 60_000;
 const RECEIPT = 'neo-note:';
 
-type ProducerReceipt = { key: string; fingerprint: string };
+type AcceptedSessionSend = Extract<z.infer<typeof SendMessageResultSchema>, { kind: 'accepted' }>;
+
+export type NeoNoteProducerReceipt = {
+  key: string;
+  fingerprint: string;
+  workerReport?: Pick<AcceptedSessionSend, 'files'>;
+};
+
+type WorkerReceipt = AcceptedSessionSend & { roundMessageId?: string | null };
+
+export function findWorkerReportReceipt(
+  jobs: JobQueueRepository,
+  sessionId: string,
+  incident: string,
+  keepConsumed: boolean,
+  now: number
+) {
+  const sdk = new SDKMessageRepository(jobs.db);
+  let key = `worker-question:${incident}`;
+  for (;;) {
+    const prior = jobs.submissionReceipt<WorkerReceipt>(key, key);
+    if (!prior) return { key, receipt: null };
+    const { roundMessageId, ...receipt } = prior;
+    const recent = keepConsumed || now - decodeUlidTimestamp(receipt.mailboxId) < 10 * 60_000;
+    if (roundMessageId === null) {
+      if (recent) return { key, receipt };
+    } else {
+      const status = sdk.getUserSendStatus(sessionId, roundMessageId ?? receipt.messageId);
+      const job = jobs.getLatestByPayload(
+        'mailbox',
+        roundMessageId
+          ? { messageUuid: roundMessageId, 'to.sessionId': sessionId }
+          : { id: receipt.mailboxId }
+      );
+      const queued = job
+        ? ['pending', 'processing', 'completed'].includes(job.status)
+        : roundMessageId === undefined &&
+          jobs.getLatestByPayload(LANE, { id: receipt.mailboxId, 'to.sessionId': sessionId })
+            ?.status === 'pending';
+      if (status === 'consumed' ? recent : status !== 'failed' && queued) return { key, receipt };
+    }
+    key = `worker-question:${incident}:${receipt.mailboxId}`;
+  }
+}
 
 type HeldAttention = Pick<
   HeldNeoAttention,
@@ -32,20 +77,34 @@ export function readHeldNeoNotes(db: Database, sessionId: string) {
   return new JobQueueRepository(db)
     .listActiveByPayload(LANE, { 'to.sessionId': sessionId }, ['pending'])
     .flatMap((job) => {
-      const { neoAttention, id, messageUuid, message } = job.payload as unknown as MailboxEntry & {
-        neoAttention?: HeldAttention;
-      };
-      return neoAttention
-        ? [
-            {
-              ...neoAttention,
-              id: messageUuid ?? id,
-              text: String(message.message.content),
-              version: { jobId: job.id, payloadHash: heldNeoVersion(job.payload) },
-              heldAt: job.createdAt,
-            },
-          ]
-        : [];
+      const { neoAttention, neoProducerReceipt, id, messageUuid, message } =
+        job.payload as unknown as MailboxEntry & {
+          neoAttention?: HeldAttention;
+          neoProducerReceipt?: NeoNoteProducerReceipt;
+        };
+      if (!neoAttention) return [];
+      const body = message.message.content;
+      const text =
+        typeof body === 'string'
+          ? body
+          : body.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n') ||
+            'Worker report';
+      const details: NonNullable<HeldNeoAttention['details']> =
+        typeof body === 'string' ? [] : body.filter((block) => block.type === 'image');
+      const files = neoProducerReceipt?.workerReport?.files;
+      if (files?.length)
+        details.unshift({ type: 'text', text: JSON.stringify({ handoffFiles: files }) });
+      return [
+        {
+          ...neoAttention,
+          id: messageUuid ?? id,
+          text,
+          ...(details.length && { details }),
+          ...(neoProducerReceipt?.workerReport && { workerReport: true }),
+          version: { jobId: job.id, payloadHash: heldNeoVersion(job.payload) },
+          heldAt: job.createdAt,
+        },
+      ];
     });
 }
 
@@ -126,7 +185,7 @@ export class NeoWakeQueueRepository {
     entry: MailboxEntry,
     receipt?: string,
     attention?: HeldAttention,
-    producer?: ProducerReceipt
+    producer?: NeoNoteProducerReceipt
   ): boolean {
     const previous = new JobQueueRepository(this.db).getLatestByPayload(LANE, {
       'to.sessionId': entry.to.kind === 'session' ? entry.to.sessionId : '',
@@ -159,7 +218,7 @@ export class NeoWakeQueueRepository {
     entry: MailboxEntry,
     subject: string,
     attention?: HeldAttention,
-    producer?: ProducerReceipt,
+    producer?: NeoNoteProducerReceipt,
     legacySessionId?: string
   ): boolean {
     const sessionId = entry.to.kind === 'session' ? entry.to.sessionId : '';
@@ -195,7 +254,16 @@ export class NeoWakeQueueRepository {
         superseded = jobs.listActiveByPayload(LANE, match, ['pending']).map(({ id }) => id);
       }
       inserted = this.hold(entry, receipt, attention, producer);
-      if (inserted) for (const id of superseded) jobs.deleteJob(id);
+      if (inserted) {
+        if (producer?.workerReport)
+          jobs.recordSubmissionReceipt<AcceptedSessionSend>(producer.key, producer.fingerprint, {
+            kind: 'accepted',
+            mailboxId: entry.id,
+            messageId: entry.messageUuid ?? entry.id,
+            ...producer.workerReport,
+          });
+        for (const id of superseded) jobs.deleteJob(id);
+      }
       return true;
     });
     return inserted;
