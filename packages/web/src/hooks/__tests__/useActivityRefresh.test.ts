@@ -213,4 +213,51 @@ describe('useActivityRefresh', () => {
     await act(async () => previous.resolve('first'));
     expect(apply).toHaveBeenCalledExactlyOnceWith('second');
   });
+
+  it('retries a read that failed while the view was offline', async () => {
+    const hub = sessionConnection();
+    const page = { cursor: 'a', events: [], markKinds: ['schedule'] };
+    hub.request.mockResolvedValue(page);
+    await act(async () => hub.connect());
+    await waitFor(() => expect(activityStore.markKinds.peek()).toContain('schedule'));
+    hub.disconnect();
+
+    const offline = createDeferred<string>();
+    const read = vi.fn().mockReturnValueOnce(offline.promise).mockResolvedValueOnce('schedules');
+    const apply = vi.fn();
+    renderHook(() => useActivityRefresh({ kind: 'schedule', read, apply }));
+    await act(async () => offline.reject(new Error('Offline')));
+    expect(apply).not.toHaveBeenCalled();
+
+    await act(async () => hub.connect());
+    await waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith('schedules'));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries an in-flight read when reconnect does not replay the consumed mark', async () => {
+    const hub = sessionConnection();
+    hub.request.mockResolvedValueOnce({ cursor: 'a', events: [], markKinds: ['schedule'] });
+    await act(async () => hub.connect());
+    await waitFor(() => expect(activityStore.markKinds.peek()).toContain('schedule'));
+
+    const interrupted = createDeferred<string>();
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce('before change')
+      .mockReturnValueOnce(interrupted.promise)
+      .mockResolvedValueOnce('after reconnect');
+    const apply = vi.fn();
+    renderHook(() => useActivityRefresh({ kind: 'schedule', read, apply }));
+    await waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith('before change'));
+    await act(async () => hub.mark('a', 'b'));
+    expect(read).toHaveBeenCalledTimes(2);
+
+    hub.disconnect();
+    hub.request.mockResolvedValueOnce({ cursor: 'b', events: [], markKinds: ['schedule'] });
+    await act(async () => hub.connect());
+    await waitFor(() => expect(activityStore.markKinds.peek()).toContain('schedule'));
+    await act(async () => interrupted.reject(new Error('Interrupted')));
+    await waitFor(() => expect(apply).toHaveBeenLastCalledWith('after reconnect'));
+    expect(read).toHaveBeenCalledTimes(3);
+  });
 });
