@@ -14,9 +14,11 @@ import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/set
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv.at(-1)!);
 const proveCard = process.argv.includes('--card');
+const proveDispatch = process.argv.includes('--dispatch');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -41,10 +43,41 @@ const action = {
   summary: 'Send the prepared message',
   call: { tool: 'press_key', args: { ...args, element_token: 's00000005:9' } },
 };
-const requests: { callId: string; apps: string[]; tool: string; arguments: unknown }[] = [];
+const freshToken = 's00000006:3';
+const recipient = 'To: Example Recipient';
+const draft = 'Prepared message';
+const windowTitle = 'Example conversation';
+const windowIdentity = { pid: args.pid, window_id: args.window_id };
+const row = { role: 'AXTextField', label: 'Message', value: draft };
+const snapshot = {
+  window: windowTitle,
+  target: { role: row.role, label: row.label, at: [0, 0, 60, 20], scroll_path: [] },
+  rows: [{ role: 'AXStaticText', label: recipient }, row],
+};
+const requests: { callId: string; apps: string[]; tool: string; arguments: unknown; approvedCard?: string }[] = [];
 const receipts: unknown[] = [];
 let hostRefusal: string | null = null;
 let hostDisconnect = false;
+let currentRecipient = recipient;
+let currentTarget = row.label;
+let truncated = false;
+function snapshotReply(locate: boolean) {
+  return {
+    ...windowIdentity,
+    window_title: windowTitle,
+    window_bounds: { x: 100, y: 200, width: 300, height: 100 },
+    screenshot_scale: 2,
+    ui_tree_revision: 6,
+    located: locate ? 2 : undefined,
+    truncated,
+    elements: [{ ...row, label: currentTarget, walk_order: locate ? 2 : 3, element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } }],
+    observations: [
+      { role: 'AXStaticText', walk_order: 0, label: currentRecipient },
+      { role: 'AXStaticText', walk_order: 1, label: 'Earlier transcript message', scroll_path: [1] },
+      ...(!locate ? [{ role: 'AXStaticText', walk_order: 2, label: 'New transcript message', scroll_path: [1] }] : []),
+    ],
+  };
+}
 const host = createServer((socket) => {
   let line = '';
   socket.on('data', (chunk) => {
@@ -59,7 +92,9 @@ const host = createServer((socket) => {
     socket.end(JSON.stringify({ ok: true, result: {
       call_id: read.callId, bundle_id: chrome, class: 'observe',
       decision: hostRefusal ? 'refused' : 'allowed', reason: hostRefusal, dispatched: !hostRefusal,
-      structuredContent: { window_id: 7, ui_tree_revision: 6 },
+      structuredContent: read.tool === 'get_window_state'
+        ? snapshotReply(read.arguments.locate !== undefined)
+        : { effect: 'confirmed' },
     } }) + '\n');
   });
 });
@@ -122,6 +157,7 @@ try {
   assert.deepEqual(await report({ ...action, call: { tool: 'press_key', args } }), { kind: 'rejected', reason: 'action_target_required' });
   assert.deepEqual(await report({ ...action, call: { tool: 'click', args: { pid: 42, window_id: 7, x: 0, y: 0 } } }), { kind: 'rejected', reason: 'target_unverified' });
   assert.equal((await report({ ...action, summary: 'Send\nnow' })).kind, 'failed');
+  assert.equal((await report({ ...action, snapshot })).kind, 'failed');
   assert.equal((await report({ ...action, call: { ...action.call, approvedCard: 'forged' } })).kind, 'failed');
   assert.equal((await report({ ...action, call: { ...action.call, args: { ...action.call.args, repeatable: true } } })).kind, 'failed');
   assert.equal(requests.length, 0);
@@ -180,8 +216,8 @@ try {
   ]) assert.equal(summaries.filter((summary: { decision: string; reason: string | null; dispatched: boolean | string }) =>
     summary.decision === decision && summary.reason === reason && summary.dispatched === dispatched
   ).length, count);
-  console.log('PASS worker action input: scope and target refusals=3 schema refusals=3 host refusals=1 host disconnects=1 scoped window reads=6 audit entries=6 effect calls=0 cards=0');
-  if (proveCard) {
+  console.log('PASS worker action input: scope and target refusals=3 schema refusals=4 host refusals=1 host disconnects=1 scoped window reads=6 audit entries=6 effect calls=0 cards=0');
+  if (proveCard || proveDispatch) {
     const { key: _key, ...target } = action.call.args;
     const exactText = '  **actual** <strong>literal</strong>  ';
     const proposed = {
@@ -195,7 +231,7 @@ try {
     receipts.push(relay);
     assert(relay.kind === 'completed' && (relay.value as { ok?: boolean })?.ok, JSON.stringify(relay));
     const card = (relay.value as { question: { id: string; action: unknown; text: string; options: string[] } }).question;
-    assert.deepEqual(card.action, proposed);
+    assert.deepEqual(card.action, { ...proposed, snapshot });
     assert.deepEqual(card.options, ['Approve', "Don't approve"]);
     assert(card.text.includes(proposed.summary) && card.text.includes(chrome));
     assert(!card.text.includes('Neo changed the title'));
@@ -213,7 +249,8 @@ try {
     assert.equal(persisted.question.state, 'open');
     const openMatter = await rpc('neo.matter.read', { questionId: card.id });
     assert(openMatter.ok, JSON.stringify(openMatter));
-    assert.deepEqual(openMatter.entry.questions.find((item: { id: string }) => item.id === card.id).action, proposed);
+    assert.deepEqual(openMatter.entry.questions.find((item: { id: string }) => item.id === card.id).action, { ...proposed, snapshot });
+    if (proveCard) {
     const dist = resolve('packages/web/dist');
     assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the card journey');
     const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {
@@ -232,12 +269,15 @@ try {
     try {
       const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic action-card browser' });
       assert(pair.ok);
-      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText };
+      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText, windowTitle, recipient, draft };
       const browser = Bun.spawn(['node', join(import.meta.dir, 'worker-action-card-web.mjs'), run], {
         stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit',
       });
       assert.equal(await browser.exited, 0, 'Browser journey');
     } finally { front.stop(true); }
+    } else {
+      await rpc('neo.question.answer', { questionId: card.id, answer: ['Approve'] });
+    }
     const answered = await rpc('neo.question.get', { questionId: card.id });
     assert.deepEqual(answered.question.answer, ['Approve']);
     assert.equal(answered.answeredByHuman, true);
@@ -245,9 +285,61 @@ try {
     assert(answeredAsk.ok, JSON.stringify(answeredAsk));
     assert.deepEqual(answeredAsk.entry.questions.find((item: { id: string }) => item.id === card.id).action, {
       ...proposed,
-      outcome: { refused: 'desktop_action_unavailable' },
+      snapshot,
+      outcome: { done: 'Desktop host confirmed the action.' },
     });
     assert.equal(answered.answerDelivery[0].state, 'pending');
+    const effects = () => requests.filter(({ tool }) => tool !== 'get_window_state');
+    const freshRead = requests.at(-2)?.arguments as { session: string; locate?: unknown };
+    const stagingRead = requests.at(-3)?.arguments as {
+      session: string; locate: { element_token: string }; max_elements: number;
+    };
+    assert.equal(stagingRead.locate.element_token, target.element_token);
+    assert.equal(stagingRead.max_elements, 600);
+    assert.notEqual(stagingRead.session, freshRead.session);
+    assert.match(freshRead.session, /^hyperneo-approval-/);
+    assert.equal(freshRead.locate, undefined);
+    assert.deepEqual(effects().map(({ callId: _id, ...effect }) => effect), [{
+      apps: [chrome],
+      tool: proposed.call.tool,
+      arguments: { ...proposed.call.args, element_token: freshToken, ui_tree_revision: 6, session: freshRead.session },
+      approvedCard: card.id,
+    }]);
+    const effectAudit = await rpc('space.audit.list', { spaceId, sessionId: worker });
+    const recordedEffect = effectAudit.entries.map(
+      (entry: { paramsSummary: string }) => JSON.parse(entry.paramsSummary)
+    ).filter((entry: { approvedCard?: string }) => entry.approvedCard === card.id);
+    assert.equal(recordedEffect.length, 1);
+    assert.equal(recordedEffect[0].callId, effects()[0].callId);
+    for (const [reason, change] of [
+      ['context_changed', () => { currentRecipient = 'To: Different Recipient'; }],
+      ['target_changed', () => { currentTarget = 'Different control'; }],
+      ['context_incomplete', () => { truncated = true; }],
+      ['desktop_consent_outdated', () => {
+        db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([{ ...appGrant(chrome), seen: 'active' }]), askId);
+      }],
+    ] as const) {
+      const refusingTodo = addFixtureTodo(reason);
+      assert.equal((await report(proposed, 'en', refusingTodo.id)).kind, 'accepted');
+      const relayed = await ask({ kind: 'relay', todoId: refusingTodo.id, text: 'Review desktop action', options: [] });
+      assert(relayed.kind === 'completed');
+      const question = (relayed.value as { question: { id: string } }).question;
+      change();
+      await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+      const refused = await rpc('neo.matter.read', { questionId: question.id });
+      assert.deepEqual(refused.entry.questions.find((item: { id: string }) => item.id === question.id).action.outcome, { refused: reason });
+      currentRecipient = recipient;
+      currentTarget = row.label;
+      truncated = false;
+      db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);
+    }
+    const sweeper = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+    try {
+      await sweeper.deliverQuestionAnswers();
+    } finally {
+      await sweeper.dispose();
+    }
+    assert.equal(effects().length, 1, 'Refused and spent cards must never dispatch on the sweep');
 
     await app.db.updateGlobalSettings({ language: 'zh-Hans' });
     const localizedTodo = addFixtureTodo('fixture-localized-todo');
@@ -260,9 +352,7 @@ try {
     const localizedCard = (localizedRelay.value as { question: { text: string; options: string[] } }).question;
     assert.equal(localizedCard.text, `发送 · ${chrome}\n${localized.summary}`);
     assert.deepEqual(localizedCard.options, ['批准', '不批准']);
-    assert.equal(requests.length, 8);
-    assert(requests.every(({ tool }) => tool === 'get_window_state'));
-    console.log('PASS worker action card: 2 card languages, 1 approval recorded, 3 card mutations refused, 0 effect calls, 0 worker answer notes');
+    console.log('PASS worker action card: 2 languages, 1 exact dispatch, 4 spent refusals, 3 card mutations refused');
   }
 } finally {
   if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));
