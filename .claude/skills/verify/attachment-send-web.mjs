@@ -24,7 +24,9 @@ try {
   const page = await context.newPage();
   await page.goto(`${base}/neo`);
   const ask = page.locator(`[data-message-ref="${requestId}"]`);
-  await ask.getByRole('button', { name: /clip\.mp4/ }).click();
+  await ask.getByRole('button', { name: 'Retry', exact: true }).waitFor();
+  assert.equal(await ask.getByRole('button', { name: 'Edit and send again' }).count(), 0);
+  await ask.getByRole('button', { name: /clip\.mp4/ }).first().click();
   const video = page.locator('video');
   await video.waitFor();
   assert(await video.evaluate((player) => player.controls));

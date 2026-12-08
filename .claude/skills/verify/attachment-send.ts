@@ -217,6 +217,8 @@ try {
     body: bytes,
   });
   assert.equal((await stageVideo(video)).status, 204);
+  const tooMany = await neo(Array.from({ length: 7 }, () => file));
+  assert.deepEqual([tooMany.ok, tooMany.reason], [false, 'A message can include at most 6 videos.']);
   const overQuota = Buffer.alloc(quotaHeadroom + 1);
   video.copy(overQuota);
   assert.equal((await stageVideo(overQuota)).status, 204);
@@ -273,8 +275,10 @@ try {
   assert.deepEqual(readFileSync(join(run, 'workspace', meta.metadata.sourcePath)), video);
   const prompt = app.db.getSDKMessageRepo().getStoredPromptsByUuid(root, videoAsk.requestId)[0];
   assert(JSON.stringify(prompt).includes(`Attached video: ${meta.metadata.sourcePath}`));
-  const videoOnly = await neo([file]);
+  const beforeSharedCopy = workspaceNames();
+  const videoOnly = await neo(Array.from({ length: 6 }, () => file));
   assert(videoOnly.ok, videoOnly.reason);
+  assert.deepEqual(workspaceNames(), beforeSharedCopy, 'repeated video uploads share the workspace copy');
   const page = await hub.request<{ ok: boolean; items: { requestId: string; sequence: number; content: { type: string; imageId?: string }[]; videoAttachments?: { artifactId: string }[] }[] }>('operation.invoke', {
     name: 'neo.conversation.asks.read', input: { conversationId, after: 0, limit: 50, imageRefs: true },
   });
@@ -283,13 +287,40 @@ try {
   assert.equal(mixedVideo?.videoAttachments?.[0]?.artifactId, artifact.artifactId);
   assert.deepEqual(mixedVideo?.content.map(({ type, imageId }) => [type, imageId]), [['image_ref', `${mixedVideo?.sequence}:1`]]);
   const onlyVideo = page.items.find((ask) => ask.requestId === videoOnly.requestId);
-  assert.equal(onlyVideo?.videoAttachments?.length, 1);
+  assert.equal(onlyVideo?.videoAttachments?.length, 6);
   assert.deepEqual(onlyVideo?.content, []);
+  const renamedReplay = await neo([{ ...file, source: { ...file.source, name: 'renamed.mp4' } }, upload(a)], videoAsk.requestId);
+  assert.deepEqual([renamedReplay.ok, renamedReplay.reason], [false, 'This request id already belongs to a different ask.']);
   receipt.videoConversationProjection = { mixedPhotoIndex: 1, videoOnly: true, workspacePathHidden: true };
   rmSync(join(data, 'staged-attachments', sha(video)));
   const retry = await neo([file, upload(a)], videoAsk.requestId);
   assert.deepEqual([retry.ok, retry.created], [true, false]);
   receipt.videoSnapshotAndReplay = true;
+  const failDelivery = (requestId: string) => {
+    assert.equal(db.prepare("UPDATE sdk_messages SET send_status = 'failed' WHERE session_id = ? AND sdk_uuid = ?").run(root, requestId).changes, 1);
+    assert.equal(db.prepare("UPDATE neo_front_inputs SET failure_reason = ? WHERE conversation_id = ? AND message_id = ?").run('Synthetic delivery failure', conversationId, requestId).changes, 1);
+  };
+  const retryDelivery = (requestId: string) => {
+    failDelivery(requestId);
+    return hub.request<{ accepted: boolean; requestId: string }>('operation.invoke', {
+      name: 'neo.message.retry', input: { conversationId, requestId },
+    });
+  };
+  const firstRetry = await retryDelivery(videoOnly.requestId);
+  assert(firstRetry.accepted);
+  const firstRetrySequence = ledger.find(conversationId, firstRetry.requestId)?.sequence;
+  assert(firstRetrySequence);
+  const secondRetry = await retryDelivery(firstRetry.requestId);
+  assert(secondRetry.accepted);
+  failDelivery(secondRetry.requestId);
+  const retryPage = await hub.request<{ ok: boolean; items: typeof page.items }>('operation.invoke', {
+    name: 'neo.conversation.asks.read', input: { conversationId, after: firstRetrySequence, limit: 1, imageRefs: true },
+  });
+  assert(retryPage.ok);
+  assert.equal(retryPage.items[0]?.requestId, secondRetry.requestId);
+  assert.deepEqual(retryPage.items[0]?.videoAttachments, onlyVideo.videoAttachments);
+  assert.deepEqual(retryPage.items[0]?.content, []);
+  receipt.videoRecovery = { attachmentCap: 6, sharedWorkspaceCopy: true, retryDepth: 2 };
   const remaining = overQuota.subarray(0, quotaHeadroom - video.length);
   assert.equal((await stageVideo(remaining)).status, 204);
   const filled = await neo([{ ...file, source: { ...file.source, sha256: sha(remaining) } }]);
@@ -367,7 +398,7 @@ try {
     const { code: browserCode } = pairing.createCode('human', 'Synthetic playback browser', true, Date.now());
     const browser = Bun.spawn(['node',
       new URL('./attachment-send-web.mjs', import.meta.url).pathname,
-      String(preview.port), videoOnly.requestId, run,
+      String(preview.port), secondRetry.requestId, run,
     ], { env: { ...process.env, PAIR_CODE: browserCode }, stdout: 'inherit', stderr: 'inherit' });
     assert.equal(await browser.exited, 0);
     receipt.webPlayback = true;

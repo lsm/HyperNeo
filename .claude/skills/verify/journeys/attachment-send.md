@@ -26,6 +26,10 @@ registered video and preserves the original image reference index.
 Rejecting a second attachment or a conflicting request ID leaves no new
 artifact blob or workspace copy. A rejected send that reuses an accepted blob
 keeps that blob. A later send can use all remaining artifact quota.
+Reject seven videos in one message and require repeated sends of the same video
+to share a single workspace copy. After two consecutive delivery failures and
+retries, a page containing only the latest retry still shows the original
+attachments.
 For the resulting multi-chunk video, require one full verification on the first
 read and no hashing on an unchanged continuation. Modify a byte outside the
 requested range and restore the file's modification time. The next read must
@@ -33,8 +37,9 @@ verify the complete snapshot again and refuse it.
 
 For browser proof, build the current web checkout and pass `--web` after the
 commit argument. Set NODE_PATH and VERIFY_BROWSER when needed as in SKILL.md.
-This mode uses ffmpeg for a playable fixture and opens the sent attachment in
-the existing video player at phone width. Require advancing playback and
+This mode uses ffmpeg for a playable fixture and opens the retried attachment in
+the existing video player at phone width. The undelivered video offers Retry
+without an edit action that would drop the attachment. Require advancing playback and
 retain `attachment-video-playing.png`. The wrapper retains the browser
 failure when playback cannot be observed.
 
