@@ -172,11 +172,12 @@ describe('root Neo system prompt', () => {
     expect(NEO_ROOT_PROMPT).not.toContain('Plain assistant text shows only');
   });
 
-  test('delivers per-todo reminder guidance while retaining the short root', () => {
+  test('explains how attention rounds surface and repeat stalled todos', () => {
     const prompt = neoPrompt([]);
-    expect(prompt).toContain('even when its matter has other work or open questions');
-    expect(prompt).toContain('later reminders queue as fresh-turn input every two hours');
-    expect(prompt).toContain('stopping after three consumed reminders');
+    expect(prompt).toContain('A stalled todo appears in the Stuck section of an attention round');
+    expect(prompt).toContain('even when its matter has other work or unrelated open questions');
+    expect(prompt).toContain('An unchanged stall is due once more after four hours');
+    expect(prompt).not.toContain('stopping after three consumed reminders');
   });
 
   test('settle keeps unfinished asks open', () => {
