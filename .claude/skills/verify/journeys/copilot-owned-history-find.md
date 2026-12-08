@@ -66,7 +66,7 @@ external session. Shared SKILL.md and journey discovery remain unchanged.
 Review regressions have separate helper modes, each requiring a fresh run:
 
 ```bash
-for MODE in search peek external-failure boundary emoji runtime-wait; do
+for MODE in search peek external-failure boundary emoji runtime-wait protocol-four; do
   TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
     "/absolute/fresh/evidence-$MODE" .claude/skills/verify/copilot-history-find.ts 9386 "$MODE"
 done
@@ -83,6 +83,9 @@ done
   discovery is unavailable and the list contains owned work only. No resume occurs.
   If no owned results are available either, find retains its adapter-unreachable
   failure rather than presenting an apparently successful empty list.
+- `protocol-four`: run the full history and find journey with the CLI 1.0.114
+  fixture and its SDK. External work appears by title, and listing never
+  creates, resumes or sends to a session. The fixture requires session sync off.
 
 - `boundary`: a visible assistant turn straddles the 256-KiB leading boundary,
   followed by an entire window of unknown records. The first page is empty; its

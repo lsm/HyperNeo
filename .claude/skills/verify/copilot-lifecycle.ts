@@ -22,7 +22,7 @@ assert.equal(process.env.PATH?.split(':')[0], join(run, 'bin'));
 for (const dir of ['bin', 'evidence', 'workspace']) mkdirSync(join(run, dir), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/copilot-sdk.ts', import.meta.url));
-const installFixture = (flag = '') => writeFileSync(join(run, 'bin/copilot'), `#!/usr/bin/env bun\nprocess.argv.push('--production-version', ${JSON.stringify(flag)}); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+const installFixture = (...flags: string[]) => writeFileSync(join(run, 'bin/copilot'), `#!/usr/bin/env bun\nprocess.argv.push('--production-version', ...${JSON.stringify(flags)}); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 installFixture(mode === 'compact' ? '--durable-inputs' : '--idle-after-abort');
 process.env.COPILOT_CLI_PATH = join(run, 'bin/copilot');
 const observations: unknown[] = [];
@@ -50,8 +50,9 @@ function rpc(name: string, input: unknown): Promise<unknown> {
     ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
 }
+const requestStart = (message: string) => rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Promise<Result<WorkStarted>>;
 const start = async (message: string) => {
-  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Result<WorkStarted>;
+  const reply = await requestStart(message);
   assert(reply.ok, JSON.stringify(reply)); return reply.value;
 };
 const status = async (work: WorkStarted) => {
@@ -74,6 +75,49 @@ try {
   await connect();
   const catalog = await rpc('work.adapters', {}) as { value: { id: string; capabilities: string[] }[] };
   assert.deepEqual(catalog.value.find(adapter => adapter.id === 'copilot-cli')?.capabilities, ['find', 'start', 'rename', 'send', 'steer', 'queue', 'withdraw', 'status', 'turns', 'stop', 'archive', 'unarchive']);
+  if (mode === 'protocol-four') {
+    installFixture('--next-version');
+    const unsupported = await requestStart('never delivered');
+    assert(!unsupported.ok && unsupported.reason === 'unreachable', JSON.stringify(unsupported));
+    assert.match(unsupported.detail ?? '', /Unsupported Copilot CLI runtime version 1\.0\.115/);
+    installFixture('--protocol-four', '--failed-version-probe');
+    const refused = await requestStart('never delivered');
+    assert(!refused.ok && refused.reason === 'unreachable', JSON.stringify(refused));
+    assert.match(refused.detail ?? '', /Could not read Copilot CLI runtime version/);
+    installFixture('--protocol-four', '--slow-version-probe');
+    const probeStarted = performance.now();
+    const timedOut = await requestStart('never delivered');
+    assert(!timedOut.ok && timedOut.reason === 'unreachable', JSON.stringify(timedOut));
+    assert.match(timedOut.detail ?? '', /Could not read Copilot CLI runtime version/);
+    assert(performance.now() - probeStarted < 5_000, 'version probe exhausted the worker startup budget');
+    installFixture('--protocol-four', '--durable-inputs', '--idle-after-abort');
+    const finished = await start('settled');
+    assert.equal((await status(finished)).lastReply, 'REPLY_1');
+    const sent = await rpc('work.send', { ref: finished.ref, message: 'hold' }) as Result<WorkDelivery>;
+    assert(sent.ok && sent.value.receipt, JSON.stringify(sent));
+    const active = { ...finished, receipt: sent.value.receipt };
+    assert.equal((await status(active)).status, 'running');
+    assert.deepEqual(await rpc('work.stop', { ref: active.ref }), { ok: true, value: { stopped: true } });
+    assert.equal((await status(active)).status, 'stopped');
+    const replied = await start('permission-send');
+    let reply = await status(replied);
+    const deadline = Date.now() + 5_000;
+    while (reply.status === 'running' && Date.now() < deadline) {
+      await Bun.sleep(30);
+      reply = await status(replied);
+    }
+    assert.equal(reply.status, 'done');
+    assert.equal(reply.lastReply, 'SENT');
+    const approval = await start('permission-shell');
+    const pending = await status(approval);
+    assert.equal(pending.status, 'needs_you');
+    assert.match(pending.turnQuestion?.id ?? '', /^permission:/);
+    assert.deepEqual(await rpc('work.stop', { ref: approval.ref }), { ok: true, value: { stopped: true } });
+    const decisions = readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n')
+      .map(line => JSON.parse(line)).filter(call => call.method === 'session.permissions.handlePendingPermissionRequest');
+    assert.deepEqual(decisions.map(call => call.params.result), [{ kind: 'approve-once' }]);
+    installFixture('--idle-after-abort');
+  }
   if (mode === 'steer') {
     const active = await start('hold');
     const traffic = () => readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8');
@@ -220,7 +264,7 @@ try {
   assert.equal((await status(stopped)).status, 'stopped');
   const recovered = await rpc('work.status', { ref: active.ref, receipt: active.receipt }) as { ok: boolean; reason: string };
   assert.equal(recovered.ok, false); assert.equal(recovered.reason, 'unreachable');
-  assert.equal(readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').filter(line => JSON.parse(line).method === 'session.send').length, mode === 'all' ? 10 : mode === 'reap' ? 8 : mode === 'steer' ? 7 : ['stop-terminal', 'abort-window', 'compact'].includes(mode) ? 6 : 5);
+  assert.equal(readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').filter(line => JSON.parse(line).method === 'session.send').length, mode === 'all' ? 10 : mode === 'protocol-four' ? 9 : mode === 'reap' ? 8 : mode === 'steer' ? 7 : ['stop-terminal', 'abort-window', 'compact'].includes(mode) ? 6 : 5);
   console.log(`PASS Copilot lifecycle mode=${mode}; observations=${observations.length}. ${run}/evidence/observed.json`);
 } finally {
   ws?.close(); await app?.cleanup();
