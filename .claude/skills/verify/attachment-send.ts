@@ -187,6 +187,35 @@ try {
   assert(sevenInline.ok);
   order(chatImages(sevenInline.messageId), [a, b, c, d]);
   receipt.chatCap = { sixAccepted: true, seventhRefused: CAP, unreadSevenRefused: CAP, sevenInlineAccepted: true };
+
+  const video = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
+  const file = { type: 'file', source: { type: 'upload', media_type: 'video/mp4', sha256: sha(video), name: 'clip.mp4' } };
+  const missingVideo = await neo([file]);
+  assert.equal(missingVideo.ok, false);
+  const stagedVideo = await fetch(`${base}/api/attachments/${sha(video)}`, {
+    method: 'PUT',
+    headers: { authorization: `Bearer ${credential}`, 'content-type': 'video/mp4' },
+    body: video,
+  });
+  assert.equal(stagedVideo.status, 204);
+  const videoAsk = await neo([file, upload(a)]);
+  assert(videoAsk.ok, videoAsk.reason);
+  const artifacts = await hub.request<{ accepted: boolean; artifacts: { artifactId: string; kind: string; title: string }[] }>('operation.invoke', {
+    name: 'artifact.file.list',
+    input: { context: { kind: 'ask', id: videoAsk.requestId } },
+  });
+  assert(artifacts.accepted);
+  assert.equal(artifacts.artifacts.length, 1);
+  const [artifact] = artifacts.artifacts;
+  assert.deepEqual([artifact.kind, artifact.title], ['video', 'clip.mp4']);
+  const snapshot = await hub.request<{ accepted: boolean; data: string }>('operation.invoke', {
+    name: 'artifact.file.read', input: { artifactId: artifact.artifactId },
+  });
+  assert(snapshot.accepted);
+  assert.deepEqual(Buffer.from(snapshot.data, 'base64'), video);
+  const retry = await neo([file, upload(a)], videoAsk.requestId);
+  assert.deepEqual([retry.ok, retry.created], [true, false]);
+  receipt.videoSnapshotAndReplay = true;
   receipt.passed = true;
   console.log('PASS upload image blocks resolve in Neo and work-chat sends');
 } finally {

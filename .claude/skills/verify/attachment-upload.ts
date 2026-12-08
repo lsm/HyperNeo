@@ -129,6 +129,18 @@ try {
   assert.deepEqual((await readdir(staging)).sort(), [hash, recent].sort());
   assert.deepEqual(await readFile(staged), png);
   receipt.duplicatePut = { published: 204, repeated: 204, concurrent, refreshed: true };
+  for (const [brand, type] of [['isom', 'video/mp4'], ['qt  ', 'video/quicktime']]) {
+    const video = Buffer.alloc(24);
+    video.writeUInt32BE(video.length);
+    video.write('ftyp', 4);
+    video.write(brand, 8);
+    video.write(brand, 16);
+    const videoHash = sha256(video);
+    assert.equal(await put(videoHash, video, { 'content-type': type }), 204, type);
+    assert.deepEqual(await readFile(join(staging, videoHash)), video);
+    assert.equal(await put(videoHash, video, { 'content-type': type === 'video/mp4' ? 'video/quicktime' : 'video/mp4' }), 415);
+  }
+  receipt.videoFormats = 2;
   receipt.passed = true;
 } finally {
   await app.cleanup();
