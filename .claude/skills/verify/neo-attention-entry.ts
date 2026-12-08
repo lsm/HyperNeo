@@ -132,6 +132,23 @@ try {
   }>('session.messages.byStatus', { sessionId, status: 'deferred' });
   assert.deepEqual(delivered.messages.filter((entry) => entry.uuid === uuid).map((entry) => entry.text), [body]);
   evidence.delivered = delivered;
+  const pagesAt = active('mailbox').length;
+  const progress = ['Build Alpha', 'Build Beta'].map((label) => `${label} ${'🚀'.repeat(600)}`);
+  for (const text of progress) await tell('todo.wait_ended', text);
+  await tell('worker.session_error', 'Inspect these two builds');
+  const nextMessages = () =>
+    active('mailbox').slice(pagesAt).map(({ payload }) =>
+      String((payload as unknown as ReturnType<typeof createMailboxEntry>).message.message.content));
+  const [first] = nextMessages();
+  assert.match(first, /## P1[\s\S]*Inspect these two builds/);
+  assert(Buffer.byteLength(first) <= 4096, 'mixed rounds keep the 4 KiB budget');
+  assert.equal(active('neo_notes').length, 1, 'one unseen progress line remains pending');
+  await events.publish('session.updated', { sessionId, processingState: { status: 'idle' } });
+  const pages = nextMessages();
+  assert.equal(pages.length, 2);
+  assert.equal(active('neo_notes').length, 0);
+  for (const text of progress) assert.equal(pages.filter((page) => page.includes(text)).length, 1);
+  evidence.bounded = pages.map((text) => ({ bytes: Buffer.byteLength(text), text }));
   evidence.passed = true;
   console.log('PASS: legacy attach and flush, one deferred P1/P2/P4 round, report replacement and replay');
 } catch (error) {
