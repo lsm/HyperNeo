@@ -4,6 +4,7 @@ import type { ParsedPrUrl } from '../../../github/parse-pr-url.ts';
 import type { SpawnFn } from '../../../runtime-spawn/index.ts';
 
 const Head = z.string().regex(/^[a-f\d]{40}$/i);
+const Count = z.number().int().nonnegative();
 const FilePage = z.object({
   data: z.object({
     repository: z.object({
@@ -11,7 +12,10 @@ const FilePage = z.object({
         headRefOid: Head,
         baseRefOid: Head,
         files: z.object({
-          nodes: z.array(z.object({ path: z.string() })),
+          nodes: z.array(
+            z.object({ path: z.string(), additions: Count.optional(), deletions: Count.optional() })
+          ),
+          totalCount: Count.optional(),
           pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
         }),
       }),
@@ -22,7 +26,12 @@ const FilePage = z.object({
 
 export const CodingPrFilePages = z.array(FilePage).min(1);
 
-export function readCodingPrFilePages(meta: ParsedPrUrl, cwd: string, spawn: SpawnFn) {
+export function readCodingPrFilePages(
+  meta: ParsedPrUrl,
+  cwd: string,
+  spawn: SpawnFn,
+  withSize = false
+) {
   return runGhJson(
     [
       'gh',
@@ -39,7 +48,7 @@ export function readCodingPrFilePages(meta: ParsedPrUrl, cwd: string, spawn: Spa
       '-F',
       `number=${meta.number}`,
       '-f',
-      'query=query CodingMergeFiles($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefOid files(first:100,after:$endCursor){nodes{path} pageInfo{hasNextPage endCursor}}}}}',
+      `query=query CodingMergeFiles($owner:String!,$name:String!,$number:Int!,$endCursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid baseRefOid files(first:100,after:$endCursor){${withSize ? 'totalCount nodes{path additions deletions}' : 'nodes{path}'} pageInfo{hasNextPage endCursor}}}}}`,
     ],
     cwd,
     spawn,

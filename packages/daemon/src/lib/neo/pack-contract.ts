@@ -200,7 +200,13 @@ export type NeoCardPolicyDecision =
   | NeoCardPolicyRejection
   | { kind: 'discard' };
 
+export type NeoTodoWorkAccount = {
+  size?: { files: number; lines: number; testLines: number };
+  rework?: Readonly<Record<string, number>>;
+};
+
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
+  readWorkAccounts?(todos: readonly NeoTodo[]): Promise<ReadonlyMap<string, NeoTodoWorkAccount>>;
   buttonOnlyCard?(question: NeoQuestion): boolean;
   cardPolicy?(request: NeoCardPolicyRequest): NeoCardPolicyDecision | null;
   forgetRepositories?(repos: readonly string[]): void;

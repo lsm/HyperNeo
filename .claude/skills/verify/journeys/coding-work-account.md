@@ -14,4 +14,5 @@ combined size after reading both pages, with test lines separate and docs,
 lock files and snapshots excluded. Each rework kind counts at most once per
 PR head. A review todo reads the approved head's size. The measurements
 must survive ordinary ledger pruning, and repeated sweeps must not reread
-the files. Item 8 supplies the public account operation.
+complete file lists. An incomplete list leaves the combined size unknown
+until a complete retry. Item 8 supplies the public account operation.

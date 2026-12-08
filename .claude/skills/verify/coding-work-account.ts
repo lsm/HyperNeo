@@ -30,6 +30,7 @@ const pages = (number: number, lists: ReturnType<typeof file>[][]) =>
           baseRefOid: head(99),
           files: {
             nodes,
+            totalCount: lists.flat().length,
             pageInfo: { hasNextPage: index < lists.length - 1, endCursor: 'cursor-' + index },
           },
         },
@@ -56,7 +57,9 @@ writeFileSync(
     ])
   )
 );
-writeFileSync(join(run, 'pages-2'), JSON.stringify(pages(2, [[file('tests/work.spec.ts', 8)]])));
+const secondPrPages = pages(2, [[file('tests/work.spec.ts', 8)]]);
+const incomplete = pages(2, [[file('tests/work.spec.ts', 8)], [file('src/unseen.ts', 99)]]);
+writeFileSync(join(run, 'pages-2'), JSON.stringify(incomplete.slice(0, 1)));
 writeFileSync(join(run, 'pages-3'), JSON.stringify(pages(3, [[file('src/review.ts', 7, 1)]])));
 writeFileSync(
   join(run, 'bin/gh'),
@@ -186,8 +189,9 @@ try {
     },
     now
   );
-  const read = Reflect.get(pack, 'readWorkAccounts');
+  const read = pack.readWorkAccounts;
   assert.equal(typeof read, 'function', 'Coding must supply the work-account reader');
+  assert(read);
   const expected = async (todo: typeof work) => (await read([todo])).get(todo.id);
 
   await pack.sweep!(now);
@@ -202,8 +206,10 @@ try {
   assert.equal(readFileSync(calls, 'utf8'), '');
 
   open = [];
-  done = [pr(1, 'MERGED'), pr(2, 'MERGED')];
+  done = [pr(1, 'MERGED'), pr(2, 'MERGED'), pr(4, 'MERGED')];
   await pack.sweep!(now + 5);
+  assert.deepEqual(await expected(work), { rework: { changes_requested: 1, failing: 2 } });
+  writeFileSync(join(run, 'pages-2'), JSON.stringify(secondPrPages));
   await pack.sweep!(now + 6);
   const result = {
     size: { files: 101, lines: 103, testLines: 13 },
@@ -213,17 +219,19 @@ try {
   const approval = await pack.readFacts!(review);
   const verdict = pack.judge!(review, approval);
   assert.equal(verdict.state, 'done', JSON.stringify(verdict));
-  assert.deepEqual(await expected({ ...review, evidence: Reflect.get(verdict, 'evidence') }), {
+  assert(verdict.state === 'done');
+  assert.deepEqual(await expected({ ...review, evidence: verdict.evidence }), {
     size: { files: 1, lines: 8, testLines: 0 },
   });
-  assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').sort(), ['1', '2', '3']);
+  await pack.readFacts!(review);
+  assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').sort(), ['1', '2', '2', '3']);
   done = [];
   await pack.sweep!(now + 8 * 24 * 60 * 60_000);
   assert.deepEqual(await expected(work), result);
   observed.work = result;
   observed.review = verdict;
   observed.port = app.server.port;
-  observed.fileReads = 3;
+  observed.fileReads = 4;
 } finally {
   await app.cleanup();
   observed.resourcesStopped = true;

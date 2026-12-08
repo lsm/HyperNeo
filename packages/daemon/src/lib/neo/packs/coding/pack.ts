@@ -57,6 +57,8 @@ import { createCodingReviewThreadReader } from './connector-review-thread-reader
 import { createCodingQuotaReader, runCodingGh } from './ledger-quota.ts';
 import { createCodingPlanFacts } from './plan-facts.ts';
 import { codingMergeCardPolicy } from './merge-card.ts';
+import { codingApprovedHead } from './work-account-worker.ts';
+import { createCodingWorkAccounts } from './work-account.ts';
 
 export const CODING_PACK_BRIEF: NeoPackBrief = {
   id: 'coding',
@@ -133,18 +135,23 @@ export function createCodingPack(deps: {
   );
   const refreshThreads = createCodingReviewThreadReader(deps.database);
   const threadQuota = createCodingQuotaReader(runCodingGh);
+  const workAccounts = createCodingWorkAccounts(deps.database, prSweepDeps.host);
   const todos = createCodingTodoPack(
     deps.todoPrs,
     deps.readPrs,
     (url) => deps.prLedger.stateOf(url),
     deps.readRefStates ?? createCodingRefReader(() => deps.prLedger.refFacts),
-    (url) =>
-      checkCodingPrApproved(
+    async (url, persist) => {
+      const result = await checkCodingPrApproved(
         url,
         (repo) => deps.prLedger.policy(repo),
         undefined,
         (pr) => deps.prLedger.readStageFacts(pr)
-      ),
+      );
+      const head = codingApprovedHead(url, result.evidence);
+      if (persist && head) await workAccounts.captureReview(url, head);
+      return result;
+    },
     (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
   );
   const trackerOwners = () => new NeoMatterRepository(deps.database());
@@ -447,6 +454,7 @@ export function createCodingPack(deps: {
     },
     readFacts: todos.readFacts,
     judge: todos.judge,
+    readWorkAccounts: workAccounts.read,
     attention: { kinds: CODING_ATTENTION_KINDS, scan: scanCodingIdleOpenPrs(deps.todoPrs) },
     finishedWorktreeOwners: () => deps.prLedger.read('finishedWorktreeOwners'),
     sweep: async (now) => {
@@ -479,6 +487,7 @@ export function createCodingPack(deps: {
       );
       await wakeCodingUnownedPrs(deps.prEvents, attend, now);
       await sweepCodingPrs(deps.prSweep, { ...prSweepDeps, attend }, now);
+      await workAccounts.captureMerged();
     },
     stats: async (now) => ({
       'ready to merge >1h': (await deps.prLedger.read('list')).filter(
