@@ -170,7 +170,9 @@ async function relay(beforeCard?: () => Promise<void>) {
         report: 'The deployment needs a destination.',
       },
       'en',
-      async () => null,
+      async () => {
+        throw new Error('No desktop action');
+      },
       () => {}
     )
   ).toEqual({ ok: true });

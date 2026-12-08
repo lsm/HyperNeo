@@ -30,7 +30,7 @@ type AuditOutcome =
     };
 
 function desktopCallAuditEntry(
-  { worker, todo, tool, callId }: Request,
+  { worker, todo, tool, callId, approvedCard }: Request,
   outcome: AuditOutcome,
   target: AuditTarget,
   copyStep: string | undefined
@@ -43,6 +43,7 @@ function desktopCallAuditEntry(
       session: worker,
       tool,
       callId,
+      approvedCard,
       app: target.bundle_id,
       class: target.class,
       decision: outcome.decision,

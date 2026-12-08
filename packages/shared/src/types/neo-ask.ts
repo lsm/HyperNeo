@@ -223,11 +223,20 @@ export type NeoQuestionActionResult = { done: string } | { not_done: string } | 
 
 export type NeoQuestionActionOutcome = 'pending' | { refused: string } | NeoQuestionActionResult;
 
+type NeoQuestionActionRow = { role: string; label?: string; value?: string };
+
+export interface NeoQuestionActionSnapshot {
+  window: string;
+  target: Pick<NeoQuestionActionRow, 'role' | 'label'> & { at: number[]; scroll_path: number[] };
+  rows: NeoQuestionActionRow[];
+}
+
 export interface NeoQuestionAction {
   kind: 'payment' | 'account' | 'send' | 'delete';
   app: string;
   summary: string;
   call: { tool: string; args: Record<string, unknown> };
+  snapshot?: NeoQuestionActionSnapshot;
   outcome?: NeoQuestionActionOutcome;
 }
 

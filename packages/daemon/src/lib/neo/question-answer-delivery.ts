@@ -39,6 +39,7 @@ const NotSent = z.union([
 ]);
 
 const applyingCards = new Set<string>();
+const applyingWorkerCards = new Map<string, Promise<void>>();
 
 function workerAnswerNote(question: NeoQuestion, note: string): string {
   if (question.answeredBy !== 'button') return note;
@@ -282,6 +283,16 @@ export function createNeoQuestionAnswerDelivery(
       );
     store.markCardActionsApplied(card.id, Date.now());
   };
+  const applyWorker = (card: NeoQuestion) => {
+    if (!applyWorkerAction) return;
+    const applying = applyingWorkerCards.get(card.id);
+    if (applying) return applying;
+    const pending = applyWorkerAction(card)
+      .catch(warn)
+      .finally(() => applyingWorkerCards.delete(card.id));
+    applyingWorkerCards.set(card.id, pending);
+    return pending;
+  };
   return async (questionId?: string) => {
     const cards = questionId
       ? [store.getQuestion(questionId)]
@@ -289,7 +300,7 @@ export function createNeoQuestionAnswerDelivery(
           ...store.listCheckable().flatMap((todo) => store.todoCards(todo)),
           ...store.unappliedArchiveCards(),
         ];
-    if (questionId && cards[0]?.action) await applyWorkerAction?.(cards[0]).catch(warn);
+    if (questionId && cards[0]?.action) await applyWorker(cards[0]);
     const unapplied = new Map(
       cards.flatMap((card) =>
         card?.state === 'answered' &&
@@ -313,7 +324,7 @@ export function createNeoQuestionAnswerDelivery(
     for (const route of store.questionAnswers.pending(questionId)) {
       const card = store.getQuestion(route.questionId);
       if (card?.action) {
-        if (!questionId) await applyWorkerAction?.(card).catch(warn);
+        if (!questionId) await applyWorker(card);
         continue;
       }
       if (!card || !neoDaemonCardChoice(card)) await deliver(route).catch(warn);
