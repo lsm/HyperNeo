@@ -221,7 +221,7 @@ try {
         .all(root) as { text: string }[]
     )
       .map((row) => String(row.text))
-      .filter((text) => text.startsWith('Steps waiting on your next move'));
+      .filter((text) => text.startsWith('# Neo attention round'));
   const sweep = async (name: string, hours: number) => {
     clock = at + hours * HOUR;
     await service!.sweepPacks();

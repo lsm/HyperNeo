@@ -8,7 +8,7 @@ The same SDK fixture runs in the `convo-lifecycle` CI shard.
   The next model request lists that message ID under `Human messages left
   without a reply`. It leaves out the current input and the answered message.
 - The model publishes one acknowledgment for the current input and ends the
-  turn. The real pack sweep sends it on `Steps waiting on your next move`.
+  turn. The daemon sends it in a `Neo attention round`.
   No human card is open yet.
 - Age the input in the disposable database and run the sweep twice. The
   human's `neo.snapshot` reader returns one reply card linked to the message.

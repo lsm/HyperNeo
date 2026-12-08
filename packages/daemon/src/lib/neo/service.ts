@@ -171,6 +171,7 @@ import {
   readNeoSteps,
 } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
+import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
@@ -234,6 +235,7 @@ export class NeoService {
   readonly todoSessions: NeoTodoSessionRepository;
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
+  private readonly attentionRound: ReturnType<typeof createNeoAttentionRound>;
   private readonly sweepAttention: (now: number) => Promise<void>;
   readonly runDbOp: RunDbOp;
   get sessionNotices(): NeoSessionNotice[] {
@@ -469,13 +471,28 @@ export class NeoService {
         hold: this.diskHold,
       }),
     });
-    this.sweepAttention = createNeoAttentionSweep({
+    const attentionReads = {
       sessions: this.todoSessions,
       packs: () => this.installedPacks(),
       limits: () => ({
         ...neoTodoLimits(this.db.getGlobalSettings?.().neo),
         hold: this.diskHold,
       }),
+    };
+    this.attentionRound = createNeoAttentionRound({
+      ...attentionReads,
+      turns: neoTurnEffects(this.todos, this.runDbOp),
+      messages: (now) => this.waitingMessages(now),
+      session: () => this.defaultSessionId(),
+      busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
+      write: this.runDbOp,
+      now: () => Date.now(),
+      failed: (error) => this.log.warn('Attention round pending', error),
+    });
+    this.sweepAttention = createNeoAttentionSweep({
+      ...attentionReads,
+      round: (snapshot) =>
+        this.disposed ? undefined : this.attentionRound.trigger('sweep', snapshot),
       scan: async (now, waiting) => [
         ...driverHealthEvents(this.db.getGlobalSettings?.().driverHealth ?? {}),
         ...(
@@ -511,8 +528,6 @@ export class NeoService {
       })),
       failed: (event, error) =>
         this.log.warn(`Attention ${event.kind} ${event.subject.id} pending`, error),
-      turns: neoTurnEffects(this.todos, this.runDbOp),
-      messages: (now) => this.waitingMessages(now),
     });
     const runtime = composePacks(this);
     this.builtinPacks = runtime.packs;
@@ -624,6 +639,8 @@ export class NeoService {
         if (bound?.kind === 'neo') {
           this.noteWorking();
           if (status) this.notifyChanged();
+          if (status === 'idle' && sessionId === this.defaultSessionId())
+            await this.attentionRound.trigger('settled');
           return;
         }
         const conversation = status || session?.status ? this.repo.readConversationId() : null;
@@ -870,6 +887,7 @@ export class NeoService {
     this.triggerTimer = undefined;
     this.triggerDeliveryRetryAt.clear();
     if (this.watching) await this.watching;
+    await this.attentionRound.drain();
     await this.sessionWatcher.flushSessionNoticeGroup();
     await this.speech.dispose();
   }
@@ -1973,9 +1991,10 @@ export class NeoService {
     await this.returnToPreferredModels().catch((error) =>
       this.log.warn('Preferred model return pending', error)
     );
-    await this.sweepAttention(Date.now()).catch((error) =>
-      this.log.warn('Attention sweep pending', error)
-    );
+    await this.sweepAttention(Date.now()).catch(async (error) => {
+      this.log.warn('Attention sweep pending', error);
+      if (!this.disposed) await this.attentionRound.trigger('sweep');
+    });
     const retire = createQuestionRetirement(this.todos, () => this.installedPacks());
     for (const { question, todo } of await this.todos.read('openQuestionChecks'))
       await retire(question, todo, Date.now()).catch((error) =>

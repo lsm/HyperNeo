@@ -63,21 +63,25 @@ export const neoTurnLastShown = defineDbOp({
   mode: 'read',
   run: (db: Database, _args: null): number | null =>
     (
-      db.prepare('SELECT shown_at AS shownAt FROM neo_turn_list WHERE id = 1').get() as
-        | { shownAt: number }
-        | undefined
+      db
+        .prepare(`SELECT MAX(shownAt) AS shownAt FROM (
+        SELECT shown_at AS shownAt FROM neo_turn_list WHERE id = 1
+        UNION ALL
+        SELECT MAX(told_at) FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step'
+      )`)
+        .get() as { shownAt: number | null } | undefined
     )?.shownAt ?? null,
 });
 
 export const neoTurnTold = defineDbOp({
   name: 'neo.turnList.told',
   mode: 'read',
-  run: (db: Database, _args: null): NeoTurnTold[] =>
+  run: (db: Database, _args: null): (NeoTurnTold & { toldAt: number })[] =>
     db
       .prepare(
-        "SELECT id, since, times FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step'"
+        "SELECT id, since, times, told_at AS toldAt FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step'"
       )
-      .all() as NeoTurnTold[],
+      .all() as (NeoTurnTold & { toldAt: number })[],
 });
 
 export const neoTurnMarkTold = defineDbOp({

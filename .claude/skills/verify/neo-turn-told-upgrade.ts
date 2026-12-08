@@ -77,7 +77,7 @@ try {
       new Date(since).toISOString()
     );
     db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
-    todos.openAsk({
+    todos.openMatter({
       id: 'ask',
       sessionId: root,
       projectId: null,
@@ -127,7 +127,7 @@ try {
       db
         .prepare(`SELECT json_extract(payload, '$.message.message.content') AS text
       FROM job_queue WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ? AND
-      json_extract(payload, '$.message.message.content') LIKE 'Steps waiting on your next move%'`)
+      json_extract(payload, '$.message.message.content') LIKE '# Neo attention round%'`)
         .all(root) as { text: string }[];
     Date.now = () => day - 1;
     await service.sweepPacks();

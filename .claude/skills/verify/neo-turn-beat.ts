@@ -97,7 +97,7 @@ try {
         )
         .all(root) as { text: string }[]
     ).map((row) => String(row.text));
-  const lists = () => messages().filter((text) => text.startsWith('Steps waiting on your next move'));
+  const lists = () => messages().filter((text) => text.startsWith('# Neo attention round'));
   const cards = () =>
     todos.listQuestions('ask').map(({ text, todos: covered, state, cause }) => ({
       step: cause?.replace('neo_turn_overdue:', ''),
@@ -132,8 +132,7 @@ try {
   assert.match(prompt, /Steps waiting on your next move \(10\)/, 'the prompt shows the list');
   let seen = await sweep('two sweeps at the start, after a prompt showed the list', 0);
   assert.equal(seen.lists.length, 1, 'the prompt showing does not delay the wake');
-  assert.equal(seen.lists.length, 1, 'ten waiting steps are one list message');
-  assert.equal(seen.lists[0]!.split('\n').length, 11, 'the list names all ten steps');
+  assert.equal(seen.lists[0]!.match(/^- Todo /gm)?.length, 10, 'the list names all ten steps');
   assert.equal((await sweep('two sweeps ten minutes later', 10)).lists.length, 1);
 
   add('failed-step', at + 11 * MINUTE);
@@ -144,28 +143,28 @@ try {
   );
   seen = await sweep('a failed step wakes Neo on the next beat', 14);
   assert.equal(seen.lists.length, 2, 'a step joining the list wakes Neo at once');
-  assert.match(seen.lists[1]!, /\(failed-step\): it failed; waiting 2m; new/);
-  assert.equal((await sweep('two sweeps at 30 minutes', 30)).lists.length, 2);
+  assert.match(seen.lists[1]!, /\(failed-step\): it failed \(told 0 times/);
+  assert.equal((await sweep('two sweeps at 30 minutes', 30)).lists.length, 3);
   todos.updateTodo(todos.getTodo('failed-step')!, { state: 'removed', reason: 'Synthetic' }, clock);
 
   todos.updateTodo(todos.getTodo('step-9')!, { state: 'removed', reason: 'Synthetic' }, clock);
   seen = await sweep('a removed step leaves the next list', 60);
-  assert.equal(seen.lists.length, 3);
-  assert(!seen.lists[2]!.includes('(step-9)'));
-  assert.equal(seen.lists[2]!.split('\n').length, 10);
+  assert.equal(seen.lists.length, 4);
+  assert(!seen.lists[3]!.includes('(step-9)'));
+  assert.equal(seen.lists[3]!.match(/^- Todo /gm)?.length, 9);
 
   add('late-step', at + DAY - 10 * MINUTE);
   assert.equal((await sweep('just before one day', DAY / MINUTE - 1)).cards.length, 0);
   seen = await sweep('at one day', DAY / MINUTE);
   assert.equal(seen.cards.length, 9, 'each step still on the list after one day opens a card');
-  assert.equal(
-    seen.cards.find((card) => card.step === 'step-0')?.text,
-    'Neo has not moved "step-0" for a day: it has no instruction. What should happen to it?'
+  assert.match(
+    seen.cards.find((card) => card.step === 'step-0')?.text ?? '',
+    /Neo has not moved "step-0" for a day: it has no instruction\. What should happen to it\? Neo was last told at \d{4}-/
   );
   assert(seen.cards.every((card) => card.covered.length === 0), 'the cards cover no step');
   seen = await sweep('30 minutes after one day', DAY / MINUTE + 30);
   const last = seen.lists.at(-1)!;
-  assert(last.startsWith('Steps waiting on your next move (10):'), 'carded steps stay with Neo');
+  assert.equal(last.match(/^- Todo /gm)?.length, 10, 'carded steps stay with Neo');
 
   for (const card of todos.listQuestions('ask'))
     todos.answerQuestion(card, 'Leave it with Neo', 'chat', clock);
@@ -238,10 +237,10 @@ try {
   const askCards = () => todos.listQuestions('finished-ask');
   const followUpCards = () => todos.listQuestions('follow-up-ask');
   seen = await sweep('finished asks at three hours', finishedMinute + 180);
-  assert.match(seen.lists.at(-1)!, /Ask "finished-ask".*neo.matter.settle.*waiting 3h/);
-  assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step".*neo.todo.add.*waiting 3h/);
+  assert.match(seen.lists.at(-1)!, /Ask "finished-ask".*neo.matter.settle.*told 0 times/);
+  assert.match(seen.lists.at(-1)!, /Todo "follow-up-ask-step".*neo.todo.add.*told 0 times/);
   assert(
-    messages().filter((text) => !text.startsWith('Steps waiting on your next move'))
+    messages().filter((text) => !text.startsWith('# Neo attention round'))
       .every((text) => !text.includes('finished-ask') && !text.includes('follow-up-ask')),
     'neither entry sends a standalone reminder'
   );
@@ -304,7 +303,7 @@ try {
   clock = at + nextFinishMinute * MINUTE;
   todos.updateTodo(todos.getTodo('follow-up')!, { state: 'done', finishedAt: clock }, clock);
   seen = await sweep('the finished follow-up puts the ask back on the list', nextFinishMinute);
-  assert.match(seen.lists.at(-1)!, /Ask "follow-up-ask".*waiting 0m; new/);
+  assert.match(seen.lists.at(-1)!, /Ask "follow-up-ask".*told 0 times/);
   await sweep('just before a day after the new finish', nextFinishMinute + DAY / MINUTE - 1);
   assert.deepEqual(followUpCards().map(({ state }) => state), ['retired']);
   await sweep('the new finish opens one new card', nextFinishMinute + DAY / MINUTE);
@@ -338,7 +337,7 @@ try {
   clock = at + removalMinute * MINUTE;
   todos.updateTodo(remaining, { state: 'removed', reason: 'No longer needed' }, clock);
   seen = await sweep('a recent removal makes an old ask ready to settle', removalMinute);
-  assert.match(seen.lists.at(-1)!, /Ask "ask-with-removed-step".*waiting 0m; new/);
+  assert.match(seen.lists.at(-1)!, /Ask "ask-with-removed-step".*told 0 times/);
   assert.equal(todos.listQuestions(removedAskId).length, 0);
   await sweep('the ready ask is woken again', removalMinute + 30);
   assert.equal(todos.listQuestions(removedAskId).length, 0);

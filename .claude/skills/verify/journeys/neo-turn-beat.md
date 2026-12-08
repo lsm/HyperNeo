@@ -14,17 +14,18 @@ session and runs the real sweep (`NeoService.sweepPacks`) twice at each time,
 with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 
 - the prompt context (the path the `UserPromptSubmit` hook uses) shows the
-  list first, and the sweep right after still sends one "Steps waiting on
-  your next move (10)" message, not ten: showing the list in a prompt does
-  not count as telling Neo;
+  list first. The sweep right after sends one "Neo attention round" message
+  with all ten steps. Showing the prompt does not count as telling Neo;
 - ten minutes later nothing new;
 - a step that fails at 12 minutes is woken at 14 minutes with a new list that
-  marks it new;
-- at 30 minutes nothing new, because that wake was 16 minutes earlier;
+  records zero previous tells;
+- at 30 minutes the original ten steps repeat. The newly failed step follows
+  its own 30-minute deadline;
 - a removed step is gone from the next list;
 - just before one day no card; at one day each step still on the list that
-  Neo was woken for at least twice has one human card naming the step by title and its reason. The card covers no step,
-  so the next list 30 minutes later still names all ten;
+  Neo was woken for at least twice has one human card naming the step, its
+  reason and the last tell time. The card leaves Neo responsible for the step.
+  The round 30 minutes later still names all ten;
 - after the human answers every card, a later sweep opens a card only for the
   step that newly reached one day, never a second card for the same step;
 - a started step whose worker went idle joins the list, is woken twice, and

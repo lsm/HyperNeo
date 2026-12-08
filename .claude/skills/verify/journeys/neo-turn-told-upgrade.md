@@ -1,4 +1,4 @@
-# An upgrade preserves the Neo turn beat's wake history
+# An upgrade preserves Neo's wake history
 
 Use the shared isolation and cleanup in `../SKILL.md`.
 
@@ -16,4 +16,4 @@ same ID intact. A third start confirms that both records persist.
 
 Inspect `neo-turn-told-upgrade.json` for the migrated episode, card text, queued
 message and records after restart. The job processor is stopped during the
-proof. The helper checks what the beat queued and never starts a model turn.
+proof. The helper checks what the round queued and never starts a model turn.

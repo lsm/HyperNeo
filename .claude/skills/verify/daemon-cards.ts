@@ -61,7 +61,7 @@ try {
   new NeoRepository(app!.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
 
   const allCards = () => app!.db.getDatabase().prepare('SELECT cause, state FROM neo_questions').all() as { cause: string; state: string }[];
-  const wakes = (id: string) => (app!.db.getDatabase().prepare("SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'mailbox' ORDER BY created_at, rowid").all() as { text: string }[]).map((row) => String(row.text)).filter((text) => text.startsWith('Steps waiting on your next move') && text.includes(`(${id}): `));
+  const wakes = (id: string) => (app!.db.getDatabase().prepare("SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'mailbox' ORDER BY created_at, rowid").all() as { text: string }[]).map((row) => String(row.text)).filter((text) => text.startsWith('# Neo attention round') && text.includes(`(${id}): `));
   const sweep = async () => { await service!.sweepPacks(); await service!.sweepPacks(); };
 
   service!.todos.openMatter({ id: 'checks', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic check-only work', sourcePlan: null, request: 'Wait for evidence', createdAt: start });
@@ -72,7 +72,7 @@ try {
   await sweep();
   assert.deepEqual(allCards(), []);
   assert.equal(wakes('first-todo').length, 1);
-  assert(wakes('first-todo')[0]!.includes('(first-todo): it has no instruction;'));
+  assert(wakes('first-todo')[0]!.includes('(first-todo): it has no instruction ('));
   step('check-only step: no card; it is on Neo’s list once as having no instruction', { cards: allCards(), lists: wakes('first-todo') });
 
   service!.todos.addTodo('legacy-todo', 'checks', { title: 'Old card step', doneWhen: 'Done', check: evidenceCheck, instruction: null, named: null, dependsOn: [] }, start);
@@ -99,13 +99,23 @@ try {
   const failed = wakes(failing);
   step('failed start: two automatic retries, no card, then one wake to Neo', { retries, todo: service!.todos.getTodo(failing), wakes: failed });
   assert.equal(failed.length, 1);
-  assert(failed[0]!.includes(`(${failing}): it failed;`));
+  assert(failed[0]!.includes(`(${failing}): it failed (`));
   const removed = await neo('neo.todo.remove', { todoId: failing, reason: 'Synthetic: the daemon is gone.' });
   assert.equal(removed.ok, true, JSON.stringify(removed));
   step('failed start: Neo removes it', service!.todos.getTodo(failing));
 
   const sessions = new NeoTodoSessionRepository(app!.db.getDatabase());
   const ref = { adapter: 'hyperneo', id: 'synthetic-worker' };
+  await app!.db.createSession({
+    id: ref.id,
+    title: 'Synthetic stopped worker',
+    workspacePath: join(run, 'workspace'),
+    createdAt: new Date(clock).toISOString(),
+    lastActiveAt: new Date(clock).toISOString(),
+    status: 'ended',
+    config: { queryMode: 'manual' },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+  });
   service!.todos.openMatter({ id: 'blocked', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic blocker', sourcePlan: null, request: 'Ask the human', createdAt: clock });
   service!.todos.addTodo('blocker-todo', 'blocked', { title: 'Deploy', doneWhen: 'Deployed', check: null, instruction: 'Deploy it', named: null, approvedAt: clock }, clock);
   sessions.create('blocker-todo', { verb: 'send', ref });
@@ -113,7 +123,8 @@ try {
   sessions.recordLive('blocker-todo', 'stopped', undefined);
   await sessions.inputs.accept('blocker-todo', 'neo', { verb: 'send', ref }, 'Deploy it', clock);
   const dispatch = sessions.inputs.list('blocker-todo').at(-1)!.id;
-  const blocked = service!.todos.updateTodo(service!.todos.getTodo('blocker-todo')!, { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Needs the staging password', nextAction: 'Neo must answer the worker or ask the human with options.', report: 'Blocked (needs_human): Needs the staging password', startedAt: clock }, clock);
+  await sessions.inputs.recordOutcome(dispatch, { ref }, clock);
+  const blocked = service!.todos.updateTodo(service!.todos.getTodo('blocker-todo')!, { state: 'blocked', blockedBy: 'worker', blockedReason: 'Needs the staging password', nextAction: 'Neo must answer the worker or ask the human with options.', report: 'Blocked (needs_human): Needs the staging password', startedAt: clock }, clock);
   sessions.recordNudge('blocker-todo', { since: clock, nudges: 0, blockerReport: { id: 'synthetic', dispatchId: dispatch, at: clock, triagedAt: blocked.updatedAt } });
   clock += 2 * hour;
   await Promise.all([refresh(), refresh()]);
@@ -122,7 +133,7 @@ try {
   const asked = wakes('blocker-todo');
   step('ignored blocker: no card after two hours; the step wakes Neo', asked);
   assert(asked.length >= 1);
-  assert(asked.every((text) => text.includes('(blocker-todo): it waits on an answer and no card is open;')));
+  assert(asked.every((text) => text.includes('(blocker-todo): its worker failed or needs the human (')));
 
   service!.todos.openMatter({ id: 'legacy', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic cards open at deploy', sourcePlan: null, request: 'Close old cards', createdAt: clock });
   const todo = (id: string, change: Record<string, unknown> = {}) => service!.todos.addTodo(id, 'legacy', { title: id, doneWhen: 'Done', check: null, instruction: 'Do it', named: null, dependsOn: [], approvedAt: clock, ...change }, clock);
@@ -133,7 +144,7 @@ try {
   const stillNeo = oldCard(NEO_RETRIES_EXHAUSTED, ['still-neo']);
   todo('done-step', { check: evidenceCheck, instruction: null });
   const doneCard = oldCard(NEO_HUMAN_STEP, ['done-step']);
-  service!.todos.updateTodo(todo('removed-step'), { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Synthetic question' }, clock);
+  service!.todos.updateTodo(todo('removed-step'), { state: 'blocked', blockedBy: 'waiting', wait: { since: clock }, blockedReason: 'Synthetic question' }, clock);
   const removedCard = oldCard(NEO_WORKER_BLOCKER, ['removed-step']);
   fail(todo('covered-step').id);
   const coveredCard = oldCard(NEO_RETRIES_EXHAUSTED, ['covered-step']);
@@ -168,7 +179,7 @@ try {
   const closed = { counts: counts(), cards: Object.fromEntries([['still-neo', stillNeo], ['held-step', heldCard], ['covered-step', coveredCard]].map(([id, card]) => [id, service!.todos.getQuestion((card as { id: string }).id)?.state])), rows: Object.fromEntries(['continue-step', 'drop-step'].map((id) => [id, [service!.todos.getTodo(id)?.state, service!.todos.getTodo(id)?.dependsOn]])) };
   step('cards closed: the failed todo and the continued check-only step are on one list, once, though the sweep ran four times', closed);
   assert.deepEqual(closed.counts, { 'still-neo': 1, 'done-step': 0, 'removed-step': 0, 'covered-step': 0, 'held-step': 0, 'continue-step': 1, 'drop-step': 0 });
-  assert(wakes('continue-step')[0]!.includes('(continue-step): it has no instruction;'), 'the continued check-only step is Neo’s to give an instruction');
+  assert(wakes('continue-step')[0]!.includes('(continue-step): it has no instruction ('), 'the continued check-only step is Neo’s to give an instruction');
   assert.deepEqual(closed.rows, { 'continue-step': ['todo', []], 'drop-step': ['removed', ['gone-b']] });
   assert.equal(service!.todos.getQuestion(heldCard.id)?.state, 'open');
   assert.equal(service!.todos.getTodo('covered-step')?.blockedBy, 'failure', 'it is still failed, and Neo’s own card still covers it');
@@ -176,10 +187,10 @@ try {
   clock = failedAt + 6 * hour;
   await sweep();
   assert.equal(wakes('still-neo').length, 2, 'the unchanged list returns after 30 minutes');
-  clock = failedAt + 24 * hour;
+  clock = failedAt + 24 * hour - 1;
   await sweep();
   assert.equal(wakes('still-neo').length, 3);
-  assert(!allCards().some((card) => card.cause?.includes('still-neo')), 'no one-day card: it has been Neo’s again only since the card closed');
+  assert(!allCards().some((card) => card.cause?.includes('still-neo')), 'no overdue card before one day');
   step('the still-Neo todo stays on the list each time it is shown', counts());
   evidence.passed = true;
   console.log('PASS: on the real daemon a ready check-only step, a twice-failed start and an ignored blocker open no card and reach Neo instead; a daemon card open from before still has its answer carried out.');

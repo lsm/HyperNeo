@@ -17,7 +17,7 @@ import { runMigration393 } from '../../../../src/storage/schema/m393-neo-root-as
 import { runMigration395 } from '../../../../src/storage/schema/m395-neo-archive-holders.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 
-const root = 'neo:root';
+const root = 'neo:00000000-0000-4000-8000-000000000001';
 const holder = 'neo:holder:web';
 
 describe('Neo as one session', () => {
@@ -111,7 +111,7 @@ describe('Neo as one session', () => {
     });
   });
 
-  test('root works a moved ask and its failed todo reaches root on Neo’s list', async () => {
+  test('root works a moved ask and its failed todo reaches root in an attention round', async () => {
     openMatter('open', holder);
     migrateHolderOwnership();
     const invoke = (name: string, input: unknown, as: OperationCaller) =>
@@ -135,13 +135,13 @@ describe('Neo as one session', () => {
     });
     expect(service.todos.getTodo(id)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
     expect(told).toEqual([]);
-    await service['sweepAttention'](Date.now());
+    await service.sweepPacks();
     expect(
       db
         .getJobQueueRepo()
         .listActiveByPayload('mailbox', { 'to.sessionId': root })
         .map((job) => JSON.stringify(job.payload.message))
-        .filter((text) => text.includes('Steps waiting on your next move'))
+        .filter((text) => text.includes('# Neo attention round'))
     ).toEqual([expect.stringContaining(`(${id}): it failed`)]);
   });
 
