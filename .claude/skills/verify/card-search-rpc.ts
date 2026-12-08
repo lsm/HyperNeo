@@ -97,6 +97,12 @@ try {
   await transport.initialize();
   const invoke = (name: string, input: Record<string, unknown>) =>
     hub.request('operation.invoke', { name, input });
+  const retired = ['doneTodos', 'history', 'outcome', 'propose', 'read', 'search', 'settle', 'topic'];
+  for (const verb of retired) {
+    const name = `neo.ask.${verb}`;
+    await assert.rejects(invoke(name, {}), { message: new RegExp(`^Unknown operation: ${name}\\b`) });
+  }
+  evidence.retiredOperations = retired.length;
   const search = (input: Record<string, unknown>, name = 'neo.ask.search') =>
     hub.request<{
       ok: boolean;
