@@ -12,7 +12,8 @@ type AttentionLine = Condition & {
 type Level = NeoAttentionLevel;
 
 type HeldVersion = { id: string; version: { jobId: string; payloadHash: string } };
-export type HeldNeoAttention = AttentionLine & HeldVersion & { level: Level; heldAt: number };
+export type HeldNeoAttention = AttentionLine &
+  HeldVersion & { level: Level; heldAt: number; repeats?: boolean };
 export type ScannedNeoAttention = AttentionLine & { ladder?: NeoAttentionKind['ladder'] };
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
@@ -141,7 +142,7 @@ function planRound(
     if (dueSince > now) return [];
     const times = previous?.since === item.since ? previous.times : 0;
     const line: RoundLine = { ...item, level: 3, timesBefore: times };
-    return [{ item, dueSince, times, line }];
+    return [{ dueSince, line }];
   });
 
   const mayStart = (readySince: number) =>
@@ -151,24 +152,36 @@ function planRound(
     included.some((row) => (row.level === 2 || row.level === 3) && mayStart(row.heldAt)) ||
     due.some(({ dueSince }) => mayStart(dueSince));
 
+  const heldLines = (sends ? included : []).map((row) => {
+    const previous = history.get(conditionKey(row));
+    const timesBefore = previous?.since === row.since ? previous.times : 0;
+    return { row, line: { ...row, timesBefore } };
+  });
+
   const candidates = !sends
     ? []
     : stepOnly
       ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
-      : sortBy([...included, ...due.map(({ line }) => line)], subjectKey);
+      : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
   const { text, shown } = renderNeoRound(candidates);
+  const delivered = heldLines.filter(({ line }) => shown.has(line));
+  const consumed = new Set([...dropped, ...delivered.map(({ row }) => row)]);
   const consume = ordered
-    .filter((row) => dropped.has(row) || shown.has(row))
+    .filter((row) => consumed.has(row))
     .map(({ id, version }) => ({ id, version }));
-  const bumps = due
-    .filter(({ line }) => shown.has(line))
-    .map(({ item: { kind, subject, since }, times }) => ({
-      kind,
-      subject,
-      since,
-      times: times + 1,
-      toldAt: now,
-    }));
+  const counted = [
+    ...due.filter(({ line }) => shown.has(line)),
+    ...delivered.filter(({ row }) => row.repeats),
+  ];
+  const updates = new Map<string, NeoRoundTold>();
+  for (const { line } of counted) {
+    const { kind, subject, since, timesBefore } = line;
+    const key = conditionKey(line);
+    const previous = updates.get(key) ?? history.get(key);
+    if (previous && previous.since > since) continue;
+    updates.set(key, { kind, subject, since, times: (timesBefore ?? 0) + 1, toldAt: now });
+  }
+  const bumps = sortBy([...updates.values()], conditionKey);
   if (!shown.size) return { consume, told: [], message: null };
   const uuid = neoDerivedId(
     JSON.stringify(['neo-attention-round', consume.map(heldIdentity), bumps.map(toldIdentity)])

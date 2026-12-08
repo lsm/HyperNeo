@@ -20,15 +20,16 @@ type Message = {
   uuid: string;
   text: string;
   latestOnly: boolean;
+  repeats: boolean;
 };
-export type NeoAttentionOutcome = Omit<Message, 'latestOnly'> | { dropped: string };
+export type NeoAttentionOutcome = Omit<Message, 'latestOnly' | 'repeats'> | { dropped: string };
 
 export const neoAttentionDelivery = (
   db: Database,
   session: () => string | null,
   requestRound?: () => Promise<void> | undefined
 ) => ({
-  hold: async ({ uuid, text, told, latestOnly }: Message, event: NeoAttentionEvent) => {
+  hold: async ({ uuid, text, told, latestOnly, repeats }: Message, event: NeoAttentionEvent) => {
     const sessionId = session();
     if (!sessionId) return false;
     const { key, fingerprint, entryArgs } = sessionEventSubmission({
@@ -49,6 +50,7 @@ export const neoAttentionDelivery = (
         since: event.reportedAt ?? event.since,
         cardWaitProgress: event.facts.cardWaitProgress === true,
         latestOnly,
+        ...(repeats && { repeats }),
       },
       { key, fingerprint }
     );
@@ -81,9 +83,10 @@ export function createNeoAttention(deps: {
         const kinds = deps.kinds();
         const text = renderNeoAttention(event, kinds);
         const uuid = neoAttentionUuid(event, decided.step, text);
-        const latestOnly =
-          kinds.find((kind) => kind.id === event.kind)?.latestOnly?.(event) ?? false;
-        return { told: decided.level, step: decided.step, uuid, text, latestOnly };
+        const kind = kinds.find(({ id }) => id === event.kind);
+        const latestOnly = kind?.latestOnly?.(event) ?? false;
+        const repeats = decided.level === 3 && !!kind?.ladder?.length;
+        return { told: decided.level, step: decided.step, uuid, text, latestOnly, repeats };
       },
       ['event', 'outcome'],
       'message'

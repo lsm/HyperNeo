@@ -1,6 +1,9 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
-import { neoAttentionCommitRound } from '../../../storage/repositories/neo-attention-round-write.ts';
+import {
+  neoAttentionCommitRound,
+  neoAttentionTold,
+} from '../../../storage/repositories/neo-attention-round-write.ts';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import type { NeoPack } from '../pack-contract.ts';
 import {
@@ -20,6 +23,7 @@ type Facts = {
   steps: NeoStepRow[];
   history: History;
   held: HeldNeoAttention[];
+  heldHistory: NeoRoundTold[];
 };
 type Target = { sessionId: string; busy: boolean };
 type Kind = 'sweep' | 'settled' | 'p1';
@@ -33,7 +37,7 @@ const episode = ({ id, since }: Pick<NeoTurnEntry, 'id' | 'since'>) => ({
 });
 
 function planSteps(
-  { entries, steps, history, held }: Facts,
+  { entries, steps, history, held, heldHistory }: Facts,
   { busy }: Target,
   settled: boolean,
   now: number
@@ -45,7 +49,7 @@ function planSteps(
       covered: false,
     })
   );
-  const told = history.map((item): NeoRoundTold => ({ ...item, ...episode(item) }));
+  const told = [...history.map((item) => ({ ...item, ...episode(item) })), ...heldHistory];
   const live = new Set([...entries.map(({ id }) => id), ...steps.map(({ todo }) => todo.id)]);
   const inactive = history
     .filter(({ id, toldAt }) => !live.has(id) && toldAt <= now - INACTIVE_HISTORY_RETENTION)
@@ -66,7 +70,7 @@ export function createNeoAttentionRound(deps: {
   session(): string | undefined;
   busy(sessionId: string): boolean;
   held(sessionId: string): HeldNeoAttention[];
-  write: RunDbOp;
+  runDbOp: RunDbOp;
   now(): number;
   failed(error: unknown): void;
 }) {
@@ -78,16 +82,22 @@ export function createNeoAttentionRound(deps: {
     .input(['settled', 'now', 'target', 'snapshot'])
     .pipe(
       async (now: number, { sessionId }: Target, snapshot?: NeoStepSnapshot) => {
-        const [{ facts, steps }, history, messages] = await Promise.all([
+        const held = deps.held(sessionId);
+        const keys = held
+          .filter((row) => row.repeats)
+          .map(({ kind, subject }) => [kind, subject.type, subject.id] as const);
+        const [{ facts, steps }, history, messages, heldHistory] = await Promise.all([
           snapshot ?? readSteps(now),
           deps.turns.told(),
           deps.messages(now),
+          keys.length ? deps.runDbOp(neoAttentionTold, keys) : [],
         ]);
         return {
           entries: neoTurnWakeEntries(neoTurnListOf(steps, facts, now, messages)),
           steps,
           history,
-          held: deps.held(sessionId),
+          held,
+          heldHistory,
         };
       },
       ['now', 'target', 'snapshot'],
@@ -113,7 +123,7 @@ export function createNeoAttentionRound(deps: {
         for (const entry of due)
           if (!opened.has(entry.id)) deps.turns.escalate(entry, now, lastTold.get(entry.id));
         if (plan.message || plan.consume.length || inactive.length)
-          return deps.write(neoAttentionCommitRound, {
+          return deps.runDbOp(neoAttentionCommitRound, {
             sessionId,
             now,
             plan,

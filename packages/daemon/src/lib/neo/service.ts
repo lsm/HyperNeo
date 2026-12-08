@@ -490,7 +490,7 @@ export class NeoService {
           ...row,
           covered: covered(row.subject),
         })),
-      write: this.runDbOp,
+      runDbOp: this.runDbOp,
       now: () => Date.now(),
       failed: (error) => this.log.warn('Attention round pending', error),
     });

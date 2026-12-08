@@ -19,7 +19,7 @@ type ProducerReceipt = { key: string; fingerprint: string };
 
 type HeldAttention = Pick<
   HeldNeoAttention,
-  'kind' | 'subject' | 'since' | 'level' | 'cardWaitProgress'
+  'kind' | 'subject' | 'since' | 'level' | 'cardWaitProgress' | 'repeats'
 > & {
   latestOnly: boolean;
 };

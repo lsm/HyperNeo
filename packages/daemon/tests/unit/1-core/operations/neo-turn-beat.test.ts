@@ -113,7 +113,7 @@ describe('the Neo turn list beat and one-day card', () => {
       busy: () => true,
       held: () => [],
       now: () => T0,
-      write: run,
+      runDbOp: run,
       failed: (error) => {
         throw error;
       },

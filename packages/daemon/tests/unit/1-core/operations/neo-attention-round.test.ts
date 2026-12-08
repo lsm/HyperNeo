@@ -159,6 +159,24 @@ describe('planNeoRound', () => {
     expect(planNeoRound([], [], [], idle, since).message).toBeNull();
   });
 
+  test('repeating held P3 lines count one tell per episode in a round', () => {
+    const changes = { kind: 'todo.blocked', repeats: true };
+    const first = held('initial blocker', 3, changes);
+    const repeat = held('repeated blocker', 3, changes);
+    const record = planNeoRound([first, repeat], [], [], idle, since);
+    expect(record.message?.text.match(/told 0 times/g)).toHaveLength(2);
+    expect(record.told).toEqual([told(scanned('todo.blocked'), 1)]);
+    const next = planNeoRound(
+      [held('still blocked', 3, changes)],
+      [],
+      record.told,
+      idle,
+      since + HOUR
+    );
+    expect(next.message?.text).toContain('told 1 time before this round');
+    expect(next.told).toEqual([told(scanned('todo.blocked'), 2, since + HOUR)]);
+  });
+
   test('the existing ladders, one-shot conditions and recurring steps have different repeat limits', () => {
     const blocked = scanned('todo.blocked');
     const once = scanned('model-routing.line_held');

@@ -119,7 +119,10 @@ import {
   sdkColumnBackfillComplete,
   sdkDeliveryFencedStatus,
 } from '../repositories/sdk-message-transactions.ts';
-import { neoAttentionCommitRound } from '../repositories/neo-attention-round-write.ts';
+import {
+  neoAttentionCommitRound,
+  neoAttentionTold,
+} from '../repositories/neo-attention-round-write.ts';
 import { neoWakeQueueWrite } from '../repositories/neo-wake-queue-repository.ts';
 import { externalEventSweeps } from '../repositories/space-external-event-sweep-repository.ts';
 import {
@@ -333,6 +336,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoTurnLastShown,
     neoTurnMarkTold,
     neoTurnTold,
+    neoAttentionTold,
     neoUnresolvedHumanInputs,
     workCleanupReads,
     workCleanupWrites,

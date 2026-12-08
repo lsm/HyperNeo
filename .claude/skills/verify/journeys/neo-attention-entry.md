@@ -29,3 +29,6 @@ both reach Neo. The report does not replace the independent decision notice.
 
 Two observed turns arrive out of order. The round shows only the newer
 worker report and uses that turn's timestamp.
+
+A held P3 blocker sent at its first and last ladder rungs shows one prior
+delivery at the last rung. The skipped rung contributes no tell.

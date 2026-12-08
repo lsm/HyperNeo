@@ -6,7 +6,7 @@ import {
   type MailboxDeliveryMode,
   type MailboxEntry,
 } from '../../lib/mailbox/entry.ts';
-import type { planNeoRound } from '../../lib/neo/attention/round-plan.ts';
+import type { NeoRoundTold, planNeoRound } from '../../lib/neo/attention/round-plan.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -123,6 +123,26 @@ const commitRound = (superpipe({})('neo.attention.commitRound') as PipelineAPI)
   .pipe(readCommit, ['jobs', 'input', 'key'], 'result:outcome')
   .pipe(persistCommit, ['jobs', 'input', 'key', 'outcome'], 'outcome')
   .end('outcome') as (db: Database, input: Input) => Outcome;
+
+export const neoAttentionTold = defineDbOp({
+  name: 'neo.attention.told',
+  mode: 'read',
+  run: (db: Database, keys: readonly (readonly [string, string, string])[]): NeoRoundTold[] => {
+    const rows = db
+      .prepare(
+        `SELECT t.kind, t.subject_type AS type, t.id, t.since, t.times, t.told_at AS toldAt
+       FROM json_each(?) AS key
+       JOIN neo_turn_told AS t ON t.kind = json_extract(key.value, '$[0]')
+         AND t.subject_type = json_extract(key.value, '$[1]')
+         AND t.id = json_extract(key.value, '$[2]')`
+      )
+      .all(JSON.stringify(keys)) as (Omit<NeoRoundTold, 'subject'> & {
+      type: string;
+      id: string;
+    })[];
+    return rows.map(({ type, id, ...row }) => ({ ...row, subject: { type, id } }));
+  },
+});
 
 export const neoAttentionCommitRound = defineDbOp({
   name: 'neo.attention.commitRound',
