@@ -122,6 +122,12 @@ try {
   } else {
     await wait('Neo records direct human work as a todo', () => todos.listTodos(askId).some((item) => item.title === newTitle));
     assert.equal(toolCalls, 1);
+    const directInputs = bodies.flatMap((body) => (body as { messages: { role: string; content: unknown }[] }).messages ?? [])
+      .filter(({ role, content }) => role === 'user' && text(content).includes('The human said: ' + human));
+    assert(directInputs.length > 0, 'Neo received the direct work');
+    assert(directInputs.every(({ content }) =>
+      /# Neo attention round[\s\S]*## P2[\s\S]*The human worked directly/.test(text(content))
+    ), 'direct work appears as progress in the attention round');
     await wait('Neo completes the MCP turn', () => app.db.getDatabase().prepare("SELECT 1 FROM sdk_messages WHERE session_id=? AND message_type='result'").get(root.sessionId) != null);
     const count = bodies.length;
     await refresh();
