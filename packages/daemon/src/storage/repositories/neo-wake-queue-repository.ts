@@ -135,6 +135,16 @@ const joinText = (blocks: Exclude<MailboxMessageContent, string>) =>
 export class NeoWakeQueueRepository {
   constructor(private readonly db: Database) {}
 
+  pendingDelivery(sessionId: string, messageUuid: string) {
+    return (
+      new JobQueueRepository(this.db).listActiveByPayload(
+        LANE,
+        { 'to.sessionId': sessionId, messageUuid },
+        ['pending']
+      )[0] ?? null
+    );
+  }
+
   release(
     sessionId: string,
     options: Pick<

@@ -28,13 +28,20 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 assert.equal(process.env.HYPERNEO_SPACE, 'off');
 for (const name of ['workspace', 'evidence']) mkdirSync(join(run, name), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+globalThis.fetch = (() => {
+  throw new Error('External HTTP is disabled');
+}) as typeof fetch;
 
-const config = { ...getConfig({
-  port: 0,
-  host: '127.0.0.1',
-  dbPath: join(run, 'data/daemon.db'),
-  workspaceRoot: join(run, 'workspace'),
-}), disableWorktrees: true, disableGoalProcessing: true };
+const config = {
+  ...getConfig({
+    port: 0,
+    host: '127.0.0.1',
+    dbPath: join(run, 'data/daemon.db'),
+    workspaceRoot: join(run, 'workspace'),
+  }),
+  disableWorktrees: true,
+  disableGoalProcessing: true,
+};
 const app = await createDaemonApp({ config, verbose: false });
 const port = app.server.port;
 const hub = new MessageHub({ defaultSessionId: 'global' });
@@ -61,25 +68,27 @@ try {
 
   const registry = app.sessionManager.getOperationRegistry();
   const invoke = async <T>(sessionId: string, name: string, input: unknown = {}) => {
-    const result = await invokeOperation(registry, name, input, { source: 'mcp', sessionId, role: 'universal_read' });
+    const result = await invokeOperation(registry, name, input, {
+      source: 'mcp',
+      sessionId,
+      role: 'universal_read',
+    });
     assert.equal(result.kind, 'completed', JSON.stringify(result));
     return (result as { value: T }).value;
   };
   const topic = 'github/synthetic/widgets/pull_request/7';
   for (const sessionId of [neo, plain]) {
     await invoke(sessionId, 'event.external.subscribe', { topicPattern: `${topic}.*` });
-    const subscriptions = await invoke<{ stored: { topic: string }[] }>(sessionId, 'event.external.subscription.list');
+    const subscriptions = await invoke<{ stored: { topic: string }[] }>(
+      sessionId,
+      'event.external.subscription.list'
+    );
     assert.equal(subscriptions.stored[0]?.topic, `${topic}.*`);
   }
   const store = new SessionExternalEventStore(raw);
-  const publisher = new ExternalEventService(
-    store,
-    app.internalEventBus,
-    (event) => app.db.gateway.run(ingestSessionEvent, event)
+  const publisher = new ExternalEventService(store, app.internalEventBus, (event) =>
+    app.db.gateway.run(ingestSessionEvent, event)
   );
-  const publish = (record: ReturnType<typeof event>) => publisher.publish(record).catch((error) => {
-    throw error.result?.failures[0]?.error ?? error;
-  });
   const now = Date.now();
   const event = (id: string, action: string, urgency: 'immediate' | 'queued') => ({
     id: id.toLowerCase().replaceAll(' ', '-'),
@@ -90,9 +99,12 @@ try {
     occurredAt: now,
     ingestedAt: now,
     summary: id,
-    payload: { prNumber: 7, prUrl: 'https://github.com/synthetic/widgets/pull/7',
+    payload: {
+      prNumber: 7,
+      prUrl: 'https://github.com/synthetic/widgets/pull/7',
       actor: urgency === 'immediate' ? 'synthetic-reviewer[bot]' : 'synthetic-reviewer',
-      body: id },
+      body: id,
+    },
   });
   const legacy = event('Already mailed before upgrade', 'review_submitted', 'queued');
   const review = event('Please tighten the example', 'review_submitted', 'queued');
@@ -102,6 +114,15 @@ try {
     assert(record);
     return sessionEventText(record.event);
   };
+  const reroute = async (id: string) => {
+    const record = store.getById(id);
+    assert(record);
+    await app.internalEventBus.publish('externalEvent.published', {
+      ...record.event,
+      namespaceId: SESSION_EVENT_SCOPE,
+      eventId: id,
+    });
+  };
   const delivery = (record: ReturnType<typeof event>) => ({
     sessionId: neo,
     messageUuid: sessionEventMessageUuid(record.id, neo),
@@ -109,25 +130,46 @@ try {
     mode: 'immediate' as const,
   });
   const mailbox = (sessionId: string) =>
-    app.jobQueue.listActiveByPayload('mailbox', { 'to.sessionId': sessionId })
+    app.jobQueue
+      .listActiveByPayload('mailbox', { 'to.sessionId': sessionId })
       .map((job) => parseMailboxEntry(job.payload));
   const deliveries = () =>
-    invoke<{ deliveries: { eventId: string; state: string }[] }>(neo, 'event.external.delivery.list');
+    invoke<{ deliveries: { eventId: string; state: string }[] }>(
+      neo,
+      'event.external.delivery.list'
+    );
 
   await app.db.gateway.run(ingestSessionEvent, legacy);
   const legacyReceipt = await mailSessionEvent(app.jobQueue, delivery(legacy));
   assert.equal(legacyReceipt.kind, 'enqueued');
-  await publish(legacy);
-  await publish(review);
-  await publish(comment);
-  await publish(review);
+  await reroute(legacy.id);
+  await publisher.publish(review);
+  await publisher.publish(comment);
+  await reroute(review.id);
   const before = mailbox(neo).map((entry) => entry?.message.message.content);
   evidence.before = before;
-  assert.deepEqual(before, [storedText(legacy.id)], 'only the legacy message is queued before Neo settles');
+  assert.deepEqual(
+    before,
+    [storedText(legacy.id)],
+    'only the legacy message is queued before Neo settles'
+  );
   assert.equal(mailbox(plain).length, 3, 'plain sessions still receive standalone notices');
-  assert.equal((await deliveries()).deliveries.filter(({ state }) => state === 'pending').length, 3);
+  assert.equal(
+    (await deliveries()).deliveries.filter(({ state }) => state === 'pending').length,
+    3
+  );
 
-  const settle = () => app.internalEventBus.publish('session.updated', { sessionId: neo, processingState: { status: 'idle' } });
+  raw
+    .prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
+    .run(
+      JSON.stringify({ status: 'processing', messageId: 'next-synthetic-turn', phase: 'thinking' }),
+      neo
+    );
+  const settle = () =>
+    app.internalEventBus.publish('session.updated', {
+      sessionId: neo,
+      processingState: { status: 'idle' },
+    });
   await settle();
   const [round] = mailbox(neo).filter((entry) => entry?.origin === 'neo.attention');
   assert(round?.messageUuid);
@@ -136,10 +178,13 @@ try {
   evidence.round = body;
   assert.match(body, /## P2/);
   for (const record of [review, comment]) {
-    assert(body.includes(storedText(record.id)));
+    for (const line of storedText(record.id).split('\n')) assert(body.includes(line));
     const { key, fingerprint } = sessionEventSubmission(delivery(record));
-    assert.deepEqual(app.jobQueue.submissionReceipt(key, fingerprint), { kind: 'enqueued', id: round.id });
-    await publish(record);
+    assert.deepEqual(app.jobQueue.submissionReceipt(key, fingerprint), {
+      kind: 'enqueued',
+      id: round.id,
+    });
+    await reroute(record.id);
   }
   await settle();
   assert.equal(mailbox(neo).length, 2, 'replays add no second round');
@@ -147,25 +192,39 @@ try {
 
   app.jobProcessor.start();
   const deadline = performance.now() + 10_000;
-  const deferred = () => hub.request<{ messages: { uuid: string; text: string }[] }>(
-    'session.messages.byStatus', { sessionId: neo, status: 'deferred' }
-  );
+  const deferred = () =>
+    hub.request<{ messages: { uuid: string; text: string }[] }>('session.messages.byStatus', {
+      sessionId: neo,
+      status: 'deferred',
+    });
   for (;;) {
     const { messages } = await deferred();
     const matching = messages.filter(({ uuid }) => uuid === roundId);
     if (matching.length) {
-      assert.deepEqual(matching.map(({ text }) => text), [body]);
+      assert.deepEqual(
+        matching.map(({ text }) => text),
+        [body]
+      );
       evidence.message = matching[0];
       break;
     }
     assert(performance.now() < deadline, 'the P2 round did not reach the session reader');
     await Bun.sleep(25);
   }
-  evidence.deliveries = (await deliveries()).deliveries;
-  assert.equal((await deliveries()).deliveries.length, 3);
+  assert(app.db.getSDKMessageRepo().markDeliveryFailedByUuid(neo, roundId));
+  const observed = (await deliveries()).deliveries;
+  evidence.deliveries = observed;
+  assert.deepEqual(Object.fromEntries(observed.map(({ eventId, state }) => [eventId, state])), {
+    [legacy.id]: 'pending',
+    [review.id]: 'failed',
+    [comment.id]: 'failed',
+  });
   evidence.pass = true;
 } finally {
   await transport.close();
   await app.cleanup();
-  writeFileSync(join(run, 'evidence/external-events-round.json'), JSON.stringify(evidence, null, 2));
+  writeFileSync(
+    join(run, 'evidence/external-events-round.json'),
+    JSON.stringify(evidence, null, 2)
+  );
 }

@@ -6,6 +6,7 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { submitSessionEvent } from '../../storage/repositories/session-event-submission.ts';
 import type { MailboxDeliveryMode } from '../mailbox/entry.ts';
 import { crashHandler, type MailboxHandoffOutcome } from '../mailbox/handoff.ts';
+import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 import { buildImmediateEventMessageUuid } from './event-delivery-rules.ts';
 import { externalEventTopicSuffix } from './event-tiers.ts';
 import type { ExternalEventPublishedPayload } from './external-event-service.ts';
@@ -26,6 +27,19 @@ export interface SessionEventDelivery {
   messageUuid: string;
   text: string;
   mode: MailboxDeliveryMode;
+}
+
+export function neoExternalEventAttention(
+  { sessionId, messageUuid, text }: SessionEventDelivery,
+  since: number
+): NeoAttentionEvent {
+  return {
+    kind: 'external.event',
+    subject: { type: 'external-event', id: messageUuid },
+    since,
+    legacyDelivery: { sessionId, messageUuid },
+    facts: { text },
+  };
 }
 
 export interface SessionEventDeliveryDeps {

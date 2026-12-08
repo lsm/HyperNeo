@@ -13,7 +13,8 @@ standalone notices. Neo's delivery list shows pending events, and the next idle
 signal releases one P2 round. Read it through the authenticated session messages
 RPC. The old mailbox receipt prevents an event mailed before the upgrade from
 joining the round. Each new event's original receipt points to the round, and
-replays produce no second round.
+replays produce no second round. A synthetic failure of the round appears as a
+failure for both events in the delivery list.
 
 The evidence is in `external-events-round.json`. This runs without a model,
 browser or real GitHub connection.
