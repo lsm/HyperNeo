@@ -59,9 +59,9 @@ describe('root Neo system prompt', () => {
       'Answer it yourself when the plan, saved rules or your authority settle it. Otherwise use neo.question.ask with kind relay.'
     );
   });
-  test('tells Neo a next-step wake is its own to resolve and how to ask the human', () => {
+  test('tells Neo how to resolve steps raised in an attention round', () => {
     for (const line of [
-      'You are responsible for resolving each entry',
+      'You are responsible for resolving the steps raised in each "Neo attention round" message.',
       'For a finished matter, write its outcome with neo.matter.settle or add its next todo',
       'When a finished todo needs follow-up work, add the follow-up as a dependent todo',
       'Run a step the human already authorized',
