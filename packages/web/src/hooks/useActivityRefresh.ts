@@ -19,6 +19,7 @@ export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
     let active = true;
     let reading = false;
     let pending = false;
+    let failed = false;
     let timer: ReturnType<typeof setInterval> | undefined;
     const isCurrent = () =>
       active && latest.current.kind === kind && latest.current.scope === scope;
@@ -31,8 +32,10 @@ export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
       reading = true;
       try {
         const value = await latest.current.read();
+        failed = false;
         if (isCurrent() && !pending) latest.current.apply(value);
       } catch {
+        failed = true;
       } finally {
         reading = false;
         if (isCurrent() && pending) {
@@ -42,9 +45,13 @@ export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
       }
     };
     const unsubscribe = activityStore.subscribe((notice) => {
+      if (notice.kind === 'reconnect') {
+        if (kind === 'neo.changed' || failed || reading) void refresh();
+        return;
+      }
       const changed =
         kind === 'neo.changed'
-          ? notice.kind === 'neo.changed' || notice.kind === 'reconnect'
+          ? notice.kind === 'neo.changed'
           : notice.kind === 'snapshot' ||
             (notice.kind === 'marks' &&
               notice.marks.some(
