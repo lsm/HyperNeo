@@ -65,4 +65,11 @@ and the storage reader-worker regression, then
 check:neo-pack-imports and check:db-main-thread. New core files contain no domain
 vocabulary. Per-turn SDK delivery and streaming-hook behavior belong to 7-B.
 
-The same real SessionStart and UserPromptSubmit hooks use the session manager’s reactive database proxy to read four-state step facts from the running daemon. A compact includes the Neo-owned steps and stores the display time; an immediate prompt omits the list, and a prompt after the recorded time is moved back 30 minutes includes it and stores a new time.
+The real `SessionStart` and `UserPromptSubmit` hooks run against the daemon's
+reactive database proxy with a legacy display timestamp older than 30 minutes
+and Neo-owned steps available. Compaction retains open plans and unanswered
+messages. A synthetic completed turn omits a reply, so the next prompt still
+points Neo to that message. Both hooks omit the legacy turn list and leave its
+display timestamp unchanged. See `compactContext`, `promptContext`, `priorShow` and `shownAt` in
+`observed.json`. The turn-beat journey proves the round still delivers the
+steps.

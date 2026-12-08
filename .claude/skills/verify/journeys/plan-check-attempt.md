@@ -13,7 +13,8 @@ The sweep uses synthetic GitHub reads and a controlled work-start boundary.
 It checks one start while the ready design is still open, no duplicate when
 the daemon restarts, and a silent attempt at 30 minutes. It checks the
 normal worker title and verifies that a missing model or a confirmed refusal
-ends the attempt immediately. Each failed or silent attempt wakes Neo once. A
+ends the attempt immediately. Each failed or silent attempt wakes Neo once.
+An idle signal for Neo after the attempt does not add an attention-round wake. A
 retry records its reason and can receive a verdict before work start returns. Reports
 for closed attempts, an answer from Neo, and a retry by another session are
 refused. Editing a step creates a new attempt, and the sign-off card records

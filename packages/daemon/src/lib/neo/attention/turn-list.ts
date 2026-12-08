@@ -39,6 +39,9 @@ export const NEO_TURN_REASONS: Record<NeoTurnEntry['reason'], string> = {
   message_unanswered: 'you acknowledged it but it still needs an answer or a next step',
 };
 
+export const neoTurnWakeEntries = (list: readonly NeoTurnEntry[]) =>
+  list.filter(({ reason }) => reason !== 'plan_check_failed' && reason !== 'plan_check_silent');
+
 export function neoTurnList(
   steps: readonly Pick<NeoTodo, 'id' | 'title'>[],
   owners: ReadonlyMap<string, NeoStepOwner>,
@@ -95,24 +98,28 @@ function waited(ms: number): string {
 const overflowLine = (more: number) => `${more} more not shown.`;
 const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
 
+export function renderNeoTurnEntry(item: NeoTurnEntry): string {
+  const label =
+    item.reason === 'ask_finished'
+      ? 'Ask'
+      : item.reason === 'message_unanswered'
+        ? 'Message'
+        : 'Todo';
+  const action =
+    item.reason === 'ask_finished'
+      ? ', write the outcome with neo.matter.settle or add the next todo'
+      : item.reason === 'follow_up_missing'
+        ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`
+        : '';
+  return `${label} "${item.title}" (${item.id}): ${NEO_TURN_REASONS[item.reason]}${action}`;
+}
+
 export function renderNeoTurnList(list: readonly NeoTurnEntry[], now: number): string {
   const kept = [`Steps waiting on your next move (${list.length}):`];
   let used = bytes(kept[0]);
   for (const [index, item] of list.entries()) {
     const age = now - item.since;
-    const label =
-      item.reason === 'ask_finished'
-        ? 'Ask'
-        : item.reason === 'message_unanswered'
-          ? 'Message'
-          : 'Todo';
-    const action =
-      item.reason === 'ask_finished'
-        ? ', write the outcome with neo.matter.settle or add the next todo'
-        : item.reason === 'follow_up_missing'
-          ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`
-          : '';
-    const line = `- ${label} "${item.title}" (${item.id}): ${NEO_TURN_REASONS[item.reason]}${action}; waiting ${waited(age)}${age < NEO_TURN_REPEAT ? '; new' : ''}.`;
+    const line = `- ${renderNeoTurnEntry(item)}; waiting ${waited(age)}${age < NEO_TURN_REPEAT ? '; new' : ''}.`;
     const more = list.length - index - 1;
     const reserve = more ? 1 + bytes(overflowLine(more)) : 0;
     if (used + 1 + bytes(line) + reserve > NEO_TURN_LIST_BUDGET) {

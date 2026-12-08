@@ -4,6 +4,9 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages/daemon/src/lib/internal-event-bus.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -23,6 +26,8 @@ Date.now = () => clock;
 const evidence: Record<string, unknown> = { checks: [] };
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let service: ReturnType<typeof createNeoService> | undefined;
+let transport: WebSocketClientTransport | undefined;
+const hub = new MessageHub({ defaultSessionId: 'global' });
 try {
   app = await createDaemonApp({
     config: {
@@ -41,7 +46,8 @@ try {
   await app.jobProcessor.stop();
   assert(app.server.port > 0 && app.server.port !== 8399);
   evidence.port = app.server.port;
-  service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  const events = new InternalEventBus<DaemonInternalEventMap>();
+  service = createNeoService(app.db, app.sessionManager, app.messageHub, events);
   const db = app.db.getDatabase();
   const root = 'neo:00000000-0000-4000-8000-00000000a771';
   db.prepare(
@@ -54,11 +60,19 @@ try {
     new Date(at).toISOString(),
     new Date(at).toISOString(),
     'active',
-    '{}',
+    JSON.stringify({ queryMode: 'manual' }),
     '{}'
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const { todos, todoSessions } = service;
+  let stepReads = 0;
+  todoSessions.read = new Proxy(todoSessions.read, {
+    apply(read, repo, args) {
+      if (args[0] === 'neoStepFacts') stepReads++;
+      return Reflect.apply(read, repo, args);
+    },
+  });
+
   todos.openMatter({
     id: 'ask',
     sessionId: root,
@@ -128,12 +142,14 @@ try {
         )
         .all(root) as { text: string }[]
     ).map((row) => String(row.text));
-  const isList = (text: string) => text.startsWith('Steps waiting on your next move');
+  const isList = (text: string) => text.startsWith('# Neo attention round');
   const sweep = async (name: string, hours: number) => {
     const before = mailbox().length;
     clock = at + hours * HOUR;
+    const previousReads = stepReads;
     await service!.sweepPacks();
     await service!.sweepPacks();
+    assert.equal(stepReads - previousReads, 2, 'each sweep shares one step snapshot with the round');
     const fresh = mailbox().slice(before);
     const told = { lists: fresh.filter(isList), wakes: fresh.filter((text) => !isList(text)) };
     (evidence.checks as unknown[]).push({ name, hours, ...told });
@@ -143,7 +159,7 @@ try {
   const first = await sweep('two sweeps at the start', 0);
   assert.equal(first.lists.length, 1, 'one list for the pass, not one wake per step');
   assert.equal(first.wakes.length, 0, 'no per-step wake');
-  assert(first.lists[0]!.includes(`${entry('failed-step')}it failed;`));
+  assert(first.lists[0]!.includes(`${entry('failed-step')}it failed (`));
   for (const id of ['covered-step', 'plan-step'])
     assert(!first.lists[0]!.includes(`(${id})`), `${id} is not Neo's`);
   const second = await sweep('two sweeps an hour later', 1);
@@ -176,8 +192,8 @@ try {
   await service.todoRunner.refresh((message, error) => { throw new Error(message, { cause: error }); });
   const stoppedTold = await sweep('after status refresh finds the blocked workers stopped', 6);
   assert.equal(stoppedTold.lists.length, 1);
-  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-environment')}its worker hit an environment blocker;`));
-  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-check')}its pack judged the check blocked;`));
+  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-environment')}its worker hit an environment blocker (`));
+  assert(stoppedTold.lists[0]!.includes(`${entry('stopped-check')}its pack judged the check blocked (`));
   assert(!stoppedTold.lists[0]!.includes('(stopped-held)'), 'a held todo is not on the list');
   add('active-plan', { plan: true }, clock);
   add('design-only', { plan: true, deliveryScope: 'design' }, clock);
@@ -186,8 +202,8 @@ try {
     assert.equal(told.lists.length, 1);
     assert.equal(told.wakes.length, 0);
     const line = told.lists[0]!.split('\n').find((line) => line.startsWith(entry('active-plan')));
-    assert.equal(line?.split(';')[0], `${entry('active-plan')}${reason}`);
-    assert(told.lists[0]!.includes(`${entry('design-only')}it is ready and the daemon cannot start it;`));
+    assert.equal(line?.split(' (told')[0], `${entry('active-plan')}${reason}`);
+    assert(told.lists[0]!.includes(`${entry('design-only')}it is ready and the daemon cannot start it (`));
   };
   await planLine('plan has no steps', 7, 'the plan is missing implementation steps');
   add('build-step', { dependsOn: ['active-plan'] }, clock);
@@ -221,14 +237,114 @@ try {
   const openSignoff = await sweep('an open sign-off card owns the plan', 10);
   assert.equal(openSignoff.lists.length, 1);
   assert(!openSignoff.lists[0]!.includes('(active-plan)'));
+  clock += 60_000;
+  add('settled-step', { instruction: null }, clock);
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'processing', messageId: 'synthetic-turn', phase: 'thinking' }), root
+  );
+  const beforeSettle = mailbox().length;
+  await service.sweepPacks();
+  assert.equal(mailbox().length, beforeSettle, 'a fresh step waits while Neo is busy');
+  await events.publish('session.updated', { sessionId: stopped, processingState: { status: 'idle' } });
+  assert.equal(mailbox().length, beforeSettle, 'a worker settling does not wake Neo');
+  const previousReads = stepReads;
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  assert.equal(stepReads - previousReads, 2, 'a settled round reads current step facts');
+  const afterSettle = mailbox().slice(beforeSettle);
+  assert.equal(afterSettle.length, 1, 'a settled Neo gets one round even if already busy again');
+  assert(afterSettle[0]?.includes(`${entry('settled-step')}it has no instruction`));
+  assert(!afterSettle[0]?.includes('(design-only)'), 'a recently told step does not repeat');
+  const { uuid } = db.prepare(`
+    SELECT json_extract(payload, '$.messageUuid') AS uuid FROM job_queue
+    WHERE queue = 'mailbox' AND json_extract(payload, '$.message.message.content') = ?
+  `).get(afterSettle[0]) as { uuid: string };
+  db.prepare(`
+    UPDATE job_queue SET status = 'completed' WHERE queue = 'mailbox'
+      AND json_extract(payload, '$.messageUuid') != ?
+  `).run(uuid);
+  transport = new WebSocketClientTransport({
+    url: `ws://127.0.0.1:${app.server.port}/ws`,
+    createSocket: (url) => createLocalSocket(url),
+  });
+  hub.registerTransport(transport);
+  await transport.connect();
+  app.jobProcessor.start();
+  const deadline = performance.now() + 10_000;
+  while (app.db.getSDKMessageRepo().getUserSendStatus(root, uuid) !== 'deferred') {
+    assert(performance.now() < deadline, 'the settled round did not reach the deferred message list');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  await app.jobProcessor.stop();
+  const deferred = await hub.request<{ total: number; messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: root, status: 'deferred' }
+  );
+  assert.equal(deferred.total, 1);
+  assert.equal(deferred.messages[0]?.uuid, uuid);
+  assert.equal(deferred.messages[0]?.text, afterSettle[0]);
+  (evidence.checks as unknown[]).push({ name: 'settled Neo resumes before delivery', deferred });
+
+  clock += 60_000;
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'idle' }), root
+  );
+  const crowded = Array.from({ length: 24 }, (_, index) => `crowded-${index}`);
+  for (const id of crowded)
+    todos.addTodo(id, 'ask', {
+      title: `${id} ${'界'.repeat(145)}`, doneWhen: 'Observed', check: null, named: null,
+      instruction: null, approvedAt: clock, dependsOn: [],
+    }, clock);
+  const beforeCrowded = mailbox().length;
+  await service.sweepPacks();
+  const firstPage = mailbox()[beforeCrowded]!;
+  assert(Buffer.byteLength(firstPage) <= 4096, 'round keeps the 4 KiB budget');
+  const firstIds = crowded.filter((id) => firstPage.includes(`(${id}):`));
+  assert.equal(firstPage.split('\n').at(-1), `${crowded.length - firstIds.length} more not shown.`);
+  assert.deepEqual(firstPage.match(/^## P.*/gm), ['## P3 · Stuck']);
+  const afterPage = db.prepare(
+    "SELECT id FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step' AND id LIKE 'crowded-%' ORDER BY id"
+  ).all() as { id: string }[];
+  assert.deepEqual(afterPage.map(({ id }) => id), firstIds.toSorted(), 'only visible steps count as told');
+  await service.sweepPacks();
+  const secondPage = mailbox()[beforeCrowded + 1]!;
+  assert(secondPage && Buffer.byteLength(secondPage) <= 4096);
+  assert(firstIds.every((id) => !secondPage.includes(`(${id}):`)), 'overflow stays due');
+
+  for (const id of crowded)
+    todos.updateTodo(todos.getTodo(id)!, { state: 'removed', reason: 'Synthetic' }, clock);
+  const beforePrune = mailbox().length;
+  db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
+    'neo.turn_list', 'step', 'retired-step', at - 72 * HOUR, 2, at - 72 * HOUR
+  );
+  db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
+    'todo.stalled', 'todo', 'retired-step', at - 72 * HOUR, 2, at - 72 * HOUR
+  );
+  db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
+    'neo.turn_list', 'step', 'stopped-held', at - 72 * HOUR, 2, at - 72 * HOUR
+  );
+  await service.sweepPacks();
+  assert.equal(mailbox().length, beforePrune, 'pruning works without queuing a wake');
+  const retained = db.prepare(`SELECT kind, id FROM neo_turn_told
+    WHERE id IN ('retired-step', 'stopped-held') ORDER BY id`).all();
+  assert.deepEqual(retained, [
+    { kind: 'todo.stalled', id: 'retired-step' },
+    { kind: 'neo.turn_list', id: 'stopped-held' },
+  ], 'pruning only removes inactive step history');
+  (evidence.checks as unknown[]).push({
+    name: 'bounded round and inactive history', firstIds, retained, firstBytes: Buffer.byteLength(firstPage),
+  });
+
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
   evidence.error = String(error);
   throw error;
 } finally {
+  await transport?.close();
+  hub.cleanup();
   await service?.dispose();
   await app?.cleanup();
+  evidence.resourcesStopped = true;
   Date.now = realNow;
   writeFileSync(
     join(run, 'evidence/neo-attention-sweep.json'),

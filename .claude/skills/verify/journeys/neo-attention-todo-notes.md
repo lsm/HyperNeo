@@ -20,8 +20,7 @@ the digest queue (`neo_notes`) after each pass:
   nothing by themselves: the done note is dropped and the failure is not a
   note of its own;
 - the driver refresh sends no standalone wake;
-- both the finished ask and the failed start appear on one "Steps waiting on
-  your next move" list. Once the failed start is removed, the next list still
+- both the finished ask and the failed start appear on one "Neo attention round" message. Once the failed start is removed, the next list still
   includes the finished ask;
 - a todo that was never approved and has no card is one digest line, and one
   more a day later;

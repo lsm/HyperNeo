@@ -296,12 +296,23 @@ try{
    assert.equal(starts.length, 1, 'an uncertain start must never start twice after daemon restart');
    const restartedDb = app.db.getDatabase();
    const wakeCount = (reason: string) => (restartedDb.prepare("SELECT COUNT(*) AS count FROM job_queue WHERE queue = 'mailbox' AND instr(payload, ?) > 0").get(reason) as { count: number }).count;
+   const settleWithoutCheckerRound = async () => {
+     await app!.internalEventBus.publish('session.updated', {
+       sessionId: root,
+       processingState: { status: 'idle' },
+     });
+     const extra = restartedDb.prepare(`SELECT id FROM job_queue WHERE queue = 'mailbox'
+       AND json_extract(payload, '$.message.message.content') LIKE '# Neo attention round%'
+       AND instr(json_extract(payload, '$.message.message.content'), '(check-plan):') > 0`).all();
+     assert.deepEqual(extra, [], 'checker attempts use their existing wake only');
+   };
    restartedDb.prepare("UPDATE neo_todos SET plan_check_json = json_set(plan_check_json, '$.attempt.startedAt', ?) WHERE id = 'check-plan'")
      .run(Date.now() - 30 * 60_000);
    await refresh();
    assert.equal((await attempt()).outcome, 'silent');
    await refresh();
    assert.equal(wakeCount('plan_check_silent'), 1);
+   await settleWithoutCheckerRound();
    assert.deepEqual(await send(first.id, 'pass'), rejected);
    assert.deepEqual(await recheck('Retry from someone else', checker), { accepted: false, reason: 'plan_check_unavailable' });
    assert.deepEqual(await recheck('Lost dispatch'), { accepted: true });
@@ -315,6 +326,7 @@ try{
    assert.equal(starts.length, 2);
    await refresh();
    assert.equal(wakeCount('plan_check_failed'), 1);
+   await settleWithoutCheckerRound();
    setModelsCache(new Map());
    assert.deepEqual(await recheck('No model is configured'), { accepted: false, reason: 'plan_check_model_unavailable' });
    assert.equal(starts.length, 2);

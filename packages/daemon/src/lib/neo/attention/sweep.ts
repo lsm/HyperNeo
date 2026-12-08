@@ -8,13 +8,12 @@ import { neoAskPlanGap } from '../todo-follow-up.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
 import { type NeoStepFacts, nextStepOwner } from './owner.ts';
-import type { NeoTurnEffects } from './turn-beat.ts';
+import { type NeoTurnEffects, planNeoTurnCards } from './turn-beat.ts';
 import {
   type NeoTurnEntry,
   type NeoTurnTold,
   neoTurnList,
-  neoTurnTimes,
-  planNeoTurnEscalation,
+  neoTurnWakeEntries,
   planNeoTurnList,
   planNeoTurnTold,
   renderNeoTurnList,
@@ -23,6 +22,7 @@ import {
 export type NeoStepRow = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo'> };
 export type NeoStepRead = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo' | 'now'> };
 type Facts = ReturnType<NeoTodoSessionRepository['neoStepFacts']>;
+export type NeoStepSnapshot = { facts: Facts; steps: NeoStepRow[] };
 type Limits = { running: number; perGroup: number; hold?: string | null };
 
 const owner = ({ todo, facts }: NeoStepRow) => nextStepOwner({ ...facts, todo });
@@ -161,12 +161,17 @@ export function createNeoAttentionSweep(deps: {
   tell(event: NeoAttentionEvent, now: number): Promise<unknown>;
   failed(event: NeoAttentionEvent, error: unknown): void;
   turns?: NeoTurnEffects;
+  round?(snapshot: NeoStepSnapshot): Promise<void> | undefined;
   messages?(now: number): Promise<NeoTurnEntry[]>;
 }) {
   const turns = deps.turns;
   return (superpipe({})('neo.attention.sweep') as PipelineAPI)
     .input(['now'])
-    .pipe(() => deps.sessions.read('neoStepFacts', { includeFinishedAsks: true }), 'now', 'facts')
+    .pipe(
+      () => deps.sessions.read('neoStepFacts', { includeFinishedAsks: !!(turns || deps.round) }),
+      'now',
+      'facts'
+    )
     .pipe((facts: Facts, now: number) => readNeoSteps(facts, deps, now), ['facts', 'now'], 'steps')
     .pipe(
       (now: number, steps: NeoStepRow[]) =>
@@ -187,40 +192,27 @@ export function createNeoAttentionSweep(deps: {
     )
     .pipe(
       async (steps: NeoStepRow[], facts: Facts, now: number) =>
-        neoTurnListOf(steps, facts, now, await deps.messages?.(now)).filter(
-          ({ reason }) => reason !== 'plan_check_failed' && reason !== 'plan_check_silent'
-        ),
+        turns
+          ? neoTurnWakeEntries(neoTurnListOf(steps, facts, now, await deps.messages?.(now)))
+          : [],
       ['steps', 'facts', 'now'],
       'turnList'
     )
     .pipe(async () => (await turns?.told()) ?? [], 'now', 'told')
-    .pipe(
-      (list: NeoTurnEntry[], steps: NeoStepRow[], told: NeoTurnTold[], now: number) =>
-        planNeoTurnEscalation(
-          list.map((entry) => ({
-            ...entry,
-            woken: neoTurnTimes(entry, told),
-            since: Math.max(
-              entry.since,
-              steps.find((step) => step.todo.id === entry.id)?.todo.updatedAt ?? 0
-            ),
-          })),
-          new Set(),
-          now
-        ),
-      ['turnList', 'steps', 'told', 'now'],
-      'due'
-    )
+    .pipe(planNeoTurnCards, ['turnList', 'steps', 'told', 'now'], 'due')
     .pipe(
       async (
         events: NeoAttentionEvent[],
         list: NeoTurnEntry[],
         due: NeoTurnEntry[],
         told: NeoTurnTold[],
-        now: number
+        now: number,
+        facts: Facts,
+        steps: NeoStepRow[]
       ) => {
         for (const event of events)
           await deps.tell(event, now).catch((error) => deps.failed(event, error));
+        await deps.round?.({ facts, steps });
         if (!turns || !list.length) return;
         const opened = due.length ? turns.opened(due) : new Set<string>();
         const late = new Set(due.filter(({ id }) => !opened.has(id)).map(({ id }) => id));
@@ -236,7 +228,7 @@ export function createNeoAttentionSweep(deps: {
         if (outcome && typeof outcome === 'object' && 'told' in outcome)
           await turns.markTold(now, planNeoTurnTold(list, told));
       },
-      ['events', 'turnList', 'due', 'told', 'now'],
+      ['events', 'turnList', 'due', 'told', 'now', 'facts', 'steps'],
       'beat'
     )
     .endAsync('beat') as (now: number) => Promise<void>;

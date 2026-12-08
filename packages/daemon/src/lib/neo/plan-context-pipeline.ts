@@ -1,10 +1,4 @@
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import {
-  neoTurnListDue,
-  planNeoTurnList,
-  renderNeoTurnList,
-  type NeoTurnEntry,
-} from './attention/turn-list.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   fitNeoPlanLines,
@@ -25,9 +19,7 @@ export type NeoPlanFacts = {
 
 export type NeoTurnContext = {
   now(): number;
-  missedReplies?(now: number): Promise<string[]>;
-  read(now: number): Promise<NeoTurnEntry[]>;
-  lastShownAt(): Promise<number | null>;
+  missedReplies(now: number): Promise<string[]>;
 };
 
 export function createNeoPlanContext(
@@ -64,21 +56,7 @@ export function createNeoPlanContext(
     )
     .pipe(
       async (source: Parameters<typeof planNeoPlanContext>[2], context: string) => {
-        if (!turns || (source !== 'compact' && source !== 'prompt')) return context;
-        const now = turns.now();
-        const shown = source === 'compact' ? null : await turns.lastShownAt();
-        if (!neoTurnListDue(shown, now, source)) return context;
-        const list = await turns.read(now);
-        if (planNeoTurnList(list, shown, now, source) === 'none') return context;
-        const text = renderNeoTurnList(list, now);
-        return [context, text].filter(Boolean).join('\n\n');
-      },
-      ['source', 'context'],
-      'context'
-    )
-    .pipe(
-      async (source: Parameters<typeof planNeoPlanContext>[2], context: string) => {
-        if (source !== 'prompt' || !turns?.missedReplies) return context;
+        if (source !== 'prompt' || !turns) return context;
         const ids = await turns.missedReplies(turns.now());
         return ids.length
           ? [`Human messages left without a reply: ${ids.join(', ')}`, context]

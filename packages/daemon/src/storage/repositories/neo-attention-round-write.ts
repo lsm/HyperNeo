@@ -18,6 +18,7 @@ type Input = {
   deliveryMode: MailboxDeliveryMode;
   now: number;
   plan: ReturnType<typeof planNeoRound>;
+  inactiveSteps?: readonly string[];
 };
 
 type Receipt = { kind: 'enqueued'; id: string } | { kind: 'consumed' };
@@ -75,8 +76,14 @@ function submitRound(jobs: JobQueueRepository, { sessionId, plan, deliveryMode }
 }
 
 function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows: Job[]): Receipt {
-  const { plan, now } = input;
+  const { plan, now, inactiveSteps } = input;
   const receipt = submitRound(jobs, input);
+  if (inactiveSteps?.length)
+    jobs.db
+      .prepare(`DELETE FROM neo_turn_told
+      WHERE kind = 'neo.turn_list' AND subject_type = 'step'
+        AND id IN (SELECT value FROM json_each(?))`)
+      .run(JSON.stringify(inactiveSteps));
   if (!plan.message && !rows.length) return receipt;
   const uuid = plan.message?.uuid ?? null;
 

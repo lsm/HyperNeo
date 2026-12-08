@@ -956,19 +956,20 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       }>('operation.invoke', { name: 'neo.snapshot', input: {} });
       return (page.standaloneQuestions ?? []).filter((card) => card.replyTo?.includes(nextId));
     };
-    database.prepare('UPDATE neo_turn_list SET shown_at = 0').run();
     await sweep();
     const listDeadline = Date.now() + 15_000;
     while (!reminders().length && Date.now() < listDeadline)
       await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(reminders()[0]).toContain('Steps waiting on your next move');
+    expect(reminders()[0]).toContain('# Neo attention round');
     expect(await cards()).toEqual([]);
     database
       .prepare('UPDATE neo_conversation_asks SET created_at = ? WHERE request_id = ?')
       .run(new Date(Date.now() - 25 * 3_600_000).toISOString(), nextId);
     await sweep();
     expect(await cards()).toEqual([]);
-    database.prepare('UPDATE neo_turn_list SET shown_at = 0').run();
+    database
+      .prepare("UPDATE neo_turn_told SET told_at = ? WHERE kind = 'neo.turn_list' AND id = ?")
+      .run(Date.now() - 31 * 60_000, nextId);
     await sweep();
     await sweep();
     const escalations = await cards();

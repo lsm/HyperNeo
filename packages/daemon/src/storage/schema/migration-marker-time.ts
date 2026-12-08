@@ -1,6 +1,6 @@
 import type { Database } from '../sqlite-compat.ts';
 
-export const NEO_PLAN_SIGNOFF_ROLLOUT = 'migration_577';
+export const NEO_PLAN_SIGNOFF_ROLLOUT = 'neo_plan_signoff_rollout';
 
 export function migrationAppliedAt(db: Database, key: string): number | null {
   return (

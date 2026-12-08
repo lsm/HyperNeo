@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createNeoAttentionRound } from '../../../../src/lib/neo/attention/round.ts';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
 import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
 import {
@@ -6,15 +7,12 @@ import {
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
 import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
-import { neoTurnListOf, readNeoSteps } from '../../../../src/lib/neo/attention/sweep.ts';
-import { createNeoPlanContext } from '../../../../src/lib/neo/plan-context-pipeline.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
 } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
-import { neoTurnLastShown } from '../../../../src/storage/repositories/neo-turn-list-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -90,18 +88,6 @@ describe('the Neo turn list beat and one-day card', () => {
   });
   afterEach(() => db.close());
 
-  const prompt = async (now: number) => {
-    const run = gatewayFor(db).run.bind(gatewayFor(db));
-    const limits = { packs: () => [], limits: () => ({ running: 6, perGroup: 3 }) };
-    return createNeoPlanContext(async () => ({ asks: [], todos: [], questions: [] }), 12_000, {
-      now: () => now,
-      read: async (at) => {
-        const facts = await sessions.read('neoStepFacts', { includeFinishedAsks: true });
-        return neoTurnListOf(await readNeoSteps(facts, limits, at), facts, at);
-      },
-      lastShownAt: () => run(neoTurnLastShown, null),
-    })('prompt');
-  };
   const woken = async (at: number) => {
     await sweep(at);
     await sweep(at + 30 * MINUTE);
@@ -109,14 +95,53 @@ describe('the Neo turn list beat and one-day card', () => {
   const fail = (id: string, at: number) =>
     store.updateTodo(store.getTodo(id)!, { state: 'blocked', blockedBy: 'failure' }, at);
 
-  test('a step that fails wakes Neo on the next beat while prompts keep showing the list', async () => {
+  test('a sweep arriving during a round keeps the pending settled trigger', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const run = gatewayFor(db).run.bind(gatewayFor(db));
+    let reading = false;
+    const round = createNeoAttentionRound({
+      sessions,
+      packs: () => [],
+      limits: () => ({ running: 6, perGroup: 3 }),
+      turns: neoTurnEffects(store, run),
+      messages: async () => {
+        if (!reading) {
+          reading = true;
+          entered.resolve();
+          await release.promise;
+        }
+        return [];
+      },
+      session: () => ROOT,
+      busy: () => true,
+      now: () => T0,
+      write: run,
+      failed: (error) => {
+        throw error;
+      },
+    });
+    const first = round.trigger('sweep');
+    await entered.promise;
+    add('todo-1');
+    const settled = round.trigger('settled');
+    const sweepAgain = round.trigger('sweep');
+    release.resolve();
+    await Promise.all([first, settled, sweepAgain]);
+    const queued = db
+      .prepare(
+        "SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue WHERE queue = 'mailbox'"
+      )
+      .all();
+    expect(queued).toEqual([{ text: expect.stringContaining('(todo-1): it has no instruction') }]);
+  });
+
+  test('a step that fails wakes Neo on the next beat', async () => {
     add('todo-1');
     fail('todo-1', T0);
-    expect(await prompt(T0 + MINUTE)).toContain('(todo-1): it failed');
     await sweep(T0 + 2 * MINUTE);
     expect(lists()).toHaveLength(1);
     for (let at = T0 + 10 * MINUTE; at <= T0 + 2 * 60 * MINUTE; at += 10 * MINUTE) {
-      await prompt(at);
       await sweep(at + MINUTE);
     }
     expect(lists()).toHaveLength(4);
