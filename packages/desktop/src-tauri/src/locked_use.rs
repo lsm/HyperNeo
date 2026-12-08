@@ -297,6 +297,23 @@ fn release_for(state: State, worker: &str) -> State {
     }
 }
 
+fn refusal(state: &State, worker: &str) -> &'static str {
+    match state {
+        State::Starting { worker: owner, .. }
+        | State::Owned { worker: owner, .. }
+        | State::Releasing { worker: owner, .. }
+            if owner != worker =>
+        {
+            DESKTOP_BUSY
+        }
+        _ => SCREEN_LOCKED,
+    }
+}
+
+pub(super) fn opens_setup(reason: &str) -> bool {
+    reason.starts_with("locked_use_")
+}
+
 fn setup_refusal(reasons: &str) -> &'static str {
     reasons
         .split_ascii_whitespace()
@@ -584,7 +601,7 @@ async fn run(
                     }
                 }
                 state => {
-                    let _ = reply.send(Err(SCREEN_LOCKED));
+                    let _ = reply.send(Err(refusal(&state, &worker)));
                     state
                 }
             },

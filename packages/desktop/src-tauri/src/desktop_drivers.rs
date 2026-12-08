@@ -841,7 +841,7 @@ impl Drivers {
                 if Call::stopped(&call) {
                     return Ok(stopped());
                 }
-                if reason != locked_use::SCREEN_LOCKED {
+                if locked_use::opens_setup(reason) {
                     (self.show_setup)();
                 }
                 return Ok(finish(bundle, class, "refused", json!(reason), false));

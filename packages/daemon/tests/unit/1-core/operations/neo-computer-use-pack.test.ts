@@ -29,6 +29,19 @@ test('tells workers to keep going on a locked Mac and to wait their turn', () =>
   );
 });
 
+test('tells workers and Neo to wait out desktop_busy without unlocking', () => {
+  const busy = (text: string) =>
+    text.split('\n\n').filter((paragraph) => paragraph.includes('desktop_busy'));
+  const guidance = busy(createComputerUsePack().workerContext?.() ?? '');
+  const instructions = busy(createComputerUsePack().instructions() ?? '');
+  expect(guidance).toHaveLength(1);
+  expect(instructions).toHaveLength(1);
+  for (const paragraph of [...guidance, ...instructions]) {
+    expect(paragraph).toContain('another task is using the desktop');
+    expect(paragraph).not.toMatch(/unlock|reinstall|install/i);
+  }
+});
+
 test('routes Remote Control and archiving through daemon operations', () => {
   const instructions = createComputerUsePack().instructions();
   expect(instructions).toContain(
