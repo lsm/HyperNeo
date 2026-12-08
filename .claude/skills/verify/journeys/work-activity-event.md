@@ -21,6 +21,6 @@ every snapshot page holds the first page's baseline and resuming from it
 replays the archive; the second client's read holds the delivered instruction
 and the archive. One notification publishes two mark-only pages (100 and 1).
 The opt-in read returns all three mark kinds across two pages, `more` becomes
-false at the end, and `markKinds` lists `desktop`. A read without `marks: true`
+false at the end, and `markKinds` lists `desktop` and `goal`. A read without `marks: true`
 keeps its original reply shape. `observed.json` holds the pages. It ends with
 `PASS:`.

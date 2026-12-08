@@ -66,7 +66,7 @@ describe('createWorkActivityReadOperation', () => {
     const { cursor } = await read({});
     expect(await read({ marks: true })).toMatchObject({
       marks: [],
-      markKinds: ['desktop'],
+      markKinds: ['desktop', 'goal'],
       more: false,
     });
     state(db, 1, 'a', 200);

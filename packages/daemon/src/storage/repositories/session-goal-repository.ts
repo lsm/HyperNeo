@@ -125,6 +125,7 @@ export class SessionGoalRepository {
       changed?.(this.get(id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
+    this.reactiveDb?.notifyChange('activity_marks');
     return this.get(id)!;
   }
 
@@ -162,6 +163,7 @@ export class SessionGoalRepository {
       changed?.(this.get(goal.id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
+    if (keys.length) this.reactiveDb?.notifyChange('activity_marks');
     return this.get(goal.id)!;
   }
 

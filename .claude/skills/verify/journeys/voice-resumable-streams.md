@@ -20,6 +20,12 @@ paired legacy reconnect/start cycles without offset or resume: the ninth succeed
 retire. Unit contracts protect live/other-device capacity, a start/resume race
 and audio retained when a replacement fails.
 
+Run the same command with `opus-quick` in place of `verify` for the buffered Opus
+replay. The fake recognizer enforces a 32 KiB WebSocket message limit. Require
+the whole replay to appear as an interim on the rebound client before Stop,
+with ordered decoded audio and no oversized recognizer message. This mode
+does not check the real-time grace expiry.
+
 An unauthenticated socket must receive HTTP 401. After a second paired device
 disconnects from its recording, the first device must fail to take it over and
 the second must be able to cancel it. Synthetic pairing secrets must be absent

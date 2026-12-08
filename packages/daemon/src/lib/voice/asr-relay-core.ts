@@ -4,6 +4,7 @@ import { joinFinals, streamProtocol, type StreamProtocol } from './stream-protoc
 import { voiceSocketErrorCode, voiceSocketReason, voicePeerReasonBytes } from './diagnostics.ts';
 
 export const ASR_CLOSE_TIMEOUT_MS = 5_000;
+const ASR_PCM_BYTES_PER_MESSAGE = 3_200;
 
 export interface AsrRelayOpen {
   streamId: string;
@@ -166,8 +167,13 @@ export function startAsrCore(open: AsrRelayOpen, emit: (event: AsrRelayEvent) =>
 
   return {
     audio(pcm) {
-      if (socket?.readyState === WebSocket.OPEN) {
-        socket.send(protocol?.audio(pcm) ?? pcm);
+      for (
+        let offset = 0;
+        offset < pcm.byteLength && socket?.readyState === WebSocket.OPEN;
+        offset += ASR_PCM_BYTES_PER_MESSAGE
+      ) {
+        const frame = pcm.subarray(offset, offset + ASR_PCM_BYTES_PER_MESSAGE);
+        socket.send(protocol?.audio(frame) ?? frame);
         lastAudioSentAt = Date.now();
       }
     },

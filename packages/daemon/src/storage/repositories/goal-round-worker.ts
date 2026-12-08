@@ -16,7 +16,9 @@ import {
   type GoalRoundAction,
   type GoalRoundActFacts,
 } from '../../lib/goals/goal-round-admit.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { markGoalActivity } from './activity-marks-worker.ts';
 import { GoalStepRows } from './goal-step-worker.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 
@@ -56,15 +58,24 @@ function readRound(row: RoundRow): GoalRound {
   return { ...row, measure: row.measure === null ? null : JSON.parse(row.measure) };
 }
 
-export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): void {
+export function insertGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): void {
   db.prepare(
     `INSERT INTO goal_events (goal_id, seq, at, kind, by, detail)
      SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3, ?4, ?5 FROM goal_events WHERE goal_id = ?1`
   ).run(event.goalId, event.at, event.kind, event.by, JSON.stringify(event.detail));
-  queueGoalPlace(db, event.goalId);
 }
 
-export function queueGoalPlace(db: Database, goalId: string): void {
+export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): void {
+  insertGoalEvent(db, event);
+  queueGoalPlace(db, event.goalId, event.at);
+}
+
+export function queueGoalPlace(db: Database, goalId: string, at: number): void {
+  enqueueGoalPlace(db, goalId);
+  markGoalActivity(db, goalId, at);
+}
+
+export function enqueueGoalPlace(db: Database, goalId: string): void {
   new JobQueueRepository(db).enqueueUniquePending({
     queue: GOAL_PLACE,
     payload: { goalId },
@@ -149,7 +160,10 @@ export interface GoalRoundActWrite {
 }
 
 export class GoalRoundRows {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {}
 
   actFacts(roundId: string, action: GoalRoundAction, until?: number): GoalRoundActFacts {
     const round = this.get(roundId);
@@ -253,6 +267,8 @@ export class GoalRoundRows {
         by: write.by,
         detail: { roundId: write.roundId },
       });
+    else markGoalActivity(this.db, goalId, write.now);
+    this.changes?.notifyChange('activity_marks');
     return null;
   }
 
@@ -304,6 +320,8 @@ export class GoalRoundRows {
       payload: { roundId },
       maxRetries: 5,
     });
+    markGoalActivity(this.db, goalId, now);
+    this.changes?.notifyChange('activity_marks');
     return { place, roundId };
   }
 
@@ -330,9 +348,14 @@ export class GoalRoundRows {
   }
 
   link(roundId: string, sessionId: string): void {
-    this.db
-      .prepare('UPDATE goal_rounds SET session_id = ? WHERE id = ? AND ended_at IS NULL')
-      .run(sessionId, roundId);
+    const row = this.db
+      .prepare(
+        'UPDATE goal_rounds SET session_id = ? WHERE id = ? AND ended_at IS NULL RETURNING goal_id AS goalId'
+      )
+      .get(sessionId, roundId) as { goalId: string } | null;
+    if (!row) return;
+    markGoalActivity(this.db, row.goalId);
+    this.changes?.notifyChange('activity_marks');
   }
 
   openLinked(): { id: string; sessionId: string }[] {
@@ -381,7 +404,8 @@ export class GoalRoundRows {
     const text = roundEndQuestion(round.number, round.outcome, failure);
     if (text)
       insertGoalQuestion(this.db, { id: questionId, goalId: round.goalId, text, askedAt: now });
-    queueGoalPlace(this.db, round.goalId);
+    queueGoalPlace(this.db, round.goalId, now);
+    this.changes?.notifyChange('activity_marks');
     return true;
   }
 
@@ -458,6 +482,7 @@ export class GoalRoundRows {
         by,
         detail: { doneTest: answer },
       });
+    this.changes?.notifyChange('activity_marks');
     return true;
   }
 

@@ -27,7 +27,6 @@ const logger = new Logger('work-activity');
 export const ACTIVITY_TEXT_CHARS = 280;
 export const WORK_ACTIVITY_CHANNEL = 'work.activity';
 const PUBLISH_LIMIT = 100;
-const WRITTEN_MARK_KINDS: (typeof ACTIVITY_MARK_KINDS)[number][] = ['desktop'];
 const ACTIVITY_TABLES = [
   'work_sessions',
   'neo_session_messages',
@@ -227,6 +226,11 @@ export function mergeActivity(
   return { events, marks, position: next, more: SOURCES.some(hasMore) };
 }
 
+const SUPPORTED_MARK_KINDS = [
+  'desktop',
+  'goal',
+] as const satisfies readonly (typeof ACTIVITY_MARK_KINDS)[number][];
+
 export function buildActivityPage(
   position: Position | null,
   rows: ActivityRows,
@@ -240,7 +244,7 @@ export function buildActivityPage(
       events: page.map(stateEvent),
       cursor: encodeActivityCursor(rows.baseline),
       snapshot: true,
-      ...(rows.marks ? { marks: [], markKinds: WRITTEN_MARK_KINDS, more } : {}),
+      ...(rows.marks ? { marks: [], markKinds: [...SUPPORTED_MARK_KINDS], more } : {}),
       ...(more && last
         ? { next: encodeActivityCursor({ ...rows.baseline, after: [last.adapter, last.id] }) }
         : {}),
@@ -252,7 +256,7 @@ export function buildActivityPage(
     events: merged.events,
     cursor: encodeActivityCursor(merged.position),
     ...(rows.marks
-      ? { marks: merged.marks, markKinds: WRITTEN_MARK_KINDS, more: merged.more }
+      ? { marks: merged.marks, markKinds: [...SUPPORTED_MARK_KINDS], more: merged.more }
       : {}),
   };
 }

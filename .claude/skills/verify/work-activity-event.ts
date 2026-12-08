@@ -85,7 +85,7 @@ try {
 
   const markBaseline = await read(hub, { marks: true });
   assert.deepEqual(markBaseline.marks, []);
-  assert.deepEqual(markBaseline.markKinds, ['desktop']);
+  assert.deepEqual(markBaseline.markKinds, ['desktop', 'goal']);
   assert.equal(markBaseline.more, false);
   const publishFrom = published.at(-1)!.cursor;
   const target = { adapter: 'hyperneo', id: worker };
