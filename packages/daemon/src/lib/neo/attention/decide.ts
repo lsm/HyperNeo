@@ -88,7 +88,12 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'worker.session_error', render: carried, decide: always(1) },
   { id: 'request.reply_failed', render: carried, decide: always(1) },
   { id: MAILBOX_FAILURE_ATTENTION, render: carried, decide: always(1) },
-  { id: WORK_HANDOFF_ATTENTION, render: carried, decide: always(2) },
+  {
+    id: WORK_HANDOFF_ATTENTION,
+    render: ({ facts }) =>
+      `Work handoff from ${facts.origin} (message ${facts.messageUuid})\n${facts.text}`,
+    decide: always(2),
+  },
   { id: 'driver.health', render: carried, decide: always(3), ladder: [DAY] },
   { id: 'work.cleanup', render: carried, decide: always(4) },
   {

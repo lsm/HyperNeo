@@ -109,7 +109,11 @@ async function prepareMailboxEntry(
       subject: { type: 'mailbox', id: entry.id },
       since: decodeUlidTimestamp(entry.id),
       targetSessionId: sessionId,
-      facts: { text: content },
+      facts: {
+        text: content,
+        origin: entry.origin,
+        messageUuid: entry.messageUuid ?? entry.id,
+      },
     });
     if (attended === true) return null;
   }
