@@ -1,5 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import { gatewayFor } from '../db-gateway/db-gateway.ts';
+import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 
 export const ACTIVITY_MARK_KINDS = ['desktop', 'goal', 'schedule'] as const;
@@ -28,6 +30,18 @@ export const markActivity = (superpipe({})('work.activity.mark') as PipelineAPI)
     'done'
   )
   .end('done') as (db: Database, mark: Mark) => void;
+
+export const markDesktopWorkers = defineDbOp<{ workers: string[]; at: number }, void>({
+  name: 'work.activity.markDesktop',
+  mode: 'write',
+  run: (db, { workers, at }, changes) => {
+    for (const key of workers) markActivity(db, { kind: 'desktop', key, at });
+    if (workers.length) changes.notifyChange('activity_marks');
+  },
+});
+
+export const recordDesktopMarks = (db: Database, workers: string[], at: number) =>
+  workers.length ? gatewayFor(db).run(markDesktopWorkers, { workers, at }) : undefined;
 
 export function markGoalActivity(db: Database, key: string, at = Date.now()): void {
   markActivity(db, { kind: 'goal', key, at });

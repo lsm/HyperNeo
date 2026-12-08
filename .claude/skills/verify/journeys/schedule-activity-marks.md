@@ -12,7 +12,7 @@ schedule, pauses it, resumes it and deletes it. After each step it waits for
 the channel to publish the mark, then reads `work.activity.read` with
 `marks: true` from the previous cursor.
 
-Pass: the baseline lists `markKinds: ["goal", "schedule"]`; every step publishes a
+Pass: the baseline lists `markKinds: ["desktop", "goal", "schedule"]`; every step publishes a
 `schedule.changed` mark live, and the cursor read returns exactly one
 `schedule.changed` with the schedule id and its target, including after the
 delete; the list is empty at the end. `observed.json` holds the pages. It ends

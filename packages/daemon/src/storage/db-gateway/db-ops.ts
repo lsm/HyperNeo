@@ -132,6 +132,7 @@ import {
 import { sdkMessageWrites } from '../repositories/sdk-message-writes.ts';
 import { workSessionWrites } from '../repositories/work-session-repository.ts';
 import { readWorkActivityRows } from '../repositories/work-activity-read.ts';
+import { markDesktopWorkers } from '../repositories/activity-marks-worker.ts';
 import { claudeDesktopOutboxWrites } from '../repositories/claude-desktop-outbox-repository.ts';
 import { codingLedgerReads, codingLedgerWrites } from '../../lib/neo/packs/coding/pr-ledger.ts';
 import {
@@ -430,6 +431,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     acceptWorkDeliveryInput,
     findWorkDeliveryInput,
     readWorkActivityRows,
+    markDesktopWorkers,
     neoPlanCheckReads,
     neoMemoryReads,
     neoMemoryWrites,

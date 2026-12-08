@@ -11,7 +11,10 @@ import { desktopAllowed, readDesktopTodos, type DesktopTodoRow } from './opt-in.
 import { desktopPidGone, desktopRecordMissing, readDesktopDriverRecord } from './stop-operation.ts';
 
 const State = z.enum(['off', 'unavailable', 'running', 'stopped', 'stop_unconfirmed']);
-type Options = {
+export const DesktopStatusResult = z.object({
+  workers: z.array(z.object({ worker: z.string(), todo: z.string().nullable(), state: State })),
+});
+export type DesktopStatusOptions = {
   dataDir?: string;
   readIdentity?: (pid: number) => Promise<ProcessIdentity | null>;
 };
@@ -30,7 +33,12 @@ function appListening(path: string): Promise<boolean> {
   });
 }
 
-async function driverState(dataDir: string, worker: string, optedIn: boolean, options: Options) {
+async function driverState(
+  dataDir: string,
+  worker: string,
+  optedIn: boolean,
+  options: DesktopStatusOptions
+) {
   const directory = join(dataDir, 'desktop/workers', worker);
   const recorded = !desktopRecordMissing(join(directory, 'driver.json'));
   if (!optedIn && !recorded) return 'off';
@@ -61,7 +69,10 @@ function recordedWorkers(dataDir: string): string[] {
   }
 }
 
-export function createDesktopStatusOperation(db: Pick<Database, 'prepare'>, options: Options = {}) {
+export function createDesktopStatusOperation(
+  db: Pick<Database, 'prepare'>,
+  options: DesktopStatusOptions = {}
+) {
   const status = (superpipe({})('desktop.status') as PipelineAPI)
     .input(['input'])
     .pipe((input: { worker?: string }) => readDesktopTodos(db, input.worker), 'input', 'rows')
@@ -97,9 +108,7 @@ export function createDesktopStatusOperation(db: Pick<Database, 'prepare'>, opti
           .optional(),
       })
       .strict(),
-    resultSchema: z.object({
-      workers: z.array(z.object({ worker: z.string(), todo: z.string().nullable(), state: State })),
-    }),
+    resultSchema: DesktopStatusResult,
     policy: { safetyClass: 'human_only', caller: 'local_user' },
     execute: status,
   });
