@@ -264,6 +264,16 @@ try {
     ).hookSpecificOutput.additionalContext;
   const priorShow = Date.now() - 31 * 60_000;
   prepare('INSERT INTO neo_turn_list (id, shown_at) VALUES (1, ?)').run(priorShow);
+  const insertMessage = prepare(
+    'INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, sdk_uuid, consumed_seq, is_terminal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  );
+  const timestamp = new Date().toISOString();
+  insertMessage.run(
+    'synthetic-pending', root, 'user', '{}', timestamp, pendingInput, 1, 0
+  );
+  insertMessage.run(
+    'synthetic-billed-result', root, 'result', '{}', timestamp, null, 2, 1
+  );
   const compactContext = await sessionStart('compact');
   const promptContext = await hooks.UserPromptSubmit![0].hooks[0](
     { session_id: root, transcript_path: '', cwd: join(run, 'workspace'), hook_event_name: 'UserPromptSubmit', prompt: 'Continue' },
@@ -273,6 +283,10 @@ try {
   Object.assign(result, { compactContext, promptContext, priorShow, shownAt: shown.at });
   assert(!compactContext.includes('Steps waiting on your next move'), 'Compaction repeats the turn list');
   assert(!JSON.stringify(promptContext).includes('Steps waiting on your next move'), 'The prompt repeats the turn list');
+  assert(
+    JSON.stringify(promptContext).includes(`Human messages left without a reply: ${pendingInput}`),
+    'The prompt dropped the overdue reply reminder'
+  );
   assert.equal(shown.at, priorShow, 'The hooks changed the last display time');
   assert(compactContext.includes('Ask plan-0 '), 'Compaction dropped the open plan');
   assert(compactContext.includes(pendingInput), 'The session hook never passes the compact source');
