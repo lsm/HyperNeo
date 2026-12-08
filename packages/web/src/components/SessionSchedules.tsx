@@ -169,8 +169,7 @@ function ScheduleStrip({
     match: (mark) =>
       mark.kind === 'schedule.changed' &&
       mark.target.adapter === 'hyperneo' &&
-      mark.target.id === sessionId &&
-      !mark.target.daemon,
+      mark.target.id === sessionId,
     read: async () => {
       setLoading(true);
       setError('');
