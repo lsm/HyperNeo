@@ -7,6 +7,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { isMessageKey, locale, t } from '../lib/i18n/index.ts';
+import { activityStore } from '../lib/activity-store.ts';
+import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { useVisibleTick } from '../hooks/useVisibleTick.ts';
 import { Button } from './ui/Button.tsx';
 import { NeoWorkEmpty } from '../neo/NeoWorkEmpty.tsx';
@@ -162,32 +164,36 @@ function ScheduleStrip({
   const [busy, setBusy] = useState('');
   const [version, setVersion] = useState(0);
   const [history, setHistory] = useState<string | null>(null);
-  useVisibleTick(30_000, true, () => setVersion((value) => value + 1));
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError('');
-    void call<SessionScheduleListResult>('schedule.session.list', {
-      target: { adapter: 'hyperneo', id: sessionId },
-    })
-      .then((result) => {
-        if (!alive) return;
-        if (!result.ok) throw new Error(result.reason);
-        setRows(result.schedules);
-      })
-      .catch((cause) => {
-        if (alive) setError(errorText(cause));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
+  const refresh = useActivityRefresh({
+    kind: 'schedule',
+    match: (mark) =>
+      mark.kind === 'schedule.changed' &&
+      mark.target.adapter === 'hyperneo' &&
+      mark.target.id === sessionId,
+    read: async () => {
+      setLoading(true);
+      setError('');
+      const result = await call<SessionScheduleListResult>('schedule.session.list', {
+        target: { adapter: 'hyperneo', id: sessionId },
       });
-    const refresh = () => setVersion((value) => value + 1);
+      if (!result.ok) throw new Error(result.reason);
+      return result.schedules;
+    },
+    apply: (schedules) => {
+      setRows(schedules);
+      setLoading(false);
+      setVersion((value) => value + 1);
+    },
+    onError: (cause) => {
+      setError(errorText(cause));
+      setLoading(false);
+    },
+  });
+  useVisibleTick(30_000, !activityStore.markKinds.value.includes('schedule'), refresh);
+  useEffect(() => {
     window.addEventListener('focus', refresh);
-    return () => {
-      alive = false;
-      window.removeEventListener('focus', refresh);
-    };
-  }, [sessionId, version]);
+    return () => window.removeEventListener('focus', refresh);
+  }, [refresh]);
   async function change(row: SessionScheduleView) {
     setBusy(row.id);
     setError('');
@@ -197,7 +203,7 @@ function ScheduleStrip({
         { scheduleId: row.id }
       );
       if (!result.ok) throw new Error(result.reason);
-      setVersion((value) => value + 1);
+      if (!activityStore.markKinds.peek().includes('schedule')) refresh();
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -214,11 +220,7 @@ function ScheduleStrip({
         {error && (
           <p role="alert" class="py-3 text-danger">
             {error}{' '}
-            <button
-              type="button"
-              class="text-accent hover:underline"
-              onClick={() => setVersion((value) => value + 1)}
-            >
+            <button type="button" class="text-accent hover:underline" onClick={refresh}>
               {t('schedules.refresh')}
             </button>
           </p>
@@ -310,12 +312,7 @@ function ScheduleStrip({
       data-session-schedules={sessionId}
     >
       <div class="space-y-2">
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={loading || !!busy}
-          onClick={() => setVersion((value) => value + 1)}
-        >
+        <Button variant="ghost" size="xs" disabled={loading || !!busy} onClick={refresh}>
           {t('schedules.refresh')}
         </Button>
         {error && (
