@@ -148,7 +148,7 @@ export function validatePackPreference(input: Input, packs: readonly NeoPack[]) 
       };
 }
 
-export type PackPreferenceChange = Input & { before: unknown };
+export type PackPreferenceChange = Input & { before: unknown; at: number };
 
 export function createPackPreferenceOperations(
   db: Database,
@@ -163,8 +163,9 @@ export function createPackPreferenceOperations(
     const json = JSON.stringify(value);
     if (JSON.stringify(before) === json) return;
 
-    saveNeoPackPreference(db, pack, scope, key, value, Date.now());
-    return { ...input, before };
+    const at = Date.now();
+    saveNeoPackPreference(db, pack, scope, key, value, at);
+    return { ...input, before, at };
   }, 'immediate');
   const set = (superpipe({})('pack.preferences.set') as PipelineAPI)
     .input(['input'])

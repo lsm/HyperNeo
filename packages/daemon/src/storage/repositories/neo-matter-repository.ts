@@ -94,6 +94,8 @@ import {
 } from '../../lib/neo/plan-breakdown.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
+import { NeoRepository } from './neo-repository.ts';
+import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 
 export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instruction' | 'named'> &
   Partial<Pick<NeoTodo, 'priority' | 'dependsOn' | 'approvedAt' | 'estimate'>> & {
@@ -1424,22 +1426,25 @@ export class NeoMatterRepository {
     evidence: string,
     now: number
   ): NeoQuestion | null {
-    const current = this.getQuestion(question.id);
-    const ask = current ? this.getMatter(current.askId) : null;
-    if (
-      current?.state !== 'open' ||
-      (current.askId !== undefined && ask?.status !== 'open') ||
-      JSON.stringify(
-        current.retireWhen ?? (current.todoId ? this.getTodo(current.todoId)?.check : null)
-      ) !== JSON.stringify(check)
-    )
-      return null;
-    return this.retireQuestionAndNotify(
-      current,
-      evidence,
-      now,
-      `Retired question ${current.id}: ${evidence}`
-    );
+    return this.inTransaction(() => {
+      const current = this.getQuestion(question.id);
+      const ask = current ? this.getMatter(current.askId) : null;
+      if (
+        current?.state !== 'open' ||
+        (current.askId !== undefined && ask?.status !== 'open') ||
+        JSON.stringify(
+          current.retireWhen ?? (current.todoId ? this.getTodo(current.todoId)?.check : null)
+        ) !== JSON.stringify(check)
+      )
+        return null;
+      return this.retireQuestionAndNotify(
+        current,
+        evidence,
+        now,
+        `Retired question ${current.id}: ${evidence}`,
+        new NeoRepository(this.db).defaultBinding()?.sessionId
+      );
+    });
   }
 
   discardQuestion(question: NeoQuestion, reason: string, now: number): NeoQuestion | null {
@@ -1458,31 +1463,46 @@ export class NeoMatterRepository {
     current: NeoQuestion,
     evidence: string,
     now: number,
-    notice: string
+    notice: string,
+    roundTarget?: string
   ): NeoQuestion | null {
     const owner = this.questionOwner(current);
     if (!owner) return null;
     const retired = this.retireQuestion(current, evidence, null, now);
     if (!retired) return null;
     const to = { kind: 'session' as const, sessionId: owner };
-    const queued = enqueueMailboxEntry(
-      new JobQueueRepository(this.db),
-      createMailboxEntry({
-        to,
-        origin: renderAddress(to),
-        messageUuid: `neo-question-retired:${current.id}`,
+    const entry = createMailboxEntry({
+      to,
+      origin: renderAddress(to),
+      messageUuid: `neo-question-retired:${current.id}`,
+      message: {
+        type: 'user',
+        parent_tool_use_id: null,
+        inputKind: 'system',
+        neoWakeEvent: true,
         message: {
-          type: 'user',
-          parent_tool_use_id: null,
-          inputKind: 'system',
-          neoWakeEvent: true,
-          message: {
-            role: 'user',
-            content: notice.replace(/\s+/g, ' '),
-          },
+          role: 'user',
+          content: notice.replace(/\s+/g, ' '),
         },
-      })
-    );
+      },
+    });
+    if (owner === roundTarget) {
+      new NeoWakeQueueRepository(this.db).holdOnce(
+        entry,
+        `question.retired:${current.id}`,
+        {
+          kind: 'question.retired',
+          subject: { type: 'question', id: current.id },
+          since: now,
+          level: 4,
+          latestOnly: false,
+        },
+        undefined,
+        owner
+      );
+      return retired;
+    }
+    const queued = enqueueMailboxEntry(new JobQueueRepository(this.db), entry);
     if (queued.kind === 'rejected') throw new Error(queued.reason);
     return retired;
   }

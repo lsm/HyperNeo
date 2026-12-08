@@ -217,6 +217,29 @@ type WorkerQuestionRelayFacts = {
   stage: TurnQuestionStage | null;
 };
 
+function neoPreferenceAttention(
+  sessionId: string,
+  messageUuid: string,
+  change: PackPreferenceChange
+) {
+  const { pack, scope, key, value, before, at } = change;
+  return {
+    kind: 'preference.changed',
+    subject: { type: 'preference', id: JSON.stringify([pack, scope.kind, scope.key, key]) },
+    since: at,
+    legacyDelivery: { sessionId, messageUuid },
+    facts: {
+      text: fillPrompt(NEO_PREFERENCE_CHANGED, {
+        pack,
+        key,
+        scope: scope.kind === 'global' ? 'global' : `${scope.kind} ${scope.key}`,
+        value: JSON.stringify(value),
+        before: before === undefined ? 'unset (default)' : JSON.stringify(before),
+      }),
+    },
+  };
+}
+
 export class NeoService {
   readonly repo: NeoRepository;
   readonly speech: NeoSpeech;
@@ -1809,21 +1832,10 @@ export class NeoService {
     const root = this.defaultSessionId();
     if (!root || !this.db.getSession(root)) return;
     await this.refreshPackPreferences();
-    const scope =
-      change.scope.kind === 'global' ? 'global' : `${change.scope.kind} ${change.scope.key}`;
-    await this.deliverForward(
-      root,
-      `neo-preference:${crypto.randomUUID()}`,
-      fillPrompt(NEO_PREFERENCE_CHANGED, {
-        pack: change.pack,
-        key: change.key,
-        scope,
-        value: JSON.stringify(change.value),
-        before: change.before === undefined ? 'unset (default)' : JSON.stringify(change.before),
-      }),
-      root,
-      'event'
-    ).catch((error) => this.log.warn('Neo pack setting notice delivery failed', error));
+    await this.attention(
+      neoPreferenceAttention(root, `neo-preference:${crypto.randomUUID()}`, change),
+      change.at
+    ).catch((error) => this.log.warn('Neo pack setting notice could not be held', error));
   }
 
   async openDefault(): Promise<string> {

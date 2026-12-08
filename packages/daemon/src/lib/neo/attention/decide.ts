@@ -76,6 +76,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'todo.wait_ended', render: carried, decide: always(2) },
   { id: 'worker.report', render: carried, decide: ({ facts }) => (facts.kind === 'done' ? 2 : 1) },
   { id: 'session.question', render: carried, decide: always(1) },
+  { id: 'preference.changed', render: carried, decide: always(4) },
   { id: 'external.event', render: carried, decide: always(2) },
   { id: SCHEDULED_WAKE_ATTENTION, render: carried, decide: always(1) },
   { id: 'todo.worker_release', render: carried, decide: always(2) },
