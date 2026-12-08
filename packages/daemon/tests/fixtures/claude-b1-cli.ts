@@ -244,6 +244,13 @@ if (process.argv.includes('--bg')) {
       process.exit(0);
     }
     if (text.startsWith('Please archive')) {
+      if (fault() === `refuse-live-archive:${id}`) {
+        log({ kind: 'archive-refused', target: id, reason: 'active Remote Control client' });
+        const brief = readFileSync(transcript(helper), 'utf8');
+        if (text.includes('turn Remote Control off') || brief.includes('turn Remote Control off'))
+          log({ kind: 'rc-off-approval', target: id });
+        process.exit(0);
+      }
       target.pid = 0;
       save();
       if (fault() === `delay-archive:${id}`) {

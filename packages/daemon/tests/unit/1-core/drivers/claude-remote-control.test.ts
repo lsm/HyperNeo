@@ -1219,7 +1219,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         expect(sent[0][1]).toContain('Please archive the Claude Code session local_done');
       });
 
-      test('turns Remote Control off on the longest-idle worker the human did not name or open', async () => {
+      test('reports no free slot when all linked workers still have work', async () => {
         full({
           older: { lastActivityAt: 0 },
           newer: { lastActivityAt: now - 20 * 60_000 },
@@ -1234,11 +1234,12 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
           named: id === 'named',
         }));
         const outcome = await run(sent, 6, workers);
-        expect(outcome).toMatchObject({ ok: true });
-        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc', 'cli-rc']);
-        expect(sent[0][1]).toContain(
-          'Please turn off Remote Control for the Claude Code session local_older'
-        );
+        expect(outcome).toMatchObject({
+          ok: false,
+          reason: 'not_delivered',
+          detail: expect.stringContaining('has no free slot'),
+        });
+        expect(sent).toEqual([]);
       });
 
       test('counts the slot a compacted helper replacement needs', async () => {
