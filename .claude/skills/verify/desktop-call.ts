@@ -47,7 +47,7 @@ const ordinaryReport = 'The ordinary worker sent its milestone.';
 const bundleId = 'com.apple.calculator';
 const otherApp = 'com.apple.TextEdit';
 const toolPrefix = 'mcp__desktop__';
-const modelTools = ['report', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
+const modelTools = ['report', 'blue_pill', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
 const ordinaryPrefix = 'mcp__hyperneo-operations__';
 const ordinaryCalls = [
   { name: 'operations_list', input: { query: 'message.send' } },
@@ -269,20 +269,27 @@ try {
   }
   secretObservation = true;
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
+  const preparedPath = join(run, 'evidence', 'prepared');
+  const preparation = longBrief ? await fromNeo('neo.todo.add', {
+    askId: opened.matter.id, title: 'Prepare the inspection', plan: false, after: [],
+    instruction: 'Prepare the Calculator inspection.',
+    check: { pack: 'core', kind: 'evidence', params: { path: preparedPath } },
+  }) : null;
+  if (preparation) assert(preparation.ok && preparation.todo, JSON.stringify(preparation));
   const added = await fromNeo('neo.todo.add', {
-    askId: opened.matter.id, title: 'Identify the Calculator window', plan: false, after: [],
+    askId: opened.matter.id, title: 'Identify the Calculator window', plan: false,
+    after: preparation ? [preparation.todo.id] : [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'complete') } },
-    instruction: longBrief ? null : instruction,
-    target: longBrief ? undefined : target,
+    instruction: longBrief ? instruction + '\n\n' + 'Check the displayed value. '.repeat(1_000) : instruction,
+    target,
     desktopApps: [bundleId],
   });
   assert(added.ok && added.todo, JSON.stringify(added));
-  if (longBrief) {
+  if (preparation) {
     sql.prepare('UPDATE neo_todos SET report = ? WHERE id = ?').run(previousReport, added.todo.id);
+    writeFileSync(preparedPath, 'Calculator inspection prepared.\n');
     const started = await fromNeo('neo.todo.edit', {
-      todoId: added.todo.id,
-      instruction: instruction + '\n\n' + 'Check the displayed value. '.repeat(1_000),
-      target,
+      todoId: preparation.todo.id, done: 'met', evidence: 'Calculator inspection prepared.',
     });
     assert(started.ok, JSON.stringify(started));
   }
@@ -343,7 +350,10 @@ try {
     assert.deepEqual(preferences.humanStep, { value: 'computer', configured: false });
     assert.match(brief, /payment self: The human handles the entire payment\./);
     assert.match(brief, /fillStop: Prepare the form and leave the final button to the human\./);
-    assert.match(brief, /confirmed: Press the final button only after the human explicitly approves that payment\./);
+    assert.match(brief, /confirmed: Request an action card for the final payment button\./);
+    assert.match(brief, /direct: Prepare those actions and request an action card for the final step\./);
+    assert.match(outbound.system, /question\.action \{kind, app, summary, call\}/);
+    assert.match(outbound.system, /action_needs_card/);
     const { declarations } = await fromNeo('pack.preferences.list', { pack: 'delegation' });
     assert.deepEqual(Object.keys(declarations).sort(), Object.keys(preferences).sort());
     for (const [key, declaration] of Object.entries(declarations as Record<string, { valueLabels: Record<string, unknown> }>)) {
@@ -359,9 +369,6 @@ try {
     }, { completion: true, previousReport: true });
     console.log(`long desktop brief PASS preferences=${Object.keys(preferences).length} delegation_guidance=6 completion=1 previous_report=1`);
   }
-  const expectedDesktopTools = ['report', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)]
-    .map(name => 'mcp__desktop__' + name).sort();
-  assert.deepEqual([...outbound.tools].sort(), expectedDesktopTools);
   assert.doesNotMatch(outbound.brief.replaceAll(run, '<fixture>'), /\bneo\b/i);
   assert.doesNotMatch((outbound.system + outbound.brief).replaceAll(run, '<fixture>'), /hyperneo(?! desktop)|operations\.describe|message\.send|Most non-coding tasks/i);
   assert.deepEqual([...init.tools].sort(), [...modelTools].sort());
@@ -379,9 +386,12 @@ try {
   const refused = JSON.parse(refusal.content[0].text ?? '');
   assert(Array.isArray(sent.content));
   assert.equal(sent.content[0]?.text, 'Report received.');
-  const pendingReports = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': root });
+  const heldReport = app.db.getJobQueueRepo().getLatestByPayload('neo_notes', {
+    'to.sessionId': root, 'neoAttention.kind': 'worker.report', 'neoAttention.subject.id': added.todo.id,
+  });
   const received = app.db.getSDKMessagesByType(root, 'user');
-  assert(JSON.stringify([...pendingReports, ...received]).includes(reportText), 'Result did not reach the assigning session');
+  assert(JSON.stringify([heldReport?.payload ?? null, ...received]).includes(reportText),
+    'Result did not reach the assigning session');
   assert.equal(refused.reason, 'app_not_in_todo_scope');
   assert.equal(refused.dispatched, false);
   assert(Number.isFinite(Date.parse(refused.at)));

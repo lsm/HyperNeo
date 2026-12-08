@@ -49,7 +49,9 @@ Pass `--long-brief` to the helper to send an oversized task with a configured
 payment preference and a seeded previous worker report. The provider must
 receive all six preferences as valid JSON with guidance for every value
 listed by the preference operation, the completion condition, the previous report, and the start of the
-task. Pass prints `long desktop brief PASS preferences=6 delegation_guidance=6
+task. The provider must also receive the instructions for requesting the exact
+approved input, handling `action_needs_card`, and routing the final payment
+or commitment through the card. Pass prints `long desktop brief PASS preferences=6 delegation_guidance=6
 completion=1 previous_report=1`.
 
 Pass prints `desktop.call journey PASS host_requests=11 no_scope_refused=1 sibling_isolated=1 sibling_own_scope=1 host_busy=1 host_timeout=1 host_locked=1 resumed=1 initial_audit_rows=2

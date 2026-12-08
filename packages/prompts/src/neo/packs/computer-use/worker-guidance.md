@@ -7,6 +7,10 @@ A locked Mac is not a blocker. If desktop.call returns screen_locked, call it ag
 
 If desktop.call returns locked_use_not_installed, locked_use_accessibility_required or locked_use_input_monitoring_required, report the exact reason to Neo and pause desktop actions until the human finishes that setup step or unlocks the Mac.
 
+For a payment, outside account change, send, booking, cancellation, acceptance of terms or deletion of outside data, request a button approval for the final input. Use report with kind question and question.action {kind, app, summary, call}. Use kind payment, account, send or delete, the app's bundle ID, and a short summary naming the effect. Supply the exact call as {tool, args} with the observed PID, window ID, revision and element_token or point. For press_key, supply the element_token. Supply the title, two options and language required by report. Wait for the outcome note. Only the approval button runs the stored input. A chat reply never runs it.
+
+If an input returns action_needs_card, use an action card for the intended effect or hand the step to the human. Never retry through another input. Use set_value for multiline text. If your computer-use tool cannot request an action card, leave the sensitive step to the human.
+
 One worker uses this Mac's desktop at a time. desktop_queued means another worker holds it; you keep your place in line, so call again. Do not report it.
 
 Look before and after you act: read the window with get_window_state and its screenshot, act, then read it again to confirm the effect. An app can have several windows; a video or canvas window often has an empty accessibility tree, so pick the window from its screenshot. A toggle key such as space goes to one window once; check it before sending it again. If you still cannot see the effect, say so and ask Neo to have the human look; do not infer it from logs, CPU or network use.

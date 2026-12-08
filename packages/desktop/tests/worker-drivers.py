@@ -119,6 +119,10 @@ with channel.makefile('rb') as stream:
                      'frame': {'x': 700, 'y': 60, 'w': 30, 'h': 30}},
                     {'role': 'AXLink', 'element_token': 's00000009:9', 'in_web_content': True,
                      'frame': {'x': 200, 'y': 500, 'w': 100, 'h': 20}}]
+        if name == 'get_window_state' and arguments.get('locate'):
+            structured = result.setdefault('structuredContent', {})
+            if 'located' not in structured:
+                structured.update(located=0, elements=[{'walk_order': 0, 'role': 'AXButton', 'label': 'Next'}])
         if arguments.get('fixture_nudge'):
             result = {'content': [{'type': 'text', 'text': 'Clicked. Send known next actions in one run_steps call.'}],
                       'structuredContent': {'effect': 'confirmed', 'hint': 'Send known next actions in one '
@@ -2119,27 +2123,43 @@ if CommandLine.arguments.count == 2 {
             return self.dispatch(tool, {**target, **args}, workDir=str(self.work), **params)['result']
 
         send('get_window_state', {'fixture_frame': True})
-        (self.work / 'approval.json').write_text(json.dumps({'located': 4, 'elements': [
+        tree = {'located': 4, 'elements': [
             {'role': 'AXButton', 'label': '发送消息', 'walk_order': 4, 'element_token': 's00000009:4',
              'frame': {'x': 200, 'y': 130, 'w': 200, 'h': 30}},
             {'role': 'AXLink', 'label': 'Next', 'walk_order': 5, 'element_token': 's00000009:5',
              'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
-        ]}))
+            {'role': 'AXTextArea', 'label': 'Draft', 'walk_order': 6, 'element_token': 's00000009:6'},
+        ]}
+        (self.work / 'approval.json').write_text(json.dumps(tree))
+        draft = {'focus': {'role': 'AXTextArea'}}
+        pay = {'default': {'label': 'Pay $4.00'}}
         blocked = [
             ('click', {'x': 400, 'y': 230}),
             ('click', {'element_token': 's00000001:4'}),
             ('press_key', {'key': 'Space', 'element_token': 's00000001:4'}),
             ('type_text', {'text': 'hello\r\n'}),
+            ('press_key', {'key': 'Return', 'fixture_key': pay}),
+            ('press_key', {'key': 'KP_Enter', 'modifiers': ['cmd'], 'fixture_key': draft}),
         ]
         for tool, args in blocked:
             result = send(tool, args)
             self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
+        tree['located'] = 6
+        (self.work / 'approval.json').write_text(json.dumps(tree))
+        explicit_return = {'key': 'Enter', 'element_token': 's00000001:6'}
+        result = send('press_key', explicit_return)
+        self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
+
         for tool, args in [('click', {'x': 900, 'y': 520}), ('type_text', {'text': 'hello'}),
+                           ('press_key', {'key': 'Return', 'fixture_key': {'focus': {'role': 'AXSearchField'}}}),
+                           ('press_key', {'key': 'Return', 'fixture_key': {'focus': {
+                               'role': 'AXTextField', 'identifier': 'WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD'}}}),
                            ('set_value', {'element_token': 's00000001:6', 'value': 'hello\nworld'})]:
             result = send(tool, args)
             self.assertTrue(result['dispatched'], result)
         self.assertTrue(send('click', {'x': 400, 'y': 230}, approvedCard='test-approval')['dispatched'])
-        print('sensitive_inputs_refused=4 ordinary_inputs_dispatched=3 approved_inputs_dispatched=1')
+        self.assertTrue(send('press_key', explicit_return, approvedCard='test-approval')['dispatched'])
+        print('sensitive_inputs_refused=7 ordinary_inputs_dispatched=5 approved_inputs_dispatched=2')
 
     def test_a_click_on_a_control_or_field_sends_no_pointer_events(self):
         pid = finder()

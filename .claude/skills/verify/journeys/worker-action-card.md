@@ -35,3 +35,32 @@ RPC button answer and no browser. The host is synthetic in both cases.
 
 Keep the wrapper exit status, `observed.json`, `cleanup.json` and the web
 screenshots.
+
+## Host input before and after approval
+
+Build the embedded host fixture as in
+[Desktop driver private channel](desktop-driver-private-channel.md). Send
+worker input through the actual host control socket with a synthetic driver:
+
+```sh
+python3 packages/desktop/tests/worker-drivers.py \
+  "${CARGO_TARGET_DIR:-packages/desktop/tests/driver-host/target}/debug/desktop-driver-fixture" \
+  WorkerDrivers.test_sensitive_input_needs_a_card \
+  WorkerDrivers.test_a_click_beside_a_control_presses_it
+```
+
+The host refuses a localized button by point and token, Space on the button,
+Return on a sensitive default button or in a draft field (including a modified
+key), and typing a line break. An ordinary link, single-line typing,
+`set_value` with multiple lines, and Return in search and address fields
+dispatch. Approved point and Return inputs dispatch through the same socket.
+The fixture supplies the AX observations and captures dispatch receipts. It
+sends no GUI input. Keep the log and exit status alongside the card evidence.
+
+For the native check, use an idle, unlocked Mac with Firefox, the signing
+identity and the pinned driver archive from the private-channel journey.
+Run the signed fixture from the [desktop delivery journey](desktop-delivery-mode.md)
+with `--action-guard` as its last argument. It opens a temporary Firefox
+profile on a loopback page. Inspect the screenshots before input, after the
+host refuses the button and the two Return calls, and after an approved
+Return. The visible counter must read 0, 0, then 1.
