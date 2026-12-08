@@ -31,6 +31,12 @@ export function neoAttentionNotes(
       .filter((entry) => level === undefined || entry.neoAttention.level === level)
       .map((entry) => String(entry.message.message.content));
   const delivery = neoAttentionDelivery(db, () => 'neo');
+  const hasNote = (uuid: string) =>
+    !!db
+      .prepare(
+        "SELECT 1 FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.messageUuid') = ?"
+      )
+      .get(uuid);
   const tell = createNeoAttention({
     kinds: () => [...NEO_ATTENTION_KINDS, ...packKinds],
     read: ({ subject, facts }) => {
@@ -41,9 +47,9 @@ export function neoAttentionNotes(
       };
     },
     hold: async (message, event) => {
-      const before = texts().length;
+      const alreadyHeld = hasNote(message.uuid);
       const held = await delivery.hold(message, event);
-      if (texts().length > before) sink(message.text);
+      if (!alreadyHeld && hasNote(message.uuid)) sink(message.text);
       return held;
     },
     dropped: (event, reason) => dropped.push(`${event.kind} ${event.subject.id}: ${reason}`),

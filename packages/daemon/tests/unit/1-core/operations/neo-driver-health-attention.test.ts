@@ -41,10 +41,9 @@ const record = (value: DriverHealth) =>
   db.updateGlobalSettings({ driverHealth: { 'codex-desktop': value } });
 const told = () =>
   (
-    db
-      .getDatabase()
-      .prepare("SELECT payload FROM job_queue WHERE queue IN ('mailbox', 'neo_notes')")
-      .all() as { payload: string }[]
+    db.getDatabase().prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox'").all() as {
+      payload: string;
+    }[]
   )
     .map((row) => JSON.stringify(JSON.parse(row.payload).message.message.content))
     .filter((text) => text.includes('Driver health: codex-desktop'));

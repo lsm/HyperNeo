@@ -76,12 +76,14 @@ describe('Neo daemon notes', () => {
     db.close();
   });
 
+  const settle = () =>
+    events.publish('session.updated', { sessionId: rootId, processingState: { status: 'idle' } });
   const turnReports = (queue: 'mailbox' | 'neo_notes') =>
     db
       .getJobQueueRepo()
       .listActiveByPayload(queue, { 'to.sessionId': rootId })
       .filter((job) =>
-        /"content":"(Worker turn report|Focused discussion status only) /.test(
+        /(Worker turn report|Focused discussion status only) /.test(
           JSON.stringify(job.payload.message)
         )
       );
@@ -93,7 +95,7 @@ describe('Neo daemon notes', () => {
       .getJobQueueRepo()
       .listActiveByPayload(queue, { 'to.sessionId': rootId })
       .map((job) => job.payload.message as { inputKind?: string; message: { content: string } })
-      .filter((message) => message.message.content.startsWith('Matter: '));
+      .filter((message) => message.message.content.includes('Matter: '));
 
   const queued = (messageId: string) =>
     db
@@ -101,7 +103,7 @@ describe('Neo daemon notes', () => {
       .listActiveByPayload('mailbox', { 'to.sessionId': rootId, messageUuid: messageId })
       .map((job) => job.payload.deliveryMode);
 
-  test('a stalled-ask note waits for the digest as a system input and a finished todo adds no note', async () => {
+  test('a stalled-ask note waits for the round as a system input and a finished todo adds no note', async () => {
     const now = Date.now();
     const ask = service.todos.openMatter({
       id: 'stalled-synthetic',
@@ -144,10 +146,10 @@ describe('Neo daemon notes', () => {
     expect(askNotes('neo_notes')).toEqual([
       expect.objectContaining({
         inputKind: 'system',
-        message: {
+        message: expect.objectContaining({
           content:
             'Matter: Stalled work (stalled-synthetic)\nThis matter has nothing in progress. Add the next todo, or settle it.',
-        },
+        }),
       }),
     ]);
     expect(service.todos.getTodo('synthetic-done')?.state).toBe('done');
@@ -252,7 +254,7 @@ describe('Neo daemon notes', () => {
   });
 
   test.each(['focused', 'heartbeat', 'failed', 'needs_you'])(
-    '%s status uses its wake policy',
+    '%s status uses its round policy',
     async (kind) => {
       const now = Date.now();
       const ref = { adapter: 'hyperneo', id: 'discussion' };
@@ -327,6 +329,7 @@ describe('Neo daemon notes', () => {
         );
       }
       if (kind === 'heartbeat') {
+        await settle();
         for (const [id, message, status, count] of [
           ['different-id', 'Prepared the discussion.', 'running', 1],
           ['discussion-turn', 'Prepared the discussion. New reason.', 'running', 2],
@@ -340,9 +343,10 @@ describe('Neo daemon notes', () => {
           await service.todoRunner.refresh((message, error) => {
             throw new Error(message, { cause: error });
           });
+          await settle();
           expect(reportJobs()).toHaveLength(count);
         }
-        service.dispose();
+        await service.dispose();
         reopen();
         await service.todoRunner.refresh((message, error) => {
           throw new Error(message, { cause: error });
@@ -434,6 +438,7 @@ describe('Neo daemon notes', () => {
     expect(turnReports('mailbox')).toHaveLength(0);
     expect(told()).toHaveLength(1);
     expect(told()[0]).toContain('Previously handled 19');
+    await settle();
     workerStatus = 'done';
     service.todos.focusMatter(
       ask.id,
