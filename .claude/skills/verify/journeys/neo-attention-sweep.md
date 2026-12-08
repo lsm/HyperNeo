@@ -54,5 +54,30 @@ stall keeps it out of the round. Progress clears the stall and a later stall
 starts with zero prior tells. After two tells and a day with no progress, one
 human card shows when Neo was last told.
 
+The upgrade fixture seeds a level-less worker note with its original receipt.
+Human intake preserves the exact human text, and an already-enqueued wake
+arrives on its own. Ordinary mailbox progress joins the held queue. At
+sixteen minutes the busy session has neither drained the held rows through
+driver refresh nor sent them from a sweep. On turn-settled, one deferred P2
+round contains both notes. The original receipt and held row point to that
+round, and retrying the original ID yields no duplicate.
+
+After rebinding, a sweep delivers an older level-less note to its original
+session once that session's own busy grace passes. The former session's
+authenticated transcript shows the note without classified rows or scanned
+state from the current Neo session.
+If discovery of former sessions fails, the sweep still delivers progress to
+the current session.
+An overlapping P1 trigger and turn settlement still let the sweep deliver to
+the former session. If that session's note changes during commit, a queued
+settlement can run alongside the retry and only the replacement text is sent.
+
+An oversized level-less log reaches the mailbox and SDK transcript as a
+bounded preview with a handoff reference. The authenticated `handoff.read`
+operation returns the whole original log, and retrying the note ID keeps the
+same receipt.
+The delivery teardown also removes a pending legacy note. A subsequent sweep
+cannot deliver the cancelled content.
+
 This does not show the round being consumed by a model turn, the pack `waiting`
 answer on a real pull request, or status from an external driver.

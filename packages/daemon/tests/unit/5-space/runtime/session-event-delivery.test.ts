@@ -268,14 +268,12 @@ describe('mailSessionEvent', () => {
         sdkMessageRepo: db.sdkMessageRepo,
         getSession: async () => ({}),
         isSessionArchived: () => false,
-        prepareEntry: async (entry, id) =>
+        prepareEntry: async (entry) =>
           new NeoWakeQueueRepository(db.db).prepare(
             entry,
-            id,
             entry.origin === 'chat' ||
               !!entry.message.workerReportKind ||
-              !!entry.message.neoWakeEvent,
-            { sdkMessageRepo: db.sdkMessageRepo, jobQueue: db.jobQueue, hold: 'immediate' }
+              !!entry.message.neoWakeEvent
           ),
       });
       await handler(db.jobQueue.dequeue('mailbox')[0]);

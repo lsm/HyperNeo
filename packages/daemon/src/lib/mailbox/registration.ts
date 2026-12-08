@@ -92,8 +92,7 @@ function registerExpiration(deps: MailboxRegistrationDeps, failure: MailboxFailu
 
 async function prepareMailboxEntry(
   deps: MailboxRegistrationDeps,
-  entry: MailboxEntry,
-  jobId: string
+  entry: MailboxEntry
 ): Promise<MailboxEntry | null> {
   if (
     entry.to.kind !== 'session' ||
@@ -127,7 +126,6 @@ async function prepareMailboxEntry(
   return deps.db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue, {
     prepare: [
       entry,
-      jobId,
       entry.origin === 'chat' || !!entry.message.workerReportKind || !!entry.message.neoWakeEvent,
     ],
   });
@@ -144,7 +142,7 @@ function registerDelivery(
       jobQueue: deps.jobQueue,
       db: deps.db.getDatabase(),
       sdkMessageRepo: deps.db.getSDKMessageRepo(),
-      prepareEntry: (entry, jobId) => prepareMailboxEntry(deps, entry, jobId),
+      prepareEntry: (entry) => prepareMailboxEntry(deps, entry),
       getSession: deps.getSession,
       captureAdmission: deps.captureAdmission,
       isSessionArchived: deps.isSessionArchived,

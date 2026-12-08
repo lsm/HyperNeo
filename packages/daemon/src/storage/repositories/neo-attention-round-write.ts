@@ -164,3 +164,19 @@ export const neoAttentionCommitRound = defineDbOp({
   mode: 'write',
   run: commitRound,
 });
+
+export const neoAttentionLegacySessions = defineDbOp({
+  name: 'neo.attention.legacySessions',
+  mode: 'read',
+  run: (db: Database, _args: null): string[] => {
+    const rows = db
+      .prepare(`SELECT DISTINCT sessions.id FROM job_queue
+        JOIN sessions ON sessions.id = json_extract(job_queue.payload, '$.to.sessionId')
+        WHERE job_queue.queue = 'neo_notes' AND job_queue.status = 'pending'
+          AND json_extract(job_queue.payload, '$.neoAttention') IS NULL
+          AND sessions.status NOT IN ('archived', 'ended')
+        ORDER BY sessions.id`)
+      .all() as { id: string }[];
+    return rows.map(({ id }) => id);
+  },
+});

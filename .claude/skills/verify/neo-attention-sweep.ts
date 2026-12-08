@@ -6,6 +6,10 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages/daemon/src/lib/internal-event-bus.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
+import { enqueueMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/enqueue.ts';
+import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
+import { sdkDeliveryTeardown } from '../../../packages/daemon/src/storage/repositories/sdk-message-transactions.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
@@ -47,7 +51,26 @@ try {
   assert(app.server.port > 0 && app.server.port !== 8399);
   evidence.port = app.server.port;
   const events = new InternalEventBus<DaemonInternalEventMap>();
-  service = createNeoService(app.db, app.sessionManager, app.messageHub, events);
+  const gateway = app.db.gateway;
+  const runDbOp = gateway.run;
+  let legacyReadFailures = 0;
+  let failLegacyRead = false;
+  let beforeRoundCommit: ((sessionId: string) => void) | undefined;
+  gateway.run = new Proxy(runDbOp, {
+    apply(runOp, receiver, args) {
+      if (failLegacyRead && args[0].name === 'neo.attention.legacySessions') {
+        legacyReadFailures++;
+        return Promise.reject(new Error('Synthetic legacy session read failure'));
+      }
+      if (args[0].name === 'neo.attention.commitRound') beforeRoundCommit?.(args[1].sessionId);
+      return Reflect.apply(runOp, receiver, args);
+    },
+  });
+  try {
+    service = createNeoService(app.db, app.sessionManager, app.messageHub, events);
+  } finally {
+    gateway.run = runDbOp;
+  }
   const db = app.db.getDatabase();
   const root = 'neo:00000000-0000-4000-8000-00000000a771';
   db.prepare(
@@ -423,6 +446,280 @@ try {
   assert.equal(escalated.length, 1, 'two tells and a day open a single human card');
   assert(escalated[0]!.text.includes(new Date(restartedAt + 4 * HOUR).toISOString()));
   (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, card: escalated[0]!.text });
+
+  clock = realNow();
+  const legacyId = 'legacy-progress';
+  const legacySubject = 'ask.idle:synthetic-upgrade';
+  const legacyText = 'An upgrade must preserve this queued progress note.';
+  const legacyEntry = createMailboxEntry({
+    to: { kind: 'session', sessionId: root },
+    origin: 'session:synthetic-worker',
+    messageUuid: legacyId,
+    message: { type: 'user', parent_tool_use_id: null, message: { content: legacyText } },
+  });
+  const legacy = new NeoWakeQueueRepository(db);
+  assert.equal(legacy.holdOnce(legacyEntry, legacySubject), true);
+  const legacyKey = `neo-note:${legacySubject}:${legacyId}:${root}`;
+  const jobs = app.db.getJobQueueRepo();
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true);
+  const notes = () => jobs.listActiveByPayload('neo_notes', { 'to.sessionId': root }, ['pending']);
+  const original = notes().find(({ payload }) => payload.messageUuid === legacyId);
+  assert(original);
+  const human = '  Keep every human word.\n  ';
+  const humanId = crypto.randomUUID();
+  assert.equal((await hub.request<{ ok: boolean }>('operation.invoke', {
+    name: 'neo.message.send', input: { sessionId: root, requestId: humanId, content: human },
+  })).ok, true);
+  const humanContent = app.db.getSDKMessageRepo().getDeliveryContent(root, humanId)?.content;
+  assert(Array.isArray(humanContent));
+  assert(humanContent.some((block) => block.type === 'text' && block.text === human));
+  assert(!JSON.stringify(humanContent).includes(legacyText));
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'human intake leaves the note pending');
+  db.prepare("UPDATE job_queue SET status = 'completed' WHERE queue = 'mailbox' AND status = 'pending'").run();
+  for (const [messageUuid, text, wake] of [
+    ['new-progress', 'New ordinary mailbox progress.', false],
+    ['direct-wake', 'A wake already enqueued before the upgrade.', true],
+  ] as const) {
+    const entry = createMailboxEntry({
+      to: legacyEntry.to,
+      origin: legacyEntry.origin,
+      messageUuid,
+      deliveryMode: 'defer',
+      message: { type: 'user', parent_tool_use_id: null, neoWakeEvent: wake, message: { content: text } },
+    });
+    assert.equal(enqueueMailboxEntry(jobs, entry).kind, 'enqueued');
+  }
+  const sdk = app.db.getSDKMessageRepo();
+  const waitUntil = async (ready: () => boolean, scenario: string) => {
+    const until = performance.now() + 10_000;
+    while (!ready()) {
+      assert(performance.now() < until, scenario);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+  app.jobProcessor.start();
+  await waitUntil(
+    () => notes().some(({ payload }) => payload.messageUuid === 'new-progress'),
+    'ordinary mailbox progress did not join the held queue'
+  );
+  await waitUntil(
+    () => sdk.getUserSendStatus(root, 'direct-wake') === 'deferred',
+    'standalone wake did not reach the deferred transcript'
+  );
+  await app.jobProcessor.stop();
+  assert.equal(sdk.getDeliveryContent(root, 'direct-wake')?.content, 'A wake already enqueued before the upgrade.');
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'a standalone wake leaves the note pending');
+  clock += 16 * 60_000;
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'processing', messageId: 'upgrade-turn', phase: 'thinking' }), root
+  );
+  await service.refreshDriverWork();
+  await service.sweepPacks();
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'the old timer does not release the note');
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  const adopted = mailbox().filter((text) => text.includes(legacyText));
+  assert.equal(adopted.length, 1, 'the round adopts pending level-less progress');
+  assert.match(adopted[0]!, /## P2 · Progress/);
+  assert(adopted[0]!.includes(legacyId));
+  assert(adopted[0]!.includes('New ordinary mailbox progress.'));
+  const batchUuid = jobs.submissionReceipt<string>(legacyKey, 'v1');
+  assert(typeof batchUuid === 'string', 'the original receipt points to the adopted round');
+  assert.equal(jobs.getJob(original.id)?.payload.neoBatchUuid, batchUuid);
+  assert.equal(legacy.holdOnce(legacyEntry, legacySubject), false);
+  await service.sweepPacks();
+  app.jobProcessor.start();
+  await waitUntil(
+    () => sdk.getUserSendStatus(root, batchUuid) === 'deferred',
+    'adopted round did not reach the deferred transcript'
+  );
+  await app.jobProcessor.stop();
+  const afterUpgrade = await hub.request<{ total: number; messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: root, status: 'deferred' }
+  );
+  assert.deepEqual(
+    afterUpgrade.messages.filter(({ text }) => text.includes(legacyText)).map(({ uuid, text }) => ({ uuid, text })),
+    [{ uuid: batchUuid, text: adopted[0]! }]
+  );
+  (evidence.checks as unknown[]).push({
+    name: 'level-less upgrade through direct intake, mailbox, grace and settle',
+    legacyId, batchUuid, humanId, adopted, directWake: 'direct-wake',
+  });
+
+  const formerNeo = 'neo:00000000-0000-4000-8000-00000000a772';
+  db.prepare(`
+    INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
+    SELECT ?, 'Former Neo', type, workspace_path, created_at, last_active_at, status, config, metadata
+    FROM sessions WHERE id = ?
+  `).run(formerNeo, root);
+  const formerText = 'Progress intended for the former Neo session.';
+  const formerEntry = createMailboxEntry({
+    to: { kind: 'session', sessionId: formerNeo },
+    origin: legacyEntry.origin,
+    messageUuid: 'former-progress',
+    message: { type: 'user', parent_tool_use_id: null, message: { content: formerText } },
+  });
+  assert.equal(legacy.holdOnce(formerEntry, legacySubject), true);
+  const formerKey = `neo-note:${legacySubject}:former-progress:${formerNeo}`;
+  assert.equal(legacy.hold({
+    ...formerEntry,
+    messageUuid: 'former-leveled-progress',
+    message: { ...formerEntry.message, message: { content: 'Already classified progress.' } },
+  }, undefined, {
+    kind: 'todo.wait_ended', subject: { type: 'todo', id: 'former-todo' },
+    since: clock, level: 2, latestOnly: false,
+  }), true);
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'processing', messageId: 'former-turn', phase: 'thinking' }), formerNeo
+  );
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  await service.sweepPacks();
+  assert.equal(jobs.submissionReceipt(formerKey, 'v1'), true, 'a busy former recipient keeps its own grace');
+  clock += 31 * 60_000;
+  await service.sweepPacks();
+  const formerReceipt = jobs.submissionReceipt(formerKey, 'v1');
+  assert(typeof formerReceipt === 'string', 'a sweep delivers the pending note to its former Neo session');
+  const formerRound = jobs.getLatestByPayload('mailbox', { messageUuid: formerReceipt });
+  assert.equal((formerRound?.payload.to as { sessionId: string }).sessionId, formerNeo);
+  const formerBody = (formerRound?.payload.message as { message: { content: string } }).message.content;
+  assert.match(formerBody, /## P2 · Progress/);
+  assert(formerBody.includes(formerText));
+  assert(!formerBody.includes('## P3'));
+  assert(!formerBody.includes('Already classified progress.'));
+  assert(mailbox().every((text) => !text.includes(formerText)));
+  assert.equal(legacy.holdOnce(formerEntry, legacySubject), false);
+  app.jobProcessor.start();
+  await waitUntil(
+    () => sdk.getUserSendStatus(formerNeo, formerReceipt) === 'deferred',
+    'the former recipient did not receive its deferred round'
+  );
+  await app.jobProcessor.stop();
+  const formerTranscript = await hub.request<{ messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: formerNeo, status: 'deferred' }
+  );
+  assert.equal(formerTranscript.messages.find(({ uuid }) => uuid === formerReceipt)?.text, formerBody);
+  (evidence.checks as unknown[]).push({
+    name: 'legacy progress keeps its intended session after rebinding',
+    formerNeo, formerReceipt, formerTranscript,
+  });
+
+  const oversizedText = 'Historical log: ' + '界'.repeat(30_000) + '\nEnd of historical log.';
+  const oversizedEntry = createMailboxEntry({
+    to: legacyEntry.to,
+    origin: legacyEntry.origin,
+    messageUuid: 'oversized-progress',
+    message: { type: 'user', parent_tool_use_id: null, message: { content: oversizedText } },
+  });
+  assert.equal(legacy.holdOnce(oversizedEntry, legacySubject), true);
+  const oversizedKey = `neo-note:${legacySubject}:oversized-progress:${root}`;
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  const oversizedReceipt = jobs.submissionReceipt(oversizedKey, 'v1');
+  assert(typeof oversizedReceipt === 'string');
+  const oversizedJob = jobs.getLatestByPayload('mailbox', { messageUuid: oversizedReceipt });
+  assert(oversizedJob);
+  const oversizedBody = (oversizedJob.payload.message as { message: { content: unknown } }).message.content;
+  assert(Buffer.byteLength(JSON.stringify(oversizedBody)) <= 64 * 1024, 'the adopted round is bounded before delivery');
+  assert(Array.isArray(oversizedBody));
+  const handoff = oversizedBody.find((block) => block.type === 'text' && block.text.startsWith('{"handoffFiles":'));
+  assert(handoff, 'the full log has a handoff');
+  const [reference] = JSON.parse(handoff.text).handoffFiles;
+  app.jobProcessor.start();
+  await waitUntil(
+    () => sdk.getUserSendStatus(root, oversizedReceipt) === 'deferred',
+    'the bounded round did not reach the transcript'
+  );
+  await app.jobProcessor.stop();
+  const oversizedTranscript = await hub.request<{ messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: root, status: 'deferred' }
+  );
+  const preview = oversizedTranscript.messages.find(({ uuid }) => uuid === oversizedReceipt)?.text;
+  assert(preview?.includes('Read the complete round with handoff.read'));
+  assert(Buffer.byteLength(preview) < 64 * 1024);
+  assert.equal(sdk.getDeliveryContent(root, oversizedReceipt)?.content instanceof Array, true);
+  assert(Buffer.byteLength(JSON.stringify(sdk.getDeliveryContent(root, oversizedReceipt)?.content)) < 64 * 1024);
+  const complete = await hub.request<{ kind: string; data: string; complete: boolean }>('operation.invoke', {
+    name: 'handoff.read', input: { reference },
+  });
+  assert.equal(complete.kind, 'read');
+  assert.equal(complete.complete, true);
+  const restored = JSON.parse(Buffer.from(complete.data, 'base64').toString());
+  assert.deepEqual(restored.find((block: { text?: string }) => block.text === oversizedText), {
+    type: 'text', text: oversizedText,
+  });
+  assert.equal(legacy.holdOnce(oversizedEntry, legacySubject), false);
+  (evidence.checks as unknown[]).push({
+    name: 'oversized adopted progress is bounded before mailbox and SDK persistence',
+    oversizedReceipt, previewBytes: Buffer.byteLength(preview), handoffBytes: reference.byteLength,
+  });
+
+  const cancelledText = 'Cancelled progress must not reach the former session.';
+  const cancelledId = 'cancelled-legacy-progress';
+  assert(legacy.hold(createMailboxEntry({
+    to: formerEntry.to,
+    origin: formerEntry.origin,
+    messageUuid: cancelledId,
+    message: { type: 'user', parent_tool_use_id: null, message: { content: cancelledText } },
+  })));
+  const cancelled = await app.db.gateway.run(sdkDeliveryTeardown, { sessionId: formerNeo });
+  assert(cancelled.deleted.some((row) => JSON.parse(row.payload).messageUuid === cancelledId));
+  clock += 31 * 60_000;
+  await service.sweepPacks();
+  assert.equal(
+    jobs.listJobs({ queue: 'mailbox' }).filter(({ payload }) => JSON.stringify(payload).includes(cancelledText)).length,
+    0
+  );
+  (evidence.checks as unknown[]).push({ name: 'cancelled legacy progress never joins a round', cancelledId });
+
+  const activeText = 'Active Neo still gets this update when legacy discovery fails.';
+  await service.attend({
+    kind: 'todo.wait_ended', subject: { type: 'todo', id: 'active-progress' },
+    since: clock, facts: { text: activeText },
+  });
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(JSON.stringify({ status: 'idle' }), root);
+  failLegacyRead = true;
+  try {
+    await service.sweepPacks();
+  } finally {
+    failLegacyRead = false;
+  }
+  assert.equal(legacyReadFailures, 1);
+  assert.equal(mailbox().filter((text) => text.includes(activeText)).length, 1);
+  (evidence.checks as unknown[]).push({ name: 'active round still delivers after legacy discovery fails', legacyReadFailures });
+
+  const round = service['attentionRound'];
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(JSON.stringify({ status: 'idle' }), formerNeo);
+  const holdFormerProgress = (id: string, text: string) => {
+    assert(legacy.holdOnce(createMailboxEntry({
+      to: formerEntry.to, origin: formerEntry.origin, messageUuid: id,
+      message: { type: 'user', parent_tool_use_id: null, message: { content: text } },
+    }), legacySubject));
+    return `neo-note:${legacySubject}:${id}:${formerNeo}`;
+  };
+  const coalescedKey = holdFormerProgress('coalesced-sweep', 'Former recipient progress during a turn settlement.');
+  await Promise.all([round.trigger('sweep'), round.trigger('p1'), round.trigger('settled')]);
+  const coalescedRound = jobs.submissionReceipt(coalescedKey, 'v1');
+  assert(typeof coalescedRound === 'string', 'an overlapping sweep still reaches the former recipient');
+  (evidence.checks as unknown[]).push({ name: 'settlement and P1 preserve former-session sweep', coalescedRound });
+
+  const staleId = 'stale-legacy-plan';
+  const staleText = 'Former recipient progress before replacement.';
+  const freshText = 'Former recipient progress after replacement.';
+  const staleKey = holdFormerProgress(staleId, staleText);
+  const staleJob = jobs.getLatestByPayload('neo_notes', { messageUuid: staleId });
+  assert(staleJob);
+  beforeRoundCommit = (sessionId) => {
+    if (sessionId !== formerNeo) return;
+    beforeRoundCommit = undefined;
+    db.prepare("UPDATE job_queue SET payload = json_set(payload, '$.message.message.content', ?) WHERE id = ?")
+      .run(freshText, staleJob.id);
+    void round.trigger('settled');
+  };
+  await round.trigger('sweep');
+  const retriedRound = jobs.submissionReceipt(staleKey, 'v1');
+  assert(typeof retriedRound === 'string', 'a pending settlement does not suppress retrying a stale former-session round');
+  const formerJobs = jobs.listActiveByPayload('mailbox', { 'to.sessionId': formerNeo });
+  assert.equal(formerJobs.filter(({ payload }) => JSON.stringify(payload).includes(freshText)).length, 1);
+  assert(formerJobs.every(({ payload }) => !JSON.stringify(payload).includes(staleText)));
+  (evidence.checks as unknown[]).push({ name: 'settlement preserves stale former-session retry', retriedRound });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);

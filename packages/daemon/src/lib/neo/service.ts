@@ -44,7 +44,6 @@ import {
   neoWakeQueueWrite,
   readHeldNeoNotes,
 } from '../../storage/repositories/neo-wake-queue-repository.ts';
-import { sdkNeoWakeQueue } from '../../storage/repositories/sdk-message-transactions.ts';
 import { createMailboxEntry } from '../mailbox/entry.ts';
 import { sessionEventSubmission } from '../external-events/session-event-delivery.ts';
 import { neoFrontDeliveryWrites } from '../../storage/repositories/neo-front-input-worker.ts';
@@ -497,8 +496,8 @@ export class NeoService {
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
       busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
-      held: (id) =>
-        readHeldNeoNotes(attentionDb, id).map((row) => ({
+      held: (id, legacyOnly) =>
+        readHeldNeoNotes(attentionDb, id, legacyOnly).map((row) => ({
           ...row,
           covered: covered(row.subject),
         })),
@@ -2060,7 +2059,6 @@ export class NeoService {
       this.log.warn('Could not read attached Desktop links', error)
     );
     await this.deliverQuestionAnswers();
-    await this.db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue, { flush: Date.now() });
     await runLagPhase('neo:driver:todo_refresh', () =>
       this.todoRunner.refresh((message, error) => this.log.warn(message, error))
     );

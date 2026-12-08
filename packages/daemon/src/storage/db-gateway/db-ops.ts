@@ -122,6 +122,7 @@ import {
 import {
   neoAttentionCommitRound,
   neoAttentionTold,
+  neoAttentionLegacySessions,
 } from '../repositories/neo-attention-round-write.ts';
 import { neoWakeQueueWrite } from '../repositories/neo-wake-queue-repository.ts';
 import { externalEventSweeps } from '../repositories/space-external-event-sweep-repository.ts';
@@ -343,6 +344,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoTurnMarkTold,
     neoTurnTold,
     neoAttentionTold,
+    neoAttentionLegacySessions,
     neoUnresolvedHumanInputs,
     workCleanupReads,
     workCleanupWrites,

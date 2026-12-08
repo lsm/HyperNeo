@@ -7,7 +7,10 @@ import { planNeoRound } from '../../../../src/lib/neo/attention/round-plan.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { neoAttentionCommitRound } from '../../../../src/storage/repositories/neo-attention-round-write.ts';
-import { NeoWakeQueueRepository } from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
+import {
+  NeoWakeQueueRepository,
+  readHeldNeoNotes,
+} from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -85,6 +88,45 @@ describe('neo.attention.commitRound', () => {
     planNeoRound(rows, scanned, [], { busy: false, settled: true }, now);
   const mailbox = () => jobs.listActiveByPayload('mailbox', { 'to.sessionId': sessionId });
   const told = () => db.prepare('SELECT * FROM neo_turn_told').all();
+
+  it('adopts a level-less note once with its full text and image', async () => {
+    const text = `${'x'.repeat(5_000)} Legacy text beyond the preview.`;
+    const image = {
+      type: 'image' as const,
+      source: { type: 'base64' as const, media_type: 'image/png' as const, data: 'aW1hZ2U=' },
+    };
+    const entry = createMailboxEntry({
+      to: { kind: 'session', sessionId },
+      origin: 'session:worker',
+      messageUuid: 'original-progress',
+      message: {
+        type: 'user',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text }, image] },
+      },
+    });
+    const queue = new NeoWakeQueueRepository(db);
+    queue.holdOnce(entry, 'legacy.progress');
+    const plan = planNeoRound(
+      readHeldNeoNotes(db, sessionId).map((row) => ({ ...row, covered: false })),
+      [],
+      [],
+      { busy: true, settled: true },
+      now
+    );
+    expect(plan.message?.text).toContain('## P2 · Progress');
+    expect(plan.message?.text).toContain('original-progress');
+    expect(await commit(plan)).toMatchObject({ kind: 'enqueued' });
+    expect(mailbox()).toHaveLength(1);
+    expect(mailbox()[0]?.payload).toMatchObject({
+      message: { message: { content: expect.arrayContaining([{ type: 'text', text }, image]) } },
+    });
+    expect(jobs.submissionReceipt('neo-note:legacy.progress:original-progress:neo', 'v1')).toBe(
+      plan.message?.uuid
+    );
+    expect(queue.holdOnce(entry, 'legacy.progress')).toBe(false);
+    expect(readHeldNeoNotes(db, sessionId)).toEqual([]);
+  });
 
   it('delivers one message and records held, producer and episode receipts on concurrent replay', async () => {
     const row = hold('First worker update');

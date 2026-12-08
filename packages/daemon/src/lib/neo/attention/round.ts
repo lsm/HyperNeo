@@ -1,7 +1,11 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
+import { getDataDir } from '../../data-dir.ts';
+import { NEO_BATCH_INLINE_LIMIT } from '../../handoffs/bound-delivery.ts';
+import { publishTextHandoff } from '../../handoffs/publish-text.ts';
 import {
   neoAttentionCommitRound,
+  neoAttentionLegacySessions,
   neoAttentionTold,
 } from '../../../storage/repositories/neo-attention-round-write.ts';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
@@ -28,7 +32,7 @@ type Facts = {
   held: HeldNeoAttention[];
   attentionHistory: NeoRoundTold[];
 };
-type Target = { sessionId: string; busy: boolean };
+type Target = { sessionId: string; busy: boolean; legacyOnly: boolean };
 type Kind = 'sweep' | 'settled' | 'p1';
 
 const INACTIVE_HISTORY_RETENTION = 48 * 60 * 60_000;
@@ -113,6 +117,34 @@ function planRoundCards({ entries, stalls, steps, history, attentionHistory }: F
   return { due, lastTold };
 }
 
+async function boundLegacyRound(
+  selection: ReturnType<typeof planSteps>,
+  { sessionId }: Target
+): Promise<ReturnType<typeof planSteps>> {
+  const { plan } = selection;
+  const { message } = plan;
+  if (!message?.legacyNotes || !message.content) return selection;
+  const body = JSON.stringify(message.content);
+  if (Buffer.byteLength(body) <= NEO_BATCH_INLINE_LIMIT) return selection;
+  const reference = await publishTextHandoff(getDataDir(), sessionId, body);
+  return {
+    ...selection,
+    plan: {
+      ...plan,
+      message: {
+        ...message,
+        content: [
+          {
+            type: 'text',
+            text: `${message.text}\n\nRead the complete round with handoff.read before acting.`,
+          },
+          { type: 'text', text: JSON.stringify({ handoffFiles: [reference] }) },
+        ],
+      },
+    },
+  };
+}
+
 export function createNeoAttentionRound(deps: {
   sessions: NeoTodoSessionRepository;
   packs(): readonly NeoPack[];
@@ -121,7 +153,7 @@ export function createNeoAttentionRound(deps: {
   messages(now: number): Promise<NeoTurnEntry[]>;
   session(): string | undefined;
   busy(sessionId: string): boolean;
-  held(sessionId: string): HeldNeoAttention[];
+  held(sessionId: string, legacyOnly: boolean): HeldNeoAttention[];
   runDbOp: RunDbOp;
   now(): number;
   failed(error: unknown): void;
@@ -133,8 +165,14 @@ export function createNeoAttentionRound(deps: {
   const round = (superpipe({})('neo.attention.round') as PipelineAPI)
     .input(['settled', 'now', 'target', 'snapshot'])
     .pipe(
-      async (now: number, { sessionId }: Target, snapshot?: NeoStepSnapshot) => {
-        const held = deps.held(sessionId);
+      async (
+        now: number,
+        { sessionId, legacyOnly }: Target,
+        snapshot?: NeoStepSnapshot
+      ): Promise<Facts> => {
+        const held = deps.held(sessionId, legacyOnly);
+        if (legacyOnly)
+          return { held, entries: [], stalls: [], steps: [], history: [], attentionHistory: [] };
         const [{ facts, steps }, history, messages] = await Promise.all([
           snapshot ?? readSteps(now),
           deps.turns.told(),
@@ -161,6 +199,7 @@ export function createNeoAttentionRound(deps: {
       'facts'
     )
     .pipe(planSteps, ['facts', 'target', 'settled', 'now'], 'plan')
+    .pipe(boundLegacyRound, ['plan', 'target'], 'plan')
     .pipe(planRoundCards, ['facts', 'now'], 'cards')
     .pipe(
       async (
@@ -191,25 +230,42 @@ export function createNeoAttentionRound(deps: {
     snapshot?: NeoStepSnapshot
   ) => Promise<ReturnType<typeof neoAttentionCommitRound.run> | undefined>;
 
-  let pending: Kind | undefined;
+  let pending: { settled: boolean; sweep: boolean } | undefined;
   let running: Promise<void> | undefined;
+  function queueRound(settled: boolean, sweep: boolean) {
+    pending ??= { settled: false, sweep: false };
+    pending.settled ||= settled;
+    pending.sweep ||= sweep;
+  }
+
   async function drain(sweep?: NeoStepSnapshot) {
     try {
       while (pending) {
-        const settled = pending === 'settled';
+        const { settled, sweep: scanLegacy } = pending;
         pending = undefined;
         const snapshot = settled ? undefined : sweep;
         sweep = undefined;
         const sessionId = deps.session();
-        if (sessionId) {
+        const targets = sessionId ? [sessionId] : [];
+        if (scanLegacy) {
+          const legacySessions = await deps
+            .runDbOp(neoAttentionLegacySessions, null)
+            .catch((error) => {
+              deps.failed(error);
+              return [];
+            });
+          targets.push(...legacySessions.filter((id) => id !== sessionId));
+        }
+        for (const targetId of targets) {
+          const legacyOnly = targetId !== sessionId;
+          const targetSettled = settled && !legacyOnly;
           const result = await round(
-            settled,
+            targetSettled,
             deps.now(),
-            { sessionId, busy: deps.busy(sessionId) },
-            snapshot
+            { sessionId: targetId, busy: deps.busy(targetId), legacyOnly },
+            legacyOnly ? undefined : snapshot
           ).catch(deps.failed);
-          if (result?.kind === 'stale' && pending !== 'settled')
-            pending = settled ? 'settled' : 'sweep';
+          if (result?.kind === 'stale') queueRound(targetSettled, !targetSettled);
         }
       }
     } finally {
@@ -218,7 +274,7 @@ export function createNeoAttentionRound(deps: {
   }
   return {
     trigger: (trigger: Kind, snapshot?: NeoStepSnapshot) => {
-      if (pending !== 'settled') pending = trigger;
+      queueRound(trigger === 'settled', trigger === 'sweep');
       running ??= Promise.resolve().then(() => drain(snapshot));
       return running;
     },
