@@ -65,6 +65,7 @@ let currentBundle = chrome;
 let duplicateTarget = false;
 let truncated = false;
 let beforeReadReply: (() => void) | undefined;
+let beforeEffectReply: (() => void) | undefined;
 function snapshotReply(locate: boolean) {
   const targetRow = { ...row, label: currentTarget, value: currentDraft, walk_order: locate ? 2 : 3, element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
   return {
@@ -95,6 +96,7 @@ const host = createServer((socket) => {
       return;
     }
     if (read.tool === 'get_window_state') beforeReadReply?.();
+    else if (read.approvedCard) beforeEffectReply?.();
     socket.end(JSON.stringify({ ok: true, result: {
       call_id: read.callId, bundle_id: currentBundle, class: 'observe',
       decision: hostRefusal ? 'refused' : 'allowed', reason: hostRefusal, dispatched: !hostRefusal,
@@ -253,6 +255,12 @@ try {
     }
     const persisted = await rpc('neo.question.get', { questionId: card.id });
     assert.equal(persisted.question.state, 'open');
+    const answerWakes = () => app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
+      'to.sessionId': neo,
+      messageUuid: `neo-question:${card.id}`,
+    });
+    let wakesDuringEffect: number | undefined;
+    beforeEffectReply = () => { wakesDuringEffect = answerWakes().length; };
     const openMatter = await rpc('neo.matter.read', { questionId: card.id });
     assert(openMatter.ok, JSON.stringify(openMatter));
     assert.deepEqual(openMatter.entry.questions.find((item: { id: string }) => item.id === card.id).action, { ...proposed, snapshot });
@@ -285,6 +293,8 @@ try {
       await rpc('neo.question.answer', { questionId: card.id, answer: ['Approve'] });
     }
     const answered = await rpc('neo.question.get', { questionId: card.id });
+    assert.equal(wakesDuringEffect, 0, 'Neo must not wake while the desktop effect is pending');
+    assert.equal(answerWakes().length, 1, 'Neo wakes once after the outcome is recorded');
     assert.deepEqual(answered.question.answer, ['Approve']);
     assert.equal(answered.answeredByHuman, true);
     const answeredAsk = await rpc('neo.matter.read', { questionId: card.id });

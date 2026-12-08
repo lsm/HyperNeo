@@ -2082,9 +2082,9 @@ if CommandLine.arguments.count == 2 {
                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                     if line.startswith(f'call {tool} ')]
 
-        def click(x, y):
+        def click(x, y, **params):
             reply = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': x, 'y': y},
-                                  workDir=str(self.work))['result']
+                                  workDir=str(self.work), **params)['result']
             self.assertTrue(reply['dispatched'], reply)
             return calls('click')[-1]
 
@@ -2096,11 +2096,14 @@ if CommandLine.arguments.count == 2 {
                       workDir=str(self.work))
         self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'element_token': 's00000009:4',
                                            'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        self.assertEqual(click(400, 230, approvedCard='test-approval'),
+                         {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                          'delivery_mode': 'background'})
         self.assertEqual(click(400, 300), {'pid': pid, 'window_id': window, 'x': 400, 'y': 300,
                                            'delivery_mode': 'background'})
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
-        print('near_miss=pressed_by_token far_click=unchanged')
+        print('near_miss=pressed_by_token approved_click=unchanged far_click=unchanged aim_reads=2')
 
     def test_a_click_on_a_control_or_field_sends_no_pointer_events(self):
         pid = finder()
