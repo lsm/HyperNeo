@@ -29,6 +29,7 @@ export function planRequestReplyRoute(
     input: {
       sessionId: reply.to,
       idempotencyKey,
+      ...((remote?.sessionId ?? reply.to).startsWith('neo:') ? { kind: 'done' } : {}),
       message: { type: 'user', message: { content: reply.text }, parent_tool_use_id: null },
     },
   };

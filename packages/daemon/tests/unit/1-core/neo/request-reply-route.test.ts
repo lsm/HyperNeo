@@ -41,6 +41,19 @@ describe('planRequestReplyRoute', () => {
     });
   });
 
+  test('marks a reply to a Neo on another daemon as a done report', () => {
+    const to = 'daemon:peer::session:neo:requester';
+    expect(planRequestReplyRoute({ ...reply, to }, false)).toEqual({
+      verb: 'message.send',
+      input: {
+        sessionId: to,
+        idempotencyKey,
+        kind: 'done',
+        message: { type: 'user', message: { content: reply.text }, parent_tool_use_id: null },
+      },
+    });
+  });
+
   test('routes a non-Claude adapter address through message.send', () => {
     const to = 'codex-desktop:thread';
     expect(planRequestReplyRoute({ ...reply, to }, false)).toEqual({
