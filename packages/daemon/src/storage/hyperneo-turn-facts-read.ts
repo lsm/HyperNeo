@@ -15,6 +15,7 @@ type Terminal = {
   ended: string | null;
 };
 type Input = { id: string; timestamp: string };
+type Assistant = { body: string | null; parent: string | null };
 
 export const readTurnUrls = (bodies: readonly string[]) => [
   ...new Set(
@@ -28,7 +29,8 @@ function planTurnFact(
   from: Position,
   terminal: Terminal,
   inputs: readonly Input[],
-  bodies: readonly (string | null)[]
+  bodies: readonly (string | null)[],
+  assistants: readonly Assistant[]
 ): WorkTurnFact {
   const endedAt = Date.parse(terminal.timestamp);
   const firstInput = inputs[0] ? Date.parse(inputs[0].timestamp) : null;
@@ -37,6 +39,18 @@ function planTurnFact(
     consumed: terminal.consumed ?? from.consumed,
     at: endedAt,
   };
+  const complete = bodies.every((body) => !!body);
+  const usage = new ClaudeTurnUsage();
+  for (const { body, parent } of assistants) {
+    let message: unknown;
+    try {
+      message = body ? (JSON.parse(body) as { message?: unknown } | null)?.message : undefined;
+    } catch {
+      message = undefined;
+    }
+    usage.observe(message, parent !== null);
+  }
+  const totals = usage.finish(complete);
   return {
     id: terminal.id,
     startedAt: Math.max(from.at ?? 0, firstInput ?? 0) || endedAt,
@@ -45,8 +59,9 @@ function planTurnFact(
     inputs: inputs.map((input) => input.id),
     urls: readTurnUrls(bodies.flatMap((body) => body ?? [])),
     finalUrls: readTurnUrls([bodies.at(-1) ?? '']),
-    complete: bodies.every((body) => !!body),
+    complete,
     cursor: JSON.stringify(position),
+    ...(totals ? { usage: totals } : {}),
   };
 }
 
@@ -69,6 +84,10 @@ export function readHyperneoTurnFacts(
   const outputs = db.prepare(`SELECT ${sdkMessageBodyAt('sdk_messages.rowid')} AS body
     FROM sdk_messages WHERE session_id = ? AND seq > ? AND seq <= ? AND (seq = ?
       OR (message_type = 'user' AND first_block_type = 'tool_result')) ORDER BY seq`);
+  const assistants = db.prepare(`SELECT ${sdkMessageBodyAt('sdk_messages.rowid')} AS body,
+    parent_tool_use_id AS parent FROM sdk_messages
+    WHERE session_id = ? AND seq > ? AND seq < ? AND message_type = 'assistant'
+    AND COALESCE(internal_compaction_turn, 0) = 0 ORDER BY seq`);
   return terminals.map((terminal) => {
     const consumed = terminal.consumed ?? from.consumed;
     const fact = planTurnFact(
@@ -77,9 +96,11 @@ export function readHyperneoTurnFacts(
       inputs.all(sessionId, from.consumed, consumed) as Input[],
       (
         outputs.all(sessionId, from.seq, terminal.seq, terminal.seq) as { body: string | null }[]
-      ).map((row) => row.body)
+      ).map((row) => row.body),
+      assistants.all(sessionId, from.seq, terminal.seq) as Assistant[]
     );
     from = JSON.parse(fact.cursor);
     return fact;
   });
 }
+import { ClaudeTurnUsage } from '../lib/drivers/claude-turn-usage.ts';
