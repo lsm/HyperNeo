@@ -80,7 +80,7 @@ export function holdNeoWorkerReport(
   const text = renderNeoAttention(event, NEO_ATTENTION_KINDS);
   const messageId = neoDerivedId(key);
   const content = wrapSessionContent(
-    input.media.length ? [{ type: 'text', text }, ...input.media] : text,
+    input.media.length ? [{ type: 'text', text: text || 'Worker report' }, ...input.media] : text,
     { sessionId: input.sender, name: null, ask: input.ask }
   ) as MailboxMessage['message']['content'];
   const entry = createMailboxEntry({

@@ -18,7 +18,9 @@ cannot choose the attributed worker or open a human card.
 Repeats return the original worker receipts before and after Neo consumes the
 round, and the worker conversation records the original report and kind.
 A second question is retried after a simulated undelivered round. It receives
-a replacement admission and keeps that receipt on another retry.
+a replacement admission and keeps that receipt on another retry. An image-only
+blocker is accepted, reuses its receipt on retry and carries the original image
+into its round.
 
 Keep `observed.json`, the model request files, `cleanup.json` and `proof.log`.
 The helper disables external registry servers, SDK tool search and the SDK
