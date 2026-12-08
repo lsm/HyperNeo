@@ -223,6 +223,113 @@
         }
       ]
     },
+    "neo.working": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "working": {
+          "items": {
+            "properties": {
+              "modelHold": {
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "enum": [
+                      "network",
+                      "login",
+                      "limit",
+                      "overloaded"
+                    ],
+                    "type": "string"
+                  },
+                  "resetAt": {
+                    "type": "number"
+                  },
+                  "since": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "reason",
+                  "since"
+                ],
+                "type": "object"
+              },
+              "projectId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "role": {
+                "enum": [
+                  "neo",
+                  "front"
+                ],
+                "type": "string"
+              },
+              "sessionId": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "queued",
+                  "processing",
+                  "rate_limit_cooldown"
+                ],
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "worker": {
+                "properties": {
+                  "adapter": {
+                    "type": "string"
+                  },
+                  "daemon": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "adapter",
+                  "name",
+                  "label"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "sessionId",
+              "projectId",
+              "title",
+              "status"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "working"
+      ],
+      "type": "object"
+    },
     "state.session": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {

@@ -232,7 +232,7 @@ describe('neo.session.track', () => {
       const result = await invokeOperation(
         createOperationRegistry(createNeoOperations(service)),
         'neo.matter.doneTodos',
-        { askId: ask.id },
+        { matterId: ask.id },
         { source: 'rpc', principal: 'local' }
       );
       expect(result).toMatchObject({

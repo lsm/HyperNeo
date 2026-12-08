@@ -25,7 +25,7 @@ import {
   NeoConversationWakeRepository,
   NeoConversationWakeSchema,
 } from '../../storage/repositories/neo-conversation-wake-repository.ts';
-import { readNeoWorking } from './working.ts';
+import { NeoWorkingSessionSchema, readNeoWorking } from './working.ts';
 import { hostname } from 'node:os';
 import { isNeoPlumbingFolder, neoProjectFolders } from './project-mirror.ts';
 import { neoFolderPath } from './folder.ts';
@@ -202,27 +202,7 @@ const SnapshotOk = z.object({
     )
     .optional(),
   omitted: z.object({ asks: z.number().int().optional() }).optional(),
-  working: z
-    .array(
-      z.object({
-        sessionId: z.string(),
-        worker: WorkerIdentitySchema.optional(),
-        projectId: z.string().nullable(),
-        title: z.string(),
-        status: z.enum(['queued', 'processing', 'rate_limit_cooldown']),
-        role: z.enum(['neo', 'front']).optional(),
-        modelHold: z
-          .object({
-            provider: z.string(),
-            reason: z.enum(['network', 'login', 'limit', 'overloaded']),
-            since: z.number(),
-            resetAt: z.number().optional(),
-          })
-          .optional(),
-      })
-    )
-    .max(100)
-    .optional(),
+  working: z.array(NeoWorkingSessionSchema).max(100).optional(),
   packPreferences: z.array(PackSettingSchema).optional(),
   preferences: z
     .object({

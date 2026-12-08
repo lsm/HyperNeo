@@ -64,6 +64,17 @@ hub.registerTransport(transport);
   await app.db.createSession({ id: sessionId, title: 'Public payload fixture', workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { model: 'claude-haiku-4-5', provider: 'anthropic', queryMode: 'manual', thinkingLevel: 'medium' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId, kind: 'neo', projectId: null });
   await transport.initialize();
+  const held = {
+    status: 'rate_limit_cooldown' as const, reason: 'limit' as const,
+    since: 123, retryAt: 456, retryCount: 1, maxRetries: 3,
+  };
+  app.db.getDatabase().prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
+    .run(JSON.stringify(held), sessionId);
+  await app.internalEventBus.publish('session.updated', { sessionId, processingState: held });
+  await wait(() => (frames['neo.working'] ?? []).some((frame) =>
+    CLIENT_EVENT_SCHEMAS['neo.working'].parse(frame).working.some((entry) =>
+      entry.sessionId === sessionId && entry.status === held.status && entry.modelHold?.resetAt === held.retryAt)),
+  'Neo working state with a model hold arrives');
   await hub.request('channel.join', { channel: 'session:conv:public-event-fixture' });
   await app.stateManager.broadcastSessionStateChange('conv:public-event-fixture');
   await hub.request('channel.join', { channel: `session:${sessionId}` });
@@ -123,7 +134,7 @@ hub.registerTransport(transport);
   evidence.realWebSocket = true;
   evidence.validatedFrames = Object.fromEntries(Object.entries(frames).map(([name, values]) => [name, values.length]));
   evidence.speechVariants = [...new Set(speechTypes())].sort();
-  evidence.producers = ['real message subscription and repository mutation', 'settings RPC and session projection', 'MCP publication notification', 'speech RPC/MCP with local audio success/failure', 'voice RPC with local ASR'];
+  evidence.producers = ['real message subscription and repository mutation', 'settings RPC and session projection', 'MCP publication notification', 'Neo working state from a session update', 'speech RPC/MCP with local audio success/failure', 'voice RPC with local ASR'];
   evidence.limitations = ['Synthetic data and local audio/ASR; no physical phone or production GPU.', 'Query-specific row contents and additional state metadata remain open.'];
 } finally {
   let cleaned = false;
