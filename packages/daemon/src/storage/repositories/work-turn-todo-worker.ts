@@ -55,11 +55,11 @@ export function readTurnTodoFacts(db: Database, ref: WorkRef): TurnTodoFacts {
   const compactions = ref.daemon
     ? []
     : (db
-        .prepare(`SELECT todo_id AS todoId, json_extract(value_json, '$.turnId') AS turnId
-          FROM pack_facts WHERE pack = 'core' AND key = 'worker_reuse'
-            AND json_extract(value_json, '$.worker.adapter') = ? AND json_extract(value_json, '$.worker.id') = ?
-            AND json_extract(value_json, '$.worker.daemon') IS NULL
-            AND json_type(value_json, '$.turnId') = 'text'`)
+        .prepare(`SELECT f.todo_id AS todoId, json_extract(c.value, '$.turnId') AS turnId
+          FROM pack_facts f, json_each(f.value_json, '$.compactions') c
+          WHERE f.pack = 'core' AND f.key = 'worker_reuse'
+            AND json_extract(c.value, '$.worker.adapter') = ? AND json_extract(c.value, '$.worker.id') = ?
+            AND json_extract(c.value, '$.worker.daemon') IS NULL`)
         .all(ref.adapter, ref.id) as { todoId: string; turnId: string }[]);
   for (const { todoId, turnId } of compactions)
     if (!keys[turnId]?.includes(todoId)) (keys[turnId] ??= []).push(todoId);

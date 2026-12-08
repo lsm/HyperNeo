@@ -280,6 +280,19 @@ describe('work.start reuse gives a compaction turn to its todo', () => {
     expect(await h.accountWorkers('second')).toContainEqual(h.idle);
   });
 
+  test('a later reuse decision for the same todo keeps the compaction turn', async () => {
+    const h = setup(delivered);
+    const other = { adapter: 'claude-desktop', id: 'w-other' };
+    h.sessions.recordWorkerReuse('first', {
+      worker: h.idle,
+      result: 'compacted',
+      turnId: 'compaction-turn',
+    });
+    h.sessions.recordWorkerReuse('first', { worker: other, result: 'fresh', reason: 'released' });
+    expect(readTurnTodoFacts(h.db, h.idle).keys['compaction-turn']).toEqual(['first']);
+    expect(await h.accountWorkers('first')).toContainEqual(h.idle);
+  });
+
   test('a compaction fact naming another worker adds nothing to this worker', async () => {
     const h = setup(delivered);
     const other = { adapter: 'claude-desktop', id: 'w-other' };

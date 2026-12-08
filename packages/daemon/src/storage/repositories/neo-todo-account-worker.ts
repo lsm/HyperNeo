@@ -28,9 +28,9 @@ function todoAccountFacts(db: Database, { since, until }: Interval) {
   const deliveries = new WorkDeliveryInputRepository(db);
   const reached = db.prepare(`SELECT adapter, id, NULL AS daemon FROM work_started_sessions
     WHERE todo_id = ?1 UNION SELECT adapter, id, daemon FROM work_adoptions WHERE todo_id = ?1
-    UNION SELECT json_extract(value_json, '$.worker.adapter'), json_extract(value_json, '$.worker.id'),
-      NULL FROM pack_facts WHERE todo_id = ?1 AND pack = 'core' AND key = 'worker_reuse'
-        AND json_type(value_json, '$.turnId') = 'text'`);
+    UNION SELECT json_extract(c.value, '$.worker.adapter'), json_extract(c.value, '$.worker.id'), NULL
+      FROM pack_facts f, json_each(f.value_json, '$.compactions') c
+      WHERE f.todo_id = ?1 AND f.pack = 'core' AND f.key = 'worker_reuse'`);
   const identities = db.prepare(`SELECT adapter, id, model, effort FROM neo_todo_roles
     WHERE todo_id = ? ORDER BY at, rowid`);
   const questions = db.prepare(
