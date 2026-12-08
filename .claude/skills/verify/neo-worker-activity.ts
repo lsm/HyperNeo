@@ -241,7 +241,7 @@ try {
   if (!reads.some((read) => read.marks === true)) {
     await once(markReads, 'read', { signal: AbortSignal.timeout(12000) });
   }
-  await session.screenshot({ path: join(evidence, 'session-activity.png') });
+  await session.getByTestId('chat-container').waitFor({ timeout: 12000 });
 
   await session.evaluate(() => {
     const output = document.createElement('output');
@@ -258,6 +258,7 @@ try {
   app.reactiveDb.notifyChange('activity_marks');
   const mark = session.getByText(`Desktop changed for ${worker}`, { exact: true });
   await mark.waitFor({ timeout: 12000 });
+  await session.screenshot({ path: join(evidence, 'session-activity.png') });
   observed.sessionActivityReads = reads.length;
   observed.sessionMark = await mark.innerText();
   observed.passed = true;
