@@ -1,5 +1,10 @@
 # Durable batch store survives a daemon writer round trip
 
+This journey applies to revisions before attention rounds adopted level-less
+notes. On current revisions use the [attention sweep journey](neo-attention-sweep.md)
+to verify upgrade receipts and the [commit journey](neo-attention-round-commit.md)
+to verify replay through the daemon writer.
+
 Use the in-process RPC setup in SKILL.md with
 `PROOF=.claude/skills/verify/neo-batch-store.ts`. No HTTP model mock is used, so
 omit the 8000/8001 preflight loop and the proxy flag. The helper owns its ephemeral

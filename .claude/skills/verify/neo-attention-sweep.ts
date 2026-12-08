@@ -7,6 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages/daemon/src/lib/internal-event-bus.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
+import { enqueueMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/enqueue.ts';
 import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
@@ -426,6 +427,7 @@ try {
   assert(escalated[0]!.text.includes(new Date(restartedAt + 4 * HOUR).toISOString()));
   (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, card: escalated[0]!.text });
 
+  clock = realNow();
   const legacyId = 'legacy-progress';
   const legacySubject = 'ask.idle:synthetic-upgrade';
   const legacyText = 'An upgrade must preserve this queued progress note.';
@@ -440,18 +442,88 @@ try {
   const legacyKey = `neo-note:${legacySubject}:${legacyId}:${root}`;
   const jobs = app.db.getJobQueueRepo();
   assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true);
-  const beforeUpgrade = mailbox().length;
+  const notes = () => jobs.listActiveByPayload('neo_notes', { 'to.sessionId': root }, ['pending']);
+  const original = notes().find(({ payload }) => payload.messageUuid === legacyId);
+  assert(original);
+  const human = '  Keep every human word.\n  ';
+  const humanId = crypto.randomUUID();
+  assert.equal((await hub.request<{ ok: boolean }>('operation.invoke', {
+    name: 'neo.message.send', input: { sessionId: root, requestId: humanId, content: human },
+  })).ok, true);
+  const humanContent = app.db.getSDKMessageRepo().getDeliveryContent(root, humanId)?.content;
+  assert(Array.isArray(humanContent));
+  assert(humanContent.some((block) => block.type === 'text' && block.text === human));
+  assert(!JSON.stringify(humanContent).includes(legacyText));
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'human intake leaves the note pending');
+  db.prepare("UPDATE job_queue SET status = 'completed' WHERE queue = 'mailbox' AND status = 'pending'").run();
+  for (const [messageUuid, text, wake] of [
+    ['new-progress', 'New ordinary mailbox progress.', false],
+    ['direct-wake', 'A wake already enqueued before the upgrade.', true],
+  ] as const) {
+    const entry = createMailboxEntry({
+      to: legacyEntry.to,
+      origin: legacyEntry.origin,
+      messageUuid,
+      deliveryMode: 'defer',
+      message: { type: 'user', parent_tool_use_id: null, neoWakeEvent: wake, message: { content: text } },
+    });
+    assert.equal(enqueueMailboxEntry(jobs, entry).kind, 'enqueued');
+  }
+  const sdk = app.db.getSDKMessageRepo();
+  const waitUntil = async (ready: () => boolean, scenario: string) => {
+    const until = performance.now() + 10_000;
+    while (!ready()) {
+      assert(performance.now() < until, scenario);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  };
+  app.jobProcessor.start();
+  await waitUntil(
+    () => notes().some(({ payload }) => payload.messageUuid === 'new-progress'),
+    'ordinary mailbox progress did not join the held queue'
+  );
+  await waitUntil(
+    () => sdk.getUserSendStatus(root, 'direct-wake') === 'deferred',
+    'standalone wake did not reach the deferred transcript'
+  );
+  await app.jobProcessor.stop();
+  assert.equal(sdk.getDeliveryContent(root, 'direct-wake')?.content, 'A wake already enqueued before the upgrade.');
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'a standalone wake leaves the note pending');
+  clock += 16 * 60_000;
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'processing', messageId: 'upgrade-turn', phase: 'thinking' }), root
+  );
+  await service.refreshDriverWork();
   await service.sweepPacks();
-  const adopted = mailbox().slice(beforeUpgrade).filter((text) => text.includes(legacyText));
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true, 'the old timer does not release the note');
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  const adopted = mailbox().filter((text) => text.includes(legacyText));
   assert.equal(adopted.length, 1, 'the round adopts pending level-less progress');
   assert.match(adopted[0]!, /## P2 · Progress/);
   assert(adopted[0]!.includes(legacyId));
+  assert(adopted[0]!.includes('New ordinary mailbox progress.'));
   const batchUuid = jobs.submissionReceipt<string>(legacyKey, 'v1');
-  assert.equal(typeof batchUuid, 'string', 'the original receipt points to the adopted round');
+  assert(typeof batchUuid === 'string', 'the original receipt points to the adopted round');
+  assert.equal(jobs.getJob(original.id)?.payload.neoBatchUuid, batchUuid);
   assert.equal(legacy.holdOnce(legacyEntry, legacySubject), false);
   await service.sweepPacks();
-  assert.equal(mailbox().slice(beforeUpgrade).filter((text) => text.includes(legacyText)).length, 1);
-  (evidence.checks as unknown[]).push({ name: 'level-less upgrade receipt', legacyId, batchUuid, adopted });
+  app.jobProcessor.start();
+  await waitUntil(
+    () => sdk.getUserSendStatus(root, batchUuid) === 'deferred',
+    'adopted round did not reach the deferred transcript'
+  );
+  await app.jobProcessor.stop();
+  const afterUpgrade = await hub.request<{ total: number; messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: root, status: 'deferred' }
+  );
+  assert.deepEqual(
+    afterUpgrade.messages.filter(({ text }) => text.includes(legacyText)).map(({ uuid, text }) => ({ uuid, text })),
+    [{ uuid: batchUuid, text: adopted[0]! }]
+  );
+  (evidence.checks as unknown[]).push({
+    name: 'level-less upgrade through direct intake, mailbox, grace and settle',
+    legacyId, batchUuid, humanId, adopted, directWake: 'direct-wake',
+  });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);

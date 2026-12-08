@@ -1,5 +1,9 @@
 # Automatic Neo wakes expose their worker batches
 
+This journey applies to revisions before attention rounds adopted level-less
+notes. On current revisions use the [attention sweep journey](neo-attention-sweep.md)
+to verify standalone wake delivery and P2 adoption.
+
 Use the shared in-process RPC setup in SKILL.md and the ephemeral-model setup in
 neo-human-worker-batch.md. Run neo-human-batch.ts with a fresh run directory and
 --automatic. It owns the daemon, model listener, synthetic HOME/data and GitHub

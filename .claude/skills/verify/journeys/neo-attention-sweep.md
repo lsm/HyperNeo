@@ -54,5 +54,13 @@ stall keeps it out of the round. Progress clears the stall and a later stall
 starts with zero prior tells. After two tells and a day with no progress, one
 human card shows when Neo was last told.
 
+The upgrade fixture seeds a level-less worker note with its original receipt.
+Human intake preserves the exact human text, and an already-enqueued wake
+arrives on its own. Ordinary mailbox progress joins the held queue. At
+sixteen minutes the busy session has neither drained the held rows through
+driver refresh nor sent them from a sweep. On turn-settled, one deferred P2
+round contains both notes. The original receipt and held row point to that
+round, and retrying the original ID yields no duplicate.
+
 This does not show the round being consumed by a model turn, the pack `waiting`
 answer on a real pull request, or status from an external driver.

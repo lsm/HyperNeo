@@ -141,19 +141,8 @@ export const sdkNeoIntake = defineDbOp({
 export const sdkNeoWakeQueue = defineDbOp({
   name: 'sdk_messages.neoWakeQueue',
   mode: 'write',
-  run: (
-    db: Database,
-    args: { prepare: [MailboxEntry, string, boolean] } | { flush: number },
-    changes: ChangeRecorder
-  ) => {
-    applySdkBodyWriteMode(db, args);
-    const deps = sdkDependencies(db, changes);
-    const queue = new NeoWakeQueueRepository(deps.db);
-    const options = { ...deps, hold: 'immediate' as const };
-    if ('prepare' in args) return queue.prepare(...args.prepare, options);
-    queue.flushDue(args.flush, options);
-    return null;
-  },
+  run: (db: Database, args: { prepare: [MailboxEntry, boolean] }) =>
+    new NeoWakeQueueRepository(db).prepare(...args.prepare),
 });
 export const sdkDeliveryTeardown = defineDbOp({
   name: 'sdk_messages.teardown',

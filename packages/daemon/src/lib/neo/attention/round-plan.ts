@@ -16,7 +16,13 @@ type Level = NeoAttentionLevel;
 
 type HeldVersion = { id: string; version: { jobId: string; payloadHash: string } };
 export type HeldNeoAttention = AttentionLine &
-  HeldVersion & { level: Level; heldAt: number; repeats?: boolean; workerReport?: boolean };
+  HeldVersion & {
+    level: Level;
+    heldAt: number;
+    repeats?: boolean;
+    workerReport?: boolean;
+    preserveText?: boolean;
+  };
 export type ScannedNeoAttention = AttentionLine & { ladder?: NeoAttentionKind['ladder'] };
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
@@ -27,6 +33,7 @@ type RoundLine = Condition & {
   timesBefore?: number;
   details?: MessageContent[];
   workerReport?: boolean;
+  preserveText?: boolean;
 };
 type RoundPlan = {
   consume: HeldVersion[];
@@ -136,7 +143,7 @@ function renderNeoRound(lines: readonly RoundLine[]) {
     const visible = clipped ? clipRoundLine(block, limit) : block;
     text += visible;
     used += bytes(visible);
-    const fullText = handoffDetails || (clipped && line.workerReport);
+    const fullText = handoffDetails || (clipped && (line.workerReport || line.preserveText));
     if (fullText || line.details?.length) {
       content.push({ type: 'text', text: text.slice(offset) });
       if (fullText) content.push({ type: 'text', text: line.text });

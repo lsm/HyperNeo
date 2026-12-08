@@ -84,13 +84,19 @@ export const heldNeoVersion = (payload: unknown) =>
 export function readHeldNeoNotes(db: Database, sessionId: string) {
   return new JobQueueRepository(db)
     .listActiveByPayload(LANE, { 'to.sessionId': sessionId }, ['pending'])
-    .flatMap((job) => {
+    .map((job) => {
       const { neoAttention, neoProducerReceipt, id, messageUuid, message } =
         job.payload as unknown as MailboxEntry & {
           neoAttention?: HeldAttention;
           neoProducerReceipt?: NeoNoteProducerReceipt;
         };
-      if (!neoAttention) return [];
+      const noteId = messageUuid ?? id;
+      const attention = neoAttention ?? {
+        kind: 'legacy.note',
+        subject: { type: 'message', id: noteId },
+        since: job.createdAt,
+        level: 2 as const,
+      };
       const body = message.message.content;
       const text =
         typeof body === 'string'
@@ -102,17 +108,16 @@ export function readHeldNeoNotes(db: Database, sessionId: string) {
       const files = neoProducerReceipt?.workerReport?.files;
       if (files?.length)
         details.unshift({ type: 'text', text: JSON.stringify({ handoffFiles: files }) });
-      return [
-        {
-          ...neoAttention,
-          id: messageUuid ?? id,
-          text,
-          ...(details.length && { details }),
-          ...(neoProducerReceipt?.workerReport && { workerReport: true }),
-          version: { jobId: job.id, payloadHash: heldNeoVersion(job.payload) },
-          heldAt: job.createdAt,
-        },
-      ];
+      return {
+        ...attention,
+        id: noteId,
+        text,
+        ...(details.length && { details }),
+        ...(!neoAttention && { preserveText: true }),
+        ...(neoProducerReceipt?.workerReport && { workerReport: true }),
+        version: { jobId: job.id, payloadHash: heldNeoVersion(job.payload) },
+        heldAt: job.createdAt,
+      };
     });
 }
 
@@ -354,29 +359,10 @@ export class NeoWakeQueueRepository {
     ];
   }
 
-  prepare(
-    entry: MailboxEntry,
-    jobId: string,
-    wake: boolean,
-    options: Omit<Parameters<NeoWakeQueueRepository['release']>[1], 'at'>
-  ): MailboxEntry | null {
-    if (entry.to.kind !== 'session') return entry;
-    return this.db.transaction(() => {
-      if (!wake) {
-        this.hold({ ...entry, messageUuid: entry.messageUuid ?? entry.id });
-        return null;
-      }
-      const job = new JobQueueRepository(this.db).getJob(jobId)!;
-      if (job.payload.neoBatchAttached) return entry;
-      this.release(entry.to.kind === 'session' ? entry.to.sessionId : '', {
-        ...options,
-        before: entry.id,
-        at: decodeUlidTimestamp(entry.id) - 1,
-        promptFollows: true,
-      });
-      new JobQueueRepository(this.db).snapshotPayload(jobId, 'neoBatchAttached', true);
-      return entry;
-    })();
+  prepare(entry: MailboxEntry, wake: boolean): MailboxEntry | null {
+    if (entry.to.kind !== 'session' || wake) return entry;
+    this.hold({ ...entry, messageUuid: entry.messageUuid ?? entry.id });
+    return null;
   }
 
   flushDue(

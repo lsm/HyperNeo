@@ -3,7 +3,6 @@ import { NeoFrontInputRepository } from './neo-front-input-worker.ts';
 import { SettingsRepository } from './settings-repository.ts';
 import type { NeoPreviewReference } from '@hyperneo/shared/types/neo-preview-context';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
-import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 import { sdkNeoIntake } from './sdk-message-transactions.ts';
 import type {
   NeoConversationAsk,
@@ -164,15 +163,6 @@ export function persistNeoIntakeTransaction(
     }
     if (new NeoFrontInputRepository(db).get(ask.conversationId, ask.requestId)?.eligible)
       return stored;
-    if (stored.created)
-      new NeoWakeQueueRepository(db).release(ask.askOrigin.sessionId, {
-        at: Date.parse(stored.ask.createdAt) - 1,
-        sdkMessageRepo,
-        jobQueue,
-        hold,
-        deferPostSaveSideEffects,
-        promptFollows: true,
-      });
     const prompt = ensurePromptInTransaction({
       db,
       sdkMessageRepo,

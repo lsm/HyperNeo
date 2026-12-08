@@ -1,5 +1,9 @@
 # Worker batches stay separate from human input
 
+This journey applies to revisions before attention rounds adopted level-less
+notes. On current revisions use the [attention sweep journey](neo-attention-sweep.md)
+to verify that human input stays separate from held progress.
+
 Follow the shared in-process RPC setup in SKILL.md with
 `PROOF=.claude/skills/verify/neo-human-batch.ts`. Build the
 web app first, and use a fresh run with its own HOME and data. The helper owns
