@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, open, rename, rm } from 'node:fs/promises';
+import { copyFile, open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import {
@@ -11,6 +11,7 @@ import {
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
 import { artifactCaptureOwner } from '../artifacts/capture-owner.ts';
+import type { ArtifactCapture } from '../artifacts/capture-store.ts';
 import { resolveStorageAdmission } from '../artifacts/resolve-operation.ts';
 import { getDataDir } from '../data-dir.ts';
 import type { UploadVideo } from '../rpc-handlers/attachment-upload-route.ts';
@@ -25,18 +26,26 @@ export const stagedVideoText = (path: string) => `Attached video: ${path}`;
 
 const missingVideo = { reason: 'An attached video is missing or invalid. Upload it again.' };
 
-export async function prepareStagedVideo(
-  db: Database,
-  staging: string,
-  requestId: string,
-  workspace: string,
-  index: number,
-  { source }: UploadVideo
-): Promise<{ value: PreparedVideo } | { reason: string }> {
-  const { sha256, media_type, name } = source;
+export function planStagedVideo(requestId: string, index: number, { source }: UploadVideo) {
   const artifactId = createHash('sha256')
     .update(JSON.stringify([requestId, index, source]))
     .digest('hex');
+  const path = `attachment-${artifactId}.${source.media_type === 'video/mp4' ? 'mp4' : 'mov'}`;
+  return { source, artifactId, path };
+}
+
+export type StagedVideo = ReturnType<typeof planStagedVideo>;
+
+async function prepareStagedVideo(
+  db: Database,
+  data: string,
+  staging: string,
+  workspace: string,
+  { source, artifactId, path }: StagedVideo,
+  capture: ArtifactCapture,
+  copies: string[]
+): Promise<{ value: PreparedVideo } | { reason: string }> {
+  const { sha256, media_type, name } = source;
   const repo = new ArtifactFileReadRepository(db);
   const previous = repo.get(artifactId);
   if (previous)
@@ -48,7 +57,6 @@ export async function prepareStagedVideo(
       },
     };
 
-  const data = getDataDir();
   const file = await open(
     join(staging, sha256),
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
@@ -65,8 +73,7 @@ export async function prepareStagedVideo(
     const head = Buffer.alloc(VIDEO_HEADER_BYTES);
     const { bytesRead } = await file.read(head, 0, head.length, 0);
     if (videoContainerType(head.subarray(0, bytesRead)) !== media_type) return missingVideo;
-    const store = await artifactCaptureOwner(db, data);
-    const captured = await store.capture(
+    const captured = await capture(
       {
         size,
         async write(snapshot) {
@@ -96,14 +103,9 @@ export async function prepareStagedVideo(
     await file.close();
   }
 
-  const path = `attachment-${artifactId}.${media_type === 'video/mp4' ? 'mp4' : 'mov'}`;
-  const temporary = join(workspace, `.${randomUUID()}.part`);
-  try {
-    await copyFile(join(data, 'artifacts', 'blobs', sha256), temporary, constants.COPYFILE_EXCL);
-    await rename(temporary, join(workspace, path));
-  } finally {
-    await rm(temporary, { force: true });
-  }
+  const destination = join(workspace, path);
+  await copyFile(join(data, 'artifacts', 'blobs', sha256), destination, constants.COPYFILE_EXCL);
+  copies.push(destination);
   return {
     value: {
       artifact: { artifactId, title: name, kind: 'video', byteLength: size },
@@ -111,4 +113,37 @@ export async function prepareStagedVideo(
       path,
     },
   };
+}
+
+export async function acceptStagedVideos<T extends { ok: boolean }>(
+  db: Database,
+  staging: string,
+  workspace: string,
+  plans: readonly StagedVideo[],
+  accept: (videos: PreparedVideo[]) => Promise<T>
+): Promise<T | { ok: false; reason: string }> {
+  const data = getDataDir();
+  const store = await artifactCaptureOwner(db, data);
+  return store.captureBatch(async (capture, retain) => {
+    const copies: string[] = [];
+    let accepted = false;
+    try {
+      const videos: PreparedVideo[] = [];
+      for (const plan of plans) {
+        const video = await prepareStagedVideo(db, data, staging, workspace, plan, capture, copies);
+        if ('reason' in video) return { ok: false, reason: video.reason };
+        videos.push(video.value);
+      }
+      const receipt = await accept(videos);
+      if (receipt.ok) {
+        accepted = true;
+        retain();
+      }
+      return receipt;
+    } finally {
+      if (!accepted) {
+        for (const path of copies) await rm(path, { force: true });
+      }
+    }
+  });
 }

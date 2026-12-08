@@ -32,7 +32,13 @@ import {
   UploadImageSchema,
   UploadVideoSchema,
 } from '../rpc-handlers/attachment-upload-route.ts';
-import { prepareStagedVideo, type PreparedVideo, stagedVideoText } from './staged-video.ts';
+import {
+  acceptStagedVideos,
+  planStagedVideo,
+  type PreparedVideo,
+  type StagedVideo,
+  stagedVideoText,
+} from './staged-video.ts';
 import { voiceDiagnostic } from '../voice/diagnostics.ts';
 import { snapshotNeoCardQuote } from './card-quote.ts';
 import { NeoReplyRefSchema } from './conversation-ask.ts';
@@ -381,43 +387,52 @@ export function requireNeoRootTarget(
     : { reason: { ok: false, reason: 'This Neo conversation is no longer available.' } };
 }
 
+type StagedVideos = { staging: string; workspace: string; plans: StagedVideo[] };
+
 async function persistNeoIntake(
   message: ReturnType<typeof neoIntakeMessage>,
   session: Target,
   db: Database,
   conversationId: string,
   liveVoice: boolean,
-  videos: PreparedVideo[]
+  staged: StagedVideos | undefined
 ): Promise<IntakeResult> {
-  const receipt = await new NeoConversationAskRepository(db.getDatabase()).acceptPrompt(
-    conversationId,
-    message,
-    session.config.queryMode === 'manual' ? 'manual' : 'immediate',
-    db.getSDKMessageRepo(),
-    db.getJobQueueRepo(),
-    videos
-  );
-  if (liveVoice && receipt.accepted && receipt.created)
+  const database = db.getDatabase();
+  async function accept(videos: PreparedVideo[]): Promise<IntakeResult> {
+    const receipt = await new NeoConversationAskRepository(database).acceptPrompt(
+      conversationId,
+      message,
+      session.config.queryMode === 'manual' ? 'manual' : 'immediate',
+      db.getSDKMessageRepo(),
+      db.getJobQueueRepo(),
+      videos
+    );
+    return receipt.accepted
+      ? {
+          ok: true,
+          requestId: message.uuid,
+          messageId: message.uuid,
+          created: receipt.created,
+          ...(receipt.ask.previewContext ? { previewContext: receipt.ask.previewContext } : {}),
+        }
+      : {
+          ok: false,
+          reason:
+            receipt.reason === 'ask_conflict'
+              ? 'This request id already belongs to a different ask.'
+              : 'This ask could not be admitted to the public conversation.',
+        };
+  }
+  const receipt = staged
+    ? await acceptStagedVideos(database, staged.staging, staged.workspace, staged.plans, accept)
+    : await accept([]);
+  if (liveVoice && receipt.ok && receipt.created)
     voiceDiagnostic('voice.input.accepted', {
       sessionId: session.id,
       messageId: message.uuid,
       atMs: Date.now(),
     });
-  return receipt.accepted
-    ? {
-        ok: true,
-        requestId: message.uuid,
-        messageId: message.uuid,
-        created: receipt.created,
-        ...(receipt.ask.previewContext ? { previewContext: receipt.ask.previewContext } : {}),
-      }
-    : {
-        ok: false,
-        reason:
-          receipt.reason === 'ask_conflict'
-            ? 'This request id already belongs to a different ask.'
-            : 'This ask could not be admitted to the public conversation.',
-      };
+  return receipt;
 }
 
 export function neoIntakeImages(input: IntakeInput): NeoConversationAskImageRow[] {
@@ -502,28 +517,21 @@ async function resolveNeoIntakeAttachments(
   stored: NeoConversationAsk | null,
   images: StagedImages | undefined,
   staging: string | undefined,
-  root: IntakeTarget,
-  database: SqliteDatabase
-): Promise<Gate<{ input: IntakeInput; videos: PreparedVideo[] }>> {
-  const videos: PreparedVideo[] = [];
+  root: IntakeTarget
+): Promise<Gate<{ input: IntakeInput; videos?: StagedVideos }>> {
+  const workspace = root.target.workspacePath;
+  let videos: StagedVideos | undefined;
   if (Array.isArray(input.content) && input.content.some((block) => block.type === 'file')) {
-    const reject = (reason: string) => ({ reason: { ok: false as const, reason } });
-    const content = [...input.content];
-    if (!staging || !root.target.workspacePath) return reject('Session workspace is unavailable.');
-    for (const [index, block] of content.entries()) {
-      if (block.type !== 'file') continue;
-      const video = await prepareStagedVideo(
-        database,
-        staging,
-        input.requestId,
-        root.target.workspacePath,
-        index,
-        block
-      );
-      if ('reason' in video) return reject(video.reason);
-      videos.push(video.value);
-      content[index] = { type: 'text', text: stagedVideoText(video.value.path) };
-    }
+    if (!staging || !workspace)
+      return { reason: { ok: false, reason: 'Session workspace is unavailable.' } };
+    const plans: StagedVideo[] = [];
+    const content = input.content.map((block, index) => {
+      if (block.type !== 'file') return block;
+      const video = planStagedVideo(input.requestId, index, block);
+      plans.push(video);
+      return { type: 'text' as const, text: stagedVideoText(video.path) };
+    });
+    videos = { staging, workspace, plans };
     input = { ...input, content };
   }
   const resolved = await resolveNeoIntakeImages(input, stored, images);
@@ -626,11 +634,11 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   .pipe((asks: { stored: NeoConversationAsk | null }) => asks.stored, 'asks', 'storedAsk')
   .pipe(
     resolveNeoIntakeAttachments,
-    ['input', 'storedAsk', 'images', 'staging', 'root', 'database'],
+    ['input', 'storedAsk', 'images', 'staging', 'root'],
     'result:receipt'
   )
   .pipe((resolved: { input: IntakeInput }) => resolved.input, 'receipt', 'input')
-  .pipe((resolved: { videos: PreparedVideo[] }) => resolved.videos, 'receipt', 'videos')
+  .pipe((resolved: { videos?: StagedVideos }) => resolved.videos, 'receipt', 'videos')
   .pipe(
     (
       input: IntakeInput,
@@ -680,7 +688,7 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
       root: IntakeTarget,
       db: Database,
       input: IntakeInput,
-      videos: PreparedVideo[]
+      videos: StagedVideos | undefined
     ) =>
       persistNeoIntake(
         message,
