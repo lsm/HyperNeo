@@ -16,13 +16,13 @@ export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
   const latest = useRef(options);
   const refreshRef = useRef<() => Promise<void>>();
   latest.current = options;
+  const tick = useRef(() => {});
 
   useEffect(() => {
     let active = true;
     let reading = false;
     let pending = false;
     let failed = false;
-    let timer: ReturnType<typeof setInterval> | undefined;
     const isCurrent = () =>
       active && latest.current.kind === kind && latest.current.scope === scope;
     const refresh = async () => {
@@ -63,25 +63,33 @@ export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
               ));
       if (changed) void refresh();
     });
+    tick.current = () => {
+      if (!reading) void refresh();
+    };
+    void refresh();
+    return () => {
+      active = false;
+      refreshRef.current = undefined;
+      unsubscribe();
+    };
+  }, [kind, scope]);
+
+  useEffect(() => {
+    if (fallbackMs === undefined) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
     const stopCapability = activityStore.markKinds.subscribe((kinds) => {
-      if (fallbackMs !== undefined && (kind === 'neo.changed' || !kinds.includes(kind))) {
-        timer ??= setInterval(() => {
-          if (!reading) void refresh();
-        }, fallbackMs);
+      if (kind === 'neo.changed' || !kinds.includes(kind)) {
+        timer ??= setInterval(() => tick.current(), fallbackMs);
       } else {
         clearInterval(timer);
         timer = undefined;
       }
     });
-    void refresh();
     return () => {
-      active = false;
-      refreshRef.current = undefined;
       clearInterval(timer);
       stopCapability();
-      unsubscribe();
     };
-  }, [kind, fallbackMs, scope]);
+  }, [kind, fallbackMs]);
 
   return useCallback(() => void refreshRef.current?.(), []);
 }

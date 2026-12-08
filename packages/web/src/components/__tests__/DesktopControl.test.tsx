@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import type { MessageHub } from '@hyperneo/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DesktopControl } from '../DesktopControl.tsx';
+import { followActivity } from '../../lib/activity-store.ts';
 import { locale } from '../../lib/i18n/index.ts';
-import { connectionState } from '../../lib/state.ts';
 
 const { invoke, hub } = vi.hoisted(() => ({ invoke: vi.fn(), hub: {} }));
 vi.mock('../../lib/connection-manager.ts', () => ({
@@ -18,6 +19,33 @@ const statuses = (...states: string[]) => {
     );
   }
 };
+const markingDaemon = () => {
+  const events = new Map<string, (event: unknown) => void>();
+  let onConnection: (state: string) => void = () => {};
+  followActivity({
+    joinChannel: async () => {},
+    leaveChannel: async () => {},
+    onEvent: (method: string, listener: (event: unknown) => void) => {
+      events.set(method, listener);
+      return () => events.delete(method);
+    },
+    onConnection: (listener: (state: string) => void) => {
+      onConnection = listener;
+      return () => {};
+    },
+  } as unknown as MessageHub);
+  return {
+    connect: () => onConnection('connected'),
+    changed: (from: string, cursor: string, worker: string) =>
+      events.get('work.activity')?.({
+        from,
+        cursor,
+        events: [],
+        marks: [{ kind: 'desktop.changed', worker, at: 1 }],
+      }),
+  };
+};
+const statusReads = () => invoke.mock.calls.filter((call) => call[1] === 'desktop.status').length;
 beforeEach(() => {
   locale.value = 'en';
 });
@@ -165,15 +193,19 @@ describe('DesktopControl', () => {
     }
   });
 
-  it('reads the status again once the connection is back', async () => {
-    connectionState.value = 'disconnected';
-    invoke.mockResolvedValue({ workers: [entry('running')] });
+  it('reads the status again once the connection is up', async () => {
+    invoke.mockRejectedValueOnce(new Error('offline'));
+    invoke.mockImplementation(async (_hub, name, input) =>
+      name === 'work.activity.read'
+        ? input.cursor
+          ? { cursor: input.cursor, events: [] }
+          : { cursor: 'a', events: [], snapshot: true, markKinds: ['desktop'] }
+        : { workers: [entry('running')] }
+    );
     render(<DesktopControl worker="worker-a" />);
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
-    act(() => {
-      connectionState.value = 'connected';
-    });
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(statusReads()).toBe(1));
+    await act(async () => markingDaemon().connect());
+    expect(await screen.findByText('The agent can use the desktop')).toBeTruthy();
   });
 
   it('keeps each row stopping on its own', async () => {
@@ -213,5 +245,45 @@ describe('DesktopControl', () => {
     expect(await screen.findByText('Stopped. The desktop is yours.')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('re-reads only on its worker desktop changes once the daemon marks them', async () => {
+    vi.useFakeTimers();
+    try {
+      let state = 'running';
+      invoke.mockImplementation(async (_hub, name, input) =>
+        name === 'work.activity.read'
+          ? input.cursor
+            ? { cursor: input.cursor, events: [] }
+            : { cursor: 'a', events: [], snapshot: true, markKinds: ['desktop'] }
+          : { workers: [entry(state)] }
+      );
+      const daemon = markingDaemon();
+      await act(async () => daemon.connect());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      render(<DesktopControl worker="worker-a" />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText('The agent can use the desktop')).toBeTruthy();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60000);
+      });
+      expect(statusReads()).toBe(1);
+
+      state = 'stopped';
+      await act(async () => daemon.changed('a', 'b', 'worker-b'));
+      expect(statusReads()).toBe(1);
+      await act(async () => daemon.changed('b', 'c', 'worker-a'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(statusReads()).toBe(2);
+      expect(screen.getByText('Stopped. The desktop is yours.')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
