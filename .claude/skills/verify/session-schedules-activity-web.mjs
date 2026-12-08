@@ -123,11 +123,20 @@ try {
     assert.equal(result.matchingReads, 1, `${surface.name} did not refresh exactly once`);
     result.visibleStatus = await row.innerText();
     await page.screenshot({ path: join(evidence, `schedule-activity-${surface.name}.png`) });
+
+    const beforeControl = reads.length;
+    await Promise.all([
+      waitForMark(surface.scheduleId),
+      row.getByRole('button', { name: 'Resume', exact: true }).click(),
+    ]);
+    await row.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+    await page.clock.runFor(250);
+    await page.evaluate(() => {});
+    result.controlReads = reads.length - beforeControl;
+    assert.equal(result.controlReads, 1, `${surface.name} did not refresh exactly once after Resume`);
     await page.close();
-    for (const changed of [other, surface]) {
-      assert(rpc('schedule.session.resume', { scheduleId: changed.scheduleId }).ok);
-    }
-    console.log(`${surface.name}: timer=${result.timerReads} unrelated=${result.unrelatedReads} matching=${result.matchingReads}, Resume visible`);
+    assert(rpc('schedule.session.resume', { scheduleId: other.scheduleId }).ok);
+    console.log(`${surface.name}: timer=${result.timerReads} unrelated=${result.unrelatedReads} matching=${result.matchingReads} control=${result.controlReads}, Pause and Resume observed`);
   }
 } finally {
   writeFileSync(join(evidence, 'schedule-activity-web.json'), JSON.stringify(observed, null, 2));

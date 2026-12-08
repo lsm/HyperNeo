@@ -16,7 +16,8 @@ schedule for the other target through RPC and wait for the real mark; the open
 view stays unchanged and makes no list read. Pause the current target's
 schedule through RPC; the view makes one list read and shows Resume. The
 session panel checks a target with a daemon field, which the list selects by
-adapter and session ID.
+adapter and session ID. Click Resume in each view and wait for its mark;
+the view makes one list read and shows Pause.
 
 The checker saves the observed reads and marks in `evidence/schedule-activity-web.json`
 and screenshots of both views. Follow the shared cleanup instructions.
