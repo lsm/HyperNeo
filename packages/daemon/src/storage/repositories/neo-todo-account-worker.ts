@@ -44,7 +44,7 @@ function todoAccountFacts(db: Database, { since, until }: Interval) {
       const ref = { adapter, id, ...(daemon ? { daemon } : {}) };
       workers.set(workTurnRefKey(ref), ref);
     }
-    for (const { outcome, target } of deliveries.list(todo.id)) {
+    for (const { outcome, target } of deliveries.list(todo.id, { includeNotices: true })) {
       if (outcome?.notSent) continue;
       for (const ref of [
         outcome && 'ref' in outcome ? outcome.ref : undefined,

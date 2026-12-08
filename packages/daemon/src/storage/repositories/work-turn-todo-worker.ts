@@ -7,6 +7,8 @@ import { WorkDeliveryInputRepository } from './work-delivery-input-repository.ts
 
 type Delivery = ReturnType<WorkDeliveryInputRepository['list']>[number];
 
+const deliveryTodo = ({ todoId, target }: Delivery) => todoId ?? target.noticeTodoId;
+
 const PENDING_RECEIPT = /^desktop-pending:\d+:([a-f0-9]+)$/;
 
 export function deliveryKeys({ outcome }: Pick<Delivery, 'outcome'>): string[] {
@@ -36,7 +38,7 @@ function readStarter(db: Database, ref: WorkRef, rows: readonly Delivery[]): str
   const starter = started?.todoId ?? null;
   if (!starter) return null;
   const named = rows.some(
-    (row) => row.todoId !== starter && !(row.outcome as { notSent?: true } | null)?.notSent
+    (row) => deliveryTodo(row) !== starter && !(row.outcome as { notSent?: true } | null)?.notSent
   );
   const adopted = db
     .prepare(`SELECT 1 FROM work_adoptions
@@ -48,10 +50,12 @@ function readStarter(db: Database, ref: WorkRef, rows: readonly Delivery[]): str
 export function readTurnTodoFacts(db: Database, ref: WorkRef): TurnTodoFacts {
   const rows = new WorkDeliveryInputRepository(db).list(ref);
   const keys: Record<string, string[]> = {};
-  for (const row of rows)
-    if (row.todoId)
+  for (const row of rows) {
+    const todoId = deliveryTodo(row);
+    if (todoId)
       for (const key of deliveryKeys(row))
-        if (!keys[key]?.includes(row.todoId)) (keys[key] ??= []).push(row.todoId);
+        if (!keys[key]?.includes(todoId)) (keys[key] ??= []).push(todoId);
+  }
   const compactions = ref.daemon
     ? []
     : (db
