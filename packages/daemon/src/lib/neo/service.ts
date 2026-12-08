@@ -485,6 +485,8 @@ export class NeoService {
     });
     this.sweepAttention = createNeoAttentionSweep({
       ...attentionReads,
+      round: (snapshot) =>
+        this.disposed ? undefined : this.attentionRound.trigger('sweep', snapshot),
       scan: async (now, waiting) => [
         ...driverHealthEvents(this.db.getGlobalSettings?.().driverHealth ?? {}),
         ...(
@@ -1983,10 +1985,10 @@ export class NeoService {
     await this.returnToPreferredModels().catch((error) =>
       this.log.warn('Preferred model return pending', error)
     );
-    await this.sweepAttention(Date.now()).catch((error) =>
-      this.log.warn('Attention sweep pending', error)
-    );
-    if (!this.disposed) await this.attentionRound.trigger('sweep');
+    await this.sweepAttention(Date.now()).catch(async (error) => {
+      this.log.warn('Attention sweep pending', error);
+      if (!this.disposed) await this.attentionRound.trigger('sweep');
+    });
     const retire = createQuestionRetirement(this.todos, () => this.installedPacks());
     for (const { question, todo } of await this.todos.read('openQuestionChecks'))
       await retire(question, todo, Date.now()).catch((error) =>

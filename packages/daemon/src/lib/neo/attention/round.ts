@@ -4,7 +4,7 @@ import { neoAttentionCommitRound } from '../../../storage/repositories/neo-atten
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import type { NeoPack } from '../pack-contract.ts';
 import { type NeoRoundTold, planNeoStepRound, type ScannedNeoAttention } from './round-plan.ts';
-import { type NeoStepRow, neoTurnListOf, readNeoSteps } from './sweep.ts';
+import { type NeoStepRow, type NeoStepSnapshot, neoTurnListOf, readNeoSteps } from './sweep.ts';
 import { type NeoTurnEffects, planNeoTurnCards } from './turn-beat.ts';
 import { type NeoTurnEntry, neoTurnWakeEntries, renderNeoTurnEntry } from './turn-list.ts';
 
@@ -54,13 +54,16 @@ export function createNeoAttentionRound(deps: {
   now(): number;
   failed(error: unknown): void;
 }) {
+  const readSteps = async (now: number): Promise<NeoStepSnapshot> => {
+    const facts = await deps.sessions.read('neoStepFacts', { includeFinishedAsks: true });
+    return { facts, steps: await readNeoSteps(facts, deps, now) };
+  };
   const round = (superpipe({})('neo.attention.round') as PipelineAPI)
-    .input(['settled', 'now', 'target'])
+    .input(['settled', 'now', 'target', 'snapshot'])
     .pipe(
-      async (now: number) => {
-        const facts = await deps.sessions.read('neoStepFacts', { includeFinishedAsks: true });
-        const [steps, history, messages] = await Promise.all([
-          readNeoSteps(facts, deps, now),
+      async (now: number, snapshot?: NeoStepSnapshot) => {
+        const [{ facts, steps }, history, messages] = await Promise.all([
+          snapshot ?? readSteps(now),
           deps.turns.told(),
           deps.messages(now),
         ]);
@@ -70,7 +73,7 @@ export function createNeoAttentionRound(deps: {
           history,
         };
       },
-      'now',
+      ['now', 'snapshot'],
       'facts'
     )
     .pipe(planSteps, ['facts', 'target', 'settled', 'now'], 'plan')
@@ -104,29 +107,39 @@ export function createNeoAttentionRound(deps: {
       ['plan', 'due', 'facts', 'target', 'now'],
       'committed'
     )
-    .endAsync('committed') as (settled: boolean, now: number, target: Target) => Promise<void>;
+    .endAsync('committed') as (
+    settled: boolean,
+    now: number,
+    target: Target,
+    snapshot?: NeoStepSnapshot
+  ) => Promise<void>;
 
   let pending: Kind | undefined;
   let running: Promise<void> | undefined;
-  async function drain() {
+  async function drain(sweep?: NeoStepSnapshot) {
     try {
       while (pending) {
         const settled = pending === 'settled';
         pending = undefined;
+        const snapshot = settled ? undefined : sweep;
+        sweep = undefined;
         const sessionId = deps.session();
         if (sessionId)
-          await round(settled, deps.now(), { sessionId, busy: deps.busy(sessionId) }).catch(
-            deps.failed
-          );
+          await round(
+            settled,
+            deps.now(),
+            { sessionId, busy: deps.busy(sessionId) },
+            snapshot
+          ).catch(deps.failed);
       }
     } finally {
       running = undefined;
     }
   }
   return {
-    trigger: (trigger: Kind) => {
+    trigger: (trigger: Kind, snapshot?: NeoStepSnapshot) => {
       if (pending !== 'settled') pending = trigger;
-      running ??= Promise.resolve().then(drain);
+      running ??= Promise.resolve().then(() => drain(snapshot));
       return running;
     },
     drain: () => running,

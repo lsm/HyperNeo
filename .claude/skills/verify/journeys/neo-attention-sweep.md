@@ -12,7 +12,9 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 
 The helper seeds one open ask on a synthetic Neo session and runs the real
 pack sweep (`NeoService.sweepPacks`) twice at each time, with a controlled
-clock. Observe `neo-attention-sweep.json` and the mailbox queue it reads:
+clock. A sweep with no round already running reads step facts once for both
+the pack scan and the round.
+Observe `neo-attention-sweep.json` and the mailbox queue it reads:
 
 - a failed todo with an idle worker and no card is one line, "it failed", on
   one "Neo attention round" message, with no per-step wake; the
