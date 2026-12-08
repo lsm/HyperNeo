@@ -70,7 +70,7 @@ import {
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
-import { todoWorkerReportTarget } from '../desktop/opt-in.ts';
+import { desktopTodosRead, selectTodoWorkerReportTarget } from '../desktop/opt-in.ts';
 import { formatHandoff, supportsDesktopHandoff } from '../desktop/context-handoff.ts';
 import {
   desktopContextHandoffReads,
@@ -371,12 +371,15 @@ export class AgentSession
     return this.runtimeOptions.getGithubToken?.() ?? Promise.resolve(null);
   }
 
-  getSpaceBriefing(): string | undefined {
+  async getSpaceBriefing(): Promise<string | undefined> {
     const scope = this.spaceScopeResolver(this.session.id);
     if (!scope) return undefined;
     return assembleSessionBriefing({
       scope: [scope],
-      capabilities: [this.getOperationsCapabilityContribution(), ...this.attachedCapabilities],
+      capabilities: [
+        await this.getOperationsCapabilityContribution(),
+        ...this.attachedCapabilities,
+      ],
     }).text;
   }
 
@@ -401,11 +404,11 @@ export class AgentSession
 
   private desktopTurn?: DesktopTurn;
 
-  getOperationMcpServer(
+  async getOperationMcpServer(
     inputOrigin?: () => { messageId: string } | null,
     desktopTurn?: () => DesktopTurn | null
-  ): ReturnType<typeof createOperationMcpServer> {
-    const registration = this.getOperationMcpRegistration(inputOrigin, desktopTurn);
+  ): Promise<ReturnType<typeof createOperationMcpServer>> {
+    const registration = await this.getOperationMcpRegistration(inputOrigin, desktopTurn);
     const descriptionRole = registration[3];
     const descriptionKey =
       descriptionRole === 'neo'
@@ -422,17 +425,20 @@ export class AgentSession
     return server;
   }
 
-  getOperationMcpRegistration(
+  async getOperationMcpRegistration(
     inputOrigin?: () => { messageId: string } | null,
     desktopTurn?: () => DesktopTurn | null
-  ): Parameters<typeof createOperationMcpServer> {
+  ): Promise<Parameters<typeof createOperationMcpServer>> {
     const profile = this.session.config.toolProfile;
     const role = this.operationCallerIdentity().role;
-    const reportTarget = () => todoWorkerReportTarget(this.operationDatabase, this.session.id);
+    const reportTarget = async () =>
+      selectTodoWorkerReportTarget(
+        await gatewayFor(this.operationDatabase).run(desktopTodosRead, { worker: this.session.id })
+      );
     const descriptionRole =
       profile === 'desktop'
         ? 'desktop'
-        : role !== 'neo' && (profile === 'worker' || reportTarget())
+        : role !== 'neo' && (profile === 'worker' || (await reportTarget()))
           ? 'worker'
           : role;
     return [
@@ -472,9 +478,9 @@ export class AgentSession
       at: Date.now(),
     });
 
-  getOperationsCapabilityContribution(): AuthoredCapabilityContribution {
+  async getOperationsCapabilityContribution(): Promise<AuthoredCapabilityContribution> {
     return operationsCapabilityContribution(
-      this.getOperationMcpServer(),
+      await this.getOperationMcpServer(),
       this.resolveOperationRegistry(),
       { ...this.operationCallerIdentity(), source: 'mcp' }
     );

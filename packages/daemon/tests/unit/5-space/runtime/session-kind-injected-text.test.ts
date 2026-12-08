@@ -565,11 +565,11 @@ describe('session kind injected text', () => {
         async () => null
       );
 
-      const beforeResolver = agentSession.getSpaceBriefing();
+      const beforeResolver = await agentSession.getSpaceBriefing();
       agentSession.setSpaceScopeResolver((sessionId) =>
         sessionId === session.id ? scopeFor('direct_task_worker', session) : undefined
       );
-      const afterResolver = agentSession.getSpaceBriefing();
+      const afterResolver = await agentSession.getSpaceBriefing();
       await agentSession.cleanup();
 
       expect(beforeResolver).toBeUndefined();

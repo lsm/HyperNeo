@@ -52,7 +52,7 @@ try {
     const client = new Client({ name: 'operations-proof', version: '1' });
     clients.push(client);
     const [left, right] = InMemoryTransport.createLinkedPair();
-    await session.getOperationMcpServer().instance.connect(right);
+    await (await session.getOperationMcpServer()).instance.connect(right);
     await client.connect(left);
     return client;
   };
@@ -87,7 +87,7 @@ try {
   const beforeAssignment = await connectClaude(worker);
   assert.deepEqual((await beforeAssignment.listTools()).tools.map(({ name }) => name), ['invoke']);
   await beforeAssignment.close();
-  await worker.getOperationMcpServer().instance.close();
+  await (await worker.getOperationMcpServer()).instance.close();
   const db = app.db.getDatabase();
   const now = Date.now();
   db.prepare("INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at) VALUES ('transport-ask', ?, 'MCP proof', 'Verify the worker tools', ?, ?)").run(neoId, now, now);

@@ -295,9 +295,9 @@ export interface QueryOptionsBuilderContext {
   getOperationMcpServer?(
     inputOrigin?: QuestionInputOriginSource,
     desktopTurn?: () => DesktopTurn | null
-  ): SdkMcpServerConfig;
+  ): SdkMcpServerConfig | Promise<SdkMcpServerConfig>;
   mcpOAuthProxy?(id: string, name: string): Promise<SdkMcpServerConfig | undefined>;
-  getSpaceBriefing?(): string | undefined;
+  getSpaceBriefing?(): string | undefined | Promise<string | undefined>;
   readonly session: Session;
   readonly settingsManager: SettingsManager;
   readonly desktopContextBudget?: DesktopContextBudget;
@@ -424,7 +424,7 @@ export class QueryOptionsBuilder {
     const operationServer =
       this.ctx.session.config.operationTools === false
         ? undefined
-        : (this.operationServer ?? this.ctx.getOperationMcpServer?.());
+        : (this.operationServer ?? (await this.ctx.getOperationMcpServer?.()));
     if (this.ctx.session.config.toolProfile === 'desktop')
       return operationServer ? { [DESKTOP_MCP_SERVER_NAME]: operationServer } : undefined;
     const runtimeServers = this.getMcpServers() as Record<string, SdkMcpServerConfig> | undefined;
@@ -549,7 +549,7 @@ export class QueryOptionsBuilder {
 
     const systemPromptConfig = desktop
       ? buildHostAuthoredPrompt(DESKTOP_WORKER_PROMPT)
-      : this.buildSystemPrompt();
+      : this.buildSystemPrompt(await this.ctx.getSpaceBriefing?.());
     const disallowedTools = this.getDisallowedTools();
     const allowedTools = desktop ? DESKTOP_WORKER_TOOLS : this.getAllowedTools();
     const neo = neoCoordinatorBinding(this.ctx.db, session.id);
@@ -623,7 +623,10 @@ export class QueryOptionsBuilder {
     this.operationServer =
       config.operationTools === false
         ? undefined
-        : this.ctx.getOperationMcpServer?.(overrides?.operationInputOrigin, overrides?.desktopTurn);
+        : await this.ctx.getOperationMcpServer?.(
+            overrides?.operationInputOrigin,
+            overrides?.desktopTurn
+          );
     const mergedMcpServers = await this.computeEffectiveMcpServers(toolInputs, config);
 
     const queryOptions: Options = {
@@ -958,11 +961,11 @@ export class QueryOptionsBuilder {
     return this.ctx.session.workspacePath ?? undefined;
   }
 
-  private buildSystemPrompt(): Options['systemPrompt'] {
+  private buildSystemPrompt(spaceBriefing: string | undefined): Options['systemPrompt'] {
     const config = this.ctx.session.config;
 
     if (config.systemPrompt !== undefined) {
-      return this.buildCustomSystemPrompt(config.systemPrompt);
+      return this.buildCustomSystemPrompt(config.systemPrompt, spaceBriefing);
     }
 
     const legacyToolsConfig = config.tools;
@@ -975,7 +978,7 @@ export class QueryOptionsBuilder {
       };
 
       const append = this.joinSystemPromptAppendParts([
-        this.ctx.getSpaceBriefing?.(),
+        spaceBriefing,
         this.ctx.session.worktree ? this.getWorktreeIsolationText() : undefined,
       ]);
       if (append) {
@@ -987,19 +990,22 @@ export class QueryOptionsBuilder {
     }
 
     const parts = [
-      this.ctx.getSpaceBriefing?.(),
+      spaceBriefing,
       this.ctx.session.worktree ? this.getMinimalWorktreePrompt() : undefined,
     ];
     const plain = parts.some((part) => part?.trim()) ? this.joinSystemPromptAppendParts(parts) : '';
     return plain ? buildHostAuthoredPrompt(plain) : undefined;
   }
 
-  private buildCustomSystemPrompt(systemPrompt: SystemPromptConfig): Options['systemPrompt'] {
+  private buildCustomSystemPrompt(
+    systemPrompt: SystemPromptConfig,
+    spaceBriefing: string | undefined
+  ): Options['systemPrompt'] {
     if (typeof systemPrompt === 'string') {
       return buildHostAuthoredPrompt(
         this.joinSystemPromptAppendParts([
           systemPrompt,
-          this.ctx.getSpaceBriefing?.(),
+          spaceBriefing,
           this.ctx.session.worktree ? this.getWorktreeIsolationText() : undefined,
         ])
       );
@@ -1013,7 +1019,7 @@ export class QueryOptionsBuilder {
 
       const append = this.joinSystemPromptAppendParts([
         systemPrompt.append,
-        this.ctx.getSpaceBriefing?.(),
+        spaceBriefing,
         this.ctx.session.worktree ? this.getWorktreeIsolationText() : undefined,
       ]);
       if (append) {

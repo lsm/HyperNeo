@@ -5279,7 +5279,7 @@ describe('AgentSession', () => {
 
       expect(setMcpServers).toHaveBeenCalledTimes(1);
       expect(setMcpServers).toHaveBeenCalledWith({
-        'hyperneo-operations': agentSession.getOperationMcpServer(),
+        'hyperneo-operations': await agentSession.getOperationMcpServer(),
         'task-agent': existing['task-agent'],
         'space-agent-tools': spaceAgent,
       });
@@ -5318,7 +5318,7 @@ describe('AgentSession', () => {
           await new Promise((resolve) => setTimeout(resolve, 0));
           expect(setMcpServers).toHaveBeenCalledTimes(4);
           expect(setMcpServers).toHaveBeenLastCalledWith({
-            'hyperneo-operations': agentSession.getOperationMcpServer(),
+            'hyperneo-operations': await agentSession.getOperationMcpServer(),
             replacement,
           });
         } finally {
@@ -7596,7 +7596,7 @@ describe('AgentSession', () => {
       return { mockDb, mockMessageHub, mockInternalEventBus, mockGetApiKey };
     }
 
-    it("derives the listing from this session's resolved operation registry, not the global catalog", () => {
+    it("derives the listing from this session's resolved operation registry, not the global catalog", async () => {
       const mockSession = createTestSession('session-op-registry');
       const { mockDb, mockMessageHub, mockInternalEventBus, mockGetApiKey } = makeMocks();
       const agentSession = new AgentSession(
@@ -7611,12 +7611,12 @@ describe('AgentSession', () => {
         createOperationRegistry([stubOperation('task.create'), stubOperation('goal.list')])
       );
 
-      const { briefing } = agentSession.getOperationsCapabilityContribution();
+      const { briefing } = await agentSession.getOperationsCapabilityContribution();
 
       expect(briefing).toContain('2 operations across 2 areas: goal, task');
     });
 
-    it('reflects a narrower registry swapped in later, since the provider is re-read each time', () => {
+    it('reflects a narrower registry swapped in later, since the provider is re-read each time', async () => {
       const mockSession = createTestSession('session-op-registry-2');
       const { mockDb, mockMessageHub, mockInternalEventBus, mockGetApiKey } = makeMocks();
       const agentSession = new AgentSession(
@@ -7629,7 +7629,7 @@ describe('AgentSession', () => {
 
       let registry = createOperationRegistry([stubOperation('task.create')]);
       agentSession.setOperationRegistryProvider(() => registry);
-      expect(agentSession.getOperationsCapabilityContribution().briefing).toContain(
+      expect((await agentSession.getOperationsCapabilityContribution()).briefing).toContain(
         '1 operation across 1 area: task'
       );
 
@@ -7637,12 +7637,12 @@ describe('AgentSession', () => {
         stubOperation('task.create'),
         stubOperation('space.get'),
       ]);
-      expect(agentSession.getOperationsCapabilityContribution().briefing).toContain(
+      expect((await agentSession.getOperationsCapabilityContribution()).briefing).toContain(
         '2 operations across 2 areas: space, task'
       );
     });
 
-    it("counts only the operations listed to this session's caller role", () => {
+    it("counts only the operations listed to this session's caller role", async () => {
       const mockSession = createTestSession('session-op-registry-role');
       const { mockDb, mockMessageHub, mockInternalEventBus, mockGetApiKey } = makeMocks();
       const agentSession = new AgentSession(
@@ -7668,12 +7668,12 @@ describe('AgentSession', () => {
       );
       agentSession.setCallerScopeResolver(() => ({ spaceId: 'space-1', role: 'long_term_agent' }));
 
-      expect(agentSession.getOperationsCapabilityContribution().briefing).toContain(
+      expect((await agentSession.getOperationsCapabilityContribution()).briefing).toContain(
         'shows this session 1 operation across 1 area: task.'
       );
     });
 
-    it('refreshes the cached Neo briefing after pack toggles in the same session', () => {
+    it('refreshes the cached Neo briefing after pack toggles in the same session', async () => {
       const { mockDb, mockMessageHub, mockInternalEventBus, mockGetApiKey } = makeMocks();
       const agentSession = new AgentSession(
         createTestSession('session-op-pack-toggle'),
@@ -7691,23 +7691,23 @@ describe('AgentSession', () => {
       ]);
       agentSession.setOperationRegistryProvider(() => registry);
       agentSession.setCallerScopeResolver(() => ({ role: 'neo' }));
-      const initial = agentSession.getOperationMcpServer();
+      const initial = await agentSession.getOperationMcpServer();
       expect(operationInvokeTool(initial).description).toContain('operations.describe');
-      expect(agentSession.getOperationMcpServer()).toBe(initial);
+      expect(await agentSession.getOperationMcpServer()).toBe(initial);
       enabled = [];
-      const disabled = agentSession.getOperationMcpServer();
+      const disabled = await agentSession.getOperationMcpServer();
       expect(disabled).not.toBe(initial);
       expect(operationInvokeTool(disabled).description).toBe(
         operationInvokeTool(initial).description
       );
-      expect(agentSession.getOperationMcpServer()).toBe(disabled);
+      expect(await agentSession.getOperationMcpServer()).toBe(disabled);
       enabled = ['coding'];
-      const restored = agentSession.getOperationMcpServer();
+      const restored = await agentSession.getOperationMcpServer();
       expect(restored).not.toBe(disabled);
-      expect(agentSession.getOperationMcpServer()).toBe(restored);
+      expect(await agentSession.getOperationMcpServer()).toBe(restored);
     });
 
-    it('shares the exact registry resolution used to serve the invoke tool', () => {
+    it('shares the exact registry resolution used to serve the invoke tool', async () => {
       const mockSession = createTestSession('session-op-registry-3');
       const { mockDb, mockMessageHub, mockInternalEventBus, mockGetApiKey } = makeMocks();
       const agentSession = new AgentSession(
@@ -7721,8 +7721,8 @@ describe('AgentSession', () => {
       const registry = createOperationRegistry([stubOperation('workflow.get')]);
       agentSession.setOperationRegistryProvider(() => registry);
 
-      agentSession.getOperationMcpServer();
-      const { briefing } = agentSession.getOperationsCapabilityContribution();
+      await agentSession.getOperationMcpServer();
+      const { briefing } = await agentSession.getOperationsCapabilityContribution();
 
       expect(briefing).toContain('1 operation across 1 area: workflow');
     });

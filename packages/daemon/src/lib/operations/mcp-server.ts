@@ -37,7 +37,10 @@ type OperationMcpRegistration = [
   resolveCaller: (operation: string) => CallerIdentity | Promise<CallerIdentity>,
   recordRefusal?: (refusal: OperationRefusal) => void | Promise<void>,
   descriptionRole?: OperationCallerRole | 'desktop' | 'worker',
-  reportTarget?: () => { to: string; todoId: string } | undefined,
+  reportTarget?: () =>
+    | { to: string; todoId: string }
+    | undefined
+    | Promise<{ to: string; todoId: string } | undefined>,
   fullDesktopSnapshots?: () => boolean,
 ];
 
@@ -85,7 +88,7 @@ export function registerOperationMcpTools(
         : WorkerReport.omit({ copySteps: true }).shape,
       async (args) => {
         const { kind, text, question, check, steps, copySteps } = WorkerReport.parse(args);
-        const target = reportTarget?.();
+        const target = await reportTarget?.();
         if (!target || (question && kind !== 'question' && kind !== 'blocked')) {
           return {
             isError: true,

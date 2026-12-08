@@ -572,7 +572,7 @@ describe('TaskAgentManager — worker operations attach (#4600)', () => {
       manager.setOperationRegistryProvider(() => createOperationRegistry([]));
 
       const probe = async (session: AgentSession) =>
-        (await operationInvoke(session.getOperationMcpServer())({ name: 'worker_probe' }, {}))
+        (await operationInvoke(await session.getOperationMcpServer())({ name: 'worker_probe' }, {}))
           .isError;
       expect(await probe(worker)).not.toBe(true);
       expect(await probe(plain)).toBe(true);

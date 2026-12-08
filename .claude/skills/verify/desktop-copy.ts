@@ -100,7 +100,7 @@ try {
   db.prepare("UPDATE neo_todos SET desktop_apps=?, state='doing', approved_at=2 WHERE id=?").run(apps, todo);
 
   const tools = new Map<string, ReturnType<typeof createOperationMcpHandler>>();
-  const registration = app.sessionManager.getSession(worker)!.getOperationMcpRegistration();
+  const registration = await app.sessionManager.getSession(worker)!.getOperationMcpRegistration();
   registration[3] = 'desktop';
   registerOperationMcpTools((name, _description, _schema, call) => tools.set(name, call), ...registration);
   const status = await tools.get('clipboard_status')!({ pid: 123 });

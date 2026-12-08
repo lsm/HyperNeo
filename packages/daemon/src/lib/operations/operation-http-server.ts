@@ -146,12 +146,14 @@ export class OperationMcpHttpServer {
     return matched;
   }
 
-  private connect(grant: Grant): McpConnection {
+  private connect(
+    registration: Awaited<ReturnType<AgentSession['getOperationMcpRegistration']>>
+  ): McpConnection {
     const server = new McpServer({ name: OPERATIONS_MCP_SERVER_NAME, version: '1' });
     registerOperationMcpTools(
       (name, description, inputSchema, handler) =>
         server.registerTool(name, { description, inputSchema }, handler),
-      ...grant.session.getOperationMcpRegistration()
+      ...registration
     );
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: randomUUID,
@@ -190,10 +192,12 @@ export class OperationMcpHttpServer {
 
     const id = grant.session.getSessionData().id;
     if (this.grants.get(id) !== grant) return new Response(null, { status: 401 });
-    const previous = grant.connection;
     if (mcpSessionId === null) {
       if (!isInitializeRequest(parsedBody)) return new Response(null, { status: 400 });
-      grant.connection = this.connect(grant);
+      const registration = await grant.session.getOperationMcpRegistration();
+      if (this.grants.get(id) !== grant) return new Response(null, { status: 401 });
+      const previous = grant.connection;
+      grant.connection = this.connect(registration);
       await previous?.transport.close();
     }
     const connection = grant.connection;
