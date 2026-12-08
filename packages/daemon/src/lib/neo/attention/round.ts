@@ -243,7 +243,12 @@ export function createNeoAttentionRound(deps: {
         const sessionId = deps.session();
         const targets = sessionId ? [sessionId] : [];
         if (trigger === 'sweep') {
-          const legacySessions = await deps.runDbOp(neoAttentionLegacySessions, null);
+          const legacySessions = await deps
+            .runDbOp(neoAttentionLegacySessions, null)
+            .catch((error) => {
+              deps.failed(error);
+              return [];
+            });
           targets.push(...legacySessions.filter((id) => id !== sessionId));
         }
         for (const targetId of targets) {

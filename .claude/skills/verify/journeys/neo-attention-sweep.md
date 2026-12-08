@@ -66,6 +66,8 @@ After rebinding, a sweep delivers an older level-less note to its original
 session once that session's own busy grace passes. The former session's
 authenticated transcript shows the note without classified rows or scanned
 state from the current Neo session.
+If discovery of former sessions fails, the sweep still delivers progress to
+the current session.
 
 An oversized level-less log reaches the mailbox and SDK transcript as a
 bounded preview with a handoff reference. The authenticated `handoff.read`
