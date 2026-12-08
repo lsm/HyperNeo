@@ -293,8 +293,10 @@ try {
       await rpc('neo.question.answer', { questionId: card.id, answer: ['Approve'] });
     }
     const answered = await rpc('neo.question.get', { questionId: card.id });
+    const wakesAfterEffect = answerWakes().length;
     assert.equal(wakesDuringEffect, 0, 'Neo must not wake while the desktop effect is pending');
-    assert.equal(answerWakes().length, 1, 'Neo wakes once after the outcome is recorded');
+    assert.equal(wakesAfterEffect, 1, 'Neo wakes once after the outcome is recorded');
+    console.log(`PASS approval wake: during effect=${wakesDuringEffect}, after outcome=${wakesAfterEffect}`);
     assert.deepEqual(answered.question.answer, ['Approve']);
     assert.equal(answered.answeredByHuman, true);
     const answeredAsk = await rpc('neo.matter.read', { questionId: card.id });

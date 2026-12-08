@@ -21,7 +21,8 @@ Approve triggers a fresh window read and dispatches the exact displayed text
 to the matched target once. The synthetic host shifts the target's walk
 position and inserts a transcript row between staging and approval. The
 effect uses the new token, revision and read session, and the audit entry
-names the card. A changed recipient or draft, a changed or ambiguous target,
+names the card. Neo receives one wake after the effect has an outcome.
+A changed recipient or draft, a changed or ambiguous target,
 a truncated read, another app and withdrawn consent each spend the card
 without an effect. Restoring the
 original conditions and running the delivery sweep leaves the effects count

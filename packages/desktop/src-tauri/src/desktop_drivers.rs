@@ -1261,7 +1261,7 @@ impl Drivers {
                     }
                     if let Some((window, x, y)) = arguments
                         .as_ref()
-                        .filter(|_| tool == "click")
+                        .filter(|_| tool == "click" && request.approved_card.is_none())
                         .and_then(aim::target)
                     {
                         if let (Some(frame), Some(click)) =

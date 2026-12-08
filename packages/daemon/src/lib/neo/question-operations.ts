@@ -1464,9 +1464,12 @@ export function createNeoQuestionOperations(
     )
     .pipe(
       async (answered: { question: NeoQuestion; owner: string }): Promise<QuestionReceipt> => {
-        await told(answered.owner, answered.question, neoQuestionAnsweredNote(answered.question));
-        await deliverAnswers(answered.question.id);
-        return { ok: true, question: answered.question };
+        const { question, owner } = answered;
+        if (question.action) await deliverAnswers(question.id);
+        const current = question.action ? (store.getQuestion(question.id) ?? question) : question;
+        await told(owner, current, neoQuestionAnsweredNote(current));
+        if (!question.action) await deliverAnswers(question.id);
+        return { ok: true, question: current };
       },
       'outcome',
       'outcome'
