@@ -199,6 +199,23 @@ try {
   assert(chronology.includes(`Newer worker report (since ${new Date(newerAt).toISOString()})`), chronology);
   assert.doesNotMatch(chronology, /Older worker report|1970-01-01/);
   evidence.reportChronology = chronology;
+  const repeatStart = active('mailbox').length;
+  const condition = {
+    kind: 'todo.blocked',
+    subject: { type: 'todo', id: 'repeating-blocker' },
+    since: now,
+    facts: { text: 'A repeated blocker needs a decision' },
+  };
+  await service.attention(condition, now);
+  await events.publish('session.updated', { sessionId, processingState: { status: 'idle' } });
+  await service.attention(condition, now + 24 * 3_600_000);
+  await events.publish('session.updated', { sessionId, processingState: { status: 'idle' } });
+  const repeats = active('mailbox').slice(repeatStart).map(({ payload }) =>
+    String((payload as unknown as ReturnType<typeof createMailboxEntry>).message.message.content));
+  assert.equal(repeats.length, 2);
+  assert.match(repeats[0], /repeated blocker needs a decision \(told 0 times/);
+  assert.match(repeats[1], /repeated blocker needs a decision \(told 1 time before this round/);
+  evidence.heldRepeats = repeats;
   evidence.passed = true;
   console.log('PASS: legacy attach and flush, one deferred P1/P2/P4 round, report replacement and replay');
 } catch (error) {
