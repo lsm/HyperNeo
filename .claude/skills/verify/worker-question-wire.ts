@@ -181,8 +181,26 @@ try {
   assert.notDeepEqual(replacement, next);
   assert.deepEqual(await workerSend(nextQuestion), replacement);
   assert.equal(wakes().length, 1);
+  const image = {
+    type: 'image',
+    source: {
+      type: 'base64',
+      media_type: 'image/png',
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+    },
+  };
+  const imageReport = {
+    sessionId: root,
+    kind: 'blocked',
+    message: { type: 'user', parent_tool_use_id: null, message: { content: [image] } },
+  };
+  const imageReceipt = await workerSend(imageReport);
+  assert.equal(imageReceipt.kind, 'accepted');
+  assert.deepEqual(await workerSend(imageReport), imageReceipt);
+  const imageRound = wakes().find((job) => JSON.stringify(job.payload).includes(image.source.data));
+  assert(imageRound, 'the attention round retains the original image-only attachment');
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
-    receipts, modelTurns: coordinatorBodies.length, sdkAcknowledged, consumedRound: wake.id, replacement, daemonPort: app.server.port, modelPort: model.port,
+    receipts, modelTurns: coordinatorBodies.length, sdkAcknowledged, consumedRound: wake.id, replacement, imageReceipt, imageRound: imageRound.id, daemonPort: app.server.port, modelPort: model.port,
   }, null, 2));
   console.log('PASS: door receipts and worker SDK acknowledgment, one Neo SDK round, no human card');
 } finally {
