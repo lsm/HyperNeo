@@ -85,13 +85,16 @@ export class WorkTurnRepository {
     return row.endedAt;
   }
 
-  list(ref: WorkRef, interval?: { since: number; until: number }): WorkTurnFact[] {
-    const window = interval ? 'AND ended_at >= ? AND ended_at < ?' : '';
+  list(ref: WorkRef, interval?: { since?: number; until: number }): WorkTurnFact[] {
+    const since = interval?.since;
+    const lower = since === undefined ? '' : 'AND ended_at >= ?';
+    const upper = interval ? 'AND ended_at < ?' : '';
+    const bounds = [...(since === undefined ? [] : [since]), ...(interval ? [interval.until] : [])];
     const rows = this.db
       .prepare(
-        `SELECT ${TURN_COLUMNS} FROM work_turns WHERE ref = ? ${window} ORDER BY ended_at, id`
+        `SELECT ${TURN_COLUMNS} FROM work_turns WHERE ref = ? ${lower} ${upper} ORDER BY ended_at`
       )
-      .all(workTurnRefKey(ref), ...(interval ? [interval.since, interval.until] : [])) as TurnRow[];
+      .all(workTurnRefKey(ref), ...bounds) as TurnRow[];
     return rows.map(readTurnRow);
   }
 

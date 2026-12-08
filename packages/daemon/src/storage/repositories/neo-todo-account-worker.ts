@@ -78,15 +78,15 @@ function todoAccountFacts(db: Database, { since, until }: Interval) {
     .prepare('SELECT DISTINCT ref FROM work_turns WHERE ended_at >= ? AND ended_at < ?')
     .all(since, until) as { ref: string }[];
   const intervals = new Map(
-    [...refs].map(([key, ref]) => [key, { ref, interval: undefined as Interval | undefined }])
+    [...refs].map(([key, ref]) => [key, { ref, since: undefined as number | undefined }])
   );
   for (const row of inWindow) {
     const ref = JSON.parse(row.ref) as WorkRef;
     const key = workTurnRefKey(ref);
-    if (!intervals.has(key)) intervals.set(key, { ref, interval: { since, until } });
+    if (!intervals.has(key)) intervals.set(key, { ref, since });
   }
   const turns = [...intervals.values()]
-    .flatMap(({ ref, interval }) => source.list(ref, interval).map((turn) => ({ ref, turn })))
+    .flatMap(({ ref, since }) => source.list(ref, { since, until }).map((turn) => ({ ref, turn })))
     .sort(
       (a, b) =>
         a.turn.endedAt - b.turn.endedAt ||
