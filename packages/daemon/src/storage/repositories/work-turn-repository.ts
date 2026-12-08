@@ -92,7 +92,8 @@ export class WorkTurnRepository {
     const bounds = [...(since === undefined ? [] : [since]), ...(interval ? [interval.until] : [])];
     const rows = this.db
       .prepare(
-        `SELECT ${TURN_COLUMNS} FROM work_turns WHERE ref = ? ${lower} ${upper} ORDER BY ended_at`
+        `SELECT ${TURN_COLUMNS} FROM work_turns WHERE ref = ? ${lower} ${upper}
+          ORDER BY ended_at, CASE WHEN json_valid(cursor) THEN cursor ->> '$.seq' END, cursor, id`
       )
       .all(workTurnRefKey(ref), ...bounds) as TurnRow[];
     return rows.map(readTurnRow);
