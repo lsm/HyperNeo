@@ -33,7 +33,6 @@ const ACTIVITY_TABLES = [
   'work_delivery_inputs',
   'activity_marks',
 ];
-const MARK_KINDS: (typeof ACTIVITY_MARK_KINDS)[number][] = ['schedule'];
 const SOURCES: readonly Source[] = ['deliveries', 'marks', 'messages', 'sessions'];
 
 const PositionSchema = z.object({
@@ -227,6 +226,11 @@ export function mergeActivity(
   return { events, marks, position: next, more: SOURCES.some(hasMore) };
 }
 
+const SUPPORTED_MARK_KINDS = [
+  'goal',
+  'schedule',
+] as const satisfies readonly (typeof ACTIVITY_MARK_KINDS)[number][];
+
 export function buildActivityPage(
   position: Position | null,
   rows: ActivityRows,
@@ -240,7 +244,7 @@ export function buildActivityPage(
       events: page.map(stateEvent),
       cursor: encodeActivityCursor(rows.baseline),
       snapshot: true,
-      ...(rows.marks ? { marks: [], markKinds: MARK_KINDS, more } : {}),
+      ...(rows.marks ? { marks: [], markKinds: [...SUPPORTED_MARK_KINDS], more } : {}),
       ...(more && last
         ? { next: encodeActivityCursor({ ...rows.baseline, after: [last.adapter, last.id] }) }
         : {}),
@@ -251,7 +255,9 @@ export function buildActivityPage(
   return {
     events: merged.events,
     cursor: encodeActivityCursor(merged.position),
-    ...(rows.marks ? { marks: merged.marks, markKinds: MARK_KINDS, more: merged.more } : {}),
+    ...(rows.marks
+      ? { marks: merged.marks, markKinds: [...SUPPORTED_MARK_KINDS], more: merged.more }
+      : {}),
   };
 }
 

@@ -22,17 +22,20 @@ await new Promise<void>((done) => socketPort.listen(0, '127.0.0.1', done));
 const port = (socketPort.address() as { port: number }).port;
 await new Promise<void>((done) => socketPort.close(() => done()));
 assert.notEqual(port, 8399);
-const asr = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+const asr = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: 32_768 });
 await new Promise<void>((done) => asr.once('listening', done));
 const asrPort = (asr.address() as { port: number }).port;
-const records: Array<{ chunks: Buffer[]; closed: boolean }> = [];
+const records: Array<{ chunks: Buffer[]; closed: boolean; oversized: boolean }> = [];
 const clients: WebSocket[] = [];
 const syntheticSecrets: string[] = [];
 const observed: Record<string, unknown> = { mode, passed: false };
 asr.on('connection', (socket) => {
-  const record = { chunks: [] as Buffer[], closed: false };
+  const record = { chunks: [] as Buffer[], closed: false, oversized: false };
   records.push(record);
   socket.on('close', () => { record.closed = true; });
+  socket.on('error', (error: Error & { code?: string }) => {
+    record.oversized = error.code === 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH';
+  });
   socket.on('message', (data, binary) => {
     if (!binary && JSON.parse(String(data)).type !== 'CloseStream') return;
     if (binary) record.chunks.push(Buffer.from(data as Buffer));
@@ -135,7 +138,7 @@ try {
   const first = await connect(credential);
   assert.equal((await first.call('operation.invoke', { name: 'device.pair.pending', input: {} })).ok, true);
   observed.pairedIdentityConfirmed = true;
-  const fixture = isOpus ? await opusFixture() : null;
+  const fixture = isOpus ? await opusFixture(150) : null;
   const started = await first.call('voice.stream.start', { encoding: fixture ? 'opus' : 'pcm16', sampleRate: 16_000 });
   observed.started = started;
   assert.deepEqual(started.formats, ['pcm16', 'opus']);
@@ -150,9 +153,16 @@ try {
   assert.equal(started.resumable, true);
   await second.call('voice.stream.chunk', { streamId: started.streamId, audioBase64: initial, offset: 0 });
   await second.call('voice.stream.chunk', { streamId: started.streamId, audioBase64: fixture ? fixture.encoded.subarray(cut - 1).toString('base64') : pcm([3, 4, 5]), offset: fixture ? cut - 1 : 4 });
-  observed.stopped = await second.call('voice.stream.stop', { streamId: started.streamId });
   const expectedPcm = fixture?.pcm ?? Buffer.from(new Int16Array([1, 2, 3, 4, 5]).buffer);
-  assert.deepEqual(observed.stopped, { text: transcript(expectedPcm, '1,2,3,4,5'), via: 'streaming' });
+  const expectedText = transcript(expectedPcm, '1,2,3,4,5');
+  const hasInterim = () => second.events.some((event) => !event.isFinal && event.text === expectedText);
+  for (let attempt = 0; attempt < 150 && !hasInterim() && !records[1].oversized; attempt++) await sleep(20);
+  observed.resumedInterim = hasInterim();
+  observed.recognizerRejectedOversizedMessage = records[1].oversized;
+  observed.largestRecognizerMessageBytes = Math.max(0, ...records[1].chunks.map((chunk) => chunk.byteLength));
+  assert(hasInterim(), 'Resumed upload must produce the complete live result before Stop');
+  observed.stopped = await second.call('voice.stream.stop', { streamId: started.streamId });
+  assert.deepEqual(observed.stopped, { text: expectedText, via: 'streaming' });
   assert.deepEqual(Buffer.concat(records[1].chunks), expectedPcm);
   if (fixture) observed.bandwidth = { encodedBytes: fixture.encoded.length, decodedBytes: expectedPcm.length, encodedBytesPerMinute: fixture.encoded.length * 60, decodedSha256: createHash('sha256').update(expectedPcm).digest('hex') };
   observed.finalEvents = second.events.filter((event) => event.isFinal);

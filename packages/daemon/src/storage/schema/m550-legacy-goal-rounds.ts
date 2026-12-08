@@ -1,4 +1,8 @@
-import { appendGoalEvent, insertGoalQuestion } from '../repositories/goal-round-worker.ts';
+import {
+  enqueueGoalPlace,
+  insertGoalEvent,
+  insertGoalQuestion,
+} from '../repositories/goal-round-worker.ts';
 import type { Database } from '../sqlite-compat.ts';
 
 const NO_OPEN_ASK = 'This goal has no open ask for its steps: approve a new one or stop the goal.';
@@ -90,13 +94,14 @@ export function runMigration550(db: Database): void {
         now,
         goal.id
       );
-      appendGoalEvent(db, {
+      insertGoalEvent(db, {
         goalId: goal.id,
         at: now,
         kind: 'edit',
         by: 'migration',
         detail: { planner, sink },
       });
+      enqueueGoalPlace(db, goal.id);
       if (!openAsk.get(goal.id))
         insertGoalQuestion(db, {
           id: crypto.randomUUID(),

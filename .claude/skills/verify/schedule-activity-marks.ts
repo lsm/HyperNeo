@@ -34,7 +34,7 @@ try {
   await hub.request('channel.join', { channel: 'work.activity' });
   const invoke = <T>(name: string, input: object) => hub.request<T>('operation.invoke', { name, input });
   const baseline = await invoke<Page>('work.activity.read', { marks: true });
-  assert.deepEqual(baseline.markKinds, ['schedule']);
+  assert.deepEqual(baseline.markKinds, ['goal', 'schedule']);
 
   let cursor = baseline.cursor;
   const steps: { action: string; marks: Published['marks'] }[] = [];

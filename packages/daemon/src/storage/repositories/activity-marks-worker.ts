@@ -28,3 +28,7 @@ export const markActivity = (superpipe({})('work.activity.mark') as PipelineAPI)
     'done'
   )
   .end('done') as (db: Database, mark: Mark) => void;
+
+export function markGoalActivity(db: Database, key: string, at = Date.now()): void {
+  markActivity(db, { kind: 'goal', key, at });
+}

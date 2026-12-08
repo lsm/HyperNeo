@@ -51,7 +51,7 @@ describe('createSessionScheduleOperations', () => {
   test('creating, pausing, resuming and deleting a schedule each mark it on the activity stream', async () => {
     const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
     let page = await read({});
-    expect(page.markKinds).toEqual(['schedule']);
+    expect(page.markKinds).toEqual(['goal', 'schedule']);
     const changed = async (action: () => Promise<unknown>, scheduleId?: string) => {
       notified = [];
       const result = await action();
