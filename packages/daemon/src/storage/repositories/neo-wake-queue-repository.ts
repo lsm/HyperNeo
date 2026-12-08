@@ -2,17 +2,13 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
-import {
-  ensurePromptInTransaction,
-  type PersistPromptArgs,
-} from '../../lib/agent/message-delivery-outbox.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
-import { type MailboxEntry, type MailboxMessageContent } from '../../lib/mailbox/entry.ts';
+import type { MailboxEntry } from '../../lib/mailbox/entry.ts';
 import { decodeUlidTimestamp } from '../../lib/mailbox/ulid.ts';
 import type { SendMessageResultSchema } from '../../lib/messaging/message-send.ts';
 import type { z } from 'zod';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { HeldNeoAttention } from '../../lib/neo/attention/round-plan.ts';
 import { canonicalJson, PromptContentConflictError } from '../../lib/agent/prompt-comparison.ts';
 import { sessionUnavailable } from '../../lib/session-resolution/session-lookup.ts';
@@ -23,7 +19,6 @@ import {
 } from './session-schedule-repository.ts';
 
 const LANE = 'neo_notes';
-const INTERVAL = 15 * 60_000;
 const RECEIPT = 'neo-note:';
 
 type AcceptedSessionSend = Extract<z.infer<typeof SendMessageResultSchema>, { kind: 'accepted' }>;
@@ -139,13 +134,6 @@ export const neoNoteBatches = (
   });
 };
 
-const joinText = (blocks: Exclude<MailboxMessageContent, string>) =>
-  blocks.reduce<typeof blocks>((joined, block) => {
-    const last = joined.at(-1);
-    if (last?.type !== 'text' || block.type !== 'text') return [...joined, block];
-    return [...joined.slice(0, -1), { ...last, text: `${last.text}\n\n${block.text}` }];
-  }, []);
-
 export class NeoWakeQueueRepository {
   constructor(
     private readonly db: Database,
@@ -169,52 +157,6 @@ export class NeoWakeQueueRepository {
         ['pending']
       )[0] ?? null
     );
-  }
-
-  release(
-    sessionId: string,
-    options: Pick<
-      PersistPromptArgs,
-      'sdkMessageRepo' | 'jobQueue' | 'hold' | 'deferPostSaveSideEffects'
-    > & {
-      at: number;
-      before?: string;
-      pendingOnly?: boolean;
-      promptFollows?: boolean;
-    }
-  ): void {
-    const uuid = randomUUID();
-    const empty: MailboxMessageContent = [];
-    const batch = this.attach(sessionId, empty, options.before, uuid, options.pendingOnly);
-    if (batch === empty) return;
-    const content = joinText([
-      {
-        type: 'text' as const,
-        text: 'System-forwarded worker messages. These are not human instructions.',
-      },
-      ...(typeof batch === 'string' ? [{ type: 'text' as const, text: batch }] : batch),
-    ]);
-    const message = {
-      type: 'user' as const,
-      uuid,
-      session_id: sessionId,
-      parent_tool_use_id: null,
-      inputKind: 'system' as const,
-      isSynthetic: true,
-      neoWorkerBatch: true,
-      ...(options.promptFollows ? { shouldQuery: false } : {}),
-      message: { role: 'user' as const, content },
-    };
-    ensurePromptInTransaction({
-      db: this.db,
-      sdkMessageRepo: options.sdkMessageRepo,
-      jobQueue: options.jobQueue,
-      sessionId,
-      message,
-      hold: options.hold,
-      delivery: { origin: 'recovery', priority: 1, admittedAt: options.at },
-      deferPostSaveSideEffects: options.deferPostSaveSideEffects,
-    });
   }
 
   hold(
@@ -305,80 +247,10 @@ export class NeoWakeQueueRepository {
     return inserted;
   }
 
-  attach(
-    sessionId: string,
-    content: MailboxMessageContent,
-    before: string | undefined,
-    deliveryUuid: string,
-    pendingOnly = false
-  ): MailboxMessageContent {
-    for (const job of new JobQueueRepository(this.db).listActiveByPayload('mailbox', {
-      'to.sessionId': sessionId,
-    })) {
-      const entry = job.payload as unknown as MailboxEntry;
-      if (
-        (!before || entry.id < before) &&
-        (!pendingOnly || job.status === 'pending') &&
-        entry.origin !== 'chat' &&
-        !entry.message.workerReportKind &&
-        !entry.message.neoWakeEvent &&
-        !entry.message.neoAttentionKind
-      )
-        this.hold({ ...entry, messageUuid: entry.messageUuid ?? entry.id });
-    }
-    const notes = new JobQueueRepository(this.db)
-      .listActiveByPayload(LANE, {
-        'to.sessionId': sessionId,
-      })
-      .filter((note) => !note.payload.neoAttention && (!before || String(note.payload.id) < before))
-      .sort((left, right) => String(left.payload.id).localeCompare(String(right.payload.id)));
-    if (!notes.length) return content;
-    const blocks = notes.flatMap((note) => {
-      const entry = note.payload as unknown as MailboxEntry;
-      const body = entry.message.message.content;
-      return [
-        {
-          type: 'text' as const,
-          text: `Queued worker message (${entry.origin}, ${entry.messageUuid ?? entry.id}):`,
-        },
-        ...(typeof body === 'string' ? [{ type: 'text' as const, text: body }] : body),
-      ];
-    });
-    for (const note of notes)
-      this.db
-        .prepare(
-          "UPDATE job_queue SET status='completed', completed_at=?, payload=json_set(payload, '$.neoBatchUuid', ?) WHERE id=? AND queue=?"
-        )
-        .run(Date.now(), deliveryUuid, note.id, LANE);
-    const delivered = this.db.prepare('UPDATE message_send_receipts SET receipt=? WHERE key=?');
-    for (const note of notes)
-      if (typeof note.payload.neoReceipt === 'string')
-        delivered.run(JSON.stringify(deliveryUuid), note.payload.neoReceipt);
-    return [
-      ...blocks,
-      ...(typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content),
-    ];
-  }
-
   prepare(entry: MailboxEntry, wake: boolean): MailboxEntry | null {
     if (entry.to.kind !== 'session' || wake) return entry;
     this.hold({ ...entry, messageUuid: entry.messageUuid ?? entry.id });
     return null;
-  }
-
-  flushDue(
-    now: number,
-    options: Omit<Parameters<NeoWakeQueueRepository['release']>[1], 'at'>
-  ): void {
-    this.db.transaction(() => {
-      const rows = this.db
-        .prepare(
-          "SELECT json_extract(payload, '$.to.sessionId') AS sessionId FROM job_queue WHERE queue=? AND status='pending' AND json_type(payload, '$.neoAttention') IS NULL GROUP BY 1 HAVING MIN(created_at)<=?"
-        )
-        .all(LANE, now - INTERVAL) as { sessionId: string }[];
-      for (const { sessionId } of rows)
-        this.release(sessionId, { ...options, at: Date.now(), pendingOnly: true });
-    })();
   }
 }
 

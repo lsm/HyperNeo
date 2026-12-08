@@ -1,9 +1,4 @@
-import {
-  neoTurnLastShown,
-  neoTurnMarkTold,
-  neoTurnTold,
-  neoUnresolvedHumanInputs,
-} from '../repositories/neo-turn-list-worker.ts';
+import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
 import { goalRoundReads, goalRoundWrites } from '../repositories/goal-round-worker.ts';
@@ -32,7 +27,6 @@ import {
   pairingRequestWrites,
   renameDeviceWrite,
 } from '../repositories/pairing-request-repository.ts';
-import { neoStallReminderWrite } from '../repositories/neo-stall-reminder-write.ts';
 import { neoCardActionWrites } from '../repositories/neo-card-action-worker.ts';
 import { neoTodoDesktopControlWrite } from '../repositories/neo-todo-desktop-control-write.ts';
 import { historySnapshotReads } from '../repositories/sdk-history-snapshot-read.ts';
@@ -340,8 +334,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoProjectCleanupWrites,
     reserveNeoHomeProjects,
     neoTodoSessionReads,
-    neoTurnLastShown,
-    neoTurnMarkTold,
     neoTurnTold,
     neoAttentionTold,
     neoAttentionLegacySessions,
@@ -349,7 +341,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     workCleanupReads,
     workCleanupWrites,
     neoTodoSessionWrites,
-    neoStallReminderWrite,
     neoCardActionWrites,
     neoTodoDesktopControlWrite,
     codingTodoPrReads,

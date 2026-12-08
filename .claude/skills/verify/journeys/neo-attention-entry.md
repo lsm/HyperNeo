@@ -8,8 +8,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/neo-attention-entry.ts
 ```
 
-Raise events through the production Neo service. The legacy attach and timer
-each release their old notes. Progress and record lines stay held, identical
+Raise events through the production Neo service. Progress and record lines stay held, identical
 events do not add a line, and a newer progress report replaces its earlier
 pending version. A P4-only turn settlement leaves one line pending and creates
 no message. A later P1 worker fault starts a round while Neo is busy and takes

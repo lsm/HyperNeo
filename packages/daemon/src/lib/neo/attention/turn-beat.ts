@@ -1,10 +1,6 @@
 import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
-import {
-  neoTurnLastShown,
-  neoTurnMarkTold,
-  neoTurnTold,
-} from '../../../storage/repositories/neo-turn-list-worker.ts';
+import { neoTurnTold } from '../../../storage/repositories/neo-turn-list-worker.ts';
 import { neoAskTurnOverdueCause, neoTurnOverdueCause } from '../daemon-cards.ts';
 import { neoDerivedId } from '../derived-id.ts';
 import { openHumanCard } from '../human-card.ts';
@@ -18,9 +14,7 @@ import {
 } from './turn-list.ts';
 
 export type NeoTurnEffects = {
-  lastShownAt(): Promise<number | null>;
   told(): Promise<(NeoTurnTold & { toldAt: number })[]>;
-  markTold(at: number, told: readonly NeoTurnTold[]): Promise<void>;
   opened(list: readonly NeoTurnEntry[]): ReadonlySet<string>;
   escalate(entry: NeoTurnEntry, now: number, toldAt?: number): void;
 };
@@ -52,9 +46,7 @@ const turnCard = (store: NeoAskTodoRepository, entry: WorkEntry) =>
     : { askId: store.getTodo(entry.id)?.askId, cause: neoTurnOverdueCause(entry.id) };
 
 export const neoTurnEffects = (store: NeoAskTodoRepository, run: RunDbOp): NeoTurnEffects => ({
-  lastShownAt: () => run(neoTurnLastShown, null),
   told: () => run(neoTurnTold, null),
-  markTold: (at, told) => run(neoTurnMarkTold, { at, told }),
   opened: (list) =>
     new Set(
       list.flatMap((entry) => {

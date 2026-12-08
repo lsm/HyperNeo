@@ -74,7 +74,6 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
     decide: ({ facts }) => (facts.reason === 'queue' ? { drop: 'daemon starts it' } : 3),
   },
   { id: 'plan.check_terminal', render: carried, decide: always(1) },
-  { id: 'neo.turn_list', render: carried, decide: always(3) },
   { id: 'todo.wait_ended', render: carried, decide: always(2) },
   { id: 'worker.report', render: carried, decide: ({ facts }) => (facts.kind === 'done' ? 2 : 1) },
   { id: 'session.question', render: carried, decide: always(1) },

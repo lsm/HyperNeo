@@ -1,12 +1,11 @@
+import { createNeoStepSweep } from '../../helpers/neo-service.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
-import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
 import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
-import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   CODING_ATTENTION_KINDS,
@@ -14,7 +13,6 @@ import {
 } from '../../../../src/lib/neo/packs/coding/attention.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { CodingTodoPrRepository } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
-import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -38,7 +36,9 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
     (
       db
         .prepare(
-          "SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') = ?"
+          `SELECT payload FROM job_queue
+           WHERE (?1 = 'neo.turn_list' AND queue = 'mailbox') OR
+             (queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') = ?1)`
         )
         .all(kind) as {
         payload: string;
@@ -101,7 +101,7 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
         attention: { kinds: CODING_ATTENTION_KINDS, scan: scanCodingIdleOpenPrs(prs) },
       } as never as NeoPack,
     ];
-    sweep = createNeoAttentionSweep({
+    sweep = createNeoStepSweep(db, store, ROOT, {
       sessions,
       packs: () => packs,
       limits: () => ({ running: 6, perGroup: 3 }),
@@ -118,7 +118,6 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
       failed: (_event, error) => {
         throw error;
       },
-      turns: neoTurnEffects(store, gatewayFor(db).run.bind(gatewayFor(db))),
     });
   });
   afterEach(() => db.close());

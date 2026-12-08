@@ -1,7 +1,8 @@
+import { createNeoStepSweep } from '../../helpers/neo-service.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
-import { createNeoAttentionSweep, neoTurnListOf } from '../../../../src/lib/neo/attention/sweep.ts';
+import { neoTurnListOf } from '../../../../src/lib/neo/attention/sweep.ts';
 import type { NeoTurnEntry } from '../../../../src/lib/neo/attention/turn-list.ts';
 import {
   NEO_PAUSE,
@@ -13,9 +14,7 @@ import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
-import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
-import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
@@ -48,11 +47,7 @@ describe('the Neo attention sweep', () => {
 
   const wakes = () =>
     (
-      db
-        .prepare(
-          "SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') = 'neo.turn_list'"
-        )
-        .all() as {
+      db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox'").all() as {
         payload: string;
       }[]
     ).map((row) => String(JSON.parse(row.payload).message.message.content));
@@ -112,7 +107,7 @@ describe('the Neo attention sweep', () => {
     });
     packs = [];
     limits = { running: 6, perGroup: 3 };
-    sweep = createNeoAttentionSweep({
+    sweep = createNeoStepSweep(db, store, ROOT, {
       sessions,
       packs: () => packs,
       limits: () => limits,
@@ -126,7 +121,6 @@ describe('the Neo attention sweep', () => {
       failed: (_event, error) => {
         throw error;
       },
-      turns: neoTurnEffects(store, gatewayFor(db).run.bind(gatewayFor(db))),
     });
   });
   afterEach(() => db.close());
@@ -191,9 +185,7 @@ describe('the Neo attention sweep', () => {
     failed(started(add('todo-1'), 'done'));
     await sweep(T0);
     await sweep(T0 + 5 * 60_000);
-    expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it failed; waiting 0m; new.',
-    ]);
+    expect(wakes()).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1): it failed')]);
   });
 
   test('a todo with no start target after its prerequisite finished wakes Neo', async () => {
@@ -201,7 +193,9 @@ describe('the Neo attention sweep', () => {
     add('todo-1', { dependsOn: ['first'] });
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it is ready and the daemon cannot start it; waiting 0m; new.',
+      expect.stringContaining(
+        '- Todo "Ship it" (todo-1): it is ready and the daemon cannot start it'
+      ),
     ]);
   });
 
@@ -240,7 +234,9 @@ describe('the Neo attention sweep', () => {
     started(add('todo-1'), 'stopped');
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): its worker is idle and nothing is pending; waiting 0m; new.',
+      expect.stringContaining(
+        '- Todo "Ship it" (todo-1): its worker is idle and nothing is pending'
+      ),
     ]);
   });
 
@@ -329,8 +325,8 @@ describe('the Neo attention sweep', () => {
       if (wakes().length > before) sent.push(minutes / 60);
     }
     expect(sent).toEqual([0, 0.5, 1, 1.5, 2]);
-    expect(wakes()[0]).toBe(
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it has no instruction; waiting 0m; new.'
+    expect(wakes()[0]).toEqual(
+      expect.stringContaining('- Todo "Ship it" (todo-1): it has no instruction')
     );
   });
 
@@ -348,7 +344,7 @@ describe('the Neo attention sweep', () => {
     const sent: number[] = [];
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it has no instruction; waiting 0m; new.',
+      expect.stringContaining('- Todo "Ship it" (todo-1): it has no instruction'),
     ]);
   });
 
@@ -412,7 +408,9 @@ describe('the Neo attention sweep', () => {
     started(add('tracked', { approvedAt: null, instruction: 'Review the host choice.' }), 'done');
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (tracked): its worker is idle and nothing is pending; waiting 0m; new.',
+      expect.stringContaining(
+        '- Todo "Ship it" (tracked): its worker is idle and nothing is pending'
+      ),
     ]);
   });
 

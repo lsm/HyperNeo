@@ -1,7 +1,7 @@
+import { createNeoStepSweep } from '../../helpers/neo-service.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createNeoAttentionRound } from '../../../../src/lib/neo/attention/round.ts';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
-import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
 import {
   createNeoAttention,
   neoAttentionDelivery,
@@ -30,7 +30,7 @@ const draft: NeoTodoDraft = {
   dependsOn: [],
 };
 
-describe('the Neo turn list beat and one-day card', () => {
+describe('the Neo attention round and one-day card', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
@@ -38,12 +38,12 @@ describe('the Neo turn list beat and one-day card', () => {
 
   const lists = () =>
     (
-      db.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all() as {
+      db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox'").all() as {
         payload: string;
       }[]
     )
       .map((row) => String(JSON.parse(row.payload).message.message.content))
-      .filter((text) => text.startsWith('Steps waiting on your next move'));
+      .filter((text) => text.startsWith('# Neo attention round'));
   const cards = () =>
     store.listQuestions('ask-1').map(({ text, todos, state }) => ({ text, todos, state }));
   const add = (id: string, title = 'Ship it', at = T0) =>
@@ -64,8 +64,7 @@ describe('the Neo turn list beat and one-day card', () => {
       createdAt: T0,
     });
     sessions = new NeoTodoSessionRepository(db);
-    const run = gatewayFor(db).run.bind(gatewayFor(db));
-    sweep = createNeoAttentionSweep({
+    sweep = createNeoStepSweep(db, store, ROOT, {
       sessions,
       packs: () => [],
       limits: () => ({ running: 6, perGroup: 3 }),
@@ -79,7 +78,6 @@ describe('the Neo turn list beat and one-day card', () => {
       failed: (_event, error) => {
         throw error;
       },
-      turns: neoTurnEffects(store, run),
     });
   });
   afterEach(() => db.close());
@@ -133,7 +131,7 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(queued).toEqual([{ text: expect.stringContaining('(todo-1): it has no instruction') }]);
   });
 
-  test('a step that fails wakes Neo on the next beat', async () => {
+  test('a step that fails wakes Neo on the next sweep', async () => {
     add('todo-1');
     fail('todo-1', T0);
     await sweep(T0 + 2 * MINUTE);
@@ -171,7 +169,11 @@ describe('the Neo turn list beat and one-day card', () => {
     await sweep(T0);
     await sweep(T0 + 10 * MINUTE);
     expect(lists()).toHaveLength(1);
-    expect(lists()[0].split('\n')).toHaveLength(11);
+    expect(
+      lists()[0]
+        .split('\n')
+        .filter((line) => line.startsWith('- Todo '))
+    ).toHaveLength(10);
     expect(lists()[0]).toContain('- Todo "Step 0" (todo-0): it has no instruction');
     await sweep(T0 + 30 * MINUTE);
     expect(lists()).toHaveLength(2);
@@ -190,7 +192,7 @@ describe('the Neo turn list beat and one-day card', () => {
     await sweep(T0 + DAY);
     expect(cards()).toEqual([
       {
-        text: 'Neo has not moved "Ship it" for a day: it has no instruction. What should happen to it?',
+        text: `Neo has not moved "Ship it" for a day: it has no instruction. What should happen to it? Neo was last told at ${new Date(T0 + DAY - MINUTE).toISOString()}.`,
         todos: [],
         state: 'open',
       },

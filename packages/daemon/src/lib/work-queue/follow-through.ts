@@ -17,12 +17,6 @@ export interface StagedWorkerQuestion {
 }
 
 export type FollowThroughIncident = {
-  stallReminder?: {
-    since: number;
-    delivered: { id: string; at: number }[];
-    pending?: string;
-    sessionId?: string;
-  };
   turnQuestion?: string;
   turnQuestionWait?: number;
   turnQuestionWake?: NeoAttentionEvent;

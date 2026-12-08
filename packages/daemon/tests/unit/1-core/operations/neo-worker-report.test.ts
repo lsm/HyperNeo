@@ -3,7 +3,7 @@ import { expect, mock, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import { z } from 'zod';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
-import { createNeoService } from '../../helpers/neo-service.ts';
+import { createNeoService, createNeoStepSweep } from '../../helpers/neo-service.ts';
 import {
   createSendMessageOperation,
   type RemoteSendForwarder,
@@ -28,12 +28,10 @@ import {
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
-import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
 import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
-import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -805,8 +803,7 @@ test('a question from a session with no open todo appears on Neo’s recurring t
   const { db, service, send } = await setup();
   const now = Date.now();
   const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
-  const gateway = gatewayFor(db.getDatabase());
-  const sweep = createNeoAttentionSweep({
+  const sweep = createNeoStepSweep(db.getDatabase(), service.todos, 'neo', {
     sessions: service.todoSessions,
     packs: () => [],
     limits: () => ({ running: 6, perGroup: 3 }),
@@ -820,15 +817,11 @@ test('a question from a session with no open todo appears on Neo’s recurring t
     failed: (_event, error) => {
       throw error;
     },
-    turns: neoTurnEffects(service.todos, gateway.run.bind(gateway)),
   });
   const wakes = () =>
     db
       .getJobQueueRepo()
-      .listActiveByPayload('neo_notes', {
-        'to.sessionId': 'neo',
-        'neoAttention.kind': 'neo.turn_list',
-      })
+      .listActiveByPayload('mailbox', { 'to.sessionId': 'neo', origin: 'neo.attention' })
       .map((job) => JSON.stringify(job.payload))
       .filter((text) => text.includes('Close the merged todo'));
   try {
@@ -845,11 +838,11 @@ test('a question from a session with no open todo appears on Neo’s recurring t
     const before = wakes().length;
     await sweep(now + 30 * 60_000);
     expect(wakes()).toHaveLength(before + 1);
-    expect(wakes().at(-1)).toContain('Steps waiting on your next move');
+    expect(wakes().at(-1)).toContain('# Neo attention round');
     expect(wakes().at(-1)).toContain(`(${request.id}): it is ready and the daemon cannot start it`);
     await sweep(now + 60 * 60_000);
     expect(wakes()).toHaveLength(before + 2);
-    expect(wakes().at(-1)).toContain('Steps waiting on your next move');
+    expect(wakes().at(-1)).toContain('# Neo attention round');
     expect(wakes().at(-1)).toContain(`(${request.id}): it is ready and the daemon cannot start it`);
     expect(
       await send({ to: 'neo', kind: 'question', text: 'Which region should I use?' }, 'worker')

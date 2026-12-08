@@ -8,16 +8,7 @@ import { neoAskPlanGap } from '../todo-follow-up.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
 import { type NeoStepFacts, nextStepOwner } from './owner.ts';
-import { type NeoTurnEffects, planNeoTurnCards } from './turn-beat.ts';
-import {
-  type NeoTurnEntry,
-  type NeoTurnTold,
-  neoTurnList,
-  neoTurnWakeEntries,
-  planNeoTurnList,
-  planNeoTurnTold,
-  renderNeoTurnList,
-} from './turn-list.ts';
+import { type NeoTurnEntry, neoTurnList } from './turn-list.ts';
 
 export type NeoStepRow = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo'> };
 export type NeoStepRead = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo' | 'now'> };
@@ -160,15 +151,12 @@ export function createNeoAttentionSweep(deps: {
   scan(now: number, waiting: readonly NeoStepRow[]): Promise<readonly NeoAttentionEvent[]>;
   tell(event: NeoAttentionEvent, now: number): Promise<unknown>;
   failed(event: NeoAttentionEvent, error: unknown): void;
-  turns?: NeoTurnEffects;
   round?(snapshot: NeoStepSnapshot): Promise<void> | undefined;
-  messages?(now: number): Promise<NeoTurnEntry[]>;
 }) {
-  const turns = deps.turns;
   return (superpipe({})('neo.attention.sweep') as PipelineAPI)
     .input(['now'])
     .pipe(
-      () => deps.sessions.read('neoStepFacts', { includeFinishedAsks: !!(turns || deps.round) }),
+      () => deps.sessions.read('neoStepFacts', { includeFinishedAsks: !!deps.round }),
       'now',
       'facts'
     )
@@ -191,45 +179,13 @@ export function createNeoAttentionSweep(deps: {
       'events'
     )
     .pipe(
-      async (steps: NeoStepRow[], facts: Facts, now: number) =>
-        turns
-          ? neoTurnWakeEntries(neoTurnListOf(steps, facts, now, await deps.messages?.(now)))
-          : [],
-      ['steps', 'facts', 'now'],
-      'turnList'
-    )
-    .pipe(async () => (await turns?.told()) ?? [], 'now', 'told')
-    .pipe(planNeoTurnCards, ['turnList', 'steps', 'told', 'now'], 'due')
-    .pipe(
-      async (
-        events: NeoAttentionEvent[],
-        list: NeoTurnEntry[],
-        due: NeoTurnEntry[],
-        told: NeoTurnTold[],
-        now: number,
-        facts: Facts,
-        steps: NeoStepRow[]
-      ) => {
+      async (events: NeoAttentionEvent[], now: number, facts: Facts, steps: NeoStepRow[]) => {
         for (const event of events)
           await deps.tell(event, now).catch((error) => deps.failed(event, error));
         await deps.round?.({ facts, steps });
-        if (!turns || !list.length) return;
-        const opened = due.length ? turns.opened(due) : new Set<string>();
-        const late = new Set(due.filter(({ id }) => !opened.has(id)).map(({ id }) => id));
-        for (const entry of list) if (late.has(entry.id)) turns.escalate(entry, now);
-        if (planNeoTurnList(list, await turns.lastShownAt(), now, 'beat', told) === 'none') return;
-        const event: NeoAttentionEvent = {
-          kind: 'neo.turn_list',
-          subject: { type: 'neo', id: 'turn_list' },
-          since: now,
-          facts: { text: renderNeoTurnList(list, now) },
-        };
-        const outcome = await deps.tell(event, now).catch((error) => deps.failed(event, error));
-        if (outcome && typeof outcome === 'object' && 'told' in outcome)
-          await turns.markTold(now, planNeoTurnTold(list, told));
       },
-      ['events', 'turnList', 'due', 'told', 'now', 'facts', 'steps'],
-      'beat'
+      ['events', 'now', 'facts', 'steps'],
+      'delivered'
     )
-    .endAsync('beat') as (now: number) => Promise<void>;
+    .endAsync('delivered') as (now: number) => Promise<void>;
 }
