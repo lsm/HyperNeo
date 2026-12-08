@@ -2982,7 +2982,7 @@ describe('a todo session waiting on the human', () => {
       await h.runner.refresh(warn);
       await h.runner.refresh(warn);
       expect(h.events.filter(({ kind }) => kind === 'turn.report')).toEqual([event]);
-      expect(h.reports.wakes()).toEqual([event.facts.text]);
+      expect(h.reports.urgent()).toEqual([event.facts.text]);
     } finally {
       h.db.close();
     }

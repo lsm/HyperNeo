@@ -114,7 +114,7 @@ describe('PR sweep ladder', () => {
         minutes * MIN
       );
     }
-    expect(notes.wakes()).toEqual([expect.stringContaining('has made no progress')]);
+    expect(notes.stuck()).toEqual([expect.stringContaining('has made no progress')]);
     db.close();
   });
 
@@ -141,7 +141,7 @@ describe('PR sweep ladder', () => {
         minutes * MIN
       );
     }
-    expect(notes.wakes()).toEqual([
+    expect(notes.stuck()).toEqual([
       expect.stringContaining('could not be reached or has made no progress'),
     ]);
     db.close();

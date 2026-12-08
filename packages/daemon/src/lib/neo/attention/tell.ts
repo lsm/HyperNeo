@@ -1,62 +1,60 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
-import { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
 import { neoWakeQueueWrite } from '../../../storage/repositories/neo-wake-queue-repository.ts';
 import type { Database } from '../../../storage/sqlite-compat.ts';
-import { mailSessionEvent } from '../../external-events/session-event-delivery.ts';
-import { renderAddress } from '../../mailbox/address.ts';
+import { sessionEventSubmission } from '../../external-events/session-event-delivery.ts';
 import { createMailboxEntry } from '../../mailbox/entry.ts';
 import {
   decideNeoAttention,
   type NeoAttentionEvent,
   type NeoAttentionKind,
   type NeoAttentionKnown,
+  type NeoAttentionLevel,
   neoAttentionUuid,
   renderNeoAttention,
 } from './decide.ts';
 
-type Deliver = (uuid: string, text: string, event: NeoAttentionEvent) => Promise<boolean>;
-
-export type NeoAttentionOutcome =
-  | { told: 'wake' | 'digest'; step: number; uuid: string; text: string }
-  | { dropped: string };
+type Message = {
+  told: NeoAttentionLevel;
+  step: number;
+  uuid: string;
+  text: string;
+  latestOnly: boolean;
+  repeats: boolean;
+};
+export type NeoAttentionOutcome = Omit<Message, 'latestOnly' | 'repeats'> | { dropped: string };
 
 export const neoAttentionDelivery = (
   db: Database,
   session: () => string | null,
-  busy: (sessionId: string) => boolean
-): { wake: (uuid: string, text: string) => Promise<boolean>; digest: Deliver } => ({
-  wake: async (uuid, text) => {
+  requestRound?: () => Promise<void> | undefined
+) => ({
+  hold: async ({ uuid, text, told, latestOnly, repeats }: Message, event: NeoAttentionEvent) => {
     const sessionId = session();
     if (!sessionId) return false;
-    const outcome = await mailSessionEvent(new JobQueueRepository(db), {
+    const { key, fingerprint, entryArgs } = sessionEventSubmission({
       sessionId,
       messageUuid: uuid,
       text,
-      mode: busy(sessionId) ? 'defer' : 'immediate',
+      mode: 'immediate',
     });
-    if (outcome.kind === 'rejected') throw new Error(`Neo wake was not queued: ${outcome.reason}`);
-    return true;
-  },
-  digest: async (uuid, text, event) => {
-    const sessionId = session();
-    if (!sessionId) return false;
-    await gatewayFor(db).call(
+    const inserted = await gatewayFor(db).call(
       neoWakeQueueWrite,
       'holdOnce',
-      createMailboxEntry({
-        to: { kind: 'session', sessionId },
-        origin: renderAddress({ kind: 'session', sessionId }),
-        messageUuid: uuid,
-        message: {
-          type: 'user',
-          parent_tool_use_id: null,
-          message: { content: text },
-          inputKind: 'system',
-        },
-      }),
-      `${event.kind}:${event.subject.id}`
+      createMailboxEntry({ ...entryArgs, origin: 'neo.attention' }),
+      `${event.kind}:${event.subject.id}`,
+      {
+        level: told,
+        kind: event.kind,
+        subject: event.subject,
+        since: event.reportedAt ?? event.since,
+        cardWaitProgress: event.facts.cardWaitProgress === true,
+        latestOnly,
+        ...(repeats && { repeats }),
+      },
+      { key, fingerprint }
     );
+    if (told === 1 && inserted) await requestRound?.();
     return true;
   },
 });
@@ -64,8 +62,7 @@ export const neoAttentionDelivery = (
 export function createNeoAttention(deps: {
   kinds(): readonly NeoAttentionKind[];
   read(event: NeoAttentionEvent): NeoAttentionKnown | Promise<NeoAttentionKnown>;
-  wake: Deliver;
-  digest: Deliver;
+  hold(message: Message, event: NeoAttentionEvent): Promise<boolean>;
   dropped(event: NeoAttentionEvent, reason: string): void;
 }) {
   return (superpipe({})('neo.attention.tell') as PipelineAPI)
@@ -82,23 +79,27 @@ export function createNeoAttention(deps: {
       'result:outcome'
     )
     .pipe(
-      (event: NeoAttentionEvent, decided: { action: 'wake' | 'digest'; step: number }) => {
-        const text = renderNeoAttention(event, deps.kinds());
+      (event: NeoAttentionEvent, decided: { level: NeoAttentionLevel; step: number }): Message => {
+        const kinds = deps.kinds();
+        const text = renderNeoAttention(event, kinds);
         const uuid = neoAttentionUuid(event, decided.step, text);
-        return { told: decided.action, step: decided.step, uuid, text };
+        const kind = kinds.find(({ id }) => id === event.kind);
+        const latestOnly = kind?.latestOnly?.(event) ?? false;
+        const repeats = decided.level === 3 && !!kind?.ladder?.length;
+        return { told: decided.level, step: decided.step, uuid, text, latestOnly, repeats };
       },
       ['event', 'outcome'],
       'message'
     )
     .pipe(
-      async (event: NeoAttentionEvent, message: Extract<NeoAttentionOutcome, { told: string }>) => {
-        if (!(await deps[message.told](message.uuid, message.text, event)))
-          return { dropped: 'no_session' };
+      async (event: NeoAttentionEvent, message: Message): Promise<NeoAttentionOutcome> => {
+        if (!(await deps.hold(message, event))) return { dropped: 'no_session' };
         deps
           .kinds()
           .find((kind) => kind.id === event.kind)
           ?.sent?.(event);
-        return message;
+        const { told, step, uuid, text } = message;
+        return { told, step, uuid, text };
       },
       ['event', 'message'],
       'outcome'

@@ -7,7 +7,7 @@ import type { CodingTodoPrRepository } from './todo-prs.ts';
 export type CodingAttend = (event: NeoAttentionEvent) => Promise<boolean>;
 
 const told = {
-  decide: () => 'wake' as const,
+  decide: () => 1 as const,
   render: ({ facts }: NeoAttentionEvent) => String(facts.text),
 };
 
@@ -15,20 +15,20 @@ export const CODING_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'coding.merge_held', ...told },
   { id: 'coding.plan_consent_unavailable', ...told },
   { id: 'coding.merge_failing', ...told, ladder: [4 * 3_600_000] },
-  { id: 'coding.merge_confirmed', ...told },
+  { id: 'coding.merge_confirmed', ...told, decide: () => 2 },
   { id: 'coding.github_budget', ...told },
-  { id: 'coding.pr_unowned', ...told },
-  { id: 'coding.pr_sweep', ...told },
-  { id: 'coding.review_after_approval', ...told },
+  { id: 'coding.pr_unowned', ...told, decide: () => 2 },
+  { id: 'coding.pr_sweep', ...told, decide: () => 3 },
+  { id: 'coding.review_after_approval', ...told, decide: () => 2 },
   {
     id: 'coding.idle_with_open_pr',
-    decide: () => 'digest',
+    decide: () => 3,
     render: told.render,
     ladder: [4 * 3_600_000],
   },
   {
     id: 'coding.github_health',
-    decide: () => 'digest',
+    decide: () => 3,
     render: told.render,
     ladder: [24 * 3_600_000],
   },

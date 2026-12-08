@@ -177,7 +177,7 @@ const entry = () => {
   );
   const run = (now: number) =>
     sweep(spawn, { attend: async (event) => 'told' in (await notes.tell(event, now)) })(now);
-  return { run, wakes: notes.wakes };
+  return { run, wakes: notes.told };
 };
 const merges = () => calls.filter((args) => args[2] === 'merge');
 const completeRead = async (at: number) => {

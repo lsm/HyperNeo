@@ -745,7 +745,7 @@ describe('idle-worker reminders for failing CI are timed from when the worker we
       await w.at(minutes);
       await sweep(Date.now());
     };
-    return { status, minute, digests: notes.digests };
+    return { status, minute, digests: notes.stuck };
   };
 
   test('a worker that ran for five hours is told once when it goes idle, and again four hours later', async () => {

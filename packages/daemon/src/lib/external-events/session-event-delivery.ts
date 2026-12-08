@@ -107,10 +107,7 @@ export function planSessionEventDeliveries(
   };
 }
 
-export async function mailSessionEvent(
-  jobQueue: JobQueueRepository,
-  delivery: SessionEventDelivery
-): Promise<MailboxHandoffOutcome> {
+export function sessionEventSubmission(delivery: SessionEventDelivery) {
   const args = {
     to: { kind: 'session' as const, sessionId: delivery.sessionId },
     origin: SESSION_EVENT_ORIGIN,
@@ -128,12 +125,19 @@ export async function mailSessionEvent(
     createHash('sha256').update(canonicalJson(value)).digest('hex');
   const key = digest([SESSION_EVENT_ORIGIN, args.to, delivery.messageUuid]);
   const fingerprint = digest([args.to, args.origin, args.messageUuid, args.message]);
+  return { key, fingerprint, entryArgs: args };
+}
+
+export async function mailSessionEvent(
+  jobQueue: JobQueueRepository,
+  delivery: SessionEventDelivery
+): Promise<MailboxHandoffOutcome> {
   try {
-    return await gatewayFor(jobQueue.db).call(submitSessionEvent, 'submit', {
-      key,
-      fingerprint,
-      entryArgs: args,
-    });
+    return await gatewayFor(jobQueue.db).call(
+      submitSessionEvent,
+      'submit',
+      sessionEventSubmission(delivery)
+    );
   } catch (error) {
     return crashHandler(error);
   }

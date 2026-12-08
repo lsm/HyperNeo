@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
+import { createMailboxDeliveryHandler } from '../../../../src/lib/mailbox/delivery.ts';
 import { createCleanupHandler } from '../../../../src/lib/job-handlers/cleanup.handler.ts';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
@@ -104,6 +105,23 @@ const failTell = (times: number) => {
     if (left-- > 0) throw new Error('Synthetic unavailable');
     return tell(...args);
   });
+};
+
+const deliverRound = async () => {
+  await service.events.publish('session.updated', {
+    sessionId: root,
+    processingState: { status: 'idle' },
+  });
+  const jobQueue = db.getJobQueueRepo();
+  const deliver = createMailboxDeliveryHandler({
+    db: db.getDatabase(),
+    jobQueue,
+    sdkMessageRepo: db.getSDKMessageRepo(),
+    getSession: async (id) => db.getSession(id),
+    isSessionArchived: () => false,
+  });
+  for (const job of jobQueue.dequeue('mailbox', 20))
+    jobQueue.complete(job.id, (await deliver(job)) ?? undefined, job.claimToken);
 };
 
 test('only the idle ask contributes a digest line', async () => {
@@ -257,8 +275,7 @@ test('an idle ask whose reminder was read settles once the card answer is read, 
   ask('quiet', clock - 2 * hour);
   todo('quiet', 'removed');
   await service.refreshDriverWork();
-  clock += 16 * 60_000;
-  await service.refreshDriverWork();
+  await deliverRound();
   const raw = db.getDatabase();
   let turn = 0;
   const row = (kind: 'user' | 'result', uuid?: string) =>
@@ -441,21 +458,20 @@ test('an idle ask is not delivered a third time once its queue rows are cleaned 
         )
         .all(root) as { body: string }[]
     ).filter((row) => row.body.includes('Matter: empty (empty)')).length;
-  const refreshAndFlush = async () => {
+  const refreshAndDeliver = async () => {
     await service.refreshDriverWork();
-    clock += 16 * 60_000;
-    await service.refreshDriverWork();
+    await deliverRound();
   };
-  await refreshAndFlush();
+  await refreshAndDeliver();
   expect(delivered()).toBe(1);
   clock += 22 * hour;
-  await refreshAndFlush();
+  await refreshAndDeliver();
   expect(delivered()).toBe(2);
   clock += 8 * 24 * hour;
   const cleaned = await createCleanupHandler(db.getJobQueueRepo())({} as Job);
   expect(cleaned.deletedJobs).toBeGreaterThanOrEqual(2);
   expect(digests()).toEqual([]);
-  await refreshAndFlush();
+  await refreshAndDeliver();
   expect(digests()).toEqual([]);
   expect(delivered()).toBe(2);
 });

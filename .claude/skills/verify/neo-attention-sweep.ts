@@ -294,13 +294,26 @@ try {
       title: `${id} ${'界'.repeat(145)}`, doneWhen: 'Observed', check: null, named: null,
       instruction: null, approvedAt: clock, dependsOn: [],
     }, clock);
+  await service.attend({
+    kind: 'todo.wait_ended',
+    subject: { type: 'todo', id: 'synthetic-progress' },
+    since: clock,
+    facts: { text: 'The separate build wait ended.' },
+  });
   const beforeCrowded = mailbox().length;
   await service.sweepPacks();
   const firstPage = mailbox()[beforeCrowded]!;
   assert(Buffer.byteLength(firstPage) <= 4096, 'round keeps the 4 KiB budget');
   const firstIds = crowded.filter((id) => firstPage.includes(`(${id}):`));
   assert.equal(firstPage.split('\n').at(-1), `${crowded.length - firstIds.length} more not shown.`);
-  assert.deepEqual(firstPage.match(/^## P.*/gm), ['## P3 · Stuck']);
+  assert.deepEqual(firstPage.match(/^## P.*/gm), ['## P2 · Progress', '## P3 · Stuck']);
+  assert(firstPage.includes('The separate build wait ended.'));
+  assert.doesNotMatch(firstPage, /\[truncated\]/);
+  const heldTurnLists = db.prepare(`
+    SELECT COUNT(*) AS count FROM job_queue
+    WHERE queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') = 'neo.turn_list'
+  `).get() as { count: number };
+  assert.equal(heldTurnLists.count, 0, 'scanned steps never become a held turn-list summary');
   const afterPage = db.prepare(
     "SELECT id FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step' AND id LIKE 'crowded-%' ORDER BY id"
   ).all() as { id: string }[];
@@ -331,8 +344,27 @@ try {
     { kind: 'neo.turn_list', id: 'stopped-held' },
   ], 'pruning only removes inactive step history');
   (evidence.checks as unknown[]).push({
-    name: 'bounded round and inactive history', firstIds, retained, firstBytes: Buffer.byteLength(firstPage),
+    name: 'bounded mixed round and inactive history', firstIds, retained, firstBytes: Buffer.byteLength(firstPage), heldTurnLists: heldTurnLists.count,
   });
+
+  const corrected = 'corrected-step';
+  add(corrected, { instruction: null }, clock - HOUR);
+  db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
+    'neo.turn_list', 'step', corrected, clock, 1, clock
+  );
+  const beforeCorrection = mailbox().length;
+  await service.sweepPacks();
+  await service.sweepPacks();
+  const correctedRounds = mailbox().slice(beforeCorrection).filter((text) => text.includes(`(${corrected}):`));
+  assert.equal(correctedRounds.length, 1, 'an earlier scanned episode is reported once before its repeat interval');
+  assert.match(correctedRounds[0]!, /told 0 times before this round/);
+  clock += HOUR;
+  const beforeRepeat = mailbox().length;
+  await service.sweepPacks();
+  const repeated = mailbox().slice(beforeRepeat).flatMap((text) => text.split('\n'))
+    .find((line) => line.includes(`(${corrected}):`));
+  assert.match(repeated ?? '', /told 1 time before this round/, 'the earlier episode advances its repeat count');
+  (evidence.checks as unknown[]).push({ name: 'earlier scanned episode', correctedRounds, repeated });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);

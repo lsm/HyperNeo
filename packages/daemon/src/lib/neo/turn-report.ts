@@ -147,6 +147,7 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
         kind: 'turn.report',
         subject: turn.notice ? { type: 'worker', id: fullRef(ref) } : { type: 'todo', id: todo.id },
         since: 0,
+        reportedAt: turn.at,
         facts: {
           text,
           latestAt: latestAt !== undefined && latestAt > turn.at ? latestAt : undefined,

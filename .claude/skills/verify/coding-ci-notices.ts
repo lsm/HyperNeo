@@ -11,7 +11,7 @@ import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/p
 import { CodingPrEventRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-events.ts';
 import { CodingPrSweepRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-sweep.ts';
 import { createCodingDaemonMergeSweep } from '../../../packages/daemon/src/lib/neo/packs/coding/daemon-merge-sweep.ts';
-import { createNeoAttention } from '../../../packages/daemon/src/lib/neo/attention/tell.ts';
+import { createNeoAttention, neoAttentionDelivery } from '../../../packages/daemon/src/lib/neo/attention/tell.ts';
 import { CODING_ATTENTION_KINDS } from '../../../packages/daemon/src/lib/neo/packs/coding/attention.ts';
 import type { SpawnFn } from '../../../packages/daemon/src/lib/runtime-spawn/types.ts';
 import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
@@ -50,8 +50,7 @@ try {
   const tellNeo = createNeoAttention({
     kinds: () => CODING_ATTENTION_KINDS,
     read: () => ({ covered: false, latestReportAt: null }),
-    wake: (key, text) => neo!.wakeNeo(key, text),
-    digest: async () => false,
+    ...neoAttentionDelivery(db, () => neo!.defaultSessionId() ?? null),
     dropped: () => {},
   });
   const pack = createCodingPack({ database: () => db, readPrs: async () => [], todoPrs: new CodingTodoPrRepository(db), prLedger: ledger, prEvents: new CodingPrEventRepository(db), prSweep: new CodingPrSweepRepository(db), projectRepos: () => [repo], prSweepDeps: { tell: async (_ref, _key, text) => { messages.push(text); return neo!.sendToRef({ adapter: 'hyperneo', id: worker }, _key, text); }, wake: async () => true }, attend: async event => { escalations.push(String(event.facts.text)); return mode !== 'stalled' || 'told' in await tellNeo(event, sweepAt); }, readLedgerRepo: async () => ({ data: { rateLimit: { remaining: 4000 }, repository: { nameWithOwner: repo, done: { nodes: terminal ? [{ number: 1, title: 'Pending CI', headRefName: 'work', headRefOid: 'a'.repeat(40), state: 'MERGED', isDraft: false, mergeable: 'MERGEABLE', closedAt: new Date().toISOString(), reviewDecision: 'REVIEW_REQUIRED', reviews: { nodes: [] }, files: { nodes: [{ path: 'src/app.ts' }], pageInfo: { hasNextPage: false } }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] } }] : [] }, open: { pageInfo: { hasNextPage: false }, nodes: terminal ? [] : [{ number: 1, title: 'Pending CI', headRefName: 'work', headRefOid: 'a'.repeat(40), state: 'OPEN', isDraft: false, mergeable: 'MERGEABLE', closedAt: null, reviewDecision: 'REVIEW_REQUIRED', reviews: { nodes: [] }, files: { nodes: [{ path: 'src/app.ts' }], pageInfo: { hasNextPage: false } }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING' } } }] } }] } } } }) });
@@ -60,17 +59,17 @@ try {
   const mailboxCount = () => (db.prepare("SELECT count(*) AS count FROM job_queue WHERE queue='mailbox' AND json_extract(payload, '$.to.sessionId') = ?").get(worker) as { count: number }).count;
   if (mode === 'stalled') {
     const ownerInputs = db.prepare("SELECT message FROM work_delivery_inputs WHERE message LIKE '%Read its workflow runs:%' ORDER BY rowid");
-    const neoMailbox = db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS text
-      FROM job_queue WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = 'synthetic-neo'
+    const neoHeld = db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS text
+      FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.to.sessionId') = 'synthetic-neo'
       AND json_extract(payload, '$.message.message.content') LIKE 'PR sweep: synthetic/notices#1 %'`);
     const observations = [];
     for (const minutes of [0, 35, 64, 65, 70, 84, 85, 104, 105, 180]) {
       sweepAt = now + minutes * 60_000;
       await pack.sweep!(sweepAt);
-      observations.push({ minutes, ownerInputs: ownerInputs.all().length, neoWakes: neoMailbox.all().length });
+      observations.push({ minutes, ownerInputs: ownerInputs.all().length, neoWakes: neoHeld.all().length });
     }
     const reminders = ownerInputs.all() as { message: string }[];
-    const wakes = neoMailbox.all() as { text: string }[];
+    const wakes = neoHeld.all() as { text: string }[];
     const result = { state: ledger.list()[0]?.state, observations, reminders, wakes };
     writeFileSync(join(run, 'evidence/stalled-ci.json'), JSON.stringify(result, null, 2));
     assert.equal(result.state, 'waiting_ci');
@@ -78,7 +77,7 @@ try {
     assert.deepEqual(observations.map(row => row.neoWakes), [0, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
     for (const { message } of reminders) assert.match(message, /Read its workflow runs:.*push an empty commit/);
     assert.match(wakes[0].text, /synthetic\/notices#1/);
-    console.log('Owner delivery queue: 2 reminders. Neo mailbox: 1 escalation.');
+    console.log('Owner delivery queue: 2 reminders. Neo attention: 1 held escalation.');
   } else {
     for (const minutes of [0, 20, 40, 60]) await pack.sweep!(now + minutes * 60_000);
     const result = { state: ledger.list()[0]?.state, messages, escalations, ownerMailboxCount: mailboxCount() };

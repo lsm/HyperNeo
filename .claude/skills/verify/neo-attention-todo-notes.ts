@@ -172,18 +172,14 @@ try {
   assert(first.wakes[0]!.startsWith('# Neo attention round'));
   assert(first.wakes[0]!.includes(finished));
   assert(first.wakes[0]!.includes('- Todo "interrupted-step" (interrupted-step): it failed ('));
-  assert.deepEqual(first.digest, [unapproved], 'the unapproved todo is one digest line');
+  assert.equal(first.wakes[0]!.split(unapproved).length - 1, 1, 'the unapproved todo is one P3 line');
   assert(![...first.wakes, ...first.digest].some((text) => text.includes('confirmed-step')));
 
   todos.updateTodo(todos.getTodo('interrupted-step')!, { state: 'removed', reason: 'Synthetic' }, at);
   const later = await pass('two sweeps a day later', 24, () => service!.sweepPacks());
-  assert.deepEqual(
-    later.digest.filter((text) => text === unapproved),
-    [unapproved, unapproved],
-    'and one more line a day later'
-  );
   assert.equal(later.wakes.length, 2, 'the finished ask returns on the next list');
   assert(later.wakes[1]!.includes(finished));
+  assert.equal(later.wakes[1]!.split(unapproved).length - 1, 1, 'one more P3 line a day later');
   assert(!later.wakes[1]!.includes('interrupted-step'));
   evidence.passed = true;
   console.log('PASS');

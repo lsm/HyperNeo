@@ -14,7 +14,7 @@ todo runner (`checkNow`, `refresh`), the real driver refresh
 (`NeoService.refreshDriverWork`) and the real pack sweep
 (`NeoService.sweepPacks`), each twice, with a controlled clock. Observe
 `neo-attention-todo-notes.json`, which lists the wake queue (`mailbox`) and
-the digest queue (`neo_notes`) after each pass:
+the held notes (`neo_notes`) after each pass:
 
 - a todo the runner finishes and a start the runner finds interrupted add
   nothing by themselves: the done note is dropped and the failure is not a
@@ -22,7 +22,7 @@ the digest queue (`neo_notes`) after each pass:
 - the driver refresh sends no standalone wake;
 - both the finished ask and the failed start appear on one "Neo attention round" message. Once the failed start is removed, the next list still
   includes the finished ask;
-- a todo that was never approved and has no card is one digest line, and one
+- a todo that was never approved and has no card is one P3 line in the first round and one
   more a day later;
 - the finished todo itself is never named in either queue.
 

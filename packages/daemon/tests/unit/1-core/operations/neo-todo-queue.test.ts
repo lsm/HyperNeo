@@ -397,9 +397,9 @@ describe('queued todos start themselves', () => {
     const again = world({ running: 6, perGroup: 3 }, false, false, w.db);
     again.throwStart.on = true;
     await again.tick();
-    expect(w.notes.digests()).toEqual([
+    expect(w.notes.stuck()).toEqual([
       `Todo "t1" (${todo}) could not start: Error: synthetic start fault`,
     ]);
-    expect(w.notes.wakes()).toEqual([]);
+    expect(w.notes.urgent()).toEqual([]);
   });
 });

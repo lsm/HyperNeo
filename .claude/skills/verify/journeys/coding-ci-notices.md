@@ -19,6 +19,7 @@ consumption of the mailbox.
 Use `stalled` in place of `verify` to drive the production pack sweep through a
 pending CI observation with an unchanged head. Read `stalled-ci.json`. The
 worker's delivery queue stays empty through minute 64 and receives one reminder
-at minute 65 and another at minute 85. Neo's mailbox receives one escalation at
-minute 105. Later sweeps deliver neither again. Before the fix, this mode fails
+at minute 65 and another at minute 85. The coding pack holds one P3 escalation for Neo at
+minute 105. Later pack sweeps hold no duplicate. The attention entry journey
+checks delivery of held rows in a round. Before the fix, this mode fails
 with both queues empty.

@@ -129,9 +129,9 @@ describe('the attention sweep with model-routing on', () => {
   let neo: string | null = 'neo:root';
   let thinking: string | undefined;
 
-  const wakes = () =>
+  const heldNotes = () =>
     (
-      db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox'").all() as {
+      db.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all() as {
         payload: string;
       }[]
     ).map((row) => String(JSON.parse(row.payload).message.message.content));
@@ -213,8 +213,8 @@ describe('the attention sweep with model-routing on', () => {
 
   const boot = (
     wrap: (
-      wake: (uuid: string, text: string) => Promise<boolean>
-    ) => (uuid: string, text: string) => Promise<boolean> = (wake) => wake,
+      hold: ReturnType<typeof neoAttentionDelivery>['hold']
+    ) => ReturnType<typeof neoAttentionDelivery>['hold'] = (hold) => hold,
     read: () => { covered: boolean; latestReportAt: null } = () => ({
       covered,
       latestReportAt: null,
@@ -233,11 +233,7 @@ describe('the attention sweep with model-routing on', () => {
         }) as unknown as Provider,
       now: () => NOW,
     });
-    const delivery = neoAttentionDelivery(
-      db,
-      () => neo,
-      () => false
-    );
+    const delivery = neoAttentionDelivery(db, () => neo);
     return createNeoAttentionSweep({
       sessions: new NeoTodoSessionRepository(db),
       packs: () => [pack],
@@ -247,7 +243,7 @@ describe('the attention sweep with model-routing on', () => {
         kinds: () => [...NEO_ATTENTION_KINDS, ...pack.attention!.kinds],
         read,
         ...delivery,
-        wake: wrap(delivery.wake),
+        hold: wrap(delivery.hold),
         dropped: () => {},
       }),
       failed: (_event, error) => {
@@ -259,14 +255,14 @@ describe('the attention sweep with model-routing on', () => {
   test('a short limit hold on a todo’s worker tells Neo nothing', async () => {
     heldTodo(10);
     await sweep(NOW);
-    expect(wakes()).toEqual([]);
+    expect(heldNotes()).toEqual([]);
   });
 
   test('a long limit hold tells Neo once, with the usable lines', async () => {
     heldTodo(31);
     await sweep(NOW);
     await sweep(NOW + 5 * MINUTE);
-    expect(wakes()).toEqual([
+    expect(heldNotes()).toEqual([
       'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (limit) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo. Decide whether it waits or moves.',
     ]);
   });
@@ -275,7 +271,7 @@ describe('the attention sweep with model-routing on', () => {
     heldTodo(31, 'active', null);
     await sweep(NOW);
     await sweep(NOW + 5 * MINUTE);
-    expect(wakes()).toEqual([
+    expect(heldNotes()).toEqual([
       'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (limit) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo. Decide whether it waits or moves.',
     ]);
   });
@@ -287,7 +283,7 @@ describe('the attention sweep with model-routing on', () => {
         .prepare(`UPDATE sessions SET processing_state = '{"status":"idle"}' WHERE id = 'worker-1'`)
         .run();
     await sweep(NOW);
-    expect(wakes()).toEqual([]);
+    expect(heldNotes()).toEqual([]);
   });
 
   test('a short overloaded hold on the only line its route lists tells Neo it is stuck, once', async () => {
@@ -297,7 +293,7 @@ describe('the attention sweep with model-routing on', () => {
     heldTodo(1, 'active', NOW + 5 * MINUTE, 'overloaded');
     await sweep(NOW);
     await sweep(NOW + MINUTE);
-    expect(wakes()).toEqual([
+    expect(heldNotes()).toEqual([
       'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (overloaded) since 2026-11-16T11:59:00.000Z. No other line is usable for it. Decide whether it waits or moves.',
     ]);
   });
@@ -309,29 +305,29 @@ describe('the attention sweep with model-routing on', () => {
     await sweep(NOW + 5 * MINUTE);
     signedIn = true;
     await sweep(NOW + 10 * MINUTE);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('a hold under a covering card is told once the card clears', async () => {
     heldTodo(31);
     covered = true;
     await sweep(NOW);
-    expect(wakes()).toEqual([]);
+    expect(heldNotes()).toEqual([]);
     covered = false;
     await sweep(NOW + 5 * MINUTE);
     await sweep(NOW + 10 * MINUTE);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('a hold found while Neo has no session is told once it has one', async () => {
     heldTodo(31);
     neo = null;
     await sweep(NOW);
-    expect(wakes()).toEqual([]);
+    expect(heldNotes()).toEqual([]);
     neo = 'neo:root';
     await sweep(NOW + 5 * MINUTE);
     await sweep(NOW + 10 * MINUTE);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('an onHold rule naming the held line with its effort applies to the worker', async () => {
@@ -346,7 +342,7 @@ describe('the attention sweep with model-routing on', () => {
     );
     heldTodo(5);
     await sweep(NOW);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('a daemon stopped before the notice is queued still tells the hold after it restarts', async () => {
@@ -360,9 +356,9 @@ describe('the attention sweep with model-routing on', () => {
       return new Promise<boolean>(() => {});
     })(NOW);
     await stopped;
-    expect(wakes()).toEqual([]);
+    expect(heldNotes()).toEqual([]);
     await boot()(NOW + 5 * MINUTE);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('a daemon stopped after the notice is queued tells the hold once after it restarts with new text', async () => {
@@ -371,17 +367,17 @@ describe('the attention sweep with model-routing on', () => {
     const stopped = new Promise<void>((resolve) => {
       reached = resolve;
     });
-    void boot((wake) => async (uuid, text) => {
-      await wake(uuid, text);
+    void boot((hold) => async (...args) => {
+      await hold(...args);
       reached();
       return new Promise<boolean>(() => {});
     })(NOW);
     await stopped;
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
     signedIn = false;
     await boot()(NOW + 5 * MINUTE);
     await boot()(NOW + 10 * MINUTE);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('a hold whose attention read fails is told on a later sweep', async () => {
@@ -392,7 +388,7 @@ describe('the attention sweep with model-routing on', () => {
       })(NOW)
     ).rejects.toThrow('read failed');
     await sweep(NOW + 5 * MINUTE);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('two overlapping sweeps that render different text tell one hold once', async () => {
@@ -401,14 +397,14 @@ describe('the attention sweep with model-routing on', () => {
       signedIn = !signedIn;
     };
     await Promise.all([sweep(NOW), sweep(NOW)]);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('a line whose provider is signed out is named as not signed in', async () => {
     signedIn = false;
     heldTodo(31);
     await sweep(NOW);
-    expect(wakes()).toEqual([
+    expect(heldNotes()).toEqual([
       'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (limit) since 2026-11-16T11:29:00.000Z. No other line is usable for it. Not usable: kimi k2 via hyperneo (not signed in). Decide whether it waits or moves.',
     ]);
   });
@@ -416,14 +412,14 @@ describe('the attention sweep with model-routing on', () => {
   test('a hold whose reset has passed is stale and tells Neo nothing', async () => {
     heldTodo(31, 'active', NOW - MINUTE);
     await sweep(NOW);
-    expect(wakes()).toEqual([]);
+    expect(heldNotes()).toEqual([]);
   });
 
   test('a sign-in hold past its retry time still waits on the human and is told once', async () => {
     heldTodo(31, 'active', NOW - 26 * MINUTE, 'login');
     await sweep(NOW);
     await sweep(NOW + 5 * MINUTE);
-    expect(wakes()).toEqual([
+    expect(heldNotes()).toEqual([
       'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (login) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo. Decide whether it waits or moves.',
     ]);
   });
@@ -432,19 +428,19 @@ describe('the attention sweep with model-routing on', () => {
     heldTodo(31, 'active', NOW - MINUTE, 'limit', 1, { manualRetry: true });
     await sweep(NOW);
     await sweep(NOW + 5 * MINUTE);
-    expect(wakes()).toHaveLength(1);
+    expect(heldNotes()).toHaveLength(1);
   });
 
   test('two todos held on the same line are ranked once per sweep', async () => {
     heldTodo(31, 'active', NOW + 10 * MINUTE, 'limit', 1);
     heldTodo(31, 'active', NOW + 10 * MINUTE, 'limit', 2);
     await sweep(NOW);
-    expect([wakes().length, authReads]).toEqual([2, 1]);
+    expect([heldNotes().length, authReads]).toEqual([2, 1]);
   });
 
   test('a hold left on an archived worker tells Neo nothing', async () => {
     heldTodo(31, 'archived');
     await sweep(NOW);
-    expect(wakes()).toEqual([]);
+    expect(heldNotes()).toEqual([]);
   });
 });

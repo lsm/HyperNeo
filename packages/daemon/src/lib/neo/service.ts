@@ -39,7 +39,10 @@ import {
 } from '../../storage/repositories/neo-session-message-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
-import { neoWakeQueueWrite } from '../../storage/repositories/neo-wake-queue-repository.ts';
+import {
+  neoWakeQueueWrite,
+  readHeldNeoNotes,
+} from '../../storage/repositories/neo-wake-queue-repository.ts';
 import { sdkNeoWakeQueue } from '../../storage/repositories/sdk-message-transactions.ts';
 import { createMailboxEntry } from '../mailbox/entry.ts';
 import { neoFrontDeliveryWrites } from '../../storage/repositories/neo-front-input-worker.ts';
@@ -462,6 +465,7 @@ export class NeoService {
         hold: this.diskHold,
       }),
     });
+    const attentionDb = db.getDatabase();
     const attentionReads = {
       sessions: this.todoSessions,
       packs: () => this.installedPacks(),
@@ -470,13 +474,22 @@ export class NeoService {
         hold: this.diskHold,
       }),
     };
+    const covered = (subject: { type: string; id: string }) => {
+      const todo = subject.type === 'todo' ? this.todos.getTodo(subject.id) : null;
+      return !!todo && neoTodoCovered(todo, this.todos.todoCards(todo));
+    };
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
       turns: neoTurnEffects(this.todos, this.runDbOp),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
       busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
-      write: this.runDbOp,
+      held: (id) =>
+        readHeldNeoNotes(attentionDb, id).map((row) => ({
+          ...row,
+          covered: covered(row.subject),
+        })),
+      runDbOp: this.runDbOp,
       now: () => Date.now(),
       failed: (error) => this.log.warn('Attention round pending', error),
     });
@@ -502,17 +515,14 @@ export class NeoService {
           ...NEO_ATTENTION_KINDS,
           ...this.installedPacks().flatMap((pack) => pack.attention?.kinds ?? []),
         ],
-        read: ({ subject, facts }) => {
-          const todo = subject.type === 'todo' ? this.todos.getTodo(subject.id) : null;
-          return {
-            covered: !!todo && neoTodoCovered(todo, this.todos.todoCards(todo)),
-            latestReportAt: typeof facts.latestAt === 'number' ? facts.latestAt : null,
-          };
-        },
+        read: ({ subject, facts }) => ({
+          covered: covered(subject),
+          latestReportAt: typeof facts.latestAt === 'number' ? facts.latestAt : null,
+        }),
         ...neoAttentionDelivery(
-          db.getDatabase(),
+          attentionDb,
           () => this.defaultSessionId() ?? null,
-          (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle'
+          () => (this.disposed ? undefined : this.attentionRound.trigger('p1'))
         ),
         dropped: (event, reason) =>
           this.log.info(`Attention ${event.kind} ${event.subject.id} dropped: ${reason}`),
