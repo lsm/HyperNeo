@@ -139,7 +139,11 @@ describe('neo.attention.tell', () => {
   });
 
   test('a wake sent before the upgrade still deduplicates the same event', async () => {
-    const event = step();
+    const event = step({
+      kind: 'turn.report',
+      since: 0,
+      facts: { text: 'Worker failed', status: 'failed' },
+    });
     const text = String(event.facts.text);
     await mailSessionEvent(mailbox.jobQueue, {
       sessionId: ROOT,
@@ -147,7 +151,7 @@ describe('neo.attention.tell', () => {
       mode: 'immediate',
       text,
     });
-    await tell(event, 1_000);
+    await tell({ ...event, reportedAt: 1_000 }, 1_000);
     expect(wakes()).toBe(1);
     expect(held()).toBe(0);
   });

@@ -46,7 +46,7 @@ export const neoAttentionDelivery = (
         level: told,
         kind: event.kind,
         subject: event.subject,
-        since: event.since,
+        since: event.reportedAt ?? event.since,
         cardWaitProgress: event.facts.cardWaitProgress === true,
         latestOnly,
       },

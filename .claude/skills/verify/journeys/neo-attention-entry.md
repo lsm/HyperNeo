@@ -25,3 +25,6 @@ settlement delivers the other line exactly once.
 
 A todo decision notice and a subsequent urgent worker report for that todo
 both reach Neo. The report does not replace the independent decision notice.
+
+Two observed turns arrive out of order. The round shows only the newer
+worker report and uses that turn's timestamp.

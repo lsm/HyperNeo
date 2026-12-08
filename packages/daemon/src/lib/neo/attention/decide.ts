@@ -5,6 +5,7 @@ export type NeoAttentionEvent = {
   kind: string;
   subject: { type: string; id: string };
   since: number;
+  reportedAt?: number;
   identityText?: string;
   facts: Record<string, unknown>;
 };
@@ -97,7 +98,7 @@ export function decideNeoAttention(
   if (!kind) return { reason: `unknown kind ${event.kind}` };
   if (coveredNeoAttention(event.kind, known.covered, event.facts.cardWaitProgress))
     return { reason: 'covered by card' };
-  if (kind.latestOnly?.(event) && (known.latestReportAt ?? 0) > event.since)
+  if (kind.latestOnly?.(event) && (known.latestReportAt ?? 0) > (event.reportedAt ?? event.since))
     return { reason: 'superseded by a newer report' };
   const verdict = kind.decide(event, known);
   return typeof verdict === 'number'

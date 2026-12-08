@@ -152,7 +152,13 @@ try {
   evidence.bounded = pages.map((text) => ({ bytes: Buffer.byteLength(text), text }));
   const reportStart = active('mailbox').length;
   await tell('turn.report', 'The todo is waiting on a decision', {}, now + 2, 'decision-step');
-  await tell('turn.report', 'Edited worker output', { status: 'needs_you' }, 0, 'decision-step');
+  await service.attend({
+    kind: 'turn.report',
+    subject: { type: 'todo', id: 'decision-step' },
+    since: 0,
+    reportedAt: now,
+    facts: { text: 'Edited worker output', status: 'needs_you' },
+  });
   const repaired = active('mailbox').slice(reportStart).map(({ payload }) =>
     String((payload as unknown as ReturnType<typeof createMailboxEntry>).message.message.content));
   assert.equal(repaired.length, 1, 'a todo notice cannot suppress a subsequent worker report');
