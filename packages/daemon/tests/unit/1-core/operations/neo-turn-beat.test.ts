@@ -38,7 +38,7 @@ describe('the Neo turn list beat and one-day card', () => {
 
   const lists = () =>
     (
-      db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox'").all() as {
+      db.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all() as {
         payload: string;
       }[]
     )
@@ -73,11 +73,7 @@ describe('the Neo turn list beat and one-day card', () => {
       tell: createNeoAttention({
         kinds: () => NEO_ATTENTION_KINDS,
         read: () => ({ covered: false, latestReportAt: null }),
-        ...neoAttentionDelivery(
-          db,
-          () => ROOT,
-          () => false
-        ),
+        ...neoAttentionDelivery(db, () => ROOT),
         dropped: () => {},
       }),
       failed: (_event, error) => {
@@ -115,6 +111,7 @@ describe('the Neo turn list beat and one-day card', () => {
       },
       session: () => ROOT,
       busy: () => true,
+      held: () => [],
       now: () => T0,
       write: run,
       failed: (error) => {

@@ -11,7 +11,8 @@ export type NeoAttentionEvent = {
 
 export type NeoAttentionKnown = { covered: boolean; latestReportAt: number | null };
 
-type Verdict = 'wake' | 'digest' | { drop: string };
+export type NeoAttentionLevel = 1 | 2 | 3 | 4;
+type Verdict = NeoAttentionLevel | { drop: string };
 
 export interface NeoAttentionKind {
   id: string;
@@ -23,7 +24,7 @@ export interface NeoAttentionKind {
 }
 
 export type NeoAttentionDecision =
-  | { value: { action: 'wake' | 'digest'; step: number } }
+  | { value: { level: NeoAttentionLevel; step: number } }
   | { reason: string };
 
 const HOUR = 3_600_000;
@@ -34,7 +35,7 @@ const always = (verdict: Verdict) => () => verdict;
 export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   {
     id: 'voice.key.saved',
-    decide: always('wake'),
+    decide: always(2),
     render: ({ subject }) =>
       `A voice key was saved for ${subject.id}. Run the recorded, live and speech voice tests and report which parts work.`,
   },
@@ -47,37 +48,37 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
       facts.question ||
       facts.blocked ||
       (facts.todoState === 'blocked' && !facts.limitWait)
-        ? 'wake'
+        ? 1
         : facts.focused
           ? { drop: 'status only, focused' }
-          : 'digest',
+          : 2,
   },
   {
     id: 'todo.done',
     render: carried,
     decide: always({ drop: 'a finished todo is told with its ask' }),
   },
-  { id: 'todo.blocked', render: carried, decide: always('digest'), ladder: [4 * HOUR, DAY] },
+  { id: 'todo.blocked', render: carried, decide: always(3), ladder: [4 * HOUR, DAY] },
   {
     id: 'todo.unworked',
     render: carried,
     ladder: [DAY],
-    decide: ({ facts }) => (facts.reason === 'queue' ? { drop: 'daemon starts it' } : 'digest'),
+    decide: ({ facts }) => (facts.reason === 'queue' ? { drop: 'daemon starts it' } : 3),
   },
-  { id: 'plan.check_terminal', render: carried, decide: always('wake') },
-  { id: 'neo.turn_list', render: carried, decide: always('wake') },
-  { id: 'todo.wait_ended', render: carried, decide: always('digest') },
-  { id: 'todo.line_moved', render: carried, decide: always('digest') },
-  { id: 'todo.stalled', render: carried, decide: always('wake'), ladder: [4 * HOUR] },
-  { id: 'ask.idle', render: carried, decide: always('digest'), ladder: [DAY] },
-  { id: 'worker.session_error', render: carried, decide: always('wake') },
-  { id: 'request.reply_failed', render: carried, decide: always('wake') },
-  { id: 'driver.health', render: carried, decide: always('digest'), ladder: [DAY] },
-  { id: 'work.cleanup', render: carried, decide: always('digest') },
+  { id: 'plan.check_terminal', render: carried, decide: always(1) },
+  { id: 'neo.turn_list', render: carried, decide: always(3) },
+  { id: 'todo.wait_ended', render: carried, decide: always(2) },
+  { id: 'todo.line_moved', render: carried, decide: always(4) },
+  { id: 'todo.stalled', render: carried, decide: always(3), ladder: [4 * HOUR] },
+  { id: 'ask.idle', render: carried, decide: always(3), ladder: [DAY] },
+  { id: 'worker.session_error', render: carried, decide: always(1) },
+  { id: 'request.reply_failed', render: carried, decide: always(1) },
+  { id: 'driver.health', render: carried, decide: always(3), ladder: [DAY] },
+  { id: 'work.cleanup', render: carried, decide: always(4) },
   {
     id: 'work.disk',
     render: carried,
-    decide: ({ facts }) => (facts.level === 'floor' ? 'wake' : 'digest'),
+    decide: ({ facts }) => (facts.level === 'floor' ? 1 : 4),
   },
 ];
 
@@ -99,8 +100,8 @@ export function decideNeoAttention(
   if (kind.latestOnly && (known.latestReportAt ?? 0) > event.since)
     return { reason: 'superseded by a newer report' };
   const verdict = kind.decide(event, known);
-  return typeof verdict === 'string'
-    ? { value: { action: verdict, step: neoAttentionStep(kind, event.since, now) } }
+  return typeof verdict === 'number'
+    ? { value: { level: verdict, step: neoAttentionStep(kind, event.since, now) } }
     : { reason: verdict.drop };
 }
 

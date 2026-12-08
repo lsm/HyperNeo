@@ -1,24 +1,20 @@
-# The Neo attention entry delivers each step once (Build)
+# Neo holds attention events for the round
 
-Use shared isolation and cleanup in `../SKILL.md`. This construction proof boots
-one fresh synthetic daemon on an ephemeral loopback port, opens the root Neo
-session with `neo.open`, and stops the job processor so no model is called. No
-provider, browser or external HTTP is used.
+Use shared isolation and cleanup in `../SKILL.md`. This journey boots a fresh
+synthetic daemon on a free loopback port with a manual Neo session marked busy.
 
 ```bash
 bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/neo-attention-entry.ts
 ```
 
-The helper builds `neo.attention.tell` with the production delivery
-(`neoAttentionDelivery`) on the daemon's own database and raises synthetic
-events. Observe `neo-attention-entry.json` and the job queue it was read from:
+Raise events through the production Neo service. The legacy attach and timer
+each release their old notes. Progress and record lines stay held, identical
+events do not add a line, and a newer progress report replaces its earlier
+pending version. A P1 worker fault starts a round while Neo is busy and takes
+the P2 and P4 lines with it. A P3 line about the same todo waits for the next
+round, triggered here by the main session's idle signal.
 
-- a `todo.stalled` raised twice before its 4 h rung is one mailbox entry for
-  the root Neo session; raised twice after the rung it is one more;
-- a `todo.blocked` raised twice is one held note (`neo_notes`) and no wake;
-- the same step under an open card is dropped, logged as `covered by card`, and
-  adds nothing to either queue.
-
-The 5-minute sweep is the entry's first caller; see `neo-attention-sweep.md`.
-The other producers still write to Neo directly until their own wiring slices.
+Compare the deferred message from the authenticated session messages RPC with
+the rendered round in `neo-attention-entry.json`. The journey closes the
+socket and stops the daemon without a model or browser.

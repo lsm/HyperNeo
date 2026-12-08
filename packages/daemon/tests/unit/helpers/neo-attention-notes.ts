@@ -15,27 +15,22 @@ export function neoAttentionNotes(
   packKinds: readonly NeoAttentionKind[] = []
 ) {
   const dropped: string[] = [];
-  const texts = (queue: 'mailbox' | 'neo_notes') =>
+  const texts = (level?: number) =>
     (
-      db.prepare('SELECT payload FROM job_queue WHERE queue = ?').all(queue) as {
+      db.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all() as {
         payload: string;
       }[]
     )
-      .map((row) => JSON.parse(row.payload) as { message: { message: { content: unknown } } })
+      .map(
+        ({ payload }) =>
+          JSON.parse(payload) as {
+            neoAttention: { level: number };
+            message: { message: { content: unknown } };
+          }
+      )
+      .filter((entry) => level === undefined || entry.neoAttention.level === level)
       .map((entry) => String(entry.message.message.content));
-  const delivery = neoAttentionDelivery(
-    db,
-    () => 'neo',
-    () => false
-  );
-  const sunk =
-    (queue: 'mailbox' | 'neo_notes', deliver: typeof delivery.digest): typeof delivery.digest =>
-    async (uuid, text, event) => {
-      const before = texts(queue).length;
-      const sent = await deliver(uuid, text, event);
-      if (texts(queue).length > before) sink(text);
-      return sent;
-    };
+  const delivery = neoAttentionDelivery(db, () => 'neo');
   const tell = createNeoAttention({
     kinds: () => [...NEO_ATTENTION_KINDS, ...packKinds],
     read: ({ subject, facts }) => {
@@ -45,16 +40,21 @@ export function neoAttentionNotes(
         latestReportAt: typeof facts.latestAt === 'number' ? facts.latestAt : null,
       };
     },
-    wake: sunk('mailbox', delivery.wake),
-    digest: sunk('neo_notes', delivery.digest),
+    hold: async (message, event) => {
+      const before = texts().length;
+      const held = await delivery.hold(message, event);
+      if (texts().length > before) sink(message.text);
+      return held;
+    },
     dropped: (event, reason) => dropped.push(`${event.kind} ${event.subject.id}: ${reason}`),
   });
   return {
     tell,
     attend: (event: NeoAttentionEvent) => tell(event, Date.now()),
     dropped,
-    wakes: () => texts('mailbox'),
-    digests: () => texts('neo_notes'),
-    told: () => [...texts('mailbox'), ...texts('neo_notes')],
+    urgent: () => texts(1),
+    progress: () => texts(2),
+    stuck: () => texts(3),
+    told: () => texts(),
   };
 }

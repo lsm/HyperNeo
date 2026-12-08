@@ -1,6 +1,6 @@
 import { neoDerivedId } from '../derived-id.ts';
 import { coveredNeoAttention } from './coverage.ts';
-import type { NeoAttentionEvent, NeoAttentionKind } from './decide.ts';
+import type { NeoAttentionEvent, NeoAttentionKind, NeoAttentionLevel } from './decide.ts';
 import { NEO_TURN_LIST_BUDGET, NEO_TURN_REPEAT } from './turn-list.ts';
 
 type Condition = Pick<NeoAttentionEvent, 'kind' | 'subject' | 'since'>;
@@ -9,7 +9,7 @@ type AttentionLine = Condition & {
   covered: boolean;
   cardWaitProgress?: boolean;
 };
-type Level = 1 | 2 | 3 | 4;
+type Level = NeoAttentionLevel;
 
 type HeldVersion = { id: string; version: { jobId: string; payloadHash: string } };
 export type HeldNeoAttention = AttentionLine & HeldVersion & { level: Level; heldAt: number };
@@ -34,6 +34,8 @@ const LEVEL_NAMES = {
 };
 
 const subjectKey = ({ subject }: Condition) => JSON.stringify([subject.type, subject.id]);
+const attentionSubject = ({ subject }: Condition) =>
+  JSON.stringify([subject.type === 'step' ? 'todo' : subject.type, subject.id]);
 const conditionKey = ({ kind, subject }: Condition) =>
   JSON.stringify([kind, subject.type, subject.id]);
 const covered = (item: AttentionLine) =>
@@ -128,11 +130,11 @@ function planRound(
   const ordered = sortBy(rows, (row) => JSON.stringify(heldIdentity(row)));
   const dropped = new Set(ordered.filter(covered));
   const pending = ordered.filter((row) => !dropped.has(row));
-  const urgent = new Set(pending.filter((row) => row.level === 1).map(subjectKey));
-  const included = pending.filter((row) => row.level !== 3 || !urgent.has(subjectKey(row)));
+  const urgent = new Set(pending.filter((row) => row.level === 1).map(attentionSubject));
+  const included = pending.filter((row) => row.level !== 3 || !urgent.has(attentionSubject(row)));
   const history = new Map(told.map((item) => [conditionKey(item), item]));
   const due = sortBy(scanned, conditionKey).flatMap((item) => {
-    if (covered(item) || urgent.has(subjectKey(item))) return [];
+    if (covered(item) || urgent.has(attentionSubject(item))) return [];
     const previous = history.get(conditionKey(item));
     const dueSince = dueAt(item, previous);
     if (dueSince > now) return [];

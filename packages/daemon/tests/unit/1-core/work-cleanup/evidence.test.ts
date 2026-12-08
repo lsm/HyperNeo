@@ -321,7 +321,7 @@ describe('createWorkCleanupRuntime', () => {
         attempts.push(entry.facts.text);
         if (!deliver) return { dropped: 'no Neo session' };
         delivered.push(entry.facts.text);
-        return { told: 'digest', step: 0, uuid: 'fixture', text: entry.facts.text };
+        return { told: 4 as const, step: 0, uuid: 'fixture', text: entry.facts.text };
       },
     } as unknown as FamilyOperationContext;
     busy = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {

@@ -48,13 +48,21 @@ describe('the Neo attention sweep', () => {
 
   const wakes = () =>
     (
-      db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox'").all() as {
+      db
+        .prepare(
+          "SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') = 'neo.turn_list'"
+        )
+        .all() as {
         payload: string;
       }[]
     ).map((row) => String(JSON.parse(row.payload).message.message.content));
   const digests = () =>
     (
-      db.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all() as {
+      db
+        .prepare(
+          "SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') != 'neo.turn_list'"
+        )
+        .all() as {
         payload: string;
       }[]
     ).map((row) => String(JSON.parse(row.payload).message.message.content));
@@ -112,11 +120,7 @@ describe('the Neo attention sweep', () => {
       tell: createNeoAttention({
         kinds: () => NEO_ATTENTION_KINDS,
         read: () => ({ covered: false, latestReportAt: null }),
-        ...neoAttentionDelivery(
-          db,
-          () => ROOT,
-          () => false
-        ),
+        ...neoAttentionDelivery(db, () => ROOT),
         dropped: () => {},
       }),
       failed: (_event, error) => {

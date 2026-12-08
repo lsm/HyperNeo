@@ -184,16 +184,16 @@ describe('GitHub watch reconciliation', () => {
     try {
       for (const at of [1, 2])
         await reportGitHubWatchHealth(ledger, [watched], new Set(), attend, at);
-      expect(notes.digests()).toEqual([]);
+      expect(notes.stuck()).toEqual([]);
       for (const at of [3, 4])
         await reportGitHubWatchHealth(ledger, [watched], new Set(), attend, at);
-      expect(notes.digests()).toEqual([
+      expect(notes.stuck()).toEqual([
         'GitHub coverage stalled for polling:fixture/stale. Incident github-health:polling:fixture/stale:1.',
       ]);
       for (const at of [5, 6])
         await reportGitHubWatchHealth(ledger, [watched], new Set([watched.id]), attend, at);
-      expect(notes.digests()).toHaveLength(1);
-      expect(notes.wakes()).toEqual([]);
+      expect(notes.stuck()).toHaveLength(1);
+      expect(notes.urgent()).toEqual([]);
     } finally {
       db.close();
     }

@@ -3,11 +3,13 @@ import {
   type NeoAttentionEvent,
   type NeoAttentionKnown,
   NEO_ATTENTION_KINDS,
+  neoAttentionUuid,
 } from '../../../../src/lib/neo/attention/decide.ts';
 import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
+import { mailSessionEvent } from '../../../../src/lib/external-events/session-event-delivery.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';
 
 const RUNG = 4 * 3_600_000;
@@ -26,7 +28,7 @@ describe('neo.attention.tell', () => {
   let dropped: string[];
   let tell: ReturnType<typeof createNeoAttention>;
   const wakes = () => mailbox.jobsByQueue('mailbox').length;
-  const digests = () => mailbox.jobsByQueue('neo_notes').length;
+  const held = () => mailbox.jobsByQueue('neo_notes').length;
 
   beforeEach(() => {
     mailbox = createMailboxTestDb();
@@ -35,11 +37,7 @@ describe('neo.attention.tell', () => {
     tell = createNeoAttention({
       kinds: () => NEO_ATTENTION_KINDS,
       read: () => known,
-      ...neoAttentionDelivery(
-        mailbox.db,
-        () => ROOT,
-        () => false
-      ),
+      ...neoAttentionDelivery(mailbox.db, () => ROOT),
       dropped: (event, reason) => dropped.push(`${event.kind}: ${reason}`),
     });
   });
@@ -48,95 +46,118 @@ describe('neo.attention.tell', () => {
   test('a rung is sent once and the next rung is sent', async () => {
     const first = await tell(step(), 1_000);
     expect(await tell(step(), 1_000 + RUNG - 1)).toEqual(first);
-    expect(first).toMatchObject({ told: 'wake', step: 0 });
-    expect(wakes()).toBe(1);
-    expect(await tell(step(), 1_000 + RUNG)).toMatchObject({ told: 'wake', step: 1 });
+    expect(first).toMatchObject({ told: 3, step: 0 });
+    expect(held()).toBe(1);
+    expect(await tell(step(), 1_000 + RUNG)).toMatchObject({ told: 3, step: 1 });
     await tell(step(), 1_000 + RUNG + 1);
-    expect(wakes()).toBe(2);
+    expect(held()).toBe(2);
     expect(
-      JSON.parse(mailbox.jobsByQueue('mailbox')[0].payload).message.message.content
+      JSON.parse(mailbox.jobsByQueue('neo_notes')[0].payload).message.message.content
     ).toStartWith('Todo Ship it is stalled.');
   });
 
   test('a change of since restarts the ladder', async () => {
     await tell(step(), 1_000 + 2 * RUNG);
     expect(await tell(step({ since: 1_000 + 2 * RUNG }), 1_000 + 2 * RUNG)).toMatchObject({
-      told: 'wake',
+      told: 3,
       step: 0,
     });
-    expect(wakes()).toBe(2);
+    expect(held()).toBe(2);
   });
 
   test('an unchanged event is sent once at its last rung and not again', async () => {
     const sent: number[] = [];
     for (let hour = 24; hour < 96; hour++) {
-      const before = wakes();
+      const before = held();
       await tell(step(), 1_000 + hour * 3_600_000);
-      if (wakes() > before) sent.push(hour);
+      if (held() > before) sent.push(hour);
     }
     expect(sent).toEqual([24]);
   });
 
   test('a digest item is held once and wakes nobody', async () => {
     const blocked = step({ kind: 'todo.blocked', facts: { text: 'Todo "Ship it" is blocked.' } });
-    expect(await tell(blocked, 1_000)).toMatchObject({ told: 'digest', step: 0 });
+    expect(await tell(blocked, 1_000)).toMatchObject({ told: 3, step: 0 });
     await tell(blocked, 2_000);
-    expect([digests(), wakes()]).toEqual([1, 0]);
+    expect([held(), wakes()]).toEqual([1, 0]);
     await tell(blocked, 1_000 + 4 * RUNG);
-    expect(digests()).toBe(2);
+    expect(held()).toBe(2);
   });
 
   test('a drop delivers nothing and is logged with its reason', async () => {
     known = { covered: true, latestReportAt: null };
     expect(await tell(step(), 1_000)).toEqual({ dropped: 'covered by card' });
-    expect([wakes(), digests(), dropped]).toEqual([0, 0, ['todo.stalled: covered by card']]);
+    expect([wakes(), held(), dropped]).toEqual([0, 0, ['todo.stalled: covered by card']]);
   });
 
   test('a real change in what Neo would be told is a new message on the same step', async () => {
     const named = (title: string) => step({ facts: { text: `Todo ${title} is stalled.` } });
     const first = await tell(named('Write the plan'), 1_000);
     const second = await tell(named('Write the design'), 1_000);
-    expect(first).toMatchObject({ told: 'wake', step: 0 });
-    expect(second).toMatchObject({ told: 'wake', step: 0 });
-    expect(wakes()).toBe(2);
+    expect(first).toMatchObject({ told: 3, step: 0 });
+    expect(second).toMatchObject({ told: 3, step: 0 });
+    expect(held()).toBe(2);
   });
 
   test('with no Neo session nothing is delivered', async () => {
     const quiet = createNeoAttention({
       kinds: () => NEO_ATTENTION_KINDS,
       read: () => known,
-      ...neoAttentionDelivery(
-        mailbox.db,
-        () => null,
-        () => false
-      ),
+      ...neoAttentionDelivery(mailbox.db, () => null),
       dropped: () => {},
     });
     await quiet(step(), 1_000);
-    expect([wakes(), digests()]).toEqual([0, 0]);
+    expect([wakes(), held()]).toEqual([0, 0]);
   });
 
-  test('a busy Neo gets the wake deferred, not lost', async () => {
-    const busy = createNeoAttention({
+  test('requests a round for a newly held P1 and retains distinct questions', async () => {
+    const requested: number[] = [];
+    const urgent = createNeoAttention({
       kinds: () => NEO_ATTENTION_KINDS,
       read: () => known,
       ...neoAttentionDelivery(
         mailbox.db,
         () => ROOT,
-        () => true
+        async () => {
+          requested.push(held());
+        }
       ),
       dropped: () => {},
     });
-    await busy(step(), 1_000);
-    expect(JSON.parse(mailbox.jobsByQueue('mailbox')[0].payload).deliveryMode).toBe('defer');
+    const question = step({
+      kind: 'turn.report',
+      facts: { question: true, text: 'First question' },
+    });
+    await urgent(question, 1_000);
+    await urgent(question, 1_000);
+    await urgent(
+      { ...question, since: 2_000, facts: { question: true, text: 'Second question' } },
+      2_000
+    );
+    expect(requested).toEqual([1, 2]);
+    expect(wakes()).toBe(0);
   });
 
-  test('a wake that could not be queued fails the tell and is sent when raised again', async () => {
+  test('a wake sent before the upgrade still deduplicates the same event', async () => {
+    const event = step();
+    const text = String(event.facts.text);
+    await mailSessionEvent(mailbox.jobQueue, {
+      sessionId: ROOT,
+      messageUuid: neoAttentionUuid(event, 0, text),
+      mode: 'immediate',
+      text,
+    });
+    await tell(event, 1_000);
+    expect(wakes()).toBe(1);
+    expect(held()).toBe(0);
+  });
+
+  test('a hold that could not be saved fails the tell and is saved when raised again', async () => {
     mailbox.db.exec('ALTER TABLE job_queue RENAME TO job_queue_away');
-    await expect(tell(step(), 1_000)).rejects.toThrow('Neo wake was not queued');
+    await expect(tell(step(), 1_000)).rejects.toThrow('no such table: job_queue');
     mailbox.db.exec('ALTER TABLE job_queue_away RENAME TO job_queue');
     expect(wakes()).toBe(0);
-    expect(await tell(step(), 1_000)).toMatchObject({ told: 'wake', step: 0 });
-    expect(wakes()).toBe(1);
+    expect(await tell(step(), 1_000)).toMatchObject({ told: 3, step: 0 });
+    expect(held()).toBe(1);
   });
 });

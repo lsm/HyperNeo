@@ -780,11 +780,7 @@ test('a question from a session with no open todo appears on Neo’s recurring t
     tell: createNeoAttention({
       kinds: () => NEO_ATTENTION_KINDS,
       read: () => ({ covered: false, latestReportAt: null }),
-      ...neoAttentionDelivery(
-        db.getDatabase(),
-        () => 'neo',
-        () => false
-      ),
+      ...neoAttentionDelivery(db.getDatabase(), () => 'neo'),
       dropped: () => {},
     }),
     failed: (_event, error) => {
@@ -795,7 +791,10 @@ test('a question from a session with no open todo appears on Neo’s recurring t
   const wakes = () =>
     db
       .getJobQueueRepo()
-      .listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })
+      .listActiveByPayload('neo_notes', {
+        'to.sessionId': 'neo',
+        'neoAttention.kind': 'neo.turn_list',
+      })
       .map((job) => JSON.stringify(job.payload))
       .filter((text) => text.includes('Close the merged todo'));
   try {

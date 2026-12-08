@@ -60,7 +60,7 @@ describe('guardDisk', () => {
       ['warn', 1_000],
       ['warn', 1_000],
     ]);
-    expect(action(guard.events[0])).toEqual({ value: { action: 'digest', step: 0 } });
+    expect(action(guard.events[0])).toEqual({ value: { level: 4, step: 0 } });
     expect(guard.backstops()).toBe(0);
   });
 
@@ -77,7 +77,7 @@ describe('guardDisk', () => {
     expect(guard.backstops()).toBe(1);
     const floor = guard.events.filter(({ subject }) => subject.id === 'floor');
     expect(floor.map(({ since }) => since)).toEqual([1_000, 1_000]);
-    expect(action(floor[0])).toEqual({ value: { action: 'wake', step: 0 } });
+    expect(action(floor[0])).toEqual({ value: { level: 1, step: 0 } });
   });
 
   test('recovery above the floor releases the hold and a later drop runs the backstop again', async () => {

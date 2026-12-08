@@ -50,7 +50,7 @@ const entry = (db: Database) => {
       'told' in (await notes.attend(event)),
     told: () =>
       notes
-        .wakes()
+        .progress()
         .map((text) => /owner: (\S+#\d+) "/.exec(text)?.[1])
         .sort(),
   };

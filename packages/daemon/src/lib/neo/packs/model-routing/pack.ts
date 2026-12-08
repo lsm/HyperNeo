@@ -403,7 +403,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       kinds: [
         {
           id: LINE_HELD,
-          decide: () => 'wake',
+          decide: () => 3,
           render: ({ facts }) => String(facts.text),
           sent,
         },

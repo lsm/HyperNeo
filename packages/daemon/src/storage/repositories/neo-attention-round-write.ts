@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { canonicalJson } from '../../lib/agent/prompt-comparison.ts';
 import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
@@ -12,6 +11,8 @@ import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
+
+import { heldNeoVersion } from './neo-wake-queue-repository.ts';
 
 type Input = {
   sessionId: string;
@@ -43,7 +44,7 @@ function readCommit(jobs: JobQueueRepository, input: Input, key: string) {
       entry?.to?.kind !== 'session' ||
       entry.to.sessionId !== input.sessionId ||
       (entry.messageUuid ?? entry.id) !== id ||
-      createHash('sha256').update(canonicalJson(job.payload)).digest('hex') !== version.payloadHash
+      heldNeoVersion(job.payload) !== version.payloadHash
     ) {
       return { reason: { kind: 'stale', id } satisfies Outcome };
     }

@@ -99,6 +99,7 @@ try {
   });
   assert.equal(active('neo_notes').length, 3, 'the timer only releases legacy rows');
 
+  await tell('todo.stalled', 'The synthetic step is stalled');
   await tell('worker.session_error', 'The synthetic worker disconnected');
   await tell('worker.session_error', 'The synthetic worker disconnected');
   const [wake, ...extra] = active('mailbox');
@@ -110,9 +111,14 @@ try {
   assert.equal(typeof body, 'string');
   assert.match(String(body), /# Neo attention round[\s\S]*## P1[\s\S]*disconnected[\s\S]*## P2[\s\S]*## P4[\s\S]*Cleaned the synthetic workspace/);
   assert.match(String(body), /New progress/);
-  assert.doesNotMatch(String(body), /Old progress|Legacy/);
+  assert.doesNotMatch(String(body), /Old progress|Legacy|step is stalled/);
   assert.equal(String(body).match(/The build wait ended/g)?.length, 1);
 
+  assert.equal(active('neo_notes').length, 1, 'P1 leaves the stalled line due');
+  await events.publish('session.updated', { sessionId, processingState: { status: 'idle' } });
+  const settle = active('mailbox')[1]?.payload as unknown as ReturnType<typeof createMailboxEntry>;
+  assert.match(String(settle?.message.message.content), /## P3[\s\S]*The synthetic step is stalled/);
+  assert.equal(active('neo_notes').length, 0);
   await transport.connect();
   app.jobProcessor.start();
   const deadline = performance.now() + 10_000;
