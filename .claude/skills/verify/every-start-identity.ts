@@ -94,6 +94,7 @@ try {
   const plan = (await asNeo('neo.todo.add', {
     askId: 'synthetic-ask',
     title: 'Synthetic plan',
+    instruction: 'Plan the synthetic work.',
     after: [],
     plan: true,
     check,
@@ -101,6 +102,7 @@ try {
   await asNeo('neo.todo.add', {
     askId: 'synthetic-ask',
     title: 'Synthetic step',
+    instruction: 'Implement the synthetic plan.',
     plan: false,
     after: [plan],
     check,
@@ -108,6 +110,7 @@ try {
   const gate = (await asNeo('neo.todo.add', {
     askId: 'synthetic-ask',
     title: 'Synthetic gate',
+    instruction: 'Produce the synthetic evidence.',
     plan: false,
     after: [],
     check,
@@ -139,7 +142,7 @@ try {
   const planCheck = await asNeo('work.start', {
     ...start,
     todoId: plan,
-    checkPlan: true,
+    role: 'check',
     provider: 'anthropic',
     model: 'claude-haiku-5-5',
   });
@@ -149,7 +152,7 @@ try {
   const full = await asNeo('work.start', {
     ...start,
     todoId: plan,
-    checkPlan: true,
+    role: 'check',
     provider: 'anthropic',
     model: 'claude-haiku-5-5',
     effort: 'high',

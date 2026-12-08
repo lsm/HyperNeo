@@ -17,7 +17,7 @@ End state:
   `identity_required (missing: provider, effort)`.
 - A non-Neo agent (`long_term_agent` through the production MCP handler) starting
   for the accepted todo with no triple is refused `(missing: provider, model, effort)`.
-- A Neo `checkPlan` start naming provider and model but no effort is refused
+- A Neo plan checker started with `work.start role:check` naming provider and model but no effort is refused
   `(missing: effort)`.
 - None of those creates a worker session.
 - The same plan check with the full triple starts a worker on `claude-haiku-5-5`.
