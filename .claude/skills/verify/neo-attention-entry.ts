@@ -149,6 +149,14 @@ try {
   assert.equal(active('neo_notes').length, 0);
   for (const text of progress) assert.equal(pages.filter((page) => page.includes(text)).length, 1);
   evidence.bounded = pages.map((text) => ({ bytes: Buffer.byteLength(text), text }));
+  const reportStart = active('mailbox').length;
+  await tell('turn.report', 'The todo is waiting on a decision', {}, now + 2);
+  await tell('turn.report', 'Edited worker output', { status: 'needs_you' }, 0);
+  const repaired = active('mailbox').slice(reportStart).map(({ payload }) =>
+    String((payload as unknown as ReturnType<typeof createMailboxEntry>).message.message.content));
+  assert.equal(repaired.length, 1, 'a todo notice cannot suppress a subsequent worker report');
+  assert.match(repaired[0], /## P1[\s\S]*Edited worker output[\s\S]*## P2[\s\S]*waiting on a decision/);
+  evidence.reportAfterTodoNotice = repaired[0];
   evidence.passed = true;
   console.log('PASS: legacy attach and flush, one deferred P1/P2/P4 round, report replacement and replay');
 } catch (error) {
