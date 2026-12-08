@@ -329,9 +329,7 @@ so nothing travels through the send, its queue or its outcome. The facts are fou
 not through delivery rows: a failed send clears the row's worker (`retarget(inputId, null)`),
 and a todo that closes before the send never sets it. `readTurnTodoFacts` reads the core
 `worker_reuse` rows in `pack_facts` whose `worker` is this worker and that have a `turnId`.
-Each id becomes a key of its todo, so step 1 gives it the turn. The account read adds that
-worker to the todo's workers, so its turns load from the first one even when no delivery or
-start of the todo names it. A confirmed compaction without an id still lets the reuse go ahead,
+Each id becomes a key of its todo, so step 1 gives it the turn. A confirmed compaction without an id still lets the reuse go ahead,
 and its turn keeps today's result. `worker_reuse` holds one value per todo, so a later reuse
 decision for the same todo replaces it, and the earlier compaction turn then has no todo, as
 today. Deleting a todo deletes its facts with it, and the turn has no todo either.
@@ -354,6 +352,12 @@ as the row's todo.
 cancelled when the todo is removed, pending inputs are counted, and a blocker report must answer
 the todo's latest input (`worker-blocker.ts`). A notice changes none of them, and delivery does
 not change.
+
+**A and B also link a todo to a worker.** A compaction fact or a notice can be the only record
+that a todo reached a worker. Both lists of a todo's workers count them: the account read, so
+that worker's turns load from its first one, and turn catch-up (`catchUpWorkerRefs`), so its
+turns are recorded once the todo finishes. Dispatch, cancellation and blocker queries keep
+reading `todo_id` only.
 
 **C. An unkeyed Claude turn continues the previous turn's todo.** Claude Code and Claude
 Desktop start turns that no delivery names: task notifications, meta rows, CI monitor events,
@@ -397,16 +401,19 @@ One PR per step, from `dev`, in order, failing tests first.
    Tests through the real dispatch and `reuseIdleWorker`: a compacted `send` and a compacted
    reused `start` each give the compaction turn to their todo; so does a compaction whose send
    then fails and one whose todo closes before the send, with the worker in that todo's
-   account; a fact naming another worker adds nothing; a confirmed compaction without an id
+   account and in catch-up while the compaction turn is not yet recorded; a fact naming
+   another worker adds nothing; a confirmed compaction without an id
    still reuses the worker and adds no key.
-   Estimate: 7 files, 50 lines, 140 test lines.
+   Estimate: 8 files, 60 lines, 160 test lines.
 3. **Notice todo.** `notice` passed to `acceptWorkDeliveryInput` from both accept paths, which
    puts `noticeTodoId` from the single unfinished binding on the target, and
    `readTurnTodoFacts` reads it. Tests through `work.send` on the queued and the direct path:
    one binding gives its todo; none or two give none; a later rebind does not change the row;
    a send with `todoId` is unchanged; a queued notice whose ask closes before dispatch is still
-   delivered; a blocker report that arrives while a notice is queued is still recorded.
-   Estimate: 5 files, 35 lines, 120 test lines.
+   delivered; a blocker report that arrives while a notice is queued is still recorded; a notice
+   that is a todo's only link to a worker, with its turn before `since`, puts that turn in the
+   account, and the worker is caught up.
+   Estimate: 6 files, 45 lines, 140 test lines.
 4. **Previous Claude turn.** The third step in `planTurnTodo`, the per-worker previous result
    in `assembleAccounts`, and full history for Claude workers in the facts read. Tests: an
    unkeyed Claude Desktop turn after a keyed one takes its todo; a run of unkeyed turns keeps
