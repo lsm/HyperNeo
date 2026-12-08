@@ -104,11 +104,12 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   const deliverLegacyBatch = (sessionId: string, batchUuid: string) => {
     const receipts = db.prepare('UPDATE message_send_receipts SET receipt = ? WHERE key = ?');
     const rows = db
-      .prepare(`UPDATE job_queue SET status = 'completed'
+      .prepare(`UPDATE job_queue SET status = 'completed', completed_at = ?,
+        payload = json_set(payload, '$.neoBatchUuid', ?)
       WHERE queue = 'neo_notes' AND status = 'pending'
         AND json_extract(payload, '$.to.sessionId') = ?
       RETURNING json_extract(payload, '$.neoReceipt') AS receipt`)
-      .all(sessionId) as { receipt: string }[];
+      .all(Date.now(), batchUuid, sessionId) as { receipt: string }[];
     for (const { receipt } of rows) receipts.run(JSON.stringify(batchUuid), receipt);
   };
   const wakeNote = (askId: string, batch?: string) => {
