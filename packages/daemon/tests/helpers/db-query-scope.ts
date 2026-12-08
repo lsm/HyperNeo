@@ -59,6 +59,7 @@ export const EXCLUDED_TABLE_NAMES: string[] = [
   'neo_todo_sessions',
   'neo_todo_roles',
   'work_delivery_inputs',
+  'activity_marks',
   'work_adoptions',
   'usage_calls',
   'usage_compactions',
