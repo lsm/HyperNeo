@@ -1046,6 +1046,98 @@
         },
         "from": {
           "type": "string"
+        },
+        "marks": {
+          "items": {
+            "oneOf": [
+              {
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  },
+                  "kind": {
+                    "const": "desktop.changed",
+                    "type": "string"
+                  },
+                  "worker": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "at",
+                  "worker"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  },
+                  "goalId": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "goal.changed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "at",
+                  "goalId"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "at": {
+                    "type": "number"
+                  },
+                  "kind": {
+                    "const": "schedule.changed",
+                    "type": "string"
+                  },
+                  "scheduleId": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "properties": {
+                      "adapter": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "daemon": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "adapter",
+                      "id"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "at",
+                  "scheduleId",
+                  "target"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "more": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -69603,6 +69695,10 @@
             "maximum": 500,
             "minimum": 1,
             "type": "integer"
+          },
+          "marks": {
+            "description": "Include desktop, goal and schedule change marks.",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -69838,6 +69934,113 @@
               ]
             },
             "type": "array"
+          },
+          "markKinds": {
+            "items": {
+              "enum": [
+                "desktop",
+                "goal",
+                "schedule"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "marks": {
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "kind": {
+                      "const": "desktop.changed",
+                      "type": "string"
+                    },
+                    "worker": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "at",
+                    "worker"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "goalId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "const": "goal.changed",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "at",
+                    "goalId"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "at": {
+                      "type": "number"
+                    },
+                    "kind": {
+                      "const": "schedule.changed",
+                      "type": "string"
+                    },
+                    "scheduleId": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "adapter": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "daemon": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "adapter",
+                        "id"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "at",
+                    "scheduleId",
+                    "target"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
           },
           "next": {
             "type": "string"

@@ -306,3 +306,131 @@ at random, the totals match the harness's own records.
   fallback, not by proof.
 - Work Neo does in its own conversation has no todo and no account.
 - A worker on another daemon is recorded by that daemon.
+
+## Amendment, 2026-12-08: turns no delivery names
+
+Status: proposal. Design only.
+
+On 8 days of one installation, 39% of finished todos had every turn attributed by the rules
+above. Catching up turns of recently finished todos is already merged. Three gaps remain. Each
+fix changes one rule and adds no identity, table, fallback or shadow phase.
+
+**A. A compaction turn belongs to the todo it was compacted for.** The daemon compacts a reused
+worker before its next todo (`compactBeforeReuse`). Codex runs that as its own turn with no user
+input, so no delivery names it and every todo on a reused worker stays incomplete (392 Codex
+turns in 8 days). Both Codex routes already see that turn's id: `completedDesktopCompaction`
+reads the `task_started` turn id, and `compactCodexThread` holds the compacted turn. `compact`
+returns it as `turnId` and `compactBeforeReuse` passes it on.
+
+The id goes on the fact that already records the compaction: both callers write
+`worker_reuse {worker, result: 'compacted'}` on the todo right after a confirmed compaction, and
+now add `turnId`. The compaction was done for that todo whatever happens to the send after it,
+so nothing travels through the send, its queue or its outcome. The facts are found by worker,
+not through delivery rows: a failed send clears the row's worker (`retarget(inputId, null)`),
+and a todo that closes before the send never sets it. `readTurnTodoFacts` reads the core
+`worker_reuse` rows in `pack_facts` whose `worker` is this worker and that have a `turnId`.
+Each id becomes a key of its todo, so step 1 gives it the turn. A confirmed compaction without an id still lets the reuse go ahead,
+and its turn keeps today's result. `worker_reuse` holds one value per todo, so a later reuse
+decision for the same todo replaces it, and the earlier compaction turn then has no todo, as
+today. Deleting a todo deletes its facts with it, and the turn has no todo either.
+
+The same turns also lack usage. In a compaction turn the `token_usage_record` comes before
+`turn_context`, so the Codex reader has no model yet and marks the turn `missingUsage`. The
+record carries its own `model`. The reader uses it when `turn_context` has not arrived.
+
+**B. A notice records its todo.** Neo answers a worker with `notice: true` and no `todoId`
+(`requireSendPurpose` refuses both together). The delivery row has no `todo_id`, so its receipt
+names no todo (551 turns in 8 days). Both accept paths, the worker input queue
+(`WorkerInputJobs.accept`) and the direct one (`acceptWorkInput`), write the row through
+`acceptWorkDeliveryInput`. They pass `notice` to it. For a notice, that write puts
+`noticeTodoId` on the row's `target` when exactly one unfinished todo binds the target worker in
+`neo_todo_sessions`. With none or several, it is left out. The value is recorded once, at accept
+time, and never read again from bindings. `readTurnTodoFacts` uses `todoId ?? target.noticeTodoId`
+as the row's todo.
+
+`todo_id` stays empty. Rules that read it treat the row as a send of that todo: queued sends are
+cancelled when the todo is removed, pending inputs are counted, and a blocker report must answer
+the todo's latest input (`worker-blocker.ts`). A notice changes none of them, and delivery does
+not change.
+
+**A and B also link a todo to a worker.** A compaction fact or a notice can be the only record
+that a todo reached a worker. Both lists of a todo's workers count them: the account read, so
+that worker's turns load from its first one, and turn catch-up (`catchUpWorkerRefs`), so its
+turns are recorded once the todo finishes. Dispatch, cancellation and blocker queries keep
+reading `todo_id` only.
+
+**C. An unkeyed Claude turn continues the previous turn's todo.** Claude Code and Claude
+Desktop start turns that no delivery names: task notifications, meta rows, CI monitor events,
+system reminders and the human's own text (899 turns on the affected workers in 8 days). For
+`claude-code` and `claude-desktop` workers only, a turn that matches no delivery key and gets no
+starter takes the todo of the same worker's previous turn. The human chose this for every such
+turn, plain text included. Telling openers apart would need a new turn fact. Its limits:
+
+- A turn whose keys match two todos keeps none, and so does the next unkeyed turn after it.
+- A worker's first turn without a key or a starter has none, and passes none on. With a
+  starter it keeps the starter's todo, as today.
+- An assigned turn passes its todo on, so a run of unkeyed turns keeps the todo of the last
+  keyed one.
+
+`planTurnTodo` takes the previous turn's result as a third step. Turns of one worker are read in
+order of `ended_at`, ties broken by the stored cursor. The result must not depend on the report
+window, so the facts read loads a Claude worker's turns from its first turn, not from `since`,
+also when no selected todo reached it.
+
+A and B add keys that coding's turn reading (`turnKeyTodos` in `turn-owner.ts`) also sees. That
+is intended: a compaction turn has no pull request, and a notice's todo is the worker's own
+bound todo. A turn keyed to two todos already has no owner in coding. C is not used by coding.
+
+These limits replace the first limit above for Claude workers:
+
+- A Claude turn in a worker two todos reached takes the previous turn's todo by sequence, not
+  proof. A human message about other work is charged to that todo.
+- A compaction on an adapter that returns no turn id still has no todo.
+
+### Steps
+
+One PR per step, from `dev`, in order, failing tests first.
+
+1. **Codex compaction usage.** The reader takes the model from `token_usage_record` when
+   `turn_context` has not arrived. Tests on a real compaction rollout shape: the turn has usage
+   and the model; a record without a model before `turn_context` stays `missingUsage`.
+   Estimate: 1 file, 10 lines, 40 test lines.
+2. **Compaction turn id.** Both Codex compact routes return `turnId`. `compactBeforeReuse`
+   returns it, and `dispatch` and `reuseIdleWorker` add it to `worker_reuse`.
+   `readTurnTodoFacts` turns it into a key, and the account read adds the worker to the todo.
+   Tests through the real dispatch and `reuseIdleWorker`: a compacted `send` and a compacted
+   reused `start` each give the compaction turn to their todo; so does a compaction whose send
+   then fails and one whose todo closes before the send, with the worker in that todo's
+   account and in catch-up while the compaction turn is not yet recorded; a fact naming
+   another worker adds nothing; a confirmed compaction without an id
+   still reuses the worker and adds no key.
+   Estimate: 8 files, 60 lines, 160 test lines.
+3. **Notice todo.** `notice` passed to `acceptWorkDeliveryInput` from both accept paths, which
+   puts `noticeTodoId` from the single unfinished binding on the target, and
+   `readTurnTodoFacts` reads it. Tests through `work.send` on the queued and the direct path:
+   one binding gives its todo; none or two give none; a later rebind does not change the row;
+   a send with `todoId` is unchanged; a queued notice whose ask closes before dispatch is still
+   delivered; a blocker report that arrives while a notice is queued is still recorded; a notice
+   that is a todo's only link to a worker, with its turn before `since`, puts that turn in the
+   account, and the worker is caught up.
+   Estimate: 6 files, 45 lines, 140 test lines.
+4. **Previous Claude turn.** The third step in `planTurnTodo`, the per-worker previous result
+   in `assembleAccounts`, and full history for Claude workers in the facts read. Tests: an
+   unkeyed Claude Desktop turn after a keyed one takes its todo; a run of unkeyed turns keeps
+   it; a turn after an ambiguous one has none; a first turn has none, or the starter's todo
+   when the worker has one; a predecessor just before
+   `since` gives the same result as a wider window; a Codex or HyperNeo turn is unchanged; a
+   keyed turn is never overridden.
+   Estimate: 3 files, 40 lines, 120 test lines.
+5. **Re-measure.** The cohort is todos added after step 4 ships and finished in the week that
+   follows, so all their turns were read with usage and these rules. Read
+   `neo.todo.accounts` for that week; it returns no creation time, so the cohort is chosen by
+   `neo_todos.created_at`, read-only. Report the share of the cohort with `usageComplete`
+   against the 95% target, the share of turns with a todo per adapter, and each remaining
+   blocker with its todo count. A cohort todo made incomplete by an older turn of a reused
+   worker stays in the target and is counted on its own line. Todos added before step 4 are
+   reported apart and stay out of the target.
+   Check 20 random step-C turns against their transcripts: at least 19 must match the todo a
+   reader assigns, with turns the human started counted apart. Missing that, the target is not
+   met whatever the coverage. Below 95%, report the blockers; no further rule without a new
+   design.
