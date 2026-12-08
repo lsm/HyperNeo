@@ -98,7 +98,9 @@ try {
   const plain = await create();
   new NeoRepository(raw).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
   raw
-    .prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
+    .prepare(
+      "UPDATE sessions SET processing_state = ?, config = json_set(config, '$.toolProfile', 'desktop') WHERE id = ?"
+    )
     .run(
       JSON.stringify({ status: 'processing', messageId: 'synthetic-turn', phase: 'thinking' }),
       neo
@@ -179,6 +181,10 @@ try {
   assert.match(seen[0].text, /## P1/);
   assert.match(seen[0].text, /## P2/);
   assert(seen[0].text.includes(handoff), 'the full handoff did not reach Neo');
+  const sender = renderAddress({ kind: 'session', sessionId: worker });
+  assert(seen[0].text.includes(sender), 'the handoff lost the sender address');
+  assert(seen[0].text.includes(inputId), 'the handoff lost the original message ID');
+  assert(!seen[0].text.includes('Use the report MCP tool'), 'expected a desktop-profile handoff');
   assert.deepEqual(await matches(neo, 'Synthetic work handoff'), seen);
 
   const deadUuid = 'synthetic-dead-letter';
