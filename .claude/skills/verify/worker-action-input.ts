@@ -64,6 +64,7 @@ let currentDraft = draft;
 let currentBundle = chrome;
 let duplicateTarget = false;
 let truncated = false;
+let windowReplyDelay = 0;
 let beforeReadReply: (() => void) | undefined;
 let beforeEffectReply: (() => void) | undefined;
 function snapshotReply(locate: boolean) {
@@ -97,13 +98,16 @@ const host = createServer((socket) => {
     }
     if (read.tool === 'get_window_state') beforeReadReply?.();
     else if (read.approvedCard) beforeEffectReply?.();
-    socket.end(JSON.stringify({ ok: true, result: {
+    const reply = JSON.stringify({ ok: true, result: {
       call_id: read.callId, bundle_id: currentBundle, class: 'observe',
       decision: hostRefusal ? 'refused' : 'allowed', reason: hostRefusal, dispatched: !hostRefusal,
       structuredContent: read.tool === 'get_window_state'
         ? snapshotReply(read.arguments.locate !== undefined)
         : { effect: 'confirmed' },
-    } }) + '\n');
+    } }) + '\n';
+    if (read.tool === 'get_window_state' && windowReplyDelay)
+      setTimeout(() => { if (!socket.destroyed) socket.end(reply); }, windowReplyDelay).unref();
+    else socket.end(reply);
   });
 });
 
@@ -348,6 +352,7 @@ try {
       ['bundle', 'app_not_in_todo_scope', () => { currentBundle = helper; }],
       ['consent', 'desktop_consent_outdated', withdrawConsent],
       ['consent-during-read', 'desktop_consent_outdated', () => { beforeReadReply = withdrawConsent; }],
+      ['slow-host', 'desktop_host_error', () => { windowReplyDelay = 8000; }],
     ] as const;
     for (const [scenario, reason, change] of refusals) {
       const refusingTodo = addFixtureTodo(scenario);
@@ -356,7 +361,13 @@ try {
       assert(relayed.kind === 'completed');
       const question = (relayed.value as { question: { id: string } }).question;
       change();
+      const started = performance.now();
       await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+      if (scenario === 'slow-host') {
+        const elapsed = Math.round(performance.now() - started);
+        console.log(`Slow host approval returned in ${elapsed}ms`);
+        assert(elapsed < windowReplyDelay, 'Approval waits past its desktop deadline');
+      }
       const refused = await rpc('neo.matter.read', { questionId: question.id });
       assert.deepEqual(refused.entry.questions.find((item: { id: string }) => item.id === question.id).action.outcome, { refused: reason });
       currentRecipient = recipient;
@@ -365,6 +376,7 @@ try {
       currentBundle = chrome;
       duplicateTarget = false;
       truncated = false;
+      windowReplyDelay = 0;
       beforeReadReply = undefined;
       db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);
     }
