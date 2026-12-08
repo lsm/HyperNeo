@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { ExternalEventService } from '../../../packages/daemon/src/lib/external-events/external-event-service.ts';
+import {
+  mailSessionEvent,
+  sessionEventMessageUuid,
+  sessionEventSubmission,
+  sessionEventText,
+} from '../../../packages/daemon/src/lib/external-events/session-event-delivery.ts';
+import {
+  SESSION_EVENT_SCOPE,
+  SessionExternalEventStore,
+  ingestSessionEvent,
+} from '../../../packages/daemon/src/lib/external-events/session-external-event-store.ts';
+import { parseMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+const run = resolve(process.argv[2]);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert.equal(process.env.HYPERNEO_SPACE, 'off');
+for (const name of ['workspace', 'evidence']) mkdirSync(join(run, name), { recursive: true });
+writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+
+const config = { ...getConfig({
+  port: 0,
+  host: '127.0.0.1',
+  dbPath: join(run, 'data/daemon.db'),
+  workspaceRoot: join(run, 'workspace'),
+}), disableWorktrees: true, disableGoalProcessing: true };
+const app = await createDaemonApp({ config, verbose: false });
+const port = app.server.port;
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({
+  url: `ws://127.0.0.1:${port}/ws`,
+  autoReconnect: false,
+  createSocket: (url) => createLocalSocket(url),
+});
+hub.registerTransport(transport);
+const evidence: Record<string, unknown> = { port, pass: false };
+try {
+  assert(port && port !== 8399);
+  await app.jobProcessor.stop();
+  await transport.initialize();
+  const create = () =>
+    hub.request<{ sessionId: string }>('session.create', {
+      workspacePath: join(run, 'workspace'),
+      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
+    });
+  const { sessionId: neo } = await create();
+  const { sessionId: plain } = await create();
+  const raw = app.db.getDatabase();
+  new NeoRepository(raw).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
+
+  const registry = app.sessionManager.getOperationRegistry();
+  const invoke = async <T>(sessionId: string, name: string, input: unknown = {}) => {
+    const result = await invokeOperation(registry, name, input, { source: 'mcp', sessionId, role: 'universal_read' });
+    assert.equal(result.kind, 'completed', JSON.stringify(result));
+    return (result as { value: T }).value;
+  };
+  const topic = 'github/synthetic/widgets/pull_request/7';
+  for (const sessionId of [neo, plain]) {
+    await invoke(sessionId, 'event.external.subscribe', { topicPattern: `${topic}.*` });
+    const subscriptions = await invoke<{ stored: { topic: string }[] }>(sessionId, 'event.external.subscription.list');
+    assert.equal(subscriptions.stored[0]?.topic, `${topic}.*`);
+  }
+  const store = new SessionExternalEventStore(raw);
+  const publisher = new ExternalEventService(
+    store,
+    app.internalEventBus,
+    (event) => app.db.gateway.run(ingestSessionEvent, event)
+  );
+  const publish = (record: ReturnType<typeof event>) => publisher.publish(record).catch((error) => {
+    throw error.result?.failures[0]?.error ?? error;
+  });
+  const now = Date.now();
+  const event = (id: string, action: string, urgency: 'immediate' | 'queued') => ({
+    id: id.toLowerCase().replaceAll(' ', '-'),
+    spaceId: SESSION_EVENT_SCOPE,
+    source: 'github',
+    topic: `${topic}.${action}`,
+    dedupeKey: id.toLowerCase().replaceAll(' ', '-'),
+    occurredAt: now,
+    ingestedAt: now,
+    summary: id,
+    payload: { prNumber: 7, prUrl: 'https://github.com/synthetic/widgets/pull/7',
+      actor: urgency === 'immediate' ? 'synthetic-reviewer[bot]' : 'synthetic-reviewer',
+      body: id },
+  });
+  const legacy = event('Already mailed before upgrade', 'review_submitted', 'queued');
+  const review = event('Please tighten the example', 'review_submitted', 'queued');
+  const comment = event('Thanks for the update', 'review_comment_polled', 'immediate');
+  const storedText = (id: string) => {
+    const record = store.getById(id);
+    assert(record);
+    return sessionEventText(record.event);
+  };
+  const delivery = (record: ReturnType<typeof event>) => ({
+    sessionId: neo,
+    messageUuid: sessionEventMessageUuid(record.id, neo),
+    text: storedText(record.id),
+    mode: 'immediate' as const,
+  });
+  const mailbox = (sessionId: string) =>
+    app.jobQueue.listActiveByPayload('mailbox', { 'to.sessionId': sessionId })
+      .map((job) => parseMailboxEntry(job.payload));
+  const deliveries = () =>
+    invoke<{ deliveries: { eventId: string; state: string }[] }>(neo, 'event.external.delivery.list');
+
+  await app.db.gateway.run(ingestSessionEvent, legacy);
+  const legacyReceipt = await mailSessionEvent(app.jobQueue, delivery(legacy));
+  assert.equal(legacyReceipt.kind, 'enqueued');
+  await publish(legacy);
+  await publish(review);
+  await publish(comment);
+  await publish(review);
+  const before = mailbox(neo).map((entry) => entry?.message.message.content);
+  evidence.before = before;
+  assert.deepEqual(before, [storedText(legacy.id)], 'only the legacy message is queued before Neo settles');
+  assert.equal(mailbox(plain).length, 3, 'plain sessions still receive standalone notices');
+  assert.equal((await deliveries()).deliveries.filter(({ state }) => state === 'pending').length, 3);
+
+  const settle = () => app.internalEventBus.publish('session.updated', { sessionId: neo, processingState: { status: 'idle' } });
+  await settle();
+  const [round] = mailbox(neo).filter((entry) => entry?.origin === 'neo.attention');
+  assert(round?.messageUuid);
+  const roundId = round.messageUuid;
+  const body = String(round.message.message.content);
+  evidence.round = body;
+  assert.match(body, /## P2/);
+  for (const record of [review, comment]) {
+    assert(body.includes(storedText(record.id)));
+    const { key, fingerprint } = sessionEventSubmission(delivery(record));
+    assert.deepEqual(app.jobQueue.submissionReceipt(key, fingerprint), { kind: 'enqueued', id: round.id });
+    await publish(record);
+  }
+  await settle();
+  assert.equal(mailbox(neo).length, 2, 'replays add no second round');
+  assert(!body.includes(legacy.summary));
+
+  app.jobProcessor.start();
+  const deadline = performance.now() + 10_000;
+  const deferred = () => hub.request<{ messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: neo, status: 'deferred' }
+  );
+  for (;;) {
+    const { messages } = await deferred();
+    const matching = messages.filter(({ uuid }) => uuid === roundId);
+    if (matching.length) {
+      assert.deepEqual(matching.map(({ text }) => text), [body]);
+      evidence.message = matching[0];
+      break;
+    }
+    assert(performance.now() < deadline, 'the P2 round did not reach the session reader');
+    await Bun.sleep(25);
+  }
+  evidence.deliveries = (await deliveries()).deliveries;
+  assert.equal((await deliveries()).deliveries.length, 3);
+  evidence.pass = true;
+} finally {
+  await transport.close();
+  await app.cleanup();
+  writeFileSync(join(run, 'evidence/external-events-round.json'), JSON.stringify(evidence, null, 2));
+}
