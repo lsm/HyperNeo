@@ -582,6 +582,23 @@ try {
     formerNeo, formerReceipt, formerTranscript,
   });
 
+  const oversizedText = 'Historical log: ' + '界'.repeat(30_000) + '\nEnd of historical log.';
+  const oversizedEntry = createMailboxEntry({
+    to: legacyEntry.to,
+    origin: legacyEntry.origin,
+    messageUuid: 'oversized-progress',
+    message: { type: 'user', parent_tool_use_id: null, message: { content: oversizedText } },
+  });
+  assert.equal(legacy.holdOnce(oversizedEntry, legacySubject), true);
+  const oversizedKey = `neo-note:${legacySubject}:oversized-progress:${root}`;
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  const oversizedReceipt = jobs.submissionReceipt(oversizedKey, 'v1');
+  assert(typeof oversizedReceipt === 'string');
+  const oversizedJob = jobs.getLatestByPayload('mailbox', { messageUuid: oversizedReceipt });
+  assert(oversizedJob);
+  const oversizedBody = (oversizedJob.payload.message as { message: { content: unknown } }).message.content;
+  assert(Buffer.byteLength(JSON.stringify(oversizedBody)) <= 64 * 1024, 'the adopted round is bounded before delivery');
+
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
