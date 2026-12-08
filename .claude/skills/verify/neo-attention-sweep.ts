@@ -525,6 +525,37 @@ try {
     legacyId, batchUuid, humanId, adopted, directWake: 'direct-wake',
   });
 
+  const formerNeo = 'neo:00000000-0000-4000-8000-00000000a772';
+  db.prepare(`
+    INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
+    SELECT ?, 'Former Neo', type, workspace_path, created_at, last_active_at, status, config, metadata
+    FROM sessions WHERE id = ?
+  `).run(formerNeo, root);
+  const formerText = 'Progress intended for the former Neo session.';
+  const formerEntry = createMailboxEntry({
+    to: { kind: 'session', sessionId: formerNeo },
+    origin: legacyEntry.origin,
+    messageUuid: 'former-progress',
+    message: { type: 'user', parent_tool_use_id: null, message: { content: formerText } },
+  });
+  assert.equal(legacy.holdOnce(formerEntry, legacySubject), true);
+  const formerKey = `neo-note:${legacySubject}:former-progress:${formerNeo}`;
+  await service.sweepPacks();
+  const formerReceipt = jobs.submissionReceipt(formerKey, 'v1');
+  assert(typeof formerReceipt === 'string', 'a sweep delivers the pending note to its former Neo session');
+  const formerRound = jobs.getLatestByPayload('mailbox', { messageUuid: formerReceipt });
+  assert.equal((formerRound?.payload.to as { sessionId: string }).sessionId, formerNeo);
+  const formerBody = (formerRound?.payload.message as { message: { content: string } }).message.content;
+  assert.match(formerBody, /## P2 · Progress/);
+  assert(formerBody.includes(formerText));
+  assert(!formerBody.includes('## P3'));
+  assert(mailbox().every((text) => !text.includes(formerText)));
+  assert.equal(legacy.holdOnce(formerEntry, legacySubject), false);
+  (evidence.checks as unknown[]).push({
+    name: 'legacy progress keeps its intended session after rebinding',
+    formerNeo, formerReceipt, formerBody,
+  });
+
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
