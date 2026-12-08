@@ -18,4 +18,16 @@ The proof also edits a held report and uses the old digest to consume a differen
 report before trying to commit their old plans. Both commits request a fresh
 plan without adding a mailbox item or recording another tell. Inspect
 `neo-attention-round-commit.json` for the reply and the rejection outcomes.
+
+A synthetic worker report enters through held-row admission. Retrying while held
+or while its round is live returns the same worker receipt. After a synthetic
+mailbox failure the retry gets a new receipt and its replacement reaches the
+deferred message list. Inspect the stored input for text past the round preview
+limit, the original image and the hash-checked handoff reference. A covered report
+in the same round contributes neither attachment. The proof sets the replacement's consumed state through the
+delivery repository and removes its completed note. Card-backed retries still
+return the replacement receipt, and cardless retries can recur after ten minutes.
+
 The helper stops the daemon and job processor. It uses no model or browser.
+This journey starts at held-row admission. Worker send and relay journeys cover
+the producer and model paths.
