@@ -104,7 +104,7 @@ function uploadVideo(
     uploads.set(id, request);
     request.open('PUT', `/api/attachments/${video.sha256}`);
     request.setRequestHeader('Content-Type', video.media_type);
-    request.upload.onprogress = (event) => onProgress(event.loaded);
+    request.upload.onprogress = (event) => onProgress(Math.min(event.loaded, video.size - 1));
     request.onload = () =>
       resolve(
         request.status === 204 ? null : request.responseText || 'Could not upload the video.'

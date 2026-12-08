@@ -140,8 +140,15 @@ describe('Neo composer videos', () => {
       'Your video is still uploading. Send again when it finishes.'
     );
     expect(sendMessage).not.toHaveBeenCalled();
+    upload.upload.onprogress?.({ loaded: mp4Bytes.length });
+    await screen.findByText('Uploading 96%');
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+    expect(onError.mock.calls.filter(([message]) => message.startsWith('Your video'))).toHaveLength(
+      2
+    );
+    expect(sendMessage).not.toHaveBeenCalled();
     upload.finish(204);
-    await waitFor(() => expect(screen.queryByText('Uploading 50%')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Uploading 96%')).toBeNull());
     fireEvent.submit(screen.getByRole('textbox').closest('form')!);
     await waitFor(() =>
       expect(sendMessage).toHaveBeenCalledWith({
