@@ -163,6 +163,14 @@ describe('simple message.send worker handoff', () => {
       expect(mailbox.rows()).toHaveLength(1);
     });
 
+    test('a plan check report needs no kind', async () => {
+      await accepted(
+        { to: 'neo:root', text: 'Plan passes.', check: { verdict: 'pass', stepIds: ['step'] } },
+        neoRegistry()
+      );
+      expect(mailbox.rows()).toHaveLength(1);
+    });
+
     test('from another Neo or from the RPC door needs no kind', async () => {
       const catalog = neoRegistry();
       expect(
