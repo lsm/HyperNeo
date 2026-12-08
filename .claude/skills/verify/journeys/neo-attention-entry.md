@@ -22,3 +22,6 @@ socket and stops the daemon without a model or browser.
 The mixed-priority budget check raises two long progress lines and a P1.
 The first round stays within 4 KiB and shows one progress line. The next turn
 settlement delivers the other line exactly once.
+
+A todo decision notice and a subsequent urgent worker report for that todo
+both reach Neo. The report does not replace the independent decision notice.

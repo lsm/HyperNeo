@@ -175,11 +175,10 @@ describe('Provider auth lifecycle regression matrix', () => {
         data: Parameters<typeof fs.writeFile>[1],
         options?: Parameters<typeof fs.writeFile>[2]
       ) => {
-        const mode = typeof options === 'object' ? (options as { mode?: number }).mode : undefined;
         writeFileSync(
           filePath as Parameters<typeof writeFileSync>[0],
           data as Parameters<typeof writeFileSync>[1],
-          mode as Parameters<typeof writeFileSync>[2]
+          options as Parameters<typeof writeFileSync>[2]
         );
         return Promise.resolve();
       }
@@ -226,7 +225,7 @@ describe('Provider auth lifecycle regression matrix', () => {
 
       expect(await provider.isAvailable()).toBe(false);
 
-      provider.setCredentials(loginCredsFor(mode));
+      await provider.setCredentials(loginCredsFor(mode));
 
       expect(await provider.isAvailable()).toBe(true);
       const status = await provider.getAuthStatus();
@@ -242,7 +241,7 @@ describe('Provider auth lifecycle regression matrix', () => {
       const { hyperneo, codex } = newDirs();
       const fetcher = createFetchImpl();
       const provider = track(makeProvider({}, hyperneo, codex, fetcher.impl));
-      provider.setCredentials(loginCredsFor(mode));
+      await provider.setCredentials(loginCredsFor(mode));
 
       const models = await provider.getModels();
 
@@ -264,7 +263,7 @@ describe('Provider auth lifecycle regression matrix', () => {
     it('logout: clears the in-memory cache so the provider reports unauthenticated', async () => {
       const { hyperneo, codex } = newDirs();
       const provider = track(makeProvider({}, hyperneo, codex, createFetchImpl().impl));
-      provider.setCredentials(loginCredsFor(mode));
+      await provider.setCredentials(loginCredsFor(mode));
       expect(await provider.isAvailable()).toBe(true);
 
       await provider.logout();
@@ -338,7 +337,7 @@ describe('Provider auth lifecycle regression matrix', () => {
       it('stale token cleanup: refreshToken is a no-op for API-key credentials (no token)', async () => {
         const { hyperneo, codex } = newDirs();
         const provider = track(makeProvider({}, hyperneo, codex, createFetchImpl().impl));
-        provider.setCredentials(loginCredsFor('api_key'));
+        await provider.setCredentials(loginCredsFor('api_key'));
 
         expect(await provider.refreshToken()).toBe('definitive');
         expect(await provider.isAvailable()).toBe(true);
@@ -351,7 +350,7 @@ describe('Provider auth lifecycle regression matrix', () => {
       const fetcher = createFetchImpl();
       fetcher.setDefault(new Response('unauthorized', { status: 401 }));
       const provider = track(makeProvider({}, hyperneo, codex, fetcher.impl));
-      provider.setCredentials(loginCredsFor(mode));
+      await provider.setCredentials(loginCredsFor(mode));
 
       await expect(provider.getModels()).rejects.toThrow('Codex credentials rejected (HTTP 401)');
     });
@@ -360,12 +359,12 @@ describe('Provider auth lifecycle regression matrix', () => {
       const { hyperneo, codex } = newDirs();
       const fetcher = createFetchImpl();
       const provider = track(makeProvider({}, hyperneo, codex, fetcher.impl));
-      provider.setCredentials(loginCredsFor(mode));
+      await provider.setCredentials(loginCredsFor(mode));
       expect(await provider.isAvailable()).toBe(true);
       await provider.logout();
       expect(await provider.isAvailable()).toBe(false);
 
-      provider.setCredentials(loginCredsFor(mode));
+      await provider.setCredentials(loginCredsFor(mode));
 
       expect(await provider.isAvailable()).toBe(true);
       expect((await provider.getModels()).length).toBeGreaterThan(0);
@@ -380,7 +379,7 @@ describe('Provider auth lifecycle regression matrix', () => {
         const fetcher = createFetchImpl();
         const provider = track(makeProvider({}, hyperneo, codex, fetcher.impl));
 
-        provider.setCredentials(loginCredsFor(mode, 1));
+        await provider.setCredentials(loginCredsFor(mode, 1));
         expect(await provider.isAvailable()).toBe(true);
         expect((await provider.getModels()).length).toBeGreaterThan(0);
         expect(fetcher.calls.some((call) => call.url === probeUrlFor(mode))).toBe(true);
@@ -389,7 +388,7 @@ describe('Provider auth lifecycle regression matrix', () => {
         expect(await provider.isAvailable()).toBe(false);
         expect(await provider.getModels()).toEqual([]);
 
-        provider.setCredentials(loginCredsFor(mode, 2));
+        await provider.setCredentials(loginCredsFor(mode, 2));
         expect(await provider.isAvailable()).toBe(true);
         expect((await provider.getModels()).length).toBeGreaterThan(0);
         const readdedProbeCalls = fetcher.calls
@@ -425,7 +424,7 @@ describe('Provider auth lifecycle regression matrix', () => {
       expect(await provider.isAvailable()).toBe(false);
       expect(authFileExists(hyperneo)).toBe(false);
 
-      provider.setCredentials(loginCredsFor('oauth'));
+      await provider.setCredentials(loginCredsFor('oauth'));
       expect(await provider.isAvailable()).toBe(true);
       expect((await provider.getModels()).length).toBeGreaterThan(0);
       expect(fetcher.calls.some((call) => call.url === OAUTH_PROBE_URL)).toBe(true);
@@ -435,9 +434,9 @@ describe('Provider auth lifecycle regression matrix', () => {
       const { hyperneo, codex } = newDirs();
       const provider = track(makeProvider({}, hyperneo, codex, createFetchImpl().impl));
 
-      provider.setCredentials(loginCredsFor('oauth'));
+      await provider.setCredentials(loginCredsFor('oauth'));
       await provider.logout();
-      provider.setCredentials(loginCredsFor('oauth'));
+      await provider.setCredentials(loginCredsFor('oauth'));
       expect(await provider.isAvailable()).toBe(true);
 
       const refreshSpy = spyOn(globalThis, 'fetch').mockResolvedValue(invalidGrantResponse());

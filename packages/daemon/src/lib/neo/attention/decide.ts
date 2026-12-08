@@ -20,7 +20,7 @@ export interface NeoAttentionKind {
   render(event: NeoAttentionEvent): string;
   sent?(event: NeoAttentionEvent): void;
   ladder?: readonly number[];
-  latestOnly?: true;
+  latestOnly?(event: NeoAttentionEvent): boolean;
 }
 
 export type NeoAttentionDecision =
@@ -41,7 +41,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   },
   {
     id: 'turn.report',
-    latestOnly: true,
+    latestOnly: ({ facts }) => typeof facts.status === 'string' && !facts.question,
     render: carried,
     decide: ({ facts }) =>
       ['failed', 'needs_you'].includes(String(facts.status)) ||
@@ -97,7 +97,7 @@ export function decideNeoAttention(
   if (!kind) return { reason: `unknown kind ${event.kind}` };
   if (coveredNeoAttention(event.kind, known.covered, event.facts.cardWaitProgress))
     return { reason: 'covered by card' };
-  if (kind.latestOnly && (known.latestReportAt ?? 0) > event.since)
+  if (kind.latestOnly?.(event) && (known.latestReportAt ?? 0) > event.since)
     return { reason: 'superseded by a newer report' };
   const verdict = kind.decide(event, known);
   return typeof verdict === 'number'

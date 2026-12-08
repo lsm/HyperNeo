@@ -69,7 +69,7 @@ describe('planNeoRound', () => {
   test('a full page leaves omitted holds and scanned episodes for the next round', () => {
     const urgent = held('urgent', 1, { text: '🚀'.repeat(800) });
     const progress = held('progress', 2, { text: 'Build ready. '.repeat(100) });
-    const condition = scanned('todo.blocked');
+    const condition = scanned('todo.blocked', { subject: { type: 'todo', id: 'documentation' } });
     const first = planNeoRound([progress, urgent], [condition], [], busy, since);
     expect(Buffer.byteLength(first.message!.text)).toBeLessThanOrEqual(4096);
     expect(first.message?.text).toContain(urgent.text);

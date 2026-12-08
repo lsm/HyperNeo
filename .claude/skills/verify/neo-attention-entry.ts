@@ -66,8 +66,8 @@ try {
   const queue = new NeoWakeQueueRepository(db);
   const jobs = app.jobQueue;
   const active = (lane: string) => jobs.listActiveByPayload(lane, { 'to.sessionId': sessionId });
-  const tell = (kind: string, text: string, facts: Record<string, unknown> = {}, since = now) =>
-    service.attend({ kind, subject: { type: 'todo', id: 'synthetic-step' }, since, facts: { text, ...facts } });
+  const tell = (kind: string, text: string, facts: Record<string, unknown> = {}, since = now, id = 'synthetic-step') =>
+    service.attend({ kind, subject: { type: 'todo', id }, since, facts: { text, ...facts } });
   const legacy = (text: string) =>
     queue.hold(createMailboxEntry({
       to: { kind: 'session', sessionId },
@@ -150,8 +150,8 @@ try {
   for (const text of progress) assert.equal(pages.filter((page) => page.includes(text)).length, 1);
   evidence.bounded = pages.map((text) => ({ bytes: Buffer.byteLength(text), text }));
   const reportStart = active('mailbox').length;
-  await tell('turn.report', 'The todo is waiting on a decision', {}, now + 2);
-  await tell('turn.report', 'Edited worker output', { status: 'needs_you' }, 0);
+  await tell('turn.report', 'The todo is waiting on a decision', {}, now + 2, 'decision-step');
+  await tell('turn.report', 'Edited worker output', { status: 'needs_you' }, 0, 'decision-step');
   const repaired = active('mailbox').slice(reportStart).map(({ payload }) =>
     String((payload as unknown as ReturnType<typeof createMailboxEntry>).message.message.content));
   assert.equal(repaired.length, 1, 'a todo notice cannot suppress a subsequent worker report');

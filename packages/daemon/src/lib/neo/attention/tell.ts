@@ -82,7 +82,7 @@ export function createNeoAttention(deps: {
         const text = renderNeoAttention(event, kinds);
         const uuid = neoAttentionUuid(event, decided.step, text);
         const latestOnly =
-          !!kinds.find((kind) => kind.id === event.kind)?.latestOnly && !event.facts.question;
+          kinds.find((kind) => kind.id === event.kind)?.latestOnly?.(event) ?? false;
         return { told: decided.level, step: decided.step, uuid, text, latestOnly };
       },
       ['event', 'outcome'],
