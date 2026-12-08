@@ -101,10 +101,13 @@ page when either array is non-empty and continues while `more` is set
 `:286`).
 
 An older daemon strips the unknown `marks` input (the input schema is not
-strict, `work-activity.ts:52`) and replies without a `marks` array. A client
-treats a reply without that array as "no marks here" and keeps its current
-timers for that connection. It decides again on each connect, so a client
-that moves between daemons uses timers only where the daemon lacks marks.
+strict, `work-activity.ts:52`) and replies without a `marks` array. A daemon
+with marks also lists `markKinds`, the kinds whose writers it has; each writer
+step adds its own kind, so a daemon built between steps lists only what it
+emits. A client keeps a view's timer unless the view's kind is in
+`markKinds`; a missing list counts as empty. It decides again on each
+connect, so a client that moves between daemons uses timers only where the
+daemon lacks that kind.
 
 The cursor gains a `marks` position. A cursor written before this change has
 none and decodes as `marks: 0`, which replays each mark once; that is at most
@@ -190,8 +193,8 @@ it. The hook guarantees, for every view:
 - **Register, then read.** The view's listener is in place before its first
   read, so a change after mount is never lost and one before mount is in the
   read.
-- **Capability.** On each connect the store's first reply says whether the
-  daemon sends marks. Until it does, `useActivityRefresh` keeps the view's old
+- **Capability.** On each connect the store's first reply gives `markKinds`.
+  Until it lists the view's kind, `useActivityRefresh` keeps the view's old
   timer.
 - **Reconnect.** The store resumes from its cursor. Each replayed mark reaches
   its views. If the read returns a snapshot instead (cursor too old), every
@@ -219,14 +222,17 @@ along.
 1. **Mark source on the stream.** Migration for `activity_marks`; the
    `markActivity` helper; the `marks` source in `work.activity.read` and the
    publish loop, including `more` and mark-only pages; the three event kinds;
-   the cursor default. No writers yet.
+   the cursor default; `markKinds` empty. No writers yet.
    Depends on nothing.
 2. **Schedule writes mark.** Every changing `SessionScheduleRepository` write,
-   including delete, upserts its mark and notifies. Depends on 1.
+   including delete, upserts its mark and notifies; `markKinds` gains
+   `schedule`. Depends on 1.
 3. **Goal writes mark.** `appendGoalEvent`, `queueGoalPlace` and the other goal
-   writes listed above upsert the goal's mark and notify. Depends on 1.
+   writes listed above upsert the goal's mark and notify; `markKinds` gains
+   `goal`. Depends on 1.
 4. **Desktop watch.** The daemon-side watch over todo tables, the 5 s / 30 s
-   timer and the per-directory file watch. Depends on 1.
+   timer and the per-directory file watch; `markKinds` gains `desktop`.
+   Depends on 1.
 5. **Web activity store.** The follow loop moves to the app-level store with
    `marks: true`; `useWorkerActivity` reads from it; `useActivityRefresh`
    implements the rules above. Depends on 1.
