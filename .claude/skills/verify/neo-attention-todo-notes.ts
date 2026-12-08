@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -181,6 +182,34 @@ try {
   assert(later.wakes[1]!.includes(finished));
   assert.equal(later.wakes[1]!.split(unapproved).length - 1, 1, 'one more P3 line a day later');
   assert(!later.wakes[1]!.includes('interrupted-step'));
+
+  const release = add('finished-worker-release');
+  todos.updateTodo(release, { state: 'done', finishedAt: clock }, clock);
+  const ref = { adapter: 'synthetic-unavailable', id: 'finished-worker' };
+  todoSessions.create(release.id, { verb: 'adopt', ref });
+  todoSessions.recordRef(release.id, ref, clock);
+  recordWorkerStarted(db, ref);
+  todoSessions.recordReleasePending(release.id, {
+    code: 'archive_refused',
+    reason: 'The synthetic adapter is unavailable.',
+    since: at,
+    at: clock,
+    notified: false,
+  });
+  const releaseText = 'has been pending release for 24 hours';
+  const heldRelease = await pass('finished worker release warning waits for a round', 24, () =>
+    service!.todoRunner.refresh(warn)
+  );
+  assert.equal(heldRelease.wakes.length, 2, 'refresh does not send a standalone wake');
+  assert.equal(heldRelease.digest.filter((text) => text.includes(releaseText)).length, 1);
+  const round = await pass('the sweep sends the release warning once', 24, () => service!.sweepPacks());
+  assert.equal(round.wakes.length, 3);
+  assert.match(round.wakes[2]!, /# Neo attention round[\s\S]*## P2[\s\S]*has been pending release for 24 hours/);
+  const replay = await pass('refresh and sweep do not resend the warning', 24, async () => {
+    await service!.todoRunner.refresh(warn);
+    await service!.sweepPacks();
+  });
+  assert.equal(replay.wakes.filter((text) => text.includes(releaseText)).length, 1);
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {

@@ -33,7 +33,7 @@ export const neoAttentionDelivery = (
     const sessionId = session();
     if (!sessionId) return false;
     const { key, fingerprint, entryArgs } = sessionEventSubmission({
-      sessionId,
+      sessionId: event.legacyDelivery?.sessionId ?? sessionId,
       messageUuid: uuid,
       text,
       mode: 'immediate',
@@ -41,7 +41,11 @@ export const neoAttentionDelivery = (
     const inserted = await gatewayFor(db).call(
       neoWakeQueueWrite,
       'holdOnce',
-      createMailboxEntry({ ...entryArgs, origin: 'neo.attention' }),
+      createMailboxEntry({
+        ...entryArgs,
+        to: { kind: 'session', sessionId },
+        origin: 'neo.attention',
+      }),
       `${event.kind}:${event.subject.id}`,
       {
         level: told,
@@ -52,7 +56,8 @@ export const neoAttentionDelivery = (
         latestOnly,
         ...(repeats && { repeats }),
       },
-      { key, fingerprint }
+      { key, fingerprint },
+      event.legacyDelivery?.sessionId
     );
     if (told === 1 && inserted) await requestRound?.();
     return true;
