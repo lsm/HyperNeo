@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
@@ -228,8 +228,30 @@ try {
   const oversized = await neo([{ ...file, source: { ...file.source, sha256: oversizedHash } }]);
   assert.deepEqual([oversized.ok, oversized.reason], [false, 'An attached video exceeds the 100 MiB limit.']);
   receipt.videoRefusals = [missingVideo.reason, oversized.reason, quota.reason];
-  const videoAsk = await neo([file, upload(a)]);
+  const retainedNames = () => readdirSync(join(data, 'artifacts/blobs')).sort();
+  const workspaceNames = () => readdirSync(join(run, 'workspace')).sort();
+  const beforeRejected = [retainedNames(), workspaceNames()];
+  const mixedRejected = await neo([file, { ...file, source: { ...file.source, sha256: 'd'.repeat(64) } }]);
+  assert.equal(mixedRejected.ok, false);
+  assert.deepEqual([retainedNames(), workspaceNames()], beforeRejected, 'missing second video retained no files');
+
+  const conflictId = crypto.randomUUID();
+  assert((await neo('Original message', conflictId)).ok);
+  const conflict = await neo([file], conflictId);
+  assert.deepEqual([conflict.ok, conflict.reason], [false, 'This request id already belongs to a different ask.']);
+  assert.deepEqual([retainedNames(), workspaceNames()], beforeRejected, 'conflicting send retained no files');
+  receipt.rejectedVideoSendsRetainedNoFiles = 2;
+
+  const [videoAsk, concurrentRejection] = await Promise.all([
+    neo([file, upload(a)]),
+    neo([file, { ...file, source: { ...file.source, sha256: 'd'.repeat(64) } }]),
+  ]);
   assert(videoAsk.ok, videoAsk.reason);
+  assert.equal(concurrentRejection.ok, false);
+  assert.equal(workspaceNames().length, beforeRejected[1].length + 1);
+  const beforeDedupRejection = [retainedNames(), workspaceNames()];
+  assert.equal((await neo([file, { ...file, source: { ...file.source, sha256: 'd'.repeat(64) } }])).ok, false);
+  assert.deepEqual([retainedNames(), workspaceNames()], beforeDedupRejection, 'rejected reuse kept the accepted blob');
   const artifacts = await hub.request<{ accepted: boolean; artifacts: { artifactId: string; kind: string; title: string }[] }>('operation.invoke', {
     name: 'artifact.file.list',
     input: { context: { kind: 'message', id: videoAsk.requestId } },
@@ -267,6 +289,11 @@ try {
   const retry = await neo([file, upload(a)], videoAsk.requestId);
   assert.deepEqual([retry.ok, retry.created], [true, false]);
   receipt.videoSnapshotAndReplay = true;
+  const remaining = overQuota.subarray(0, quotaHeadroom - video.length);
+  assert.equal((await stageVideo(remaining)).status, 204);
+  const filled = await neo([{ ...file, source: { ...file.source, sha256: sha(remaining) } }]);
+  assert(filled.ok, filled.reason);
+  receipt.rejectedVideoSendsReleasedQuota = true;
   if (web) {
     const dist = resolve('packages/web/dist');
     preview = await createHttpWsServer({

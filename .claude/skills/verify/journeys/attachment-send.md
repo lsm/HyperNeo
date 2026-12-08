@@ -23,6 +23,9 @@ own. Require distinct missing, oversized and artifact-quota refusals, matching
 workspace and artifact bytes, and replay without a staged file. The queued
 agent input retains the workspace path. The human conversation page shows the
 registered video and preserves the original image reference index.
+Rejecting a second attachment or a conflicting request ID leaves no new
+artifact blob or workspace copy. A rejected send that reuses an accepted blob
+keeps that blob. A later send can use all remaining artifact quota.
 
 For browser proof, build the current web checkout and pass `--web` after the
 commit argument. Set NODE_PATH and VERIFY_BROWSER when needed as in SKILL.md.
