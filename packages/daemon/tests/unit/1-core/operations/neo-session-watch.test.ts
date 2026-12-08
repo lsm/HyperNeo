@@ -4,6 +4,7 @@ import type { MessageHub } from '@hyperneo/shared';
 import { createNeoOperations } from '../../helpers/neo-service.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
+import { parseMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   keepNeoSessionNoticeGroups,
@@ -633,7 +634,7 @@ describe('refreshDriverWork', () => {
     db
       .getJobQueueRepo()
       .listActiveByPayload('mailbox', { 'to.sessionId': 'neo:root' })
-      .map(({ payload }) => String(payload.message.message.content))
+      .map(({ payload }) => String(parseMailboxEntry(payload)?.message.message.content))
       .filter(
         (text) => text.startsWith('# Neo attention round') && text.includes('kind:relay,session:')
       );
