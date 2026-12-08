@@ -211,7 +211,11 @@ export function createCodingPack(deps: {
     const manual =
       policy.mergeBy !== 'daemon' ||
       policy.mergePolicy === 'human' ||
-      codingNoChecksNeedsHuman(policy, facts.requiredCi.count);
+      codingNoChecksNeedsHuman(
+        policy,
+        facts.requiredCi.count,
+        facts.requiredCi.hasOptionalChecks === true
+      );
     return { ready: true, revision: result.value.head, ...(manual ? { manual: true } : {}) };
   };
   return {

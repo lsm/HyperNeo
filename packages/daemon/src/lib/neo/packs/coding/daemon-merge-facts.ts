@@ -32,11 +32,11 @@ const Response = z.tuple([
   z.array(z.array(z.object({ name: z.string() }))).min(1),
   CodingPrFilePages,
 ]);
-type Observed = z.infer<typeof Response>;
+type Observed = readonly [...z.infer<typeof Response>, boolean];
 export async function readCodingRequiredChecks(
   url: string,
   spawn: SpawnFn
-): Promise<ConnectorOutcome> {
+): Promise<ConnectorOutcome & { hasOptionalChecks?: true }> {
   const proc = spawn(['gh', 'pr', 'checks', url, '--required', '--json', 'bucket,name,link'], {
     cwd: homedir(),
     env: buildGitHubLookupEnv(),
@@ -58,12 +58,13 @@ export async function readCodingRequiredChecks(
     ]);
     if (timedOut || stdout.truncated || stderr.truncated)
       return { ok: false, error: 'Required checks lookup timed out or exceeded its output limit.' };
-    if (
-      code === 1 &&
-      stdout.text === '' &&
-      /^no (?:required )?checks reported on the '[^\r\n]+' branch$/.test(stderr.text.trim())
-    )
-      return { ok: true, data: [] };
+    if (code === 1 && stdout.text === '') {
+      const diagnostic = /^no (required )?checks reported on the '[^\r\n]+' branch$/.exec(
+        stderr.text.trim()
+      );
+      if (diagnostic)
+        return { ok: true, data: [], ...(diagnostic[1] ? { hasOptionalChecks: true } : {}) };
+    }
     if (code !== 0)
       return { ok: false, error: stderr.text.trim() || `gh checks exited with code ${code}` };
     try {
@@ -108,6 +109,7 @@ const collect = async (db: Database, url: string, spawn: SpawnFn) => {
     readCodingPrFilePages(meta, homedir(), spawn),
   ]);
   return {
+    hasOptionalChecks: responses[2].ok && responses[2].hasOptionalChecks === true,
     responses: responses.map((response) => (response.ok ? response.data : null)),
     failures: responses.flatMap((response, index) =>
       response.ok
@@ -118,7 +120,10 @@ const collect = async (db: Database, url: string, spawn: SpawnFn) => {
     ),
   };
 };
-const parse = ({ responses, failures }: Awaited<ReturnType<typeof collect>>, url: string) => {
+const parse = (
+  { responses, failures, hasOptionalChecks }: Awaited<ReturnType<typeof collect>>,
+  url: string
+) => {
   if (failures.length)
     return failed(
       `fresh_complete_merge_facts_required: ${failures.join('; ')}. Leave this PR unchanged until every required read succeeds.`
@@ -128,7 +133,7 @@ const parse = ({ responses, failures }: Awaited<ReturnType<typeof collect>>, url
     parsed.data[0].url.toLowerCase() === url.toLowerCase() &&
     parsed.data[3].headOid === parsed.data[0].headRefOid &&
     codingPrFilePagesMatch(parsed.data[5], parsed.data[0])
-    ? { value: parsed.data }
+    ? { value: [...parsed.data, hasOptionalChecks] as const }
     : failed(
         'fresh_complete_merge_facts_required: Fresh, complete GitHub merge facts are required. Leave the PR unchanged until every required read succeeds.'
       );
@@ -140,6 +145,7 @@ const project = ([
   threads,
   labels,
   files,
+  hasOptionalChecks,
 ]: Observed): CodingDaemonMergeFacts & {
   mergeCommit?: string | null;
   fileScopePaginated: boolean;
@@ -161,6 +167,7 @@ const project = ([
       head: pr.headRefOid,
       green: checks.every((check) => check.bucket === 'pass'),
       count: checks.length,
+      ...(hasOptionalChecks ? { hasOptionalChecks: true } : {}),
     },
     threads: { head: threads.headOid, unresolved: threads.unresolvedThreadUrls.length },
     reviews: reviews

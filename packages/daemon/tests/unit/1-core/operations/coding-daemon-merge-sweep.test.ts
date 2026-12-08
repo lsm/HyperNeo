@@ -646,6 +646,7 @@ describe('daemon merge sweep behavior', () => {
   ] as const)(
     'daemon merges a zero-required-checks PR once with owner=%s and %s',
     async (owned, diagnostic) => {
+      if (diagnostic === 'no checks') policy('allowNoChecksMerge', true);
       if (owned)
         db.prepare('UPDATE pack_coding_pr_ledger SET owner=?').run(
           JSON.stringify({ adapter: 'hyperneo', id: 'fixture-owner' })
@@ -687,10 +688,10 @@ describe('daemon merge sweep behavior', () => {
       if (args[2] !== 'checks') return spawn(args, options);
       calls.push(args);
       return {
-        stdout: new Response('[]').body,
-        stderr: new Response('').body,
-        exited: Promise.resolve(0),
-        exitCode: 0,
+        stdout: new Response('').body,
+        stderr: new Response("no required checks reported on the 'fixture' branch\n").body,
+        exited: Promise.resolve(1),
+        exitCode: 1,
         kill() {},
       };
     };
