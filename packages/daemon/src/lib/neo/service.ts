@@ -37,13 +37,16 @@ import {
   WORKER_BATCH_SENDER,
 } from '../../storage/repositories/neo-session-message-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import type { Database as SqliteDatabase } from '../../storage/sqlite-compat.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import {
+  NeoWakeQueueRepository,
   neoWakeQueueWrite,
   readHeldNeoNotes,
 } from '../../storage/repositories/neo-wake-queue-repository.ts';
 import { sdkNeoWakeQueue } from '../../storage/repositories/sdk-message-transactions.ts';
 import { createMailboxEntry } from '../mailbox/entry.ts';
+import { sessionEventSubmission } from '../external-events/session-event-delivery.ts';
 import { neoFrontDeliveryWrites } from '../../storage/repositories/neo-front-input-worker.ts';
 import { requireHumanCard } from './human-card.ts';
 import {
@@ -220,29 +223,6 @@ type WorkerQuestionRelayFacts = {
   turnId: string | undefined;
   stage: TurnQuestionStage | null;
 };
-
-function neoPreferenceAttention(
-  sessionId: string,
-  messageUuid: string,
-  change: PackPreferenceChange
-) {
-  const { pack, scope, key, value, before, at } = change;
-  return {
-    kind: 'preference.changed',
-    subject: { type: 'preference', id: JSON.stringify([pack, scope.kind, scope.key, key]) },
-    since: at,
-    legacyDelivery: { sessionId, messageUuid },
-    facts: {
-      text: fillPrompt(NEO_PREFERENCE_CHANGED, {
-        pack,
-        key,
-        scope: scope.kind === 'global' ? 'global' : `${scope.kind} ${scope.key}`,
-        value: JSON.stringify(value),
-        before: before === undefined ? 'unset (default)' : JSON.stringify(before),
-      }),
-    },
-  };
-}
 
 export class NeoService {
   readonly repo: NeoRepository;
@@ -1821,14 +1801,34 @@ export class NeoService {
     );
   }
 
-  async preferenceChanged(change: PackPreferenceChange): Promise<void> {
+  holdPreferenceNotice(
+    db: SqliteDatabase,
+    { pack, scope, key, value, before, at }: PackPreferenceChange
+  ): void {
     const root = this.defaultSessionId();
     if (!root || !this.db.getSession(root)) return;
-    await this.refreshPackPreferences();
-    await this.attention(
-      neoPreferenceAttention(root, `neo-preference:${crypto.randomUUID()}`, change),
-      change.at
-    ).catch((error) => this.log.warn('Neo pack setting notice could not be held', error));
+    const text = fillPrompt(NEO_PREFERENCE_CHANGED, {
+      pack,
+      key,
+      scope: scope.kind === 'global' ? 'global' : `${scope.kind} ${scope.key}`,
+      value: JSON.stringify(value),
+      before: before === undefined ? 'unset (default)' : JSON.stringify(before),
+    });
+    const kind = 'preference.changed';
+    const subject = { type: 'preference', id: JSON.stringify([pack, scope.kind, scope.key, key]) };
+    const submission = sessionEventSubmission({
+      sessionId: root,
+      messageUuid: `neo-preference:${crypto.randomUUID()}`,
+      text,
+      mode: 'immediate',
+    });
+    new NeoWakeQueueRepository(db).holdOnce(
+      createMailboxEntry({ ...submission.entryArgs, origin: 'neo.attention' }),
+      `${kind}:${subject.id}`,
+      { kind, subject, since: at, level: 4, latestOnly: false },
+      { key: submission.key, fingerprint: submission.fingerprint },
+      root
+    );
   }
 
   async openDefault(): Promise<string> {

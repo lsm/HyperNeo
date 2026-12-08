@@ -26,8 +26,10 @@ retirement holds a P4 notice for Neo in the same write. Inject a held-note
 write failure and observe the card and todo hold roll back together.
 Remove the fault and sweep again to commit the retirement and its notice.
 
-Save two changes to a delegation setting through the human RPC and repeat
-the second save. The RPC reader shows the current value and human provenance.
+Force the first preference notice write to fail. The save fails and the
+setting stays unset. Remove the fault, retry the same setting through the
+human RPC, then save a second value and repeat that save. The RPC reader
+shows the current value and human provenance.
 Neither the preference changes nor the retirements wake Neo alone. Hold a
 P1 event and read the resulting input through `session.messages.byStatus`.
 Both preference transitions and both checked retirements appear once under
