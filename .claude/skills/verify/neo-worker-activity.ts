@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -6,6 +7,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
+import { markActivity } from '../../../packages/daemon/src/storage/repositories/activity-marks-worker.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
@@ -116,7 +118,8 @@ try {
         if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
         return new Response('Upgrade failed', { status: 500 });
       }
-      const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
+      const asset = path === '/neo' ? 'neo/index.html' : path.startsWith('/session/') ? 'index.html' : path;
+      const file = Bun.file(join(dist, asset));
       return (await file.exists())
         ? new Response(file)
         : new Response('Not found', { status: 404 });
@@ -217,8 +220,49 @@ try {
   await page.screenshot({ path: join(evidence, 'neo-worker-reconnected.png') });
   observed.openedSockets = openedSockets;
   observed.resumeReadCount = resumeCursors.length - readsBeforeDisconnect;
+
+  const session = await context.newPage();
+  const markReads = new EventEmitter();
+  const reads: { marks?: boolean }[] = [];
+  await session.routeWebSocket('**/ws', (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      const frame = JSON.parse(String(message));
+      if (frame.data?.name === 'work.activity.read') {
+        reads.push(frame.data.input);
+        if (frame.data.input.marks === true) markReads.emit('read');
+      }
+      server.send(message);
+    });
+  });
+  await session.goto(`${origin}/session/${worker}`);
+  await session.waitForFunction(() => window.__messageHubReady);
+  await session.waitForURL(`**/session/${worker}`, { timeout: 12000 });
+  if (!reads.some((read) => read.marks === true)) {
+    await once(markReads, 'read', { signal: AbortSignal.timeout(12000) });
+  }
+  await session.getByTestId('chat-container').waitFor({ timeout: 12000 });
+
+  await session.evaluate(() => {
+    const output = document.createElement('output');
+    document.body.prepend(output);
+    window.__messageHub!.onEvent<{ marks?: { kind: string; worker?: string }[] }>(
+      'work.activity',
+      ({ marks }) => {
+        const desktop = marks?.find((mark) => mark.kind === 'desktop.changed');
+        if (desktop) output.textContent = `Desktop changed for ${desktop.worker}`;
+      }
+    );
+  });
+  markActivity(db, { kind: 'desktop', key: worker, at: Date.now() });
+  app.reactiveDb.notifyChange('activity_marks');
+  const mark = session.getByText(`Desktop changed for ${worker}`, { exact: true });
+  await mark.waitFor({ timeout: 12000 });
+  await session.screenshot({ path: join(evidence, 'session-activity.png') });
+  observed.sessionActivityReads = reads.length;
+  observed.sessionMark = await mark.innerText();
   observed.passed = true;
-  console.log('PASS: Idle snapshot, Running live, Queued after reconnect from the live cursor');
+  console.log('PASS: Idle snapshot, Running live, Queued after reconnect, and a mark in session chat');
 } finally {
   await browser?.close();
   front?.stop(true);

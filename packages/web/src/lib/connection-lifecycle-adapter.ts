@@ -11,7 +11,7 @@ import {
   stopVoiceTranscriptOutboxFlush,
 } from './voice/voice-transcript-outbox';
 
-export function createDefaultConnectionLifecycleEffects() {
+export function createDefaultConnectionLifecycleEffects(onHub?: (hub: MessageHub) => void) {
   return {
     getState: () => connectionState.value,
     setState: (state: ConnectionState) => {
@@ -24,6 +24,7 @@ export function createDefaultConnectionLifecycleEffects() {
     startTranscripts: startVoiceTranscriptOutboxFlush,
     stopTranscripts: stopVoiceTranscriptOutboxFlush,
     exposeHub: (hub: MessageHub, manager: ConnectionManager) => {
+      onHub?.(hub);
       if (typeof window !== 'undefined') {
         window.__messageHub = hub;
         window.appState = appState;

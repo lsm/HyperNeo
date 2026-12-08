@@ -15,7 +15,11 @@ HyperNeo worker. It checks the worker row's Idle label from the snapshot and
 Running label from live activity. It closes the browser socket, prevents it from
 reconnecting while the daemon records Queued, and checks that the browser still
 shows Running. It then allows reconnection and checks that the row shows Queued
-and the browser resumed from its last live cursor.
+and the browser resumed from its last live cursor. It then opens session chat
+and checks that its own connection reads activity with `marks: true` and
+receives a synthetic desktop mark from the daemon. The proof prints the mark in
+a browser output element. The desktop controls start consuming marks in a later
+change.
 
 A successful run saves `observed.json`, `run-status.json` and a screenshot of
 `/neo`, then stops the browser and daemon and removes their disposable data.
