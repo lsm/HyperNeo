@@ -1,3 +1,4 @@
+import { neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 import { readNeoConversationMatterIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
@@ -209,6 +210,11 @@ const TODO_SELECT = `SELECT id, matter_id AS askId, position, title, done_when A
   produces_follow_up AS producesFollowUp, desktop_apps AS desktopAppsJson,
   plan, delivery_scope AS deliveryScope, plan_check_json AS planCheckJson,
   breakdown_json AS breakdownJson FROM neo_todos`;
+
+type ReportedPlanSteps = readonly (Pick<
+  NeoTodoDraft,
+  'title' | 'instruction' | 'doneWhen' | 'check' | 'named' | 'dependsOn'
+> & { id: string })[];
 
 export type NeoQuestionDraft = Pick<
   NeoQuestion,
@@ -1043,49 +1049,60 @@ export class NeoMatterRepository {
     now: number
   ) => boolean;
 
-  recordBreakdown(
+  recordBreakdown = (superpipe({})('neo.db.record-plan-breakdown') as PipelineAPI)
+    .input(['jobId', 'expectedPlanAt', 'sender', 'steps', 'now'])
+    .pipe(
+      (
+        jobId: string,
+        expectedPlanAt: number,
+        sender: WorkRef,
+        steps: ReportedPlanSteps,
+        now: number
+      ) =>
+        steps.length > 0 &&
+        this.inTransaction(() => {
+          const job = this.getCheckable(jobId);
+          const plan = job?.breakdown && this.getCheckable(job.breakdown.planId);
+          const sessions = new NeoTodoSessionRepository(this.db);
+          if (
+            !job?.breakdown ||
+            !plan ||
+            plan.updatedAt !== expectedPlanAt ||
+            neoBreakdownHead(this.db, plan) !== job.breakdown.revision ||
+            neoWorkerKey(sessions.readRef(jobId)) !== neoWorkerKey(sender) ||
+            !needsPlanBreakdown(plan, this.listFamilyTodos(plan.askId))
+          )
+            return false;
+          const policies = neoTodoPolicies(this.db);
+          const scope = { ask: { id: plan.askId } };
+          for (const { id, title, instruction, doneWhen, check, named, dependsOn } of steps) {
+            this.addTodo(
+              id,
+              plan.askId,
+              { title, instruction, doneWhen, check, named, dependsOn, approvedAt: now },
+              now,
+              neoTodoRepository({ check, named }, policies, scope)
+            );
+            sessions.create(id, { verb: 'start', adapter: 'hyperneo' }, false);
+          }
+          this.updateTodo(
+            job,
+            { state: 'done', finishedAt: now, evidence: 'Implementation steps recorded.' },
+            now
+          );
+          return true;
+        }),
+      ['jobId', 'expectedPlanAt', 'sender', 'steps', 'now'],
+      'recorded'
+    )
+    .pipe((recorded: boolean) => this.notifyBreakdownChanges(recorded, true), 'recorded', 'changed')
+    .end('changed') as (
     jobId: string,
     expectedPlanAt: number,
     sender: WorkRef,
-    steps: readonly (Pick<
-      NeoTodoDraft,
-      'title' | 'instruction' | 'doneWhen' | 'check' | 'named' | 'dependsOn'
-    > & { id: string })[],
+    steps: ReportedPlanSteps,
     now: number
-  ) {
-    if (steps.length === 0) return false;
-    const recorded = this.inTransaction(() => {
-      const job = this.getCheckable(jobId);
-      const plan = job?.breakdown && this.getCheckable(job.breakdown.planId);
-      const sessions = new NeoTodoSessionRepository(this.db);
-      if (
-        !job?.breakdown ||
-        !plan ||
-        plan.updatedAt !== expectedPlanAt ||
-        neoBreakdownHead(this.db, plan) !== job.breakdown.revision ||
-        neoWorkerKey(sessions.readRef(jobId)) !== neoWorkerKey(sender) ||
-        !needsPlanBreakdown(plan, this.listFamilyTodos(plan.askId))
-      )
-        return false;
-      const policies = neoTodoPolicies(this.db);
-      const scope = { ask: { id: plan.askId } };
-      for (const { id, title, instruction, doneWhen, check, named, dependsOn } of steps)
-        this.addTodo(
-          id,
-          plan.askId,
-          { title, instruction, doneWhen, check, named, dependsOn, approvedAt: now },
-          now,
-          neoTodoRepository({ check, named }, policies, scope)
-        );
-      this.updateTodo(
-        job,
-        { state: 'done', finishedAt: now, evidence: 'Implementation steps recorded.' },
-        now
-      );
-      return true;
-    });
-    return this.notifyBreakdownChanges(recorded, false);
-  }
+  ) => boolean;
 
   private notifyBreakdownChanges(written: boolean, targetChanged: boolean): boolean {
     if (!written) return false;
@@ -1333,19 +1350,41 @@ export class NeoMatterRepository {
     return this.listCheckable(undefined, undefined, true);
   }
 
+  planFreeze(
+    family: readonly NeoTodo[],
+    after: Parameters<typeof neoPlanFrozen>[1]
+  ): string | null {
+    return neoPlanFrozen(
+      family,
+      after,
+      this.listQuestionsForMatters([...new Set(family.map(({ askId }) => askId))]).filter(
+        (card) => card.retireWhen != null
+      )
+    );
+  }
+
+  planConsent(todo: NeoTodo, revision: string): boolean {
+    return (
+      this.getCheckable(todo.id) !== null &&
+      neoPlanConsent(this.planFacts(todo, this.listQuestions(todo.askId)), revision)
+    );
+  }
+
   planFacts(
     todo: NeoTodo,
     cards: readonly NeoQuestion[] = [],
     family: readonly NeoTodo[] = this.listFamilyTodos(todo.askId)
   ) {
     const facts = neoRecordedPlanFacts(todo, family, cards);
-    const read =
-      facts.plan &&
-      todo.check &&
-      neoTodoPolicies(this.db).find(({ id }) => id === todo.check?.pack)?.todos?.planRevision;
+    const policy = facts.plan
+      ? neoTodoPolicies(this.db).find(({ id }) => id === todo.check?.pack)?.todos
+      : undefined;
     return {
       ...facts,
-      subject: facts.plan ? neoPlanSubject(todo, facts.steps, read ? read(todo) : '') : null,
+      managed: policy?.planConsentNeeded?.(todo),
+      subject: facts.plan
+        ? neoPlanSubject(todo, facts.steps, policy?.planRevision ? policy.planRevision(todo) : '')
+        : null,
     };
   }
 
@@ -1627,7 +1666,12 @@ export class NeoMatterRepository {
         ...planNeoDesignScopeAnswer(current, family, answer, by),
       ];
       return (
-        neoPlanStepLoss(family, effects) ??
+        this.planFreeze(family, neoTodosAfterWrites(family, effects)) ??
+        neoPlanStepLoss(
+          family,
+          effects,
+          this.listQuestionsForMatters([...new Set(family.map(({ askId }) => askId))])
+        ) ??
         neoSourcePlanRefusal(
           this.getMatter(current.askId) ?? {},
           neoTodosAfterWrites(family, effects).filter((todo) => todo.askId === current.askId)

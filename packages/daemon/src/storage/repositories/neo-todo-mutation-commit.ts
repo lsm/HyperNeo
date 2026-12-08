@@ -1,3 +1,4 @@
+import { neoTodosAfterWrites } from '../../lib/neo/todo-removal.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -116,6 +117,12 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
       args: Input,
       changes: ChangeRecorder
     ): Outcome => {
+      const family = todos.listFamilyTodos(plan.todo.askId);
+      const frozen = todos.planFreeze(
+        family,
+        neoTodosAfterWrites(family, [plan, ...(plan.removal?.writes ?? [])])
+      );
+      if (frozen) return { ok: false, reason: frozen };
       const committed = todos.commitState(plan.todo.id, plan.patch, args.now, {
         state: 'no_opinion',
       });

@@ -151,7 +151,7 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   );
   assert.deepEqual(versions(), beforeReport, 'refusals and rollback publish no change events');
   assert.equal(await record([reportedBuild, verify]), true);
-  const expected = beforeReport.map((version, index) => version + Number(index < 2));
+  const expected = beforeReport.map((version) => version + 1);
   assert.deepEqual(versions(), expected, 'report change events');
   assert.equal(await record([build, verify]), false);
   assert.deepEqual(versions(), expected, 'replayed report publishes no change events');

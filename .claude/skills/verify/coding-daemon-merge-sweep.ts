@@ -31,7 +31,8 @@ import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/pac
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const crossModel = process.argv.includes('cross-model');
-const planBreakdown = process.argv.includes('plan-breakdown');
+const planSignoff = process.argv.includes('plan-signoff');
+const planBreakdown = planSignoff || process.argv.includes('plan-breakdown');
 const planCheck = process.argv.includes('plan-check');
 const cancelReview = process.argv.includes('bot-review-cancel');
 const botReviewRepro = process.argv.includes('bot-review-repro') || cancelReview;
@@ -72,7 +73,7 @@ if(largeFiles){pr.changedFiles=allPaths.length;pr.files=allPaths.slice(0,100).ma
 const review={state:'APPROVED',commit_id:head,user:{login:'fixture-bot',type:'Bot'},html_url:url+'#review'};
 let published=0;const publish=(extra={})=>writeFileSync(join(run,'fixture.json'),JSON.stringify({pr,reviews:[[review]],labels:[[{name:'bug'}],[{name:'human-merge'}]],updatedAt:new Date(Date.UTC(2026,0,1)+1000*published++).toISOString(),...extra}));publish();
 writeFileSync(join(run,'bin/gh'),`#!/usr/bin/env bun
-import{readFileSync,appendFileSync,existsSync,writeFileSync}from'node:fs';import{createLocalSocket}from${JSON.stringify(new URL('../../../packages/daemon/src/lib/pairing/local-credential.ts',import.meta.url).href)};const args=process.argv.slice(2),f=JSON.parse(readFileSync(${JSON.stringify(join(run,'fixture.json'))},'utf8'));appendFileSync(${JSON.stringify(join(run,'evidence/gh.jsonl'))},JSON.stringify(args)+'\\n');if(args.includes('/rate_limit')){if(!f.rateReset)process.exit(1);console.log(JSON.stringify({resources:{graphql:{remaining:0,reset:f.rateReset}}}));process.exit(0);}if(f.sibling&&args.some(a=>a.includes('/pull/8')||a.includes('/pulls/8/')||a.includes('/issues/8/')||a==='number=8')){const pr={...f.pr,url:f.pr.url.replace('/7','/8'),state:f.siblingState||'OPEN',mergeCommit:f.siblingState==='MERGED'?{oid:'c'.repeat(40)}:null};let data;if(args[1]==='merge'){if(args.at(-1)!==pr.headRefOid||args.at(-2)!=='--match-head-commit'||!args.includes('--squash'))process.exit(2);f.siblingState='MERGED';writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));process.exit(0);}else if(args[1]==='view')data=pr;else if(args[1]==='checks')data=[{bucket:'pass',name:'Required',link:pr.url+'/checks'}];else if(args.some(a=>a.includes('CodingMergeFiles')))data=[{data:{repository:{pullRequest:{headRefOid:pr.headRefOid,baseRefOid:pr.baseRefOid,files:{nodes:pr.files,pageInfo:{hasNextPage:false,endCursor:null}}}}}}];else if(args.includes('graphql'))data={data:{repository:{pullRequest:{url:pr.url,headRefOid:pr.headRefOid,reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}}};else if(args.some(a=>a.endsWith('/reviews')))data=f.reviews;else if(args.some(a=>a.endsWith('/labels')))data=[[]];else process.exit(1);console.log(JSON.stringify(data));process.exit(0);} if(f.checksError&&args[0]==='pr'&&args[1]==='checks'){console.error(f.checksError);process.exit(1);} if(f.zeroRequired&&args[0]==='pr'&&args[1]==='checks'){console.error(f.requiredDiagnostic??(f.noChecks?"no checks reported on the 'fixture' branch":"no required checks reported on the 'fixture' branch"));process.exit(1);} if(f.fail&&args.some(a=>a.includes(f.fail)))process.exit(1);if(f.revoke&&args[0]==='pr'&&args[1]==='checks')await new Promise((done,fail)=>{const ws=createLocalSocket('ws://127.0.0.1:'+f.revoke.port+'/ws',${JSON.stringify(join(run,'data/local-rpc.credential'))}),id='revoke-policy';ws.onopen=()=>ws.send(JSON.stringify({id,type:'REQ',sessionId:'global',method:'operation.invoke',data:{name:'pack.preferences.set',input:{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key:'mergeBy',value:'owner'}},timestamp:new Date().toISOString(),version:'1.0.0'}));ws.onmessage=e=>{const r=JSON.parse(String(e.data));if(r.id!==id&&r.requestId!==id)return;ws.close();if(r.error||!r.data?.ok)fail(new Error('Synthetic policy RPC failed'));else done();};ws.onerror=()=>fail(new Error('Synthetic policy RPC socket failed'));});const host=args.indexOf('--hostname');if(host>=0&&args[host+1]!==args[host+1].toLowerCase())process.exit(1);if(args[0]==='pr'&&args[1]==='merge'){if(args.at(-1)!==f.pr.headRefOid||args.at(-2)!=='--match-head-commit'||!args.includes('--squash'))process.exit(2);if(f.pendingAfterMerge){f.pr.mergeStateStatus='BLOCKED';f.zeroRequired=true;f.mergeFailed=true;delete f.pendingAfterMerge;writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));}if(f.mergeFailed){if(f.failOnce){f.mergeFailed=false;writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));}console.error(f.mergeError||'Required check still settling');process.exit(1);}f.pr.state='MERGED';f.pr.mergeCommit={oid:'c'.repeat(40)};if(f.uncertain){f.fail='view';writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));console.error('Connection lost after merge');process.exit(1);}writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));process.exit(0);}else if(args[0]==='pr'&&args[1]==='edit'){f.labels=[args.includes('--add-label')?[{name:'human-merge'}]:[]];writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));process.exit(0);}else if(args[0]==='pr'&&args[1]==='view'){if(f.lateLabel&&args.at(-1).startsWith('headRefOid,state')){f.labels=[[{name:'human-merge'}]];delete f.lateLabel;writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));}if(f.race&&!args.at(-1).startsWith('headRefOid,state')){await new Promise(done=>setTimeout(done,80));writeFileSync(${JSON.stringify(join(run,'pr-observed'))},'1');}console.log(JSON.stringify(args.at(-1).startsWith('headRefOid,state')?{headRefOid:f.finalHead||f.pr.headRefOid,state:f.pr.state,baseRefOid:f.finalBase||f.pr.baseRefOid}:f.pr));}else if(args[0]==='pr'&&args[1]==='checks'&&f.emptyChecks)console.log('[]');else if(args[0]==='pr'&&args[1]==='checks')console.log(JSON.stringify([{bucket:f.race&&existsSync(${JSON.stringify(join(run,'pr-observed'))})?'pending':'pass',name:'Required',link:f.pr.url+'/checks'}]));else if(args.some(a=>a.includes('CodingMergeFiles'))){const pages=f.files??[f.pr.files.map(file=>({filename:file.path}))];console.log(JSON.stringify(pages.map((page,i)=>page===null?null:{data:{repository:{pullRequest:{headRefOid:f.pr.headRefOid,baseRefOid:f.pageBase||f.pr.baseRefOid,files:{nodes:page.map(file=>({path:file.filename})),pageInfo:{hasNextPage:i<pages.length-1,endCursor:String(i)}}}}}})));}else if(args.some(a=>a.endsWith('/reviews')))console.log(JSON.stringify(f.reviews));else if(args.some(a=>a.endsWith('/labels'))){if(f.labelRace){writeFileSync(${JSON.stringify(join(run,'label-read'))},'1');const deadline=Date.now()+10000;while(!existsSync(${JSON.stringify(join(run,'label-release'))})){if(Date.now()>deadline)process.exit(3);await new Promise(resolve=>setTimeout(resolve,10));}}console.log(JSON.stringify(f.labels));}else if(args.includes('graphql'))console.log(JSON.stringify({data:{repository:{pullRequest:{url:f.pr.url,headRefOid:f.pr.headRefOid,reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}}}));else process.exit(1);
+import{readFileSync,appendFileSync,existsSync,writeFileSync}from'node:fs';import{createLocalSocket}from${JSON.stringify(new URL('../../../packages/daemon/src/lib/pairing/local-credential.ts',import.meta.url).href)};const args=process.argv.slice(2),f=JSON.parse(readFileSync(${JSON.stringify(join(run,'fixture.json'))},'utf8'));appendFileSync(${JSON.stringify(join(run,'evidence/gh.jsonl'))},JSON.stringify(args)+'\\n');if(args.includes('/rate_limit')){if(!f.rateReset)process.exit(1);console.log(JSON.stringify({resources:{graphql:{remaining:0,reset:f.rateReset}}}));process.exit(0);}if(f.sibling&&args.some(a=>a.includes('/pull/8')||a.includes('/pulls/8/')||a.includes('/issues/8/')||a==='number=8')){const pr={...f.pr,url:f.pr.url.replace('/7','/8'),state:f.siblingState||'OPEN',mergeCommit:f.siblingState==='MERGED'?{oid:'c'.repeat(40)}:null};let data;if(args[1]==='merge'){if(args.at(-1)!==pr.headRefOid||args.at(-2)!=='--match-head-commit'||!args.includes('--squash'))process.exit(2);f.siblingState='MERGED';writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));process.exit(0);}else if(args[1]==='view')data=pr;else if(args[1]==='checks')data=[{bucket:'pass',name:'Required',link:pr.url+'/checks'}];else if(args.some(a=>a.includes('CodingMergeFiles')))data=[{data:{repository:{pullRequest:{headRefOid:pr.headRefOid,baseRefOid:pr.baseRefOid,files:{nodes:pr.files,pageInfo:{hasNextPage:false,endCursor:null}}}}}}];else if(args.includes('graphql'))data={data:{repository:{pullRequest:{url:pr.url,headRefOid:pr.headRefOid,reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}}};else if(args.some(a=>a.endsWith('/reviews')))data=f.reviews;else if(args.some(a=>a.endsWith('/labels')))data=[[]];else process.exit(1);console.log(JSON.stringify(data));process.exit(0);} if(f.checksError&&args[0]==='pr'&&args[1]==='checks'){console.error(f.checksError);process.exit(1);} if(f.zeroRequired&&args[0]==='pr'&&args[1]==='checks'){console.error(f.requiredDiagnostic??(f.noChecks?"no checks reported on the 'fixture' branch":"no required checks reported on the 'fixture' branch"));process.exit(1);} if(f.fail&&args.some(a=>a.includes(f.fail)))process.exit(1);if(f.revoke&&args[0]==='pr'&&args[1]==='checks')await new Promise((done,fail)=>{const ws=createLocalSocket('ws://127.0.0.1:'+f.revoke.port+'/ws',${JSON.stringify(join(run,'data/local-rpc.credential'))}),id='revoke-policy';ws.onopen=()=>ws.send(JSON.stringify({id,type:'REQ',sessionId:'global',method:'operation.invoke',data:{name:'pack.preferences.set',input:{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key:'mergeBy',value:'owner'}},timestamp:new Date().toISOString(),version:'1.0.0'}));ws.onmessage=e=>{const r=JSON.parse(String(e.data));if(r.id!==id&&r.requestId!==id)return;ws.close();if(r.error||!r.data?.ok)fail(new Error('Synthetic policy RPC failed'));else done();};ws.onerror=()=>fail(new Error('Synthetic policy RPC socket failed'));});const host=args.indexOf('--hostname');if(host>=0&&args[host+1]!==args[host+1].toLowerCase())process.exit(1);if(args[0]==='pr'&&args[1]==='merge'){if(args.at(-1)!==f.pr.headRefOid||args.at(-2)!=='--match-head-commit'||!args.includes('--squash'))process.exit(2);if(f.pendingAfterMerge){f.pr.mergeStateStatus='BLOCKED';f.zeroRequired=true;f.mergeFailed=true;delete f.pendingAfterMerge;writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));}if(f.mergeFailed){if(f.failOnce){f.mergeFailed=false;writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));}console.error(f.mergeError||'Required check still settling');process.exit(1);}f.pr.state='MERGED';f.pr.mergeCommit={oid:'c'.repeat(40)};if(f.uncertain){f.fail='view';writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));console.error('Connection lost after merge');process.exit(1);}writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));process.exit(0);}else if(args[0]==='pr'&&args[1]==='edit'){f.labels=[args.includes('--add-label')?[{name:'human-merge'}]:[]];writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));process.exit(0);}else if(args[0]==='pr'&&args[1]==='view'){if(f.lateLabel&&args.at(-1).startsWith('headRefOid,state')){f.labels=[[{name:'human-merge'}]];delete f.lateLabel;writeFileSync(${JSON.stringify(join(run,'fixture.json'))},JSON.stringify(f));}if(f.race&&!args.at(-1).startsWith('headRefOid,state')){await new Promise(done=>setTimeout(done,80));writeFileSync(${JSON.stringify(join(run,'pr-observed'))},'1');}console.log(JSON.stringify(args.at(-1).startsWith('headRefOid,state')?{headRefOid:f.finalHead||f.pr.headRefOid,state:f.pr.state,baseRefOid:f.finalBase||f.pr.baseRefOid}:args.at(-1).startsWith('url,state,headRefOid,reviews')?{...f.pr,reviews:[]}:f.pr));}else if(args[0]==='pr'&&args[1]==='checks'&&f.emptyChecks)console.log('[]');else if(args[0]==='pr'&&args[1]==='checks')console.log(JSON.stringify([{bucket:f.race&&existsSync(${JSON.stringify(join(run,'pr-observed'))})?'pending':'pass',name:'Required',link:f.pr.url+'/checks'}]));else if(args.some(a=>a.includes('CodingMergeFiles'))){const pages=f.files??[f.pr.files.map(file=>({filename:file.path}))];console.log(JSON.stringify(pages.map((page,i)=>page===null?null:{data:{repository:{pullRequest:{headRefOid:f.pr.headRefOid,baseRefOid:f.pageBase||f.pr.baseRefOid,files:{nodes:page.map(file=>({path:file.filename})),pageInfo:{hasNextPage:i<pages.length-1,endCursor:String(i)}}}}}})));}else if(args.some(a=>a.endsWith('/reviews')))console.log(JSON.stringify(f.reviews));else if(args.some(a=>a.endsWith('/labels'))){if(f.labelRace){writeFileSync(${JSON.stringify(join(run,'label-read'))},'1');const deadline=Date.now()+10000;while(!existsSync(${JSON.stringify(join(run,'label-release'))})){if(Date.now()>deadline)process.exit(3);await new Promise(resolve=>setTimeout(resolve,10));}}console.log(JSON.stringify(f.labels));}else if(args.includes('graphql'))console.log(JSON.stringify({data:{repository:{pullRequest:{url:f.pr.url,headRefOid:f.pr.headRefOid,reviewThreads:{nodes:[],pageInfo:{hasNextPage:false,endCursor:null}}}}}}));else process.exit(1);
 `,{mode:0o700});
 const network=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP forbidden');}) as typeof fetch;
 const config=getConfig({port:0,host:'127.0.0.1',dbPath:join(run,'data/daemon.db')});
@@ -86,7 +87,7 @@ try{
  const rpc=(name:string,input:unknown)=>hub.request<{ok:boolean}>('operation.invoke',{name,input});
  for(const[key,value]of Object.entries({mergeBy:'daemon',mergePolicy:'review_bot',reviewBot:'fixture-bot',humanSignoff:largeFiles?['label:human-merge','docs/design/**']:['label:human-merge']}))assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key,value})).ok);
  assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'global',key:''},key:'watchedRepos',value:['synthetic/merge']})).ok);
- const db=app.db.getDatabase(),ledger=new CodingPrLedgerRepository(db);
+ let db=app.db.getDatabase(),ledger=new CodingPrLedgerRepository(db);
  const conversation='20000000-0000-4000-8000-000000009601',root=`neo:${conversation}`;
  if(humanDefault||ciRetry||assignedReview||planBreakdown||planCheck){
  db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(root,run);
@@ -111,7 +112,7 @@ try{
  const node={number:7,updatedAt:snapshot().updatedAt??null,body:snapshot().pr.body,title:'Synthetic daemon merge',headRefName:'fixture',headRefOid:snapshot().pr.headRefOid,state:terminal?(external?'MERGED':'CLOSED'):'OPEN',closedAt:terminal?new Date().toISOString():null,isDraft:false,mergeable:'MERGEABLE',reviewDecision:'APPROVED',files:{nodes:largeFiles?allPaths.slice(0,100).map(path=>({path})):[{path:'src/app.ts'}],pageInfo:{hasNextPage:largeFiles}},labels:{nodes:[],pageInfo:{hasNextPage:false}},reviews:{nodes:[{state:'APPROVED',commit:{oid:snapshot().pr.headRefOid},author:{login:'fixture-bot'}}]},commits:{nodes:[{commit:((pendingLedger&&!snapshot().ciReady)||humanWaiting)?{statusCheckRollup:ciStartup?{state:'PENDING'}:null,checkSuites:{totalCount:1}}:humanSibling?{statusCheckRollup:null,checkSuites:{totalCount:0}}:{statusCheckRollup:{state:'SUCCESS'}}}]}};
  return {data:{rateLimit:{remaining:5000},repository:{nameWithOwner:'synthetic/merge',open:{pageInfo:{hasNextPage:false},nodes:terminal?[]:humanSibling?[node,{...node,number:8,isDraft:true,commits:{nodes:[{commit:{statusCheckRollup:{state:'SUCCESS'}}}]}}]:isolated?[node,{...node,number:8}]:[node]},done:{nodes:terminal?[node]:[]}}}};
  }});
- const pack=makePack();let preferences=await rpc('pack.preferences.list',{});let tick=Date.now();
+ let pack=makePack();let preferences=await rpc('pack.preferences.list',{});let tick=Date.now();
  const runSweep=()=>pack.sweep!(tick+=61_000);
  const mergeCalls=()=>readFileSync(join(run,'evidence/gh.jsonl'),'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line)).filter(args=>args[0]==='pr'&&args[1]==='merge');
  const seedStoppedBudget=async()=>{for(let i=0;i<3;i++){const[receipt]=await ledger.write('daemonMerge',{kind:'begin',url,head,actor:'daemon:coding-sweep',at:tick+i});assert(receipt);await ledger.write('daemonMerge',{...receipt,kind:'failed',error:'The base branch policy prohibits the merge.',at:receipt.startedAt});await ledger.write('daemonMerge',{...receipt,kind:'void',at:receipt.startedAt});}};
@@ -147,14 +148,14 @@ try{
    assert.deepEqual(await ready(), { reason: 'design_pr_closed', terminal: true });
    publish();
    assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key:'mergeBy',value:'owner'})).ok);
-   assert.deepEqual(await ready(), open);
+   assert.deepEqual(await ready(), { ...open, manual: true });
    assert.equal(mergeCalls().length, 0);
    const mergeHead = 'b'.repeat(40);
    const [attempt] = await ledger.write('daemonMerge', { kind: 'begin', url, head: mergeHead, actor: 'daemon:fixture', at: tick });
    await ledger.write('daemonMerge', { ...attempt, kind: 'finish', commit: 'c'.repeat(40), at: tick + 1 });
    await ledger.write('daemonMerge', { ...attempt, kind: 'notified', at: tick + 2 });
    const merged = await ready();
-   assert.deepEqual(merged, { ready: true, revision: mergeHead });
+   assert.deepEqual(merged, { ready: true, revision: mergeHead, merged: true });
    evidence.planReadiness = { open, merged, mergeCalls: mergeCalls().length };
    evidence.verified = true;
  } else if (planCheck) {
@@ -180,7 +181,7 @@ try{
    const rejected = { kind: 'rejected', reason: 'plan_check_attempt_closed' };
    const installWorkerFixture = () => app!.sessionManager.setOperationRegistryProvider(() => createOperationRegistry(original.entries.map((entry) =>
      entry.name === 'work.start' ? { ...entry, execute: async (input: Record<string, unknown>, caller) => {
-       assert.equal(input.checkPlan, true);
+       assert.equal(input.role, 'check');
        const attempt = caller.planCheckAttempt;
        assert(attempt);
        starts.push(attempt);
@@ -305,19 +306,28 @@ try{
    assert.notEqual(third.key.fingerprint, second.key.fingerprint);
    assert.deepEqual(await send(third.id, 'fail'), rejected);
    assert.equal(starts.length, 4);
-   const card = await invokeOperation(original, 'neo.question.ask', {
+   const attempted = await invokeOperation(original, 'neo.question.ask', {
      kind: 'choice', askId: 'check-ask', todoId: 'check-plan', text: 'Sign the implementation plan?',
      options: ['Sign'], signoff: true, todos: ['check-step'],
    }, { source: 'internal', role: 'neo', sessionId: root });
-   assert(card.kind === 'completed' && card.value.ok, JSON.stringify(card));
-   const subject = neo.todos.getQuestion(card.value.question.id)?.subject;
+   assert(attempted.kind === 'completed');
+   assert.deepEqual(attempted.value, { ok: false, reason: 'plan_signoff_is_daemon_owned' });
+   const cards = neo.todos.listQuestions('check-ask').filter(({ cause }) => cause === 'plan-signoff');
+   assert.equal(cards.length, 1);
+   const subject = cards[0].subject;
    assert.equal(subject?.attempt, third.id);
    evidence.planChecker = { starts: starts.length, titles, attempts: [first, second, third], card: subject, oldListenerClosed, wakes: { silent: wakeCount('plan_check_silent'), failed: wakeCount('plan_check_failed') } };
    evidence.verified = true;
  } else if (planBreakdown) {
    rejectSignoff = false;
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
-   const starts: { id: string; message: string }[] = [];
+   const starts: { id: string; message: string; role: unknown }[] = [];
+   let checkAttempt = '';
+   const model = 'claude-sonnet-4-6';
+   const seedChecker = () => {
+     if (planSignoff) setModelsCache(new Map([['global', [{ id: model, provider: 'anthropic', available: true }]]]));
+   };
+   seedChecker();
    const stops: string[] = [];
    const place = { machine: 'fixture', folder: run, name: 'workspace' };
    function installWorkerFixture() {
@@ -325,9 +335,14 @@ try{
    const workerDb = app.db.getDatabase();
    const original = app.sessionManager.getOperationRegistry();
    app.sessionManager.setOperationRegistryProvider(() => createOperationRegistry(original.entries.map((entry) => {
-     if (entry.name === 'work.start') return { ...entry, execute: async (input: Record<string, unknown>) => {
+     if (entry.name === 'work.start') return { ...entry, execute: async (input: Record<string, unknown>, caller) => {
        const id = String(input.todoId);
-       starts.push({ id, message: String(input.message) });
+       starts.push({ id, message: String(input.message), role: input.role });
+       if (input.role === 'check') {
+         assert(caller.planCheckAttempt);
+         checkAttempt = caller.planCheckAttempt;
+         workerDb.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES ('signoff-checker','Synthetic checker',?,'2026-11-03','2026-11-03','active','worker',?,'{}')").run(run, JSON.stringify({ model }));
+       }
        const ref = { adapter: starts.length === 1 ? 'hyperneo' : 'codex-desktop', id: `worker-${starts.length}` };
        if (ref.adapter === 'hyperneo')
          workerDb.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic breakdown worker',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(ref.id, run);
@@ -364,6 +379,12 @@ try{
    )).entry.todos;
    assert.deepEqual((await read()).map(({ id }) => id), ['breakdown-plan']);
    assert.deepEqual(starts, []);
+   if (planSignoff) {
+     const designCard = neo.todos.listQuestions('breakdown-ask').find(({ state }) => state === 'open');
+     assert(designCard?.subject?.scope === 'design', JSON.stringify(designCard));
+     assert.deepEqual(designCard.todos, []);
+     assert.match(designCard.text, /No implementation follows/);
+   }
    db.prepare("UPDATE neo_todos SET delivery_scope='implementation' WHERE id='breakdown-plan'").run();
    await refresh();
    const before = await read();
@@ -438,7 +459,11 @@ try{
    transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
    hub.registerTransport(transport);
    await transport.connect();
+   db = app.db.getDatabase();
+   ledger = new CodingPrLedgerRepository(db);
+   pack = makePack();
    installWorkerFixture();
+   seedChecker();
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
    await refresh();
    assert.deepEqual(starts.map(({ id }) => id), [job.id, replaced.id]);
@@ -488,7 +513,61 @@ try{
    assert.equal(final.find(({ id }) => id === 'breakdown-plan')?.state, 'todo');
    await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), final.map(({ id }) => id));
-   assert.equal(starts.length, 2);
+   if (planSignoff) {
+     assert(checkAttempt, JSON.stringify({ plan: neo.todos.getTodo('breakdown-plan'), ledger: ledger.list()[0], starts }));
+     const registry = app.sessionManager.getOperationRegistry();
+     const agent = (name: string, input: unknown) =>
+       invokeOperation(registry, name, input, { source: 'mcp', role: 'neo', sessionId: root });
+     const verdict = await invokeOperation(registry, 'message.send', {
+       to: root, text: 'The steps cover the design.', check: { attempt: checkAttempt, verdict: 'pass', stepIds: [build.id, verify.id] },
+     }, { source: 'internal', role: 'direct_task_worker', sessionId: 'signoff-checker' });
+     assert(verdict.kind === 'completed', JSON.stringify(verdict));
+     assert.deepEqual(verdict.value, { kind: 'recorded', todoId: 'breakdown-plan' });
+     await refresh();
+     await refresh();
+     const all = neo.todos.listQuestions('breakdown-ask').filter(({ cause }) => cause === 'plan-signoff');
+     const current = all.filter(({ state }) => state === 'open');
+     assert.equal(current.length, 1);
+     const [card] = current;
+     assert(card.subject?.scope === 'implementation');
+     assert.equal(card.subject.attempt, checkAttempt);
+     assert.deepEqual(card.options, ['Sign']);
+     assert.deepEqual(card.todos, [build.id, verify.id]);
+     assert.match(card.document ?? '', /Preserve cache keys/);
+     assert(all.some(({ state, subject }) => state === 'retired' && subject?.scope === 'design'));
+     const settledByChat = await agent('neo.question.recordReply', {
+       questionId: card.id, messageId: '20000000-0000-4000-8000-000000009602', answer: 'Sign',
+     });
+     assert(settledByChat.kind === 'completed');
+     assert.match(settledByChat.value.reason, /^button_required/);
+     await runSweep();
+     assert.equal(mergeCalls().length, 0);
+     assert.equal(starts.length, 3);
+     const signed = await rpc('neo.question.answer', { questionId: card.id, answer: 'Sign' });
+     assert(signed.ok, JSON.stringify(signed));
+     for (const [name, input] of [
+       ['neo.todo.edit', { todoId: build.id, title: 'Replace checked step' }],
+       ['neo.todo.remove', { todoId: 'breakdown-plan', reason: 'Test withdrawal' }],
+       ['neo.todo.add', { askId: 'breakdown-ask', title: 'Unsigned work', instruction: 'Build new work', check: draft.check, after: ['breakdown-plan'], plan: false }],
+     ] as const) {
+       const frozen = await agent(name, input);
+       assert(frozen.kind === 'completed', JSON.stringify(frozen));
+       assert.match(frozen.value.reason, /^plan_step_signed/, JSON.stringify(frozen));
+     }
+     await runSweep();
+     assert.equal(mergeCalls().length, 1);
+     assert.equal(mergeCalls()[0].at(-1), next);
+     db.prepare("UPDATE neo_todos SET plan_check_json = json_set(plan_check_json, '$.attempt.key.revision', ?) WHERE id = 'breakdown-plan'").run(head);
+     await refresh();
+     const finished = await read();
+     assert.equal(finished.find(({ id }) => id === 'breakdown-plan')?.state, 'done');
+     assert.equal(finished.find(({ id }) => id === build.id)?.state, 'doing');
+     assert.equal(finished.find(({ id }) => id === verify.id)?.state, 'todo');
+     assert.deepEqual(starts.map(({ id }) => id), [job.id, replaced.id, 'breakdown-plan', build.id]);
+     evidence.planSignoff = { answer: signed, merge: mergeCalls()[0], started: build.id, checker: checkAttempt, liveCardsBeforeSigning: current.length };
+   } else {
+     assert.equal(starts.length, 2);
+   }
    evidence.breakdown = { starts, stops, invalid, outside, raced, stale, duplicate, receipt, cliExit, placedRepo, build, verify, oldListenerClosed: closed, restarted: true };
    evidence.verified = true;
  } else if (process.argv.includes('label-invalidation-race')) {
@@ -900,5 +979,20 @@ try{
  assert.deepEqual(await label.execute({url,enabled:false},{role:'neo'} as never),{accepted:true});assert.deepEqual(snapshot().labels,[[]]);evidence.explicitHumanIntentLabelTool=true;
  assert.deepEqual(await rpc('pack.preferences.list',{}),preferences);assert.equal(pack.preferences!.mergeBy.default,'owner');evidence.savedPreferencesUnchanged=true;assert(mergeCalls().every(args=>args[2]===url));evidence.host=host;evidence.mergeCommands=mergeCalls();evidence.executorActivated=true;evidence.verified=true;
  }
-}finally{unsubscribe();await transport?.close();await neo?.dispose();await app?.cleanup();globalThis.fetch=network;evidence.resourcesStopped=true;writeFileSync(join(run,'evidence/coding-daemon-merge-sweep.json'),JSON.stringify(evidence,null,2));}
+ } finally {
+   unsubscribe();
+   const port = app?.server.port;
+   await transport?.close();
+   await neo?.dispose();
+   await app?.cleanup();
+   globalThis.fetch = network;
+   if (planSignoff && port) {
+     const closed = await Bun.connect({ hostname: '127.0.0.1', port, socket: { data() {} } })
+       .then((socket) => { socket.end(); return false; }, () => true);
+     assert(closed, 'the isolated daemon must release its port');
+     evidence.listenerClosed = closed;
+   }
+   evidence.resourcesStopped = true;
+   writeFileSync(join(run, 'evidence/coding-daemon-merge-sweep.json'), JSON.stringify(evidence, null, 2));
+ }
 console.log(JSON.stringify(evidence));

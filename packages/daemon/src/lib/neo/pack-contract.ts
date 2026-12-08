@@ -68,9 +68,11 @@ export interface NeoTodoPack {
   schema(db: Database): void;
   writerAdd?: true;
   plan?: {
-    ready(todo: NeoTodo, order?: 'after-merge'): Promise<NeoPlanReadiness>;
+    ready(todo: NeoTodo): Promise<NeoPlanReadiness>;
+    consentNeeded(todo: NeoTodo): boolean;
     breakdownBrief?(todo: NeoTodo, revision: string): string;
   };
+  planConsentNeeded?(todo: NeoTodo): boolean;
   planRevision?(todo: NeoTodo): string | null;
   planFacts?(todo: NeoTodo, steps: readonly NeoTodo[]): Promise<string | null>;
   check(todo: NeoTodo, context?: { readOnly: true }): Promise<NeoTodoCheckResult | null>;
@@ -159,8 +161,7 @@ export type NeoPackOperation = OperationDefinition & {
   readonly pipelineRunner?: DescribedRunner;
 };
 
-/** @public */
-export type NeoPlanSignoffRequest = { kind: 'planSignoff'; todo: NeoTodo; revision: string };
+type NeoPlanSignoffRequest = { kind: 'planSignoff'; todo: NeoTodo; revision: string };
 
 export type NeoPlanSignoffPolicy = {
   kind: 'planSignoff';
@@ -169,6 +170,7 @@ export type NeoPlanSignoffPolicy = {
 };
 
 export type NeoCardPolicyRequest =
+  | NeoPlanSignoffRequest
   | {
       kind: 'open';
       proposal: {
@@ -188,6 +190,7 @@ export type NeoCardPolicyRequest =
 export type NeoCardPolicyRejection = { kind: 'reject'; reason: string; retire?: true };
 
 export type NeoCardPolicyDecision =
+  | NeoPlanSignoffPolicy
   | { kind: 'scope'; askId: string; todoId: string }
   | { kind: 'standalone'; verify: () => Promise<NeoCardPolicyRejection | null> }
   | NeoCardPolicyRejection

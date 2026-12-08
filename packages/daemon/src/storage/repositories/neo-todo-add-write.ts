@@ -102,6 +102,11 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         { id: input.todoId, state: 'todo', dependsOn, plan: plan.draft.plan },
       ]);
       if (unplanned) return { reason: { ok: false, reason: unplanned } };
+      const frozen = store.planFreeze(family, [
+        ...family,
+        { ...plan.draft, id: input.todoId, state: 'todo', dependsOn },
+      ]);
+      if (frozen) return { reason: { ok: false, reason: frozen } };
       const unfinished = neoTodoBindRefusal(plan.draft.target, family, dependsOn);
       return unfinished
         ? { reason: { ok: false, reason: unfinished } }

@@ -1,3 +1,4 @@
+import { createNeoPlanSignoffCard } from './plan-signoff-card.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { observeTodoStart } from './todo-start-observation.ts';
 import type {
@@ -451,6 +452,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const { store, sessions } = deps;
   const enabledPacks = () => deps.enabledPacks?.() ?? deps.packs();
   const checkPlan = createNeoPlanChecker(deps, enabledPacks);
+  const signoffCard = createNeoPlanSignoffCard(deps, enabledPacks);
   const workerMemoryBlock = (memories: readonly NeoMemory[]) =>
     memories.length
       ? [
@@ -1061,11 +1063,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       : { value: null };
   };
 
-  const readBreakdownReadiness = (plan: NeoTodo | null) => {
+  const readBreakdownReadiness = async (plan: NeoTodo | null) => {
     const policy = breakdownPolicy(plan, enabledPacks());
-    return plan && policy && needsPlanBreakdown(plan, store.listFamilyTodos(plan.askId))
-      ? policy.ready(plan)
-      : null;
+    if (!plan || !policy || !needsPlanBreakdown(plan, store.listFamilyTodos(plan.askId)))
+      return null;
+    const ready = await policy.ready(plan);
+    return 'ready' in ready && ready.merged ? null : ready;
   };
 
   const claimAndDispatch = (superpipe({})('neo.todo.start') as PipelineAPI)
@@ -2574,6 +2577,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           jobs.filter(({ breakdown }) => breakdown?.planId === id)
         ).catch((error) => warn('Plan breakdown pending', error));
         await checkPlan(id, Date.now()).catch((error) => warn('Plan checker pending', error));
+        await signoffCard(id).catch((error) => warn('Plan sign-off pending', error));
       }
       for (const listed of checkable) {
         await followLimit(listed.id, health).catch((error) =>

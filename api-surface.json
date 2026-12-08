@@ -76189,10 +76189,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "checkPlan": {
-            "const": true,
-            "type": "boolean"
-          },
           "copilotClient": {
             "enum": [
               "auto",

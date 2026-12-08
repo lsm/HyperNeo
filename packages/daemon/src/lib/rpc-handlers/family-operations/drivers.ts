@@ -1023,7 +1023,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       if (
         caller.planCheckAttempt
           ? attempt?.id !== caller.planCheckAttempt || attempt.outcome !== null
-          : recordedPlanAttempt(todo)
+          : facts.managed || recordedPlanAttempt(todo)
       )
         return { reason: reject('todo_required', 'The daemon owns the current plan check.', true) };
       const packFacts = await neoPackPlanFacts(todo, facts.steps, context.neoPacks());

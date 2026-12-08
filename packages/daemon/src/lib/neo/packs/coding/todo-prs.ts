@@ -138,12 +138,13 @@ export class CodingTodoPrRepository {
     return row ? (JSON.parse(row.prs) as NeoWorkPr[]) : [];
   }
 
-  private trackingReceipts(filter: string, args: (string | null)[]) {
+  private trackingReceipts(filter: string, args: (string | null)[], active = true) {
     return this.db
       .prepare(
         `SELECT t.matter_id AS askId, t.id AS todoId, p.prs_json AS prs
            FROM pack_coding_todo_prs p
-           JOIN neo_todos t ON t.id = p.todo_id AND t.state IN ('todo', 'doing', 'blocked')
+           JOIN neo_todos t ON t.id = p.todo_id
+             ${active ? "AND t.state IN ('todo', 'doing', 'blocked')" : ''}
            ${filter}`
       )
       .all(...args) as { askId: string; todoId: string; prs: string }[];
@@ -282,6 +283,33 @@ export class CodingTodoPrRepository {
       required.some((pr) => codingPrKey(pr.url) === url) ? null : url
     );
     return [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)];
+  }
+
+  planConsentNeeded(todo: NeoTodo): boolean {
+    return (
+      todo.plan === true &&
+      todo.check?.pack === 'coding' &&
+      todo.check.kind === 'pr_merged' &&
+      this.planUrls(todo).length === 1
+    );
+  }
+
+  plansForPr(url: string): NeoTodo[] {
+    const store = new NeoAskTodoRepository(this.db);
+    const recorded = this.trackingReceipts(
+      `WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
+        WHERE lower(json_extract(pr.value, '$.url')) = ?)`,
+      [url],
+      false
+    );
+    const todos = new Map(
+      store.getTodos(recorded.map(({ todoId }) => todoId)).map((todo) => [todo.id, todo])
+    );
+    for (const todo of store.listTodosForMatters(store.listOpenMatters().map(({ id }) => id)))
+      todos.set(todo.id, todo);
+    return [...todos.values()].filter(
+      (todo) => this.planConsentNeeded(todo) && codingPrKey(this.planUrls(todo)[0]) === url
+    );
   }
 
   planRevision(todo: NeoTodo): string | null {
@@ -557,11 +585,18 @@ type CodingTodoFacts = {
 
 export function createCodingTodoPolicy(
   repo: Pick<CodingTodoPrRepository, 'urls' | 'place'> &
-    Partial<Pick<CodingTodoPrRepository, 'planRevision'>>
+    Partial<Pick<CodingTodoPrRepository, 'planRevision' | 'planConsentNeeded'>>
 ): Required<
   Pick<
     NeoTodoPack,
-    'writerAdd' | 'doneWhen' | 'addUrls' | 'refuse' | 'record' | 'repository' | 'planRevision'
+    | 'writerAdd'
+    | 'doneWhen'
+    | 'addUrls'
+    | 'refuse'
+    | 'record'
+    | 'repository'
+    | 'planRevision'
+    | 'planConsentNeeded'
   >
 > {
   const places = new WeakMap<NeoTodoPolicyScope, CodingTodoPlace>();
@@ -603,6 +638,7 @@ export function createCodingTodoPolicy(
   };
   return {
     writerAdd: true,
+    planConsentNeeded: (todo) => repo.planConsentNeeded?.(todo) ?? false,
     planRevision: (todo) => (repo.planRevision ? repo.planRevision(todo) : null),
     repository,
     doneWhen: codingTodoDoneWhen,
