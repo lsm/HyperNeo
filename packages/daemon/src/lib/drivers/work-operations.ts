@@ -165,7 +165,12 @@ export interface WorkVerbDeps {
   unclaimWorker?: (todoId: string, ref: WorkRef, role?: string) => Promise<void>;
   recordWorkerReuse?: (
     todoId: string,
-    value: { worker: WorkRef; result: 'compacted' | 'fresh'; reason?: WorkerReuseReason }
+    value: {
+      worker: WorkRef;
+      result: 'compacted' | 'fresh';
+      reason?: WorkerReuseReason;
+      turnId?: string;
+    }
   ) => Promise<void>;
   isOpenTodo?: (todoId: string, sessionId: string) => boolean;
   acceptedTodo?: (todoId: string) => boolean;
