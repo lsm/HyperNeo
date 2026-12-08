@@ -778,6 +778,7 @@ export function planNeoQuestion(
       return fail('plan_required: sign-off requires a current plan.');
     if (input.options.length !== 1 || input.multiple || input.confirm || input.retireWhen)
       return fail('signoff_kind: use a single option without confirm or retireWhen.');
+    if (planFacts.managed) return fail('plan_signoff_is_daemon_owned');
     const missing = neoPlanRefusal(planFacts, 'steps');
     if (missing) return fail(missing);
     if (!input.todos || !samePlanSteps(input.todos, planFacts.steps))

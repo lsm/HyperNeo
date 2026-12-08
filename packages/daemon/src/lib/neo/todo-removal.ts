@@ -5,7 +5,12 @@ import type {
   NeoTodo,
 } from '@hyperneo/shared/types/neo-ask';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
-import { livePlanSteps, neoPlanRefusal, neoRecordedPlanFacts } from './todo-follow-up.ts';
+import {
+  NEO_PLAN_SIGNOFF,
+  livePlanSteps,
+  neoPlanRefusal,
+  neoRecordedPlanFacts,
+} from './todo-follow-up.ts';
 import { neoStatusLine } from './status-codes.ts';
 import {
   type NeoTodoEdge,
@@ -42,13 +47,25 @@ export function neoTodosAfterWrites(
 
 export function neoPlanStepLoss(
   family: readonly NeoTodo[],
-  writes: readonly Write<NeoTodo>[]
+  writes: readonly Write<NeoTodo>[],
+  cards: readonly NeoQuestion[]
 ): string | null {
   const after = neoTodosAfterWrites(family, writes);
   for (const todo of after) {
     if (todo.state === 'removed' || !todo.plan) continue;
     const facts = neoRecordedPlanFacts(todo, after, []);
     if (!facts.steps.length && livePlanSteps(todo.id, family).length) {
+      if (
+        (todo.state === 'done' || todo.blockedBy === 'failure') &&
+        cards.some(
+          (card) =>
+            card.todoId === todo.id &&
+            card.cause === NEO_PLAN_SIGNOFF &&
+            card.state === 'answered' &&
+            card.answeredBy === 'button'
+        )
+      )
+        continue;
       const reason = neoPlanRefusal(facts, 'steps');
       if (reason) return reason;
     }

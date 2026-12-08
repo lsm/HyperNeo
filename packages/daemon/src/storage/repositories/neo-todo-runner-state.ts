@@ -13,7 +13,7 @@ import type { NeoDriverTarget } from '../../lib/neo/driver-work.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { requireNeoTodoStartable } from '../../lib/neo/todo-runner.ts';
 import { neoTodoStartRefusal } from '../../lib/neo/todo-start-gate.ts';
-import { neoPlanCompletion } from '../../lib/neo/todo-follow-up.ts';
+import { neoPlanCompletion, type PlanFacts } from '../../lib/neo/todo-follow-up.ts';
 import { sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
 import { neoDoneByDoer, type NeoDoerDecision } from '../../lib/neo/todo-remaining.ts';
 import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
@@ -57,14 +57,54 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
     'result:outcome'
   )
   .pipe(
-    (doers: Doers, todo: NeoTodo | null, change: NeoTodoPatch, judgement: NeoTodoJudgement) => {
+    (
+      store: NeoAskTodoRepository,
+      todo: NeoTodo | null,
+      change: NeoTodoPatch,
+      judgement: NeoTodoJudgement
+    ) =>
+      todo?.plan && (change.state === 'done' || judgement.state === 'done')
+        ? store.planFacts(todo, store.listQuestions(todo.askId))
+        : null,
+    ['store', 'outcome', 'change', 'judgement'],
+    'planFacts'
+  )
+  .pipe(neoPlanCompletion, ['planFacts', 'judgement'], 'planCompletion')
+  .pipe(
+    (
+      store: NeoAskTodoRepository,
+      todo: NeoTodo,
+      now: number,
+      completion: ReturnType<typeof neoPlanCompletion>
+    ) =>
+      completion.failed
+        ? {
+            reason: store.commitState(todo.id, {}, now, {
+              state: 'failed',
+              reason: completion.reason,
+            }),
+          }
+        : { value: todo },
+    ['store', 'outcome', 'now', 'planCompletion'],
+    'result:outcome'
+  )
+  .pipe(
+    (
+      doers: Doers,
+      todo: NeoTodo | null,
+      change: NeoTodoPatch,
+      judgement: NeoTodoJudgement,
+      plan: PlanFacts | null
+    ) => {
+      const signedMerge =
+        plan?.managed && judgement.state === 'done' && judgement.completesStandalonePlan;
       const facts =
-        todo && (change.state === 'done' || judgement.state === 'done')
+        todo && !signedMerge && (change.state === 'done' || judgement.state === 'done')
           ? doers.remaining(todo.id)
           : null;
       return todo && facts ? neoDoneByDoer({ todo, ...facts }) : { kind: 'done' as const };
     },
-    ['doers', 'outcome', 'change', 'judgement'],
+    ['doers', 'outcome', 'change', 'judgement', 'planFacts'],
     'byDoer'
   )
   .pipe(
@@ -97,20 +137,6 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
     ['store', 'doers', 'outcome', 'byDoer', 'now'],
     'result:outcome'
   )
-  .pipe(
-    (
-      store: NeoAskTodoRepository,
-      todo: NeoTodo | null,
-      change: NeoTodoPatch,
-      judgement: NeoTodoJudgement
-    ) =>
-      todo?.plan && (change.state === 'done' || judgement.state === 'done')
-        ? store.planFacts(todo, store.listQuestions(todo.askId))
-        : null,
-    ['store', 'outcome', 'change', 'judgement'],
-    'planFacts'
-  )
-  .pipe(neoPlanCompletion, ['planFacts', 'judgement'], 'planCompletion')
   .pipe(
     (
       store: NeoAskTodoRepository,

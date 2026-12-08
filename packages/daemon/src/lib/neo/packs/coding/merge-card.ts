@@ -1,3 +1,4 @@
+import { NEO_PLAN_SIGNOFF } from '../../todo-follow-up.ts';
 import type { NeoQuestion, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import { NEO_BUTTON_ONLY, NEO_CARD_BUTTON_ONLY } from '../../button-only-card.ts';
 import type { NeoCardPolicyDecision, NeoCardPolicyRequest } from '../../pack-contract.ts';
@@ -30,7 +31,7 @@ function mergeCardCheck(question: NeoQuestion) {
     return undefined;
 
   const exactHead =
-    (question.cause === NEO_CARD_BUTTON_ONLY || question.cause === NEO_BUTTON_ONLY) &&
+    [NEO_CARD_BUTTON_ONLY, NEO_BUTTON_ONLY, NEO_PLAN_SIGNOFF].includes(question.cause ?? '') &&
     Object.hasOwn(check.params, 'head');
   const legacyApproval =
     question.cause === NEO_BUTTON_ONLY &&
@@ -114,9 +115,24 @@ export function codingMergeCardPolicy(
   tracking: Pick<
     CodingTodoPrRepository,
     'mergeCardReceipts' | 'hasMergeCardTracking' | 'stageFacts'
-  >,
+  > &
+    Partial<Pick<CodingTodoPrRepository, 'planUrls' | 'plansForPr' | 'planPrMerged'>>,
   request: NeoCardPolicyRequest
 ): NeoCardPolicyDecision | null {
+  if (request.kind === 'planSignoff') {
+    const url = tracking.planUrls?.(request.todo)[0];
+    return url
+      ? {
+          kind: 'planSignoff',
+          retireWhen: {
+            pack: 'coding',
+            kind: 'pr_merged',
+            params: { urls: [url], head: request.revision },
+          },
+          design: `[Design at the checked revision](${url.split('/pull/')[0]}/tree/${request.revision})`,
+        }
+      : null;
+  }
   if (request.kind === 'open') {
     const { proposal } = request;
     const { intent, retireWhen } = proposal;
@@ -131,6 +147,7 @@ export function codingMergeCardPolicy(
       return reject('button_required: a pull request approval needs a plain button-only choice.');
     const identity = isMergeCheck(retireWhen) && mergeConfirmation(retireWhen);
     if (!identity) return missingIdentity;
+    if (tracking.plansForPr?.(identity.url).length) return reject('plan_signoff_is_daemon_owned');
     const receipts = tracking.mergeCardReceipts(identity.url, identity.head);
     if (receipts.length || tracking.hasMergeCardTracking(identity.url))
       return uniqueScope(receipts);
@@ -141,7 +158,8 @@ export function codingMergeCardPolicy(
   const { question } = request;
   const check = mergeCardCheck(question);
   if (!check) return null;
-  if (request.kind === 'discard') return { kind: 'discard' };
+  if (request.kind === 'discard')
+    return question.cause === NEO_PLAN_SIGNOFF ? null : { kind: 'discard' };
   const identity = mergeConfirmation(check);
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
   if (question.sessionId !== undefined)
@@ -152,6 +170,10 @@ export function codingMergeCardPolicy(
         : standalone(identity, true);
   const current = tracking.stageFacts.readHead(identity.url)?.head;
   if (current && fullHead.test(current) && current !== identity.head) return superseded;
+  if (question.cause !== NEO_PLAN_SIGNOFF && tracking.plansForPr?.(identity.url).length)
+    return { ...reject('plan_signoff_is_daemon_owned'), retire: true };
+  if (question.cause === NEO_PLAN_SIGNOFF)
+    return tracking.planPrMerged?.(identity.url, question.todoId) ? superseded : null;
   if (request.kind === 'sweep') return null;
   const scope = uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head));
   if (scope.kind === 'reject') return scope;

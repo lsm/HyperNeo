@@ -13,6 +13,7 @@ const told = {
 
 export const CODING_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'coding.merge_held', ...told },
+  { id: 'coding.plan_consent_unavailable', ...told },
   { id: 'coding.merge_failing', ...told, ladder: [4 * 3_600_000] },
   { id: 'coding.merge_confirmed', ...told },
   { id: 'coding.github_budget', ...told },

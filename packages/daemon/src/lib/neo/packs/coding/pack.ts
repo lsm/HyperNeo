@@ -1,3 +1,4 @@
+import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
@@ -45,8 +46,8 @@ import { WORK_MESSAGE_MAX } from '../../../drivers/work-operations.ts';
 import { type NeoWorkPrReader } from './work-prs.ts';
 import { wakeCodingUnownedPrs } from './pr-unowned.ts';
 import { recordCodingSmoke } from './delivery-facts.ts';
-import { readCodingDaemonMergeFacts } from './daemon-merge-facts.ts';
-import { decideCodingDaemonMerge } from './daemon-merge-gates.ts';
+import { readCodingDaemonMergeFacts, readCodingLocalMergeFacts } from './daemon-merge-facts.ts';
+import { codingNoChecksNeedsHuman, decideCodingDaemonMerge } from './daemon-merge-gates.ts';
 import { prepareCodingMerge } from './merge-gates.ts';
 import { deliverCodingHealth } from './health-delivery.ts';
 import { CODING_REVIEW_AFTER_PREFERENCE, CODING_STAGE_PREFERENCES } from './stage-preferences.ts';
@@ -112,10 +113,24 @@ export function createCodingPack(deps: {
       ...event,
       facts: { text: await notificationContext(String(event.facts.text)) },
     });
-  const mergeSweep = createCodingDaemonMergeSweep(deps.database, deps.prLedger, deps.prEvents, {
-    ...prSweepDeps,
-    attend,
-  });
+  const mergeSweep = createCodingDaemonMergeSweep(
+    deps.database,
+    deps.prLedger,
+    deps.prEvents,
+    { ...prSweepDeps, attend },
+    undefined,
+    (url, revision) => {
+      const plans = deps.todoPrs.plansForPr(codingPrKey(url) ?? url);
+      if (!plans.length) return undefined;
+      const store = new NeoMatterRepository(deps.database());
+      const active = plans.filter(
+        (todo) => todo.blockedBy !== 'failure' && store.getCheckable(todo.id)
+      );
+      return active.length
+        ? active.every((todo) => store.planConsent(todo, revision))
+        : 'withdrawn';
+    }
+  );
   const refreshThreads = createCodingReviewThreadReader(deps.database);
   const threadQuota = createCodingQuotaReader(runCodingGh);
   const todos = createCodingTodoPack(
@@ -133,21 +148,27 @@ export function createCodingPack(deps: {
     (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
   );
   const trackerOwners = () => new NeoMatterRepository(deps.database());
-  const planReady = async (todo: NeoTodo, order?: 'after-merge'): Promise<NeoPlanReadiness> => {
+  const planReads = new Map<
+    string,
+    {
+      key: string;
+      expiresAt: number;
+      facts: ReturnType<typeof readCodingDaemonMergeFacts>;
+    }
+  >();
+  const planReady = async (todo: NeoTodo): Promise<NeoPlanReadiness> => {
     const urls = deps.todoPrs.planUrls(todo);
-    const url = urls[0];
+    const url = urls.length === 1 ? codingPrKey(urls[0]) : null;
     const pr = url && parsePrUrl(url);
-    if (todo.check?.kind !== 'pr_merged' || urls.length !== 1 || !pr)
-      return { reason: 'design_pr_missing' };
+    if (todo.check?.kind !== 'pr_merged' || !url || !pr) return { reason: 'design_pr_missing' };
     const merged = await deps.prLedger.readMergedHead(url);
-    if (merged) return { ready: true, revision: merged };
+    if (merged) return { ready: true, revision: merged, merged: true };
     const repo = deps.prLedger.canonicalRepo(`${pr.owner}/${pr.repo}`);
     const row = (await deps.prLedger.read('list')).find(
       (entry) => entry.repo.toLowerCase() === repo.toLowerCase() && entry.number === +pr.number
     );
-    if (row?.state === 'merged') return { ready: true, revision: row.head };
+    if (row?.state === 'merged') return { ready: true, revision: row.head, merged: true };
     if (row?.state === 'closed') return { reason: 'design_pr_closed', terminal: true };
-    if (order === 'after-merge') return { reason: 'design_pr_unmerged' };
     if (
       !row ||
       !['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state)
@@ -155,20 +176,36 @@ export function createCodingPack(deps: {
       return { reason: row?.state ?? 'design_pr_unobserved' };
     const { health } = await deps.prLedger.pollContextCurrent(repo);
     if (health && health.reason !== 'complete') return { reason: health.reason };
-    const facts = await readCodingDaemonMergeFacts(deps.database(), url);
+    const policy = deps.prLedger.policy(repo);
+    const key = JSON.stringify([row.head, row.state, row.updatedAt, row.stateSince, policy]);
+    const now = Date.now();
+    for (const [prUrl, entry] of planReads) if (entry.expiresAt <= now) planReads.delete(prUrl);
+    const prior = planReads.get(url);
+    const pending =
+      prior?.key === key ? prior.facts : readCodingDaemonMergeFacts(deps.database(), url);
+    if (pending !== prior?.facts)
+      planReads.set(url, { key, expiresAt: now + 60_000, facts: pending });
+    const read = await pending;
+    const facts =
+      pending === prior?.facts ? await readCodingLocalMergeFacts(deps.database(), url, read) : read;
     if (facts.ok && facts.state === 'CLOSED') return { reason: 'design_pr_closed', terminal: true };
     const result = admitCodingDaemonMerge(
       {
         url,
         head: row.head,
-        policy: deps.prLedger.policy(repo),
+        policy,
         ledgerState: row.state,
         stateSince: row.stateSince,
         facts,
       },
       true
     );
-    return result.value ? { ready: true, revision: result.value.head } : { reason: result.reason };
+    if (!result.value || !facts.ok) return { reason: result.reason ?? 'design_pr_unobserved' };
+    const manual =
+      policy.mergeBy !== 'daemon' ||
+      policy.mergePolicy === 'human' ||
+      codingNoChecksNeedsHuman(policy, facts.requiredCi.count);
+    return { ready: true, revision: result.value.head, ...(manual ? { manual: true } : {}) };
   };
   return {
     ...CODING_PACK_BRIEF,
@@ -179,7 +216,10 @@ export function createCodingPack(deps: {
     recordSmoke: recordCodingSmoke,
     prepareMerge: prepareCodingMerge,
     operations: [
-      createCodingHumanMergeOperation(undefined, mergeSweep.invalidate),
+      createCodingHumanMergeOperation(undefined, (url) => {
+        planReads.delete(codingPrKey(url) ?? url);
+        mergeSweep.invalidate(url);
+      }),
       createCodingRetryMergeOperation(
         deps.database,
         deps.prLedger,
@@ -395,6 +435,7 @@ export function createCodingPack(deps: {
       ...todos,
       plan: {
         ready: planReady,
+        consentNeeded: (todo) => deps.todoPrs.planConsentNeeded(todo),
         breakdownBrief: (todo, revision) =>
           `Read the design at ${deps.todoPrs.planUrls(todo)[0]} head ${revision}.`,
       },

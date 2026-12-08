@@ -9,6 +9,7 @@ export type CodingDaemonMergeFacts =
   | {
       ok: true;
       head: string;
+      planConsent?: boolean;
       body?: string;
       stageFacts?: readonly CodingStageFact[];
       closingIssuesReferences?: readonly { url: string }[];
@@ -82,7 +83,13 @@ export const codingNoChecksNeedsHuman = (policy: CodingMergePolicy, count: numbe
 
 const requireNoSignoff = (facts: Facts, policy: CodingMergePolicy, planReady?: true): Gate => {
   const signoff = codingHumanSignoff(policy.humanSignoff ?? [], facts.files, facts.labels);
-  if (planReady && signoff !== null) return { value: facts };
+  if (
+    (planReady || facts.planConsent === true) &&
+    signoff !== null &&
+    (planReady ||
+      (policy.mergePolicy !== 'human' && !codingNoChecksNeedsHuman(policy, facts.requiredCi.count)))
+  )
+    return { value: facts };
   return policy.mergePolicy === 'human' ||
     signoff === true ||
     codingNoChecksNeedsHuman(policy, facts.requiredCi.count)
@@ -101,6 +108,12 @@ export const decideCodingDaemonMerge = (superpipe({})('coding.decide-daemon-merg
   .pipe(requireResolved, 'decision', 'result:decision')
   .pipe(requireCommitReady, 'decision', 'result:decision')
   .pipe(requireReview, ['decision', 'policy'], 'result:decision')
+  .pipe(
+    (facts: Facts, planReady?: true): Gate =>
+      !planReady && facts.planConsent === false ? skip('plan_consent_required') : { value: facts },
+    ['decision', 'planReady'],
+    'result:decision'
+  )
   .pipe(requireNoSignoff, ['decision', 'policy', 'planReady'], 'result:decision')
   .pipe(requireCrossModelReview, ['decision', 'policy'], 'result:decision')
   .pipe(

@@ -81,7 +81,7 @@ try {
   assert((await build('stepped', [stepped])).ok);
   const unchecked = await call('neo.todo.done', { todoId: stepped });
   assert(!unchecked.ok && unchecked.reason?.startsWith('plan_check_missing'), `steps still need the plan check: ${JSON.stringify(unchecked)}`);
-  assert.match(unchecked.reason ?? '', /work\.start checkPlan/);
+  assert.match(unchecked.reason ?? '', /^plan_check_missing: Wait for the daemon to check the current steps\./);
   assert(!readFileSync(join(run, 'evidence/gh.log'), 'utf8').includes('/pull/2'), 'a plan with steps reads no PR facts');
   const raced = design('raced', 4);
   const racing = call('neo.todo.done', { todoId: raced });

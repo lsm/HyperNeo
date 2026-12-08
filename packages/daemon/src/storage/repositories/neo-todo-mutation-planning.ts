@@ -282,7 +282,11 @@ class NeoTodoMutationPlanner {
           const refused =
             reason ??
             (removal || patch.dependsOn
-              ? (neoPlanStepLoss(family, writes) ??
+              ? (neoPlanStepLoss(
+                  family,
+                  writes,
+                  todos.listQuestionsForMatters([...new Set(family.map(({ askId }) => askId))])
+                ) ??
                 neoSourcePlanRefusal(
                   todos.getMatter(todo.askId) ?? {},
                   neoTodosAfterWrites(family, writes).filter((row) => row.askId === todo.askId)

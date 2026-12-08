@@ -17,6 +17,7 @@ export const NEO_PLAN_SIGNOFF = 'plan-signoff';
 export type PlanFacts = {
   todo: NeoTodo;
   plan: boolean;
+  managed?: boolean;
   steps: readonly NeoTodo[];
   cards: readonly NeoQuestion[];
   subject?: NeoPlanSubject | null;
@@ -211,7 +212,7 @@ export function currentPlanCheck(facts: PlanFacts): boolean {
 const LIVE_PLAN_GAPS = {
   plan_steps_missing: 'Add the plan steps as dependent todos.',
   plan_check_missing:
-    'Check the current plan steps with work.start checkPlan:true, then ask for sign-off with neo.question.ask signoff:true.',
+    'Check the current plan steps with work.start role:check, then ask for sign-off with neo.question.ask signoff:true.',
   plan_signoff_missing: 'Ask the human to sign off on the current steps.',
 } as const;
 
@@ -222,7 +223,12 @@ function neoLivePlanGap(
   through: 'steps' | 'check' | 'signoff' = 'signoff'
 ): NeoLivePlanGap | null {
   const { todo, steps } = facts;
-  if (!steps.length) return todo.deliveryScope === 'design' ? null : 'plan_steps_missing';
+  if (!steps.length) {
+    if (todo.deliveryScope !== 'design') return 'plan_steps_missing';
+    return facts.managed && through === 'signoff' && !signedPlanCard(facts, true)
+      ? 'plan_signoff_missing'
+      : null;
+  }
   if (through === 'steps') return null;
   if (!currentPlanCheck(facts)) return 'plan_check_missing';
   if (through === 'check') return null;
@@ -271,8 +277,7 @@ export function neoPlanConsent(facts: PlanFacts, revision: string): boolean {
   if (!neoPlanSigned(facts, revision)) return false;
   return (
     todo.deliveryScope === 'design' ||
-    currentPlanAttempt({ ...facts, subject: neoPlanSubject(todo, steps, revision) })?.outcome ===
-      'pass'
+    currentPlanCheck({ ...facts, subject: neoPlanSubject(todo, steps, revision) })
   );
 }
 
@@ -285,7 +290,7 @@ export function planNeoSignoffCard(
   const { todo, steps, cards, subject } = facts;
   if (!facts.plan || !subject) return null;
   const attempt = currentPlanAttempt(facts);
-  if (subject.scope === 'design' ? steps.length > 0 : !steps.length || attempt?.outcome !== 'pass')
+  if (subject.scope === 'design' ? steps.length > 0 : !steps.length || !currentPlanCheck(facts))
     return null;
   if (
     cards.some(
@@ -381,10 +386,19 @@ export function neoPlanRefusal(
   }
   if (todo.state === 'done') {
     if (steps.length || todo.deliveryScope === 'design') return null;
-    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. Add the next step with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
+    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. For a tracked design PR, check the breakdown todo. For another plan, add the next step with neo.todo.add after:["${todo.id}"] before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
   }
+  if (
+    facts.managed &&
+    through === 'signoff' &&
+    facts.subject &&
+    neoPlanSigned(facts, facts.subject.revision)
+  )
+    return null;
   const gap = neoLivePlanGap(facts, through);
-  if (gap === 'plan_check_missing' && recordedPlanAttempt(todo))
+  if (facts.managed && gap === 'plan_signoff_missing')
+    return 'plan_signoff_missing: Wait for the daemon to collect the plan signature.';
+  if (gap === 'plan_check_missing' && (facts.managed || recordedPlanAttempt(todo)))
     return 'plan_check_missing: Wait for the daemon to check the current steps. To retry after a transient failure, use neo.plan.recheck.';
   return gap ? `${gap}: ${LIVE_PLAN_GAPS[gap]}` : null;
 }
@@ -418,12 +432,27 @@ export function neoPlanAttention(
 export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJudgement) {
   if (
     facts?.plan &&
+    !facts.managed &&
     !facts.steps.length &&
     judgement.state === 'done' &&
     judgement.completesStandalonePlan
   )
     return {};
-  return facts ? { reason: neoPlanRefusal(facts) } : {};
+  if (!facts) return {};
+  const reason = neoPlanRefusal(facts);
+  if (
+    reason &&
+    facts.managed &&
+    facts.subject &&
+    judgement.state === 'done' &&
+    judgement.completesStandalonePlan
+  )
+    return {
+      reason:
+        'plan_merged_without_signoff: The design merged before this revision was signed. Start a new plan for the remaining work.',
+      failed: true as const,
+    };
+  return { reason };
 }
 
 type PlanFactPacks = readonly { todos?: Pick<NeoTodoPack, 'planFacts'> }[];

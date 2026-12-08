@@ -1,4 +1,4 @@
-# Neo closes a merged design and adds its build
+# Neo closes a design merged before sign-off rollout
 
 Use the shared metadata-only isolation setup. No provider, model or real GitHub
 is needed; a refusing `gh` stub answers only synthetic PR views.
@@ -10,11 +10,13 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/fresh/evid
 
 Each design is a plan todo with a coding `pr_merged` check, blocked as stalled
 while its doer never answered the remaining question. Through the registered
-Neo operations, `neo.todo.done` must close the design whose PR merged, and a
+Neo operations, `neo.todo.done` must close the design whose PR merged before
+one-card sign-off was enabled, and a
 build todo added with `after` that design must be accepted as an unstarted todo.
 A design whose PR is still open stays refused with `plan_steps_missing`, and a
-plan that already has steps still needs its plan check: the refusal names
-`work.start checkPlan`, without any PR read in `gh.log`. A design whose check is edited to an open PR while
+plan that already has steps still needs its plan check. The refusal tells Neo
+to wait for the daemon, with no PR read in `gh.log`. When a design’s check is
+edited to an open PR while
 its merged PR is still being read is refused with `todo_changed` and stays
 open. The baseline refuses the merged design with
 `plan_steps_missing`. Keep `observed.json`, `gh.log`, `proof.log` and the

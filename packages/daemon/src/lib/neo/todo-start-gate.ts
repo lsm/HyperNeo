@@ -90,6 +90,15 @@ export function planNeoQuestionPrune(
   if (question.todoId && !active) return { value: { retire: 'todo no longer active' } };
   if (
     question.cause === NEO_PLAN_SIGNOFF &&
+    question.subject &&
+    family.some(
+      (todo) =>
+        todo.id === question.todoId && (todo.state === 'done' || todo.blockedBy === 'failure')
+    )
+  )
+    return { value: { retire: 'the plan ended' } };
+  if (
+    question.cause === NEO_PLAN_SIGNOFF &&
     question.todoId &&
     (!samePlanSteps(question.todos, livePlanSteps(question.todoId, family)) ||
       (question.subject && !matchesPlanSubject(question.subject, subject)))

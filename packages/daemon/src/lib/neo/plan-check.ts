@@ -107,8 +107,13 @@ export function createNeoPlanChecker(
           return { reason: unavailable };
         const facts = store.planFacts(todo);
         const policy = breakdownPolicy(todo, packs());
-        const ready = facts.steps.length && (await policy?.ready(todo, 'after-merge'));
-        if (!ready || !('ready' in ready) || ready.revision !== facts.subject?.revision)
+        const ready = facts.steps.length && (await policy?.ready(todo));
+        if (
+          !ready ||
+          !('ready' in ready) ||
+          (ready.merged && facts.managed) ||
+          ready.revision !== facts.subject?.revision
+        )
           return { reason: unavailable };
         return { value: { ...facts, ask } };
       },
@@ -172,7 +177,6 @@ export function createNeoPlanChecker(
                 message:
                   breakdownPolicy(todo, packs())?.breakdownBrief?.(todo, attempt.key.revision) ??
                   todo.title,
-                checkPlan: true,
               }
             );
           };

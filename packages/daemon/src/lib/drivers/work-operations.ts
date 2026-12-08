@@ -232,7 +232,6 @@ const ForwardedOriginSchema = z.string().min(1).max(REPLY_ORIGIN_MAX).optional()
 export const WORK_START_EXCLUDE_REFS_MAX = 30;
 
 export const StartWorkInputSchema = z.object({
-  checkPlan: z.literal(true).optional(),
   todoId: z
     .string()
     .trim()
@@ -536,9 +535,7 @@ const workTarget = (input: StartInput | SendInput): WorkTarget =>
         ...(input.planStepIds
           ? { planStepIds: input.planStepIds, planSubject: input.planSubject }
           : {}),
-        ...(input.place.daemon && !input.checkPlan && (input.role ?? 'do') === 'do'
-          ? { role: 'do' as const }
-          : {}),
+        ...(input.place.daemon && (input.role ?? 'do') === 'do' ? { role: 'do' as const } : {}),
         adapter: input.adapter,
         place: input.place,
         ...(input.createFolder === undefined ? {} : { createFolder: input.createFolder }),
@@ -842,7 +839,7 @@ function admitStartWorkspace(
       input.createFolder ||
       input.inPlace ||
       input.prepareFolder ||
-      input.checkPlan)
+      input.planStepIds)
   )
     return {
       reason: reject('unsupported', 'Exclusive work needs a new local HyperNeo worktree.', true),
@@ -890,19 +887,12 @@ export async function startWork(
               effort: result.value.effort,
             }),
         preparation: input.preparation,
-        ...(ownedTodoId(input, caller, deps)
-          ? { role: input.checkPlan ? 'check' : (input.role ?? 'do') }
-          : {}),
+        ...(ownedTodoId(input, caller, deps) ? { role: input.role ?? 'do' } : {}),
       });
     return result;
   }
   const { daemon: _daemon, ...place } = input.place;
-  const {
-    checkPlan: _checkPlan,
-    planStepIds: _planStepIds,
-    planSubject: _planSubject,
-    ...forwarded
-  } = input;
+  const { planStepIds: _planStepIds, planSubject: _planSubject, ...forwarded } = input;
   const result = await forwardWork(
     route.daemon,
     'work.start',
@@ -1589,10 +1579,11 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
   .pipe(resolveStartPlace, ['input', 'caller', 'deps'], 'result:outcome')
   .pipe(
     (input: StartInput, caller: OperationCaller, deps: WorkVerbDeps) =>
-      input.checkPlan
-        ? (deps.preparePlanCheck?.(input, caller) ?? {
-            reason: reject('unsupported', 'Plan checks are unavailable.', true),
-          })
+      input.role === 'check'
+        ? (deps.preparePlanCheck?.(input, caller) ??
+          (caller.planCheckAttempt
+            ? { reason: reject('unsupported', 'Plan checks are unavailable.', true) }
+            : { value: input }))
         : { value: input },
     ['outcome', 'caller', 'deps'],
     'result:outcome'
@@ -1638,7 +1629,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     ) =>
       recordThrownWork(
         async () =>
-          (input.checkPlan || desktop || input.exclusiveWorkspace
+          (input.planStepIds || desktop || input.exclusiveWorkspace
             ? null
             : await reuseIdleWorker(route, input, from, caller, deps, inputId)) ??
           startWork(route, input, from, caller, deps),

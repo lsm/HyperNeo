@@ -186,7 +186,13 @@ export type NeoTodoPolicy = {
   id: string;
   todos?: Pick<
     NonNullable<NeoPack['todos']>,
-    'doneWhen' | 'addUrls' | 'refuse' | 'record' | 'repository' | 'planRevision'
+    | 'doneWhen'
+    | 'addUrls'
+    | 'refuse'
+    | 'record'
+    | 'repository'
+    | 'planRevision'
+    | 'planConsentNeeded'
   >;
 };
 
@@ -330,7 +336,10 @@ export async function recordNeoTodo(
     { id, state: 'todo', dependsOn, plan: draft.plan },
   ]);
   if (unplanned) return { ok: false, reason: unplanned };
-  const unfinished = neoTodoBindRefusal(draft.target, todos.listFamilyTodos(ask.id), dependsOn);
+  const family = todos.listFamilyTodos(ask.id);
+  const frozen = todos.planFreeze(family, [...family, { ...draft, id, state: 'todo', dependsOn }]);
+  if (frozen) return { ok: false, reason: frozen };
+  const unfinished = neoTodoBindRefusal(draft.target, family, dependsOn);
   if (unfinished) return { ok: false, reason: unfinished };
   const now = Date.now();
   const inserted = todos.addTodo(id, ask.id, { ...draft, dependsOn, approvedAt: now }, now, repo);

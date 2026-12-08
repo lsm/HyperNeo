@@ -212,7 +212,7 @@ function harness(
       provider?: string;
       excludeRefs?: WorkRef[];
       todoId?: string;
-      checkPlan?: boolean;
+      role?: 'check';
     } = {}
   ) => {
     const outcome = await invokeOperation(
@@ -792,7 +792,7 @@ describe('work.start required identity', () => {
     const run = harness([], [], undefined, undefined, {
       preparePlanCheck: async (input) => ({ value: { ...input, planStepIds: ['step'] } }),
     });
-    const result = await run.start(neo, false, { ...request, checkPlan: true, todoId: 'plan' });
+    const result = await run.start(neo, false, { ...request, role: 'check', todoId: 'plan' });
     expect(result.ok).toBe(starts);
     if (!starts) expect(result).toMatchObject({ reason: 'identity_required' });
     expect(run.started).toEqual(starts ? ['loader'] : []);
