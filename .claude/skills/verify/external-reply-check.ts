@@ -213,7 +213,7 @@ try {
       if (persisted) break;
       await pause();
     }
-    structured = !!db.prepare("SELECT 1 FROM sdk_messages WHERE session_id = ? AND json_extract(sdk_message, '$.workerReportKind') = 'blocked' LIMIT 1").get(neo);
+    structured = !!db.prepare("SELECT 1 FROM neo_session_messages WHERE to_session = ? AND message_id = ? AND report_kind = 'blocked'").get(neo, JSON.parse(reply.stdout).messageId);
   } finally {
     db.close();
   }

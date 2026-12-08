@@ -186,7 +186,7 @@ test.each([false, true])(
         'neo',
         {
           type: 'user',
-          uuid: first.value.messageId,
+          uuid: job.payload.messageUuid as `${string}-${string}-${string}-${string}-${string}`,
           session_id: 'neo',
           parent_tool_use_id: null,
           message: { role: 'user', content: input.text },
@@ -239,7 +239,7 @@ test('a real question without a todo re-wakes Neo after the window, and an unsco
         'neo',
         {
           type: 'user',
-          uuid: value.messageId,
+          uuid: job.payload.messageUuid as `${string}-${string}-${string}-${string}-${string}`,
           session_id: 'neo',
           parent_tool_use_id: null,
           message: { role: 'user', content: 'synthetic' },
@@ -270,6 +270,37 @@ test('a real question without a todo re-wakes Neo after the window, and an unsco
     expect(changed).not.toEqual(reblocked);
   } finally {
     clock.mockRestore();
+    service.dispose();
+    db.close();
+  }
+});
+
+function queuedRound(db: Awaited<ReturnType<typeof createTestDb>>) {
+  return db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo' });
+}
+
+test('done waits for the round and failed wakes it once for both reports', async () => {
+  const { db, service, send, observed } = await setup();
+  try {
+    const progress = { to: 'neo', kind: 'done', text: 'Published the update.' };
+    const failed = { to: 'neo', kind: 'failed', text: 'Could not run the follow-up.' };
+    const first = await send(progress);
+    expect(first).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
+    expect(queuedRound(db)).toEqual([]);
+    expect(await send(progress)).toEqual(first);
+    const second = await send(failed);
+    expect(second).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
+    const queued = queuedRound(db);
+    expect(queued).toHaveLength(1);
+    const round = JSON.stringify(queued[0].payload);
+    expect(round).toContain('Neo attention round');
+    expect(round).toContain(progress.text);
+    expect(round).toContain(failed.text);
+    expect(await send(failed)).toEqual(second);
+    expect(queuedRound(db)).toEqual(queued);
+    expect(observed.map((item) => item.reportKind)).toContain('done');
+    expect(observed.map((item) => item.reportKind)).toContain('failed');
+  } finally {
     service.dispose();
     db.close();
   }
@@ -614,7 +645,7 @@ test('a worker cannot place a hold or create a card for another assigned worker'
   }
 });
 
-test('an old open card is reused and a failed wake rolls the new card and hold back', async () => {
+test('a covering card consumes the report and a failed hold rolls back question staging', async () => {
   const { db, service, send } = await setup();
   try {
     db.getDatabase().exec(
@@ -623,6 +654,7 @@ test('an old open card is reused and a failed wake rolls the new card and hold b
     const failed = await send(input);
     expect(failed.kind).not.toBe('completed');
     expect(service.todos.listQuestions('ask')).toHaveLength(0);
+    expect(service.todoSessions.readNudge('todo')?.workerQuestion).toBeUndefined();
     expect(service.todos.getTodo('todo')?.state).toBe('doing');
     db.getDatabase().exec('DROP TRIGGER fail_wake');
     const old = service.todos.askQuestion(
@@ -639,12 +671,14 @@ test('an old open card is reused and a failed wake rolls the new card and hold b
       },
       1
     );
-    expect(await send(input)).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
+    const accepted = await send(input);
+    expect(accepted).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
     expect(service.todos.listQuestions('ask').map((q) => q.id)).toEqual([old.id]);
     expect(service.todos.getTodo('todo')?.blockedBy).toBe('waiting');
     expect(
       db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo' })
-    ).toHaveLength(1);
+    ).toHaveLength(0);
+    expect(await send(input)).toEqual(accepted);
   } finally {
     service.dispose();
     db.close();

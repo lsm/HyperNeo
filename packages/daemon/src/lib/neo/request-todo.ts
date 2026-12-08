@@ -4,11 +4,11 @@ import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { neoDerivedId } from './derived-id.ts';
 
-const requestTodoId = (incident: string) => neoDerivedId(`neo-request-todo:${incident}`);
+export const neoRequestTodoId = (incident: string) => neoDerivedId(`neo-request-todo:${incident}`);
 export const neoRequestAskId = (incident: string) => neoDerivedId(`neo-request-ask:${incident}`);
 
 export function closedNeoRequest(store: NeoMatterRepository, incident: string): string | null {
-  const todo = store.getTodo(requestTodoId(incident));
+  const todo = store.getTodo(neoRequestTodoId(incident));
   return todo && ['done', 'removed'].includes(todo.state) ? todo.id : null;
 }
 
@@ -24,7 +24,7 @@ export function recordNeoRequestTodo(
   }
 ): void {
   const askId = neoRequestAskId(input.incident);
-  const todoId = requestTodoId(input.incident);
+  const todoId = neoRequestTodoId(input.incident);
   if (store.getTodo(todoId)) return;
   const title = input.text.trim().split('\n')[0].trim().slice(0, 120) || 'Request from a session';
   if (!store.getMatter(askId))
