@@ -84,6 +84,7 @@ writeFileSync(
     usage(14, 'no-input-turn', 'response-gap', 80, 7, {
       input_tokens: 120, cached_input_tokens: 30, cache_write_input_tokens: 15, output_tokens: 9,
     }),
+    usage(14, 'no-input-turn', 'response-no-totals', 50, 2),
     completed(15, 'no-input-turn', 'Continued.'),
     started(16, 'shared-turn'),
     said(17, 'input-a', 'First'),
@@ -193,7 +194,11 @@ try {
   };
   assert.deepEqual(recorded[0].usage, bigUsage);
   assert.equal(recorded[1].usage, undefined);
-  assert.equal(recorded[3].usage?.usageComplete, false);
+  assert.deepEqual(recorded[3].usage, {
+    models: [{ model: 'fixture-model', rounds: 2, input: 70, cacheRead: 40, cacheWrite: 20, output: 9 }],
+    context: { first: 80, peak: 80 },
+    usageComplete: false,
+  });
   assert.equal(recorded[5].usage?.usageComplete, false);
   await socket.connect();
   const page = await hub.request<{ ok: true; value: { turns: WorkTurnFact[] } }>('operation.invoke', {

@@ -35,6 +35,64 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe('readCodexTurnFacts', () => {
+  test.each([false, true])(
+    'reconciles distinct responses against cumulative usage (final totals present: %s)',
+    async (withFinalTotals) => {
+      const usage = {
+        input_tokens: 30,
+        cached_input_tokens: 10,
+        cache_write_input_tokens: 5,
+        output_tokens: 2,
+      };
+      const record = (second: number, response: string, totals?: typeof usage) =>
+        JSON.stringify({
+          type: 'token_usage_record',
+          timestamp: at(second),
+          payload: {
+            turn_id: 'turn-1',
+            root_turn_id: 'turn-1',
+            response_id: response,
+            usage,
+            turn_token_usage: totals,
+          },
+        });
+      const finalTotals = {
+        input_tokens: 60,
+        cached_input_tokens: 20,
+        cache_write_input_tokens: 10,
+        output_tokens: 4,
+      };
+      write(
+        started(1, 'turn-1'),
+        JSON.stringify({
+          type: 'turn_context',
+          timestamp: at(2),
+          payload: { turn_id: 'turn-1', model: 'fixture-model' },
+        }),
+        record(3, 'first', usage),
+        record(4, 'first', usage),
+        record(5, 'second', withFinalTotals ? finalTotals : undefined),
+        completed(6, 'turn-1')
+      );
+
+      const [turn] = await readCodexTurnFacts(path);
+      expect(turn.usage).toEqual({
+        models: [
+          {
+            model: 'fixture-model',
+            rounds: 2,
+            input: 30,
+            cacheRead: 20,
+            cacheWrite: 10,
+            output: 4,
+          },
+        ],
+        context: { first: 30, peak: 30 },
+        usageComplete: withFinalTotals,
+      });
+    }
+  );
+
   test('adds the client id Codex writes for a user item that ran, and nothing without one', async () => {
     const ranAs = (second: number, turn: string, clientId?: string) =>
       event(second, {

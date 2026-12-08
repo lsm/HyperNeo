@@ -9,7 +9,8 @@ The big turn has two distinct Codex usage records, a duplicate record, and a
 record for another turn. Storage and `work.turns` report two calls with cache
 tokens counted once. A turn with no usage leaves the field absent. An unreadable
 turn or a mismatch with Codex's cumulative turn totals keeps the known cost and
-marks it incomplete. The appended turn gets its own total.
+marks it incomplete, even if a later record omits those totals. The appended
+turn gets its own total.
 
 The daemon then restarts with the usage column already present and its migration
 marker missing. Startup restores the marker and preserves all eight turns.
