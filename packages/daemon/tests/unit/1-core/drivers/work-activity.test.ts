@@ -64,7 +64,11 @@ describe('createWorkActivityReadOperation', () => {
     const db = database();
     const read = reader(createWorkActivityReadOperation(() => db));
     const { cursor } = await read({});
-    expect(await read({ marks: true })).toMatchObject({ marks: [], markKinds: [], more: false });
+    expect(await read({ marks: true })).toMatchObject({
+      marks: [],
+      markKinds: ['goal'],
+      more: false,
+    });
     state(db, 1, 'a', 200);
     db.exec(`INSERT INTO activity_marks (kind, key, owner, change_seq, at) VALUES
       ('desktop', 'worker-a', NULL, 1, 100), ('goal', 'goal-a', NULL, 2, 300),
