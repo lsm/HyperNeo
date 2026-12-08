@@ -6,7 +6,7 @@ synthetic data under its disposable HOME's hidden `.hyperneo` folder so the
 existing preview policy runs against the same boundary as an installed daemon.
 
 The helper adds one daemon-assigned evidence todo and one explicit report todo
-through the real Neo MCP door. The real `neo.ask.read` WebSocket response must
+through the real Neo MCP door. The real `neo.matter.read` WebSocket response must
 carry an empty string for the internal todo's doneWhen, while its stored check,
 worker completion sentence and the external report sentence stay intact. Before
 the fix the RPC assertion fails with the hidden completion sentence.
@@ -26,7 +26,7 @@ observe Travel report and A report for the human in the viewer.
 While the fixture is open, use its isolated RPC door to edit the internal todo's
 doneWhen to a human sentence without the path. Require that sentence on its start
 row, then restore the generated wording before creating doneFile. The RPC helper
-uses neo.todo.edit and neo.ask.read for the same transition without a browser.
+uses neo.todo.edit and neo.matter.read for the same transition without a browser.
 
 Save a screenshot and browser.json with passed:true in the supplied evidence
 directory only after observing those results, then create doneFile. Close the

@@ -18,10 +18,9 @@ existing `ask_settled` receipt.
 
 Repeating the same proposal returns the same matter and approval card. Seed a
 synthetic focused session link and record its outcome through `neo.matter.outcome`.
-Both read RPCs return the recorded outcome on the open matter across restart.
+The matter read RPC returns the recorded outcome on the open matter across restart.
 
-On the WebSocket, `neo.snapshot` keeps the legacy topic fields. Both
-`neo.ask.*` and `neo.matter.*` readers return the same topic, completed todo and
-history with their respective field names. Repeat these reads after restarting
+On the WebSocket, `neo.snapshot` keeps its topic fields. The `neo.matter.*` readers return the recorded topic, completed todo and
+history. Repeat these reads after restarting
 the daemon. Inspect `ask-topics.json` and `proof.log` in the evidence directory
 and confirm both recorded ports are closed.

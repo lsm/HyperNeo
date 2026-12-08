@@ -103,14 +103,14 @@ function setup() {
     ),
   ];
   const invoke = async (name: string, input: unknown) => {
-    if (name === 'neo.ask.propose')
+    if (name === 'neo.matter.propose')
       historicalAsk(store, 'synthetic-neo', (input as { title: string }).title);
     const op = operations.find((candidate) => candidate.name === name)!;
     return (await op.execute(op.inputSchema.parse(input), caller)) as {
       ok: boolean;
       reason?: string;
       todo: NeoTodo;
-      todos: NeoTodo[];
+      todos: (Omit<NeoTodo, 'askId'> & { matterId: string })[];
     };
   };
   const step = (title: string, after: (string | number)[] = []) => ({
@@ -141,7 +141,7 @@ function setup() {
 const complete = (runner: ReturnType<typeof createNeoTodoRunner>, todo: NeoTodo) =>
   runner.recompute(todo, {}, Date.now(), { state: 'done', evidence: 'Completed.' });
 
-const asked = (store: NeoAskTodoRepository, todo: NeoTodo) =>
+const asked = (store: NeoAskTodoRepository, todo: Pick<NeoTodo, 'id'>) =>
   store
     .listQuestions(store.getTodo(todo.id)!.askId)
     .find(
@@ -151,7 +151,7 @@ const asked = (store: NeoAskTodoRepository, todo: NeoTodo) =>
 const decide = (
   invoke: (name: string, input: unknown) => Promise<unknown>,
   store: NeoAskTodoRepository,
-  todo: NeoTodo,
+  todo: Pick<NeoTodo, 'id'>,
   answer: 'Continue' | 'Remove these'
 ) => {
   const current = store.getTodo(todo.id)!;
@@ -178,13 +178,13 @@ describe('cancelled prerequisites', () => {
       try {
         const {
           todos: [a, b, replacement],
-        } = await invoke('neo.ask.propose', {
+        } = await invoke('neo.matter.propose', {
           sourcePlan: null,
           title: 'Claim cancellation',
           request: 'Finish A before B.',
           todos: [step('A', []), { ...step('B', [0]), ...work }, step('Replacement', [])],
         });
-        store.updateTodo(a, { state: 'done' }, Date.now());
+        store.updateTodo(store.getTodo(a.id)!, { state: 'done' }, Date.now());
         const candidate = sessions.queueFacts().candidates.find((item) => item.id === b.id);
         expect(candidate).toBeDefined();
         expect(
@@ -200,7 +200,7 @@ describe('cancelled prerequisites', () => {
         if (mode === 'replacement') {
           expect(asked(store, b)).toBeUndefined();
           expect(store.getTodo(b.id)).toMatchObject({ state: 'todo', dependsOn: [replacement.id] });
-          await complete(runner, replacement);
+          await complete(runner, store.getTodo(replacement.id)!);
         } else await decide(invoke, store, b, 'Continue');
         await runner.refresh(() => {});
         expect(store.getTodo(b.id)?.state).toBe('doing');
@@ -225,7 +225,7 @@ describe('cancelled prerequisites', () => {
   ])('a cancelled prerequisite waits for one decision: %s', async (mode) => {
     const { db, store, invoke, step, runner, sent, told, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Cancelled prerequisite',
         request: 'Complete A, B, then C.',
@@ -237,14 +237,14 @@ describe('cancelled prerequisites', () => {
         ],
       });
       const [a, b, c, replacement] = opened.todos;
-      if (mode.startsWith('approved')) await complete(runner, a);
+      if (mode.startsWith('approved')) await complete(runner, store.getTodo(a.id)!);
       const middle = mode.startsWith('approved') || mode.startsWith('middle');
       const cancelled = middle ? b : a;
       const dependent = middle ? c : b;
       const before = sent.length;
       if (mode === 'failed')
         store.updateTodo(
-          dependent,
+          store.getTodo(dependent.id)!,
           { state: 'blocked', blockedBy: 'failure', blockedReason: 'Synthetic check failed.' },
           Date.now()
         );
@@ -283,7 +283,7 @@ describe('cancelled prerequisites', () => {
       }
       if (mode === 'held') {
         const hold = store
-          .listQuestions(dependent.askId)
+          .listQuestions(dependent.matterId)
           .find((q) => q.state === 'open' && q.cause === 'hold');
         expect(hold).toMatchObject({ todos: [dependent.id] });
         store.answerQuestion(hold!, 'Start', 'button', Date.now());
@@ -343,7 +343,7 @@ describe('cancelled prerequisites', () => {
   test('a removed step cannot make an edit look like a cycle', async () => {
     const { db, invoke, step } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'No false cycle',
         request: 'T, R, then X.',
@@ -367,7 +367,7 @@ describe('cancelled prerequisites', () => {
   ] as const)('a check-blocked %s step waits for Neo’s decision: %s', async (kind, answer) => {
     const { db, store, invoke, step, runner, sent, told, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Check blocked',
         request: 'A, then D.',
@@ -401,7 +401,7 @@ describe('cancelled prerequisites', () => {
   test('the edge follows a replaced replacement to the live step', async () => {
     const { db, store, invoke, step, runner, sent, told, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Replacement chain',
         request: 'A, then D; B and then C replace A.',
@@ -423,7 +423,7 @@ describe('cancelled prerequisites', () => {
   test('a replacement that waits for the dependent does not take the edge', async () => {
     const { db, store, invoke, step, runner, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Replacement cycle',
         request: 'A, then D; B replaces A.',
@@ -446,7 +446,7 @@ describe('cancelled prerequisites', () => {
   test('Continue keeps waiting on the other prerequisites', async () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Two prerequisites',
         request: 'Finish A and B before D.',
@@ -473,7 +473,7 @@ describe('cancelled prerequisites', () => {
   test('two removals wait for one decision, and Continue clears both', async () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Two removals',
         request: 'Finish A and B before D.',
@@ -495,19 +495,19 @@ describe('cancelled prerequisites', () => {
   test('a dependent in a sibling ask waits on Neo, with no card', async () => {
     const { db, store, invoke, step } = setup();
     try {
-      const root = (await invoke('neo.ask.propose', {
+      const root = (await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Root',
         request: 'Plan the work.',
       })) as unknown as {
-        ask: { id: string; sessionId: string };
+        matter: { id: string; sessionId: string };
       };
       const child = (id: string) =>
         store.openMatter({
           id,
-          parentId: root.ask.id,
+          parentId: root.matter.id,
           projectId: null,
-          sessionId: root.ask.sessionId,
+          sessionId: root.matter.sessionId,
           originMessageId: null,
           title: id,
           sourcePlan: null,
@@ -542,17 +542,17 @@ describe('cancelled prerequisites', () => {
           step('X', []),
           { ...step('D', [0, 1]), ...work, ...extra },
         ];
-        const opened = await invoke('neo.ask.propose', { ...plan, todos: steps({}) });
+        const opened = await invoke('neo.matter.propose', { ...plan, todos: steps({}) });
         const [a, b, x, d] = opened.todos;
-        store.updateTodo(x, { state: 'done' }, Date.now());
+        store.updateTodo(store.getTodo(x.id)!, { state: 'done' }, Date.now());
         await invoke('neo.todo.remove', { todoId: a.id, reason: 'Cancelled by the human.' });
         const before = sent.length;
         if (mode === 'plan-repeat')
-          await invoke('neo.ask.propose', {
+          await invoke('neo.matter.propose', {
             ...plan,
             todos: [...steps({}).slice(0, 3), { ...step('D', [2]), ...work }],
           });
-        else await invoke('neo.ask.propose', { ...plan, todos: steps({}) });
+        else await invoke('neo.matter.propose', { ...plan, todos: steps({}) });
         await runner.refresh(() => {});
         await runner.refresh(() => {});
         expect(store.getTodo(d.id)).toMatchObject({ state: 'todo', dependsOn: [a.id, b.id] });
@@ -567,7 +567,7 @@ describe('cancelled prerequisites', () => {
   test('Neo continues a step by giving it after without the removed prerequisite', async () => {
     const { db, store, invoke, step, runner, sent, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Continue without it',
         request: 'Finish A and B before D.',
@@ -591,7 +591,7 @@ describe('cancelled prerequisites', () => {
   test('work in another repository keeps its cancelled prerequisite', async () => {
     const { db, store, invoke, step, sent, runner, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Moved step',
         request: 'Finish A before D.',
@@ -620,7 +620,7 @@ describe('unfinished prerequisites of a started step', () => {
   test('continue cannot answer a pending relayed-session card', async () => {
     const { db, store, sessions, invoke, step, runner, sent, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Relayed decision',
         request: 'Ask the human',
@@ -688,7 +688,7 @@ describe('unfinished prerequisites of a started step', () => {
   });
 
   const started = async ({ invoke, runner, store, step, work }: ReturnType<typeof setup>) => {
-    const opened = await invoke('neo.ask.propose', {
+    const opened = await invoke('neo.matter.propose', {
       sourcePlan: null,
       title: 'Reopened prerequisite',
       request: 'Finish A before J.',
@@ -749,7 +749,7 @@ describe('unfinished prerequisites of a started step', () => {
   test('a bind target is refused while a prerequisite runs, then binds', async () => {
     const { db, store, invoke, runner, step, work } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Bind waits',
         request: 'Finish X before Y.',
@@ -759,12 +759,12 @@ describe('unfinished prerequisites of a started step', () => {
       await runner.advance();
       const y = {
         ...step('Y', [x.id]),
-        askId: x.askId,
+        askId: x.matterId,
         target: { verb: 'bind', ref: work.target.ref },
       };
       const refused = await invoke('neo.todo.add', y);
       expect(refused).toMatchObject({ ok: false, reason: expect.stringMatching(/^not_ready:/) });
-      expect(store.listTodos(x.askId)).toHaveLength(1);
+      expect(store.listTodos(x.matterId)).toHaveLength(1);
       await complete(runner, store.getTodo(x.id)!);
       const bound = await invoke('neo.todo.add', y);
       expect(bound.ok).toBe(true);

@@ -39,7 +39,7 @@ try{
  const quotes=[];
  for(const [questionId,title] of [['nav-answered','Saved answered reference'],['nav-retired','Saved retired reference']]){const quoteId=crypto.randomUUID();assert(ask.append({conversationId,requestId:quoteId,askOrigin:{sessionId:root,messageId:quoteId},content:`About ${title}`,replyTo:{kind:'question',id:questionId,excerpt:title}}).accepted);quotes.push({questionId,requestId:quoteId});}
  const snapshot=await hub.request<{ok:boolean;todoAsks:{ask:{id:string}}[]}>('operation.invoke',{name:'neo.snapshot',input:{}});assert(snapshot.ok && !snapshot.todoAsks.some(entry=>entry.ask.id===historyAsk));
- const exact=await hub.request<{ok:boolean;entry:{ask:{id:string}}}>('operation.invoke',{name:'neo.ask.read',input:{todoId:'nav-done-25'}});assert(exact.ok && exact.entry.ask.id===doneAsk);
+ const exact=await hub.request<{ok:boolean;entry:{matter:{id:string}}}>('operation.invoke',{name:'neo.matter.read',input:{todoId:'nav-done-25'}});assert(exact.ok && exact.entry.matter.id===doneAsk);
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));
  front=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request,server){
   const path=new URL(request.url).pathname;

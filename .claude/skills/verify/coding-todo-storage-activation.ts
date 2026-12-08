@@ -43,7 +43,7 @@ async function phase(reopen:boolean){
  const transport=new WebSocketClientTransport({createSocket:createLocalSocket,url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false});hub.registerTransport(transport);
  const command=<T>(name:string,mode:'read'|'write',args:unknown)=>app.db.gateway.run({name,mode,run:()=>{throw new Error('Command ran on main');}} as DbOp<unknown,T>,args);
  const method=<T>(name:string,mode:'read'|'write',method:string,args:unknown[])=>command<T>(name,mode,{method,args});
- const visible=()=>hub.request<{ok:true;entry:{ask:NeoAsk;todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'work'}});
+ const visible=()=>hub.request<{ok:true;entry:{matter:NeoAsk;todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'work'}});
  let held=false,recording=false,listeningForFact=false,committedFact=false,deliveredFact=false;const tables:string[]=[];
  const offFact=hub.onEvent('neo.changed',()=>{if(listeningForFact&&committedFact)deliveredFact=true;});const replay=app.db.gateway.onChanges;
  app.db.gateway.onChanges=changes=>{if(listeningForFact&&changes.some(change=>change.table==='pack_coding_todos'))committedFact=true;if(recording)tables.push(...changes.map(change=>change.table).filter(table=>['neo_matters','neo_todos','pack_coding_todos'].includes(table)));replay(changes);};

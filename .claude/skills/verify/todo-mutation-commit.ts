@@ -34,7 +34,7 @@ app.db.gateway.onChanges = changes => { if(record) events += changes.length; rep
 type Result = {ok:false;reason:string}|{ok:true;todo:NeoTodo;todos:NeoTodo[];records?:string[]};
 const op:DbOp<object,Result> = {name:'neo.todoMutations',mode:'write',run:()=>{throw new Error('The mutation must run in the real writer worker');}};
 const commit = (input:object, checked?:object) => app.db.gateway.run(op,{input,checked,now:10});
-const visible = () => hub.request<{ok:true;entry:{todos:NeoTodo[];questions:{id:string;state:string}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
+const visible = () => hub.request<{ok:true;entry:{todos:NeoTodo[];questions:{id:string;state:string}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const result:Record<string,unknown> = {mutationRpcActivated:false};
 try {
   await app.spaceRuntimeService.ready(); await app.jobProcessor.stop(); await transport.connect();

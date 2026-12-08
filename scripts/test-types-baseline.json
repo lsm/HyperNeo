@@ -141,7 +141,6 @@
     "packages/daemon/tests/unit/1-core/operations/message-status.test.ts": 5,
     "packages/daemon/tests/unit/1-core/operations/metadata-editor.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/metadata-standalone.test.ts": 1,
-    "packages/daemon/tests/unit/1-core/operations/neo-ask-entries.test.ts": 4,
     "packages/daemon/tests/unit/1-core/operations/neo-ask-input-binding.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/neo-ask-record.test.ts": 3,
     "packages/daemon/tests/unit/1-core/operations/neo-bookkeeping-records.test.ts": 1,

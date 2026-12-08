@@ -34,7 +34,7 @@ const off=hub.onEvent('neo.changed',()=>{neoEvents++;});
 type State={todo:NeoTodo|null;startNext:string|null;changed:boolean;records?:string[]};
 type Claim={ok:false;reason:string;changed:boolean}|{ok:true;todo:NeoTodo;ask?:NeoAsk;target?:{ref?:{id:string}};changed:boolean;records?:string[]};
 const runCommand=<T>(method:string,args:unknown[])=>app.db.gateway.run({name:'neo.todoRunnerWrites',mode:'write',run:()=>{throw new Error('Runner command must run in the writer worker');}} as DbOp<object,T>,{method,args});
-const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
+const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});
 const result:Record<string,unknown>={runtimeCallersMoved:false,port:app.server.port};
 try {
   await app.spaceRuntimeService.ready(); await app.jobProcessor.stop(); await transport.connect();

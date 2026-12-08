@@ -219,7 +219,7 @@ try{
    assert.match(String(titles[0]), /^HyperNeo .+ 1$/);
    const readPlan = async () => {
      const { entry } = await hub.request<{ entry: { todos: NeoTodo[] } }>(
-       'operation.invoke', { name: 'neo.ask.read', input: { askId: 'check-ask' } }
+       'operation.invoke', { name: 'neo.matter.read', input: { matterId: 'check-ask' } }
      );
      return entry.todos.find(({ id }) => id === 'check-plan')!;
    };
@@ -377,7 +377,7 @@ try{
    assert.equal(mergeCalls().length, 0, 'the design still needs human sign-off');
    await refresh();
    const read = async () => (await hub.request<{ entry: { todos: NeoTodo[] } }>(
-     'operation.invoke', { name: 'neo.ask.read', input: { askId: 'breakdown-ask' } }
+     'operation.invoke', { name: 'neo.matter.read', input: { matterId: 'breakdown-ask' } }
    )).entry.todos;
    assert.deepEqual((await read()).map(({ id }) => id), ['breakdown-plan']);
    assert.deepEqual(starts, []);

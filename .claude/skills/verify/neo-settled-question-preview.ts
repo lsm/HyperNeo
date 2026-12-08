@@ -32,7 +32,7 @@ try{
  const retired=store.askQuestion('retired-long',askId,{...draft,text:full.replace('A settled decision','A retired decision')},now+2);store.retireQuestion(retired,'No longer needed',null,now+3);
  const short=store.askQuestion('answered-short',askId,{...draft,text:'**Brief question**',document:undefined},now+4);store.answerQuestion(short,'Brief answer','chat',now+5);
  store.askQuestion('open-question',askId,{...draft,text:'Keep working?',document:undefined,kind:'yesno',yesLabel:'Continue',noLabel:'Wait'},now+6);
- const entry=await hub.request<{ok:boolean;entry:{questions:{id:string;text:string}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});assert(entry.ok && entry.entry.questions.some(q=>q.id==='answered-long' && q.text===full));
+ const entry=await hub.request<{ok:boolean;entry:{questions:{id:string;text:string}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});assert(entry.ok && entry.entry.questions.some(q=>q.id==='answered-long' && q.text===full));
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));
  front=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request,server){
   const path=new URL(request.url).pathname;

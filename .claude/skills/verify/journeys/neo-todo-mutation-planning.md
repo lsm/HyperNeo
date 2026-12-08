@@ -10,7 +10,7 @@ bash .claude/skills/verify/proof-run.sh "$AFTER_EVIDENCE" .claude/skills/verify/
 
 The before run reproduces the missing registered planner on unchanged dev.
 The fixed run sends cloned input through the daemon's real reader worker,
-then reads the actual full card through the existing `neo.ask.read` WebSocket
+then reads the actual full card through the existing `neo.matter.read` WebSocket
 operation. The helper's dispatch stub throws if accidentally run inline on main.
 No test-only RPC, provider turn, external command or network endpoint is added.
 The synthetic fixture has an open human card, two todos and a large Unicode

@@ -47,7 +47,7 @@ try {
   const ask = async (todoId: string) => { const result = await rpc('neo.question.ask', { askId: 'ask', todoId, kind: 'reply', text: `Answer ${todoId}?`, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'absent') } } }); assert.equal(result.ok, true, JSON.stringify(result)); return result.question.id as string; };
   const questionId = await ask('live');
   const result = await rpc('neo.todo.done', { todoId: 'live', reason: 'Finished' });
-  const visible = await rpc('neo.ask.read', { askId: 'ask' });
+  const visible = await rpc('neo.matter.read', { matterId: 'ask' });
   evidence.push({ result, visible });
   console.log('completion:', JSON.stringify(result));
   console.log('question state:', store.getQuestion(questionId)?.state);

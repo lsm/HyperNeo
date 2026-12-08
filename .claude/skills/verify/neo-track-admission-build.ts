@@ -41,7 +41,7 @@ type Receipt={ok:false;reason:string}|{ok:true;root:string;messageId:string;ask:
 const op={name:'neo.sessionTrackWrites',mode:'write',run:()=>{throw new Error('Track command must execute in the writer worker');}} as DbOp<ReturnType<typeof input>,Receipt>;
 const input=(id:string,worker=id,title='Synthetic human work 🦊')=>{const ref={adapter:'hyperneo',id:`synthetic-${worker}`};return {askId:`ask-${id}`,todoId:`todo-${id}`,notice:{key:neoSessionKey(ref),ref,title,kind:'needs_you',at:1,link:`/session/${ref.id}`},now:123};};
 const call=(args:ReturnType<typeof input>)=>app.db.gateway.run(op,args);
-const visible=(id:string)=>hub.request<{ok:boolean;entry:{ask:NeoAsk;todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:id}});
+const visible=(id:string)=>hub.request<{ok:boolean;entry:{matter:NeoAsk;todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:id}});
 const until=async(check:()=>boolean|Promise<boolean>,label:string)=>{const end=Date.now()+10000;while(!await check()){assert(Date.now()<end,label);await new Promise(done=>setTimeout(done,10));}};
 const replay=app.db.gateway.onChanges;let held=false;const tables:string[]=[];
 app.db.gateway.onChanges=events=>{if(record)tables.push(...events.map(event=>event.table));replay(events);};
@@ -60,8 +60,8 @@ try{
  assert.equal(receipt.root,'neo:track-root');assert.equal(receipt.ask.title,title);assert.equal(receipt.ask.request,`See ${title} through.`);assert.equal(receipt.todo.state,'doing');assert.equal(receipt.todo.startedAt,123);assert.equal(receipt.messageId,`neo-track:${args.notice.key}:${args.askId}`);
  assert.deepEqual(receipt.ref,args.notice.ref);assert.equal(receipt.link,args.notice.link);
  assert.deepEqual(sessions.readRef(args.todoId),args.notice.ref);assert.equal(sessions.readFollowAnchor(args.todoId),123);assert.equal(sessions.readLinks(args.todoId).link,args.notice.link);
- const card=await visible(args.askId);assert.equal(card.entry.ask.title,title);assert.equal(card.entry.todos[0].state,'doing');
- result.commitBeforeReply=true;result.publicCardMatches=true;result.fullTitle={bytes:Buffer.byteLength(title),sha256:createHash('sha256').update(card.entry.ask.title).digest('hex')};
+ const card=await visible(args.askId);assert.equal(card.entry.matter.title,title);assert.equal(card.entry.todos[0].state,'doing');
+ result.commitBeforeReply=true;result.publicCardMatches=true;result.fullTitle={bytes:Buffer.byteLength(title),sha256:createHash('sha256').update(card.entry.matter.title).digest('hex')};
  result.contention={affectedMs:receivedAt-sentAt,targetMs:250,targetMet:receivedAt-sentAt<250,healthMs,maxLagMs,queueLockAndTransitMs:receipt.timings.workerStartedAt-sentAt,admissionAndSqlMs:receipt.timings.workerPreparedAt-receipt.timings.workerStartedAt,commitAndReplyMs:receivedAt-receipt.timings.workerPreparedAt};assert(receivedAt-sentAt>=1200);assert(healthMs<250);assert(maxLagMs<1000);assert(tables.includes('neo_todo_sessions'));
  let count=tables.length;record=true;const duplicate=await call(input('duplicate','held'));record=false;assert(!duplicate.ok && duplicate.reason==='A Neo card already follows this session.');assert.equal(tables.length,count);assert.equal((await visible('ask-duplicate')).ok,false);result.duplicateQuiet=true;
  db.exec("CREATE TRIGGER refuse_track BEFORE UPDATE OF follow_anchor ON neo_todo_sessions WHEN NEW.todo_id='todo-rollback' BEGIN SELECT RAISE(ABORT,'synthetic late Track rollback'); END");count=tables.length;record=true;await assert.rejects(call(input('rollback')),/synthetic late Track rollback/);record=false;assert.equal(tables.length,count);assert.equal((await visible('ask-rollback')).ok,false);assert.equal(sessions.readRef('todo-rollback'),null);assert.equal(sessions.get('todo-rollback'),null);db.exec('DROP TRIGGER refuse_track');result.lateRollbackAtomic=true;

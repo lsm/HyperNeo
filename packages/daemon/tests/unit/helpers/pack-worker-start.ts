@@ -115,7 +115,7 @@ export function packWorkerStartFixture(
     after: [],
   });
   const open = () =>
-    invoke('neo.ask.propose', {
+    invoke('neo.matter.propose', {
       title: 'Synthetic matter',
       request: 'Track tasks',
       sourcePlan: null,

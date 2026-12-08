@@ -18,7 +18,7 @@ records four builds and 1,324 child/link reads, max lag above 1 s and a health
 reply above 1 s. Current `verify` uses the daemon's reader workers and checks
 max lag below 1 s and health below 250 ms. Each of the four replies must retain
 60 asks, 231 todos and the exact selected session link. Summary RPC cards omit
-the 66 answered questions; they remain available through neo.ask.read.
+the 66 answered questions; they remain available through neo.matter.read.
 
 `observed.json` records response counts, max main-loop lag, independent health
 latency, burst duration and reply byte sizes. The parent query observer only

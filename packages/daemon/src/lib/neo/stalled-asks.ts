@@ -32,7 +32,7 @@ export const neoLegacyFinishedAskUuids = ({
     neoAttentionUuid(
       { kind: 'ask.finished', subject: { type: 'ask', id }, since, facts: {} },
       step,
-      `Ask: ${title} (${id})\nAll todos are finished: write the outcome with neo.ask.settle, or add the next todo.`
+      `Ask: ${title} (${id})\nAll todos are finished: write the outcome with neo.matter.settle, or add the next todo.`
     )
   );
 

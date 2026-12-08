@@ -74,21 +74,21 @@ try {
     let cursor = view.historyCursor;
     const pages = [];
     while (cursor) {
-      const page = await invoke<NeoAskHistoryPage>('neo.ask.history', { projectId: project, before: cursor });
+      const page = await invoke<Omit<NeoAskHistoryPage, 'entries'> & { entries: (Omit<NeoAskHistoryPage['entries'][number], 'ask'> & { matter: NeoAskHistoryPage['entries'][number]['ask'] })[] }>('neo.matter.history', { projectId: project, before: cursor });
       assert(page.ok);
       pages.push(page.entries.length);
       for (const entry of page.entries) {
-        assert.equal(entry.ask.projectId, project);
-        assert(!seen.has(entry.ask.id));
+        assert.equal(entry.matter.projectId, project);
+        assert(!seen.has(entry.matter.id));
         assert(entry.summary);
         assert(entry.todos.every(item => item.instruction === null && item.report === null));
-        seen.add(entry.ask.id);
+        seen.add(entry.matter.id);
       }
       cursor = page.nextCursor;
     }
     assert.deepEqual(pages, [20, 2]);
     assert.equal(seen.size, count + 34);
-    const full = await invoke<{ ok: boolean; entry: { todos: { instruction: string }[] } }>('neo.ask.read', { askId: `${project}-done-00` });
+    const full = await invoke<{ ok: boolean; entry: { todos: { instruction: string }[] } }>('neo.matter.read', { matterId: `${project}-done-00` });
     assert(full.ok);
     assert.equal(full.entry.todos[0].instruction, 'Full synthetic instruction');
     observed[`${project}Pages`] = pages;

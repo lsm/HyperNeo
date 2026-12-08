@@ -13,7 +13,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTodoCheckPacks, existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 
-type Receipt = { ok: true; ask: NeoAsk; todos: NeoTodo[] } | { ok: false; reason: string };
+type Receipt = { ok: true; matter: NeoAsk; todos: NeoTodo[] } | { ok: false; reason: string };
 
 const as = (sessionId: string): OperationCaller => ({ source: 'mcp', sessionId, role: 'neo' });
 const pull = 'https://github.com/synthetic/proof/pull/7';
@@ -51,7 +51,7 @@ function setup() {
   const call = async (name: string, input: unknown, caller = as('neo-a')) =>
     (await ops[name].execute(ops[name].inputSchema.parse(input), caller)) as Receipt;
   const open = (title: string, request: string, caller?: OperationCaller) =>
-    call('neo.ask.propose', { title, sourcePlan: null, request }, caller);
+    call('neo.matter.propose', { title, sourcePlan: null, request }, caller);
   return { db, store, call, open };
 }
 
@@ -148,7 +148,7 @@ describe('neoMatterKeyRefusal', () => {
   });
 });
 
-describe('neo.ask.propose', () => {
+describe('neo.matter.propose', () => {
   test('a second ask for the same pull request is refused with the first one’s id', async () => {
     const { open, store } = setup();
     const first = await open('Review the fix', `Review ${pull} and merge it`);
@@ -156,16 +156,16 @@ describe('neo.ask.propose', () => {
     const second = await open('Deploy the fix', 'Deploy synthetic/proof#7 once it is merged');
     expect(second).toEqual({
       ok: false,
-      reason: `ask_open: "Review the fix" (${first.ask.id}) is already open for synthetic/proof#7. Add the todos to that ask with neo.todo.add; open another only after it is settled.`,
+      reason: `ask_open: "Review the fix" (${first.matter.id}) is already open for synthetic/proof#7. Add the todos to that ask with neo.todo.add; open another only after it is settled.`,
     });
-    expect(store.listOpenMatters().map((ask) => ask.id)).toEqual([first.ask.id]);
+    expect(store.listOpenMatters().map((ask) => ask.id)).toEqual([first.matter.id]);
   });
 
   test('two asks for the same pull request opened at once leave one open ask', async () => {
     const { call, store } = setup();
     const both = await Promise.all(
       ['Review the fix', 'Deploy the fix'].map((title) =>
-        call('neo.ask.propose', { title, sourcePlan: null, request: `Handle ${pull}` })
+        call('neo.matter.propose', { title, sourcePlan: null, request: `Handle ${pull}` })
       )
     );
     const [opened] = store.listOpenMatters();
@@ -182,7 +182,7 @@ describe('neo.ask.propose', () => {
     const first = await open('Review the fix', `Review ${pull}`);
     const retry = await open('Review the fix', `Review ${pull}`);
     if (!first.ok || !retry.ok) throw new Error('refused');
-    expect(retry.ask.id).toBe(first.ask.id);
+    expect(retry.matter.id).toBe(first.matter.id);
   });
 
   test('another pull request, an ask that names none, and another session all open', async () => {
@@ -199,14 +199,14 @@ describe('neo.ask.propose', () => {
     const first = await open('Review the fix', `Review ${pull}`);
     if (!first.ok) throw new Error(first.reason);
     expect((await open('Deploy the fix', `Deploy ${pull}`)).ok).toBe(false);
-    const settled = await call('neo.ask.settle', {
-      askId: first.ask.id,
+    const settled = await call('neo.matter.settle', {
+      matterId: first.matter.id,
       status: 'dropped',
       outcome: 'Not needed',
     });
     expect(settled.ok).toBe(true);
     const again = await open('Deploy the fix', `Deploy ${pull}`);
     if (!again.ok) throw new Error(again.reason);
-    expect(again.ask.id).not.toBe(first.ask.id);
+    expect(again.matter.id).not.toBe(first.matter.id);
   });
 });

@@ -30,7 +30,7 @@ const prepare=db.prepare.bind(db),replay=app.db.gateway.onChanges;
 const legacyRecompute=NeoAskTodoRepository.prototype.recompute,legacyClaim=NeoAskTodoRepository.prototype.claimStart;
 let record=false,mainSql=0,held=false;
 const tables:string[]=[],effects:{name:string;input?:Record<string,unknown>}[]=[];
-const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
+const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});
 const result:Record<string,unknown>={runtimeCallersMoved:true};
 const runner=createNeoTodoRunner({ limits: () => ({ running: 99, perGroup: 99 }),store,sessions,write:async(op,args)=>{
   record=true;

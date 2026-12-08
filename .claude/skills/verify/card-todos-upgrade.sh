@@ -74,9 +74,9 @@ echo "old closed unverified and failed rows after upgrade: $old"
 settled=$(sqlite3 -readonly "$DB" "SELECT state || '/' || reason FROM neo_todos WHERE id = 'settled-failed'")
 echo "old failed row in a settled ask after upgrade: $settled"
 [ "$settled" = 'removed/CI red' ]
-bun "$HERE/rpc.ts" neo.ask.read '{"askId":"ask-old"}' 2>&1 | tr -d '\n ' | grep -q '"id":"old-started"'
-bun "$HERE/rpc.ts" neo.ask.read '{"askId":"ask-settled"}' 2>&1 | tr -d '\n ' | grep -q '"id":"settled-failed"'
-echo "the ask with rewritten rows reads through neo.ask.read"
+bun "$HERE/rpc.ts" neo.matter.read '{"matterId":"ask-old"}' 2>&1 | tr -d '\n ' | grep -q '"id":"old-started"'
+bun "$HERE/rpc.ts" neo.matter.read '{"matterId":"ask-settled"}' 2>&1 | tr -d '\n ' | grep -q '"id":"settled-failed"'
+echo "the ask with rewritten rows reads through neo.matter.read"
 
 state() { sqlite3 -readonly "$DB" "SELECT state || '/' || COALESCE(blocked_by, '-') || '/' || CASE WHEN started_at IS NULL THEN 'unstarted' ELSE 'started' END FROM neo_todos WHERE id = '$1'"; }
 for _ in $(seq 1 90); do

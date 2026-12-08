@@ -82,7 +82,7 @@ try {
     for (const verb of verbs) {
       const legacy = `neo.ask.${verb}`;
       const refused = await invoke(legacy, {});
-      assert.equal(refused.value.code, 'forbidden');
+      assert.equal(refused.value.code, 'unknown_operation');
       assert.equal((await invoke('operations.describe', { name: legacy })).value.found, false);
       assert.equal((await invoke('operations.describe', { name: `neo.matter.${verb}` })).value.found, true);
     }
@@ -161,7 +161,7 @@ try {
       name: 'invoke', arguments: { name: 'neo.ask.propose', input: {} },
     });
     assert(Array.isArray(legacy.content));
-    assert.equal(JSON.parse((legacy.content[0] as { text: string }).text).code, 'forbidden');
+    assert.equal(JSON.parse((legacy.content[0] as { text: string }).text).code, 'unknown_operation');
     evidence.push({ nonNeoTools: 1 });
   } finally {
     await otherClient.close();

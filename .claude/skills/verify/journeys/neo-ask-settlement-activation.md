@@ -8,8 +8,8 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/ask-se
 ```
 
 This owns an isolated daemon with real reader/writer workers. Call the actual
-`neo.ask.settle` WebSocket RPC and agent MCP handler for reopening historical
-parents with `neo.matter.propose`; read full public Work cards through `neo.ask.read`. Only work.stop
+`neo.matter.settle` WebSocket RPC and agent MCP handler for reopening historical
+parents with `neo.matter.propose`; read full public Work cards through `neo.matter.read`. Only work.stop
 is scripted, using the production operation schema and invocation boundary.
 No live daemon, provider, external GitHub request or real worker process is used.
 Before activation the first public settle fails on main-thread settlement SQL.
@@ -24,8 +24,7 @@ proving driver effects finish outside settlement transactions.
 
 Before any stop, unfinished done requests must be refused through both RPC
 and MCP, leaving the public card unchanged. Successful drops preserve the
-legacy `ask` and todo `askId` fields and the matter operation's `matter` and
-todo `matterId` fields. A todo added after a successful
+matter operation's `matter` and todo `matterId` fields. A todo added after a successful
 preflight must also prevent done in the writer transaction.
 
 After release, an explicit dropped receipt and actual public card retain the

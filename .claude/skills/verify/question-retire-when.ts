@@ -185,7 +185,7 @@ exit 1
       () => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' })
     );
     const discardInput = { questionId: legacy.id, reason: 'Misplaced pull request approval card' };
-    const shown = (await rpc('neo.ask.read', { askId: 'ask' })).entry?.questions.find((question) => question.id === legacy.id);
+    const shown = (await rpc('neo.matter.read', { matterId: 'ask' })).entry?.questions.find((question) => question.id === legacy.id);
     assert.equal(shown?.discardAction, true, 'the server must declare the discard action');
     const unboundAnswer = await rpc('neo.question.answer', { questionId: legacy.id, answer: localizedMerge });
     assert.match(unboundAnswer.reason ?? '', /merge_card_identity/);
@@ -263,7 +263,7 @@ exit 1
     const missingTracking = await rpc('neo.question.ask', input);
     assert.equal(missingTracking.ok, false);
     assert.match(missingTracking.reason ?? '', /merge_card_untracked:.*neo.todo.edit addUrls.*current head/);
-    assert(!(await rpc('neo.ask.read', { askId: 'ask' })).entry?.questions.some((question) => question.state === 'open'));
+    assert(!(await rpc('neo.matter.read', { matterId: 'ask' })).entry?.questions.some((question) => question.state === 'open'));
 
     tracking.record(tracked.id, [{ ...pr, blockers: [] }], at);
     const noTodo = await rpc('neo.question.ask', input);
@@ -278,7 +278,7 @@ exit 1
     assert.equal(newCard.question?.askId, 'merge');
     assert.equal(newCard.question?.state, 'open');
     assert.equal(newCard.question?.answer, null);
-    const foreignAsk = await rpc('neo.ask.read', { askId: 'ask' });
+    const foreignAsk = await rpc('neo.matter.read', { matterId: 'ask' });
     assert(!foreignAsk.entry?.questions.some((question) => question.state === 'open'));
 
     const withoutHead = await rpc('neo.question.ask', {
@@ -364,7 +364,7 @@ exit 1
   await service.sweepPacks();
   const before = await rpc('neo.question.get', { questionId: created.question.id });
   assert.equal(before.question?.state, 'open');
-  const beforeCard = await rpc('neo.ask.read', { askId: 'ask' });
+  const beforeCard = await rpc('neo.matter.read', { matterId: 'ask' });
   assert.equal(beforeCard.entry?.state, 'waiting');
   assert.equal(beforeCard.entry.todos.find(todo => todo.id === waiting.id)?.blockedBy, 'waiting');
   assert.deepEqual(store.getTodo(waiting.id)?.wait, { since: created.question.createdAt });
@@ -374,7 +374,7 @@ exit 1
   assert.equal(after.question?.state, 'retired');
   assert.equal(after.question?.retiredReason, `File ${check.params.path} exists.`);
   assert.equal(after.question?.answer, null);
-  const afterCard = await rpc('neo.ask.read', { askId: 'ask' });
+  const afterCard = await rpc('neo.matter.read', { matterId: 'ask' });
   assert.equal(afterCard.entry?.state, 'todo');
   assert.equal(afterCard.entry.todos.find(todo => todo.id === waiting.id)?.blockedBy, null);
   assert.equal(afterCard.entry.questions.find(question => question.id === created.question!.id)?.state, 'retired');

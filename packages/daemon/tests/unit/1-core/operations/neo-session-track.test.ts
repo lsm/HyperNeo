@@ -231,7 +231,7 @@ describe('neo.session.track', () => {
     try {
       const result = await invokeOperation(
         createOperationRegistry(createNeoOperations(service)),
-        'neo.ask.doneTodos',
+        'neo.matter.doneTodos',
         { askId: ask.id },
         { source: 'rpc', principal: 'local' }
       );

@@ -38,7 +38,7 @@ const read: DbOp<{method: string; args: unknown[]}, Outcome> = {
   run: () => { throw new Error('The planner must run in the real reader worker'); },
 };
 const plan = (input: unknown) => app.db.gateway.run(read, {method:'plan',args:[input,10,[]]});
-const visible = () => hub.request<{ok: true; entry: {todos: NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
+const visible = () => hub.request<{ok: true; entry: {todos: NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const report: Record<string, unknown> = {mode, plannerRegistered: false, mutationRpcActivated: false};
 try {
   await app.spaceRuntimeService.ready();

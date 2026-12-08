@@ -11,7 +11,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 The isolated daemon accepts waits, holds and edits through WebSocket operation
 RPC, then runs the production todo refresh and attention sweeps. Synthetic PR
 responses replace the shared coding reader and synthetic work status keeps the
-started worker stopped. The proof reads todos through `neo.ask.read` and checks
+started worker stopped. The proof reads todos through `neo.matter.read` and checks
 the actual digest and wake queues.
 
 `neo.todo.wait` with a named PR ends when that PR merges: an unstarted todo

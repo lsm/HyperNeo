@@ -18,7 +18,7 @@ Observable results, each asserted:
   plan ask stays `open`;
 - two real pack sweeps queue one turn list naming the todo that needs a
   follow-up. See `neo-turn-beat.md` for the repeat and escalation;
-- `neo.ask.settle` with status `done` on the plan ask is refused with
+- `neo.matter.settle` with status `done` on the plan ask is refused with
   `follow_up_missing`, and accepted once a non-removed dependent exists.
 
 Retain `evidence/result.json`. The daemon is closed in finally.

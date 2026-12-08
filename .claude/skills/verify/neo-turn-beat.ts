@@ -263,8 +263,8 @@ try {
   ] as const) {
     const receipt = await invokeOperation(
       app.sessionManager.getOperationRegistry(),
-      'neo.ask.read',
-      { askId },
+      'neo.matter.read',
+      { matterId: askId },
       { source: 'rpc', principal: 'local' }
     );
     assert.equal(receipt.kind, 'completed');

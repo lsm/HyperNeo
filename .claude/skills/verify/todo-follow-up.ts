@@ -179,10 +179,10 @@ try {
     /Todo "plan-ask step" \(plan-step\): it has no follow-up todo.*neo.todo.add/
   );
   const ops = Object.fromEntries(createNeoOperations(service).map((op) => [op.name, op]));
-  const settle = ops['neo.ask.settle']!;
+  const settle = ops['neo.matter.settle']!;
   const caller = { source: 'mcp' as const, sessionId: root, role: 'neo' as const };
   const refused = (await settle.execute(
-    settle.inputSchema.parse({ askId: 'plan-ask', status: 'done', outcome: 'Planned' }),
+    settle.inputSchema.parse({ matterId: 'plan-ask', status: 'done', outcome: 'Planned' }),
     caller
   )) as { ok: boolean; reason?: string };
   (evidence.checks as unknown[]).push({ name: 'settle done without follow-up', refused });
@@ -199,7 +199,7 @@ try {
   );
   service.todos.updateTodo(service.todos.getTodo('build-step')!, { state: 'done' }, at);
   const accepted = (await settle.execute(
-    settle.inputSchema.parse({ askId: 'plan-ask', status: 'done', outcome: 'Planned and built' }),
+    settle.inputSchema.parse({ matterId: 'plan-ask', status: 'done', outcome: 'Planned and built' }),
     caller
   )) as { ok: boolean };
   (evidence.checks as unknown[]).push({ name: 'settle done after a follow-up', ok: accepted.ok });

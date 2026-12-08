@@ -8,7 +8,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 ```
 
 The helper exercises the registered database gateway of an isolated daemon and
-reads the resulting todos through `neo.ask.read` over WebSocket. It checks
+reads the resulting todos through `neo.matter.read` over WebSocket. It checks
 concurrent queue requests and a replay after daemon restart, a refusal from a
 different worker, an empty report, and rollback when a second step cannot be
 inserted. A valid receipt finishes the breakdown and attaches two ordinary

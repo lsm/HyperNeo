@@ -98,7 +98,7 @@ try {
     assert(result.ok && result.todo.state === 'removed');
     assert(result.todo.report === text, 'removal receipt must retain the complete report');
     assert.equal((await visible(kind)).state, 'removed');
-    const detail = await hub.request<{ ok: boolean; entry: { todos: NeoTodo[] } }>('operation.invoke', { name: 'neo.ask.read', input: { todoId: kind } });
+    const detail = await hub.request<{ ok: boolean; entry: { todos: NeoTodo[] } }>('operation.invoke', { name: 'neo.matter.read', input: { todoId: kind } });
     assert(detail.ok && detail.entry.todos.find(todo => todo.id === kind)?.report === text, 'opened card must retain the complete report');
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {

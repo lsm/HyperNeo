@@ -85,7 +85,7 @@ try {
     reason: 'front_model_required',
   });
   assert.deepEqual(await invoke('neo.front.set', { enabled: false }), { ok: true });
-  assert.deepEqual(await invoke('neo.ask.history', { before: { updatedAt: 1, id: 'cursor' } }), {
+  assert.deepEqual(await invoke('neo.matter.history', { before: { updatedAt: 1, id: 'cursor' } }), {
     ok: true,
     entries: [],
     nextCursor: null,

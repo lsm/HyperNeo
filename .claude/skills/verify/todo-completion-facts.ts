@@ -140,7 +140,7 @@ try {
   const observed = cases.map(item => ({ id: item.id, todo: store.getTodo(item.id), question: store.getQuestion(`question-${item.id}`) }));
   evidence.push({ observed });
   for (const item of cases) {
-    const response = await rpc('neo.ask.read', { askId: item.id });
+    const response = await rpc('neo.matter.read', { matterId: item.id });
     const entry = response.entry as { todos: { id: string; state: string; plan?: true; evidence: string | null }[] };
     const todo = entry.todos.find(todo => todo.id === item.id);
     assert.equal(todo?.state, item.expected ?? (item.done ? 'done' : item.state), item.id);
@@ -149,12 +149,12 @@ try {
       assert.match(todo?.evidence ?? '', /^#\d+ merged$/);
       if (!item.designOnly) {
         assert.equal(store.getTodo(item.id)?.deliveryScope, 'implementation');
-        const refused = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+        const refused = await rpc('neo.matter.settle', { matterId: item.id, status: 'done', outcome: 'Design merged' });
         assert.equal(refused.ok, false, JSON.stringify(refused));
         assert.match(String(refused.reason), /^successor_missing/);
         if (item.legacy) {
           const scope = () => store.getTodo(item.id)?.deliveryScope;
-          const settle = () => rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+          const settle = () => rpc('neo.matter.settle', { matterId: item.id, status: 'done', outcome: 'Design merged' });
           const ask = async () => {
             const asked = await rpc('neo.question.ask', { askId: item.id, todoId: item.id, kind: 'choice', designScope: true, options: ['Yes'], text: 'Approve?' });
             assert.equal(asked.ok, true, JSON.stringify(asked));
@@ -190,11 +190,11 @@ try {
           continue;
         }
         const slice = store.addTodo(`${item.id}-slice`, item.id, { title: 'Build the next slice', doneWhen: 'Built', instruction: null, named: null, check: null, dependsOn: [item.id] }, 2);
-        const waiting = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+        const waiting = await rpc('neo.matter.settle', { matterId: item.id, status: 'done', outcome: 'Design merged' });
         assert.match(String(waiting.reason), /^todos_unfinished: Build the next slice/, JSON.stringify(waiting));
         store.updateTodo(slice, { state: 'done' }, 3);
       }
-      const settled = await rpc('neo.ask.settle', { askId: item.id, status: 'done', outcome: 'Design merged' });
+      const settled = await rpc('neo.matter.settle', { matterId: item.id, status: 'done', outcome: 'Design merged' });
       assert.equal(settled.ok, true, JSON.stringify(settled));
     }
   }

@@ -60,7 +60,7 @@ try {
   if (kind === 'environment') assert.equal(current?.blockedBy, 'environment');
   if (kind === 'invalid-wait') assert.equal(current?.blockedBy, null);
   if (kind === 'pr-wait') {
-    const { entry } = (await rpc('neo.ask.read', { askId: ask.id })) as { entry: { todos: NeoTodo[] } };
+    const { entry } = (await rpc('neo.matter.read', { matterId: ask.id })) as { entry: { todos: NeoTodo[] } };
     const [waiting] = entry.todos;
     report.waiting = waiting;
     assert.equal(waiting.blockedBy, 'waiting');

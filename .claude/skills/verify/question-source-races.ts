@@ -48,7 +48,7 @@ try {
   delayed = true;
   const pending = ask('race-ask');
   await reading;
-  const settled = await invokeOperation(registry, 'neo.ask.settle', { askId: 'race-ask', status: 'dropped', outcome: 'No longer needed' }, { source: 'rpc', principal: 'local' });
+  const settled = await invokeOperation(registry, 'neo.matter.settle', { matterId: 'race-ask', status: 'dropped', outcome: 'No longer needed' }, { source: 'rpc', principal: 'local' });
   assert(settled.kind === 'completed' && (settled.value as { ok: boolean }).ok);
   release();
   const refused = await pending;

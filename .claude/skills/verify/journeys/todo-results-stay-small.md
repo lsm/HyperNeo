@@ -11,9 +11,9 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/fresh/evid
 Through the real MCP handler as a bound Neo session, it opens one ask with
 eleven todos and gives each a long instruction and report. A neo.todo.wait and a
 neo.todo.edit each return only the changed todo, with no `todos` list and no
-other todo's instruction. neo.ask.read lists each todo as id, title and state
+other todo's instruction. neo.matter.read lists each todo as id, title and state
 only. neo.todo.read returns one todo in full: its instruction and report, and no
-other todo's. The human RPC neo.ask.read still returns every todo in full for
+other todo's. The human RPC neo.matter.read still returns every todo in full for
 the web card. A wait refuses a step already covered by an open question.
 
 Evidence: `sizes.json` (bytes of each reply, and of the full todo list a change

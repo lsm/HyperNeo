@@ -1,6 +1,5 @@
 import { describe, expect, test, mock } from 'bun:test';
 import { z } from 'zod';
-import type { NeoAskEntry } from '@hyperneo/shared/types/neo-ask';
 import {
   renderAskMarkdown,
   createAskMarkdownHandler,
@@ -13,7 +12,7 @@ import type { OperationCaller } from '../../../../src/lib/operations/registry.ts
 import type { UpgradeIdentity } from '../../../../src/lib/pairing/upgrade-auth.ts';
 
 const entry = {
-  ask: { title: 'Plan the visit', outcome: 'The itinerary is ready.' },
+  matter: { title: 'Plan the visit', outcome: 'The itinerary is ready.' },
   state: 'waiting',
   todos: [
     { title: 'Book tickets', status: 'In progress', state: 'doing', doneWhen: 'Private evidence' },
@@ -24,7 +23,7 @@ const entry = {
     { text: 'Already answered', state: 'answered', kind: 'reply' },
     { text: 'Retired question', state: 'retired', kind: 'reply' },
   ],
-} as NeoAskEntry;
+} as Parameters<typeof renderAskMarkdown>[0];
 
 describe('renderAskMarkdown', () => {
   test('renders public card content and only open questions', () => {
@@ -40,7 +39,7 @@ describe('renderAskMarkdown', () => {
     expect(
       renderAskMarkdown({
         ...entry,
-        ask: { ...entry.ask, outcome: null },
+        matter: { ...entry.matter, outcome: null },
         todos: [],
         questions: [],
       })
@@ -50,7 +49,7 @@ describe('renderAskMarkdown', () => {
   test('keeps inline fields as text and preserves the outcome Markdown', () => {
     const markdown = renderAskMarkdown({
       ...entry,
-      ask: { ...entry.ask, title: '<script>\n# title', outcome: '**Ready**' },
+      matter: { ...entry.matter, title: '<script>\n# title', outcome: '**Ready**' },
       todos: [],
       questions: [
         {
@@ -73,15 +72,15 @@ function handler(device: UpgradeIdentity | null = { deviceId: 'paired', kind: 'h
   const calls: { input: unknown; caller: OperationCaller }[] = [];
   const registry = createOperationRegistry([
     defineOperation({
-      name: 'neo.ask.read',
+      name: 'neo.matter.read',
       description: 'Read a card',
-      inputSchema: z.object({ askId: z.string() }),
+      inputSchema: z.object({ matterId: z.string() }),
       resultSchema: z.unknown(),
       policy: { safetyClass: 'read', roles: ['neo'] },
       async execute(input, caller) {
         calls.push({ input, caller });
-        if (input.askId === 'broken') throw new Error('Storage failed');
-        return input.askId === 'missing'
+        if (input.matterId === 'broken') throw new Error('Storage failed');
+        return input.matterId === 'missing'
           ? { ok: false, reason: 'not_found: no such ask.' }
           : { ok: true, entry };
       },
@@ -104,7 +103,7 @@ describe('createAskMarkdownHandler', () => {
     expect(authenticate).toHaveBeenCalledWith(req, '127.0.0.1');
     expect(calls).toEqual([
       {
-        input: { askId: 'card one' },
+        input: { matterId: 'card one' },
         caller: {
           source: 'rpc',
           principal: 'local',

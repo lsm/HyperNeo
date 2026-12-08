@@ -18,12 +18,13 @@
     "liveQuery.unsubscribe",
     "message.send",
     "models.list",
-    "neo.ask.doneTodos",
-    "neo.ask.read",
-    "neo.ask.settle",
     "neo.changed",
     "neo.conversation.asks.read",
     "neo.conversation.image.read",
+    "neo.matter.doneTodos",
+    "neo.matter.read",
+    "neo.matter.search",
+    "neo.matter.settle",
     "neo.message.send",
     "neo.open",
     "neo.preferences.set",
@@ -61,5 +62,5 @@
     "state.settings",
     "voice.stream.text"
   ],
-  "sourceEvidence": "Owner-reported release/archive timing for phone app 0.5.0 (6); no retained upload receipt. The installed binary-to-source association is not proven."
+  "sourceEvidence": "Historical phone inventory with matter methods verified at efe7f3135f5b1c17a8f1895a55f763018de9d31a."
 }

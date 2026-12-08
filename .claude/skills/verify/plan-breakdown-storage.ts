@@ -58,8 +58,8 @@ async function withDaemon<T>(
       app.db,
       async () => {
         const { entry } = await hub.request<{ entry: { todos: NeoTodo[] } }>('operation.invoke', {
-          name: 'neo.ask.read',
-          input: { askId },
+          name: 'neo.matter.read',
+          input: { matterId: askId },
         });
         return entry.todos;
       },

@@ -189,7 +189,7 @@ describe('neo.todo.add repo', () => {
   });
 });
 
-describe('neo.ask.propose repo', () => {
+describe('neo.matter.propose repo', () => {
   test.each(['send', 'bind'] as const)(
     'resolves repository remotes before accepting a %s target',
     async (verb) => {
@@ -220,7 +220,7 @@ describe('neo.ask.propose repo', () => {
         () => null,
         undefined,
         { gateway: gatewayFor(db), changed: () => {} }
-      ).find((op) => op.name === 'neo.ask.propose')!;
+      ).find((op) => op.name === 'neo.matter.propose')!;
       try {
         const input = open.inputSchema.parse({
           title: 'Repository worker',
@@ -276,7 +276,7 @@ describe('neo.ask.propose repo', () => {
       () => null,
       undefined,
       { gateway: gatewayFor(db), changed: () => {} }
-    ).find((op) => op.name === 'neo.ask.propose')!;
+    ).find((op) => op.name === 'neo.matter.propose')!;
     const receipt = (await open.execute(
       open.inputSchema.parse({
         title: 'Fix login',
@@ -285,8 +285,8 @@ describe('neo.ask.propose repo', () => {
         todos: [{ ...draft, named: { repository: 'lsm/HyperNeo' } }],
       }),
       { source: 'mcp', sessionId: 'neo', role: 'neo' }
-    )) as { ok: true; ask: { id: string } };
-    expect(askRepo(db, receipt.ask.id)).toBeNull();
+    )) as { ok: true; matter: { id: string } };
+    expect(askRepo(db, receipt.matter.id)).toBeNull();
     db.close();
   });
 });
@@ -342,7 +342,7 @@ describe('repository steps on one card', () => {
         undefined,
         { gateway: gatewayFor(db), changed: () => {} }
       ),
-      'neo.ask.propose'
+      'neo.matter.propose'
     );
     const open = <T extends { title: string }>(input: T) => {
       historicalAsk(store, 'neo', input.title);
@@ -374,18 +374,18 @@ describe('repository steps on one card', () => {
         request: 'Keep the approved plan together',
         todos: [pr('HyperNeo', 1), { ...pr('ops', 2), after: [0] }],
       });
-      expect(result.ask.status).toBe('open');
-      expect(store.listChildMatters(result.ask.id)).toEqual([]);
-      const steps = store.listTodos(result.ask.id);
+      expect(result.matter.status).toBe('open');
+      expect(store.listChildMatters(result.matter.id)).toEqual([]);
+      const steps = store.listTodos(result.matter.id);
       expect(steps.map((todo) => recordedRepo(db, todo.id))).toEqual([
         'github.com/lsm/hyperneo',
         'github.com/lsm/ops',
       ]);
       expect(steps[1].dependsOn).toEqual([steps[0].id]);
-      const extra = await add({ askId: result.ask.id, ...pr('web', 3) });
-      expect(extra.todo.askId).toBe(result.ask.id);
-      expect(store.getMatter(result.ask.id)?.status).toBe('open');
-      expect(store.listChildMatters(result.ask.id)).toEqual([]);
+      const extra = await add({ askId: result.matter.id, ...pr('web', 3) });
+      expect(extra.todo.askId).toBe(result.matter.id);
+      expect(store.getMatter(result.matter.id)?.status).toBe('open');
+      expect(store.listChildMatters(result.matter.id)).toEqual([]);
     } finally {
       db.close();
     }
@@ -402,13 +402,13 @@ describe('repository steps on one card', () => {
       };
       const first = await open(input);
       const again = await open(input);
-      expect(again.ask.id).toBe(first.ask.id);
-      expect(store.listTodos(first.ask.id).map((todo) => recordedRepo(db, todo.id))).toEqual([
+      expect(again.matter.id).toBe(first.matter.id);
+      expect(store.listTodos(first.matter.id).map((todo) => recordedRepo(db, todo.id))).toEqual([
         'github.com/lsm/hyperneo',
         'github.com/lsm/ops',
       ]);
-      expect(store.listChildMatters(first.ask.id)).toEqual([]);
-      expect(store.getMatter(first.ask.id)?.status).toBe('open');
+      expect(store.listChildMatters(first.matter.id)).toEqual([]);
+      expect(store.getMatter(first.matter.id)?.status).toBe('open');
     } finally {
       db.close();
     }
@@ -424,24 +424,24 @@ describe('repository steps on one card', () => {
         todos: [pr('HyperNeo', 1)],
       });
       const child = store.openMatter({
-        ...original.ask,
+        ...original.matter,
         id: 'legacy-child',
-        parentId: original.ask.id,
+        parentId: original.matter.id,
         title: 'Historical child',
       });
       const existing = store.addTodo('legacy', child.id, pr('ops', 2), 2, 'github.com/lsm/ops');
-      store.settleMatter(original.ask, 'done', 'Historical settlement', 3);
-      const parentTodos = store.listTodos(original.ask.id);
+      store.settleMatter(original.matter, 'done', 'Historical settlement', 3);
+      const parentTodos = store.listTodos(original.matter.id);
       const added = await add({ askId: child.id, ...pr('web', 3) });
       expect(added.todo.askId).toBe(child.id);
       expect(store.getMatter(child.id)).toMatchObject({
-        parentId: original.ask.id,
+        parentId: original.matter.id,
         status: 'open',
       });
-      expect(store.listChildMatters(original.ask.id).map((ask) => ask.id)).toEqual([child.id]);
+      expect(store.listChildMatters(original.matter.id).map((ask) => ask.id)).toEqual([child.id]);
       expect(store.listChildMatters(child.id)).toEqual([]);
       expect(store.getTodo(existing.id)).toEqual(existing);
-      expect(store.listTodos(original.ask.id)).toEqual(parentTodos);
+      expect(store.listTodos(original.matter.id)).toEqual(parentTodos);
     } finally {
       db.close();
     }

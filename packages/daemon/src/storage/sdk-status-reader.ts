@@ -52,7 +52,7 @@ export type WorkSearchArgs = {
   kinds?: readonly WorkChatKind[];
 };
 export type CardSearchArgs = {
-  cardQuery: { query: string; cursor?: string; limit?: number; includeStandalone: boolean };
+  cardQuery: { query: string; cursor?: string; limit?: number };
 };
 export type CodexApprovalReview = { id: string; rolloutPath: string };
 

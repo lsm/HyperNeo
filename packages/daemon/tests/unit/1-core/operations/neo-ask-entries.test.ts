@@ -500,7 +500,7 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
     });
   });
 
-  test('neo.ask.read returns an exact card and refuses missing or denied reads', async () => {
+  test('neo.matter.read returns an exact card and refuses missing or denied reads', async () => {
     const { store } = seed(['doing', 'done']);
     let allowed = true;
     const [op] = createNeoMatterReadOperations(
@@ -509,9 +509,11 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
       (caller) => (allowed ? { value: caller } : { reason: { ok: false, reason: 'denied' } }),
       async (todos) => [...todos]
     );
-    const read = (askId: string) => op.execute(op.inputSchema.parse({ askId }), { source: 'rpc' });
-    const result = await read('ask');
-    expect(result).toMatchObject({ ok: true, entry: { ask: { id: 'ask' }, doneCount: 1 } });
+    type Read = { ok: true; entry: { todos: NeoTodo[] } } | { ok: false; reason: string };
+    const read = (matterId: string) =>
+      op.execute(op.inputSchema.parse({ matterId }), { source: 'rpc' });
+    const result = (await read('ask')) as Read;
+    expect(result).toMatchObject({ ok: true, entry: { matter: { id: 'ask' }, doneCount: 1 } });
     if (!result.ok) throw new Error(result.reason);
     expect(result.entry.todos.map((todo) => [todo.id, todo.state])).toEqual([
       ['t0', 'doing'],
@@ -522,7 +524,7 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
     expect(await read('ask')).toEqual({ ok: false, reason: 'denied' });
   });
 
-  test('neo.ask.read gives an agent one line per todo and neo.todo.read gives one todo in full', async () => {
+  test('neo.matter.read gives an agent one line per todo and neo.todo.read gives one todo in full', async () => {
     const { store, sessions } = seed(['doing', 'todo']);
     sessions.create('t0', {
       verb: 'start',
@@ -544,13 +546,16 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
     const mcp = { source: 'mcp' as const, sessionId: 'neo', role: 'neo' as const };
     const [askRead] = createNeoMatterReadOperations(store, () => [], admit, project);
     type Read = { ok: true; entry: { todos: object[] } } | { ok: false; reason: string };
-    const agent = (await askRead.execute(askRead.inputSchema.parse({ askId: 'ask' }), mcp)) as Read;
-    expect(agent).toMatchObject({ ok: true, entry: { ask: { id: 'ask' } } });
+    const agent = (await askRead.execute(
+      askRead.inputSchema.parse({ matterId: 'ask' }),
+      mcp
+    )) as Read;
+    expect(agent).toMatchObject({ ok: true, entry: { matter: { id: 'ask' } } });
     expect(agent.ok && agent.entry.todos).toEqual([
       { id: 't0', title: 'T0', state: 'doing' },
       { id: 't1', title: 'T1', state: 'todo' },
     ]);
-    const human = (await askRead.execute(askRead.inputSchema.parse({ askId: 'ask' }), {
+    const human = (await askRead.execute(askRead.inputSchema.parse({ matterId: 'ask' }), {
       source: 'rpc',
     })) as Read;
     expect(human.ok && human.entry.todos[0]).toMatchObject({ instruction: 'Build the parser' });
@@ -579,7 +584,7 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
     });
   });
 
-  test('neo.ask.doneTodos pages the done todos in list order', async () => {
+  test('neo.matter.doneTodos pages the done todos in list order', async () => {
     const { store, sessions } = seed(['done', 'done', 'doing', 'done', 'done']);
     let projections = 0;
     let projectionError: Error | undefined;
@@ -603,7 +608,7 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
         sessionId: 'neo',
         role: 'neo',
       })) as Page;
-    const first = await read({ askId: 'ask', limit: 3 });
+    const first = await read({ matterId: 'ask', limit: 3 });
     expect(first).toMatchObject({ ok: true, doneCount: 4, nextOffset: 3 });
     expect(first.ok && first.todos.every((todo) => todo.title.startsWith('Projected '))).toBe(true);
     expect(first.ok && first.todos.map((todo) => [todo.id, todo.status])).toEqual([
@@ -611,16 +616,16 @@ describe('projectNeoMatterEntries todo order and done todos', () => {
       ['t1', 'Done'],
       ['t3', 'Done'],
     ]);
-    const second = await read({ askId: 'ask', offset: 3, limit: 3 });
+    const second = await read({ matterId: 'ask', offset: 3, limit: 3 });
     expect(second).toMatchObject({ ok: true, doneCount: 4, nextOffset: null });
     expect(second.ok && second.todos.map((todo) => todo.id)).toEqual(['t4']);
-    expect(await read({ askId: 'missing' })).toEqual({
+    expect(await read({ matterId: 'missing' })).toEqual({
       ok: false,
       reason: 'not_found: no such ask.',
     });
     expect(projections).toBe(2);
     projectionError = new Error('projection failed');
-    await expect(read({ askId: 'ask' })).rejects.toBe(projectionError);
+    await expect(read({ matterId: 'ask' })).rejects.toBe(projectionError);
   });
 });
 

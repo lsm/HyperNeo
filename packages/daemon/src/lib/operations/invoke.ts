@@ -42,7 +42,6 @@ function suggestOperationNames(
   const enabled = caller?.role === 'neo' ? enabledOperationPacks(registry) : [];
   const requestedSegments = name.split('.');
   return registry.entries
-    .filter((entry) => isOperationSourceAdmitted(entry, caller))
     .filter(
       (entry) => !caller || caller.role !== 'neo' || isOperationAdmitted(entry, caller, enabled)
     )
@@ -140,8 +139,6 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
   agent: new Set(),
   relay: new Set([
     'neo.snapshot',
-    'neo.ask.read',
-    'neo.ask.history',
     'neo.matter.read',
     'neo.matter.history',
     'neo.publication.read',
@@ -174,13 +171,6 @@ function isDeviceAdmitted(operation: OperationDefinition, caller: OperationCalle
   return !kind || kind === 'human' || DEVICE_OPERATIONS[kind]?.has(operation.name) === true;
 }
 
-export function isOperationSourceAdmitted(
-  operation: OperationDefinition,
-  caller?: OperationCaller
-): boolean {
-  return !caller || caller.source === 'rpc' || !operation.rpcOnly;
-}
-
 export function isOperationAdmitted(
   operation: OperationDefinition,
   caller: OperationCaller,
@@ -193,7 +183,6 @@ export function isOperationAdmitted(
       (!policy?.roles || policy.roles.includes('neo')) &&
       (!operation.pack || enabledPacks.includes(operation.pack.id)));
   return (
-    isOperationSourceAdmitted(operation, caller) &&
     (caller.profile !== 'desktop' || DESKTOP_OPERATIONS.has(operation.name)) &&
     neoAdmitted &&
     (caller.role !== 'goal_round' || policy?.roles?.includes('goal_round') === true) &&
