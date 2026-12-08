@@ -14,7 +14,9 @@ Each connection must advertise `schedule` in `markKinds`. Advance the browser
 clock past 30 seconds; the open schedule view issues no list read. Pause a
 schedule for the other target through RPC and wait for the real mark; the open
 view stays unchanged and makes no list read. Pause the current target's
-schedule through RPC; the view makes one list read and shows Resume.
+schedule through RPC; the view makes one list read and shows Resume. The
+session panel checks a target with a daemon field, which the list selects by
+adapter and session ID.
 
 The checker saves the observed reads and marks in `evidence/schedule-activity-web.json`
 and screenshots of both views. Follow the shared cleanup instructions.

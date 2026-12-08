@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter, once } from 'node:events';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -28,6 +29,16 @@ const browser = await chromium.launch({
 });
 const observed = [];
 try {
+  const session = surfaces.find((surface) => surface.name === 'session');
+  const daemon = 'synthetic-schedule-daemon';
+  const created = rpc('schedule.session.create', {
+    target: { adapter: 'hyperneo', id: session.sessionId, daemon },
+    cadence: { kind: 'every', everyMs: 3_600_000 },
+    note: 'Daemon-qualified reminder',
+  });
+  assert(created.ok);
+  session.scheduleId = created.schedule.id;
+
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
   const name = 'Synthetic schedule activity browser';
   const pair = rpc('device.pair.create', { kind: 'human', name });
@@ -45,9 +56,8 @@ try {
     await page.clock.install();
     const reads = [];
     const marks = [];
+    const activity = new EventEmitter();
     let capabilities;
-    let resolveCapabilities;
-    const activityReady = new Promise((resolve) => { resolveCapabilities = resolve; });
     page.on('websocket', (socket) => {
       socket.on('framesent', ({ payload }) => {
         const { data } = JSON.parse(String(payload));
@@ -57,7 +67,7 @@ try {
         const { data } = JSON.parse(String(payload));
         if (data?.markKinds) {
           capabilities = data.markKinds;
-          resolveCapabilities();
+          activity.emit('capabilities');
         }
         if (data?.marks) marks.push(...data.marks);
       });
@@ -72,7 +82,7 @@ try {
     const strip = page.locator(`[data-session-schedules="${surface.sessionId}"]`);
     const row = strip.locator(`[data-schedule="${surface.scheduleId}"]`);
     await row.getByRole('button', { name: 'Pause', exact: true }).waitFor();
-    await Promise.race([activityReady, page.waitForEvent('close', { timeout: 10000 })]);
+    if (!capabilities) await once(activity, 'capabilities', { signal: AbortSignal.timeout(10000) });
     assert(capabilities.includes('schedule'));
 
     const result = { surface: surface.name, capabilities, reads, marks };
@@ -102,7 +112,12 @@ try {
     assert.equal(result.unrelatedReads, 0, `${surface.name} refreshed on another target's mark`);
     assert(await row.getByRole('button', { name: 'Pause', exact: true }).isVisible());
 
+    const matching = waitForMark(surface.scheduleId);
     assert(rpc('schedule.session.pause', { scheduleId: surface.scheduleId }).ok);
+    await matching;
+    if (surface === session) {
+      assert(marks.some((mark) => mark.scheduleId === surface.scheduleId && mark.target.daemon === daemon));
+    }
     await row.getByRole('button', { name: 'Resume', exact: true }).waitFor();
     result.matchingReads = reads.length - initialReads;
     assert.equal(result.matchingReads, 1, `${surface.name} did not refresh exactly once`);
