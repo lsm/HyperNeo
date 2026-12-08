@@ -15,8 +15,8 @@ The daemon prefers a live, unarchived helper with the current brief. It skips
 helpers pinned by Remote Control and compacted or failed helpers. A replacement
 starts under a distinct relay name and retires the old helper once it can receive
 requests. For wake, the daemon checks its Desktop process estimate before
-opening a helper. Idle shutoff, archive, and reopen let Desktop try the helper
-open directly and report a refusal if it cannot start. Read-only selection check:
+opening a helper. Archive and reopen let Desktop try the helper open directly and report a
+refusal if it cannot start. Read-only selection check:
 
 ```bash
 bun .claude/skills/verify/claude-desktop-helper-pick.ts [sessionsDir]
@@ -44,26 +44,21 @@ any helper request:
 
 Expect `session_unavailable` for both sessions and both operation names listed.
 
-## Idle workers lose Remote Control again
+## Existing Remote Control links stay on
 
-Every five minutes the daemon runs `claude-remote-control-idle-off`: a worker
-HyperNeo started, idle in Desktop, with Remote Control on and no activity,
-Desktop focus or Open for 30 minutes gets a request from the Claude Desktop helper to turn it
-off, so Desktop can pause it. Sessions HyperNeo did not start and the helpers
-are never touched. A local Neo publication protects its linked worker for
-60 minutes. An open source card protects it until the card closes or reaches
-two hours. The [link protection journey](claude-desktop-link-protection.md)
-invokes the sweep once on an isolated daemon. The timer stays off under
-`NODE_ENV=test`. The unit proof is the `idle for half an hour` and `just opened` cases in
-`tests/unit/1-core/drivers/claude-remote-control.test.ts`.
+An idle worker keeps its Remote Control link. If Desktop refuses to archive a
+worker with an active Remote Control client, the helper reports the archive
+result and the daemon returns `not_delivered` when Desktop leaves it open.
+The [wake recovery journey](claude-desktop-wake-recovery.md) checks that the
+archive refusal leaves Remote Control on without an off request.
 
 ## Remote Control frees a Desktop slot first
 
 `claude-remote-control-ensure` plans a slot before it wakes a target Desktop
 does not run. Desktop runs at most `max(6, floor(RAM / 3 GiB))` sessions and
 only pauses idle ones without Remote Control. When every slot is held, the
-plan archives a released HyperNeo worker, else turns Remote Control off on the
-longest-idle HyperNeo worker not seen for ten minutes, else returns `connecting`.
+plan archives a released HyperNeo worker if one is eligible. Otherwise the
+request returns `connecting` and existing links stay on.
 Sessions the human named, opened or started
 are never picked. Read-only plan against this Mac (DB opened read-only; the
 optional third argument lowers the cap to see the refusal):
@@ -73,7 +68,7 @@ bun .claude/skills/verify/claude-desktop-slot-plan.ts \
   "$HOME/Library/Application Support/Claude/claude-code-sessions" <daemon.db> [cap]
 ```
 
-Expect `plan=room`, `plan=free` with its archive or Remote Control actions, or
+Expect `plan=room`, `plan=free` with its archive actions, or
 `plan=blocked` with the holders. The unit proof is `when Claude Desktop has no
 free slot` in `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 

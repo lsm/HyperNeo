@@ -23,6 +23,10 @@ process and old bridge ID. Expect `work.status` to report the last `on` state
 without a URL. Follow again and expect two native reads, one switch and only
 the newly appended bridge URL.
 
+Have Desktop refuse an archive because the worker still has a Remote Control
+client. Expect one archive refusal, a `not_delivered` RPC result, zero
+simulated approval requests, and the existing link still on.
+
 Inspect `proof.log`, `run-status.json` and `native-events.jsonl` for the
 operation results. The [replacement journey](claude-desktop-helper-replacement.md)
 checks archive and reopen through the same helper. The fixture simulates native

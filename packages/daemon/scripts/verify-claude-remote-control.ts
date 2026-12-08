@@ -121,7 +121,7 @@ for (const name of ['connecting', 'refused'] as const) {
 }
 assert.deepEqual(switches, ['accepted', 'refused']);
 const record = { ...target, cliSessionId: 'probe', isArchived: false, lastActivityAt: 0 };
-const plan = planClaudeRemoteControl(target, [record], [], [], new Map(), new Map(), 0);
+const plan = planClaudeRemoteControl(target, [record], [], [], new Map(), 0);
 assert.deepEqual(plan, { freeSlots: [], wake: true });
 assert.deepEqual(nextClaudeRemoteControlStep('off', 'accepted', 2), { state: 'connecting' });
 console.log(
@@ -261,6 +261,17 @@ console.log(
   })
 );
 
+const holder = {
+  sessionId: 'local_slot-holder',
+  cliSessionId: 'slot-holder',
+  title: 'Worker with an open Remote Control link',
+  remoteControlUserEnabled: true,
+  bridgeSessionIds: ['session_ProbeSlotHolder'],
+  lastActivityAt: 0,
+  isArchived: false,
+};
+writeFileSync(join(scope, `${holder.sessionId}.json`), JSON.stringify(holder));
+
 for (const viaPeer of [false, true]) {
   for (const blocker of ['outside-turn', 'no-slot']) {
     const work = {
@@ -269,10 +280,17 @@ for (const viaPeer of [false, true]) {
       pid: 2,
       name: target.title,
     } as const;
-    const held = { sessionId: 'unmanaged', owner: 'desktop', status: 'waiting', pid: 3 } as const;
+    const held = {
+      sessionId: holder.cliSessionId,
+      owner: 'desktop',
+      status: 'idle',
+      pid: 3,
+    } as const;
     const localDeps: ClaudeDesktopAdapterDeps = {
       ...ensureDeps,
       processCap: 2,
+      now: () => 60 * 60_000,
+      slotWorkers: async () => [{ id: holder.sessionId, released: false, named: false }],
       liveSessions: async () => [
         ...live,
         ...(outside ? [{ ...work, owner: 'cli' as const }] : []),
@@ -281,6 +299,7 @@ for (const viaPeer of [false, true]) {
       ],
       sendInbox: async (id, message) => {
         assert.equal(id, helper.cliSessionId);
+        assert(!blocked, 'A full Desktop must leave the existing Remote Control link alone');
         if (message.includes('<native_forward_request>')) {
           assert(!outside && !blocked && !woke);
           woke = true;

@@ -54,8 +54,8 @@ route. `work.status` starts with unknown state and reports on after the ensure.
 Status and work delivery never expose a bridge URL in the prepared adapter.
 The proof creates no Desktop sessions or provider turns. It also checks that
 local and attached workers stay `connecting` when blocked by an outside turn or
-a full process estimate, then recover with one wake and one read after the
-block clears.
+an idle linked worker that fills the process estimate. Expect zero helper
+requests while blocked, then one wake and one read after the block clears.
 
 ## Exercise the checked Open action in Chromium
 

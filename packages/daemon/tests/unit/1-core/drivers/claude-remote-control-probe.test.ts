@@ -104,35 +104,23 @@ describe('planClaudeRemoteControl', () => {
   const outside = { ...desktop, owner: 'cli' } as const;
   const optOut = { ...record, remoteControlUserEnabled: false };
 
-  test('honors an opt-out unless the idle sweep turned the switch off', () => {
-    expect(planClaudeRemoteControl(target, [optOut], [], [], new Map(), new Map(), 0)).toEqual({
+  test('honors a user opt-out', () => {
+    expect(planClaudeRemoteControl(target, [optOut], [], [], new Map(), 0)).toEqual({
       state: 'off',
     });
-    expect(
-      planClaudeRemoteControl(
-        target,
-        [optOut],
-        [],
-        [],
-        new Map(),
-        new Map([[target.sessionId, 0]]),
-        0
-      )
-    ).toEqual({ freeSlots: [], wake: true });
   });
 
   test('waits for an outside turn or blocked slots and reads an owned target without a wake', () => {
-    expect(
-      planClaudeRemoteControl(target, [record], [outside], [], new Map(), new Map(), 0)
-    ).toEqual({
+    expect(planClaudeRemoteControl(target, [record], [outside], [], new Map(), 0)).toEqual({
       state: 'connecting',
     });
-    expect(planClaudeRemoteControl(target, [record], [], [], new Map(), new Map(), 0, 1)).toEqual({
+    expect(planClaudeRemoteControl(target, [record], [], [], new Map(), 0, 1)).toEqual({
       state: 'connecting',
     });
-    expect(
-      planClaudeRemoteControl(target, [record], [desktop], [], new Map(), new Map(), 0)
-    ).toEqual({ freeSlots: [], wake: false });
+    expect(planClaudeRemoteControl(target, [record], [desktop], [], new Map(), 0)).toEqual({
+      freeSlots: [],
+      wake: false,
+    });
   });
 });
 

@@ -29,13 +29,6 @@ function recordHold(holds: Map<string, number>, input: Input, now: number): Resu
   return { ok: true };
 }
 
-export async function isClaudeDesktopLinkProtected(gateway: DbGateway, id: string, now: number) {
-  return (
-    (holdsByGateway.get(gateway)?.get(id) ?? 0) > now ||
-    gateway.call(workStartedSessionReads, 'linkedClaudeSession', id, now)
-  );
-}
-
 export function createClaudeDesktopLinkHoldOperation(gateway: DbGateway) {
   const holds = holdsByGateway.get(gateway) ?? new Map<string, number>();
   holdsByGateway.set(gateway, holds);
