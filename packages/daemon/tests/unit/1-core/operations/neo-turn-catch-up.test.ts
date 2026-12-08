@@ -97,7 +97,7 @@ describe('planTurnCatchUp', () => {
   });
 });
 
-describe('openWorkerRefs', () => {
+describe('catchUpWorkerRefs', () => {
   test('lists each worker of an unfinished todo on an open ask, once', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
@@ -137,8 +137,15 @@ describe('openWorkerRefs', () => {
     db.prepare(
       `INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at) VALUES ('f', ?, ?, 5)`
     ).run(JSON.stringify({ verb: 'adopt', ref: bound, boundAt: 5 }), JSON.stringify(bound));
-    expect(new WorkDeliveryInputRepository(db).openWorkerRefs()).toEqual([
+    const delivery = new WorkDeliveryInputRepository(db);
+    expect(delivery.catchUpWorkerRefs(2)).toEqual([
       { ref: bound, lastActivityAt: null },
+      { ref, lastActivityAt: 9 },
+    ]);
+    expect(delivery.catchUpWorkerRefs(1)).toEqual([
+      { ref: bound, lastActivityAt: null },
+      { ref: { adapter: 'hyperneo', id: 'done' }, lastActivityAt: 1 },
+      { ref: { adapter: 'hyperneo', id: 'removed' }, lastActivityAt: 1 },
       { ref, lastActivityAt: 9 },
     ]);
     db.close();
@@ -161,7 +168,7 @@ describe('openWorkerRefs', () => {
       JSON.stringify({ verb: 'send', ref: rejected }),
       JSON.stringify({ failure: 'not_delivered: lost', clientMessageId: 'client-a' })
     );
-    expect(new WorkDeliveryInputRepository(db).openWorkerRefs()).toEqual([
+    expect(new WorkDeliveryInputRepository(db).catchUpWorkerRefs(2)).toEqual([
       { ref: rejected, lastActivityAt: null },
     ]);
     db.close();
