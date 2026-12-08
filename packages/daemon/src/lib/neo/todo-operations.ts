@@ -61,6 +61,7 @@ import {
 } from './todo-dependencies.ts';
 import { isNeoTodoStartable, neoTodoFailed } from './todo-runner.ts';
 import { NEO_TODO_HOLD_RELEASED, neoTodoCovered } from './todo-state.ts';
+import { TodoEstimate } from './todo-work.ts';
 
 type Rejection = { ok: false; reason: string };
 type Gate<T> = { value: T } | { reason: Rejection };
@@ -80,6 +81,7 @@ export const TodoCheck = z.object({
 type Ran = Promise<{ ok: true; todo: NeoTodo; records?: string[] } | Rejection>;
 
 export interface NeoTodoControls {
+  enabledPacks?(): readonly NeoPack[];
   userFolder?: string;
   desktopModels?(): readonly FallbackModelEntry[];
   resolveTarget(
@@ -121,8 +123,10 @@ const TodoDraft = z.object({
       message:
         'Only the daemon records worker requests, when a session messages Neo. Leave requestFrom out of named.',
     })
+    .refine((named) => !('workEstimate' in named), { message: 'Pass estimate as a todo field.' })
     .nullable()
     .default(null),
+  estimate: TodoEstimate.optional(),
   priority: TodoPriority.default('normal'),
   producesFollowUp: z
     .boolean()
@@ -379,6 +383,7 @@ const Edit = z.object({
     .max(20)
     .optional()
     .describe('Replace the todo ids this todo waits for; [] lets it run alongside the others.'),
+  estimate: z.never({ error: 'estimate is fixed when the todo is added.' }).optional(),
 });
 type EditPlan = Omit<z.infer<typeof Edit>, 'hold' | 'wait'> & {
   hold?: string | null;
@@ -498,6 +503,7 @@ export const NeoTodoSchema = z.object({
   check: TodoCheck.nullable(),
   instruction: z.string().nullable(),
   named: z.record(z.string(), z.unknown()).nullable(),
+  estimate: TodoEstimate.optional(),
   state: z.enum(['todo', 'doing', 'blocked', 'done', 'removed']),
   reason: z.string().nullable(),
   blockedReason: z.string().nullable(),

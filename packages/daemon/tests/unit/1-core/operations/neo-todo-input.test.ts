@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { afterEach, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -47,7 +48,7 @@ function fixture() {
   );
   const call = async (name: string, input: unknown) => {
     const op = ops.find((op) => op.name === name)!;
-    return (await op.execute(op.inputSchema.parse(input), {
+    return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), {
       source: 'mcp',
       role: 'neo',
       sessionId: 'neo',

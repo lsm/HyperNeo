@@ -13,6 +13,7 @@ import { neoUserFolder } from './folder.ts';
 import { type NeoInputReads, resolveNeoInputMatter } from './input-matter.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
+import { neoTodoWorkRefusal } from './todo-work.ts';
 import type {
   NeoTodoControls,
   NeoTodoDraftSchema,
@@ -164,6 +165,19 @@ export function wireNeoTodoAdd(
   const add = (superpipe({})('neo.todo.add-through-writer') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
+      (input: AddInput, caller: OperationCaller) => {
+        const reason =
+          caller.source === 'internal' &&
+          input.estimate === undefined &&
+          input.named?.workKind === undefined
+            ? null
+            : neoTodoWorkRefusal(input, controls.enabledPacks?.() ?? packs());
+        return reason ? { reason: { ok: false as const, reason } } : { value: input };
+      },
+      ['input', 'caller'],
+      'result:outcome'
+    )
+    .pipe(
       (input: AddInput, caller: OperationCaller) =>
         resolveNeoInputMatter(
           store,
@@ -172,7 +186,7 @@ export function wireNeoTodoAdd(
           { ...input, matterId: input.askId, statesSourcePlan: true },
           input.title
         ),
-      ['input', 'caller'],
+      ['outcome', 'caller'],
       'binding'
     )
     .pipe(

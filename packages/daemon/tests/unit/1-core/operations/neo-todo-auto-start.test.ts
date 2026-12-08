@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoTodoLimits } from '@hyperneo/shared/types/settings';
@@ -121,7 +122,7 @@ function setup(
         request: draft.request,
         createdAt: 1,
       });
-    return (await op.execute(op.inputSchema.parse(input), caller)) as {
+    return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), caller)) as {
       ok: boolean;
       reason?: string;
       todo: NeoTodo;

@@ -28542,6 +28542,66 @@
                     "doneWhen": {
                       "type": "string"
                     },
+                    "estimate": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "files": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "testLines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "files",
+                            "lines",
+                            "testLines",
+                            "by"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "steps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "steps",
+                            "by"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
                     "evidence": {
                       "type": [
                         "string",
@@ -29867,6 +29927,66 @@
                           "doneWhen": {
                             "type": "string"
                           },
+                          "estimate": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "by": {
+                                    "enum": [
+                                      "design",
+                                      "neo"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "files": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "lines": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "testLines": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "files",
+                                  "lines",
+                                  "testLines",
+                                  "by"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "by": {
+                                    "enum": [
+                                      "design",
+                                      "neo"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "steps": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "steps",
+                                  "by"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
                           "evidence": {
                             "type": [
                               "string",
@@ -30534,6 +30654,66 @@
                     "doneWhen": {
                       "type": "string"
                     },
+                    "estimate": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "files": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "testLines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "files",
+                            "lines",
+                            "testLines",
+                            "by"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "steps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "steps",
+                            "by"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
                     "evidence": {
                       "type": [
                         "string",
@@ -30886,6 +31066,66 @@
                     "kind"
                   ],
                   "type": "object"
+                },
+                "estimate": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "by": {
+                          "enum": [
+                            "design",
+                            "neo"
+                          ],
+                          "type": "string"
+                        },
+                        "files": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "lines": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "testLines": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "files",
+                        "lines",
+                        "testLines",
+                        "by"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "by": {
+                          "enum": [
+                            "design",
+                            "neo"
+                          ],
+                          "type": "string"
+                        },
+                        "steps": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "steps",
+                        "by"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 },
                 "instruction": {
                   "minLength": 1,
@@ -31559,6 +31799,66 @@
                     },
                     "doneWhen": {
                       "type": "string"
+                    },
+                    "estimate": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "files": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "testLines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "files",
+                            "lines",
+                            "testLines",
+                            "by"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "steps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "steps",
+                            "by"
+                          ],
+                          "type": "object"
+                        }
+                      ]
                     },
                     "evidence": {
                       "type": [
@@ -32857,6 +33157,66 @@
                             "doneWhen": {
                               "type": "string"
                             },
+                            "estimate": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "by": {
+                                      "enum": [
+                                        "design",
+                                        "neo"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "files": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "lines": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "testLines": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "files",
+                                    "lines",
+                                    "testLines",
+                                    "by"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "by": {
+                                      "enum": [
+                                        "design",
+                                        "neo"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "steps": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "steps",
+                                    "by"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
                             "evidence": {
                               "type": [
                                 "string",
@@ -33683,6 +34043,66 @@
                     "doneWhen": {
                       "type": "string"
                     },
+                    "estimate": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "files": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "testLines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "files",
+                            "lines",
+                            "testLines",
+                            "by"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "steps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "steps",
+                            "by"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
                     "evidence": {
                       "type": [
                         "string",
@@ -34290,6 +34710,66 @@
                     },
                     "doneWhen": {
                       "type": "string"
+                    },
+                    "estimate": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "files": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "testLines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "files",
+                            "lines",
+                            "testLines",
+                            "by"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "steps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "steps",
+                            "by"
+                          ],
+                          "type": "object"
+                        }
+                      ]
                     },
                     "evidence": {
                       "type": [
@@ -37663,6 +38143,66 @@
                           },
                           "doneWhen": {
                             "type": "string"
+                          },
+                          "estimate": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "by": {
+                                    "enum": [
+                                      "design",
+                                      "neo"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "files": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "lines": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "testLines": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "files",
+                                  "lines",
+                                  "testLines",
+                                  "by"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "by": {
+                                    "enum": [
+                                      "design",
+                                      "neo"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "steps": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "steps",
+                                  "by"
+                                ],
+                                "type": "object"
+                              }
+                            ]
                           },
                           "evidence": {
                             "type": [
@@ -50172,6 +50712,66 @@
                           "doneWhen": {
                             "type": "string"
                           },
+                          "estimate": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "by": {
+                                    "enum": [
+                                      "design",
+                                      "neo"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "files": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "lines": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "testLines": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "files",
+                                  "lines",
+                                  "testLines",
+                                  "by"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "by": {
+                                    "enum": [
+                                      "design",
+                                      "neo"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "steps": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "steps",
+                                  "by"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
                           "evidence": {
                             "type": [
                               "string",
@@ -50957,6 +51557,66 @@
             "minItems": 1,
             "type": "array"
           },
+          "estimate": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "design",
+                      "neo"
+                    ],
+                    "type": "string"
+                  },
+                  "files": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "lines": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "testLines": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "files",
+                  "lines",
+                  "testLines",
+                  "by"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "design",
+                      "neo"
+                    ],
+                    "type": "string"
+                  },
+                  "steps": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "steps",
+                  "by"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "input": {
             "description": "The id on the `<human-message>` tag of the human message this todo serves. The daemon picks its ask: the question or Neo message it replied to, else the ask opened for it, else its recorded follow-up binding, else a new one.",
             "minLength": 1,
@@ -51460,6 +52120,66 @@
                   "doneWhen": {
                     "type": "string"
                   },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
                   "evidence": {
                     "type": [
                       "string",
@@ -51861,6 +52581,66 @@
                   },
                   "doneWhen": {
                     "type": "string"
+                  },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "evidence": {
                     "type": [
@@ -52264,6 +53044,66 @@
                   "doneWhen": {
                     "type": "string"
                   },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
                   "evidence": {
                     "type": [
                       "string",
@@ -52587,6 +53427,9 @@
           "doneWhen": {
             "minLength": 1,
             "type": "string"
+          },
+          "estimate": {
+            "not": {}
           },
           "evidence": {
             "minLength": 1,
@@ -53020,6 +53863,66 @@
                   "doneWhen": {
                     "type": "string"
                   },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
                   "evidence": {
                     "type": [
                       "string",
@@ -53434,6 +54337,66 @@
                   },
                   "doneWhen": {
                     "type": "string"
+                  },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "evidence": {
                     "type": [
@@ -53870,6 +54833,66 @@
                   "doneWhen": {
                     "type": "string"
                   },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
                   "evidence": {
                     "type": [
                       "string",
@@ -54286,6 +55309,66 @@
                   },
                   "doneWhen": {
                     "type": "string"
+                  },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "evidence": {
                     "type": [
@@ -54706,6 +55789,66 @@
                   },
                   "doneWhen": {
                     "type": "string"
+                  },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "evidence": {
                     "type": [
@@ -55142,6 +56285,66 @@
                   },
                   "doneWhen": {
                     "type": "string"
+                  },
+                  "estimate": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "files": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "lines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "testLines": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "files",
+                          "lines",
+                          "testLines",
+                          "by"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "by": {
+                            "enum": [
+                              "design",
+                              "neo"
+                            ],
+                            "type": "string"
+                          },
+                          "steps": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "steps",
+                          "by"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "evidence": {
                     "type": [

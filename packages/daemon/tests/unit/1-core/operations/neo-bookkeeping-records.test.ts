@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -101,7 +102,7 @@ function setup() {
     }
   );
   const call = async (name: string, input: unknown) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     expect(reply.isError, reply.content[0].text).not.toBe(true);
     return JSON.parse(reply.content[0].text);
   };

@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -78,7 +79,10 @@ function setup() {
   const invoke = async (name: string, input: unknown) => {
     const op = operations.find((op) => op.name === name);
     expect(op).toBeDefined();
-    return (await op!.execute(op!.inputSchema.parse(input), caller)) as {
+    return (await op!.execute(
+      op!.inputSchema.parse(withTodoOperationWork(name, input)),
+      caller
+    )) as {
       ok: boolean;
       todo: NeoTodo;
       todos: (Omit<NeoTodo, 'askId'> & { matterId: string })[];

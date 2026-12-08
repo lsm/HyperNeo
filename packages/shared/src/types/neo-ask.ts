@@ -145,6 +145,11 @@ export type NeoPlanCheck =
       verdict?: 'pass' | 'fail';
     };
 
+export type NeoTodoEstimate = { by: 'design' | 'neo' } & (
+  | { files: number; lines: number; testLines: number }
+  | { steps: number }
+);
+
 export interface NeoTodo extends ArtifactProjection {
   worker?: WorkerIdentity | null;
   desktopApps?: NeoDesktopApp[];
@@ -156,6 +161,7 @@ export interface NeoTodo extends ArtifactProjection {
   check: NeoTodoCheck | null;
   instruction: string | null;
   named: Record<string, unknown> | null;
+  estimate?: NeoTodoEstimate;
   state: NeoTodoState;
   reason: string | null;
   blockedReason: string | null;

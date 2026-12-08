@@ -9,7 +9,8 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory .clau
 The helper owns a real daemon on an ephemeral non-8399 port, fresh HOME/data,
 a synthetic Neo session and a refusing gh executable that answers only this
 run’s PR-head, paginated-review and required-check metadata. External HTTP is
-refused; no provider, credentials, model, live GitHub or live database is used.
+refused. Its WebSocket authenticates against the isolated daemon. There is no
+provider, model, live GitHub or live database.
 Its startup observer captures the actual Neo service without replacing checks,
 retirement or operation handlers. Background jobs and coding-ledger sweeps are
 stopped; installed coding checks still run through the actual todo runner and
@@ -18,7 +19,7 @@ question sweep. The public saved-preference operation configures only this run.
 Observe real neo.todo.add check and neo.question.ask retireWhen receipts for
 {pack:"coding",kind:"pr_approved",params:{url}}. Wrong-bot or old-head approval
 leaves both open. The configured bot’s current-head approval completes the todo,
-retires the unlinked card with full-head evidence, releases its waiting todo,
+retires the matter-level card with full-head evidence, releases its waiting todo,
 and fabricates no human answer. The metadata stub appends a COMMENTED review
 after approval; the prior approval must still finish the todo and retire the card.
 The new-head case repeats with a trailing PENDING review. Neither non-decision

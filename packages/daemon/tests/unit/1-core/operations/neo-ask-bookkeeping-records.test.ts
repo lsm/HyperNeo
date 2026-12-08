@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { createTodoCheckPacks, existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -125,7 +126,7 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
         request: draft.request,
         createdAt: 1,
       });
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     if (reply.isError) throw new Error(reply.content[0].text);
     return JSON.parse(reply.content[0].text);
   };

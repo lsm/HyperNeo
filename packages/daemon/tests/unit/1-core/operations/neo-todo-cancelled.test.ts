@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import { requireAcceptedAsk } from '../../../../src/lib/neo/proposal.ts';
@@ -106,7 +107,7 @@ function setup() {
     if (name === 'neo.matter.propose')
       historicalAsk(store, 'synthetic-neo', (input as { title: string }).title);
     const op = operations.find((candidate) => candidate.name === name)!;
-    return (await op.execute(op.inputSchema.parse(input), caller)) as {
+    return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), caller)) as {
       ok: boolean;
       reason?: string;
       todo: NeoTodo;

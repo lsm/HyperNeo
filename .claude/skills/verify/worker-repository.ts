@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { CodingTodoPrRepository, createCodingTodoPolicy } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
 import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 import assert from 'node:assert/strict';
@@ -96,7 +97,7 @@ try {
   app.sessionManager.setOperationRegistryProvider(() => registry);
   const handler = createOperationMcpHandler(() => registry, () => ({ sessionId: sender, role: 'neo' }));
   const call = async (name: string, input: unknown) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     assert(!reply.isError, reply.content[0].text);
     const result = JSON.parse(reply.content[0].text);
     evidence.push({ name, input, result });

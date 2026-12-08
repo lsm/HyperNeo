@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { acceptProposalFixture } from './accepted-ask-fixtures.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import assert from 'node:assert/strict';
@@ -30,7 +31,7 @@ try {
     const registry = () => app.sessionManager.getOperationRegistry();
     const handler = createOperationMcpHandler(registry, () => ({ sessionId: sender, role: 'neo' }));
     const invoke = async (step: string, name: string, input: unknown) => {
-      const reply = await handler({ name, input });
+      const reply = await handler({ name, input: withTodoOperationWork(name, input) });
       const result = JSON.parse(reply.content[0].text);
       evidence.push({ step, name, input, result });
       console.log(`${step}: ${result.ok ? 'ok' : `refused ${result.reason ?? JSON.stringify(result).slice(0, 200)}`}`);

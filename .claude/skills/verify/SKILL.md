@@ -144,6 +144,11 @@ For journeys that exercise unrelated behavior on historical work, the
 approval. These are setup only. Use `journeys/new-work-source.md` to verify the
 actual Neo MCP and human RPC approval path.
 
+For synthetic todo drafts, `withTodoOperationWork(name, input)` in
+`packages/daemon/tests/unit/helpers/todo-work.ts` supplies a work kind and
+estimate while retaining the caller's named facts. Pass the original input
+when exercising work kind or estimate admission itself.
+
 ## In-process RPC proofs
 
 On macOS, run `bash .claude/skills/verify/resource-check.sh` before every heavy

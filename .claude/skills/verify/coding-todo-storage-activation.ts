@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -71,11 +72,11 @@ async function phase(reopen:boolean){
   const mcp=createOperationMcpHandler(app.sessionManager.getOperationRegistry(),()=>({sessionId:root,role:'neo'}));
   const input=(title:string,repo?:string)=>({ plan: false, after: [],askId:'work',title,check:{pack:'core',kind:'evidence',params:{}},...(repo?{named:{repository:repo}}:{})});
   const call=async(name:string,input:unknown)=>{const reply=await mcp({name,input});assert(!reply.isError,JSON.stringify(reply));const receipt=JSON.parse(reply.content[0].text);assert(receipt.ok,JSON.stringify(receipt));return receipt;};
-  const first=(await call('neo.todo.add',input('First','synthetic/one'))).todo as NeoTodo;
+  const first=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', input('First','synthetic/one')))).todo as NeoTodo;
   assert.equal(recorded(first.id),'github.com/synthetic/one');assert(!('repo' in first));
-  const second=(await call('neo.todo.add',input('Inherit one'))).todo as NeoTodo;assert.equal(recorded(second.id),recorded(first.id));
-  const third=(await call('neo.todo.add',input('Other','synthetic/two'))).todo as NeoTodo;assert.equal(recorded(third.id),'github.com/synthetic/two');
-  const unknown=(await call('neo.todo.add',input('No guess'))).todo as NeoTodo;assert.equal(recorded(unknown.id),null);
+  const second=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', input('Inherit one')))).todo as NeoTodo;assert.equal(recorded(second.id),recorded(first.id));
+  const third=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', input('Other','synthetic/two')))).todo as NeoTodo;assert.equal(recorded(third.id),'github.com/synthetic/two');
+  const unknown=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', input('No guess')))).todo as NeoTodo;assert.equal(recorded(unknown.id),null);
   assert.deepEqual(db.prepare('SELECT repo FROM neo_matters WHERE id=?').get('work'),{repo:null});
   const reads=[
    await method<NeoTodo>('neo.todoReads','read','getTodo',[first.id]),
@@ -87,10 +88,10 @@ async function phase(reopen:boolean){
   const edited=await call('neo.todo.edit',{todoId:first.id,title:'Updated'});assert(!('repo' in edited.todo));assert.equal(recorded(first.id),'github.com/synthetic/one');
   assert(!('repo' in (await visible()).entry.todos.find(t=>t.id===first.id)!));
   result.publicReceiptsAndIndependentGatewayReaders=true;result.homogeneousInheritanceAndNoDualWrites=true;
-  const watched=(await call('neo.todo.add',{ plan: false, after: [],askId:'work',title:'Watch canonical',check:{pack:'coding',kind:'pr_merged',params:{urls:['https://github.com/synthetic/watch/pull/1']}}})).todo as NeoTodo;
+  const watched=(await call('neo.todo.add',withTodoOperationWork('neo.todo.add', { plan: false, after: [],askId:'work',title:'Watch canonical',check:{pack:'coding',kind:'pr_merged',params:{urls:['https://github.com/synthetic/watch/pull/1']}}}))).todo as NeoTodo;
   const inventory=new GitHubWatchInventory(db,new SessionEventSubscriptionRepository(db));assert(inventory.references('synthetic','watch'));assert(!inventory.references('synthetic','stale'));result.watcherUsesPackFact=true;
   const before=await visible();db.exec("CREATE TRIGGER refuse_pack BEFORE INSERT ON pack_coding_todos BEGIN SELECT RAISE(ABORT,'late pack failure'); END");
-  recording=true;const failed=await mcp({name:'neo.todo.add',input:input('Fail after core insert','synthetic/failure')});recording=false;
+  recording=true;const failed=await mcp({name:'neo.todo.add',input:withTodoOperationWork('neo.todo.add', input('Fail after core insert','synthetic/failure'))});recording=false;
   assert(failed.isError);assert.equal(tables.length,0);assert.deepEqual(await visible(),before);db.exec('DROP TRIGGER refuse_pack');result.publicAddRollbackBeforeNotification=true;
   db.exec('BEGIN IMMEDIATE');held=true;recording=true;let replied=false;
   const pending=command<{ok:true;todo:NeoTodo}>('neo.todoAddWrites','write',{askId:'work',todoId:'held',draft:{...input('Held','synthetic/held'),instruction:null,named:{repository:'synthetic/held'},check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}}},now:Date.now()});void pending.then(()=>{replied=true;},()=>{replied=true;});

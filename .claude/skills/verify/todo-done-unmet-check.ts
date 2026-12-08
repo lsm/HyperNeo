@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -32,7 +33,7 @@ try {
       const registry = app.sessionManager.getOperationRegistry();
       const handler = createOperationMcpHandler(() => registry, () => ({ sessionId: sender, role: 'neo' }));
       const invoke = async (name: string, input: unknown, expected = true) => {
-        const reply = await handler({ name, input });
+        const reply = await handler({ name, input: withTodoOperationWork(name, input) });
         const result = JSON.parse(reply.content[0].text);
         evidence.push({ phase, name, input, result });
         assert.equal(reply.isError ?? false, false, JSON.stringify(result));

@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import assert from 'node:assert/strict';
@@ -227,12 +228,12 @@ try {
       return id;
     };
     seedHistoricalAsk(store, root, { title: 'Chain', sourcePlan: null, request: 'Run the plan in order.' });
-    const opened = await call('neo.matter.propose', { title: 'Chain', sourcePlan: null, request: 'Run the plan in order.', todos: [
+    const opened = await call('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title: 'Chain', sourcePlan: null, request: 'Run the plan in order.', todos: [
       { ...step('chain-1'), after: [] },
       { ...step('chain-2', 'restart'), after: [0] },
       { ...step('chain-3', 'blocked'), after: [1] },
       { title: 'chain-held', plan: false, after: [], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'chain-held') } } },
-    ] });
+    ] }));
     const [one, two, three, held] = opened.todos;
     await dispatched(1, 'the first step');
     const first = await read(one.askId);

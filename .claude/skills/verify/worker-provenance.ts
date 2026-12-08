@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
@@ -184,16 +185,16 @@ try {
     appendFileSync(transcript, JSON.stringify({ type: 'assistant', uuid: crypto.randomUUID(), effort: 'medium', message: { model: 'claude-opus-5-5', content: [] } }) + '\n');
     const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'report.md') } };
     seedHistoricalAsk(store, caller, { title: 'Production bind', sourcePlan: null, request: 'Track coding work' });
-    const opened = await invokeTodo('neo.matter.propose', { title: 'Production bind', sourcePlan: null, request: 'Track coding work', todos: [{ plan: false, after: [], title: 'Bound worker', check, target: { verb: 'bind', ref } }] });
+    const opened = await invokeTodo('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title: 'Production bind', sourcePlan: null, request: 'Track coding work', todos: [{ plan: false, after: [], title: 'Bound worker', check, target: { verb: 'bind', ref } }] }));
     const boundId = opened.todos[0].id;
     assert.equal(sessions.readCard(boundId)?.model, 'claude-opus-5-5', 'production bind of an ask-open todo must refresh observed identity');
     assert.equal(sessions.readCard(boundId)?.effort, 'medium');
-    const added = await invokeTodo('neo.todo.add', { plan: false, after: [], askId: opened.todos[0].matterId, title: 'Added binding', check, target: { verb: 'bind', ref } });
+    const added = await invokeTodo('neo.todo.add', withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: opened.todos[0].matterId, title: 'Added binding', check, target: { verb: 'bind', ref } }));
     assert.equal(sessions.readCard(added.todo.id)?.model, 'claude-opus-5-5', 'production bind of an added todo must refresh observed identity');
     const replacementRef = { adapter: 'claude-desktop', id: `local_${rcId}` };
     const replacementTranscript = join(run, 'home/.claude/projects', join(run, 'workspace').replace(/[/.]/g, '-'), `${rcId}.jsonl`);
     appendFileSync(replacementTranscript, JSON.stringify({ type: 'assistant', uuid: crypto.randomUUID(), perTurnEffort: 'high', message: { model: 'claude-sonnet-5', content: [] } }) + '\n');
-    const replaced = await invokeTodo('neo.todo.add', { plan: false, after: [], askId: opened.todos[0].matterId, title: 'Replacement binding', check, target: { verb: 'bind', ref: replacementRef } });
+    const replaced = await invokeTodo('neo.todo.add', withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: opened.todos[0].matterId, title: 'Replacement binding', check, target: { verb: 'bind', ref: replacementRef } }));
     assert.equal(sessions.readCard(replaced.todo.id)?.model, 'claude-sonnet-5', 'production bind must read the named worker');
     assert.equal(sessions.readCard(replaced.todo.id)?.effort, 'high');
     evidence.push({ productionBind: sessions.readCard(boundId), productionAddedBind: sessions.readCard(added.todo.id), productionReplacementBind: sessions.readCard(replaced.todo.id) });
@@ -239,7 +240,7 @@ try {
         assert.deepEqual(await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/reviewed' }, key, value }), { ok: true });
       const startCodingTodo = (instruction: string) => Promise.all([
         once(nativeDelivery, 'input', { signal: AbortSignal.timeout(15_000) }),
-        invokeTodo('neo.todo.add', { plan: false, after: [], askId: opened.todos[0].matterId, title: 'Coding merge facts', instruction, check: { pack: 'coding', kind: 'pr_approved', params: { url: 'https://github.com/synthetic/reviewed/pull/78' } }, target: { verb: 'send', ref } }),
+        invokeTodo('neo.todo.add', withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: opened.todos[0].matterId, title: 'Coding merge facts', instruction, check: { pack: 'coding', kind: 'pr_approved', params: { url: 'https://github.com/synthetic/reviewed/pull/78' } }, target: { verb: 'send', ref } })),
       ]);
       const [[deliveredMergeFacts], firstCodingTodo] = await startCodingTodo('Review https://github.com/synthetic/reviewed/pull/78.');
       evidence.push({ deliveredMergeFacts });

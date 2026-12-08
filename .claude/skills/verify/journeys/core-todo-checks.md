@@ -22,10 +22,11 @@ For queued choice and text confirmations plus automatic successor dispatch,
 run `human-confirmed-todos.md`; a human reply satisfies its decision card
 without requiring a separate expected-answer parameter.
 
-The deployed check reads `system.build`: the exact running commit passes without
-GitHub, an ancestor passes, and a diverged commit does not. A refusing GitHub stub
-additionally permits only synthetic HyperNeo commit comparisons; its fixtures
-never query GitHub or run a deployment script. Unit tests separately cover foreign
+Historical todos exercise already-satisfied checks for a linked PR comment, the
+exact running build from `system.build`, and an ancestor. A new todo expecting a
+comment on the wrong PR or a diverged build stays blocked. The refusing GitHub
+stub supplies synthetic comment metadata and commit comparisons without
+querying GitHub or running a deployment script. Unit tests separately cover foreign
 ask/artifact contexts, malformed checks, regular files and pure judgement replay.
 The helper saves RPC receipts, final state and stub calls. The wrapper saves
 evidence outside the disposable run and removes its data after cleanup.

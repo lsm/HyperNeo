@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -38,7 +39,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   const neo = createOperationMcpHandler(() => registry, () => ({ sessionId: owner, role: 'neo' }));
   const call = async (step: string, name: string, input: Record<string, unknown>) => {
-    const reply = await neo({ name, input });
+    const reply = await neo({ name, input: withTodoOperationWork(name, input) });
     const text = reply.content[0].text;
     const value = reply.isError ? { error: text.slice(0, 200) } : JSON.parse(text);
     observed.push({ step, name, value: value.todo ? { ok: value.ok, todo: value.todo.id } : value });

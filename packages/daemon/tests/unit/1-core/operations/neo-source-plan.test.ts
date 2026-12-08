@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -78,7 +79,10 @@ function setup() {
   );
   const op = (name: string) => ops.find((entry) => entry.name === name)!;
   const call = async (name: string, input: Record<string, unknown>) =>
-    (await op(name).execute(op(name).inputSchema.parse(input), owner)) as Result;
+    (await op(name).execute(
+      op(name).inputSchema.parse(withTodoOperationWork(name, input)),
+      owner
+    )) as Result;
   const add = (input: Record<string, unknown>) =>
     call('neo.todo.add', {
       title: `Step ${crypto.randomUUID().slice(0, 4)}`,

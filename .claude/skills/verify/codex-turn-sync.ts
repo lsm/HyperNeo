@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -126,7 +127,7 @@ try {
   );
   const reply = await handler({
     name: 'neo.todo.add',
-    input: {
+    input: withTodoOperationWork('neo.todo.add', {
       plan: false,
       after: [],
       askId: 'synthetic-ask',
@@ -135,7 +136,7 @@ try {
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } },
       instruction: 'Only a synthetic opening instruction',
       target: { verb: 'start', adapter: 'codex-desktop', model: 'gpt-6.1-sol', effort: 'medium' },
-    },
+    }),
   });
   const started = JSON.parse((reply.content[0] as { text: string }).text);
   evidence.push({ started });

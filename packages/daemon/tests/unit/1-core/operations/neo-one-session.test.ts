@@ -1,3 +1,4 @@
+import { todoWork } from '../../helpers/todo-work.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import { vi } from 'vitest';
@@ -123,7 +124,7 @@ describe('Neo as one session', () => {
     };
     const added = await invoke(
       'neo.todo.add',
-      { plan: false, after: [], askId: 'open', ...todo },
+      { ...todoWork, plan: false, after: [], askId: 'open', ...todo },
       caller(root)
     );
     expect(added).toMatchObject({ value: { ok: true } });

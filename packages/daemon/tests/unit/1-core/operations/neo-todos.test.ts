@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check-packs.ts';
 import { describe, expect, test } from 'bun:test';
@@ -60,9 +61,10 @@ function setup(packs: NeoPack[] = []) {
     ).map((op) => [op.name, op])
   );
   const call = async (name: string, input: unknown, caller = owner) =>
-    (await ops[name].execute(ops[name].inputSchema.parse(input), caller)) as
-      | { ok: true; todo: NeoTodo; todos: NeoTodo[] }
-      | { ok: false; reason: string };
+    (await ops[name].execute(
+      ops[name].inputSchema.parse(withTodoOperationWork(name, input)),
+      caller
+    )) as { ok: true; todo: NeoTodo; todos: NeoTodo[] } | { ok: false; reason: string };
   return {
     db,
     repo,

@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -130,7 +131,7 @@ try {
   evidence.goals = [goal.goal, native.goal, refused];
 
   const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: root.sessionId, role: 'neo' }));
-  const fromNeo = async (name: string, input: Record<string, unknown>) => JSON.parse((await mcp({ name, input })).content[0].text);
+  const fromNeo = async (name: string, input: Record<string, unknown>) => JSON.parse((await mcp({ name, input: withTodoOperationWork(name, input) })).content[0].text);
   const opened = await fromNeo('neo.matter.propose', { title: 'Thinking settings', sourcePlan: null, request: 'Verify saved todo efforts.' });
   assert(opened.ok, JSON.stringify(opened));
   assert.equal((await invoke<{ ok: boolean }>('neo.question.answer', {

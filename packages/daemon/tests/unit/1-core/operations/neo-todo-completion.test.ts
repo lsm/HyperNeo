@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -135,9 +136,10 @@ function setup(
     return outcome.kind === 'completed' ? outcome.value : outcome;
   };
   const call = async (name: string, input: unknown) =>
-    (await ops[name].execute(ops[name].inputSchema.parse(input), owner)) as
-      | { ok: true; todo: NeoTodo }
-      | { ok: false; reason: string };
+    (await ops[name].execute(
+      ops[name].inputSchema.parse(withTodoOperationWork(name, input)),
+      owner
+    )) as { ok: true; todo: NeoTodo } | { ok: false; reason: string };
   return { db, store, states, runner, call, wired, told, coding, repo };
 }
 

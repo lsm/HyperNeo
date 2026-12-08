@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -60,7 +61,7 @@ try {
   evidence.push({ openedNeo, coordinatorPrompt, rootWords: NEO_ROOT_PROMPT.split(/\s+/).length, discussionWords: NEO_FOCUSED_DISCUSSION.split(/\s+/).length });
   const handler = createOperationMcpHandler(() => registry, () => ({ sessionId: sender, role: 'neo' }));
   const invoke = async (name: string, input: unknown) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     const result = JSON.parse(reply.content[0].text);
     evidence.push({ name, input, result });
     return result;

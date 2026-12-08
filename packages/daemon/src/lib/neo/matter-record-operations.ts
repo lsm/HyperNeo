@@ -25,6 +25,7 @@ import {
   requireNeoOpenAsk,
 } from './todo-operations.ts';
 import { DESKTOP_CONTROL_REFUSAL, recordNeoTodoAdmission } from './todo-add-operation.ts';
+import { neoTodoWorkRefusal } from './todo-work.ts';
 import { DesktopAppsSchema, desktopAppsLine, resolveDesktopApps } from '../desktop/app-scope.ts';
 import type { NeoPack, NeoTodoPolicyScope } from './pack-contract.ts';
 import { neoTodoRepository } from './pack-contract.ts';
@@ -299,10 +300,13 @@ export function createNeoMatterRecordOperations(
               `ask_settled: ${priorMatter.title} is settled and "${homeless.title}" has no open card in it; nothing was added. Open a new ask for it with a different title, since this title in this turn reaches the settled request.`,
             ],
           };
+        const activePacks = input.todos.length ? (controls.enabledPacks?.() ?? policies) : [];
         const refused = input.todos
           .filter((todo) => !recordedRow(todo))
           .map((todo) => {
-            const reason = neoEvidencePathRefusal(todo.check, null, getDataDir());
+            const reason =
+              neoTodoWorkRefusal(todo, activePacks) ??
+              neoEvidencePathRefusal(todo.check, null, getDataDir());
             return reason
               ? { reason: { ok: false as const, reason } }
               : planNeoTodoDraft(todo, policies, []);

@@ -53,6 +53,7 @@ Never run `bun test` from the repo root. Pre-commit checks lint, format, types a
 
 - Measure touched code and callers before slicing; never estimate from a brief.
 - For every design, run `bun run system-map map` for package, component and operation placement, then `bun run system-map impact <files>` once the plan names files.
+- In a design's change plan, give each PR an `Estimate: N files, N lines, N test lines` line after reading impact and measuring the touched code.
 - For every code change, run `bun run system-map impact --diff`. Use `map` when there are no mapped sources and `map --diff` when component placement changes or is unclear.
 - In designs and code, run `bun run system-map where <name>` for operation, RPC, event or table contracts and `bun run system-map routes <module> <export>` for pipeline runners.
 - Put one `system-map-impact` block in every PR body. Before `gh pr create` and after every push, run `bun scripts/system-map-impact.ts --print` and match the body's block to its output; attest to the reads you performed, and give a reason for each required path; the block holds no SHAs. Use the collapsed System map CI report to refresh the block. A maintainer's `revert` label waives path entries only. Use #10836 for missing or wrong links and runtime problems.

@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { hostname } from 'node:os';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -36,7 +37,7 @@ try {
   todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
   const handler = createOperationMcpHandler(registry, () => ({ sessionId: sender, role: 'neo' }));
   const call = async (name: string, input: object) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     const value = JSON.parse(reply.content[0].text);
     evidence.push({ name, input, value });
     assert.notEqual(reply.isError, true, JSON.stringify(reply));

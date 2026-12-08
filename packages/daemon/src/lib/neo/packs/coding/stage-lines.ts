@@ -25,9 +25,21 @@ export type CodingLines = {
 };
 
 export const CODING_WORK_KINDS: readonly NeoWorkKind[] = [
-  { id: 'coding.write', label: { en: 'Coding: write', 'zh-Hans': '编码：编写' } },
-  { id: 'coding.review', label: { en: 'Coding: review', 'zh-Hans': '编码：审查' } },
-  { id: 'coding.verify', label: { en: 'Coding: verify', 'zh-Hans': '编码：验证' } },
+  {
+    id: 'coding.write',
+    label: { en: 'Coding: write', 'zh-Hans': '编码：编写' },
+    estimate: 'files',
+  },
+  {
+    id: 'coding.review',
+    label: { en: 'Coding: review', 'zh-Hans': '编码：审查' },
+    estimate: 'none',
+  },
+  {
+    id: 'coding.verify',
+    label: { en: 'Coding: verify', 'zh-Hans': '编码：验证' },
+    estimate: 'steps',
+  },
 ];
 
 async function pinnedModel(lines: CodingLines, adapter: string, provider: string, id: string) {

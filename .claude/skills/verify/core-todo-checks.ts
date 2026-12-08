@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -26,7 +27,7 @@ writeFileSync(
 printf '%s\\n' "$*" >> '${ghLog}'
 case "$*" in
   'api repos/lsm/hyperneo/compare/'*) cat '${compare}' ;;
-  'api repos/o/r/issues/comments/5') printf '{"issue_url":"https://api.github.com/repos/o/r/issues/7"}' ;;
+  'api repos/o/r/issues/comments/5 --include') printf 'HTTP/2 200 OK\\r\\n\\r\\n%s' '{"issue_url":"https://api.github.com/repos/o/r/issues/7"}' ;;
   *) exit 1 ;;
 esac
 `,
@@ -64,7 +65,7 @@ async function rpc(name: string, input: unknown) {
           type: 'REQ',
           sessionId: 'global',
           method: 'operation.invoke',
-          data: { name, input },
+          data: { name, input: withTodoOperationWork(name, input) },
           timestamp: new Date().toISOString(),
           version: '1.0.0',
         })
@@ -116,6 +117,7 @@ try {
     const result = await rpc('neo.todo.add', { plan: false, after: [],
       askId: 'ask',
       title: `Verify ${kind}`,
+      instruction: `Observe the synthetic ${kind} result.`,
       doneWhen: 'This sentence must be replaced',
       check: { pack, kind, params },
     });
@@ -144,7 +146,7 @@ try {
   const repoCheck = (params: Record<string, unknown>) => ({ pack: 'core', kind: 'evidence', params });
   const userPath = join(run, 'user-folder/proof.md');
   const beforeRefusal = store.listTodos('repo-ask').length;
-  const refusedAdd = await rpc('neo.todo.add', { plan: false, after: [], askId: 'repo-ask', title: 'Coding evidence', named: { repository: 'lsm/hyperneo' }, check: repoCheck({ path: userPath }) });
+  const refusedAdd = await rpc('neo.todo.add', { plan: false, after: [], askId: 'repo-ask', title: 'Coding evidence', instruction: 'Observe the synthetic result.', named: { repository: 'lsm/hyperneo' }, check: repoCheck({ path: userPath }) });
   assert.equal(refusedAdd.ok, false, JSON.stringify(refusedAdd));
   assert.match(refusedAdd.reason!, /coding_evidence_refused/);
   assert.equal(store.listTodos('repo-ask').length, beforeRefusal);
@@ -160,13 +162,13 @@ try {
   mkdirSync(dirname(hidden), { recursive: true });
   writeFileSync(hidden, 'Legacy result');
   await close(legacy, 'done');
-  const hiddenNew = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Hidden evidence', check: repoCheck({ path: join(run, 'data/work/result.md') }) });
+  const hiddenNew = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Hidden evidence', instruction: 'Observe the synthetic result.', check: repoCheck({ path: join(run, 'data/work/result.md') }) });
   assert.equal(hiddenNew.ok, false, JSON.stringify(hiddenNew));
-  const absent = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Missing path', check: repoCheck({}) });
+  const absent = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Missing path', instruction: 'Observe the synthetic result.', check: repoCheck({}) });
   assert.equal(absent.ok, false, JSON.stringify(absent));
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin'] } });
   const countBeforeLegacyAdmission=store.listTodos('ask').length;
-  const refusedArtifact=await rpc('neo.todo.add',{ plan: false, after: [],askId:'ask',title:'New artifact evidence',check:{pack:'core',kind:'evidence',params:{artifact:'synthetic-artifact'}}});
+  const refusedArtifact=await rpc('neo.todo.add',{ plan: false, after: [],askId:'ask',title:'New artifact evidence',instruction:'Observe the synthetic result.',check:{pack:'core',kind:'evidence',params:{artifact:'synthetic-artifact'}}});
   assert.equal(refusedArtifact.ok,false,'new artifact evidence must use an absolute path instead');
   assert.equal(store.listTodos('ask').length,countBeforeLegacyAdmission);
   const artifactTodo=store.addTodo('legacy-artifact-todo','ask',{title:'Legacy evidence',doneWhen:'Registered artifact synthetic-artifact exists.',instruction:null,named:null,check:{pack:'core',kind:'evidence',params:{artifact:'synthetic-artifact'}}},Date.now());
@@ -214,10 +216,24 @@ try {
   const build = await rpc('system.build', {});
   assert.match(build.commit!, /^[0-9a-f]{40}$/);
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin', 'coding'] } });
-  await close(await add('evidence', { url: 'https://github.com/o/r/pull/7#issuecomment-5' }), 'done');
+  const historicalCheck = (id: string, pack: string, kind: string, params: Record<string, unknown>) =>
+    store.addTodo(id, 'ask', {
+      title: id,
+      doneWhen: 'Observe the existing result.',
+      instruction: null,
+      named: null,
+      check: { pack, kind, params },
+    }, Date.now());
+  await close(historicalCheck('Linked PR comment', 'core', 'evidence', {
+    url: 'https://github.com/o/r/pull/7#issuecomment-5',
+  }), 'done');
   await close(await add('evidence', { url: 'https://github.com/o/r/pull/8#issuecomment-5' }), 'blocked');
-  await close(await add('deployed', { repo: 'lsm/HyperNeo', sha: build.commit }, 'coding'), 'done');
-  await close(await add('deployed', { repo: 'lsm/HyperNeo', sha: 'a'.repeat(40) }, 'coding'), 'done');
+  await close(historicalCheck('Running build', 'coding', 'deployed', {
+    repo: 'lsm/HyperNeo', sha: build.commit,
+  }), 'done');
+  await close(historicalCheck('Ancestor build', 'coding', 'deployed', {
+    repo: 'lsm/HyperNeo', sha: 'a'.repeat(40),
+  }), 'done');
   writeFileSync(compare, JSON.stringify({ status: 'diverged' }));
   await close(
     await add('deployed', { repo: 'lsm/HyperNeo', sha: 'b'.repeat(40) }, 'coding'),

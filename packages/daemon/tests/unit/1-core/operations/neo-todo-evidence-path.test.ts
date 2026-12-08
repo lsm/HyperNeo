@@ -1,3 +1,4 @@
+import { todoWork, withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -109,10 +110,14 @@ function setup(repository: string | null, seedPeer = true) {
         reason?: string;
       },
     open: async (input: unknown) =>
-      (await open.execute(open.inputSchema.parse(input), owner)) as { ok: boolean },
+      (await open.execute(
+        open.inputSchema.parse(withTodoOperationWork('neo.matter.propose', input)),
+        owner
+      )) as { ok: boolean },
     add: async (params: Record<string, unknown>) =>
       (await add.execute(
         add.inputSchema.parse({
+          ...todoWork,
           plan: false,
           after: [],
           askId: 'ask',

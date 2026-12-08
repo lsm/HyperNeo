@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, statSync } from 'node:fs';
@@ -21,7 +22,7 @@ writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const network=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
 let record=false,mainSql=0;
 const sqlitePrepare=SQLite.prototype.prepare,sqliteExec=SQLite.prototype.exec;
-const targetSql=/neo_matters|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
+const targetSql=/neo_matters|neo_todos|neo_questions|neo_todo_sessions/;
 SQLite.prototype.prepare=function(...args){
  const statement=Reflect.apply(sqlitePrepare,this,args);
  if(!targetSql.test(args[0]))return statement;
@@ -38,9 +39,9 @@ const db=app.db.getDatabase(),store=new NeoAskTodoRepository(db),sessions=new Ne
 const root='neo:todo-add-activation',registry=app.sessionManager.getOperationRegistry();
 const mcp=createOperationMcpHandler(registry,()=>({sessionId:root,role:'neo'}));
 type Receipt={ok:false;reason:string}|{ok:true;todo?:NeoTodo;todos:NeoTodo[];records?:string[]};
-const input=(title:string)=>({askId:'ask',title,check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}},plan: false, after:[],priority:'high'});
-const work=(title:string,after:string[])=>({...input(title),instruction:'Do the complete work',target:{verb:'start',adapter:'hyperneo'},after});
-const add=(args:ReturnType<typeof input>)=>hub.request<Receipt>('operation.invoke',{name:'neo.todo.add',input:args});
+const input=(title:string)=>({askId:'ask',title,instruction:'Observe the synthetic result.',check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}},plan: false, after:[],priority:'high'});
+const work=(title:string,after:string[])=>({...input(title),instruction:'Do the complete work',target:{verb:'start',adapter:'hyperneo',provider:'anthropic',model:'fixture-model',effort:'medium'},after});
+const add=(args:ReturnType<typeof input>)=>hub.request<Receipt>('operation.invoke',{name:'neo.todo.add',input:withTodoOperationWork('neo.todo.add', args)});
 const visible=()=>hub.request<{ok:boolean;entry:{ask:NeoAsk;todos:NeoTodo[];questions:{todos:string[]}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const replay=app.db.gateway.onChanges,runCommand=app.db.gateway.run.bind(app.db.gateway);let held=false,notices=0,commands=0,lockNext=false,reached=()=>{},failNext=false;
 const tables:string[]=[];app.db.gateway.onChanges=events=>{tables.push(...events.map(event=>event.table).filter(table=>/^(neo_matters|neo_todos|neo_questions|neo_todo_sessions)$/.test(table)));replay(events);};
@@ -76,9 +77,9 @@ try{
  const prior=await visible(),count=notices;failNext=true;record=true;await assert.rejects(add(input('failed writer')),/synthetic writer failure/);record=false;assert.deepEqual(await visible(),prior);assert.equal(notices,count);result.noMainFallback=true;
  seedHistoricalAsk(store,root,{title:'MCP creation',sourcePlan: null, request:'Add through the same writer'});
  seedHistoricalAsk(store,root,{title:'Multi-repo work',sourcePlan: null, request:'Keep work'});
- const atCommands=commands;const opened=await mcp({name:'neo.matter.propose',input:{title:'MCP creation',sourcePlan: null, request:'Add through the same writer',todos:[{...input('MCP todo'),askId:undefined}]}});assert(!opened.isError,JSON.stringify(opened));const openedBody=JSON.parse(opened.content[0].text) as Receipt;assert(openedBody.ok,JSON.stringify(openedBody));assert(commands>atCommands,'Ask open must use the same add writer');assert.equal(openedBody.todos[0].state,'todo');result.askOpenUsesWriter=true;
+ const atCommands=commands;const opened=await mcp({name:'neo.matter.propose',input:withTodoOperationWork('neo.matter.propose', {title:'MCP creation',sourcePlan: null, request:'Add through the same writer',todos:[{...input('MCP todo'),askId:undefined}]})});assert(!opened.isError,JSON.stringify(opened));const openedBody=JSON.parse(opened.content[0].text) as Receipt;assert(openedBody.ok,JSON.stringify(openedBody));assert(commands>atCommands,'Ask open must use the same add writer');assert.equal(openedBody.todos[0].state,'todo');result.askOpenUsesWriter=true;
  const codingDraft=(title:string,repo:string)=>({...input(title),check:{pack:'coding',kind:'pr_merged',params:{urls:[`https://github.com/synthetic/${repo}/pull/1`]}}});
- const openCall=async(title:string,todos:unknown[])=>{const reply=await mcp({name:'neo.matter.propose',input:{title,sourcePlan: null, request:'Keep work',todos}});assert(!reply.isError,JSON.stringify(reply));return JSON.parse(reply.content[0].text) as Receipt & {matter:NeoAsk};};
+ const openCall=async(title:string,todos:unknown[])=>{const reply=await mcp({name:'neo.matter.propose',input:withTodoOperationWork('neo.matter.propose', {title,sourcePlan: null, request:'Keep work',todos})});assert(!reply.isError,JSON.stringify(reply));return JSON.parse(reply.content[0].text) as Receipt & {matter:NeoAsk};};
  const multi=await openCall('Multi-repo work',[codingDraft('First repo','one'),codingDraft('Second repo','two')]);assert(multi.ok && multi.matter.status==='open' && multi.todos.length===2);
  store.openMatter({id:'quiet',parentId:null,projectId:null,sessionId:root,originMessageId:null,title:'Settled door',sourcePlan: null, request:'Refuse new work',createdAt:1});
  store.openMatter({id:'quiet-child',parentId:'quiet',projectId:null,sessionId:root,originMessageId:null,title:'Child',sourcePlan: null, request:'Open child',createdAt:1});
