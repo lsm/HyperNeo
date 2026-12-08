@@ -23,6 +23,7 @@ python3 packages/desktop/tests/worker-drivers.py \
   WorkerDrivers.test_a_cancelled_or_unconfirmed_worker_gives_up_its_place_in_line \
   WorkerDrivers.test_a_worker_stopped_while_it_waits_does_not_rejoin_the_line \
   WorkerDrivers.test_a_finished_workers_locked_use_passes_to_the_next_worker \
+  WorkerDrivers.test_the_next_worker_hears_busy_while_another_worker_holds_locked_use \
   WorkerDrivers.test_second_worker_waits_for_a_held_window_until_the_holder_stops \
   WorkerDrivers.test_foreground_calls_on_different_apps_take_turns
 ```
@@ -32,10 +33,13 @@ Pass prints `queue=fifo holder_todo_done=next_worker`,
 `cancelled_waiter=left_line unconfirmed_stop=left_line`,
 `stopped_waiter=left_line next_worker=dispatched`,
 `finished_worker=released locked_mac=next_worker`,
+`held_locked_use=desktop_busy after_release=dispatched`,
 `held_desktop=desktop_queued after_stop=dispatched` and `foreground=serialized`,
 then `OK`. Queued calls return `desktop_queued` without input; the third worker
 cannot overtake the second; a Locked Use guardian starts for the next worker
-once the held worker's fake driver exits. The fixture uses a fake driver and a
+once the held worker's fake driver exits. While another worker's Locked Use
+session is still ending, the next worker gets `desktop_busy`, not `screen_locked`,
+and dispatches once it ends. The fixture uses a fake driver and a
 stand-in guardian: it sends no GUI input and does not unlock the Mac.
 
 Not covered: a real Cua driver, a real lock screen, and workers driven by a model.
