@@ -5,6 +5,7 @@ import {
   type PersistPromptArgs,
 } from '../../lib/agent/message-delivery-outbox.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
+import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { type MailboxEntry, type MailboxMessageContent } from '../../lib/mailbox/entry.ts';
 import { decodeUlidTimestamp } from '../../lib/mailbox/ulid.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -158,7 +159,8 @@ export class NeoWakeQueueRepository {
     entry: MailboxEntry,
     subject: string,
     attention?: HeldAttention,
-    producer?: ProducerReceipt
+    producer?: ProducerReceipt,
+    legacySessionId?: string
   ): boolean {
     const sessionId = entry.to.kind === 'session' ? entry.to.sessionId : '';
     const receipt = `${RECEIPT}${subject}:${entry.messageUuid ?? entry.id}:${sessionId}`;
@@ -166,6 +168,17 @@ export class NeoWakeQueueRepository {
     let inserted = false;
     jobs.commitSubmissionReceipt<true | string>(receipt, 'v1', () => {
       if (producer && jobs.submissionReceipt(producer.key, producer.fingerprint)) return true;
+      const uuid = entry.messageUuid;
+      if (
+        legacySessionId &&
+        uuid &&
+        (new SDKMessageRepository(this.db).findMessageIdByUuid(legacySessionId, uuid) ||
+          jobs.listActiveByPayload('mailbox', {
+            'to.sessionId': legacySessionId,
+            messageUuid: uuid,
+          }).length)
+      )
+        return true;
       let superseded: string[] = [];
       if (attention?.latestOnly) {
         const match = {

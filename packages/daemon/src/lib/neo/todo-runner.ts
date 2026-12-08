@@ -155,7 +155,14 @@ export interface NeoTodoRunnerDeps {
   ): Promise<OperationOutcome>;
   packs(): readonly NeoPack[];
   enabledPacks?(): readonly NeoPack[];
-  tell(ask: NeoAsk, todo: NeoTodo, note: string, key: string, kind: 'event'): Promise<void>;
+  tell(
+    ask: NeoAsk,
+    todo: NeoTodo,
+    note: string,
+    key: string,
+    kind: 'turn.human_work' | 'todo.worker_release',
+    since: number
+  ): Promise<void>;
   attend(event: NeoAttentionEvent): Promise<unknown>;
   changed(): void;
   limits(): { running: number; perGroup: number; hold?: string | null };
@@ -1579,7 +1586,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
               todo,
               String(facts.text),
               neoDerivedId(JSON.stringify(['neo-human-turn', ref, turn.id, facts.text])),
-              'event'
+              'turn.human_work',
+              turn.at
             ),
           sessions.turnReports
         );
@@ -2615,7 +2623,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             todo,
             `Finished todo "${todo.title}" (${todo.id}) has a worker (${row.ref.adapter}:${row.ref.id}) that ${reason}.`,
             neoDerivedId(JSON.stringify(['worker-release', row.ref, reason])),
-            'event'
+            'todo.worker_release',
+            Date.now()
           );
         },
         deps.workerCompact

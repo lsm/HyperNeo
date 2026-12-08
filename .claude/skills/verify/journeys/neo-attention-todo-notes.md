@@ -26,6 +26,10 @@ the held notes (`neo_notes`) after each pass:
   more a day later;
 - the finished todo itself is never named in either queue.
 
+A separate finished worker whose release has been pending for 24 hours is held
+by the runner without a standalone wake. The sweep sends the warning once as
+P2. Refresh and sweep replay leave one warning.
+
 This does not show a wake being consumed by a model turn, a stall or rescue
 note from a real idle worker, or the digest flush; the unit tests cover the
 stall, turn-question, tracker and start-fault notes on recorded facts.

@@ -10,6 +10,8 @@ import {
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
 import { mailSessionEvent } from '../../../../src/lib/external-events/session-event-delivery.ts';
+import { renderAddress } from '../../../../src/lib/mailbox/address.ts';
+import { handoffPromptToMailbox } from '../../../../src/lib/mailbox/handoff.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';
 
 const RUNG = 4 * 3_600_000;
@@ -164,4 +166,45 @@ describe('neo.attention.tell', () => {
     expect(await tell(step(), 1_000)).toMatchObject({ told: 3, step: 0 });
     expect(held()).toBe(1);
   });
+
+  test.each(['queued', 'materialized'])(
+    'a %s legacy runner notice stays delivered once',
+    async (state) => {
+      const sessionId = 'neo:previous-root';
+      const messageUuid = 'legacy-runner-notice';
+      const text = 'Finished worker needs release.';
+      if (state === 'queued') {
+        const address = renderAddress({ kind: 'session', sessionId });
+        expect(
+          await handoffPromptToMailbox({
+            to: address,
+            origin: address,
+            deliveryMode: 'immediate',
+            messageUuid,
+            message: { type: 'user', parent_tool_use_id: null, message: { content: text } },
+            jobQueue: mailbox.jobQueue,
+          })
+        ).toMatchObject({ kind: 'enqueued' });
+      } else {
+        mailbox.db
+          .prepare(
+            "INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, sdk_uuid) VALUES (?, ?, 'user', '{}', '2026-01-01', ?)"
+          )
+          .run('old-delivery', sessionId, messageUuid);
+      }
+      const event = step({
+        kind: 'todo.worker_release',
+        legacyDelivery: { sessionId, messageUuid },
+        facts: { text },
+      });
+      await tell(event, 1_000);
+      expect(held()).toBe(0);
+      const fresh = { ...event, legacyDelivery: { sessionId, messageUuid: 'another-worker' } };
+      await tell(fresh, 2_000);
+      await tell({ ...fresh, since: 3_000 }, 3_000);
+      expect(
+        mailbox.jobsByQueue('neo_notes').map((job) => JSON.parse(job.payload).messageUuid)
+      ).toEqual(['another-worker']);
+    }
+  );
 });

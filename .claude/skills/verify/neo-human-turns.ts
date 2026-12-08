@@ -36,6 +36,11 @@ const bodies: unknown[] = [];
 let toolCalls = 0;
 let reports = 0;
 const text = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value);
+const directRequests = () => bodies.flatMap((body) => {
+  const last = (body as { messages: { role: string; content: unknown }[] }).messages
+    ?.filter(({ role }) => role === 'user').at(-1);
+  return last && text(last.content).includes('The human said: ' + human) ? [text(last.content)] : [];
+});
 const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (!new URL(request.url).pathname.endsWith('/v1/messages')) return Response.json({ data: [], has_more: false });
   const body = await request.json();
@@ -77,10 +82,11 @@ const wait = async (label: string, predicate: () => boolean, timeout = 45000) =>
   while (!predicate() && Date.now() < end) await Bun.sleep(100);
   assert(predicate(), label);
 };
-const refresh = async () => {
-  const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
-  await wait('driver refresh completed', () => app.jobQueue.getJob(job.id)?.status === 'completed');
+const runNeoJob = async (queue: string) => {
+  const job = app.jobQueue.enqueue({ queue, payload: { scope: 'neo' }, runAt: Date.now() });
+  await wait(queue + ' completed', () => app.jobQueue.getJob(job.id)?.status === 'completed');
 };
+const refresh = () => runNeoJob('neo.work.driver.refresh');
 try {
   assert.notEqual(app.server.port, 8399);
   await transport.initialize();
@@ -120,15 +126,22 @@ try {
       observed.reproduced = 'Newest human input lost attribution after 60 earlier inputs; no correct same-ask todo';
     } else observed.reproduced = 'Human turn in completed tracked worker reached no Neo model request';
   } else {
+    await runNeoJob('neo.pack.sweep');
     await wait('Neo records direct human work as a todo', () => todos.listTodos(askId).some((item) => item.title === newTitle));
     assert.equal(toolCalls, 1);
+    const directInputs = directRequests();
+    assert(directInputs.length > 0, 'Neo received the direct work');
+    assert(directInputs.every((content) =>
+      /# Neo attention round[\s\S]*## P2[\s\S]*The human worked directly/.test(content)
+    ), 'direct work appears as progress in the attention round');
     await wait('Neo completes the MCP turn', () => app.db.getDatabase().prepare("SELECT 1 FROM sdk_messages WHERE session_id=? AND message_type='result'").get(root.sessionId) != null);
-    const count = bodies.length;
+    const count = directRequests().length;
     await refresh();
     await refresh();
+    await runNeoJob('neo.pack.sweep');
     await Bun.sleep(1000);
     assert.equal(toolCalls, 1);
-    assert.equal(bodies.length, count, 're-observation must not create another model request');
+    assert.equal(directRequests().length, count, 're-observation must not resend direct work');
     observed.passed = true;
   }
   Object.assign(observed, { toolCalls, reports, todos: todos.listTodos(askId), neoReceivedHumanInput: bodies.some((body) => text(body).includes('The human said: ' + human)), neoReceivedWorkerReply: bodies.some((body) => text(body).includes('The worker replied: ' + reply)), dispatchRows: sessions.inputs.list(todo.id).length });

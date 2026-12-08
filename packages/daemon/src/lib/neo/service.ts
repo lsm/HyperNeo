@@ -455,8 +455,20 @@ export class NeoService {
         invokeOperation(this.sessions.getOperationRegistry(), name, input, caller),
       packs: () => this.installedPacks(),
       enabledPacks: () => this.packs(),
-      tell: (ask, _todo, note, key, kind) =>
-        this.deliverForward(ask.sessionId, key, note, ask.sessionId, kind),
+      tell: async (ask, todo, text, messageUuid, kind, since) => {
+        const outcome = await this.attention(
+          {
+            kind,
+            subject: { type: 'todo', id: todo.id },
+            since,
+            legacyDelivery: { sessionId: ask.sessionId, messageUuid },
+            facts: { text },
+          },
+          Date.now()
+        );
+        if ('dropped' in outcome && outcome.dropped === 'no_session')
+          throw new Error('Neo session is not available for the runner note');
+      },
       attend: (event) => this.attention(event, Date.now()),
       changed: this.notifyChanged,
       limits: () => ({

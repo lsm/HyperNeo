@@ -7,6 +7,7 @@ export type NeoAttentionEvent = {
   since: number;
   reportedAt?: number;
   identityText?: string;
+  legacyDelivery?: { sessionId: string; messageUuid: string };
   facts: Record<string, unknown>;
 };
 
@@ -69,6 +70,8 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'plan.check_terminal', render: carried, decide: always(1) },
   { id: 'neo.turn_list', render: carried, decide: always(3) },
   { id: 'todo.wait_ended', render: carried, decide: always(2) },
+  { id: 'todo.worker_release', render: carried, decide: always(2) },
+  { id: 'turn.human_work', render: carried, decide: always(2) },
   { id: 'todo.line_moved', render: carried, decide: always(4) },
   { id: 'todo.stalled', render: carried, decide: always(3), ladder: [4 * HOUR] },
   { id: 'ask.idle', render: carried, decide: always(3), ladder: [DAY] },
@@ -114,6 +117,7 @@ export function renderNeoAttention(
 }
 
 export const neoAttentionUuid = (event: NeoAttentionEvent, step: number, text: string) =>
+  event.legacyDelivery?.messageUuid ??
   neoDerivedId(
     JSON.stringify([
       'neo-attention',
