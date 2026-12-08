@@ -6,6 +6,7 @@ import {
 } from '../../../storage/repositories/neo-attention-round-write.ts';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import type { NeoPack } from '../pack-contract.ts';
+import { NEO_ATTENTION_KINDS } from './decide.ts';
 import {
   type HeldNeoAttention,
   type NeoRoundTold,
@@ -18,17 +19,21 @@ import { type NeoTurnEffects, planNeoTurnCards } from './turn-beat.ts';
 import { type NeoTurnEntry, neoTurnWakeEntries, renderNeoTurnEntry } from './turn-list.ts';
 
 type History = Awaited<ReturnType<NeoTurnEffects['told']>>;
+type Stall = { entry: NeoTurnEntry; condition: ScannedNeoAttention };
 type Facts = {
   entries: NeoTurnEntry[];
+  stalls: Stall[];
   steps: NeoStepRow[];
   history: History;
   held: HeldNeoAttention[];
-  heldHistory: NeoRoundTold[];
+  attentionHistory: NeoRoundTold[];
 };
 type Target = { sessionId: string; busy: boolean };
 type Kind = 'sweep' | 'settled' | 'p1';
 
 const INACTIVE_HISTORY_RETENTION = 48 * 60 * 60_000;
+const STALL_KIND = 'todo.stalled';
+const stallLadder = NEO_ATTENTION_KINDS.find(({ id }) => id === STALL_KIND)?.ladder;
 
 const episode = ({ id, since }: Pick<NeoTurnEntry, 'id' | 'since'>) => ({
   kind: 'neo.turn_list',
@@ -36,20 +41,47 @@ const episode = ({ id, since }: Pick<NeoTurnEntry, 'id' | 'since'>) => ({
   since,
 });
 
+const scanStalls = (steps: readonly NeoStepRow[]): Stall[] =>
+  steps.flatMap(({ todo, facts }): Stall[] => {
+    const { id, title, updatedAt: since, state, blockedBy, blockedReason } = todo;
+    if (state !== 'blocked' || (blockedBy !== 'stalled' && blockedBy !== 'environment')) return [];
+    const entry = { id, title: title.slice(0, 200), since, reason: blockedBy };
+    const text =
+      blockedBy === 'stalled'
+        ? `Todo "${entry.title}" (${id}) is still stalled`
+        : `${renderNeoTurnEntry(entry)}${blockedReason ? `: ${blockedReason}` : ''}`;
+    return [
+      {
+        entry,
+        condition: {
+          kind: STALL_KIND,
+          subject: { type: 'todo', id },
+          since,
+          text,
+          covered: facts.covered,
+          ladder: stallLadder,
+        },
+      },
+    ];
+  });
+
 function planSteps(
-  { entries, steps, history, held, heldHistory }: Facts,
+  { entries, stalls, steps, history, held, attentionHistory }: Facts,
   { busy }: Target,
   settled: boolean,
   now: number
 ) {
-  const scanned = entries.map(
-    (entry): ScannedNeoAttention => ({
-      ...episode(entry),
-      text: renderNeoTurnEntry({ ...entry, title: entry.title.slice(0, 200) }),
-      covered: false,
-    })
-  );
-  const told = [...history.map((item) => ({ ...item, ...episode(item) })), ...heldHistory];
+  const scanned = [
+    ...stalls.map(({ condition }) => condition),
+    ...entries.map(
+      (entry): ScannedNeoAttention => ({
+        ...episode(entry),
+        text: renderNeoTurnEntry({ ...entry, title: entry.title.slice(0, 200) }),
+        covered: false,
+      })
+    ),
+  ];
+  const told = [...history.map((item) => ({ ...item, ...episode(item) })), ...attentionHistory];
   const live = new Set([...entries.map(({ id }) => id), ...steps.map(({ todo }) => todo.id)]);
   const inactive = history
     .filter(({ id, toldAt }) => !live.has(id) && toldAt <= now - INACTIVE_HISTORY_RETENTION)
@@ -59,6 +91,26 @@ function planSteps(
     ? planNeoRound(held, scanned, told, trigger, now)
     : planNeoStepRound(scanned, told, trigger, now);
   return { plan, inactive };
+}
+
+function planRoundCards({ entries, stalls, steps, history, attentionHistory }: Facts, now: number) {
+  const ids = new Set(stalls.map(({ entry }) => entry.id));
+  const stallHistory = attentionHistory
+    .filter(
+      ({ kind, subject }) => kind === STALL_KIND && subject.type === 'todo' && ids.has(subject.id)
+    )
+    .map(({ subject, since, times, toldAt }) => ({ id: subject.id, since, times, toldAt }));
+  const lastTold = new Map([...history, ...stallHistory].map(({ id, toldAt }) => [id, toldAt]));
+  const due = [
+    ...planNeoTurnCards(entries, steps, history, now),
+    ...planNeoTurnCards(
+      stalls.filter(({ condition }) => !condition.covered).map(({ entry }) => entry),
+      steps,
+      stallHistory,
+      now
+    ),
+  ];
+  return { due, lastTold };
 }
 
 export function createNeoAttentionRound(deps: {
@@ -83,43 +135,41 @@ export function createNeoAttentionRound(deps: {
     .pipe(
       async (now: number, { sessionId }: Target, snapshot?: NeoStepSnapshot) => {
         const held = deps.held(sessionId);
-        const keys = held
-          .filter((row) => row.repeats)
-          .map(({ kind, subject }) => [kind, subject.type, subject.id] as const);
-        const [{ facts, steps }, history, messages, heldHistory] = await Promise.all([
+        const [{ facts, steps }, history, messages] = await Promise.all([
           snapshot ?? readSteps(now),
           deps.turns.told(),
           deps.messages(now),
-          keys.length ? deps.runDbOp(neoAttentionTold, keys) : [],
         ]);
+        const stalls = scanStalls(steps);
+        const stalledIds = new Set(stalls.map(({ entry }) => entry.id));
+        const keys = [
+          ...held.filter((row) => row.repeats),
+          ...stalls.map(({ condition }) => condition),
+        ].map(({ kind, subject }) => [kind, subject.type, subject.id] as const);
         return {
-          entries: neoTurnWakeEntries(neoTurnListOf(steps, facts, now, messages)),
+          entries: neoTurnWakeEntries(neoTurnListOf(steps, facts, now, messages)).filter(
+            ({ id }) => !stalledIds.has(id)
+          ),
+          stalls,
           steps,
           history,
           held,
-          heldHistory,
+          attentionHistory: keys.length ? await deps.runDbOp(neoAttentionTold, keys) : [],
         };
       },
       ['now', 'target', 'snapshot'],
       'facts'
     )
     .pipe(planSteps, ['facts', 'target', 'settled', 'now'], 'plan')
-    .pipe(
-      ({ entries, steps, history }: Facts, now: number) =>
-        planNeoTurnCards(entries, steps, history, now),
-      ['facts', 'now'],
-      'due'
-    )
+    .pipe(planRoundCards, ['facts', 'now'], 'cards')
     .pipe(
       async (
         { plan, inactive }: ReturnType<typeof planSteps>,
-        due: NeoTurnEntry[],
-        { history }: { history: History },
+        { due, lastTold }: ReturnType<typeof planRoundCards>,
         { sessionId }: Target,
         now: number
       ) => {
         const opened = due.length ? deps.turns.opened(due) : new Set<string>();
-        const lastTold = new Map(history.map(({ id, toldAt }) => [id, toldAt]));
         for (const entry of due)
           if (!opened.has(entry.id)) deps.turns.escalate(entry, now, lastTold.get(entry.id));
         if (plan.message || plan.consume.length || inactive.length)
@@ -131,7 +181,7 @@ export function createNeoAttentionRound(deps: {
             deliveryMode: deps.busy(sessionId) ? 'defer' : 'immediate',
           });
       },
-      ['plan', 'due', 'facts', 'target', 'now'],
+      ['plan', 'cards', 'target', 'now'],
       'committed'
     )
     .endAsync('committed') as (

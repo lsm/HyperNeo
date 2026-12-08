@@ -366,6 +366,64 @@ try {
   assert.match(repeated ?? '', /told 1 time before this round/, 'the earlier episode advances its repeat count');
   (evidence.checks as unknown[]).push({ name: 'earlier scanned episode', correctedRounds, repeated });
 
+  const stalled = 'stalled-scan';
+  const coveredStall = 'covered-stall';
+  const stallSince = clock;
+  const setStalled = (id: string) =>
+    todos.updateTodo(todos.getTodo(id)!, { state: 'blocked', blockedBy: 'stalled' }, clock);
+  for (const id of [stalled, coveredStall]) {
+    add(id, {}, clock);
+    setStalled(id);
+  }
+  todos.askQuestion(
+    'stall-card', 'ask',
+    { text: 'What should happen to the covered stall?', kind: 'reply', options: null,
+      multiple: false, noLabel: null, yesLabel: null, todoId: coveredStall, todos: [coveredStall] },
+    clock
+  );
+  const stallLines = async (at: number) => {
+    clock = at;
+    const before = mailbox().length;
+    await service!.sweepPacks();
+    await service!.sweepPacks();
+    const fresh = mailbox().slice(before);
+    assert(fresh.every((text) => !text.includes(coveredStall)), 'an open card covers the stall');
+    return fresh.flatMap((text) => text.split('\n')).filter((line) => line.includes(`(${stalled})`));
+  };
+  const firstStall = await stallLines(stallSince);
+  assert.equal(firstStall.length, 1, 'one line owns the stalled todo');
+  assert.match(firstStall[0]!, /is still stalled.*told 0 times before this round/);
+  assert.deepEqual(await stallLines(stallSince + 4 * HOUR - 1), []);
+  const beforeRefresh = mailbox().length;
+  await service.refreshDriverWork();
+  assert(mailbox().slice(beforeRefresh).every((text) => !text.includes('of 3; the todo stays visible')));
+  const lastStall = await stallLines(stallSince + 4 * HOUR);
+  assert.equal(lastStall.length, 1);
+  assert.match(lastStall[0]!, /told 1 time before this round/);
+  assert.deepEqual(await stallLines(stallSince + 8 * HOUR), []);
+  clock += HOUR;
+  todoSessions.create(stalled, { verb: 'send', ref: worker });
+  todoSessions.recordRef(stalled, worker, clock);
+  todoSessions.recordNudge(stalled, { since: clock, nudges: 0, live: 'running', liveSince: clock });
+  todos.updateTodo(todos.getTodo(stalled)!, { state: 'doing', startedAt: clock }, clock);
+  assert.deepEqual(await stallLines(clock), []);
+  clock += HOUR;
+  setStalled(stalled);
+  const newStall = await stallLines(clock);
+  assert.equal(newStall.length, 1);
+  assert.match(newStall[0]!, /told 0 times before this round/);
+  const restartedAt = clock;
+  await stallLines(restartedAt + 4 * HOUR);
+  const stallCards = () => todos.listQuestions('ask')
+    .filter((card) => card.cause === `neo_turn_overdue:${stalled}`);
+  await stallLines(restartedAt + 24 * HOUR - 1);
+  assert.deepEqual(stallCards(), [], 'an unchanged stall gets a day before escalation');
+  await stallLines(restartedAt + 24 * HOUR + 1);
+  const escalated = stallCards();
+  assert.equal(escalated.length, 1, 'two tells and a day open a single human card');
+  assert(escalated[0]!.text.includes(new Date(restartedAt + 4 * HOUR).toISOString()));
+  (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, card: escalated[0]!.text });
+
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {
