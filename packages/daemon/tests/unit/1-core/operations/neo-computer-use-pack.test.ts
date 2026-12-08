@@ -57,8 +57,9 @@ test('routes Remote Control and archiving through daemon operations', () => {
   expect(instructions).not.toMatch(/neo-helper|desktop-wake/);
 });
 
-test('the internal helper brief covers turning Remote Control on and off', () => {
+test('the internal helper brief allows enabling Remote Control', () => {
   expect(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF).toContain(
-    'To turn Remote Control on or off, use set_remote_control.'
+    'To turn Remote Control on, use set_remote_control.'
   );
+  expect(CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF).not.toMatch(/turn Remote Control off|on or off/i);
 });
