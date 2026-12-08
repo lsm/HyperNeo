@@ -192,6 +192,14 @@ describe('planNeoSignoffCard', () => {
     expect(planNeoSignoffCard({ ...unsigned, todo: plan }, policy, false)).toBeNull();
   });
 
+  test.each(['open', 'answered'] as const)('posts despite a legacy %s card', (state) => {
+    const legacy = { ...card, state, subject: undefined };
+    expect(planNeoSignoffCard({ ...unsigned, cards: [legacy] }, policy, false)?.subject).toEqual({
+      ...subject,
+      attempt: attempt.id,
+    });
+  });
+
   test('prompts for a manual merge and omits implementation for a design-only plan', () => {
     const todo = { ...plan, deliveryScope: 'design' as const };
     const design = { ...unsigned, todo, steps: [], subject: neoPlanSubject(todo, [], revision) };

@@ -291,6 +291,7 @@ export function planNeoSignoffCard(
     cards.some(
       (card) =>
         card.cause === NEO_PLAN_SIGNOFF &&
+        card.subject != null &&
         (card.state === 'open' || card.state === 'answered') &&
         currentPlanCard(card, facts)
     )
