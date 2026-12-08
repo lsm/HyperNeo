@@ -54,7 +54,7 @@ export type NeoTodoWaitResult =
   | { url: string; merged: false; reason: string };
 
 export type NeoPlanReadiness =
-  | { ready: true; revision: string }
+  | { ready: true; revision: string; merged?: true; manual?: true }
   | { reason: string; terminal?: true };
 
 export type NeoTodoCheckPeer = Pick<NeoTodo, 'id' | 'state' | 'check' | 'title'>;
@@ -157,6 +157,15 @@ export interface NeoTrackerAdapter {
 
 export type NeoPackOperation = OperationDefinition & {
   readonly pipelineRunner?: DescribedRunner;
+};
+
+/** @public */
+export type NeoPlanSignoffRequest = { kind: 'planSignoff'; todo: NeoTodo; revision: string };
+
+export type NeoPlanSignoffPolicy = {
+  kind: 'planSignoff';
+  retireWhen: NeoTodoCheck;
+  design: string;
 };
 
 export type NeoCardPolicyRequest =

@@ -7,7 +7,9 @@ import type {
   NeoQuestion,
   NeoTodo,
 } from '@hyperneo/shared/types/neo-ask';
-import type { NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
+import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
+import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { choiceCard } from './human-card.ts';
 import type { WorkRef } from '../drivers/types.ts';
 
 export const NEO_PLAN_SIGNOFF = 'plan-signoff';
@@ -20,7 +22,10 @@ export type PlanFacts = {
   subject?: NeoPlanSubject | null;
 };
 
-export function livePlanSteps(todoId: string, todos: readonly NeoTodo[]): NeoTodo[] {
+export function livePlanSteps<T extends Pick<NeoTodo, 'state' | 'dependsOn'>>(
+  todoId: string,
+  todos: readonly T[]
+): T[] {
   return todos.filter((step) => step.state !== 'removed' && step.dependsOn?.includes(todoId));
 }
 
@@ -59,7 +64,12 @@ export function samePlanSteps(ids: readonly string[], steps: readonly NeoTodo[])
 const planHash = (value: unknown) =>
   createHash('sha256').update(canonicalJson(value)).digest('hex');
 
-function neoPlanFingerprint(steps: readonly NeoTodo[], scope: NeoPlanSubject['scope']): string {
+type PlanStep = Pick<
+  NeoTodo,
+  'id' | 'title' | 'instruction' | 'doneWhen' | 'check' | 'dependsOn' | 'state'
+>;
+
+function neoPlanFingerprint(steps: readonly PlanStep[], scope: NeoPlanSubject['scope']): string {
   return planHash([
     scope,
     steps
@@ -211,15 +221,20 @@ function neoLivePlanGap(
   facts: PlanFacts,
   through: 'steps' | 'check' | 'signoff' = 'signoff'
 ): NeoLivePlanGap | null {
-  const { todo, steps, cards } = facts;
+  const { todo, steps } = facts;
   if (!steps.length) return todo.deliveryScope === 'design' ? null : 'plan_steps_missing';
   if (through === 'steps') return null;
   if (!currentPlanCheck(facts)) return 'plan_check_missing';
   if (through === 'check') return null;
-  const signed = cards.some((card) => {
+  return signedPlanCard(facts) ? null : 'plan_signoff_missing';
+}
+
+function signedPlanCard(facts: PlanFacts, requireSubject = false): boolean {
+  return facts.cards.some((card) => {
     const picked = [card.answer].flat();
     return (
       card.cause === NEO_PLAN_SIGNOFF &&
+      (!requireSubject || card.subject != null) &&
       card.state === 'answered' &&
       card.kind === 'choice' &&
       card.options?.length === 1 &&
@@ -229,7 +244,130 @@ function neoLivePlanGap(
       currentPlanCard(card, facts)
     );
   });
-  return signed ? null : 'plan_signoff_missing';
+}
+
+/** @public */
+export function neoPlanSigned(facts: PlanFacts, revision: string): boolean {
+  const { todo, steps } = facts;
+  const correctScope = todo.deliveryScope === 'design' ? steps.length === 0 : steps.length > 0;
+  return (
+    facts.plan &&
+    correctScope &&
+    signedPlanCard(
+      {
+        ...facts,
+        subject: neoPlanSubject(todo, steps, revision),
+      },
+      true
+    )
+  );
+}
+
+/** @public */
+export function neoPlanConsent(facts: PlanFacts, revision: string): boolean {
+  const { todo, steps } = facts;
+  if (!['todo', 'doing', 'blocked'].includes(todo.state) || todo.blockedBy === 'failure')
+    return false;
+  if (!neoPlanSigned(facts, revision)) return false;
+  return (
+    todo.deliveryScope === 'design' ||
+    currentPlanAttempt({ ...facts, subject: neoPlanSubject(todo, steps, revision) })?.outcome ===
+      'pass'
+  );
+}
+
+/** @public */
+export function planNeoSignoffCard(
+  facts: PlanFacts,
+  policy: NeoPlanSignoffPolicy,
+  manual: boolean
+): NeoQuestionDraft | null {
+  const { todo, steps, cards, subject } = facts;
+  if (!facts.plan || !subject) return null;
+  const attempt = currentPlanAttempt(facts);
+  if (subject.scope === 'design' ? steps.length > 0 : !steps.length || attempt?.outcome !== 'pass')
+    return null;
+  if (
+    cards.some(
+      (card) =>
+        card.cause === NEO_PLAN_SIGNOFF &&
+        card.subject != null &&
+        (card.state === 'open' || card.state === 'answered') &&
+        currentPlanCard(card, facts)
+    )
+  )
+    return null;
+
+  const merge = manual ? 'Sign, then merge the design pull request.' : 'Sign to merge the design.';
+  const next =
+    subject.scope === 'design' ? 'No implementation follows.' : 'The steps start after it merges.';
+  const titles = new Map([todo, ...steps].map(({ id, title }) => [id, title]));
+  const document = [
+    policy.design,
+    ...steps.map((step) =>
+      [
+        '## ' + step.title,
+        step.instruction,
+        'Done when ' + step.doneWhen,
+        'Check ' + (step.check ? JSON.stringify(step.check) : 'none'),
+        'After ' + (step.dependsOn ?? []).map((id) => titles.get(id) ?? id).join(', '),
+      ].join('\n\n')
+    ),
+  ].join('\n\n');
+
+  return {
+    ...choiceCard([`${merge} ${next}`, ...steps.map(({ title }) => '- ' + title)].join('\n'), [
+      'Sign',
+    ]),
+    cause: NEO_PLAN_SIGNOFF,
+    todoId: todo.id,
+    todos: steps.map(({ id }) => id),
+    retireWhen: policy.retireWhen,
+    document,
+    subject: { ...subject, ...(attempt?.outcome === 'pass' ? { attempt: attempt.id } : {}) },
+  };
+}
+
+/** @public */
+export function neoPlanFrozen(
+  before: readonly NeoTodo[],
+  after: readonly (PlanStep & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
+  cards: readonly NeoQuestion[]
+): string | null {
+  const signed = new Set(
+    cards
+      .filter(
+        (card) =>
+          card.cause === NEO_PLAN_SIGNOFF &&
+          card.state === 'answered' &&
+          card.answeredBy === 'button'
+      )
+      .map(({ todoId }) => todoId)
+  );
+  const updated = new Map(after.map((todo) => [todo.id, todo]));
+  for (const plan of before) {
+    if (
+      !plan.plan ||
+      !signed.has(plan.id) ||
+      plan.state === 'removed' ||
+      plan.blockedBy === 'failure'
+    )
+      continue;
+    const next = updated.get(plan.id);
+    const steps = livePlanSteps(plan.id, before);
+    const retained =
+      plan.state === 'done'
+        ? steps.filter((step) => updated.get(step.id)?.state !== 'removed')
+        : steps;
+    if (
+      !next ||
+      (next.state === 'removed' && plan.state !== 'done') ||
+      neoPlanFingerprint(retained, plan.deliveryScope ?? 'implementation') !==
+        neoPlanFingerprint(livePlanSteps(plan.id, after), next.deliveryScope ?? 'implementation')
+    )
+      return 'plan_step_signed: The signed plan and its steps are frozen.';
+  }
+  return null;
 }
 
 export function neoPlanRefusal(
