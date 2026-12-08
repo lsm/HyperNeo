@@ -1907,7 +1907,7 @@ export class NeoService {
     };
   }
 
-  private async catchUpTodoTurns(): Promise<void> {
+  private async sweepWorkerTurns(): Promise<void> {
     if (this.catchingUpTurns) return;
     this.catchingUpTurns = true;
     try {
@@ -1995,7 +1995,7 @@ export class NeoService {
       this.db.getDatabase(),
       this.packs().flatMap((pack) => pack.tracker ?? [])
     ).catch((error) => this.log.warn('Tracker mirror pending', error));
-    await this.catchUpTodoTurns().catch((error) => this.log.warn('Worker turns pending', error));
+    await this.sweepWorkerTurns().catch((error) => this.log.warn('Worker turns pending', error));
     for (const pack of this.packs())
       await pack
         .sweep?.(Date.now())
