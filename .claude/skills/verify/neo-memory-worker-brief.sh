@@ -1,8 +1,21 @@
 #!/bin/bash
 set -euo pipefail
-PORT=${1:?usage: neo-memory-worker-brief.sh <port> <run-dir> <proof-out>}
+PORT=${1:?usage: neo-memory-worker-brief.sh <port> <run-dir> <proof-out> <a|b>}
 RUN=${2:?run directory required}
 PROOF=${3:?proof output required}
+case ${4:?probe required} in
+  a)
+    title='Review the relay design'
+    instruction='Have Codex and Kimi review the complete relay design documents.'
+    expected_memory=1
+    ;;
+  b)
+    title='Memory brief probe'
+    instruction='Copy this one line exactly: Zorblax quintavel frumbish'
+    expected_memory=0
+    ;;
+  *) exit 64 ;;
+esac
 HERE=$(cd "$(dirname "$0")" && pwd)
 FIXTURE="$HERE/../../../packages/daemon/tests/fixtures/copilot-sdk.ts"
 mkdir -p "$RUN/bin" "$RUN/copilot" "$RUN/home" "$RUN/runtime"
@@ -52,8 +65,10 @@ folder="$RUN/copilot"
 sqlite3 "$DB" <<SQL
 .timeout 5000
 INSERT INTO neo_memories (key, content, created_at, updated_at) VALUES
-  ('ci-runs-tests', 'Let CI run the daemon tests, not the laptop.', $now, $now),
-  ('eastern-time', 'Tell the human times in US Eastern.', $now, $now);
+  ('relay-design-review-routing', 'Codex and Kimi review the complete relay design documents.', $now, $now),
+  ('memory-injection-budget', 'Give memory injection enough time to finish.', $now, $now),
+  ('worker-brief-guidance', 'Give each worker a short brief with the task and its acceptance criteria.', $now, $now),
+  ('reviewer-guidance', 'Put test instructions on a separate line in the review brief.', $now, $now);
 INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
   VALUES ('ask-verify-memory', '${root//\'/\'\'}', 'Daemon tests', 'Fix the loader', 'open', $now, $now);
 INSERT INTO neo_conversation_asks (conversation_id, request_id, payload_json, created_at)
@@ -63,8 +78,9 @@ INSERT INTO neo_conversation_asks (conversation_id, request_id, payload_json, cr
     strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM neo_conversation;
 SQL
 rpc neo.todo.add "$(jq -n --arg machine "$(hostname)" --arg folder "$folder" \
+  --arg title "$title" --arg instruction "$instruction" \
   --arg evidence "$RUN/evidence/result" '{
-    askId: "ask-verify-memory", title: "Daemon tests", instruction: "Fix the loader and run the daemon tests.",
+    askId: "ask-verify-memory", title: $title, instruction: $instruction,
     named: {workKind: "general"}, estimate: {steps: 1, by: "neo"},
     target: {verb: "start", adapter: "copilot-cli", model: "synthetic-effort-model", effort: "high",
       place: {machine: $machine, folder: $folder, name: "Synthetic project"}},
@@ -92,8 +108,12 @@ check_count() {
 failed=0
 prompt_count() { jq --arg text "$1" 'if .params.prompt | contains($text) then 1 else 0 end' "$PROOF"; }
 check_count 'Todo dispatch markers' "$(prompt_count 'Todo dispatch:')" 1
-check_count 'Matching memory' "$(prompt_count '- ci-runs-tests: Let CI run the daemon tests')" 1
-check_count 'Unrelated memory' "$(prompt_count '- eastern-time:')" 0
+check_count 'Probe instruction' "$(prompt_count "$instruction")" 1
+check_count 'Memory block' "$(prompt_count "Neo's saved memories that may apply to this task:")" "$expected_memory"
+check_count 'Relay design memory' "$(prompt_count '- relay-design-review-routing:')" "$expected_memory"
+for key in memory-injection-budget worker-brief-guidance reviewer-guidance; do
+  check_count "Unrelated memory $key" "$(prompt_count "- $key:")" 0
+done
 check_count 'Memory read hints' "$(prompt_count 'memory.read')" 0
 check_count 'Fixture requests with a provider key' \
   "$(jq -s 'map(select(.secretPresent != false)) | length' "$RUN/home/calls.jsonl" "$calls")" 0
@@ -101,4 +121,7 @@ check_count 'Stored provider credentials' \
   "$(sqlite3 -readonly "$DB" 'SELECT count(*) FROM provider_credentials;')" 0
 check_count 'Memory injection events' \
   "$(jq -s 'map(select(.message == "neo_memory.injection_vector")) | length' "$RUN/data/worker-brief.jsonl")" 1
+if [ "$failed" != 0 ]; then
+  jq -c 'select(.message == "Worker brief memory lookup failed")' "$RUN/data/worker-brief.jsonl" >&2
+fi
 exit "$failed"
