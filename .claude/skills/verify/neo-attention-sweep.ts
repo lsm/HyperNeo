@@ -9,6 +9,7 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
 import { enqueueMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/enqueue.ts';
 import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
+import { sdkDeliveryTeardown } from '../../../packages/daemon/src/storage/repositories/sdk-message-transactions.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
@@ -630,6 +631,24 @@ try {
     name: 'oversized adopted progress is bounded before mailbox and SDK persistence',
     oversizedReceipt, previewBytes: Buffer.byteLength(preview), handoffBytes: reference.byteLength,
   });
+
+  const cancelledText = 'Cancelled progress must not reach the former session.';
+  const cancelledId = 'cancelled-legacy-progress';
+  assert(legacy.hold(createMailboxEntry({
+    to: formerEntry.to,
+    origin: formerEntry.origin,
+    messageUuid: cancelledId,
+    message: { type: 'user', parent_tool_use_id: null, message: { content: cancelledText } },
+  })));
+  const cancelled = await app.db.gateway.run(sdkDeliveryTeardown, { sessionId: formerNeo });
+  assert(cancelled.deleted.some((row) => JSON.parse(row.payload).messageUuid === cancelledId));
+  clock += 31 * 60_000;
+  await service.sweepPacks();
+  assert.equal(
+    jobs.listJobs({ queue: 'mailbox' }).filter(({ payload }) => JSON.stringify(payload).includes(cancelledText)).length,
+    0
+  );
+  (evidence.checks as unknown[]).push({ name: 'cancelled legacy progress never joins a round', cancelledId });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);

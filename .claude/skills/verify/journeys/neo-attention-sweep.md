@@ -71,6 +71,8 @@ An oversized level-less log reaches the mailbox and SDK transcript as a
 bounded preview with a handoff reference. The authenticated `handoff.read`
 operation returns the whole original log, and retrying the note ID keeps the
 same receipt.
+The delivery teardown also removes a pending legacy note. A subsequent sweep
+cannot deliver the cancelled content.
 
 This does not show the round being consumed by a model turn, the pack `waiting`
 answer on a real pull request, or status from an external driver.
