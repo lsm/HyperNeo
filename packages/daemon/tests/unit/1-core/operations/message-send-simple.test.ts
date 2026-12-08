@@ -17,7 +17,10 @@ import {
   publishHandoff,
   readHandoff,
 } from '../../../../src/lib/handoffs/outbox.ts';
-import { createSendMessageOperation } from '../../../../src/lib/messaging/message-send.ts';
+import {
+  createSendMessageOperation,
+  NEO_REPORT_KIND_REQUIRED,
+} from '../../../../src/lib/messaging/message-send.ts';
 import { createRemoteSendForwarder } from '../../../../src/lib/remote-daemons/forward-send.ts';
 import type { RemoteDaemonRegistry } from '../../../../src/lib/remote-daemons/registry.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
@@ -128,6 +131,64 @@ describe('simple message.send worker handoff', () => {
       expect(JSON.parse(mailbox.rows()[0].payload).message.workerReportKind).toBe(kind);
     }
   );
+
+  describe('a session message to Neo', () => {
+    const neoRegistry = () =>
+      createOperationRegistry([
+        createSendMessageOperation(
+          mailbox.jobQueue,
+          () => 'active',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          (id) => id === 'neo:root' || id === 'neo:second'
+        ),
+      ]);
+
+    test('is refused without a kind and names the kinds', async () => {
+      expect(await send({ to: 'neo:root', text: 'Please arrange this.' }, neoRegistry())).toEqual({
+        kind: 'completed',
+        value: { kind: 'rejected', reason: NEO_REPORT_KIND_REQUIRED },
+      });
+      expect(NEO_REPORT_KIND_REQUIRED).toContain('question');
+      expect(mailbox.rows()).toHaveLength(0);
+    });
+
+    test('is accepted with a kind', async () => {
+      await accepted(
+        { to: 'neo:root', text: 'Please arrange this.', kind: 'question' },
+        neoRegistry()
+      );
+      expect(mailbox.rows()).toHaveLength(1);
+    });
+
+    test('from another Neo or from the RPC door needs no kind', async () => {
+      const catalog = neoRegistry();
+      expect(
+        await invokeOperation(
+          catalog,
+          'message.send',
+          { to: 'neo:root', text: 'Coordinator note.' },
+          { source: 'mcp', sessionId: 'neo:second' }
+        )
+      ).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
+      expect(
+        await invokeOperation(
+          catalog,
+          'message.send',
+          { to: 'neo:root', text: 'Human words.' },
+          { source: 'rpc' }
+        )
+      ).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
+      expect(mailbox.rows()).toHaveLength(2);
+    });
+
+    test('to an ordinary session needs no kind', async () => {
+      await accepted({ to: 'ordinary-target', text: 'Plain note.' }, neoRegistry());
+      expect(mailbox.rows()).toHaveLength(1);
+    });
+  });
 
   test('unknown report kinds are refused rather than silently becoming free text', async () => {
     expect(await send({ to: 'neo:root', text: 'Done.', kind: 'progress' })).not.toMatchObject({

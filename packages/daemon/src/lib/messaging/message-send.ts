@@ -356,6 +356,20 @@ export function requireNeoProjectTarget(
     : { value: input };
 }
 
+export const NEO_REPORT_KIND_REQUIRED =
+  'report_kind_required: a message to Neo needs kind done (a result or progress), blocked, failed, or question (ask Neo, or ask it to arrange new work)';
+
+export function requireNeoReportKind(
+  input: SendInput,
+  origin: string,
+  isNeo: (sessionId: string) => boolean
+): { value: SendInput } | { reason: SendResult } {
+  const sender = sessionSender(origin);
+  return sender !== null && !input.kind && isNeo(input.sessionId) && !isNeo(sender)
+    ? { reason: { kind: 'rejected', reason: NEO_REPORT_KIND_REQUIRED } }
+    : { value: input };
+}
+
 function admitOperationMessage(
   input: SendRequest,
   caller: OperationCaller
@@ -571,6 +585,7 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
     'report',
     'inNeoProject',
     'readClipboardEvidence',
+    'isNeo',
   ])
   .pipe(admitOperationMessage, ['input', 'caller'], 'result:receipt')
   .pipe(selectSendOrigin, ['input', 'caller'], 'origin')
@@ -582,6 +597,7 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
   .pipe(forwardRemoteMessage, ['receipt', 'origin', 'forwardRemote'], 'result:receipt')
   .pipe(requireTargetSession, ['receipt', 'sessionStatus'], 'result:receipt')
   .pipe(requireNeoProjectTarget, ['receipt', 'caller', 'inNeoProject'], 'result:receipt')
+  .pipe(requireNeoReportKind, ['receipt', 'origin', 'isNeo'], 'result:receipt')
   .pipe(admitSessionSend, ['receipt', 'origin', 'limit'], 'result:receipt')
   .pipe((admitted: SendInput) => admitted, 'receipt', 'admitted')
   .pipe(prepareHandoff, ['receipt', 'caller', 'origin', 'limit'], 'result:receipt')
@@ -621,7 +637,8 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
   sent: SessionSentObserver,
   report: SessionReportHandler,
   inNeoProject: (sessionId: string) => boolean,
-  readClipboardEvidence: ClipboardEvidenceRead
+  readClipboardEvidence: ClipboardEvidenceRead,
+  isNeo: (sessionId: string) => boolean
 ) => Promise<SendResult>;
 
 export function createSendMessageOperation(
@@ -655,7 +672,7 @@ export function createSendMessageOperation(
     name: 'message.send',
     description:
       'For question/blocked reports to Neo requiring a human decision, include question:{todoId,title,options,language}; title and each of 2–6 options are one line of at most 80 characters in the human language (en or zh-Hans). This holds the todo and wakes Neo, who answers you or puts the question to the human. Send coordination questions (order, slots, who goes first) to Neo with kind question and no question envelope, never a human card. When Neo asks what remains of your todo instruction, reply with kind done and remaining:{todoId,items}: items lists what is still not done, or [] when all of it is; a todo with a doer finishes only after its check passes and you answer []. Unattributed reports wake Neo once for triage. ' +
-      'Send {to, text, kind?, files?}; kind is the structured worker milestone done, blocked, question or failed (use done for PR milestones). Send reports through this operation instead of encoding a kind in text. files contains published handoff references. Text over 4 KiB UTF-8 is published in full in the bound sender outbox; accepted receipts include files. Optional idempotencyKey replays the same durable receipt, and conflicts if reused for different input. Same-user tampering is detected by hash, not prevented by OS isolation. The legacy SDK envelope also persists a message for a session, addressed by session id or by agent {space, agent}, and not restricted to the caller Space. An agent target names the space by id, slug or name and the agent by id, @handle or display name; it finds or starts that agent\'s session, and an unknown or ambiguous name is rejected with the candidates. Rejects an unknown session id and a session that is archived or ended. A session on an attached remote daemon is addressed as "daemon:<daemonId>::session:<sessionId>"; that send is forwarded to the remote daemon, whose mailbox owns the message, and fails if the daemon is unattached or unreachable. Acceptance means the message is queued for that session, not that the session has processed it or replied. A message from a session reaches the recipient as task input inside a daemon-written <session-message from-session=… from-name=…> envelope saying it is not from the human; it is injected into a running turn at the next tool round or wakes an idle session. Sends from a session to ordinary recipients are limited to 6 a minute, and identical text within 10 minutes is refused as a duplicate. Neo retains every report; unstructured notes wait for one ordered batch. Batches over 64 KiB are delivered as complete hash-checked files read with handoff.read. from is set by a daemon forwarding a send, as daemon:<sender daemon>::session:<id>; it is honored only from the RPC door, which is trusted as the local user, and only when it is an address.',
+      'Send {to, text, kind?, files?}; kind is the structured worker milestone done, blocked, question or failed (use done for PR milestones). A message from a session to Neo must carry a kind; to ask Neo to arrange new work, send kind question. Send reports through this operation instead of encoding a kind in text. files contains published handoff references. Text over 4 KiB UTF-8 is published in full in the bound sender outbox; accepted receipts include files. Optional idempotencyKey replays the same durable receipt, and conflicts if reused for different input. Same-user tampering is detected by hash, not prevented by OS isolation. The legacy SDK envelope also persists a message for a session, addressed by session id or by agent {space, agent}, and not restricted to the caller Space. An agent target names the space by id, slug or name and the agent by id, @handle or display name; it finds or starts that agent\'s session, and an unknown or ambiguous name is rejected with the candidates. Rejects an unknown session id and a session that is archived or ended. A session on an attached remote daemon is addressed as "daemon:<daemonId>::session:<sessionId>"; that send is forwarded to the remote daemon, whose mailbox owns the message, and fails if the daemon is unattached or unreachable. Acceptance means the message is queued for that session, not that the session has processed it or replied. A message from a session reaches the recipient as task input inside a daemon-written <session-message from-session=… from-name=…> envelope saying it is not from the human; it is injected into a running turn at the next tool round or wakes an idle session. Sends from a session to ordinary recipients are limited to 6 a minute, and identical text within 10 minutes is refused as a duplicate. Neo retains every report. Batches over 64 KiB are delivered as complete hash-checked files read with handoff.read. from is set by a daemon forwarding a send, as daemon:<sender daemon>::session:<id>; it is honored only from the RPC door, which is trusted as the local user, and only when it is an address.',
     inputSchema: SendMessageInputSchema,
     resultSchema: SendMessageResultSchema,
     execute: (input, caller) =>
@@ -671,7 +688,8 @@ export function createSendMessageOperation(
         sent,
         report,
         inNeoProject,
-        readClipboardEvidence
+        readClipboardEvidence,
+        isNeo
       ),
   });
 }
