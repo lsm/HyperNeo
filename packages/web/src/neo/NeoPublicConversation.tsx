@@ -1,6 +1,6 @@
 import { PhotoThumbnail } from '../components/PhotoLightbox.tsx';
 import { neoSentWords, neoSplitSentMessage, type NeoSentFile } from './neo-attachments.ts';
-import { NeoSentFiles } from './NeoAttachments.tsx';
+import { NeoFileChip, NeoSentFiles } from './NeoAttachments.tsx';
 import { previewLinkedReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
 import {
   formatNeoAnsweredCard,
@@ -1064,6 +1064,14 @@ export function PendingAsk({
         )}
       </div>
       <SentMedia photos={photos} files={sent.files} conversationId={ask.sessionId} />
+      {ask.videos?.map((video, index) => (
+        <div
+          key={index}
+          class="mb-3 ml-auto flex w-fit items-center gap-2 rounded-xl border border-line bg-surface px-2 py-2"
+        >
+          <NeoFileChip name={video.name} size={video.size} />
+        </div>
+      ))}
       {(words || ask.quote || ask.previewContext) && (
         <div
           class={`neo-message-bubble rounded-2xl rounded-tr-sm border px-4 py-3 ${failed ? '!border-danger' : ''}`}

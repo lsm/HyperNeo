@@ -177,6 +177,7 @@ export async function submitVoiceSendIntent(
               requestId: record.id,
               text: settled,
               ...(record.sendContext?.images ? { images: record.sendContext.images } : {}),
+              ...(record.sendContext?.videos ? { videos: record.sendContext.videos } : {}),
               ...(record.sendContext?.quote ? { quote: record.sendContext.quote } : {}),
               ...(record.previewContext ? { previewContext: record.previewContext } : {}),
             },
@@ -200,6 +201,7 @@ async function refuseVoiceSend(
     record.previewContext ||
     record.sendContext?.quote ||
     record.sendContext?.images?.length ||
+    record.sendContext?.videos?.length ||
     record.sendContext?.suffix ||
     record.sendContext?.attachmentIds.length
   ) {

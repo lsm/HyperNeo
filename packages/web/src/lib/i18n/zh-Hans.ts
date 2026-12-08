@@ -443,6 +443,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'composer.removeReply': '移除回复',
   'composer.removeReplyTitle': '移除回复（Esc）',
   'composer.reading': '正在读取附件…',
+  'composer.uploading': '正在上传 {percent}%',
+  'composer.stillUploading': '视频还在上传，传完后再发送。',
   'composer.attach': '添加照片或文件',
   'composer.attachTitle': '添加照片或文本文件',
   'composer.listening': '正在录音。停止后开始转写。',

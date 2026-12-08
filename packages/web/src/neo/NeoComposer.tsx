@@ -23,6 +23,7 @@ import {
   attachmentDocuments,
   attachmentMessage,
   NEO_FILE_ACCEPT,
+  NEO_VIDEO_ACCEPT,
   type NeoAttachment,
   useNeoAttachments,
 } from './neo-attachments.ts';
@@ -48,12 +49,16 @@ const snapshotVoiceSend = (superpipe({})('neo.voice-send-snapshot') as PipelineA
       quote: NeoQuote | undefined,
       preview: NeoPreviewReference | undefined
     ) => {
-      const captured = structuredClone(files);
+      const captured = structuredClone(
+        files.filter((file) => file.kind !== 'video' || file.uploaded === file.size)
+      );
+      const videos = captured.flatMap((file) => (file.kind === 'video' ? [file.video] : []));
       return {
         sendDraft: draft,
         sendContext: {
           suffix: attachmentDocuments(captured).join('\n\n'),
           images: captured.flatMap((file) => (file.kind === 'image' ? [file.image] : [])),
+          ...(videos.length ? { videos } : {}),
           attachmentIds: captured.map((file) => file.id),
           ...(quote ? { quote: structuredClone(quote) } : {}),
         },
@@ -233,8 +238,8 @@ export function NeoComposer({
   const connected = connectionState.value === 'connected';
   async function send() {
     if (recordingVoice || voicePhase === 'drafting') {
-      if (attachments.reading) {
-        onError(t('composer.stillReading'));
+      if (attachments.reading || attachments.uploading) {
+        onError(t(attachments.reading ? 'composer.stillReading' : 'composer.stillUploading'));
         return;
       }
       if (finishVoice.current?.('send')) return;
@@ -247,8 +252,8 @@ export function NeoComposer({
       onError(t('composer.reconnecting'));
       return;
     }
-    if (attachments.reading) {
-      onError(t('composer.stillReading'));
+    if (attachments.reading || attachments.uploading) {
+      onError(t(attachments.reading ? 'composer.stillReading' : 'composer.stillUploading'));
       return;
     }
     if (sendingText.current === submitted) return;
@@ -259,12 +264,14 @@ export function NeoComposer({
     const current = () => alive.current && currentSession.current === sessionId;
     try {
       const images = files.flatMap((file) => (file.kind === 'image' ? [file.image] : []));
+      const videos = files.flatMap((file) => (file.kind === 'video' ? [file.video] : []));
       const content = attachmentMessage(submitted, files);
       const box = thought.current?.getBoundingClientRect();
       const top = quote
         ? thought.current?.form?.querySelector('[data-quote-bar]')?.getBoundingClientRect().y
         : box?.y;
       const media = files.flatMap((file, index) => {
+        if (file.kind === 'video') return [];
         const chip = thought.current?.form?.querySelector(
           `[data-attachment="${CSS.escape(file.id)}"]`
         );
@@ -290,6 +297,7 @@ export function NeoComposer({
         sessionId,
         text: content,
         images,
+        ...(videos.length ? { videos } : {}),
         ...(quote ? { quote } : {}),
         ...(boundPreview ? { previewContext: boundPreview } : {}),
       };
@@ -449,13 +457,13 @@ export function NeoComposer({
         ref={fileInput}
         type="file"
         multiple
-        accept={NEO_FILE_ACCEPT}
+        accept={forSession ? NEO_FILE_ACCEPT : NEO_VIDEO_ACCEPT}
         aria-label={t('composer.attach')}
         class="hidden"
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = '';
-          void attachments.add(files, onError);
+          void attachments.add(files, onError, !forSession);
         }}
       />
       {showVoiceRecording ? (
@@ -483,7 +491,7 @@ export function NeoComposer({
             const files = Array.from(event.clipboardData?.files ?? []);
             if (files.length) {
               event.preventDefault();
-              void attachments.add(files, onError);
+              void attachments.add(files, onError, !forSession);
             }
           }}
           onKeyDown={(event) => {
