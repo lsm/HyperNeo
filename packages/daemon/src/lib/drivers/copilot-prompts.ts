@@ -1,4 +1,5 @@
 import type { SessionEvent } from '@github/copilot-sdk';
+import type { SessionEvent as CurrentEvent } from '@microsoft/copilot-sdk';
 import { z } from 'zod';
 import type { WorkTurnQuestion } from './types.ts';
 
@@ -26,7 +27,7 @@ const ElicitationChoices = z.object({ enum: z.array(z.string()).optional() });
 
 export function projectCopilotPrompts(
   pending: PromptState,
-  event: SessionEvent,
+  event: SessionEvent | CurrentEvent,
   autoApproved: boolean,
   source: 'live' | 'journal' = 'live'
 ): PromptState {

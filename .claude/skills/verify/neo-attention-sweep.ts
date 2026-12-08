@@ -298,8 +298,9 @@ try {
   await service.sweepPacks();
   const firstPage = mailbox()[beforeCrowded]!;
   assert(Buffer.byteLength(firstPage) <= 4096, 'round keeps the 4 KiB budget');
-  assert.match(firstPage, /\d+ more not shown/);
   const firstIds = crowded.filter((id) => firstPage.includes(`(${id}):`));
+  assert.equal(firstPage.split('\n').at(-1), `${crowded.length - firstIds.length} more not shown.`);
+  assert.deepEqual(firstPage.match(/^## P.*/gm), ['## P3 · Stuck']);
   const afterPage = db.prepare(
     "SELECT id FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step' AND id LIKE 'crowded-%' ORDER BY id"
   ).all() as { id: string }[];

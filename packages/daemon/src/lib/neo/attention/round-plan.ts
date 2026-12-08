@@ -64,43 +64,57 @@ function dueAt(item: ScannedNeoAttention, previous: NeoRoundTold | undefined): n
 
 const absolute = (time: number) => new Date(time).toISOString();
 
-function renderNeoRound(lines: readonly RoundLine[], maxStepBytes?: number) {
-  const omitted = new Set<string>();
-  const sections = ['# Neo attention round'];
-  for (const level of LEVELS) {
-    const groups = new Map<string, string[]>();
-    for (const item of lines) {
-      if (item.level !== level) continue;
-      const key = subjectKey(item);
-      const group = groups.get(key) ?? [`### ${item.subject.type} ${item.subject.id}`];
-      const times = item.timesBefore ?? 0;
-      const detail =
-        level === 3
-          ? ` (told ${times} ${times === 1 ? 'time' : 'times'} before this round; since ${absolute(item.since)})`
-          : ` (since ${absolute(item.since)})`;
-      group.push(`- ${item.text.trim().replace(/\r?\n/g, '\n  ')}${detail}`);
-      groups.set(key, group);
-    }
-    if (!groups.size) continue;
-    sections.push(`## P${level} · ${LEVEL_NAMES[level]}`);
-    let used = Buffer.byteLength(sections.join('\n\n'));
-    let remaining = groups.size;
-    for (const [key, group] of groups) {
-      const text = group.join('\n');
-      const size = 2 + Buffer.byteLength(text);
-      const overflow = `${remaining} more not shown.`;
-      remaining--;
-      const reserve = remaining ? 2 + Buffer.byteLength(`${remaining} more not shown.`) : 0;
-      if (maxStepBytes !== undefined && (omitted.size || used + size + reserve > maxStepBytes)) {
-        if (!omitted.size) sections.push(overflow);
-        omitted.add(key);
-      } else {
-        sections.push(text);
-        used += size;
-      }
-    }
+const ROUND_HEADING = '# Neo attention round';
+const levelHeading = (level: Level) => `## P${level} · ${LEVEL_NAMES[level]}`;
+type StepRoundLine = RoundLine & { level: 3 };
+
+function groupRoundLines(lines: readonly RoundLine[]) {
+  const groups = new Map<string, string[]>();
+  for (const item of lines) {
+    const key = subjectKey(item);
+    const group = groups.get(key) ?? [`### ${item.subject.type} ${item.subject.id}`];
+    const times = item.timesBefore ?? 0;
+    const detail =
+      item.level === 3
+        ? ` (told ${times} ${times === 1 ? 'time' : 'times'} before this round; since ${absolute(item.since)})`
+        : ` (since ${absolute(item.since)})`;
+    group.push(`- ${item.text.trim().replace(/\r?\n/g, '\n  ')}${detail}`);
+    groups.set(key, group);
   }
-  return { text: sections.join('\n\n'), omitted };
+  return groups;
+}
+
+function renderNeoRound(lines: readonly RoundLine[]): string {
+  const sections = [ROUND_HEADING];
+  for (const level of LEVELS) {
+    const groups = groupRoundLines(lines.filter((line) => line.level === level));
+    if (groups.size)
+      sections.push(levelHeading(level), ...[...groups.values()].map((group) => group.join('\n')));
+  }
+  return sections.join('\n\n');
+}
+
+function renderStepRound(lines: readonly StepRoundLine[]) {
+  const sections = [ROUND_HEADING, levelHeading(3)];
+  const groups = [...groupRoundLines(lines)];
+  let used = Buffer.byteLength(sections.join('\n\n'));
+  const overflow = (remaining: number) => `${remaining} more not shown.`;
+  for (const [index, [, group]] of groups.entries()) {
+    const text = group.join('\n');
+    const size = 2 + Buffer.byteLength(text);
+    const remaining = groups.length - index - 1;
+    const reserve = remaining ? 2 + Buffer.byteLength(overflow(remaining)) : 0;
+    if (used + size + reserve > NEO_TURN_LIST_BUDGET) {
+      sections.push(overflow(remaining + 1));
+      return {
+        text: sections.join('\n\n'),
+        omitted: new Set(groups.slice(index).map(([key]) => key)),
+      };
+    }
+    sections.push(text);
+    used += size;
+  }
+  return { text: sections.join('\n\n'), omitted: new Set<string>() };
 }
 
 function planRound(
@@ -109,7 +123,7 @@ function planRound(
   told: readonly NeoRoundTold[],
   trigger: Trigger,
   now: number,
-  maxStepBytes?: number
+  stepOnly = false
 ): RoundPlan {
   const ordered = sortBy(rows, (row) => JSON.stringify(heldIdentity(row)));
   const dropped = new Set(ordered.filter(covered));
@@ -139,16 +153,14 @@ function planRound(
     .map(({ id, version }) => ({ id, version }));
   if (!sends) return { consume, told: [], message: null };
 
-  const scannedLines = (
-    maxStepBytes === undefined ? due : due.toSorted((a, b) => a.dueSince - b.dueSince)
-  ).map(({ item, times }) => ({ ...item, level: 3 as const, timesBefore: times }));
-  const lines =
-    maxStepBytes === undefined
-      ? sortBy<RoundLine>([...included, ...scannedLines], subjectKey)
-      : scannedLines;
-  const { text, omitted } = renderNeoRound(lines, maxStepBytes);
+  const scannedLines = (stepOnly ? due.toSorted((a, b) => a.dueSince - b.dueSince) : due).map(
+    ({ item, times }): StepRoundLine => ({ ...item, level: 3, timesBefore: times })
+  );
+  const { text, omitted } = stepOnly
+    ? renderStepRound(scannedLines)
+    : { text: renderNeoRound(sortBy([...included, ...scannedLines], subjectKey)) };
   const bumps = due
-    .filter(({ item }) => !omitted.has(subjectKey(item)))
+    .filter(({ item }) => !omitted?.has(subjectKey(item)))
     .map(({ item: { kind, subject, since }, times }) => ({
       kind,
       subject,
@@ -176,4 +188,4 @@ export const planNeoStepRound = (
   told: readonly NeoRoundTold[],
   trigger: Trigger,
   now: number
-) => planRound([], scanned, told, trigger, now, NEO_TURN_LIST_BUDGET);
+) => planRound([], scanned, told, trigger, now, true);
