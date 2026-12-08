@@ -10,6 +10,9 @@ import { decideCodingDaemonMerge } from '../../../packages/daemon/src/lib/neo/pa
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
 import { NEO_BUTTON_ONLY } from '../../../packages/daemon/src/lib/neo/button-only-card.ts';
+import { renderAddress } from '../../../packages/daemon/src/lib/mailbox/address.ts';
+import { enqueueMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/enqueue.ts';
+import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
 import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -39,10 +42,10 @@ const receipts: unknown[] = [];
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
 type Receipt = { entry?: { state: string; todos: NeoTodo[]; questions: NeoQuestion[] }; ok?: boolean; reason?: string; records?: string[]; question?: NeoQuestion; todos?: NeoTodo[]; code?: string; answeredByHuman?: boolean; error?: unknown };
-async function rpc(name: string, input: unknown): Promise<Receipt> {
+async function rpc<T = Receipt>(name: string, input: unknown, operation = true): Promise<T> {
   assert(ws);
   const id = crypto.randomUUID();
-  const result = await new Promise<Receipt>((done, fail) => {
+  const result = await new Promise<T>((done, fail) => {
     const timeout = setTimeout(() => fail(new Error(`${name} timed out`)), 15000);
     ws!.onmessage = (event) => {
       const message = JSON.parse(String(event.data));
@@ -50,7 +53,7 @@ async function rpc(name: string, input: unknown): Promise<Receipt> {
       clearTimeout(timeout);
       done(message.error ? { error: message.error } : message.data.value ?? message.data);
     };
-    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: operation ? 'operation.invoke' : name, data: operation ? { name, input } : input, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
   receipts.push({ name, input, result });
   return result;
@@ -380,34 +383,110 @@ exit 1
   assert.equal(afterCard.entry.questions.find(question => question.id === created.question!.id)?.state, 'retired');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, null);
   assert.equal(store.getTodo(waiting.id)?.state, 'todo');
-  const notices = () => app!.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: `neo-question-retired:${created.question!.id}` });
-  assert.equal(notices().length, 1);
-  const line = (notices()[0].payload as { message: { message: { content: string } } }).message.message.content;
-  assert(!line.includes('\n'));
-  assert(line.startsWith(`Retired question ${created.question.id}: `));
-  await service.sweepPacks();
-  assert.equal(notices().length, 1);
+  const jobs = app.db.getJobQueueRepo();
+  const held = (id: string) => jobs.listActiveByPayload('neo_notes', {
+    'to.sessionId': owner, messageUuid: `neo-question-retired:${id}`,
+  });
+  const mailbox = () => jobs.listActiveByPayload('mailbox', { 'to.sessionId': owner });
+  const setting = { pack: 'delegation', scope: { kind: 'global', key: '' }, key: 'payment' };
+  for (const value of ['fillStop', 'confirmed', 'confirmed'])
+    assert.equal((await rpc('pack.preferences.set', { ...setting, value })).ok, true);
+  const preference = await rpc<{
+    preference: { value: string; setBy: string };
+  }>('pack.preferences.get', setting);
+  assert.equal(preference.preference.value, 'confirmed');
+  assert.equal(preference.preference.setBy, 'human');
+  const p4Only = mailbox().filter(({ payload }) =>
+    /Retired question |The human changed a delegation pack setting/.test(JSON.stringify(payload)));
+  assert.deepEqual(p4Only, [], 'retirement and preference changes must both wait for a round');
+  const [notice] = held(created.question.id);
+  assert.equal(held(created.question.id).length, 1);
+  assert.equal((notice.payload.neoAttention as { level: number }).level, 4);
+
   const retry = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Is the prerequisite ready now?', retireWhen: check });
   assert(retry.ok && retry.question);
-  db.exec("CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'mailbox' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END");
+  db.exec("CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'neo_notes' AND json_extract(NEW.payload, '$.neoAttention.kind') = 'question.retired' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END");
   await service.sweepPacks();
   const failedEnqueue = await rpc('neo.question.get', { questionId: retry.question.id });
   assert.equal(failedEnqueue.question?.state, 'open');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, 'waiting');
-  const retryNotices = () => app!.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: `neo-question-retired:${retry.question!.id}` });
-  assert.equal(retryNotices().length, 0);
+  assert.equal(held(retry.question.id).length, 0);
   db.exec('DROP TRIGGER fail_notice');
   await service.sweepPacks();
   const recoveredEnqueue = await rpc('neo.question.get', { questionId: retry.question.id });
   assert.equal(recoveredEnqueue.question?.state, 'retired');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, null);
-  assert.equal(retryNotices().length, 1);
+  assert.equal(held(retry.question.id).length, 1);
+
+  const legacy = store.askQuestion('old-retirement', 'ask', {
+    kind: 'reply', text: 'A question already retired before the upgrade', retireWhen: check,
+    options: null, multiple: false, noLabel: null, yesLabel: null,
+  }, Date.now());
+  const legacyText = `Retired question ${legacy.id}: Retired before the upgrade.`;
+  const legacyId = `neo-question-retired:${legacy.id}`;
+  const to = { kind: 'session' as const, sessionId: owner };
+  assert(store.retireQuestion(legacy, 'Retired before the upgrade.', null, Date.now()));
+  assert.equal(enqueueMailboxEntry(jobs, createMailboxEntry({
+    to, origin: renderAddress(to), messageUuid: legacyId,
+    message: { type: 'user', parent_tool_use_id: null, inputKind: 'system', neoWakeEvent: true, message: { content: legacyText } },
+  })).kind, 'enqueued');
+
+  const beforeRound = mailbox();
+  assert(!beforeRound.some(({ payload }) => payload.origin === 'neo.attention'));
+  await service.attend({
+    kind: 'request.reply_failed', subject: { type: 'request', id: 'synthetic-reply' },
+    since: Date.now(), facts: { text: 'A synthetic reply needs attention' },
+  });
+  const [round, ...duplicates] = mailbox().filter(({ payload }) => payload.origin === 'neo.attention');
+  assert(round);
+  assert.equal(duplicates.length, 0);
+  const roundId = round.payload.messageUuid;
+  assert(typeof roundId === 'string');
+  const input = round.payload.message as { message: { content: string } };
+  const body = input.message.content;
+  const [head, record] = body.split('## P4');
+  assert.match(head, /A synthetic reply needs attention/);
+  assert(record);
+  for (const needle of [
+    `Retired question ${created.question.id}: `,
+    `Retired question ${retry.question.id}: `,
+    'changed from unset (default) to "fillStop"',
+    'changed from "fillStop" to "confirmed"',
+  ]) assert.equal(record.split(needle).length, 2, needle);
   await service.sweepPacks();
-  assert.equal(retryNotices().length, 1);
-  receipts.push({ failedEnqueue, recoveredEnqueue, retriedNotice: retryNotices()[0].payload });
-  receipts.push({ beforeCard, afterCard, releasedTodo: store.getTodo(waiting.id), neoNotice: notices()[0].payload, isolatedPort: app.server.port });
+  assert.equal(held(created.question.id).length, 0);
+  assert.equal(held(retry.question.id).length, 0);
+  assert.equal(held(legacy.id).length, 0);
+  assert.equal(mailbox().filter(({ payload }) => payload.origin === 'neo.attention' &&
+    /Retired question |The human changed a delegation pack setting/.test(JSON.stringify(payload))).length, 1);
+  assert(!body.includes(legacyText));
+
+  app.jobProcessor.start();
+  const deadline = performance.now() + 10_000;
+  const delivered = [];
+  for (const [uuid, text] of [[roundId, body], [legacyId, legacyText]]) {
+    for (;;) {
+      const status = app.db.getSDKMessageRepo().getUserSendStatus(owner, uuid);
+      if (status) {
+        const { messages } = await rpc<{ messages: { uuid: string; text: string }[] }>('session.messages.byStatus', {
+          sessionId: owner, status,
+        }, false);
+        const message = messages.find((message) => message.uuid === uuid);
+        assert.equal(message?.text, text);
+        delivered.push({ uuid, text, status });
+        break;
+      }
+      if (performance.now() >= deadline) {
+        const job = jobs.getLatestByPayload('mailbox', { messageUuid: uuid });
+        assert.fail(`Message ${uuid} did not reach the session reader (${job?.status}: ${JSON.stringify(job?.result ?? job?.error)})`);
+      }
+      await Bun.sleep(25);
+    }
+  }
+  await app.jobProcessor.stop();
+  receipts.push({ beforeCard, afterCard, failedEnqueue, recoveredEnqueue, delivered, isolatedPort: app.server.port });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ passed: true, receipts, limits: 'Real isolated daemon, pack sweep and WebSocket operation receipts. No browser layout, provider, model or live database.' }, null, 2));
-  console.log('PASS: the real operation door rejects unchecked unlinked cards; unmet facts keep the hold; passed facts atomically retire with evidence, release the hold and enqueue one Neo line; enqueue failure rolls back and a later sweep recovers.');
+  console.log('PASS: the real operation door rejects unchecked unlinked cards; unmet facts keep the hold; passed facts atomically retire with evidence and hold a P4 note; failure rolls back and retry recovers; preferences and both retirements ride one urgent round.');
   }
 } finally {
   ws?.close();
