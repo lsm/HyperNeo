@@ -1,6 +1,3 @@
-// Time the worker-turn catch-up candidate query on a synthetic history.
-// Usage: bun .claude/skills/verify/catch-up-plan.ts [openTodos] [inputsPerTodo]
-// Builds an in-memory DB from the schema; never opens a real database.
 import { WorkDeliveryInputRepository } from '../../../packages/daemon/src/storage/repositories/work-delivery-input-repository.ts';
 import { createTables, runMigrations } from '../../../packages/daemon/src/storage/schema/index.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
