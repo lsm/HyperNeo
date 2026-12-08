@@ -5,9 +5,10 @@ PR, an aborted turn, a turn with no input, a steered turn, an unreadable line an
 running turn. The session watcher records nothing while the worker runs, then records
 each turn under its native turn ID. New turns appended later continue from the cursor.
 
-The big turn has two distinct Codex usage records, a duplicate record, and a
-record for another turn. Storage and `work.turns` report two calls with cache
-tokens counted once. A turn with no usage leaves the field absent. An unreadable
+The big turn has two distinct Codex responses, duplicate records carrying the
+final cumulative totals, and a record for another turn. Storage and `work.turns`
+report two calls with cache tokens counted once and the final totals verified.
+A turn with no usage leaves the field absent. An unreadable
 turn or a mismatch with Codex's cumulative turn totals keeps the known cost and
 marks it incomplete, even if a later record omits those totals. The appended
 turn gets its own total.

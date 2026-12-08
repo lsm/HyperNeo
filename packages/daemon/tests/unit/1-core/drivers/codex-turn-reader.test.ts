@@ -34,28 +34,40 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+const callUsage = {
+  input_tokens: 30,
+  cached_input_tokens: 10,
+  cache_write_input_tokens: 5,
+  output_tokens: 2,
+};
+const usageRecord = (
+  second: number,
+  response: string,
+  usage = callUsage,
+  totals?: typeof callUsage
+) =>
+  JSON.stringify({
+    type: 'token_usage_record',
+    timestamp: at(second),
+    payload: {
+      turn_id: 'turn-1',
+      root_turn_id: 'turn-1',
+      response_id: response,
+      usage,
+      turn_token_usage: totals,
+    },
+  });
+const modelContext = (second: number) =>
+  JSON.stringify({
+    type: 'turn_context',
+    timestamp: at(second),
+    payload: { turn_id: 'turn-1', model: 'fixture-model' },
+  });
+
 describe('readCodexTurnFacts', () => {
   test.each([false, true])(
     'reconciles distinct responses against cumulative usage (final totals present: %s)',
     async (withFinalTotals) => {
-      const usage = {
-        input_tokens: 30,
-        cached_input_tokens: 10,
-        cache_write_input_tokens: 5,
-        output_tokens: 2,
-      };
-      const record = (second: number, response: string, totals?: typeof usage) =>
-        JSON.stringify({
-          type: 'token_usage_record',
-          timestamp: at(second),
-          payload: {
-            turn_id: 'turn-1',
-            root_turn_id: 'turn-1',
-            response_id: response,
-            usage,
-            turn_token_usage: totals,
-          },
-        });
       const finalTotals = {
         input_tokens: 60,
         cached_input_tokens: 20,
@@ -64,14 +76,10 @@ describe('readCodexTurnFacts', () => {
       };
       write(
         started(1, 'turn-1'),
-        JSON.stringify({
-          type: 'turn_context',
-          timestamp: at(2),
-          payload: { turn_id: 'turn-1', model: 'fixture-model' },
-        }),
-        record(3, 'first', usage),
-        record(4, 'first', usage),
-        record(5, 'second', withFinalTotals ? finalTotals : undefined),
+        modelContext(2),
+        usageRecord(3, 'first', callUsage, callUsage),
+        usageRecord(4, 'second'),
+        usageRecord(5, 'second', callUsage, withFinalTotals ? finalTotals : undefined),
         completed(6, 'turn-1')
       );
 
@@ -92,6 +100,25 @@ describe('readCodexTurnFacts', () => {
       });
     }
   );
+
+  test.each([
+    ['missing model', usageRecord(2, 'invalid'), modelContext(3)],
+    [
+      'cache exceeds input',
+      modelContext(2),
+      usageRecord(3, 'invalid', { ...callUsage, cached_input_tokens: 31 }),
+    ],
+  ])('keeps known usage incomplete when a response has %s', async (_reason, first, second) => {
+    write(started(1, 'turn-1'), first, second, usageRecord(4, 'valid'), completed(5, 'turn-1'));
+    const [turn] = await readCodexTurnFacts(path);
+    expect(turn.usage).toEqual({
+      models: [
+        { model: 'fixture-model', rounds: 1, input: 15, cacheRead: 10, cacheWrite: 5, output: 2 },
+      ],
+      context: { first: 30, peak: 30 },
+      usageComplete: false,
+    });
+  });
 
   test('adds the client id Codex writes for a user item that ran, and nothing without one', async () => {
     const ranAs = (second: number, turn: string, clientId?: string) =>

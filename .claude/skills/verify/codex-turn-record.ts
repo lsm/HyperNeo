@@ -62,10 +62,13 @@ writeFileSync(
     started(1, 'big-turn'),
     context(1, 'big-turn'),
     said(2, 'input-big', 'Open a PR'),
-    usage(2, 'big-turn', 'response-a', 100, 5),
+    usage(2, 'big-turn', 'response-a', 100, 5, {
+      input_tokens: 100, cached_input_tokens: 20, cache_write_input_tokens: 10, output_tokens: 5,
+    }),
     ran(3, 'https://github.com/o/r/pull/1'),
     ran(4, 'x'.repeat(6 * 1024 * 1024)),
     usage(4, 'big-turn', 'response-a', 100, 5),
+    usage(4, 'big-turn', 'response-b', 130, 7),
     usage(4, 'big-turn', 'response-b', 130, 7, {
       input_tokens: 230, cached_input_tokens: 40, cache_write_input_tokens: 20, output_tokens: 12,
     }),
