@@ -2,7 +2,10 @@ import { sdkNeoWakeQueue } from '../../storage/repositories/sdk-message-transact
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
-import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
+import {
+  DeadLetterImmediatelyError,
+  type JobQueueProcessor,
+} from '../../storage/job-queue-processor.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { createMailboxExpireHandler } from '../job-handlers/mailbox-expire.handler.ts';
 import { MAILBOX_EXPIRE_FIRE } from '../job-queue-constants.ts';
@@ -102,7 +105,9 @@ async function prepareMailboxEntry(
     neoAttentionKind: kind,
     message: { content },
   } = entry.message;
-  if (kind && typeof content === 'string') {
+  if (kind) {
+    if (typeof content !== 'string')
+      throw new DeadLetterImmediatelyError('mailbox: Neo attention requires text');
     const sessionId = entry.to.sessionId;
     const attended = await deps.attendSessionAttention(sessionId, {
       kind,
@@ -115,17 +120,15 @@ async function prepareMailboxEntry(
         messageUuid: entry.messageUuid ?? entry.id,
       },
     });
-    if (attended === true) return null;
+    if (attended !== true) throw new Error('mailbox: Neo attention target is unavailable');
+    return null;
   }
 
   return deps.db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue, {
     prepare: [
       entry,
       jobId,
-      entry.origin === 'chat' ||
-        !!entry.message.workerReportKind ||
-        !!entry.message.neoWakeEvent ||
-        !!kind,
+      entry.origin === 'chat' || !!entry.message.workerReportKind || !!entry.message.neoWakeEvent,
     ],
   });
 }
