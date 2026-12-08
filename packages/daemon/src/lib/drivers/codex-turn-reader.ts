@@ -147,7 +147,7 @@ export function foldCodexTurnLine(
       return { turn: { ...turn, missingUsage: true } };
     if (turn.calls.has(response_id)) return { turn };
     turn.calls.set(response_id, { ...usage, model: turn.model });
-    return { turn: { ...turn, reportedTotals: turn_token_usage } };
+    return { turn: { ...turn, reportedTotals: turn_token_usage ?? turn.reportedTotals } };
   }
   if (entry.type === 'event_msg' && payload.type === 'task_complete') {
     const final = withUrls(turn, payload.last_agent_message);
