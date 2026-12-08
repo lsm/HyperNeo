@@ -108,6 +108,9 @@ with channel.makefile('rb') as stream:
                  'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
                 {'role': 'AXTextField', 'element_token': 's00000009:6',
                  'frame': {'x': 200, 'y': 400, 'w': 500, 'h': 30}}]}}
+            approval = os.path.join(os.path.dirname(home), 'approval.json')
+            if os.path.exists(approval):
+                result['structuredContent'].update(json.load(open(approval)))
             if os.path.exists(os.path.join(os.path.dirname(home), 'browser-aim')):
                 result['structuredContent']['elements'] += [
                     {'role': 'AXButton', 'element_token': 's00000009:7', 'actions': ['AXPress'],
@@ -2104,6 +2107,39 @@ if CommandLine.arguments.count == 2 {
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
         print('near_miss=pressed_by_token approved_click=unchanged far_click=unchanged aim_reads=2')
+
+    def test_sensitive_input_needs_a_card(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        for tool in ('click', 'press_key', 'type_text', 'set_value'):
+            self.call('fixture-admit', tool=tool, arguments=target)
+
+        def send(tool, args, **params):
+            return self.dispatch(tool, {**target, **args}, workDir=str(self.work), **params)['result']
+
+        send('get_window_state', {'fixture_frame': True})
+        (self.work / 'approval.json').write_text(json.dumps({'located': 4, 'elements': [
+            {'role': 'AXButton', 'label': '发送消息', 'walk_order': 4, 'element_token': 's00000009:4',
+             'frame': {'x': 200, 'y': 130, 'w': 200, 'h': 30}},
+            {'role': 'AXLink', 'label': 'Next', 'walk_order': 5, 'element_token': 's00000009:5',
+             'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
+        ]}))
+        blocked = [
+            ('click', {'x': 400, 'y': 230}),
+            ('click', {'element_token': 's00000001:4'}),
+            ('press_key', {'key': 'Space', 'element_token': 's00000001:4'}),
+            ('type_text', {'text': 'hello\r\n'}),
+        ]
+        for tool, args in blocked:
+            result = send(tool, args)
+            self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
+        for tool, args in [('click', {'x': 900, 'y': 520}), ('type_text', {'text': 'hello'}),
+                           ('set_value', {'element_token': 's00000001:6', 'value': 'hello\nworld'})]:
+            result = send(tool, args)
+            self.assertTrue(result['dispatched'], result)
+        self.assertTrue(send('click', {'x': 400, 'y': 230}, approvedCard='test-approval')['dispatched'])
+        print('sensitive_inputs_refused=4 ordinary_inputs_dispatched=3 approved_inputs_dispatched=1')
 
     def test_a_click_on_a_control_or_field_sends_no_pointer_events(self):
         pid = finder()
