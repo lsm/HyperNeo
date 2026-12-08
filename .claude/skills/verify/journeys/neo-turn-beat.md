@@ -13,9 +13,9 @@ The helper seeds ten steps with no instruction or worker on a synthetic Neo
 session and runs the real sweep (`NeoService.sweepPacks`) twice at each time,
 with a controlled clock. Observe `neo-turn-beat.json` and the mailbox queue:
 
-- the prompt context (the path the `UserPromptSubmit` hook uses) shows the
-  list first. The sweep right after sends one "Neo attention round" message
-  with all ten steps. Showing the prompt does not count as telling Neo;
+- the prompt context (the path the `UserPromptSubmit` hook uses) omits the
+  turn list. The sweep right after sends one "Neo attention round" message
+  with all ten steps;
 - ten minutes later nothing new;
 - a step that fails at 12 minutes is woken at 14 minutes with a new list that
   records zero previous tells;

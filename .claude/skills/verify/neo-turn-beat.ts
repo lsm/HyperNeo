@@ -44,6 +44,7 @@ try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   assert.notEqual(app.server.port, 8399);
+  evidence.port = app.server.port;
   service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
   const db = app.db.getDatabase();
   const root = 'neo:00000000-0000-4000-8000-00000000b347';
@@ -129,9 +130,9 @@ try {
     neoTurnContext(app.db)
   )('prompt');
   evidence.promptContext = prompt;
-  assert.match(prompt, /Steps waiting on your next move \(10\)/, 'the prompt shows the list');
-  let seen = await sweep('two sweeps at the start, after a prompt showed the list', 0);
-  assert.equal(seen.lists.length, 1, 'the prompt showing does not delay the wake');
+  assert.doesNotMatch(prompt, /Steps waiting on your next move/, 'the prompt omits the list');
+  let seen = await sweep('two sweeps at the start, after a prompt', 0);
+  assert.equal(seen.lists.length, 1, 'the prompt leaves the wake to the round');
   assert.equal(seen.lists[0]!.match(/^- Todo /gm)?.length, 10, 'the list names all ten steps');
   assert.equal((await sweep('two sweeps ten minutes later', 10)).lists.length, 1);
 

@@ -1,7 +1,4 @@
-import {
-  neoTurnLastShown,
-  neoUnresolvedHumanInputs,
-} from '../../storage/repositories/neo-turn-list-worker.ts';
+import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import { neoInputWords } from './input-matter.ts';
 import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
@@ -164,12 +161,7 @@ import {
 import { neoEnabledPacks, neoPackBriefs, neoPacks } from './pack-selection.ts';
 import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
-import {
-  createNeoAttentionSweep,
-  neoStepOwners,
-  neoTurnListOf,
-  readNeoSteps,
-} from './attention/sweep.ts';
+import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
@@ -2146,26 +2138,6 @@ export class NeoService {
       now: Date.now,
       missedReplies: async (now) =>
         (await this.unresolvedMessages(now, false)).slice(-20).map(({ id }) => id),
-      read: async (now) => {
-        const facts = await this.todoSessions.read('neoStepFacts', { includeFinishedAsks: true });
-        const steps = await readNeoSteps(
-          facts,
-          {
-            packs: () => this.installedPacks(),
-            limits: () => ({
-              ...neoTodoLimits(this.db.getGlobalSettings?.().neo),
-              hold: this.diskHold,
-            }),
-          },
-          now
-        ).catch((error) => {
-          this.log.warn('Neo turn list pack waits failed', error);
-          return null;
-        });
-        const messages = await this.waitingMessages(now);
-        return steps ? neoTurnListOf(steps, facts, now, messages) : messages;
-      },
-      lastShownAt: () => this.runDbOp(neoTurnLastShown, null),
     });
   }
 

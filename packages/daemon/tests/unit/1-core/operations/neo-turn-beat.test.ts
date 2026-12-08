@@ -7,15 +7,12 @@ import {
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
 import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
-import { neoTurnListOf, readNeoSteps } from '../../../../src/lib/neo/attention/sweep.ts';
-import { createNeoPlanContext } from '../../../../src/lib/neo/plan-context-pipeline.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
 } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
-import { neoTurnLastShown } from '../../../../src/storage/repositories/neo-turn-list-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -91,18 +88,6 @@ describe('the Neo turn list beat and one-day card', () => {
   });
   afterEach(() => db.close());
 
-  const prompt = async (now: number) => {
-    const run = gatewayFor(db).run.bind(gatewayFor(db));
-    const limits = { packs: () => [], limits: () => ({ running: 6, perGroup: 3 }) };
-    return createNeoPlanContext(async () => ({ asks: [], todos: [], questions: [] }), 12_000, {
-      now: () => now,
-      read: async (at) => {
-        const facts = await sessions.read('neoStepFacts', { includeFinishedAsks: true });
-        return neoTurnListOf(await readNeoSteps(facts, limits, at), facts, at);
-      },
-      lastShownAt: () => run(neoTurnLastShown, null),
-    })('prompt');
-  };
   const woken = async (at: number) => {
     await sweep(at);
     await sweep(at + 30 * MINUTE);
@@ -151,14 +136,12 @@ describe('the Neo turn list beat and one-day card', () => {
     expect(queued).toEqual([{ text: expect.stringContaining('(todo-1): it has no instruction') }]);
   });
 
-  test('a step that fails wakes Neo on the next beat while prompts keep showing the list', async () => {
+  test('a step that fails wakes Neo on the next beat', async () => {
     add('todo-1');
     fail('todo-1', T0);
-    expect(await prompt(T0 + MINUTE)).toContain('(todo-1): it failed');
     await sweep(T0 + 2 * MINUTE);
     expect(lists()).toHaveLength(1);
     for (let at = T0 + 10 * MINUTE; at <= T0 + 2 * 60 * MINUTE; at += 10 * MINUTE) {
-      await prompt(at);
       await sweep(at + MINUTE);
     }
     expect(lists()).toHaveLength(4);
