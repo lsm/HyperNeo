@@ -78,6 +78,10 @@ try {
     }));
 
   await tell('work.cleanup', 'Cleaned the synthetic workspace');
+  await events.publish('session.updated', { sessionId, processingState: { status: 'idle' } });
+  const p4Only = { messages: active('mailbox').length, held: active('neo_notes').length };
+  assert.deepEqual(p4Only, { messages: 0, held: 1 }, 'P4 alone stays held after turn settlement');
+  evidence.p4Only = p4Only;
   await tell('todo.wait_ended', 'The build wait ended');
   await tell('todo.wait_ended', 'The build wait ended');
   await tell('turn.report', 'Old progress', { status: 'working' });
@@ -114,6 +118,7 @@ try {
   assert.match(String(body), /New progress/);
   assert.doesNotMatch(String(body), /Old progress|Legacy|step is stalled/);
   assert.equal(String(body).match(/The build wait ended/g)?.length, 1);
+  assert.equal(String(body).match(/Cleaned the synthetic workspace/g)?.length, 1);
 
   assert.equal(active('neo_notes').length, 1, 'P1 leaves the stalled line due');
   await events.publish('session.updated', { sessionId, processingState: { status: 'idle' } });

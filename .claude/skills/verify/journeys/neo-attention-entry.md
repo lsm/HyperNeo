@@ -11,7 +11,8 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 Raise events through the production Neo service. The legacy attach and timer
 each release their old notes. Progress and record lines stay held, identical
 events do not add a line, and a newer progress report replaces its earlier
-pending version. A P1 worker fault starts a round while Neo is busy and takes
+pending version. A P4-only turn settlement leaves one line pending and creates
+no message. A later P1 worker fault starts a round while Neo is busy and takes
 the P2 and P4 lines with it. A P3 line about the same todo waits for the next
 round, triggered here by the main session's idle signal.
 
