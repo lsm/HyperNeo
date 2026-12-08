@@ -26,6 +26,10 @@ registered video and preserves the original image reference index.
 Rejecting a second attachment or a conflicting request ID leaves no new
 artifact blob or workspace copy. A rejected send that reuses an accepted blob
 keeps that blob. A later send can use all remaining artifact quota.
+For the resulting multi-chunk video, require one full verification on the first
+read and no hashing on an unchanged continuation. Modify a byte outside the
+requested range and restore the file's modification time. The next read must
+verify the complete snapshot again and refuse it.
 
 For browser proof, build the current web checkout and pass `--web` after the
 commit argument. Set NODE_PATH and VERIFY_BROWSER when needed as in SKILL.md.

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { createHash, Hash } from 'node:crypto';
+import { chmodSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
 import NodeWebSocket from 'ws';
+import { spyOn } from 'bun:test';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { DevicePairingRepository } from '../../../packages/daemon/src/storage/repositories/device-pairing-repository.ts';
@@ -294,6 +295,50 @@ try {
   const filled = await neo([{ ...file, source: { ...file.source, sha256: sha(remaining) } }]);
   assert(filled.ok, filled.reason);
   receipt.rejectedVideoSendsReleasedQuota = true;
+  const filledArtifacts = await hub.request<{ accepted: boolean; artifacts: { artifactId: string }[] }>('operation.invoke', {
+    name: 'artifact.file.list', input: { context: { kind: 'message', id: filled.requestId } },
+  });
+  assert(filledArtifacts.accepted && filledArtifacts.artifacts.length === 1);
+  const { artifactId } = filledArtifacts.artifacts[0];
+  const chunkBytes = ARTIFACT_DEFAULT_LIMITS.readBytes;
+  const readChunk = (offset: number) => hub.request<{ accepted: boolean; data?: string; reason?: string }>('operation.invoke', {
+    name: 'artifact.file.read', input: { artifactId, offset, maxBytes: chunkBytes },
+  });
+  const updates = spyOn(Hash.prototype, 'update');
+  const snapshotHashBytes = () => updates.mock.calls.reduce((sum, [bytes]) =>
+    sum + (bytes instanceof Uint8Array && bytes.length >= 1024 ? bytes.length : 0), 0);
+  try {
+    const first = await readChunk(0);
+    assert(first.accepted && first.data);
+    assert.deepEqual(Buffer.from(first.data, 'base64'), remaining.subarray(0, chunkBytes));
+    const firstHashed = snapshotHashBytes();
+    assert.equal(firstHashed, remaining.length);
+    updates.mockClear();
+    const second = await readChunk(chunkBytes + 7);
+    assert(second.accepted && second.data);
+    assert.deepEqual(Buffer.from(second.data, 'base64'), remaining.subarray(chunkBytes + 7, 2 * chunkBytes + 7));
+    const secondHashed = snapshotHashBytes();
+    assert.equal(secondHashed, 0, 'continuation must not hash the snapshot again');
+
+    const blob = join(data, 'artifacts/blobs', sha(remaining));
+    const stamp = statSync(blob);
+    chmodSync(blob, 0o600);
+    const fd = openSync(blob, 'r+');
+    try {
+      writeSync(fd, Buffer.of(1), 0, 1, remaining.length - 1);
+    } finally {
+      closeSync(fd);
+    }
+    utimesSync(blob, stamp.atime, stamp.mtime);
+    chmodSync(blob, 0o444);
+    updates.mockClear();
+    assert.deepEqual(await readChunk(0), { accepted: false, reason: 'unavailable' });
+    const changedHashed = snapshotHashBytes();
+    assert.equal(changedHashed, remaining.length);
+    receipt.videoChunkVerification = { firstHashed, secondHashed, changedHashed, untouchedRangeCorruptionRefused: true };
+  } finally {
+    updates.mockRestore();
+  }
   if (web) {
     const dist = resolve('packages/web/dist');
     preview = await createHttpWsServer({
