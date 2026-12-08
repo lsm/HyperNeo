@@ -1,4 +1,8 @@
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
+import {
+  neoExternalEventAttention,
+  type SessionEventDelivery,
+} from '../external-events/session-event-delivery.ts';
 import { createNeoFrontHandler } from '../neo/front-job.ts';
 import { createStagedImages, stagedAttachmentDirectory } from './attachment-upload-route.ts';
 import { readCodingTodoWorker } from '../neo/packs/coding/worker-read.ts';
@@ -255,6 +259,7 @@ export interface RPCHandlerSetupResult<SpaceServices> {
   driverRefresh: () => ReturnType<typeof refreshNeoDriverWork>;
   prepareNeoInput: ReturnType<typeof createNeoService>['speech']['prepareInput'];
   attendPollingConcern: (event: NeoAttentionEvent) => Promise<unknown>;
+  attendSessionExternalEvent: (delivery: SessionEventDelivery) => Promise<boolean>;
 }
 
 export async function setupRPCHandlers<SpaceServices = never>(
@@ -754,6 +759,12 @@ export async function setupRPCHandlers<SpaceServices = never>(
     space: space?.services,
     sessionScheduler,
     attendPollingConcern: (event: NeoAttentionEvent) => neoService.attend(event),
+    attendSessionExternalEvent: async (delivery) => {
+      if (delivery.sessionId !== neoService.defaultSessionId()) return false;
+      const outcome = await neoService.attend(neoExternalEventAttention(delivery, Date.now()));
+      if ('dropped' in outcome) throw new Error(outcome.dropped);
+      return true;
+    },
     handlePeerMessage: createPeerMessageRoute(neoService),
     frontInference: createNeoFrontHandler(neoService),
     driverRefresh: () => refreshNeoDriverWork(deps.jobQueue, neoService),

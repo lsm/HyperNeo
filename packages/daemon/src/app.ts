@@ -109,7 +109,10 @@ import {
   ingestSessionEvent,
 } from './lib/external-events/index.ts';
 import type { ExternalEventStore } from '../../space/src/external-events/external-event-store.ts';
-import { mailSessionEvent } from './lib/external-events/session-event-delivery.ts';
+import {
+  mailSessionEvent,
+  type SessionEventDelivery,
+} from './lib/external-events/session-event-delivery.ts';
 import { readLatestSessionPrState } from './lib/external-events/session-external-event-store.ts';
 import { replaySessionTerminals } from './lib/external-events/session-terminal-replay.ts';
 import {
@@ -1059,6 +1062,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       (event) => db.gateway.run(ingestSessionEvent, event)
     );
     const sessionEventSubscriptions = new SessionEventSubscriptionRepository(db.getDatabase());
+    let attendSessionExternalEvent:
+      | ((delivery: SessionEventDelivery) => Promise<boolean>)
+      | undefined;
     const sessionEventRouteDeps: SessionEventRouteDeps = {
       readEvent: (eventId) => sessionExternalEventStore.getById(eventId),
       listSubscriptions: () => sessionEventSubscriptions.listAll(),
@@ -1066,6 +1072,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         (sessionManager?.getCachedSession(sessionId)?.getProcessingState().status ?? 'idle') !==
         'idle',
       deliver: async (delivery) => {
+        if (await attendSessionExternalEvent?.(delivery)) return;
         const outcome = await mailSessionEvent(db.getJobQueueRepo(), delivery);
         if (outcome.kind === 'rejected') {
           const reason = `[Daemon] External event for session ${delivery.sessionId} was rejected: ${outcome.reason}`;
@@ -1367,6 +1374,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     });
     const { cleanup: rpcHandlerCleanup, space } = rpcHandlers;
     attendPollingConcern = rpcHandlers.attendPollingConcern;
+    attendSessionExternalEvent = rpcHandlers.attendSessionExternalEvent;
     taskAgentManager = space?.taskAgentManager ?? null;
 
     startupTimer.start('space runtime ready kickoff + HTTP/WS server bind');
