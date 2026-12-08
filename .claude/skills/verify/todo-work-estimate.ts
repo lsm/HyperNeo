@@ -3,10 +3,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { decideCodingSessionTarget } from '../../../packages/daemon/src/lib/neo/packs/coding/session-target.ts';
+import { createModelRoutingPack } from '../../../packages/daemon/src/lib/neo/packs/model-routing/pack.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import type { Provider } from '../../../packages/daemon/src/lib/providers/types.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { catalogModel, driverCodingLines } from '../../../packages/daemon/tests/unit/helpers/coding-lines.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 
@@ -93,25 +98,60 @@ try {
   await app.settingsManager.updateGlobalSettings({ neo: { packs: ['coding'] } });
   const review = await add('Review', { named: { workKind: 'coding.review' } });
   assert.equal(review.ok, true, JSON.stringify(review));
+  assert.equal(review.todo.estimate, undefined);
   await app.settingsManager.updateGlobalSettings({ neo: { packs: [] } });
   refusal(await add('Disabled kind', { named: { workKind: 'coding.review' } }), /work_kind/);
 
-  const byDesign = { steps: 3, by: 'design' };
+  const byDesign = { files: 1, lines: 12, testLines: 0, by: 'design' };
   const proposed = await propose({ ...draft('Design work'), named: { workKind: 'design' }, estimate: byDesign });
   assert.equal(proposed.ok, true, JSON.stringify(proposed));
   assert.deepEqual(proposed.todos.find((todo: { title: string }) => todo.title === 'Design work').estimate, byDesign);
+
+  const generated = await invokeOperation(
+    registry, 'neo.todo.add', { ...draft('Daemon step'), askId: matter.id },
+    { source: 'internal', sessionId, role: 'neo' },
+  );
+  assert.equal(generated.kind, 'completed');
+  assert.equal((generated.value as { ok: boolean }).ok, true, JSON.stringify(generated));
 
   const publicRead = await hub.request<{ ok: boolean; entry: { todos: { id: string; title: string; estimate?: unknown }[] } }>(
     'operation.invoke', { name: 'neo.matter.read', input: { matterId: matter.id } },
   );
   assert.equal(publicRead.ok, true);
-  assert.deepEqual(publicRead.entry.todos.map(({ title }) => title), ['Investigation', 'Review', 'Design work']);
+  assert.deepEqual(publicRead.entry.todos.map(({ title }) => title), ['Investigation', 'Review', 'Design work', 'Daemon step']);
   assert.deepEqual(publicRead.entry.todos[0].estimate, estimate);
+  assert.equal(publicRead.entry.todos[3].estimate, undefined);
   evidence.todos = publicRead.entry.todos.map(({ title, estimate }) => ({ title, estimate }));
+
+  const catalog = [catalogModel('fixture-write', 'fixture'), catalogModel('fixture-review', 'fixture')];
+  db.prepare(
+    `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+     VALUES ('model-routing', 'global', '', 'routes', ?, 'human', 1)`,
+  ).run(JSON.stringify([
+    { kind: 'coding.write', lines: [{ provider: 'fixture', model: 'fixture-write' }] },
+    { kind: 'coding.review', lines: [{ provider: 'fixture', model: 'fixture-review' }] },
+  ]));
+  const provider = {
+    isAvailable: async () => true,
+    getAuthStatus: async () => ({ isAuthenticated: true }),
+  } as Provider;
+  const routing = createModelRoutingPack({ database: () => db, provider: () => provider });
+  const lines = { ...driverCodingLines(catalog), rank: routing.rankLines! };
+  const target = { verb: 'start', adapter: 'hyperneo', model: 'fixture-write' } as const;
+  const picked = [];
+  for (const [index, model] of [[1, 'fixture-review'], [3, 'fixture-write']] as const) {
+    const todo = store.getTodo(publicRead.entry.todos[index].id);
+    assert(todo);
+    const chosen = await decideCodingSessionTarget(db, todo, target, lines);
+    assert('value' in chosen && chosen.value?.verb === 'start', JSON.stringify(chosen));
+    assert.equal(chosen.value.model, model);
+    picked.push(model);
+  }
+  evidence.routedModels = picked;
 } finally {
   await transport.close();
   await app.cleanup();
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(join(run, 'evidence/todo-work-estimate.json'), JSON.stringify(evidence, null, 2));
 }
-console.log(JSON.stringify({ verified: true, recordedTodos: 3 }));
+console.log(JSON.stringify({ verified: true, recordedTodos: 4, routedModels: 2 }));

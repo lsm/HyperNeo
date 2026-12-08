@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createTodoCheckPacks, pendingTodoCheck } from '../../helpers/todo-check-packs.ts';
@@ -77,7 +78,10 @@ function setup(language?: 'en' | 'zh-Hans') {
     ).map((op) => [op.name, op])
   );
   const call = async (name: string, input: unknown, caller: OperationCaller) =>
-    (await ops[name].execute(ops[name].inputSchema.parse(input), caller)) as Receipt;
+    (await ops[name].execute(
+      ops[name].inputSchema.parse(withTodoOperationWork(name, input)),
+      caller
+    )) as Receipt;
   const legacyCall = async (name: string, input: unknown, caller: OperationCaller) => {
     const draft = input as {
       title?: string;

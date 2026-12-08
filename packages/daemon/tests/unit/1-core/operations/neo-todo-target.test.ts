@@ -1,3 +1,4 @@
+import { todoWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -99,6 +100,7 @@ function fixture(
     const reply = await handler({
       name: 'neo.todo.add',
       input: {
+        ...todoWork,
         plan: false,
         after: [],
         askId: 'ask',
@@ -115,6 +117,7 @@ function fixture(
     const reply = await handler({
       name: 'neo.todo.add',
       input: {
+        ...todoWork,
         plan: false,
         after: [],
         askId: 'ask',

@@ -1,3 +1,4 @@
+import { todoWork, withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
@@ -160,7 +161,7 @@ describe('neo.todo.add repo', () => {
       () => null
     ).find((op) => op.name === 'neo.todo.add')!;
     const call = async (input: unknown) =>
-      (await add.execute(add.inputSchema.parse(input), {
+      (await add.execute(add.inputSchema.parse(withTodoOperationWork('neo.todo.add', input)), {
         source: 'mcp',
         sessionId: 'neo',
         role: 'neo',
@@ -229,7 +230,8 @@ describe('neo.matter.propose repo', () => {
           todos: [
             {
               ...draft,
-              named: { repository: 'example/repo' },
+              ...todoWork,
+              named: { ...todoWork.named, repository: 'example/repo' },
               check: {
                 pack: 'coding',
                 kind: 'pr_merged',
@@ -282,7 +284,9 @@ describe('neo.matter.propose repo', () => {
         title: 'Fix login',
         sourcePlan: null,
         request: 'Fix login',
-        todos: [{ ...draft, named: { repository: 'lsm/HyperNeo' } }],
+        todos: [
+          { ...draft, ...todoWork, named: { ...todoWork.named, repository: 'lsm/HyperNeo' } },
+        ],
       }),
       { source: 'mcp', sessionId: 'neo', role: 'neo' }
     )) as { ok: true; matter: { id: string } };
@@ -319,7 +323,7 @@ describe('repository steps on one card', () => {
     ) => {
       const found = ops.find((item) => item.name === name)!;
       return async (input: unknown) =>
-        found.execute(found.inputSchema.parse(input), {
+        found.execute(found.inputSchema.parse(withTodoOperationWork(name, input)), {
           source: 'mcp',
           sessionId: 'neo',
           role: 'neo',

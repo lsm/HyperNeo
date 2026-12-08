@@ -141,7 +141,11 @@ export type NeoLineRanking = {
   skipped: readonly { line: NeoLine; reason: string }[];
   exhausted: boolean;
 };
-export type NeoWorkKind = { id: string; label: NeoPackPreferenceLabel };
+export type NeoWorkKind = {
+  id: string;
+  label: NeoPackPreferenceLabel;
+  estimate: 'files' | 'steps' | 'none';
+};
 
 export type NeoTrackerOwner = { kind: 'ask' | 'todo'; ask: NeoAsk; todo?: NeoTodo };
 export type NeoTrackerItem = { home: string; title: string; body: string; marker: string };

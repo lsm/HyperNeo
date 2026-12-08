@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from './todo-work.ts';
 import type { NeoWorkerNameSource } from '../../../src/lib/neo/worker-name.ts';
 import { createCodingPackTables } from '../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -95,7 +96,7 @@ export function packWorkerStartFixture(
   ];
   const invoke = async (name: string, input: unknown) => {
     const op = operations.find((item) => item.name === name)!;
-    return (await op.execute(op.inputSchema.parse(input), {
+    return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), {
       source: 'mcp',
       role: 'neo',
       sessionId: 'fixture-neo',

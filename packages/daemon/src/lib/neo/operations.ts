@@ -946,6 +946,7 @@ export function createNeoOperations(
     },
   };
   const todoControls: NeoTodoControls = {
+    enabledPacks: () => service.packs(),
     userFolder: service.userFolder,
     desktopModels: () => service.db.getGlobalSettings().desktopControlModels ?? [],
     resolveTarget: (ref) =>

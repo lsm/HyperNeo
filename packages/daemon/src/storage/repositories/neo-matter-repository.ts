@@ -32,6 +32,7 @@ import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
 import { decideNeoMatterLifecycle } from '../../lib/neo/matter-lifecycle.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { neoTodoRepository, type NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
+import { TodoEstimate } from '../../lib/neo/todo-work.ts';
 import { neoBreakdownHead, neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
 import { neoPlanSubject, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
 import { neoTodoStorage } from '../../lib/neo/packs/todo-storage.ts';
@@ -94,7 +95,7 @@ import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 
 export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instruction' | 'named'> &
-  Partial<Pick<NeoTodo, 'priority' | 'dependsOn' | 'approvedAt'>> & {
+  Partial<Pick<NeoTodo, 'priority' | 'dependsOn' | 'approvedAt' | 'estimate'>> & {
     producesFollowUp?: boolean;
     plan?: boolean;
     deliveryScope?: NeoTodo['deliveryScope'];
@@ -382,21 +383,29 @@ const toTodo = ({
   holdJson,
   waitJson,
   ...row
-}: TodoRow): NeoTodo => ({
-  ...row,
-  ...(holdJson ? { hold: { heldAt: (JSON.parse(holdJson) as NeoTodoHold).heldAt } } : {}),
-  ...(waitJson ? { wait: JSON.parse(waitJson) as NeoTodoWait } : {}),
-  ...(desktopAppsJson ? { desktopApps: JSON.parse(desktopAppsJson) as NeoDesktopApp[] } : {}),
-  ...(plan === 1 ? { plan: true as const, deliveryScope: deliveryScope ?? 'implementation' } : {}),
-  ...(planCheckJson ? { planCheck: JSON.parse(planCheckJson) as NeoTodo['planCheck'] } : {}),
-  ...(breakdownJson ? { breakdown: JSON.parse(breakdownJson) as NeoTodo['breakdown'] } : {}),
-  ...(producesFollowUp === 1 ? { producesFollowUp: true as const } : {}),
-  dependsOn: parsed<string[]>(dependsOnJson),
-  ...(artifactsJson ? { artifacts: JSON.parse(artifactsJson) as NeoTodo['artifacts'] } : {}),
-  check: parsed<NeoTodoCheck>(checkJson),
-  named: parsed<Record<string, unknown>>(named),
-  addedAfterStart: addedAfterStart === 1,
-});
+}: TodoRow): NeoTodo => {
+  const metadata = parsed<Record<string, unknown>>(named);
+  const { workEstimate, ...namedFacts } = metadata ?? {};
+  const estimate = workEstimate !== undefined && TodoEstimate.safeParse(workEstimate);
+  return {
+    ...row,
+    ...(holdJson ? { hold: { heldAt: (JSON.parse(holdJson) as NeoTodoHold).heldAt } } : {}),
+    ...(waitJson ? { wait: JSON.parse(waitJson) as NeoTodoWait } : {}),
+    ...(desktopAppsJson ? { desktopApps: JSON.parse(desktopAppsJson) as NeoDesktopApp[] } : {}),
+    ...(plan === 1
+      ? { plan: true as const, deliveryScope: deliveryScope ?? 'implementation' }
+      : {}),
+    ...(planCheckJson ? { planCheck: JSON.parse(planCheckJson) as NeoTodo['planCheck'] } : {}),
+    ...(breakdownJson ? { breakdown: JSON.parse(breakdownJson) as NeoTodo['breakdown'] } : {}),
+    ...(producesFollowUp === 1 ? { producesFollowUp: true as const } : {}),
+    dependsOn: parsed<string[]>(dependsOnJson),
+    ...(artifactsJson ? { artifacts: JSON.parse(artifactsJson) as NeoTodo['artifacts'] } : {}),
+    check: parsed<NeoTodoCheck>(checkJson),
+    named: metadata ? namedFacts : null,
+    ...(estimate && estimate.success ? { estimate: estimate.data } : {}),
+    addedAfterStart: addedAfterStart === 1,
+  };
+};
 
 export interface NeoCardReplyContext {
   conversationId: string;
@@ -1118,7 +1127,13 @@ export class NeoMatterRepository {
         draft.doneWhen,
         draft.check ? JSON.stringify(draft.check) : null,
         draft.instruction,
-        draft.named ? JSON.stringify({ ...draft.named, desktopControl: undefined }) : null,
+        draft.named || draft.estimate
+          ? JSON.stringify({
+              ...draft.named,
+              desktopControl: undefined,
+              workEstimate: draft.estimate,
+            })
+          : null,
         askId,
         draft.priority ?? 'normal',
         JSON.stringify(draft.dependsOn ?? []),
@@ -1249,13 +1264,19 @@ export class NeoMatterRepository {
         )
         .get(
           ...keys.map((key) =>
-            key === 'check' || key === 'artifacts' || key === 'dependsOn' || key === 'named'
-              ? JSON.stringify(patch[key] ?? null)
-              : (key === 'hold' || key === 'wait') && patch[key]
-                ? JSON.stringify(patch[key])
-                : key === 'producesFollowUp'
-                  ? Number(patch[key] === true)
-                  : (patch[key] ?? null)
+            key === 'named'
+              ? JSON.stringify(
+                  todo.estimate
+                    ? { ...patch.named, workEstimate: todo.estimate }
+                    : (patch.named ?? null)
+                )
+              : key === 'check' || key === 'artifacts' || key === 'dependsOn'
+                ? JSON.stringify(patch[key] ?? null)
+                : (key === 'hold' || key === 'wait') && patch[key]
+                  ? JSON.stringify(patch[key])
+                  : key === 'producesFollowUp'
+                    ? Number(patch[key] === true)
+                    : (patch[key] ?? null)
           ),
           Math.max(
             now,

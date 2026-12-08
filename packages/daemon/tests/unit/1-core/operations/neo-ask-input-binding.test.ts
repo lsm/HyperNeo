@@ -1,3 +1,4 @@
+import { todoWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
@@ -96,6 +97,7 @@ function setup() {
   const add = async (input: Record<string, unknown>) =>
     (await addOp.execute(
       addOp.inputSchema.parse({
+        ...todoWork,
         title: 'Fix the two Open buttons',
         instruction: 'Fix both buttons.',
         check: { pack: 'core', kind: 'human_confirmed', params: { questionId: 'q' } },

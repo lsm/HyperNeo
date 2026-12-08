@@ -1,3 +1,4 @@
+import { todoWork } from '../../helpers/todo-work.ts';
 import { beforeEach, expect, test } from 'vitest';
 import { createDesktopControlOperation } from '../../../../src/lib/desktop/control-operation.ts';
 import { desktopAllowed, readDesktopTodos } from '../../../../src/lib/desktop/opt-in.ts';
@@ -200,7 +201,8 @@ const draft = {
   instruction: 'Book it.',
   plan: false,
   after: [],
-  named: { desktopControl: true },
+  ...todoWork,
+  named: { ...todoWork.named, desktopControl: true },
 };
 const storedOptIns = () =>
   (db.prepare('SELECT named FROM neo_todos').all() as { named: string | null }[]).filter(
@@ -230,7 +232,7 @@ test('desktop refusal leaves the entire ask.open todo batch unwritten', async ()
     ...draft,
     title: 'Prepare booking',
     check: { ...pendingTodoCheck, params: { path: '/synthetic/prepare-booking' } },
-    named: null,
+    named: todoWork.named,
   };
   const result = await invokeOperation(
     neoOperations(),

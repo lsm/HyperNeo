@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -83,7 +84,7 @@ function setup() {
   ];
   const invoke = async (name: string, input: unknown) => {
     const op = operations.find((candidate) => candidate.name === name)!;
-    return (await op.execute(op.inputSchema.parse(input), caller)) as {
+    return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), caller)) as {
       ok: boolean;
       reason?: string;
       todo: NeoTodo;
