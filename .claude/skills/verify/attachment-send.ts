@@ -304,6 +304,10 @@ try {
   const readChunk = (offset: number) => hub.request<{ accepted: boolean; data?: string; reason?: string }>('operation.invoke', {
     name: 'artifact.file.read', input: { artifactId, offset, maxBytes: chunkBytes },
   });
+  const blob = join(data, 'artifacts/blobs', sha(remaining));
+  const originalTime = new Date('2020-01-01T00:00:00Z');
+  utimesSync(blob, originalTime, originalTime);
+  const originalStamp = statSync(blob, { bigint: true });
   const updates = spyOn(Hash.prototype, 'update');
   const snapshotHashBytes = () => updates.mock.calls.reduce((sum, [bytes]) =>
     sum + (bytes instanceof Uint8Array && bytes.length >= 1024 ? bytes.length : 0), 0);
@@ -320,8 +324,6 @@ try {
     const secondHashed = snapshotHashBytes();
     assert.equal(secondHashed, 0, 'continuation must not hash the snapshot again');
 
-    const blob = join(data, 'artifacts/blobs', sha(remaining));
-    const stamp = statSync(blob);
     chmodSync(blob, 0o600);
     const fd = openSync(blob, 'r+');
     try {
@@ -329,8 +331,9 @@ try {
     } finally {
       closeSync(fd);
     }
-    utimesSync(blob, stamp.atime, stamp.mtime);
+    utimesSync(blob, originalTime, originalTime);
     chmodSync(blob, 0o444);
+    assert.equal(statSync(blob, { bigint: true }).mtimeNs, originalStamp.mtimeNs);
     updates.mockClear();
     assert.deepEqual(await readChunk(0), { accepted: false, reason: 'unavailable' });
     const changedHashed = snapshotHashBytes();
