@@ -80,14 +80,22 @@ export function startDesktopStatusWatch(
       entry.watcher.close();
       watchers.delete(path);
     }
+    let added = false;
     for (const [path, ino] of wanted) {
       if (watchers.has(path)) continue;
       try {
-        watchers.set(path, { ino, watcher: watch(path, () => run()).on('error', () => {}) });
+        const entry = { ino, watcher: watch(path, () => run()) };
+        entry.watcher.on('error', () => {
+          entry.watcher.close();
+          if (watchers.get(path) === entry) watchers.delete(path);
+        });
+        watchers.set(path, entry);
+        added = true;
       } catch {
         continue;
       }
     }
+    return added;
   };
   const run = () => {
     pending = true;
@@ -102,7 +110,9 @@ export function startDesktopStatusWatch(
           db,
           Date.now()
         );
-        rearm([workersDir, ...Object.keys(view).map((worker) => join(workersDir, worker))]);
+        if (closed) break;
+        const directories = Object.keys(view).map((worker) => join(workersDir, worker));
+        if (rearm([workersDir, ...directories])) pending = true;
       }
     })()
       .catch((error) => logger.warn('Desktop status watch failed', error))
@@ -123,7 +133,8 @@ export function startDesktopStatusWatch(
     closed = true;
     clearTimeout(timer);
     changes.off('change', onChange);
-    for (const { watcher } of watchers.values()) watcher.close();
     await running;
+    for (const { watcher } of watchers.values()) watcher.close();
+    watchers.clear();
   };
 }

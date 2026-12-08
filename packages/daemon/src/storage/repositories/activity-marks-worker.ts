@@ -41,4 +41,4 @@ export const markDesktopWorkers = defineDbOp<{ workers: string[]; at: number }, 
 });
 
 export const recordDesktopMarks = (db: Database, workers: string[], at: number) =>
-  gatewayFor(db).run(markDesktopWorkers, { workers, at });
+  workers.length ? gatewayFor(db).run(markDesktopWorkers, { workers, at }) : undefined;

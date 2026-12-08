@@ -137,3 +137,16 @@ test('a worker missing from the new read counts as off', () => {
   expect(desktopMarks({ a: running }, { a: running })).toEqual([]);
   expect(desktopMarks(null, { a: off })).toEqual(['a']);
 });
+
+test('stopping during the first run leaves no live directory watch', async () => {
+  start();
+  const stopping = stop!();
+  stop = undefined;
+  await stopping;
+  const before = marks()['worker-a'] ?? 0;
+  await writeFile(join(root, 'desktop/workers/worker-a/stopped'), '');
+  await recordDriver('worker-c');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(marks()['worker-a'] ?? 0).toBe(before);
+  expect(marks()['worker-c']).toBeUndefined();
+});
