@@ -65,6 +65,7 @@ SQL
 rpc neo.todo.add "$(jq -n --arg machine "$(hostname)" --arg folder "$folder" \
   --arg evidence "$RUN/evidence/result" '{
     askId: "ask-verify-memory", title: "Daemon tests", instruction: "Fix the loader and run the daemon tests.",
+    named: {workKind: "general"}, estimate: {steps: 1, by: "neo"},
     target: {verb: "start", adapter: "copilot-cli", model: "synthetic-effort-model", effort: "high",
       place: {machine: $machine, folder: $folder, name: "Synthetic project"}},
     check: {pack: "core", kind: "evidence", params: {path: $evidence}}, plan: false, after: []

@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -46,7 +47,7 @@ let ws: WebSocket | undefined;
 let restorePrepare = () => {};
 const evidence: Record<string, unknown> = { port: app.server.port, transports: ['human WebSocket RPC', 'Neo MCP JSON-RPC over linked SDK transports'] };
 const call = async (name: string, input: Record<string, unknown>) => {
-  const result = await client.callTool({ name: 'invoke', arguments: { name, input } });
+  const result = await client.callTool({ name: 'invoke', arguments: { name, input: withTodoOperationWork(name, input) } });
   assert(!result.isError, JSON.stringify(result));
   return JSON.parse((result.content as { text: string }[])[0].text);
 };

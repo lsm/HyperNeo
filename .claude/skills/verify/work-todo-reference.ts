@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -44,7 +45,7 @@ try {
   const ref = { adapter: 'hyperneo', id: worker };
   const receipts: unknown[] = [];
   const call = async (name: string, input: Record<string, unknown>) => {
-    const reply = await mcp({ name, input });
+    const reply = await mcp({ name, input: withTodoOperationWork(name, input) });
     const result = JSON.parse(reply.content[0].text);
     receipts.push({ name, input, result });
     return result;

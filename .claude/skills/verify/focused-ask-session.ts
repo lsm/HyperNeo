@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
@@ -62,7 +63,7 @@ let app = await open();
 let web: ReturnType<typeof Bun.serve> | undefined;
 const call = async (name: string, input: unknown = {}) => {
   const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: root, role: 'neo' }));
-  const reply = await handler({ name, input });
+  const reply = await handler({ name, input: withTodoOperationWork(name, input) });
   const result = JSON.parse(reply.content[0].text);
   receipts.push({ name, input, result });
   assert(!reply.isError, JSON.stringify(result));

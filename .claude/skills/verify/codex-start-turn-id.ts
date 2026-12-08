@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -115,7 +116,7 @@ try {
   const add = async (title: string) => {
     const reply = await handler({
       name: 'neo.todo.add',
-      input: {
+      input: withTodoOperationWork('neo.todo.add', {
         plan: false,
         after: [], askId: 'synthetic-ask', title, doneWhen: 'Facts retained',
         check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } },
@@ -123,7 +124,7 @@ try {
         target: {
           verb: 'start', adapter: 'codex-desktop',
         },
-      },
+      }),
     });
     const result = JSON.parse((reply.content[0] as { text: string }).text);
     evidence.push({ title, result });

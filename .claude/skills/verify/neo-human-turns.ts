@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -43,9 +44,9 @@ const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   const directReport = last.includes('The human worked directly') && last.includes(human);
   const hasResult = last.includes('tool_result');
   const invoke = body.tools?.find((tool: { name: string }) => tool.name.endsWith('hyperneo-operations__invoke'));
-  const tool = directReport && !hasResult && invoke ? { name: invoke.name, input: { name: 'neo.todo.add', input: { plan: false, after: [],
+  const tool = directReport && !hasResult && invoke ? { name: invoke.name, input: { name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [],
     askId, title: newTitle, instruction: 'Record the prepared blue summary.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'blue-summary.txt') } },
-  } } } : null;
+  }) } } : null;
   if (tool) { toolCalls++; reports++; }
   const id = crypto.randomUUID();
   const events = [

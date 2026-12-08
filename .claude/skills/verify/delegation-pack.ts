@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -117,7 +118,7 @@ try {
     () => ({ sessionId: root, role: 'neo' })
   );
   const mcp = async (name: string, input: Record<string, unknown>) => {
-    const result = await handler({ name, input });
+    const result = await handler({ name, input: withTodoOperationWork(name, input) });
     const reply = JSON.parse(result.content[0].text);
     observed.push({ surface: 'Neo MCP', name, input, reply });
     assert(!result.isError, JSON.stringify(reply));

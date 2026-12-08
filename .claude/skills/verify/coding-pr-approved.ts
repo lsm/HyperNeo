@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
@@ -54,7 +55,7 @@ async function rpc(name: string, input: unknown): Promise<Receipt> {
   const result = await new Promise<Receipt>((done, fail) => {
     const timer = setTimeout(() => fail(new Error(`${name} timed out`)), 15000);
     ws!.onmessage = event => { const message = JSON.parse(String(event.data)); if (message.id !== id && message.requestId !== id) return; clearTimeout(timer); if (message.error) fail(new Error(JSON.stringify(message.error))); else done(message.data.value ?? message.data); };
-    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input: withTodoOperationWork(name, input) }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
   receipts.push({ name, input, result });
   return result;
@@ -73,7 +74,7 @@ try {
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
   const preference = async (key: string, value: unknown) => { const result = await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/project' }, key, value }); assert.equal(result.ok, true); };
   await preference('mergePolicy', 'review_bot'); await preference('reviewBot', 'review-bot');
-  const added = await rpc('neo.todo.add', { plan: false, after: [], askId: 'todo', title: 'Approval arrives', check });
+  const added = await rpc('neo.todo.add', { plan: false, after: [], askId: 'todo', title: 'Approval arrives', instruction: 'Observe the synthetic PR approval.', check });
   assert(added.ok && added.todo, JSON.stringify(added));
   assert.deepEqual(added.todo.check, check);
   const ask = async (askId: string) => { const result = await rpc('neo.question.ask', { askId, kind: 'reply', text: 'The review requirement is unavailable', retireWhen: check }); assert(result.ok && result.question, JSON.stringify(result)); assert.equal(result.question.todoId, undefined); return result.question; };

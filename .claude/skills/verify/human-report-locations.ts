@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -68,11 +69,11 @@ try {
   const report = join(workspace, 'Travel/report.md');
   mkdirSync(dirname(report), { recursive: true });
   writeFileSync(report, '# Travel report\n\nA report for the human.');
-  const misplaced = JSON.parse((await invoke({ name: 'neo.todo.add', input: { plan: false, after: [], askId: 'synthetic-ask', title: 'Coding evidence', named: { repository: 'lsm/hyperneo' }, check: { pack: 'core', kind: 'evidence', params: { path: report } } } })).content[0].text);
+  const misplaced = JSON.parse((await invoke({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: 'synthetic-ask', title: 'Coding evidence', named: { repository: 'lsm/hyperneo' }, check: { pack: 'core', kind: 'evidence', params: { path: report } } }) })).content[0].text);
   assert.equal(misplaced.ok, false);
   assert.match(misplaced.reason, /coding_evidence_refused/);
   store.openMatter({ id: 'report-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Visible report', sourcePlan: null, request: 'Prepare a report', createdAt: Date.now() });
-  const visibleAdd = JSON.parse((await invoke({ name: 'neo.todo.add', input: { plan: false, after: [], askId: 'report-ask', title: 'Visible result', check: { pack: 'core', kind: 'evidence', params: { path: report } } } })).content[0].text);
+  const visibleAdd = JSON.parse((await invoke({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: 'report-ask', title: 'Visible result', check: { pack: 'core', kind: 'evidence', params: { path: report } } }) })).content[0].text);
   assert.equal(visibleAdd.ok, true, JSON.stringify(visibleAdd));
   store.updateTodo(store.getTodo(internal.id)!, { startedAt: Date.now() }, Date.now());
   const waiting = JSON.parse((await invoke({ name: 'neo.todo.edit', input: { todoId: internal.id, done: 'met', evidence: 'Waiting for the synthetic file' } })).content[0].text);

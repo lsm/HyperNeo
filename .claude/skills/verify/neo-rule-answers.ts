@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -42,7 +43,7 @@ for (const phase of ['initial', 'restart']) {
     };
     const mcp = async (name: string, input: unknown) => {
       await app.db.updateSession('neo:10000000-0000-4000-8000-000000000002', { title: 'Synthetic Neo' });
-      const result = await handler({ name, input }); evidence.push({ phase, name, input, mcp: result });
+      const result = await handler({ name, input: withTodoOperationWork(name, input) }); evidence.push({ phase, name, input, mcp: result });
       return JSON.parse(result.content[0].text);
     };
     if (phase === 'initial') {

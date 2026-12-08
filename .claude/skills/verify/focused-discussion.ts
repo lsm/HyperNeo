@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
@@ -91,7 +92,7 @@ try {
   await app.db.createSession({ ...createTestSession(anchorId), title: 'Discussion context project', workspacePath: join(run, 'workspace'), config: { ...createTestSession(anchorId).config, queryMode: 'manual' } });
   const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: root.sessionId, role: 'neo' }));
   const call = async (name: string, input: unknown = {}) => {
-    const reply = await handler({ name, input }); const value = JSON.parse(reply.content[0].text);
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) }); const value = JSON.parse(reply.content[0].text);
     receipts.push({ name, input, value }); assert(!reply.isError, JSON.stringify(value)); return value;
   };
   const adapters = await call('work.adapters');

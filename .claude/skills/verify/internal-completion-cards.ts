@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -59,7 +60,7 @@ try {
   store.openMatter({ id: 'synthetic-ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Prepare the travel report', sourcePlan: null, request: 'Prepare a synthetic report', createdAt: Date.now() });
   const invoke = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' }));
   async function add(title: string, params: Record<string, string>) {
-    const reply = JSON.parse((await invoke({ name: 'neo.todo.add', input: { plan: false, after: [], askId: 'synthetic-ask', title, check: { pack: 'core', kind: 'evidence', params } } })).content[0].text);
+    const reply = JSON.parse((await invoke({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: 'synthetic-ask', title, check: { pack: 'core', kind: 'evidence', params } }) })).content[0].text);
     assert(reply.ok && reply.todo, JSON.stringify(reply));
     return reply.todo as NeoTodo;
   }

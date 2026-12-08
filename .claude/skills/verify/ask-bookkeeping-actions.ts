@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -60,7 +61,7 @@ for (const phase of ['initial', 'reopen']) {
     ]);
     const handler = createOperationMcpHandler(registry, () => ({ sessionId: 'neo', role: 'neo' }), (refusal) => gatewayFor(db).run(recordOperationRefusal, { refusal, sessionId: 'neo', at: Date.now() }));
     const call = async (name: string, input: unknown, expected = true) => {
-      const reply = await handler({ name, input }), result = JSON.parse(reply.content[0].text);
+      const reply = await handler({ name, input: withTodoOperationWork(name, input) }), result = JSON.parse(reply.content[0].text);
       evidence.push({ phase, name, reply }); assert.equal(reply.isError ?? false, false); assert(result.ok === expected || result.found === true, JSON.stringify(result)); return result;
     };
     const described = await call('operations.describe', { name: 'neo.question.ask' });

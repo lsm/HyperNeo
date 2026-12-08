@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -186,7 +187,7 @@ try {
   const registry = app.sessionManager.getOperationRegistry();
   const neo = createOperationMcpHandler(registry, () => ({ sessionId: root, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
-    JSON.parse((await neo({ name, input })).content[0].text);
+    JSON.parse((await neo({ name, input: withTodoOperationWork(name, input) })).content[0].text);
   const asks = new NeoAskTodoRepository(sql);
   const todos = new NeoTodoSessionRepository(sql);
   const schedules = new SessionScheduleRepository(sql);

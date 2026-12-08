@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import { strict as assert } from 'node:assert';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -110,7 +111,7 @@ try {
       const sessions = new NeoTodoSessionRepository(db);
       const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId, role: 'neo' }));
       const invoke = async (name: string, input: unknown) => {
-        const reply = await handler({ name, input });
+        const reply = await handler({ name, input: withTodoOperationWork(name, input) });
         assert.equal(reply.content[0].type, 'text');
         const result = JSON.parse(reply.content[0].text);
         evidence.push({ phase, name, input, result });

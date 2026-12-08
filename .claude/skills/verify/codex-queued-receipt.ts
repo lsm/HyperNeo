@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -135,7 +136,7 @@ try {
     () => ({ sessionId, role: 'neo' })
   );
   const invoke = async (name: string, input: unknown) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     const result = JSON.parse((reply.content[0] as { text: string }).text);
     (evidence[name] ??= [] as unknown[]) && (evidence[name] as unknown[]).push(result);
     assert.equal(result.ok, true, JSON.stringify(result));

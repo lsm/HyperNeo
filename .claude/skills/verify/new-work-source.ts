@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,7 +30,7 @@ try {
   const registry = () => app.sessionManager.getOperationRegistry();
   const handler = createOperationMcpHandler(registry, () => ({ sessionId: sender, role: 'neo' }));
   const mcp = async (name: string, input: unknown) => {
-    const result = await handler({ name, input });
+    const result = await handler({ name, input: withTodoOperationWork(name, input) });
     assert(!result.isError, JSON.stringify(result));
     return JSON.parse(result.content[0].text);
   };

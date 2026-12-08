@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -90,7 +91,7 @@ const rpc = (name: string, input: unknown) => new Promise<any>((done, fail) => {
     clearTimeout(timer);
     result.error ? fail(new Error(JSON.stringify(result.error))) : done(result.data);
   };
-  ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+  ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input: withTodoOperationWork(name, input) }, timestamp: new Date().toISOString(), version: '1.0.0' }));
 });
 const refresh = async () => {
   const job = app!.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });

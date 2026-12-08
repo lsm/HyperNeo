@@ -29,6 +29,9 @@ const evidence = {};
 const added = rpc('neo.todo.add', { plan: false, after: [],
   askId: ask,
   title: 'Reword the gauge',
+  instruction: 'Observe the synthetic pull request.',
+  named: { workKind: 'general' },
+  estimate: { steps: 1, by: 'neo' },
   check: {
     pack: 'coding',
     kind: 'pr_merged',

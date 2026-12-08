@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import type { Session } from '../../../packages/shared/src/mod.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -148,7 +149,7 @@ async function verifyDesktopStart() {
   new NeoRepository(sql).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const neo = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: root, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
-    JSON.parse((await neo({ name, input })).content[0].text);
+    JSON.parse((await neo({ name, input: withTodoOperationWork(name, input) })).content[0].text);
   const readPack = async () => {
     const pack = await fromNeo('neo.pack.read', { id: 'computer-use' });
     assert(pack.ok, JSON.stringify(pack));

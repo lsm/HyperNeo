@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -39,7 +40,7 @@ try {
     const registry = createOperationRegistry(production.entries.map(op => stub[op.name] ? { ...op, execute: stub[op.name] } : op));
     app.sessionManager.setOperationRegistryProvider(() => registry);
     const handler = createOperationMcpHandler(() => registry, () => ({ sessionId: sender, role: 'neo' }));
-    const invoke = async (name: string, input: unknown) => JSON.parse((await handler({ name, input })).content[0].text);
+    const invoke = async (name: string, input: unknown) => JSON.parse((await handler({ name, input: withTodoOperationWork(name, input) })).content[0].text);
     const row = async (label: string, expected: 'refused' | 'ok', name: string, input: { todoId: string }) => {
       const before = sends;
       const result = await invoke(name, input);

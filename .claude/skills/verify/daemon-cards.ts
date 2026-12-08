@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
@@ -39,7 +40,7 @@ const open = async () => {
 const close = async () => { await service?.dispose(); service = undefined; await app?.cleanup(); app = undefined; };
 const registry = () => app!.sessionManager.getOperationRegistry();
 const neo = async (name: string, input: unknown) => {
-  const reply = await createOperationMcpHandler(registry, () => ({ sessionId: root, role: 'neo' }))({ name, input });
+  const reply = await createOperationMcpHandler(registry, () => ({ sessionId: root, role: 'neo' }))({ name, input: withTodoOperationWork(name, input) });
   return JSON.parse(reply.content[0].text);
 };
 const human = async (questionId: string, answer: string) => {

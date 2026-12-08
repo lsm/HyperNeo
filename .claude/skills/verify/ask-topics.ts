@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -57,10 +58,10 @@ try {
         new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
         const labelled = await call('neo.matter.propose', { title: 'Synthetic screen time', sourcePlan: null, request: 'Synthetic request', topic: ' 家长控制 ' });
         const draft = { title: 'Synthetic inbox', sourcePlan: null, request: 'Synthetic request' };
-        const plain = await call('neo.matter.propose', draft);
+        const plain = await call('neo.matter.propose', withTodoOperationWork('neo.matter.propose', draft));
         assert.equal(labelled.matter.topic, '家长控制');
         assert.equal(plain.matter.topic, null);
-        const repeated = await call('neo.matter.propose', draft);
+        const repeated = await call('neo.matter.propose', withTodoOperationWork('neo.matter.propose', draft));
         assert.deepEqual(repeated, plain);
         new NeoAskTodoRepository(db).focusMatter(plain.matter.id, {
           adapter: 'hyperneo',
@@ -88,10 +89,10 @@ try {
           assert.equal(reply.kind, 'completed');
           const message = db.prepare('SELECT id FROM sdk_messages WHERE session_id = ? AND sdk_uuid = ?').get(sender, input) as { id: string };
           await app.db.writeSDKMessage('updateMessageStatus', [message.id], 'consumed');
-          return handler({ name: 'neo.todo.add', input: {
+          return handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', {
             input, topic, plan: false, sourcePlan: null, after: [], title: 'Synthetic direct todo', instruction: 'Read the synthetic evidence.',
             check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'finished.md') } },
-          } });
+          }) });
         };
         for (const topic of ['HyperNeo', 'neo-ios', '支付', 'Twelve cells', '甲乙丙丁戊👨‍👩‍👧‍👦']) {
           const offered = await call('neo.matter.propose', { title: `Synthetic ${topic}`, sourcePlan: null, request: 'Synthetic request', topic });

@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -375,14 +376,14 @@ try {
   const filed = await invokeOperation(
     registry,
     'neo.todo.add',
-    {
+    withTodoOperationWork('neo.todo.add', {
       askId: named,
       title: 'Add the synthetic label',
       check: { pack: 'core', kind: 'evidence', params: {} },
       instruction: 'Add the synthetic label.',
       plan: false,
       after: [],
-    },
+    }),
     asNeo
   );
   assert.equal((filed as { kind?: string }).kind, 'completed', JSON.stringify(filed));

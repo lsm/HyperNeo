@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -204,7 +205,7 @@ try {
   const registry = app.sessionManager.getOperationRegistry();
   const neo = createOperationMcpHandler(registry, () => ({ sessionId: root, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
-    JSON.parse((await neo({ name, input })).content[0].text);
+    JSON.parse((await neo({ name, input: withTodoOperationWork(name, input) })).content[0].text);
   app.jobProcessor.start();
   const ordinary = await fromNeo('neo.matter.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
   assert(ordinary.ok, JSON.stringify(ordinary));
