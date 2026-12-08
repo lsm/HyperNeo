@@ -5,6 +5,8 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { sessionEventSubmission } from '../../../packages/daemon/src/lib/external-events/session-event-delivery.ts';
+import { neoSessionQuestionNote } from '../../../packages/daemon/src/lib/neo/session-watch.ts';
 import {
   createNeoOperations,
   createNeoService,
@@ -144,6 +146,37 @@ try {
     store.updateTodo(todo, { state: 'doing', startedAt: Date.now() - 1 }, Date.now());
     return todo.id;
   };
+
+  const unlinked = thread('codex-unlinked');
+  await refresh();
+  const unlinkedQuestion = 'Where should the draft go?';
+  await new Promise((done) => setTimeout(done, 10));
+  write(
+    unlinked.id,
+    started('unlinked') +
+      ask('pick_draft', unlinkedQuestion, ['Inbox', 'Archive']) +
+      completed('unlinked', 'Asked.')
+  );
+  assert.equal((await status(unlinked)).status, 'needs_you');
+  await refresh();
+  await refresh();
+  const notice = service.sessionNotices.find(({ ref }) => ref.id === unlinked.id);
+  assert(notice?.question);
+  const messageUuid = `neo-session-question:${notice.key}:${notice.at}`;
+  const { key, fingerprint } = sessionEventSubmission({
+    sessionId: 'synthetic-neo',
+    messageUuid,
+    text: neoSessionQuestionNote(notice),
+    mode: 'immediate',
+  });
+  const questionMessages = told().filter((text) => text.includes(unlinkedQuestion));
+  results.unlinked = { questionMessages, messageUuid, daemonPort: app.server.port };
+  assert.equal(questionMessages.length, 1, 'Neo is woken once for the session question');
+  assert.match(questionMessages[0], /^# Neo attention round/);
+  assert.match(questionMessages[0], /Options: Inbox; Archive/);
+  assert.match(questionMessages[0], /neo\.question\.ask \{kind:relay,session:/);
+  const receipt = app.db.getJobQueueRepo().submissionReceipt<{ messageId: string }>(key, fingerprint);
+  assert.equal(receipt?.messageId, messageUuid, 'the round records the original notice receipt');
 
   const ref = thread('codex-asks');
   const todoId = onTodo(ref, 'Codex asks');
