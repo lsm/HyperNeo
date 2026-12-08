@@ -598,6 +598,38 @@ try {
   assert(oversizedJob);
   const oversizedBody = (oversizedJob.payload.message as { message: { content: unknown } }).message.content;
   assert(Buffer.byteLength(JSON.stringify(oversizedBody)) <= 64 * 1024, 'the adopted round is bounded before delivery');
+  assert(Array.isArray(oversizedBody));
+  const handoff = oversizedBody.find((block) => block.type === 'text' && block.text.startsWith('{"handoffFiles":'));
+  assert(handoff, 'the full log has a handoff');
+  const [reference] = JSON.parse(handoff.text).handoffFiles;
+  app.jobProcessor.start();
+  await waitUntil(
+    () => sdk.getUserSendStatus(root, oversizedReceipt) === 'deferred',
+    'the bounded round did not reach the transcript'
+  );
+  await app.jobProcessor.stop();
+  const oversizedTranscript = await hub.request<{ messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: root, status: 'deferred' }
+  );
+  const preview = oversizedTranscript.messages.find(({ uuid }) => uuid === oversizedReceipt)?.text;
+  assert(preview?.includes('Read the complete round with handoff.read'));
+  assert(Buffer.byteLength(preview) < 64 * 1024);
+  assert.equal(sdk.getDeliveryContent(root, oversizedReceipt)?.content instanceof Array, true);
+  assert(Buffer.byteLength(JSON.stringify(sdk.getDeliveryContent(root, oversizedReceipt)?.content)) < 64 * 1024);
+  const complete = await hub.request<{ kind: string; data: string; complete: boolean }>('operation.invoke', {
+    name: 'handoff.read', input: { reference },
+  });
+  assert.equal(complete.kind, 'read');
+  assert.equal(complete.complete, true);
+  const restored = JSON.parse(Buffer.from(complete.data, 'base64').toString());
+  assert.deepEqual(restored.find((block: { text?: string }) => block.text === oversizedText), {
+    type: 'text', text: oversizedText,
+  });
+  assert.equal(legacy.holdOnce(oversizedEntry, legacySubject), false);
+  (evidence.checks as unknown[]).push({
+    name: 'oversized adopted progress is bounded before mailbox and SDK persistence',
+    oversizedReceipt, previewBytes: Buffer.byteLength(preview), handoffBytes: reference.byteLength,
+  });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);

@@ -1,5 +1,8 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
+import { getDataDir } from '../../data-dir.ts';
+import { NEO_BATCH_INLINE_LIMIT } from '../../handoffs/bound-delivery.ts';
+import { publishTextHandoff } from '../../handoffs/publish-text.ts';
 import {
   neoAttentionCommitRound,
   neoAttentionLegacySessions,
@@ -114,6 +117,34 @@ function planRoundCards({ entries, stalls, steps, history, attentionHistory }: F
   return { due, lastTold };
 }
 
+async function boundLegacyRound(
+  selection: ReturnType<typeof planSteps>,
+  { sessionId }: Target
+): Promise<ReturnType<typeof planSteps>> {
+  const { plan } = selection;
+  const { message } = plan;
+  if (!message?.legacyNotes || !message.content) return selection;
+  const body = JSON.stringify(message.content);
+  if (Buffer.byteLength(body) <= NEO_BATCH_INLINE_LIMIT) return selection;
+  const reference = await publishTextHandoff(getDataDir(), sessionId, body);
+  return {
+    ...selection,
+    plan: {
+      ...plan,
+      message: {
+        ...message,
+        content: [
+          {
+            type: 'text',
+            text: `${message.text}\n\nRead the complete round with handoff.read before acting.`,
+          },
+          { type: 'text', text: JSON.stringify({ handoffFiles: [reference] }) },
+        ],
+      },
+    },
+  };
+}
+
 export function createNeoAttentionRound(deps: {
   sessions: NeoTodoSessionRepository;
   packs(): readonly NeoPack[];
@@ -168,6 +199,7 @@ export function createNeoAttentionRound(deps: {
       'facts'
     )
     .pipe(planSteps, ['facts', 'target', 'settled', 'now'], 'plan')
+    .pipe(boundLegacyRound, ['plan', 'target'], 'plan')
     .pipe(planRoundCards, ['facts', 'now'], 'cards')
     .pipe(
       async (

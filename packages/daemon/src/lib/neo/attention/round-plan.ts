@@ -43,6 +43,7 @@ type RoundPlan = {
     text: string;
     content?: MessageContent[];
     workerReports?: string[];
+    legacyNotes?: true;
   } | null;
 };
 
@@ -234,6 +235,7 @@ function planRound(
       text,
       ...(content.length && { content }),
       ...(workerReports.length && { workerReports }),
+      ...(delivered.some(({ row }) => row.preserveText) && { legacyNotes: true as const }),
     },
   };
 }
