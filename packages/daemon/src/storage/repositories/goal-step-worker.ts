@@ -1,5 +1,7 @@
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { markGoalActivity } from './activity-marks-worker.ts';
 import { appendGoalEvent, insertGoalQuestion, queueGoalPlace } from './goal-round-worker.ts';
 
 export type GoalStepOutcome = 'done' | 'failed' | 'dropped';
@@ -54,7 +56,15 @@ const toStep = (row: Row): GoalStep => ({
 });
 
 export class GoalStepRows {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {}
+
+  private markChanged(goalId: string, at?: number): void {
+    markGoalActivity(this.db, goalId, at);
+    this.changes?.notifyChange('activity_marks');
+  }
 
   create(
     step: Pick<GoalStep, 'id' | 'goalId' | 'title' | 'doneWhen' | 'instruction' | 'createdAt'> &
@@ -107,12 +117,15 @@ export class GoalStepRows {
   }
 
   fileHandoff(id: string, worker: string, handoff: FiledGoalStepHandoff): boolean {
-    return !!this.db
+    const row = this.db
       .prepare(
         `UPDATE goal_steps SET filed_handoff = ? WHERE id = ? AND status = 'open'
-         AND (${WORKER_SESSION}) = ?`
+         AND (${WORKER_SESSION}) = ? RETURNING goal_id AS goalId`
       )
-      .run(JSON.stringify(handoff), id, worker).changes;
+      .get(JSON.stringify(handoff), id, worker) as { goalId: string } | null;
+    if (!row) return false;
+    this.markChanged(row.goalId);
+    return true;
   }
 
   held(goalId: string): GoalStep[] {
@@ -127,15 +140,21 @@ export class GoalStepRows {
     now: number
   ): GoalStep | null {
     const pending = `WHERE id = ? AND status = 'open' AND sink_ref IS NULL`;
-    if ('ref' in receipt)
-      this.db
-        .prepare(`UPDATE goal_steps SET sink_ref = ?, note = '' ${pending}`)
-        .run(receipt.ref, id);
-    else if ('held' in receipt)
-      this.db
-        .prepare(`UPDATE goal_steps SET note = ?, working = 0 ${pending}`)
-        .run(receipt.held, id);
-    else {
+    if ('ref' in receipt) {
+      const updated = this.db
+        .prepare(
+          `UPDATE goal_steps SET sink_ref = ?, note = '' ${pending} RETURNING goal_id AS goalId`
+        )
+        .get(receipt.ref, id) as { goalId: string } | null;
+      if (updated) this.markChanged(updated.goalId, now);
+    } else if ('held' in receipt) {
+      const updated = this.db
+        .prepare(
+          `UPDATE goal_steps SET note = ?, working = 0 ${pending} RETURNING goal_id AS goalId`
+        )
+        .get(receipt.held, id) as { goalId: string } | null;
+      if (updated) this.markChanged(updated.goalId, now);
+    } else {
       const step = this.get(id);
       const refused = this.db
         .prepare(
@@ -157,6 +176,7 @@ export class GoalStepRows {
           text: `The sink refused step "${step.title}": ${receipt.reason}`,
           askedAt: now,
         });
+        this.changes?.notifyChange('activity_marks');
       }
     }
     return this.get(id);
@@ -179,7 +199,10 @@ export class GoalStepRows {
         step.id,
         revision
       );
-    if (restored.changes) queueGoalPlace(this.db, step.goalId);
+    if (restored.changes) {
+      queueGoalPlace(this.db, step.goalId, Date.now());
+      this.changes?.notifyChange('activity_marks');
+    }
     return restored.changes > 0;
   }
 
@@ -213,6 +236,8 @@ export class GoalStepRows {
         by,
         detail: { stepId: id, outcome: step.outcome, handoff: step.handoff },
       });
+    else markGoalActivity(this.db, step.goalId);
+    this.changes?.notifyChange('activity_marks');
     return step;
   }
 }

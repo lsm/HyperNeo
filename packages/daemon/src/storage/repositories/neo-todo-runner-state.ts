@@ -281,10 +281,12 @@ class NeoTodoRunnerState {
   }
   reopenGoalStep(id: string): GoalStepReopenResult {
     const todo = this.store.getTodo(id);
-    return todo ? reopenNeoGoalStep(this.db, todo) : { reason: 'not_found: no such todo.' };
+    return todo
+      ? reopenNeoGoalStep(this.db, todo, this.changes)
+      : { reason: 'not_found: no such todo.' };
   }
   restoreGoalStep(id: string, reopen: GoalStepReopen, now: number) {
-    restoreNeoGoalStep(this.db, reopen, this.store.getTodo(id), now);
+    restoreNeoGoalStep(this.db, reopen, this.store.getTodo(id), now, this.changes);
   }
   recover(id: string, claimedAt: number, recovered: RecoveredStart | null, now: number) {
     const recovery =
