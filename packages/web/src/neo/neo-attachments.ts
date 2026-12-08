@@ -256,11 +256,11 @@ export function useNeoAttachments(sessionId: string | null) {
                   item.id === result.id ? { ...result, uploaded } : item
                 ),
               }));
-            const failure = await uploadVideo(result.id, file, result.video, progress);
-            if (failure) {
+            void uploadVideo(result.id, file, result.video, progress).then((failure) => {
+              if (!failure) return progress(result.size);
               remove([result.id]);
               onError(`${file.name}: ${failure}`);
-            } else progress(result.size);
+            });
           }
         } catch (error) {
           onError(error instanceof Error ? error.message : `Could not read ${file.name}`);
@@ -278,5 +278,6 @@ export function useNeoAttachments(sessionId: string | null) {
       files: current.files.filter((file) => !ids.includes(file.id)),
     }));
   }
-  return { ...state, add, remove };
+  const uploading = state.files.some((file) => file.kind === 'video' && file.uploaded < file.size);
+  return { ...state, uploading, add, remove };
 }

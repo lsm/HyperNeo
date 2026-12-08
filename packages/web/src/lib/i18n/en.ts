@@ -450,6 +450,7 @@ export const en = {
   'composer.removeReplyTitle': 'Remove reply (Esc)',
   'composer.reading': 'Reading attachments…',
   'composer.uploading': 'Uploading {percent}%',
+  'composer.stillUploading': 'Your video is still uploading. Send again when it finishes.',
   'composer.attach': 'Attach photos or files',
   'composer.attachTitle': 'Attach photos or text files',
   'composer.listening': 'Recording. Stop to transcribe.',

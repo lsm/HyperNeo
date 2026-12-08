@@ -238,8 +238,8 @@ export function NeoComposer({
   const connected = connectionState.value === 'connected';
   async function send() {
     if (recordingVoice || voicePhase === 'drafting') {
-      if (attachments.reading) {
-        onError(t('composer.stillReading'));
+      if (attachments.reading || attachments.uploading) {
+        onError(t(attachments.reading ? 'composer.stillReading' : 'composer.stillUploading'));
         return;
       }
       if (finishVoice.current?.('send')) return;
@@ -252,8 +252,8 @@ export function NeoComposer({
       onError(t('composer.reconnecting'));
       return;
     }
-    if (attachments.reading) {
-      onError(t('composer.stillReading'));
+    if (attachments.reading || attachments.uploading) {
+      onError(t(attachments.reading ? 'composer.stillReading' : 'composer.stillUploading'));
       return;
     }
     if (sendingText.current === submitted) return;

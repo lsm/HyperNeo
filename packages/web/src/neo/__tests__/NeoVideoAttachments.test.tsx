@@ -136,7 +136,9 @@ describe('Neo composer videos', () => {
     upload.upload.onprogress?.({ loaded: mp4Bytes.length / 2 });
     await screen.findByText('Uploading 50%');
     fireEvent.submit(screen.getByRole('textbox').closest('form')!);
-    expect(onError).toHaveBeenCalledWith('Still reading your attachment. Send again in a moment.');
+    expect(onError).toHaveBeenCalledWith(
+      'Your video is still uploading. Send again when it finishes.'
+    );
     expect(sendMessage).not.toHaveBeenCalled();
     upload.finish(204);
     await waitFor(() => expect(screen.queryByText('Uploading 50%')).toBeNull());
@@ -151,6 +153,15 @@ describe('Neo composer videos', () => {
         ],
       })
     );
+  });
+
+  it('reads files picked during an upload without waiting for it', async () => {
+    render(composer());
+    pick(mp4());
+    await waitFor(() => expect(FakeUpload.last).not.toBeNull());
+    pick(new File(['later'], 'later.txt', { type: 'text/plain' }));
+    await screen.findByRole('button', { name: 'Remove later.txt' });
+    expect(screen.getByText('Uploading 0%')).toBeTruthy();
   });
 
   it('drops the chip and reports the daemon refusal when an upload fails', async () => {
