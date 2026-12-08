@@ -1,0 +1,13 @@
+# Read finished todo work accounts
+
+Run the isolated daemon proof with Bun 1.4.4 and a fresh evidence directory.
+
+```sh
+bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-work-accounts.ts verify
+```
+
+The proof reads the same synthetic accounts through local WebSocket RPC and
+Neo MCP. It checks failed and removed todos, usage from two workers, absent
+pack facts, interval bounds and per-adapter attribution. Unattributed turns
+affect completeness only for todos that reached their worker. The wrapper
+stops the daemon and retains the result JSON and exit log outside the run.
