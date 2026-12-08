@@ -48,6 +48,7 @@ import {
 import { neoAttentionNotes } from '../../helpers/neo-attention-notes.ts';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
+import type { NeoMemory } from '../../../../src/storage/repositories/neo-memory-repository.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
@@ -150,6 +151,7 @@ function setup(
   let status: unknown = null;
   let sendResult: unknown;
   let found: (cursor: unknown) => unknown = () => ({ places: [], unreachable: [] });
+  const recall = vi.fn<(_query: string) => Promise<NeoMemory[]>>().mockResolvedValue([]);
   let history: unknown;
   let result: NeoTodoCheckResult | null | undefined;
   const pack = {
@@ -189,6 +191,7 @@ function setup(
     toldKeys.push(event.kind);
   };
   const runner = createNeoTodoRunner({
+    memories: recall,
     limits: () => ({ running: 99, perGroup: 99 }),
     write: gatewayFor(db).run.bind(gatewayFor(db)),
     store,
@@ -263,6 +266,7 @@ function setup(
     checkedTodos,
     packs,
     add,
+    recall,
     setStatus: (value: unknown) => {
       status = value;
     },
@@ -339,6 +343,65 @@ test.each([
 );
 
 describe('neo todo runner', () => {
+  test('adds one todo-text memory lookup to a new worker brief', async () => {
+    const h = setup();
+    try {
+      h.recall.mockResolvedValueOnce([
+        {
+          key: 'ci-runs-tests',
+          content: 'Let CI run the daemon tests.',
+          createdBySession: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]);
+      const instruction = 'Fix the loader and run the daemon tests.';
+      const todo = h.add(null, instruction);
+      await h.runner.start(todo.id);
+      expect(h.recall.mock.calls).toEqual([[`${todo.title}\n${instruction}`]]);
+      const message = String(h.calls.find((call) => call.name === 'work.start')!.input.message);
+      const heading = "Neo's saved memories that may apply to this task:";
+      expect(message).toContain(heading);
+      expect(message).toContain('- ci-runs-tests: Let CI run the daemon tests.');
+      expect(message.indexOf(heading)).toBeLessThan(message.indexOf(instruction));
+      expect(message).not.toMatch(/memory\.(read|search)/);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('does not look up memories for a follow-up send', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      h.setStatus({ ok: true, value: { ref, status: 'done', lastActivityAt: 1_000 } });
+      const instruction = 'Continue with the next step.';
+      await h.runner.proceed(todo.id, instruction);
+      const message = String(h.calls.find((call) => call.name === 'work.send')!.input.message);
+      expect(message).toContain(instruction);
+      expect(message).not.toContain('ci-runs-tests');
+      expect(h.recall).toHaveBeenCalledTimes(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('starts the worker without memories when the lookup fails', async () => {
+    const h = setup();
+    try {
+      h.recall.mockRejectedValueOnce(new Error('Search unavailable'));
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      expect(h.recall).toHaveBeenCalledTimes(1);
+      const message = String(h.calls.find((call) => call.name === 'work.start')!.input.message);
+      expect(message).toContain(todo.instruction!);
+      expect(message).not.toContain("Neo's saved memories");
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('long worker instructions retain shared delegation data after message truncation', async () => {
     const h = setup();
     try {
