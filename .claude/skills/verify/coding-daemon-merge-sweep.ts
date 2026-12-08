@@ -71,7 +71,7 @@ assert.equal(process.env.NODE_ENV,'test');assert.equal(process.env.HOME,join(run
 for(const dir of ['evidence','bin'])mkdirSync(join(run,dir),{recursive:true});
 process.env.PATH=`${join(run,'bin')}:${process.env.PATH}`;
 writeFileSync(join(run,'evidence/gh.jsonl'),'');
-const pr={url,closingIssuesReferences:[] as {url:string}[],body:'',state:'OPEN',headRefOid:head,baseRefOid:'d'.repeat(40),isDraft:false,mergeable:'MERGEABLE',mergeStateStatus:'CLEAN',author:{login:'author'},changedFiles:1,files:[{path:'src/app.ts'}],labels:[],mergeCommit:null};
+const pr={url,closingIssuesReferences:[] as {url:string}[],body:'',state:'OPEN',headRefOid:head,baseRefOid:'d'.repeat(40),isDraft:false,mergeable:'MERGEABLE',mergeStateStatus:'CLEAN',statusCheckRollup:noChecks?[]:[{__typename:'CheckRun',name:'Fixture CI'}],author:{login:'author'},changedFiles:1,files:[{path:'src/app.ts'}],labels:[],mergeCommit:null};
 if(largeFiles){pr.changedFiles=allPaths.length;pr.files=allPaths.slice(0,100).map(path=>({path}));}
 const review={state:'APPROVED',commit_id:head,user:{login:'fixture-bot',type:'Bot'},html_url:url+'#review'};
 let published=0;const publish=(extra={})=>writeFileSync(join(run,'fixture.json'),JSON.stringify({pr,reviews:[[review]],labels:[[{name:'bug'}],[{name:'human-merge'}]],updatedAt:new Date(Date.UTC(2026,0,1)+1000*published++).toISOString(),...extra}));publish();
@@ -1030,10 +1030,13 @@ try{
    assert(holds.some(text=>text.includes('required_checks: gh: HTTP '+code)));
   }
   evidence.httpFailuresHeld=true;
-  publish({labels:[[]],zeroRequired:true,noChecks:true});
-  await runSweep();await runSweep();
-  assert.equal(mergeCalls().length,0,'Bot approval alone must not merge a head with no checks');
-  assert.deepEqual(await ledger.write('daemonMerge',{kind:'list'}),[]);
+  for(const requiredDiagnostic of ["no checks reported on the 'fixture' branch","no required checks reported on the 'fixture' branch"]){
+   publish({labels:[[]],zeroRequired:true,requiredDiagnostic});
+   tick+=600_000;
+   await runSweep();await runSweep();
+   assert.equal(mergeCalls().length,0,'An empty check rollup must hold regardless of the CLI diagnostic: '+requiredDiagnostic);
+   assert.deepEqual(await ledger.write('daemonMerge',{kind:'list'}),[]);
+  }
   evidence.mergesBeforeOptIn=mergeCalls().length;
   assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key:'allowNoChecksMerge',value:true})).ok);
   preferences=await rpc('pack.preferences.list',{});
