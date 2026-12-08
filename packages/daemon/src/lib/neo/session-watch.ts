@@ -1,6 +1,7 @@
 import { WorkerIdentitySchema } from '../drivers/worker-identity-schema.ts';
 import { workerEngine } from '@hyperneo/shared/types/worker-identity';
 import type { NeoSessionNotice, NeoSessionNoticeGroup } from '@hyperneo/shared/types/neo-snapshot';
+import type { NeoAttentionEvent } from './attention/decide.ts';
 import { z } from 'zod';
 import { NeoStatusCodesSchema, neoStatusLine } from './status-codes.ts';
 import {
@@ -194,6 +195,19 @@ export function neoSessionQuestionNote(notice: NeoSessionNotice): string {
     ? ' Use [] for options if the prompt offers none.'
     : '';
   return `Session "${notice.title}" (${notice.ref.adapter}:${notice.ref.id}) ${state}: ${question} It has no todo. Relay it to the human with neo.question.ask {kind:relay,session:${JSON.stringify(notice.key)},text,options}.${options}`;
+}
+
+export function neoSessionQuestionAttention(
+  sessionId: string,
+  notice: NeoSessionNotice
+): NeoAttentionEvent {
+  return {
+    kind: 'session.question',
+    subject: { type: 'session', id: notice.key },
+    since: notice.at,
+    legacyDelivery: { sessionId, messageUuid: `neo-session-question:${notice.key}:${notice.at}` },
+    facts: { text: neoSessionQuestionNote(notice) },
+  };
 }
 
 export function planNeoSessionRevisit(

@@ -180,7 +180,7 @@ import { neoPromptTools, planNeoSessionConfig } from './session-config.ts';
 import { changeSessionToolChoice } from '../tools/change-session-tool-choice.ts';
 import { createNeoPublicationOperation } from './publication-operation.ts';
 import {
-  neoSessionQuestionNote,
+  neoSessionQuestionAttention,
   keepNeoSessionNotices,
   type NeoSessionNotice,
   type NeoSessionNoticeGroup,
@@ -314,14 +314,11 @@ export class NeoService {
       announceSessionNoticeGroup: (group) => hub.event('neo.session.notices', { group }),
       seen: new NeoSessionSeenRepository(db.getDatabase()),
       announceSessionNotice: (notice) => hub.event('neo.session.notice', notice),
-      tellSessionQuestion: (root, notice) =>
-        this.deliverForward(
-          root,
-          `neo-session-question:${notice.key}:${notice.at}`,
-          neoSessionQuestionNote(notice),
-          root,
-          'event'
-        ),
+      tellSessionQuestion: async (root, notice) => {
+        const outcome = await this.attention(neoSessionQuestionAttention(root, notice), notice.at);
+        if ('dropped' in outcome && outcome.dropped === 'no_session')
+          throw new Error('Neo session is not available for the session question notice');
+      },
       log: this.log,
       registry: () => this.sessions.getOperationRegistry(),
       followedCardRefs: (now) => this.followedCardRefs(now),
