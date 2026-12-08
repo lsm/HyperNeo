@@ -3,10 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { readNeoSessionSource } from '../../../packages/daemon/src/lib/neo/session-open-source.ts';
-import { SessionLinkRetry } from '../../../packages/daemon/src/lib/neo/session-link-retry.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { remoteDaemons } from '../../../packages/daemon/src/lib/remote-daemons/registry.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 
 const run = process.argv.at(-1)!;
 const data = join(run, 'data');
@@ -29,6 +28,7 @@ const stale = 'https://claude.ai/code/session_SyntheticStale';
 const requests: unknown[] = [];
 const observed: Record<string, unknown> = {};
 let connected = true;
+const rechecked = Promise.withResolvers<void>();
 const peer = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -39,7 +39,10 @@ const peer = Bun.serve({
       const call = JSON.parse(String(bytes));
       if (call.type !== 'REQ') return;
       const isEnsure = call.data.name === 'work.remoteControl';
-      if (isEnsure) requests.push(call.data.input.ref);
+      if (isEnsure) {
+        requests.push(call.data.input.ref);
+        if (requests.length === 3) rechecked.resolve();
+      }
       const value = isEnsure
         ? connected
           ? { delivered: true, state: 'on', url: fresh }
@@ -64,10 +67,20 @@ try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   await remoteDaemons.attach(worker.daemon, `ws://127.0.0.1:${peer.port}/ws`);
-  const read: Parameters<typeof readNeoSessionSource>[2] = (name, input) =>
-    invokeOperation(app.sessionManager.getOperationRegistry(), name, input, { source: 'internal' });
-  const source = async (follow: boolean) =>
-    (await readNeoSessionSource(worker, () => null, read, follow, undefined, true)).source;
+  const call = async <T>(name: string, input: unknown) => {
+    const result = await invokeOperation(app.sessionManager.getOperationRegistry(), name, input, { source: 'rpc', principal: 'local' });
+    assert.equal(result.kind, 'completed');
+    return result.value as T;
+  };
+  const { sessionId } = await call<{ sessionId: string }>('neo.open', {});
+  const store = new NeoAskTodoRepository(app.db.getDatabase());
+  store.openMatter({
+    id: 'check-recovery', sessionId, projectId: null, originMessageId: null,
+    title: 'Connected worker', request: 'Follow the attached worker', createdAt: Date.now(),
+  });
+  const source = (follow: boolean) => call<{ link: string | null; remoteControl: string }>(
+    follow ? 'neo.session.follow' : 'neo.session.link', { session: worker }
+  );
   const plain = await source(false);
   observed.plain = plain;
   assert.equal(plain?.link, null, 'A plain Desktop link read must withhold the stale bridge');
@@ -76,38 +89,30 @@ try {
   const first = await source(true);
   observed.first = first;
   assert.equal(first?.link, fresh);
+  store.askQuestion('recovery-card', 'check-recovery', {
+    kind: 'reply', text: 'Keep this card open', sourceSession: {
+      ...worker, name: local.id, label: local.id, provider: 'Claude', link: null,
+    },
+  }, Date.now());
   connected = false;
   const second = await source(true);
   observed.second = second;
   assert.equal(second?.link, null);
   assert.equal(second.remoteControl, 'connecting');
   assert.deepEqual(requests, [local, local]);
-  const recovered = Promise.withResolvers<Awaited<ReturnType<typeof source>>>();
-  const watchdog = setTimeout(() => recovered.reject(new Error('Retry did not run')), 3_000);
-  const retry = new SessionLinkRetry(
-    async (ref) => ref.daemon === worker.daemon,
-    async () => {
-      const result = await source(true);
-      recovered.resolve(result);
-      return result?.remoteControl === 'on' ? 'on' : 'connecting';
-    },
-    recovered.reject,
-    () => 20
-  );
+  const watchdog = setTimeout(() => rechecked.reject(new Error('Retry did not run')), 70_000);
   try {
-    retry.observe(worker, 'connecting');
-    retry.observe(worker, 'connecting');
     connected = true;
-    const after = await recovered.promise;
-    observed.recovered = after;
-    assert.equal(after?.link, fresh);
-    assert.equal(after.remoteControl, 'on');
+    await rechecked.promise;
     assert.deepEqual(requests, [local, local, local]);
+    const after = await source(false);
+    observed.recovered = after;
+    assert.equal(after?.link, null);
+    assert.equal(after.remoteControl, 'on');
   } finally {
     clearTimeout(watchdog);
-    retry.dispose();
   }
-  console.log('Checked Desktop sources: 1 URL-free read, 2 routed follows, 1 recovery retry, 2 confirmed URLs.');
+  console.log('Checked Desktop sources: 2 URL-free reads, 2 routed follows, and 1 automatic retry for the open attached card.');
 } finally {
   await remoteDaemons.detach(worker.daemon);
   peer.stop(true);

@@ -4,6 +4,7 @@ import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { NeoSessionOpen } from './NeoCardParts.tsx';
+import { openCheckedClaudeSession } from './open-claude-session.ts';
 import { neoSessionKind } from './work-driver.ts';
 
 const FOLLOW_TIMEOUT_MS = 300_000;
@@ -38,6 +39,7 @@ export function NeoPublicationSession({
     let unsubscribe: (() => void) | undefined;
     let unsubscribeConnection: (() => void) | undefined;
     let version = 0;
+    let resolvedSource: NeoQuestionSource | null = null;
     void connectionManager
       .getHub()
       .then((hub) => {
@@ -48,13 +50,16 @@ export function NeoPublicationSession({
             NeoQuestionSource | null | { ok: false; reason: string }
           >(hub, 'neo.session.link', { session: target }).catch(() => null);
           if (!current || read !== version) return;
-          const resolved = value && 'link' in value ? value : null;
-          setSource(resolved);
-          if (!resolved?.link || resolved.remoteControl !== undefined) setReady(null);
-          if (resolved?.remoteControl === true) setRefusal(null);
+          resolvedSource = value && 'link' in value ? value : null;
+          setSource(resolvedSource);
+          if (!resolvedSource?.link || resolvedSource.remoteControl !== undefined) setReady(null);
         };
         unsubscribe = hub.onEvent<SessionRef>('neo.session.link.changed', (ref) => {
-          if (matchesSession(target, ref)) void refresh();
+          if (
+            matchesSession(target, ref) ||
+            (resolvedSource && matchesSession(resolvedSource, ref))
+          )
+            void refresh();
         });
         unsubscribeConnection = hub.onConnection((state) => {
           if (state === 'connected') void refresh();
@@ -70,20 +75,36 @@ export function NeoPublicationSession({
       unsubscribeConnection?.();
     };
   }, [target]);
-  return (
+  const desktop = source?.adapter === 'claude-desktop';
+  const state = source?.remoteControl;
+  const canOpen = desktop || !!source?.link;
+  const follow = async () =>
+    invokeOperation<NeoQuestionSource | { ok: false; reason: string; detail?: string }>(
+      await connectionManager.getHub(),
+      'neo.session.follow',
+      { session: target },
+      { timeout: FOLLOW_TIMEOUT_MS }
+    );
+  const open = (
     <NeoSessionOpen
       kind={source ? neoSessionKind(source.adapter, source.link) : null}
       label={t('question.openSessionTitle', {
         name: source?.name ?? id,
       })}
-      disabled={!source?.link}
+      disabled={!canOpen || following}
       busy={source === undefined || following}
-      text={source?.remoteControl === false && !ready ? t('session.remoteControlOff') : undefined}
+      text={
+        state === 'off'
+          ? t('session.remoteControlOff')
+          : state === 'connecting'
+            ? t('session.remoteControlConnecting')
+            : undefined
+      }
       title={
         refusal ??
         (ready
           ? t('session.followReady')
-          : source !== undefined && !source?.link
+          : source !== undefined && !canOpen
             ? t('session.loadFailed')
             : undefined)
       }
@@ -92,23 +113,22 @@ export function NeoPublicationSession({
           onOpen(ready.link, ready.label);
           return;
         }
-        if (source?.remoteControl === true && source.link) {
-          onOpen(source.link, source.label);
-          return;
-        }
-        if (!source?.link || following) return;
+        if (!canOpen || following) return;
         setFollowing(true);
         setRefusal(null);
-        void connectionManager
-          .getHub()
-          .then((hub) =>
-            invokeOperation<NeoQuestionSource | { ok: false; reason: string; detail?: string }>(
-              hub,
-              'neo.session.follow',
-              { session: target },
-              { timeout: FOLLOW_TIMEOUT_MS }
-            )
-          )
+        if (desktop) {
+          void openCheckedClaudeSession(follow)
+            .then((result) => {
+              const state = result.state;
+              if (state === 'unavailable' || (state === 'on' && !result.opened))
+                setRefusal(t('session.loadFailed'));
+              if (state !== 'unavailable')
+                setSource((current) => current && { ...current, link: null, remoteControl: state });
+            })
+            .finally(() => setFollowing(false));
+          return;
+        }
+        void follow()
           .then((followed) => {
             if ('link' in followed && followed.link) {
               if (followed.link.startsWith('/session/')) onOpen(followed.link, followed.label);
@@ -119,5 +139,15 @@ export function NeoPublicationSession({
           .finally(() => setFollowing(false));
       }}
     />
+  );
+  return state === 'refused' ? (
+    <span class="inline-flex flex-col items-end gap-1">
+      {open}
+      <span role="status" class="text-right text-xs text-fg-muted">
+        {t('session.remoteControlRefused')}
+      </span>
+    </span>
+  ) : (
+    open
   );
 }

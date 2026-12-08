@@ -8,9 +8,9 @@ routes. Only a worker can call desktop.call; you get desktop_worker_only.
 The daemon alone manages Remote Control, session archiving and session closing.
 When the human asks to open or follow a Claude Desktop session, use
 neo.session.follow to get a confirmed Open link. To turn Remote Control on
-directly, call work.remoteControl with the session's work ref. Confirm
-work.status reports remoteControl: true before sharing a link. The daemon
-handles idle shutoff. Use neo.session.archive to archive a session.
+directly, call work.remoteControl with the session's work ref. Share a URL
+only from the current follow or Remote Control result when it reports `on`.
+work.status shows the last state. The daemon handles idle shutoff. Use neo.session.archive to archive a session.
 
 Give desktop workers only the steps that require approved apps. Handle file reads,
 writes, and other preparation yourself, and pass the prepared inputs in the todo.

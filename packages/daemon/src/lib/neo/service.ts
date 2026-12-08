@@ -302,8 +302,7 @@ export class NeoService {
     hub: MessageHub,
     readonly events: InternalEventBus<DaemonInternalEventMap>,
     readonly publishSettings?: (settings: GlobalSettings) => void,
-    readonly userFolder = neoUserFolder(),
-    private readonly checkedDesktopLinks = false
+    readonly userFolder = neoUserFolder()
   ) {
     this.runDbOp = gatewayFor(db.getDatabase()).run.bind(gatewayFor(db.getDatabase()));
     this.notifyChanged = () => {
@@ -902,11 +901,10 @@ export class NeoService {
         }),
       follow,
       undefined,
-      this.checkedDesktopLinks
+      true
     );
     const source = result.source;
     if (
-      this.checkedDesktopLinks &&
       follow &&
       !this.disposed &&
       source?.adapter === 'claude-desktop' &&
@@ -934,10 +932,7 @@ export class NeoService {
   }
 
   async readQuestionSource(ref: WorkRef): Promise<NeoQuestionSource | null> {
-    const { source } = await this.resolveSessionSource(ref);
-    if (!source) return null;
-    const { remoteControl: _remoteControl, ...saved } = source;
-    return saved;
+    return (await this.resolveSessionSource(ref)).source;
   }
 
   private async renewAttachedClaudeLinkHolds(only?: WorkRef) {
@@ -983,12 +978,7 @@ export class NeoService {
       );
     void this.resolveSessionSource(session)
       .then(async ({ source }) => {
-        if (
-          this.disposed ||
-          source?.adapter !== 'claude-desktop' ||
-          !source.link ||
-          source.remoteControl !== false
-        )
+        if (this.disposed || source?.adapter !== 'claude-desktop' || source.remoteControl === 'on')
           return;
         const { adapter, id, daemon } = source;
         const ref = { adapter, id, ...(daemon ? { daemon } : {}) };
@@ -999,7 +989,6 @@ export class NeoService {
           await this.resolveSessionSource(ref, true, this.defaultSessionId() ?? undefined);
         } finally {
           this.warmingSessionLinks.delete(key);
-          if (!this.disposed) this.notifySessionLinkChanged(ref);
         }
       })
       .catch((error) => this.log.warn('Could not warm a linked Desktop session', error));

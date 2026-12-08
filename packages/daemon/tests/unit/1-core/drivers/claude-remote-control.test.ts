@@ -459,7 +459,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(relayed()).toBeUndefined();
   });
 
-  test('asks the helper to archive and confirms only from the app record', async () => {
+  test('confirms archive when the app record changes after helper delivery', async () => {
     const transcript = helperTranscript();
     write(record('t1'));
     let now = 0;
@@ -469,6 +469,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       now: () => now,
       sleep: async (ms) => {
         now += ms;
+        if (now >= 6_000) write(record('t1', { isArchived: true, archiveSetAtMs: now }));
       },
       spawn: (args, options) => {
         const child = base.spawn(args, options);
@@ -481,7 +482,6 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
               content: `<cross-session-message>${args.at(-1)}</cross-session-message>`,
             }) + '\n'
           );
-          write(record('t1', { isArchived: true, archiveSetAtMs: 1 }));
         }
         return child;
       },
@@ -590,7 +590,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(spawned).toHaveLength(0);
   });
 
-  test('reports an archive the app has not made yet without waiting or touching the record', async () => {
+  test('times out without touching an app record that lacks an archive timestamp', async () => {
     write(record('t1', { isArchived: true }));
     const before = readFileSync(join(dir, 'acct/scope/local_t1.json'), 'utf8');
     let now = 0;
@@ -602,7 +602,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       },
     });
     expect(result).toMatchObject({ ok: false, reason: 'not_delivered' });
-    expect(now).toBe(0);
+    expect(now).toBe(30_000);
     expect(readFileSync(join(dir, 'acct/scope/local_t1.json'), 'utf8')).toBe(before);
     expect(
       await awaitAppArchive({ ok: false, reason: 'busy', detail: 'live turn' }, target, deps())

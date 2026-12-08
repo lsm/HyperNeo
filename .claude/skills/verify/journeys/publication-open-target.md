@@ -13,6 +13,9 @@ publication MCP admission/writes and both client WebSocket read doors are real.
 The signed failing regression shows a successful publication whose response lacks
 its Open target. After the fix, `sessionSource` carries the existing work-card
 source shape (id, adapter, name, label, provider, link, optional daemon).
+Claude Desktop carries its session identity and Remote Control state with
+`link: null`, even when status still contains a saved bridge URL. Check this
+in the publish receipt and both client read doors.
 
 Check qualified and exact bare Codex IDs, local/Neo/Space sessions, Claude,
 linkless/unsafe native links, ambiguous IDs, unavailable lookup, input injection,

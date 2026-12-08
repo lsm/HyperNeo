@@ -2,6 +2,15 @@ import type { NeoQuestionAnswer, NeoQuestionSource } from '@hyperneo/shared/type
 import type { Database } from '../sqlite-compat.ts';
 import { isAgentResolvedQuestion } from '@hyperneo/shared/types/neo-ask';
 
+export function neoStoredSessionSource(source: NeoQuestionSource): NeoQuestionSource {
+  if (source.adapter !== 'claude-desktop') return source;
+  return {
+    ...source,
+    link: null,
+    remoteControl: typeof source.remoteControl === 'string' ? source.remoteControl : undefined,
+  };
+}
+
 type StoredRoute = {
   id: string;
   todoId: string;
@@ -120,6 +129,7 @@ export class NeoQuestionAnswerRepository {
     return rows.flatMap((row) =>
       (JSON.parse(row.routes ?? '[]') as StoredRoute[]).map((route) => ({
         ...route,
+        sourceSession: neoStoredSessionSource(route.sourceSession),
         questionId: row.id,
         answer: row.answer === null ? null : (JSON.parse(row.answer) as NeoQuestionAnswer),
         answeredBy: isAgentResolvedQuestion(row) ? ('agent' as const) : row.answeredBy,

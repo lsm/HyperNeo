@@ -9,9 +9,10 @@ VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh \
 
 The attached peer continually advertises a stale status URL. A plain read must
 return only the state. Two follows must send separate requests to the owner.
-The first returns the confirmed URL. The second has no URL after the owner
-reports `connecting`. A duplicate recovery registration must send only one
-retry and return the confirmed URL once the owner recovers.
+The first returns the confirmed URL. Insert an open card for the worker with
+no link. The second follow has no URL after the owner reports `connecting`.
+The running daemon must retry once after one minute and then report `on`
+without a URL.
 
 Keep `observed.json` and a zero wrapper exit code. This journey exercises the
 source reader and retry scheduler through the real daemon operation router with

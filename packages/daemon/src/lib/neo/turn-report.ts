@@ -102,7 +102,8 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
         .trim()
         .slice(0, 200);
       const link =
-        neoSafeSessionLink(live?.remoteLink, true) ?? neoSafeSessionLink(live?.link, !!ref.daemon);
+        (ref.adapter === 'claude-desktop' ? null : neoSafeSessionLink(live?.remoteLink, true)) ??
+        neoSafeSessionLink(live?.link, !!ref.daemon);
       const worker = [`Worker: ${name ? `${name} (${fullRef(ref)})` : fullRef(ref)}`, link]
         .filter(Boolean)
         .join('\n');

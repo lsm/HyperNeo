@@ -173,7 +173,6 @@ describe('publication session Open', () => {
   it.each([
     ['worker', 'hyperneo', '/session/worker'],
     ['codex-desktop:thread', 'codex-desktop', 'codex://threads/thread'],
-    ['claude-desktop:session', 'claude-desktop', 'claude://claude.ai/epitaxy/session'],
   ])('opens exactly the named session %s using its card link', async (session, adapter, link) => {
     const request = vi.fn(async () => ({
       id: session,
@@ -225,18 +224,18 @@ describe('publication session Open', () => {
       read.mockRestore();
     }
   });
-  it('keeps the link closed and says why when Remote Control cannot be turned on', async () => {
+  it('closes the reserved tab and shows the native refusal', async () => {
     const session = 'claude-desktop:session';
     const request = vi.fn(async (_method: string, { name }: { name: string }) =>
       name === 'neo.session.follow'
-        ? { ok: false, reason: 'session_unavailable', detail: 'Desktop has no free slot.' }
+        ? { adapter: 'claude-desktop', link: null, remoteControl: 'refused' }
         : {
             id: session,
             adapter: 'claude-desktop',
             name: 'Named worker',
             label: 'Named worker',
             provider: 'claude-desktop',
-            link: 'claude://claude.ai/epitaxy/session',
+            link: null,
           }
     );
     const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
@@ -244,6 +243,8 @@ describe('publication session Open', () => {
       onEvent: () => () => {},
       onConnection: () => () => {},
     } as never);
+    const tab = { close: vi.fn(), location: { replace: vi.fn() } };
+    const openTab = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
     try {
       const onOpen = vi.fn();
       render(
@@ -254,10 +255,14 @@ describe('publication session Open', () => {
       );
       const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
       fireEvent.click(button);
-      await waitFor(() => expect(button.getAttribute('title')).toBe('Desktop has no free slot.'));
+      expect(openTab).toHaveBeenCalledExactlyOnceWith('about:blank', '_blank');
+      expect((await screen.findByRole('status')).textContent).toContain('Claude Desktop refused');
+      expect(tab.close).toHaveBeenCalledTimes(1);
+      expect(tab.location.replace).not.toHaveBeenCalled();
       expect(onOpen).not.toHaveBeenCalled();
     } finally {
       read.mockRestore();
+      openTab.mockRestore();
     }
   });
   it.each(['event', 'reconnect'])(
@@ -266,16 +271,16 @@ describe('publication session Open', () => {
       const ref = { adapter: 'claude-desktop', id: 'session' };
       const session = 'claude-desktop:session';
       const remoteLink = 'https://claude.ai/code/session_ready';
-      let remoteControl = false;
+      let remoteControl: 'off' | 'on' = 'off';
       let linkChanged: (value: typeof ref) => void = () => {};
       let connectionChanged: (state: 'connected') => void = () => {};
-      const request = vi.fn(async () => ({
+      const request = vi.fn(async (_method: string, { name }: { name: string }) => ({
         ...ref,
         name: 'Named worker',
         label: 'Named worker',
         provider: 'Claude',
         remoteControl,
-        link: remoteControl ? remoteLink : 'claude://claude.ai/epitaxy/session',
+        link: name === 'neo.session.follow' ? remoteLink : null,
       }));
       const onEvent = (_name: string, listener: typeof linkChanged) => {
         linkChanged = listener;
@@ -288,6 +293,8 @@ describe('publication session Open', () => {
       const read = vi
         .spyOn(connectionManager, 'getHub')
         .mockResolvedValue({ request, onEvent, onConnection } as never);
+      const tab = { close: vi.fn(), location: { replace: vi.fn() } };
+      const openTab = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
       try {
         const onOpen = vi.fn();
         render(
@@ -298,15 +305,20 @@ describe('publication session Open', () => {
         );
         const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
         expect(button.textContent).toBe('Open · Remote Control off');
-        remoteControl = true;
+        remoteControl = 'on';
         if (trigger === 'event') linkChanged(ref);
         else connectionChanged('connected');
         await waitFor(() => expect(button.textContent).toBe('Open'));
         fireEvent.click(button);
-        expect(onOpen).toHaveBeenCalledExactlyOnceWith(remoteLink, 'Named worker');
-        expect(request).toHaveBeenCalledTimes(2);
+        await waitFor(() =>
+          expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(remoteLink)
+        );
+        expect(openTab).toHaveBeenCalledTimes(1);
+        expect(onOpen).not.toHaveBeenCalled();
+        expect(request).toHaveBeenCalledTimes(3);
       } finally {
         read.mockRestore();
+        openTab.mockRestore();
       }
     }
   );
@@ -318,15 +330,14 @@ describe('publication session Open', () => {
       name: 'Named worker',
       label: 'Named worker',
       provider: 'Claude',
-      remoteControl: false,
-      link: 'claude://claude.ai/epitaxy/session',
+      remoteControl: 'on',
+      link: 'https://claude.ai/code/session_stale',
     };
     let linkChanged: (value: typeof ref) => void = () => {};
-    const follow = vi.fn(async () => ({
-      ...source,
-      remoteControl: true,
-      link: 'https://claude.ai/code/session_ready',
-    }));
+    const follow = vi
+      .fn()
+      .mockResolvedValueOnce({ ...source, link: 'https://claude.ai/code/session_ready' })
+      .mockResolvedValueOnce({ ...source, remoteControl: 'connecting', link: null });
     const request = async (_method: string, { name }: { name: string }) =>
       name === 'neo.session.follow' ? follow() : source;
     const onEvent = (_name: string, listener: typeof linkChanged) => {
@@ -336,6 +347,8 @@ describe('publication session Open', () => {
     const read = vi
       .spyOn(connectionManager, 'getHub')
       .mockResolvedValue({ request, onEvent, onConnection: () => () => {} } as never);
+    const tab = { close: vi.fn(), location: { replace: vi.fn() } };
+    const openTab = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
     try {
       const onOpen = vi.fn();
       render(
@@ -347,15 +360,21 @@ describe('publication session Open', () => {
       const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
       fireEvent.click(button);
       await waitFor(() =>
-        expect(button.getAttribute('title')).toBe('Remote Control is on. Tap Open again.')
+        expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(
+          'https://claude.ai/code/session_ready'
+        )
       );
       linkChanged(ref);
-      await waitFor(() => expect(button.textContent).toBe('Open · Remote Control off'));
+      await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
       fireEvent.click(button);
-      await waitFor(() => expect(follow).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(button.textContent).toBe('Open · Connecting'));
+      expect(follow).toHaveBeenCalledTimes(2);
+      expect(tab.close).toHaveBeenCalledTimes(1);
+      expect(tab.location.replace).toHaveBeenCalledTimes(1);
       expect(onOpen).not.toHaveBeenCalled();
     } finally {
       read.mockRestore();
+      openTab.mockRestore();
     }
   });
   it('does not infer a session from origins or work links', () => {
