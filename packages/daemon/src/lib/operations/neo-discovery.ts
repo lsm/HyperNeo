@@ -74,6 +74,7 @@ export const NEO_RARE_OPERATION_NAMES = [
   'neo.session.mute',
   'neo.session.unarchive',
   'neo.snapshot',
+  'neo.todo.accounts',
   'neo.todo.retarget',
   'neo.workerOwnership.apply',
   'neo.workerOwnership.candidates',

@@ -51473,6 +51473,393 @@
     },
     {
       "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "since": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "until": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "since",
+          "until"
+        ],
+        "type": "object"
+      },
+      "name": "neo.todo.accounts",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "rows": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "estimate": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "files": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "testLines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "files",
+                            "lines",
+                            "testLines",
+                            "by"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "steps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "steps",
+                            "by"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "finishedAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "projectId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "questionIds": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "repository": {
+                      "type": "string"
+                    },
+                    "rework": {
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "size": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "files": {
+                          "type": "number"
+                        },
+                        "lines": {
+                          "type": "number"
+                        },
+                        "testLines": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "files",
+                        "lines",
+                        "testLines"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "enum": [
+                        "done",
+                        "failed",
+                        "removed"
+                      ],
+                      "type": "string"
+                    },
+                    "todoId": {
+                      "type": "string"
+                    },
+                    "turns": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "effort": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "endedAt": {
+                            "type": "number"
+                          },
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "model": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ref": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "adapter": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "daemon": {
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "id": {
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "adapter",
+                              "id"
+                            ],
+                            "type": "object"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "startedAt": {
+                            "type": "number"
+                          },
+                          "usage": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "context": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "first": {
+                                    "type": "number"
+                                  },
+                                  "peak": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "first",
+                                  "peak"
+                                ],
+                                "type": "object"
+                              },
+                              "models": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "cacheRead": {
+                                      "type": "number"
+                                    },
+                                    "cacheWrite": {
+                                      "type": "number"
+                                    },
+                                    "input": {
+                                      "type": "number"
+                                    },
+                                    "model": {
+                                      "type": "string"
+                                    },
+                                    "output": {
+                                      "type": "number"
+                                    },
+                                    "rounds": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "model",
+                                    "rounds",
+                                    "input",
+                                    "cacheRead",
+                                    "cacheWrite",
+                                    "output"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "usageComplete": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "models",
+                              "context",
+                              "usageComplete"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "startedAt",
+                          "endedAt",
+                          "ref",
+                          "role",
+                          "model",
+                          "effort"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "usageComplete": {
+                      "type": "boolean"
+                    },
+                    "workers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "adapter": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "daemon": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "adapter",
+                          "id"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "todoId",
+                    "finishedAt",
+                    "projectId",
+                    "questionIds",
+                    "workers",
+                    "turns",
+                    "usageComplete"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "unattributedByAdapter": {
+                "additionalProperties": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "share": {
+                      "type": "number"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "withoutTodo": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "withoutTodo",
+                    "share"
+                  ],
+                  "type": "object"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok",
+              "rows",
+              "unattributedByAdapter"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
         "$defs": {
           "__schema0": {
             "anyOf": [

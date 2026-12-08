@@ -423,6 +423,13 @@ describe('Neo MVP', () => {
     expect(await invoke('neo.matter.read', { matterId: 'missing' }, caller)).toMatchObject({
       value: { ok: false, reason: 'not_found: no such ask.' },
     });
+    expect(
+      await invoke(
+        'neo.todo.accounts',
+        { since: 0, until: 1 },
+        { ...caller, sessionId: 'impostor' }
+      )
+    ).toMatchObject({ value: { ok: false, reason: 'This operation belongs to Neo.' } });
     const definitions = createNeoOperations(service);
     expect(
       listOperationSummaries(createOperationRegistry(definitions), caller, true).map(
@@ -465,6 +472,7 @@ describe('Neo MVP', () => {
       'neo.todo.done',
       'neo.matter.search',
       'neo.matter.read',
+      'neo.todo.accounts',
       'neo.todo.read',
       'neo.matter.doneTodos',
       'neo.matter.propose',

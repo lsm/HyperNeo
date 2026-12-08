@@ -66,6 +66,7 @@ export const NEO_OPERATION_NAMES = [
   'neo.speech.listen',
   'neo.speech.preview',
   'neo.speech.say',
+  'neo.todo.accounts',
   'neo.todo.add',
   'neo.todo.continue',
   'neo.todo.done',

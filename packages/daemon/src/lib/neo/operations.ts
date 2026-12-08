@@ -48,6 +48,7 @@ import type { NeoProject } from '@hyperneo/shared/types/neo-context';
 import { type NeoSnapshot } from '@hyperneo/shared/types/neo-snapshot';
 import { NEO_STANDING_RULE_MAX_CHARS, neoStandingRules } from '@hyperneo/shared/types/settings';
 import { createNeoIntakeOperation } from './intake.ts';
+import { createNeoTodoAccountsOperation } from './todo-accounts-operation.ts';
 import { createNeoRetryOperation } from './retry-operation.ts';
 import { createNeoReorganizeOperation, type NeoReorganizeRuntime } from './reorganize-operation.ts';
 import { createNeoProjectListOperation } from './project-list-operation.ts';
@@ -1099,6 +1100,7 @@ export function createNeoOperations(
       (caller) => admitNeoCaller(service, caller, 'neo.matter.read'),
       (todos) => service.todoWorkers(todos)
     ),
+    createNeoTodoAccountsOperation(service, mutationGateway),
     createNeoTodoReadOperation(
       service.todos,
       service.todoSessions,
