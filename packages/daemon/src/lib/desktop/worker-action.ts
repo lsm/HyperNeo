@@ -8,6 +8,8 @@ import { dispatchAuditedDesktopCall } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
 import { desktopApps, desktopConsent, type DesktopTodoRow } from './opt-in.ts';
 
+const APPROVAL_HOST_BUDGET_MS = 5000;
+
 export const WorkerActionSchema = z.strictObject({
   kind: z.enum(['payment', 'account', 'send', 'delete']),
   app: z.string().min(1),
@@ -99,24 +101,25 @@ function reviewWindow(
 export const readWorkerActionSnapshot = (
   superpipe({})('desktop.readWorkerActionSnapshot') as PipelineAPI
 )
-  .input(['action', 'scope', 'stored'])
+  .input(['action', 'scope', 'stored', 'deadline'])
   .pipe(() => `hyperneo-approval-${randomUUID()}`, undefined, 'session')
   .pipe(planActionRead, ['action', 'scope', 'session', 'stored'], 'result:read')
   .pipe((plan: ReadPlan) => plan, 'read', 'plan')
   .pipe(
-    (plan: ReadPlan, { dataDir, recordAudit }: WorkerActionScope) =>
-      dispatchAuditedDesktopCall(dataDir, plan, recordAudit, {
+    (plan: ReadPlan, { dataDir, recordAudit }: WorkerActionScope, deadline?: number) =>
+      dispatchAuditedDesktopCall(dataDir, { ...plan, deadline }, recordAudit, {
         bundle_id: plan.apps[0],
         class: 'observe',
       }),
-    ['plan', 'scope'],
+    ['plan', 'scope', 'deadline'],
     'reply'
   )
   .pipe(reviewWindow, ['action', 'plan', 'reply', 'stored'], 'result:read')
   .endAsync('read') as (
   action: NeoQuestionAction,
   scope: WorkerActionScope,
-  stored?: NeoQuestionActionSnapshot
+  stored?: NeoQuestionActionSnapshot,
+  deadline?: number
 ) => Promise<SnapshotRead | string>;
 
 export async function prepareWorkerAction(
@@ -125,8 +128,9 @@ export async function prepareWorkerAction(
   readScope: () => Promise<WorkerActionScope>
 ) {
   if (!action.snapshot) return { refused: 'context_incomplete' };
+  const deadline = performance.now() + APPROVAL_HOST_BUDGET_MS;
   const scope = await readScope();
-  const read = await readWorkerActionSnapshot(action, scope, action.snapshot).catch(
+  const read = await readWorkerActionSnapshot(action, scope, action.snapshot, deadline).catch(
     () => 'desktop_host_error'
   );
   if (typeof read === 'string') return { refused: read };
@@ -139,6 +143,7 @@ export async function prepareWorkerAction(
   );
   if (!plan) return { refused: reason };
   if (plan.workDir !== read.plan.workDir) return { refused: 'target_changed' };
+  if (performance.now() >= deadline) return { refused: 'desktop_host_error' };
   const { tool, args } = action.call;
   return {
     perform: () =>
@@ -148,6 +153,7 @@ export async function prepareWorkerAction(
           ...plan,
           tool,
           approvedCard,
+          deadline,
           arguments: {
             ...args,
             ...(typeof args.element_token === 'string' && { element_token: read.token }),

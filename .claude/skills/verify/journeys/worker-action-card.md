@@ -23,8 +23,10 @@ position and inserts a transcript row between staging and approval. The
 effect uses the new token, revision and read session, and the audit entry
 names the card. Neo receives one wake after the effect has an outcome.
 A changed recipient or draft, a changed or ambiguous target,
-a truncated read, another app and withdrawn consent each spend the card
-without an effect. Restoring the
+a truncated read, another app, withdrawn consent and a stalled host each
+spend the card without an effect. The stalled host delays its read reply by
+eight seconds. The approval returns before that reply on a shared
+five-second budget for the read and the effect. Restoring the
 original conditions and running the delivery sweep leaves the effects count
 at one. A separate relay preserves Chinese wording and buttons.
 

@@ -58,6 +58,7 @@ const Envelope = z.object({ ok: z.literal(true), result: DesktopDispatchReply })
 export function dispatchDesktopCall(
   dataDir: string,
   {
+    deadline,
     turn,
     ...request
   }: {
@@ -70,14 +71,19 @@ export function dispatchDesktopCall(
     arguments: Record<string, unknown>;
     callId: string;
     approvedCard?: string;
+    deadline?: number;
     turn?: DesktopTurn;
   }
 ): Promise<z.infer<typeof DesktopDispatchReply>> {
   return new Promise((resolve, reject) => {
+    const timeoutMs =
+      deadline === undefined ? 105000 : Math.min(105000, deadline - performance.now());
+    const timeoutError = new Error('Desktop host timed out.');
+    if (timeoutMs <= 0) return reject(timeoutError);
     const client = createConnection(join(dataDir, 'desktop/control.sock'));
     client.setEncoding('utf8');
     let text = '';
-    const timer = setTimeout(() => fail(new Error('Desktop host timed out.')), 105000);
+    const timer = setTimeout(() => fail(timeoutError), timeoutMs);
     function fail(error: Error) {
       clearTimeout(timer);
       client.destroy();
@@ -100,6 +106,7 @@ export function dispatchDesktopCall(
       });
     }
     client.once('connect', () => {
+      if (deadline !== undefined && performance.now() >= deadline) return fail(timeoutError);
       if (turn?.stopped) return refuse('turn_stopped');
       turn?.calls.add(request.callId);
       client.write(JSON.stringify({ action: 'dispatch', ...request }) + '\n');
