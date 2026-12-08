@@ -1,3 +1,4 @@
+import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker-time.ts';
 import { runMigration569 } from './m569-browser-join-requests.ts';
 import { runMigration568 } from './m568-neo-turn-told.ts';
 import { runMigration571 } from './m571-neo-question-subject.ts';
@@ -1187,6 +1188,7 @@ export function runMigrations(
   run(migrationMarkerKey(574), () => runMigration574(db));
   run(migrationMarkerKey(575), () => runMigration575(db));
   run(migrationMarkerKey(576), () => runMigration576(db));
+  run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }
@@ -1205,7 +1207,7 @@ function ensureMigrationMarkersTable(db: BunDatabase): void {
 }
 
 function hasMigrationMarker(db: BunDatabase, key: string): boolean {
-  return !!db.prepare(`SELECT key FROM migration_markers WHERE key = ?`).get(key);
+  return migrationAppliedAt(db, key) !== null;
 }
 
 function markMigration(db: BunDatabase, key: string): void {

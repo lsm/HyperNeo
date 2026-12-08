@@ -1068,7 +1068,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (!plan || !policy || !needsPlanBreakdown(plan, store.listFamilyTodos(plan.askId)))
       return null;
     const ready = await policy.ready(plan);
-    return 'ready' in ready && ready.merged ? null : ready;
+    return 'ready' in ready && ready.merged && policy.consentNeeded(plan) ? null : ready;
   };
 
   const claimAndDispatch = (superpipe({})('neo.todo.start') as PipelineAPI)

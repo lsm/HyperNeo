@@ -46,7 +46,7 @@ import { WORK_MESSAGE_MAX } from '../../../drivers/work-operations.ts';
 import { type NeoWorkPrReader } from './work-prs.ts';
 import { wakeCodingUnownedPrs } from './pr-unowned.ts';
 import { recordCodingSmoke } from './delivery-facts.ts';
-import { readCodingDaemonMergeFacts } from './daemon-merge-facts.ts';
+import { readCodingDaemonMergeFacts, readCodingLocalMergeFacts } from './daemon-merge-facts.ts';
 import { codingNoChecksNeedsHuman, decideCodingDaemonMerge } from './daemon-merge-gates.ts';
 import { prepareCodingMerge } from './merge-gates.ts';
 import { deliverCodingHealth } from './health-delivery.ts';
@@ -148,12 +148,19 @@ export function createCodingPack(deps: {
     (repo, sha) => checkCodingDeployed(repo, sha, deps.prLedger.ancestryFacts)
   );
   const trackerOwners = () => new NeoMatterRepository(deps.database());
+  const planReads = new Map<
+    string,
+    {
+      key: string;
+      expiresAt: number;
+      facts: ReturnType<typeof readCodingDaemonMergeFacts>;
+    }
+  >();
   const planReady = async (todo: NeoTodo): Promise<NeoPlanReadiness> => {
     const urls = deps.todoPrs.planUrls(todo);
-    const url = urls[0];
+    const url = urls.length === 1 ? codingPrKey(urls[0]) : null;
     const pr = url && parsePrUrl(url);
-    if (todo.check?.kind !== 'pr_merged' || urls.length !== 1 || !pr)
-      return { reason: 'design_pr_missing' };
+    if (todo.check?.kind !== 'pr_merged' || !url || !pr) return { reason: 'design_pr_missing' };
     const merged = await deps.prLedger.readMergedHead(url);
     if (merged) return { ready: true, revision: merged, merged: true };
     const repo = deps.prLedger.canonicalRepo(`${pr.owner}/${pr.repo}`);
@@ -169,9 +176,19 @@ export function createCodingPack(deps: {
       return { reason: row?.state ?? 'design_pr_unobserved' };
     const { health } = await deps.prLedger.pollContextCurrent(repo);
     if (health && health.reason !== 'complete') return { reason: health.reason };
-    const facts = await readCodingDaemonMergeFacts(deps.database(), url);
-    if (facts.ok && facts.state === 'CLOSED') return { reason: 'design_pr_closed', terminal: true };
     const policy = deps.prLedger.policy(repo);
+    const key = JSON.stringify([row.head, row.state, row.updatedAt, row.stateSince, policy]);
+    const now = Date.now();
+    for (const [prUrl, entry] of planReads) if (entry.expiresAt <= now) planReads.delete(prUrl);
+    const prior = planReads.get(url);
+    const pending =
+      prior?.key === key ? prior.facts : readCodingDaemonMergeFacts(deps.database(), url);
+    if (pending !== prior?.facts)
+      planReads.set(url, { key, expiresAt: now + 60_000, facts: pending });
+    const read = await pending;
+    const facts =
+      pending === prior?.facts ? await readCodingLocalMergeFacts(deps.database(), url, read) : read;
+    if (facts.ok && facts.state === 'CLOSED') return { reason: 'design_pr_closed', terminal: true };
     const result = admitCodingDaemonMerge(
       {
         url,
@@ -199,7 +216,10 @@ export function createCodingPack(deps: {
     recordSmoke: recordCodingSmoke,
     prepareMerge: prepareCodingMerge,
     operations: [
-      createCodingHumanMergeOperation(undefined, mergeSweep.invalidate),
+      createCodingHumanMergeOperation(undefined, (url) => {
+        planReads.delete(codingPrKey(url) ?? url);
+        mergeSweep.invalidate(url);
+      }),
       createCodingRetryMergeOperation(
         deps.database,
         deps.prLedger,

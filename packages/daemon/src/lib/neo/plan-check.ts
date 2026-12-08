@@ -111,7 +111,7 @@ export function createNeoPlanChecker(
         if (
           !ready ||
           !('ready' in ready) ||
-          (ready.merged && !currentPlanAttempt(facts)) ||
+          (ready.merged && facts.managed) ||
           ready.revision !== facts.subject?.revision
         )
           return { reason: unavailable };

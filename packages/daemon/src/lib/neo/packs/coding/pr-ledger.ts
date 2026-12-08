@@ -937,13 +937,30 @@ export class CodingPrLedgerRepository {
     return codingRepoWatched(this.db, repo);
   }
 
+  private readPrState(url: string) {
+    const pr = parsePrUrl(url);
+    if (!pr) return null;
+    const repo = this.canonicalRepo(`${pr.owner}/${pr.repo}`);
+    if (!this.watches(repo)) return null;
+    return this.db
+      .prepare(
+        'SELECT state, closed_at AS closedAt FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?'
+      )
+      .get(repo.toLowerCase(), Number(pr.number)) as {
+      state: CodingPrState;
+      closedAt: number | null;
+    } | null;
+  }
+
   stateOf(url: string): CodingPrState | null {
-    const match = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/i.exec(url);
-    if (!match || !this.watches(match[1])) return null;
-    const row = this.db
-      .prepare('SELECT state FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?')
-      .get(match[1].toLowerCase(), Number(match[2])) as { state: CodingPrState } | null;
-    return row?.state ?? null;
+    return this.readPrState(url)?.state ?? null;
+  }
+
+  mergedAt(url: string): number | null {
+    const confirmed = this.daemonMerge({ kind: 'merged_head', url })[0]?.mergedAt;
+    if (confirmed != null) return confirmed;
+    const row = this.readPrState(url);
+    return row?.state === 'merged' ? row.closedAt : null;
   }
 
   recordAlias(alias: string, canonical: string): void {

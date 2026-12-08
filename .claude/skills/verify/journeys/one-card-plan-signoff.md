@@ -25,3 +25,8 @@ Run the two hold cases through the same helper by using `plan-premature-merge`
 and `plan-withdrawn` instead of `plan-signoff`. A design that merges outside
 the sign-off flow fails the plan, retires its card and starts no work. Withdrawing
 a plan keeps the pull request held and emits one notice explaining the hold.
+
+Use `plan-readiness` to check that concurrent and repeated reads share the same
+GitHub facts and that a new ledger observation refreshes them. Use
+`plan-legacy-upgrade` for a design that merged before sign-off was enabled. The
+daemon starts the pending checker and lets the older sign-off path finish the plan.

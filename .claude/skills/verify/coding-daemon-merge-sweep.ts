@@ -35,7 +35,8 @@ const planSignoff = process.argv.includes('plan-signoff');
 const prematureMerge = process.argv.includes('plan-premature-merge');
 const withdrawnPlan = process.argv.includes('plan-withdrawn');
 const planBreakdown = planSignoff || prematureMerge || withdrawnPlan || process.argv.includes('plan-breakdown');
-const planCheck = process.argv.includes('plan-check');
+const legacyPlan = process.argv.includes('plan-legacy-upgrade');
+const planCheck = legacyPlan || process.argv.includes('plan-check');
 const cancelReview = process.argv.includes('bot-review-cancel');
 const botReviewRepro = process.argv.includes('bot-review-repro') || cancelReview;
 const assignedReview = process.argv.includes('assigned-review') || botReviewRepro;
@@ -136,19 +137,30 @@ try{
    await runSweep();
    assert.equal(ledger.list()[0]?.head, head);
    assert.equal(mergeCalls().length, 0, 'the design still needs human sign-off');
-   const open = await ready();
+   const ghReads = () => readFileSync(join(run, 'evidence/gh.jsonl'), 'utf8').trim().split('\n');
+   const before = ghReads().length;
+   const [open, sameRead] = await Promise.all([ready(), ready()]);
    assert.deepEqual(open, { ready: true, revision: head }, 'a ready design is usable before merge');
-   publish({ checksError: 'Synthetic required checks unavailable' });
+   assert.deepEqual(sameRead, open);
+   const oneRefresh = ghReads().slice(before);
+   assert.equal(oneRefresh.filter((command) => command.startsWith('["pr","checks",')).length, 1);
+   await ready();
+   assert.equal(ghReads().length - before, oneRefresh.length, 'readiness reuses its facts on the same ledger revision');
+   const nextObservation = (extra = {}) => {
+     publish(extra);
+     db.prepare("UPDATE pack_coding_pr_ledger SET updated_at = ? WHERE repo = 'synthetic/merge' AND number = 7").run(snapshot().updatedAt);
+   };
+   nextObservation({ checksError: 'Synthetic required checks unavailable' });
    assert.match((await ready()).reason, /required_checks/);
-   publish({ finalHead: 'b'.repeat(40) });
+   nextObservation({ finalHead: 'b'.repeat(40) });
    assert.match((await ready()).reason, /head_base_or_state_changed/);
-   publish({ reviews: [[{ ...review, commit_id: 'b'.repeat(40) }]] });
+   nextObservation({ reviews: [[{ ...review, commit_id: 'b'.repeat(40) }]] });
    assert.deepEqual(await ready(), { reason: 'matching_head_bot_approval_required' });
-   publish({ pr: { ...pr, mergeStateStatus: 'BLOCKED' } });
+   nextObservation({ pr: { ...pr, mergeStateStatus: 'BLOCKED' } });
    assert.deepEqual(await ready(), { reason: 'github_merge_not_ready' });
-   publish({ pr: { ...pr, state: 'CLOSED' } });
+   nextObservation({ pr: { ...pr, state: 'CLOSED' } });
    assert.deepEqual(await ready(), { reason: 'design_pr_closed', terminal: true });
-   publish();
+   nextObservation();
    assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key:'mergeBy',value:'owner'})).ok);
    assert.deepEqual(await ready(), { ...open, manual: true });
    assert.equal(mergeCalls().length, 0);
@@ -158,7 +170,7 @@ try{
    await ledger.write('daemonMerge', { ...attempt, kind: 'notified', at: tick + 2 });
    const merged = await ready();
    assert.deepEqual(merged, { ready: true, revision: mergeHead, merged: true });
-   evidence.planReadiness = { open, merged, mergeCalls: mergeCalls().length };
+   evidence.planReadiness = { open, merged, ghCallsPerRead: oneRefresh.length, mergeCalls: mergeCalls().length };
    evidence.verified = true;
  } else if (planCheck) {
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
@@ -211,6 +223,27 @@ try{
    ], tick);
    const refresh = () => neo!.todoRunner.refresh((message, error) => { throw new Error(message, { cause: error }); });
    await runSweep();
+   if (legacyPlan) {
+     const [receipt] = await ledger.write('daemonMerge', { kind: 'begin', url, head, actor: 'daemon:fixture', at: 1 });
+     await ledger.write('daemonMerge', { ...receipt, kind: 'finish', commit: 'c'.repeat(40), at: 2 });
+     publish({ pr: { ...pr, state: 'MERGED', mergedAt: new Date(2).toISOString(), mergeCommit: { oid: 'c'.repeat(40) } } });
+     await refresh();
+     assert.equal(starts.length, 1, 'an in-flight plan retains its checker after upgrade');
+     assert.notEqual(neo.todos.getTodo('check-plan')?.blockedBy, 'failure');
+     assert.deepEqual(await send(starts[0], 'pass'), recorded);
+     const asked = await invokeOperation(original, 'neo.question.ask', {
+       kind: 'choice', askId: 'check-ask', todoId: 'check-plan', text: 'Sign the implementation plan?',
+       options: ['Sign'], signoff: true, todos: ['check-step'],
+     }, { source: 'internal', role: 'neo', sessionId: root });
+     assert(asked.kind === 'completed' && asked.value.ok, JSON.stringify(asked));
+     const questionId = asked.value.question.id;
+     db.prepare('UPDATE neo_questions SET subject_json = NULL WHERE id = ?').run(questionId);
+     assert((await rpc('neo.question.answer', { questionId, answer: 'Sign' })).ok);
+     await refresh();
+     assert.equal(neo.todos.getTodo('check-plan')?.state, 'done');
+     evidence.legacyPlan = { attempt: starts[0], completed: true };
+     evidence.verified = true;
+   } else {
    await refresh();
    assert.equal(mergeCalls().length, 0, 'the daemon must hold the design until sign-off');
    assert.equal(starts.length, 1, 'the daemon must start the checker before the design merges');
@@ -320,6 +353,7 @@ try{
    assert.equal(subject?.attempt, third.id);
    evidence.planChecker = { starts: starts.length, titles, attempts: [first, second, third], card: subject, oldListenerClosed, wakes: { silent: wakeCount('plan_check_silent'), failed: wakeCount('plan_check_failed') } };
    evidence.verified = true;
+   }
  } else if (planBreakdown) {
    rejectSignoff = false;
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);

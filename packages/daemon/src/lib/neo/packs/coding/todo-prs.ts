@@ -1,3 +1,7 @@
+import {
+  migrationAppliedAt,
+  NEO_PLAN_SIGNOFF_ROLLOUT,
+} from '../../../../storage/schema/migration-marker-time.ts';
 import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTrackerMirrorRepository } from '../../../../storage/repositories/neo-tracker-mirror.ts';
 import { NEO_TRACKER_FAILURE_LIMIT } from '../../tracker-mirror-plan.ts';
@@ -286,12 +290,20 @@ export class CodingTodoPrRepository {
   }
 
   planConsentNeeded(todo: NeoTodo): boolean {
-    return (
-      todo.plan === true &&
-      todo.check?.pack === 'coding' &&
-      todo.check.kind === 'pr_merged' &&
-      this.planUrls(todo).length === 1
+    if (!todo.plan || todo.check?.pack !== 'coding' || todo.check.kind !== 'pr_merged')
+      return false;
+    const urls = this.planUrls(todo);
+    if (urls.length !== 1) return false;
+    const [url] = urls;
+    const key = codingPrKey(url);
+    const ledger = new CodingPrLedgerRepository(this.db);
+    const merged = this.prs(todo.id).find(
+      (pr) => codingPrKey(pr.url) === key && pr.state === 'MERGED'
     );
+    const mergedAt = merged?.mergedAt ?? ledger.mergedAt(url);
+    if (mergedAt === null) return true;
+    const rollout = migrationAppliedAt(this.db, NEO_PLAN_SIGNOFF_ROLLOUT);
+    return rollout === null || mergedAt >= rollout;
   }
 
   plansForPr(url: string): NeoTodo[] {
