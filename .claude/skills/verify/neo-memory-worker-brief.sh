@@ -120,4 +120,7 @@ check_count 'Stored provider credentials' \
   "$(sqlite3 -readonly "$DB" 'SELECT count(*) FROM provider_credentials;')" 0
 check_count 'Memory injection events' \
   "$(jq -s 'map(select(.message == "neo_memory.injection_vector")) | length' "$RUN/data/worker-brief.jsonl")" 1
+if [ "$failed" != 0 ]; then
+  jq -c 'select(.message == "Worker brief memory lookup failed")' "$RUN/data/worker-brief.jsonl" >&2
+fi
 exit "$failed"

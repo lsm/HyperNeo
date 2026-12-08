@@ -37,6 +37,10 @@ const MAX_QUERY_CHARS = 2_000;
 const MAX_QUERY_TERMS = 64;
 const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]+/gu;
 
+export function isMemorySearchStopword(term: string): boolean {
+  return STOPWORDS.has(term);
+}
+
 export function buildMemoryFtsQuery(query: string): string | null {
   const terms = new Set<string>();
   const half = MAX_QUERY_CHARS / 2;
@@ -48,7 +52,7 @@ export function buildMemoryFtsQuery(query: string): string | null {
     }
     for (const raw of word.replace(CJK_RUN, ' ').split(' ')) {
       const part = raw.replace(/^[_./:-]+|[_./:-]+$/g, '');
-      if (part.length >= 3 && !STOPWORDS.has(part)) terms.add(part);
+      if (part.length >= 3 && !isMemorySearchStopword(part)) terms.add(part);
     }
   }
   if (terms.size === 0) return null;
