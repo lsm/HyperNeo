@@ -12,6 +12,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/database.ts';
 import type { Database as SqliteDatabase } from '../../storage/sqlite-compat.ts';
+import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
 import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import {
   type NeoConversationAskImageRow,
@@ -117,6 +118,7 @@ type Gate<T> = { value: T } | { reason: Extract<IntakeResult, { ok: false }> };
 type Target = Pick<Session, 'id' | 'status' | 'config' | 'workspacePath'>;
 type NeoIntakeNotifier = (sessionId: string) => void;
 
+const MAX_VIDEOS_PER_MESSAGE = 6;
 const noNotification: NeoIntakeNotifier = () => {};
 
 export function admitNeoIntake(input: IntakeInput, caller: OperationCaller): Gate<IntakeInput> {
@@ -517,19 +519,36 @@ async function resolveNeoIntakeAttachments(
   stored: NeoConversationAsk | null,
   images: StagedImages | undefined,
   staging: string | undefined,
-  root: IntakeTarget
+  root: IntakeTarget,
+  database: SqliteDatabase
 ): Promise<Gate<{ input: IntakeInput; videos?: StagedVideos }>> {
   const workspace = root.target.workspacePath;
   let videos: StagedVideos | undefined;
   if (Array.isArray(input.content) && input.content.some((block) => block.type === 'file')) {
+    if (input.content.filter((block) => block.type === 'file').length > MAX_VIDEOS_PER_MESSAGE)
+      return {
+        reason: {
+          ok: false,
+          reason: `A message can include at most ${MAX_VIDEOS_PER_MESSAGE} videos.`,
+        },
+      };
     if (!staging || !workspace)
       return { reason: { ok: false, reason: 'Session workspace is unavailable.' } };
+    const artifacts = stored ? new ArtifactFileReadRepository(database) : undefined;
     const plans: StagedVideo[] = [];
     const content = input.content.map((block, index) => {
       if (block.type !== 'file') return block;
       const video = planStagedVideo(input.requestId, index, block);
-      plans.push(video);
-      return { type: 'text' as const, text: stagedVideoText(video.path) };
+      const previous = artifacts?.get(video.artifactId);
+      const path = previous?.source_path ?? video.path;
+      plans.push({ ...video, path });
+      const blockAtIndex = Array.isArray(stored?.content) ? stored.content[index] : undefined;
+      const legacy =
+        previous && blockAtIndex?.type === 'text' && blockAtIndex.text === stagedVideoText(path);
+      return {
+        type: 'text' as const,
+        text: stagedVideoText(path, legacy ? undefined : video.artifactId),
+      };
     });
     videos = { staging, workspace, plans };
     input = { ...input, content };
@@ -634,7 +653,7 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   .pipe((asks: { stored: NeoConversationAsk | null }) => asks.stored, 'asks', 'storedAsk')
   .pipe(
     resolveNeoIntakeAttachments,
-    ['input', 'storedAsk', 'images', 'staging', 'root'],
+    ['input', 'storedAsk', 'images', 'staging', 'root', 'database'],
     'result:receipt'
   )
   .pipe((resolved: { input: IntakeInput }) => resolved.input, 'receipt', 'input')

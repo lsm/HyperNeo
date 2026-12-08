@@ -926,7 +926,7 @@ function PublicEntry({
               {t('chat.retry')}
             </button>
           )}
-        {undelivered && onEditUndelivered && !restored && (
+        {undelivered && onEditUndelivered && !restored && !ask?.videoAttachments?.length && (
           <button
             type="button"
             aria-label={t('chat.editResend')}

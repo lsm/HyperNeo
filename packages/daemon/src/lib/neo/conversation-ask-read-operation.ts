@@ -137,31 +137,59 @@ async function readAskStatus(
 
 function readAskVideos(
   result: Result,
+  ledger: NeoConversationAskRepository,
   database: Database | undefined,
   caller: OperationCaller
 ): Result {
   if (!result.ok || !database || !isLocalUser(caller)) return result;
   const artifacts = new ArtifactFileReadRepository(database);
+  const inPage = new Map(result.items.map((ask) => [ask.requestId, ask]));
+  const roots = new Map<string, string>();
+  function originalRequest(ask: NeoConversationAsk | NeoConversationAskPageItem) {
+    const visited = new Set<string>();
+    let current = ask;
+    while (current.retryOf && !roots.has(current.requestId)) {
+      if (visited.has(current.requestId)) return null;
+      visited.add(current.requestId);
+      const parent =
+        inPage.get(current.retryOf) ?? ledger.find(ask.conversationId, current.retryOf);
+      if (!parent) return null;
+      current = parent;
+    }
+    const root = roots.get(current.requestId) ?? current.requestId;
+    for (const id of visited) roots.set(id, root);
+    return root;
+  }
   return {
     ...result,
     items: result.items.map((ask) => {
+      const requestId = originalRequest(ask);
+      if (!requestId) return ask;
       const rows = artifacts.list(
-        { kind: 'message', id: ask.retryOf ?? ask.requestId },
+        { kind: 'message', id: requestId },
         undefined,
         Number.MAX_SAFE_INTEGER
       );
       if (!rows?.length) return ask;
-      const markers = new Set(rows.map((row) => stagedVideoText(row.source_path)));
+      const markers = rows.map((row) => [
+        stagedVideoText(row.source_path, row.artifact_id),
+        stagedVideoText(row.source_path),
+      ]);
       const content =
         typeof ask.content === 'string'
           ? [{ type: 'text' as const, text: ask.content }]
           : ask.content;
       return {
         ...ask,
-        content: content.filter(
-          (block: { type: string; text?: string }) =>
-            block.type !== 'text' || !block.text || !markers.delete(block.text)
-        ),
+        content: content.filter((block: { type: string; text?: string }) => {
+          if (block.type !== 'text' || !block.text) return true;
+          const index = markers.findIndex(
+            ([current, legacy]) => block.text === current || block.text === legacy
+          );
+          if (index < 0) return true;
+          markers.splice(index, 1);
+          return false;
+        }),
         videoAttachments: rows.map((row) => ({
           artifactId: row.artifact_id,
           snapshot: row.sha256,
@@ -252,7 +280,7 @@ const read = (superpipe({})('neo.conversation.asks.read') as PipelineAPI)
   )
   .pipe(readAskStatus, ['page', 'presentStatus', 'database', 'caller'], 'page')
   .pipe(readAskImageRefs, ['request', 'page', 'ledger'], 'page')
-  .pipe(readAskVideos, ['page', 'database', 'caller'], 'page')
+  .pipe(readAskVideos, ['page', 'ledger', 'database', 'caller'], 'page')
   .endAsync('page') as (
   request: AskPage,
   caller: OperationCaller,

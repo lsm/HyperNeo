@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, open, rm } from 'node:fs/promises';
+import { copyFile, open, rm, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import {
@@ -22,7 +22,8 @@ export type PreparedVideo = {
   path: string;
 };
 
-export const stagedVideoText = (path: string) => `Attached video: ${path}`;
+export const stagedVideoText = (path: string, artifactId?: string) =>
+  `Attached video: ${path}${artifactId ? `\nAttachment ID: ${artifactId}` : ''}`;
 
 const missingVideo = { reason: 'An attached video is missing or invalid. Upload it again.' };
 
@@ -30,11 +31,42 @@ export function planStagedVideo(requestId: string, index: number, { source }: Up
   const artifactId = createHash('sha256')
     .update(JSON.stringify([requestId, index, source]))
     .digest('hex');
-  const path = `attachment-${artifactId}.${source.media_type === 'video/mp4' ? 'mp4' : 'mov'}`;
+  const path = `attachment-${source.sha256}.${source.media_type === 'video/mp4' ? 'mp4' : 'mov'}`;
   return { source, artifactId, path };
 }
 
 export type StagedVideo = ReturnType<typeof planStagedVideo>;
+
+function openVideo(path: string) {
+  return open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT' && error.code !== 'ELOOP') throw error;
+      return null;
+    }
+  );
+}
+
+async function matchesVideo(file: FileHandle, size: number, sha256: string, snapshot?: FileHandle) {
+  const digest = createHash('sha256');
+  let written = 0;
+  for await (const chunk of file.createReadStream({ autoClose: false, end: size - 1 })) {
+    digest.update(chunk);
+    written += chunk.length;
+    if (snapshot) await snapshot.writeFile(chunk);
+  }
+  return written === size && digest.digest('hex') === sha256;
+}
+
+async function matchesWorkspaceCopy(path: string, size: number, sha256: string) {
+  const file = await openVideo(path);
+  if (!file) return false;
+  try {
+    const stat = await file.stat();
+    return stat.isFile() && stat.size === size && (await matchesVideo(file, size, sha256));
+  } finally {
+    await file.close();
+  }
+}
 
 async function prepareStagedVideo(
   db: Database,
@@ -57,13 +89,7 @@ async function prepareStagedVideo(
       },
     };
 
-  const file = await open(
-    join(staging, sha256),
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-  ).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'ENOENT' && error.code !== 'ELOOP') throw error;
-    return null;
-  });
+  const file = await openVideo(join(staging, sha256));
   if (!file) return missingVideo;
   let size: number;
   try {
@@ -76,16 +102,8 @@ async function prepareStagedVideo(
     const captured = await capture(
       {
         size,
-        async write(snapshot) {
-          const digest = createHash('sha256');
-          let written = 0;
-          for await (const chunk of file.createReadStream({ autoClose: false, end: size - 1 })) {
-            digest.update(chunk);
-            written += chunk.length;
-            await snapshot.writeFile(chunk);
-          }
-          return written === size && digest.digest('hex') === sha256 ? sha256 : null;
-        },
+        write: async (snapshot) =>
+          (await matchesVideo(file, size, sha256, snapshot)) ? sha256 : null,
       },
       resolveStorageAdmission,
       UPLOADED_VIDEO_MAX_BYTES
@@ -104,8 +122,14 @@ async function prepareStagedVideo(
   }
 
   const destination = join(workspace, path);
-  await copyFile(join(data, 'artifacts', 'blobs', sha256), destination, constants.COPYFILE_EXCL);
-  copies.push(destination);
+  try {
+    await copyFile(join(data, 'artifacts', 'blobs', sha256), destination, constants.COPYFILE_EXCL);
+    copies.push(destination);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if (!(await matchesWorkspaceCopy(destination, size, sha256)))
+      return { reason: 'The existing video workspace copy is invalid.' };
+  }
   return {
     value: {
       artifact: { artifactId, title: name, kind: 'video', byteLength: size },
