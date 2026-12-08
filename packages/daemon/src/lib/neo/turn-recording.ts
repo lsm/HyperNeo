@@ -6,7 +6,10 @@ import type { OperationOutcome } from '../operations/invoke.ts';
 const CATCH_UP_TURNS = 500;
 
 type Deps = {
-  turns: Pick<WorkTurnRepository, 'cursor' | 'record'>;
+  turns: {
+    cursor(ref: WorkRef): string | null | Promise<string | null>;
+    record: WorkTurnRepository['record'];
+  };
   read(ref: WorkRef, cursor: string | null, limit?: number): Promise<OperationOutcome>;
 };
 
@@ -23,7 +26,7 @@ export const readRecordableTurns = (outcome: OperationOutcome): WorkTurnFact[] =
 export const recordWorkerTurns = (superpipe({})('neo.work.record-turns') as PipelineAPI)
   .input(['ref', 'deps'])
   .pipe(
-    (ref: WorkRef, deps: Deps) => deps.read(ref, deps.turns.cursor(ref)),
+    async (ref: WorkRef, deps: Deps) => deps.read(ref, await deps.turns.cursor(ref)),
     ['ref', 'deps'],
     'read'
   )
@@ -47,7 +50,8 @@ export const planTurnCatchUp = <T extends { ref: WorkRef; lastActivityAt: number
   );
 
 export async function catchUpWorkerTurns(ref: WorkRef, deps: Deps): Promise<boolean> {
-  const found = readRecordableTurns(await deps.read(ref, deps.turns.cursor(ref), CATCH_UP_TURNS));
+  const cursor = await deps.turns.cursor(ref);
+  const found = readRecordableTurns(await deps.read(ref, cursor, CATCH_UP_TURNS));
   if (found.length) await deps.turns.record(ref, found);
   return found.length < CATCH_UP_TURNS;
 }

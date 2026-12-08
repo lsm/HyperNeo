@@ -138,8 +138,11 @@ import {
 } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { createArtifactRefReader } from '../artifacts/read-operations.ts';
 import { sessionWorkerRef } from './worker-identity.ts';
-import type { WorkAdapter, WorkRef } from '../drivers/types.ts';
-import { WorkTurnRepository } from '../../storage/repositories/work-turn-repository.ts';
+import type { WorkAdapter, WorkRef, WorkTurnFact } from '../drivers/types.ts';
+import {
+  WorkTurnRepository,
+  readWorkTurnCursor,
+} from '../../storage/repositories/work-turn-repository.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
@@ -152,7 +155,7 @@ import { remoteDaemons } from '../remote-daemons/registry.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import type { SessionManager } from '../session/session-manager.ts';
 import { driverWorkCaller, readDriverLive, readDriverOutcome } from './driver-work.ts';
-import { WorkDeliveryInputRepository } from '../../storage/repositories/work-delivery-input-repository.ts';
+import { readCatchUpWorkers } from '../../storage/repositories/work-delivery-input-repository.ts';
 import { catchUpWorkerTurns, planTurnCatchUp, recordWorkerTurns } from './turn-recording.ts';
 import { neoFolderPath, neoUserFolder } from './folder.ts';
 import { isNeoButtonOnlyCard } from './button-only-card.ts';
@@ -1889,7 +1892,11 @@ export class NeoService {
 
   private turnRecording() {
     return {
-      turns: new WorkTurnRepository(this.db.getDatabase()),
+      turns: {
+        cursor: (ref: WorkRef) => this.db.gateway.run(readWorkTurnCursor, ref),
+        record: (ref: WorkRef, found: WorkTurnFact[]) =>
+          new WorkTurnRepository(this.db.getDatabase()).record(ref, found),
+      },
       read: (work: WorkRef, cursor: string | null, limit?: number) =>
         invokeOperation(
           this.sessions.getOperationRegistry(),
@@ -1902,11 +1909,9 @@ export class NeoService {
 
   private async catchUpTodoTurns(): Promise<void> {
     if (this.catchingUpTurns) return;
-    const workers = new WorkDeliveryInputRepository(this.db.getDatabase()).catchUpWorkerRefs(
-      Date.now() - 24 * 60 * 60_000
-    );
     this.catchingUpTurns = true;
     try {
+      const workers = await this.db.gateway.run(readCatchUpWorkers, Date.now() - 24 * 60 * 60_000);
       for (const { ref, lastActivityAt } of planTurnCatchUp(workers, this.turnsSeen)) {
         const caughtUp = await catchUpWorkerTurns(ref, this.turnRecording()).catch((error) => {
           this.log.warn('Worker turns pending', error);

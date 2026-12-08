@@ -88,6 +88,9 @@ try {
       assert(performance.now() < deadline, 'the pack sweep did not complete');
       await new Promise((done) => setTimeout(done, 20));
     }
+    // A startup sweep may hold the single-flight latch; wait for whichever run records it.
+    while (!turns.list(ref).length && performance.now() < deadline)
+      await new Promise((done) => setTimeout(done, 20));
   } finally {
     clearInterval(timer);
     db.prepare = prepare;
