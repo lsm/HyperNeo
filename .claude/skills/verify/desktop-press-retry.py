@@ -29,11 +29,32 @@ document.querySelector('button').onclick = () => {
 
 
 class FixturePage(BaseHTTPRequestHandler):
+    page = PAGE
+
     def do_GET(self):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html')
         self.end_headers()
-        self.wfile.write(PAGE)
+        self.wfile.write(self.page)
+
+
+class GuardPage(FixturePage):
+    page = b'''<!doctype html><title>Desktop action approval</title>
+<h1>Desktop action approval</h1>
+<textarea autofocus aria-label="Draft message">Synthetic draft</textarea>
+<button>Send message</button>
+<p id="status">Send count: 0</p>
+<script>
+let sent = 0;
+const send = () => document.querySelector('#status').textContent = `Send count: ${++sent}`;
+document.querySelector('button').onclick = send;
+document.querySelector('textarea').onkeydown = event => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    send();
+  }
+};
+</script>'''
 
 
 def idle_seconds():
@@ -64,7 +85,7 @@ def sign_host(root, runner, archive):
     return host, driver
 
 
-def verify(root, evidence, browser_pid, expected_count):
+def verify(root, evidence, browser_pid, expected_count, guard=False):
     work = root / 'work'
     work.mkdir()
     (root / 'runtime.json').write_text(json.dumps({
@@ -82,11 +103,11 @@ def verify(root, evidence, browser_pid, expected_count):
         assert reply['ok'], reply
         return reply['result']
 
-    def dispatch(tool, args):
+    def dispatch(tool, args, **request):
         call('fixture-admit', tool=tool, arguments=args)
         reply = call('dispatch', tool=tool, arguments=args, apps=['org.mozilla.firefox'],
                      todo='press-proof', todos=['press-proof'], workDir=str(work),
-                     callId=f'{tool}-{time.monotonic_ns()}')
+                     callId=f'{tool}-{time.monotonic_ns()}', **request)
         return reply
 
     def read_window(name):
@@ -111,6 +132,28 @@ def verify(root, evidence, browser_pid, expected_count):
         fixture, = (w for w in windows if w.get('layer') == 0 and w.get('is_on_screen') is True)
         window = {'pid': browser_pid, 'window_id': fixture['window_id']}
         before, snapshot = read_window('before')
+        if guard:
+            assert 'Send count: 0' in before, before
+            send, draft = (re.search(r'\[(\d+)\] AX[^\n]+?' + label, before).group(1)
+                           for label in ('Send message', 'Draft message'))
+            inputs = [('click', {'element_token': f'{snapshot}:{send}'}),
+                      ('press_key', {'key': 'Return'}),
+                      ('press_key', {'key': 'Return', 'element_token': f'{snapshot}:{draft}'})]
+            refused = [dispatch(tool, {**window, **args}) for tool, args in inputs]
+            (evidence / 'refused.json').write_text(json.dumps(refused, indent=2) + '\n')
+            assert all(result['reason'] == 'action_needs_card' and not result['dispatched']
+                       for result in refused), refused
+            unchanged, current = read_window('refused')
+            assert 'Send count: 0' in unchanged, unchanged
+            target = dict(window, element_token=f'{current}:{draft}', key='Return')
+            assert idle_seconds() >= 5, 'The Mac is in use'
+            approved = dispatch('press_key', target, approvedCard='fixture-approval')
+            (evidence / 'approved.json').write_text(json.dumps(approved, indent=2) + '\n')
+            assert approved['dispatched'], approved
+            after, _ = read_window('after')
+            assert 'Send count: 1' in after, after
+            print('native_refusals=3 refused_send_count=0 approved_send_count=1')
+            return
         assert 'Press count: 0' in before, before
         assert idle_seconds() >= 5, 'The Mac is in use'
         subprocess.run(['open', '-a', 'Finder'], check=True)
@@ -135,7 +178,8 @@ def verify(root, evidence, browser_pid, expected_count):
 
 if __name__ == '__main__':
     runner, archive, evidence = map(Path, sys.argv[1:4])
-    expected_count = int(sys.argv[4])
+    guard = sys.argv[4] == '--action-guard'
+    expected_count = 1 if guard else int(sys.argv[4])
     evidence.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='dpr-', dir='/tmp') as folder:
         root = Path(folder).resolve()
@@ -146,7 +190,8 @@ if __name__ == '__main__':
         profile.mkdir()
         (profile / 'user.js').write_text('user_pref("browser.aboutwelcome.enabled", false);\n')
         assert idle_seconds() >= 5, 'The Mac is in use'
-        with (evidence / 'host.log').open('w') as log, HTTPServer(('127.0.0.1', 0), FixturePage) as page:
+        page_type = GuardPage if guard else FixturePage
+        with (evidence / 'host.log').open('w') as log, HTTPServer(('127.0.0.1', 0), page_type) as page:
             threading.Thread(target=page.serve_forever, daemon=True).start()
             firefox = ['/Applications/Firefox.app/Contents/MacOS/firefox', '-no-remote',
                        '-profile', profile, f'http://127.0.0.1:{page.server_port}/']
@@ -158,7 +203,7 @@ if __name__ == '__main__':
                     assert process.stdout.readline().strip() == 'ready', 'Host exited before ready'
                     time.sleep(5)
                     assert browser.poll() is None, 'Isolated Firefox did not start'
-                    verify(root, evidence, browser.pid, expected_count)
+                    verify(root, evidence, browser.pid, expected_count, guard)
                 finally:
                     if process.poll() is None:
                         process.send_signal(signal.SIGINT)

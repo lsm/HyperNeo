@@ -1,3 +1,5 @@
+#[path = "desktop_action_guard.rs"]
+mod action_guard;
 #[path = "desktop_aim.rs"]
 mod aim;
 #[path = "desktop_clipboard.rs"]
@@ -120,8 +122,16 @@ const QUEUE_WAITS: u32 = 2;
 struct Worker {
     channel: channel::Channel,
     _directory: TempDir,
-    /// The screenshot frame of the worker's last read of each window.
-    frames: BTreeMap<u64, aim::Frame>,
+    /// The last screenshot frame for each driver session and window.
+    frames: BTreeMap<(String, u64), aim::Frame>,
+}
+
+impl Worker {
+    fn frame(&self, args: &Value) -> Option<aim::Frame> {
+        let window = args["window_id"].as_u64()?;
+        let session = args["session"].as_str().unwrap_or_default();
+        self.frames.get(&(session.to_owned(), window)).copied()
+    }
 }
 struct Drivers {
     workers: Mutex<BTreeMap<String, Arc<Mutex<Option<Worker>>>>>,
@@ -1259,32 +1269,20 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
-                    if let Some((window, x, y)) = arguments
-                        .as_ref()
-                        .filter(|_| tool == "click" && request.approved_card.is_none())
-                        .and_then(aim::target)
-                    {
-                        if let (Some(frame), Some(click)) =
-                            (active.frames.get(&window).copied(), arguments.clone())
-                        {
-                            let read = timeout_at(
-                                deadline.min(Instant::now() + limit),
-                                active
-                                    .channel
-                                    .call("get_window_state", Some(aim::read(&click))),
-                            )
-                            .await;
-                            if let Some(aim) = read
-                                .ok()
-                                .and_then(|read| read.ok())
-                                .and_then(|read| aim::choose(&read, frame, (x, y)))
-                            {
-                                raises = aim == aim::Aim::Raises;
-                                arguments = Some(aim::aimed(&click, aim));
+                    if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none()) {
+                        let frame = active.frame(args);
+                        match action_guard::preflight(
+                            &mut active.channel, tool, args, frame, deadline.min(Instant::now() + limit), true,
+                        ).await {
+                            Ok(bring_forward) => raises = bring_forward,
+                            Err(reason) => {
+                                acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                    || self.retire(&worker_id, &mut worker).await.is_ok();
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
                     }
-                    // The aim read can end after a stop or shutdown began: check again before input.
+                    // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
                         acting.settled = true;
                         return Ok(Some(stopped()));
@@ -1353,6 +1351,7 @@ impl Drivers {
                         )
                         .await
                     };
+                    let mut sent = !raises && active.channel.sent;
                     let mut clipboard = clipboard::observe(
                         before_copy,
                         outcome
@@ -1362,11 +1361,9 @@ impl Drivers {
                     );
                     let point = arguments
                         .as_ref()
-                        .and_then(|arguments| aim::landing(tool, arguments))
-                        .map(|(window, pixels)| {
-                            let frame =
-                                window.and_then(|window| active.frames.get(&window).copied());
-                            (window, frame, pixels)
+                        .and_then(|args| {
+                            aim::landing(tool, args)
+                                .map(|(window, pixels)| (window, active.frame(args), pixels))
                         });
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
@@ -1409,22 +1406,33 @@ impl Drivers {
                             // A write between attempts can prevent a replay, but cannot verify a copy.
                             && before_copy.is_none_or(|before| clipboard::change_count() == Some(before.count))
                         {
-                            arguments["delivery_mode"] = json!("foreground");
-                            outcome = timeout_at(
-                                deadline.min(Instant::now() + limit),
-                                active.channel.call(tool, Some(arguments.clone())),
-                            )
-                            .await;
-                            clipboard = clipboard::observe(
-                                before_copy,
-                                outcome
-                                    .as_ref()
-                                    .ok()
-                                    .and_then(|result| result.as_ref().ok()),
-                            );
+                            let frame = active.frame(arguments);
+                            let by = deadline.min(Instant::now() + limit);
+                            match action_guard::preflight(&mut active.channel, tool, arguments, frame, by, false).await {
+                                Err(reason) if !sent || matches!(reason, "desktop_timeout" | "driver_error") => {
+                                    acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                        || self.retire(&worker_id, &mut worker).await.is_ok();
+                                    return Ok(Some(finish(bundle, class, "refused", json!(reason), sent)));
+                                }
+                                Ok(_) if !Call::stopped(&call)
+                                    && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                                    && !self.unconfirmed.lock().unwrap().contains(&worker_id)
+                                    && delivery::person_away(arguments)
+                                    && before_copy.is_none_or(|before| clipboard::change_count() == Some(before.count))
+                                    && Instant::now() < by =>
+                                {
+                                    arguments["delivery_mode"] = json!("foreground");
+                                    outcome = timeout_at(by, active.channel.call(tool, Some(arguments.clone()))).await;
+                                    sent |= active.channel.sent;
+                                    clipboard = clipboard::observe(
+                                        before_copy,
+                                        outcome.as_ref().ok().and_then(|result| result.as_ref().ok()),
+                                    );
+                                }
+                                _ => {}
+                            }
                         }
                     }
-                    let sent = active.channel.sent;
                     let mut body = Value::Null;
                     let mut reason = match outcome {
                         Ok(Ok(result)) => {
@@ -1452,7 +1460,8 @@ impl Drivers {
                     drop(acting);
                     if let (Some(active), true) = (worker.as_mut(), tool == "get_window_state") {
                         if let Some((window, frame)) = aim::frame(&body) {
-                            active.frames.insert(window, frame);
+                            let session = arguments.as_ref().and_then(|args| args["session"].as_str());
+                            active.frames.insert((session.unwrap_or_default().to_owned(), window), frame);
                         }
                     }
                     // The driver reports tool failures in its result, not on the channel.

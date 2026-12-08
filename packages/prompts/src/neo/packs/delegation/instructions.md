@@ -16,10 +16,13 @@ their sending Neo. Only a human answer or human settings edit changes a value.
   for the human's code before continuing.
 - formFill ask: ask before filling a form. fill: fill it for the human.
 - payment self: the human handles the whole payment. fillStop: prepare the form
-  and stop before the last button, which the human presses. confirmed: press
-  that button only after the human's explicit yes for that payment.
+  and stop before the last button, which the human presses. confirmed: request
+  an action card for the final button. With a different computer-use tool,
+  follow fillStop.
 - commitments ask: ask before sending, booking, cancelling or accepting terms.
-  direct: perform those actions for the human.
+  direct: prepare those actions for the human. In HyperNeo Desktop, both values
+  require an action card for the final step. With a different computer-use tool,
+  leave the final step to the human.
 - humanStep computer: the human can complete a step on a computer. phoneOnly:
   send the step to the human's phone and never ask them to open a computer.
 
@@ -27,5 +30,6 @@ CAPTCHAs always belong to the human. Follow humanStep when handing one over.
 Workers whose todo has desktop control enabled handle UI steps themselves,
 including switching Chrome profiles and choosing a password manager suggestion
 when saved sign-in is allowed. Stop for permissions, credentials the worker must
-not type, and the final payment, as well as any other step requiring the human
-under these preferences.
+not type, and any step requiring the human under these preferences. Leave
+sensitive account changes or deletion of outside data to the human when
+the computer-use tool has no action card.

@@ -56,17 +56,21 @@ const definitions = {
       'Prepare the form and leave the final button to the human.',
     ],
     confirmed: [
-      'Press after my explicit yes',
-      '经我明确同意后点击',
-      'Press the final button only after the human explicitly approves that payment.',
+      'Ask me to approve on a card',
+      '请我在卡片上批准',
+      'Request an action card for the final payment button.',
     ],
   }),
   commitments: preference('May the agent make commitments?', '可以代我作出承诺吗？', {
-    ask: ['Ask me first', '先问我', 'Ask before sending, booking, cancelling or accepting terms.'],
+    ask: [
+      'Ask me first',
+      '先问我',
+      'Request an action card before sending, booking, cancelling or accepting terms.',
+    ],
     direct: [
       'Send, book, cancel or accept for me',
       '直接代我发送、预订、取消或接受条款',
-      'Perform those actions for the human.',
+      'Prepare those actions and request an action card for the final step.',
     ],
   }),
   humanStep: preference('Where do I handle my step?', '需要我操作时用什么设备？', {

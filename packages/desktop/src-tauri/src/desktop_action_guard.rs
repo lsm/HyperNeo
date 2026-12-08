@@ -1,0 +1,278 @@
+use super::{
+    aim::{self, Frame},
+    channel::Channel,
+};
+use core_foundation::base::{CFType, TCFType};
+use platform_macos::{
+    ax::{bindings as ax, exact_target},
+    capture, windows,
+};
+use serde_json::{json, Value};
+use tokio::time::{timeout_at, Instant};
+
+const CARD: &str = "action_needs_card";
+const VERBS: &str = "pay buy order send book delete remove confirm submit accept";
+const CHINESE_VERBS: &str = "支付 付款 购买 購買 下单 下單 发送 發送 傳送 预订 預訂 删除 刪除 移除 确认 確認 提交 送出 同意 接受 取消订单 取消訂單";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Return,
+    Space,
+}
+
+fn activation_key(tool: &str, args: &Value) -> Option<Key> {
+    let key = (tool == "press_key")
+        .then(|| args["key"].as_str())
+        .flatten()?;
+    match key
+        .to_ascii_lowercase()
+        .replace([' ', '-', '_'], "")
+        .as_str()
+    {
+        "return" | "enter" | "kpenter" | "numpadenter" => Some(Key::Return),
+        "space" => Some(Key::Space),
+        _ => None,
+    }
+}
+
+fn sensitive_label(label: &str) -> bool {
+    let label = label.trim();
+    let first = label
+        .split(|c: char| !c.is_alphabetic())
+        .find(|word| !word.is_empty());
+    VERBS
+        .split_whitespace()
+        .any(|verb| first.is_some_and(|word| word.eq_ignore_ascii_case(verb)))
+        || CHINESE_VERBS
+            .split_whitespace()
+            .any(|verb| label.starts_with(verb))
+}
+
+fn labelled(element: &Value) -> bool {
+    ["title", "description", "label"]
+        .iter()
+        .find_map(|name| element[*name].as_str())
+        .is_some_and(sensitive_label)
+}
+
+fn text_entry(role: Option<&str>, subrole: Option<&str>, browser_address: bool) -> bool {
+    matches!(role, Some("AXTextField" | "AXTextArea" | "AXComboBox"))
+        && subrole != Some("AXSearchField")
+        && !browser_address
+}
+
+const ADDRESS: &str = "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
+
+fn protected_element(element: &Value, key: Option<Key>) -> bool {
+    labelled(element)
+        || (key == Some(Key::Return)
+            && text_entry(
+                element["role"].as_str(),
+                element["subrole"].as_str(),
+                element["identifier"] == ADDRESS && element["in_web_content"] != true,
+            ))
+}
+
+unsafe fn take(element: ax::AXUIElementRef) -> CFType {
+    CFType::wrap_under_create_rule(element.cast())
+}
+
+unsafe fn labels(element: ax::AXUIElementRef) -> bool {
+    ["AXTitle", "AXDescription"].iter().any(|attr| {
+        ax::copy_string_attr(element, attr).is_some_and(|label| sensitive_label(&label))
+    })
+}
+
+unsafe fn default_button_needs_card(app: ax::AXUIElementRef, window: Option<u32>) -> bool {
+    let windows = match window {
+        Some(_) => ax::copy_ax_windows(app),
+        None => ax::copy_element_attr(app, "AXFocusedWindow")
+            .into_iter()
+            .collect(),
+    };
+    let owned: Vec<_> = windows.into_iter().map(|el| (el, take(el))).collect();
+    owned.iter().any(|&(el, _)| {
+        window.is_none_or(|id| ax::ax_get_window_id(el) == Some(id))
+            && ax::copy_element_attr(el, "AXDefaultButton").is_some_and(|button| {
+                let _owned = take(button);
+                labels(button)
+            })
+    })
+}
+
+fn key_needs_card(args: &Value, pid: i32, window: Option<u32>, key: Key) -> bool {
+    let untargeted = args["element_token"].is_null();
+    #[cfg(test)]
+    if !super::delivery::live_proof() {
+        return (untargeted && protected_element(&args["fixture_key"]["focus"], Some(key)))
+            || (key == Key::Return && labelled(&args["fixture_key"]["default"]));
+    }
+    unsafe {
+        let app = ax::AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        let _owned = take(app);
+        ax::AXUIElementSetMessagingTimeout(app, 0.25);
+        if let Some(focus) = untargeted
+            .then(|| ax::copy_element_attr(app, "AXFocusedUIElement"))
+            .flatten()
+        {
+            let _owned = take(focus);
+            let in_scope = window.is_none_or(|id| {
+                exact_target::element_window_id(focus).is_some_and(|owner| owner.is(id))
+            });
+            if in_scope
+                && (labels(focus)
+                    || (key == Key::Return
+                        && text_entry(
+                            ax::copy_string_attr(focus, "AXRole").as_deref(),
+                            ax::copy_string_attr(focus, "AXSubrole").as_deref(),
+                            ax::copy_string_attr(focus, "AXIdentifier").as_deref() == Some(ADDRESS),
+                        )))
+            {
+                return true;
+            }
+        }
+        key == Key::Return && default_button_needs_card(app, window)
+    }
+}
+
+fn screen_point(args: &Value, window: Option<u32>, frame: Option<Frame>) -> Option<(f64, f64)> {
+    let (x, y) = (args["x"].as_f64()?, args["y"].as_f64()?);
+    let Some(window) = window else {
+        return Some((x, y));
+    };
+    let bounds = windows::window_bounds_by_id(window)?;
+    let (scale_x, scale_y) = match frame {
+        Some(frame) => (frame[4], frame[5]),
+        None => {
+            let png = capture::screenshot_window_bytes(window).ok()?;
+            let (width, height) = capture::png_dimensions(&png).ok()?;
+            (
+                bounds.width / f64::from(width),
+                bounds.height / f64::from(height),
+            )
+        }
+    };
+    Some((bounds.x + x * scale_x, bounds.y + y * scale_y))
+}
+
+fn point_needs_card(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>) -> bool {
+    #[cfg(test)]
+    if !super::delivery::live_proof() {
+        return labelled(&args["fixture_point"]);
+    }
+    let Some((x, y)) = screen_point(args, window, frame) else {
+        return false;
+    };
+    unsafe {
+        let Some(hit) = ax::element_at_screen_position(pid, x, y) else {
+            return false;
+        };
+        let _owned = take(hit);
+        if window.is_some_and(|id| {
+            !exact_target::element_window_id(hit).is_some_and(|owner| owner.is(id))
+        }) {
+            return false;
+        }
+        labels(hit)
+    }
+}
+
+async fn read(channel: &mut Channel, args: Value, by: Instant) -> Result<Value, &'static str> {
+    timeout_at(by, channel.call("get_window_state", Some(args)))
+        .await
+        .map_err(|_| "desktop_timeout")?
+        .map_err(|_| "driver_error")
+}
+
+pub(super) async fn preflight(
+    channel: &mut Channel,
+    tool: &str,
+    args: &mut Value,
+    frame: Option<Frame>,
+    by: Instant,
+    may_aim: bool,
+) -> Result<bool, &'static str> {
+    let key = activation_key(tool, args);
+    let pointer = matches!(tool, "click" | "double_click" | "right_click");
+    if tool == "type_text"
+        && args["text"]
+            .as_str()
+            .is_some_and(|text| text.contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}']))
+    {
+        return Err(CARD);
+    }
+
+    let mut window = args["window_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok());
+    let token = args["element_token"].is_string();
+    let mut raises = false;
+    if token && (pointer || key.is_some()) {
+        let mut lookup = aim::read(args);
+        if args["session"] == aim::SESSION {
+            lookup["session"] = json!("hyperneo-action-guard");
+        }
+        lookup["locate"] =
+            json!({"element_token": args["element_token"], "session": args["session"]});
+        lookup["include_screenshot"] = json!(false);
+        let body = read(channel, lookup, by).await?;
+        let current = &body["structuredContent"];
+        let order = current["located"].as_u64().ok_or("target_unverified")?;
+        let element = current["elements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row["walk_order"].as_u64() == Some(order))
+            .ok_or("target_unverified")?;
+        if protected_element(element, key) {
+            return Err(CARD);
+        }
+        window = window.or_else(|| {
+            current["window_id"]
+                .as_u64()
+                .and_then(|id| u32::try_from(id).ok())
+        });
+    } else if let (true, Some(frame), Some((_, x, y))) =
+        (may_aim && tool == "click", frame, aim::target(args))
+    {
+        let body = read(channel, aim::read(args), by).await?;
+        if let Some(aim) = aim::choose(&body, frame, (x, y)) {
+            if let aim::Aim::Press(ref token) = aim {
+                if body["structuredContent"]["elements"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|row| row["element_token"] == token.as_str() && labelled(row))
+                {
+                    return Err(CARD);
+                }
+            }
+            raises = aim == aim::Aim::Raises;
+            if !raises {
+                *args = aim::aimed(args, aim);
+                return Ok(false);
+            }
+        }
+    }
+
+    let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
+    if let Some(pid) = pid.filter(|_| key.is_some() || (pointer && !token)) {
+        let args = args.clone();
+        let checked = tokio::task::spawn_blocking(move || match key {
+            Some(key) => key_needs_card(&args, pid, window, key),
+            None => point_needs_card(&args, pid, window, frame),
+        });
+        if timeout_at(by, checked)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .ok_or("target_unverified")?
+        {
+            return Err(CARD);
+        }
+    }
+    Ok(raises)
+}
