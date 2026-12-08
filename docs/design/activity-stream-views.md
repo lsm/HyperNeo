@@ -131,10 +131,11 @@ the tables it listens to; each marking path calls
   or deletes a `session_schedules` row upserts the schedule's mark with its
   target. Run and wake rows are not marked; the list does not show them.
 - **Goals.** `appendGoalEvent` and `queueGoalPlace` mark the goal, and so do the
-  goal writes that call neither: the round insert in `place`, `link`, and the
-  step handoff, sink and note updates. Every `SessionRepository` write to
-  `sessions.parent_id` marks the goals owned by the sessions it re-parents, so
-  the old and new parents' lists refresh.
+  goal writes that call neither: the round insert in `place`, `link`, the
+  step handoff, sink and note updates, and every applied `saveStatus` (it adds
+  an event only when the step has an outcome). Every `SessionRepository` write
+  to `sessions.parent_id` marks the goals owned by the sessions it re-parents,
+  and `deleteSession` marks each goal it deletes, so parents' lists refresh.
 - **Desktop.** A daemon-side watch recomputes `desktop.status` for all workers
   and compares it with the last result it kept in memory over the union of both
   worker sets. A worker missing from the new result counts as `off`, so the
