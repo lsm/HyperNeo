@@ -11,6 +11,9 @@ tokens counted once. A turn with no usage leaves the field absent. An unreadable
 turn or a mismatch with Codex's cumulative turn totals keeps the known cost and
 marks it incomplete. The appended turn gets its own total.
 
+The daemon then restarts with the usage column already present and its migration
+marker missing. Startup restores the marker and preserves all eight turns.
+
 Read SKILL.md's shared isolation setup. The helper owns a real test daemon, a fresh
 home and a synthetic Codex state database and log. No provider, model, GUI or port
 8399.

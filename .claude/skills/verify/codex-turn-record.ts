@@ -110,10 +110,13 @@ codex
 
 const root = 'neo:10000000-0000-4000-8000-000000009880';
 const ref = { adapter: 'codex-desktop', id: 'synthetic' };
-const app = await createDaemonApp({
-  config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
-  verbose: false,
-});
+const dbPath = join(run, 'data/daemon.db');
+const startDaemon = () =>
+  createDaemonApp({
+    config: getConfig({ port: 0, host: '127.0.0.1', dbPath }),
+    verbose: false,
+  });
+const app = await startDaemon();
 assert.notEqual(app.server.port, 8399);
 const hub = new MessageHub({ defaultSessionId: 'global' });
 const socket = new WebSocketClientTransport({
@@ -225,5 +228,31 @@ try {
   hub.cleanup();
   codex.close();
   await app.cleanup();
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
+}
+
+const interrupted = new Database(dbPath);
+try {
+  const removed = interrupted
+    .prepare('DELETE FROM migration_markers WHERE key = ?')
+    .run('migration_577');
+  assert.equal(removed.changes, 1);
+} finally {
+  interrupted.close();
+}
+
+const restarted = await startDaemon();
+try {
+  const db = restarted.db.getDatabase();
+  const marker = db.prepare('SELECT key FROM migration_markers WHERE key = ?').get('migration_577');
+  assert.deepEqual(marker, { key: 'migration_577' });
+  const rows = new WorkTurnRepository(db).list(ref);
+  assert.equal(rows.length, 8);
+  assert.deepEqual(rows.slice(0, 7), evidence.recorded);
+  assert.deepEqual(rows[7], evidence.afterAppend);
+  evidence.migrationRetried = true;
+  console.log('PASS: restart restored the migration marker and preserved all 8 turns and their usage');
+} finally {
+  await restarted.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
 }
