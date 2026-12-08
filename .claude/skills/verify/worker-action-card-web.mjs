@@ -31,6 +31,10 @@ try {
       assert((await card.innerText()).includes(fixture.tool));
       assert((await card.innerText()).includes(fixture.token));
       assert((await card.textContent()).includes(fixture.exactText));
+      for (const text of [fixture.windowTitle, fixture.recipient, fixture.draft])
+        assert((await card.innerText()).includes(text), text);
+      assert.equal(await card.getByText('Earlier transcript message').count(), 0);
+      assert.equal(await card.locator('strong').filter({ hasText: /^Message$/ }).count(), 1);
       assert.equal(await card.locator('dd strong').count(), 0);
       assert.equal(await card.getByRole('button', { name: "Don't approve", exact: true }).count(), 1);
       assert.equal(await card.getByRole('button', { name: 'Reply in chat', exact: true }).count(), 0);

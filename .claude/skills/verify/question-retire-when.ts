@@ -389,6 +389,19 @@ exit 1
   });
   const mailbox = () => jobs.listActiveByPayload('mailbox', { 'to.sessionId': owner });
   const setting = { pack: 'delegation', scope: { kind: 'global', key: '' }, key: 'payment' };
+  const firstChange = { ...setting, value: 'fillStop' };
+  db.exec(`CREATE TRIGGER fail_preference_notice BEFORE INSERT ON job_queue
+    WHEN NEW.queue = 'neo_notes' AND json_extract(NEW.payload, '$.neoAttention.kind') = 'preference.changed'
+    BEGIN SELECT RAISE(ABORT, 'synthetic preference notice failure'); END`);
+  const failedPreferenceSave = await (async () => {
+    try {
+      const reply = await rpc('pack.preferences.set', firstChange);
+      const read = await rpc<{ preference: unknown }>('pack.preferences.get', setting);
+      return { reply, preference: read.preference };
+    } finally {
+      db.exec('DROP TRIGGER fail_preference_notice');
+    }
+  })();
   for (const value of ['fillStop', 'confirmed', 'confirmed'])
     assert.equal((await rpc('pack.preferences.set', { ...setting, value })).ok, true);
   const preference = await rpc<{
@@ -452,7 +465,9 @@ exit 1
     `Retired question ${retry.question.id}: `,
     'changed from unset (default) to "fillStop"',
     'changed from "fillStop" to "confirmed"',
-  ]) assert.equal(record.split(needle).length, 2, needle);
+  ]) assert.equal(record.split(needle).length - 1, 1, `P4 occurrences of ${needle}`);
+  assert.notEqual(failedPreferenceSave.reply.ok, true);
+  assert.equal(failedPreferenceSave.preference, null);
   await service.sweepPacks();
   assert.equal(held(created.question.id).length, 0);
   assert.equal(held(retry.question.id).length, 0);

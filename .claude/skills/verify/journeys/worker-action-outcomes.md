@@ -8,9 +8,9 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
   "$EVIDENCE" .claude/skills/verify/worker-action-outcomes.ts
 ```
 
-Press Approve and Don't approve through the real answer RPC. Read the two Work
-cards and confirm the approval is recorded as unavailable while the decline
-has no effect outcome. The production path has no native effect in this slice.
+Press Approve and Don't approve on two historical cards without snapshots
+through the real answer RPC. Read both Work cards. Approve records
+`context_incomplete`. The decline has no effect outcome.
 
 Run the claim pipeline against synthetic prepared desktop replies in the real
 daemon database. While the winning invocation waits for a reply, read the card

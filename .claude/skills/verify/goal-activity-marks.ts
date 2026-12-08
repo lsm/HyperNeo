@@ -47,7 +47,7 @@ try {
     const page = await read(cursor);
     evidence[label] = page;
     assert.deepEqual(page.marks.map((mark) => [mark.kind, mark.goalId]).sort(), ids.map((id) => ['goal.changed', id]).sort(), label);
-    assert.deepEqual(page.markKinds, ['desktop', 'goal'], 'goal support on delta pages');
+    assert.deepEqual(page.markKinds, ['desktop', 'goal', 'schedule'], 'goal support on delta pages');
     cursor = page.cursor;
     const deadline = Date.now() + 3000;
     while (live.length < liveFrom + ids.length && Date.now() < deadline) await Bun.sleep(20);
@@ -73,7 +73,7 @@ try {
   const firstLive = live.length;
   const goal = await createGoal(ownerSessionId);
   await observe('append event on goal create', [goal], firstLive);
-  assert.deepEqual(before.markKinds, ['desktop', 'goal'], 'goal support on snapshots');
+  assert.deepEqual(before.markKinds, ['desktop', 'goal', 'schedule'], 'goal support on snapshots');
 
   const db = app.db.getDatabase();
   const rounds = new GoalRoundRepository(db);

@@ -1197,14 +1197,15 @@ open(sys.argv[2], 'w').write(reply.decode())
         params.setdefault('callId', 'call-' + tool)
         return self.call('dispatch', worker, tool=tool, arguments=arguments, **params)
 
-    def turn_guardian(self, wait_for_unlock=False):
+    def turn_guardian(self, wait_for_unlock=False, linger=None):
         guardian = self.binary.parents[1] / 'Helpers/HyperNeo Locked Use.app/Contents/MacOS/hyperneo-locked-use'
         guardian.parent.mkdir(parents=True, exist_ok=True)
         started, exited = (self.root / name for name in ('covered', 'exited'))
         start = 'sleep 1' if wait_for_unlock else ''
+        stay = f"while [ -e '{linger}' ]; do sleep 0.1; done" if linger else ''
         guardian.write_text(f"#!/bin/sh\n"
                             f"touch '{started}'\necho 'covered 1'\n{start}\n"
-                            f"echo unlocked\nwhile read line; do :; done\n"
+                            f"echo unlocked\nwhile read line; do :; done\n{stay}\n"
                             f"touch '{exited}'\necho 'ended owner_gone'\n")
         guardian.chmod(0o700)
         return started, exited
@@ -1652,6 +1653,31 @@ esac
         self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
         print('finished_worker=released locked_mac=next_worker')
 
+    def test_the_next_worker_hears_busy_while_another_worker_holds_locked_use(self):
+        linger = self.root / 'linger'
+        linger.touch()
+        self.addCleanup(lambda: linger.unlink(missing_ok=True))
+        _, exited = self.turn_guardian(linger=linger)
+        other = self.work / 'other'
+        other.mkdir()
+        self.dispatch('list_windows', {'fixture_screen_locked': True}, workDir=str(self.work))
+        self.assertTrue(self.dispatch('list_windows', {}, workDir=str(self.work))['result']['dispatched'])
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        busy = self.dispatch('list_windows', {'fixture_screen_locked': True}, worker='worker-b',
+                             workDir=str(other), todos=['todo-worker-b'])['result']
+        self.assertEqual((busy['decision'], busy['reason'], busy['dispatched']),
+                         ('refused', 'desktop_busy', False), busy)
+        exited.unlink(missing_ok=True)
+        linger.unlink()
+        wait_until(exited.exists)
+        self.dispatch('list_windows', {'fixture_screen_locked': True}, worker='worker-b', workDir=str(other),
+                      todos=['todo-worker-b'])
+        reply = self.dispatch('list_windows', {}, worker='worker-b', workDir=str(other),
+                              todos=['todo-worker-b'])['result']
+        self.assertTrue(reply['dispatched'], reply)
+        self.pids.append(json.loads((self.lifecycle('worker-b') / 'driver.json').read_text())['pid'])
+        print(f"held_locked_use={busy['reason']} after_release=dispatched")
+
     def test_a_held_worker_stops_keeping_a_locked_mac_once_its_driver_exits(self):
         started, _ = self.turn_guardian()
         pid = finder()
@@ -2082,9 +2108,9 @@ if CommandLine.arguments.count == 2 {
                     for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                     if line.startswith(f'call {tool} ')]
 
-        def click(x, y):
+        def click(x, y, **params):
             reply = self.dispatch('click', {'pid': pid, 'window_id': window, 'x': x, 'y': y},
-                                  workDir=str(self.work))['result']
+                                  workDir=str(self.work), **params)['result']
             self.assertTrue(reply['dispatched'], reply)
             return calls('click')[-1]
 
@@ -2096,11 +2122,14 @@ if CommandLine.arguments.count == 2 {
                       workDir=str(self.work))
         self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'element_token': 's00000009:4',
                                            'session': 'hyperneo-aim', 'delivery_mode': 'background'})
+        self.assertEqual(click(400, 230, approvedCard='test-approval'),
+                         {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
+                          'delivery_mode': 'background'})
         self.assertEqual(click(400, 300), {'pid': pid, 'window_id': window, 'x': 400, 'y': 300,
                                            'delivery_mode': 'background'})
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
-        print('near_miss=pressed_by_token far_click=unchanged')
+        print('near_miss=pressed_by_token approved_click=unchanged far_click=unchanged aim_reads=2')
 
     def test_a_click_on_a_control_or_field_sends_no_pointer_events(self):
         pid = finder()

@@ -32,7 +32,7 @@ ring = "=0.17.14"
 base64 = "=0.22.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "452b880e97253ffe275734061d13942001f47745" }
+cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "3618789d9bcce8cf6967b1497019b0268cddcce3" }
 libc = "=0.2.186"
 tempfile = "=3.27.0"
 core-foundation = "=0.10.1"

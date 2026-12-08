@@ -565,7 +565,10 @@ function QuestionMarkdown({ question, content }: { question: NeoQuestionEntry; c
 
 function QuestionAction({ question }: { question: NeoQuestionEntry }) {
   if (!question.action) return null;
-  const { tool, args } = question.action.call;
+  const {
+    call: { tool, args },
+    snapshot,
+  } = question.action;
   return (
     <div class="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]">
       <p class="whitespace-pre-wrap">{question.text}</p>
@@ -580,7 +583,23 @@ function QuestionAction({ question }: { question: NeoQuestionEntry }) {
           </div>
         ))}
       </dl>
-      <p class="text-fg-muted">{t('question.actionReviewOnly')}</p>
+      {snapshot && (
+        <div class="space-y-1 whitespace-pre-wrap">
+          {snapshot.window && <p class="font-medium">{snapshot.window}</p>}
+          <strong class="block">{snapshot.target.label || snapshot.target.role}</strong>
+          <ul>
+            {snapshot.rows.map(({ role, label, value }, index) => (
+              <li key={index}>
+                {label || role}
+                {value && value !== label && <span class="block">{value}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!snapshot && question.state === 'open' && (
+        <p class="text-fg-muted">{t('question.actionReviewOnly')}</p>
+      )}
     </div>
   );
 }

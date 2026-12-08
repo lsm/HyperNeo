@@ -1054,11 +1054,10 @@ export function createNeoOperations(
     ),
     createNeoPreferenceOperation(service),
     createNeoFrontModelOperation(service),
-    ...createPackPreferenceOperations(
-      service.db.getDatabase(),
-      () => service.installedPacks(),
-      (change) => service.preferenceChanged(change)
-    ),
+    ...createPackPreferenceOperations(service.db.getDatabase(), () => service.installedPacks(), {
+      holdNotice: (db, change) => service.holdPreferenceNotice(db, change),
+      refresh: () => service.refreshPackPreferences(),
+    }),
     ...wireNeoTodoMutations(
       (writePause) =>
         createNeoTodoOperations(

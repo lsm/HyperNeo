@@ -9,6 +9,7 @@ import {
   type SessionScheduleCadence,
   SessionScheduleRepository,
 } from '../../storage/repositories/session-schedule-repository.ts';
+import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { SESSION_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 import { isValidCronExpression } from './cron-utils.ts';
@@ -65,9 +66,10 @@ export class SessionScheduler {
 
   constructor(
     readonly db: BunDatabase,
-    private readonly jobQueue: JobQueueRepository
+    private readonly jobQueue: JobQueueRepository,
+    changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {
-    this.repo = new SessionScheduleRepository(db);
+    this.repo = new SessionScheduleRepository(db, changes);
     this.registerSource({
       kind: 'reminder',
       label: (id) => this.repo.getBySource('reminder', id)?.note ?? null,

@@ -7,7 +7,7 @@ A locked Mac is not a blocker. If desktop.call returns screen_locked, call it ag
 
 If desktop.call returns locked_use_not_installed, locked_use_accessibility_required or locked_use_input_monitoring_required, report the exact reason to Neo and pause desktop actions until the human finishes that setup step or unlocks the Mac.
 
-One worker uses this Mac's desktop at a time. desktop_queued means another worker holds it; you keep your place in line, so call again. Do not report it.
+One worker uses this Mac's desktop at a time. desktop_queued means another worker holds it; you keep your place in line, so call again. Do not report it. desktop_busy means another task is using the desktop; wait for it to finish and call again, and you continue once it is free. Do not report it either.
 
 Look before and after you act: read the window with get_window_state and its screenshot, act, then read it again to confirm the effect. An app can have several windows; a video or canvas window often has an empty accessibility tree, so pick the window from its screenshot. A toggle key such as space goes to one window once; check it before sending it again. If you still cannot see the effect, say so and ask Neo to have the human look; do not infer it from logs, CPU or network use.
 

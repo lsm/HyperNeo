@@ -74,7 +74,7 @@ try {
     }) => [id, action]));
   };
   const before = await readCards();
-  assert.deepEqual(before[openApproval.id], { ...action, outcome: { refused: 'desktop_action_unavailable' } });
+  assert.deepEqual(before[openApproval.id], { ...action, outcome: { refused: 'context_incomplete' } });
   assert.deepEqual(before[openDecline.id], action);
 
   const calls: string[] = [];
