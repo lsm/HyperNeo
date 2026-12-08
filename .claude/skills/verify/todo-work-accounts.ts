@@ -285,7 +285,28 @@ try {
   assert.deepEqual(claimantAccount?.turns.map(({ id }) => id), ['claimant-attributed']);
   assert.equal(claimantAccount?.usageComplete, false);
   console.log('PASS a claim preserves starter credit; a subsequent delivery credits only its matching turn');
-  writeFileSync(join(run, 'evidence/todo-work-accounts.json'), JSON.stringify({ initial: rpc, afterReuse }, null, 2));
+
+  const desktop = { adapter: 'claude-desktop', id: 'continued' } as const;
+  const continued = store.addTodo('continued', matter.id, draft, since - 500);
+  db.prepare(`INSERT INTO work_delivery_inputs
+    (id, todo_id, origin_session_id, target, message, accepted_at, deadline_at, outcome)
+    VALUES ('continued-send', 'continued', ?, ?, 'synthetic', ?, ?, ?)`)
+    .run(sessionId, JSON.stringify({ verb: 'send', ref: desktop }), since - 500, until,
+      JSON.stringify({ ref: desktop, receipt: { inputId: 'continued-input' } }));
+  await turns.record(desktop, [{
+    id: 'continued-keyed', startedAt: since - 30, endedAt: since - 20, ended: 'completed', urls: [], finalUrls: [],
+    inputs: ['continued-input'], complete: true, cursor: '{"seq":1,"consumed":1}', usage,
+  }]);
+  await record(desktop, 'continued-reminder', since + 7, usage);
+  const narrow = await read();
+  assert.deepEqual(narrow.unattributedByAdapter['claude-desktop'], { total: 1, withoutTodo: 0, share: 0 });
+  store.updateTodo(continued, { state: 'done', finishedAt: since + 8 }, since + 8);
+  const afterContinue = await read();
+  const continuedAccount = afterContinue.rows.find(({ todoId }) => todoId === continued.id);
+  assert.deepEqual(continuedAccount?.turns.map(({ id }) => id), ['continued-keyed', 'continued-reminder']);
+  assert.equal(continuedAccount?.usageComplete, true);
+  console.log('PASS an unkeyed Claude Desktop turn takes the todo of its previous turn, also across the window start');
+  writeFileSync(join(run, 'evidence/todo-work-accounts.json'), JSON.stringify({ initial: rpc, afterReuse, afterContinue }, null, 2));
   console.log(`PASS work accounts through RPC and Neo MCP: ${rpc.rows.length} accounts, ${Object.keys(rpc.unattributedByAdapter).length} adapters`);
 } finally {
   await transport.close();

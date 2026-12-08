@@ -1,4 +1,5 @@
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import { continuesPreviousTurn } from '../../lib/neo/turn-todo.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoMatterRepository } from './neo-matter-repository.ts';
@@ -86,15 +87,15 @@ function todoAccountFacts(db: Database, { since, until }: Interval) {
   for (const row of inWindow) {
     const ref = JSON.parse(row.ref) as WorkRef;
     const key = workTurnRefKey(ref);
-    if (!intervals.has(key)) intervals.set(key, { ref, since });
+    if (!intervals.has(key))
+      intervals.set(key, { ref, since: continuesPreviousTurn(ref.adapter) ? undefined : since });
   }
   const turns = [...intervals.values()]
     .flatMap(({ ref, since }) => source.list(ref, { since, until }).map((turn) => ({ ref, turn })))
     .sort(
       (a, b) =>
         a.turn.endedAt - b.turn.endedAt ||
-        workTurnRefKey(a.ref).localeCompare(workTurnRefKey(b.ref)) ||
-        a.turn.id.localeCompare(b.turn.id)
+        workTurnRefKey(a.ref).localeCompare(workTurnRefKey(b.ref))
     );
   const attribution = Object.fromEntries(
     [...intervals].map(([key, { ref }]) => [key, readTurnTodoFacts(db, ref)])

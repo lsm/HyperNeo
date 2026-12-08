@@ -13,7 +13,9 @@ turns may predate the interval. Turns ending at or after its upper bound do
 not affect usage completeness or attribution counts. Unattributed turns affect
 completeness only for todos that reached their worker. A new claim alone
 preserves starter attribution. A subsequent delivery to that worker credits
-its matching turn and leaves earlier unkeyed usage incomplete. An unbound MCP
+its matching turn and leaves earlier unkeyed usage incomplete. An unkeyed
+Claude Desktop turn in the window takes the todo of the worker's keyed turn
+before the window, both while that todo is unfinished and once it finishes. An unbound MCP
 session receives the Neo admission refusal. A pack sweep catches up three archived
 workers of recently finished todos, one named by delivery, one by the saved
 start and one reached only by a queued `work.send` notice. The accounts RPC

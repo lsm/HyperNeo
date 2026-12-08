@@ -10,7 +10,7 @@ import { admitNeoCaller, type Rejection } from './admission.ts';
 import { neoTodoRepository, type NeoPack, type NeoTodoWorkAccount } from './pack-contract.ts';
 import type { NeoService } from './service.ts';
 import { NeoTodoSchema } from './todo-operations.ts';
-import { planTurnTodo } from './turn-todo.ts';
+import { continuesPreviousTurn, planTurnTodo, type TurnTodo } from './turn-todo.ts';
 
 const inputSchema = z
   .object({
@@ -66,9 +66,15 @@ function assembleAccounts(
   const incompleteWorkers = new Set<string>();
   const stats = new Map<string, { total: number; withoutTodo: number }>();
   const byId = new Map(facts.accounts.map((account) => [account.todo.id, account]));
+  const previous = new Map<string, TurnTodo | null>();
   for (const { ref, turn } of facts.turns) {
     const key = workTurnRefKey(ref);
-    const assigned = planTurnTodo(turn, facts.attribution[key]!);
+    const assigned = planTurnTodo(
+      turn,
+      facts.attribution[key]!,
+      continuesPreviousTurn(ref.adapter) ? previous.get(key) : null
+    );
+    previous.set(key, assigned);
     if (assigned) {
       const account = byId.get(assigned.todo);
       if (account) {
