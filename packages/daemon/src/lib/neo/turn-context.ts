@@ -15,8 +15,6 @@ export function neoTurnContext(db: Database): NeoTurnContext {
   };
   return {
     now: () => context().now(),
-    missedReplies: (now) => context().missedReplies?.(now) ?? Promise.resolve([]),
-    read: (now) => context().read(now),
-    lastShownAt: () => context().lastShownAt(),
+    missedReplies: (now) => context().missedReplies(now),
   };
 }
