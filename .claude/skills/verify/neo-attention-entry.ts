@@ -3,15 +3,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import {
-  type NeoAttentionEvent,
-  NEO_ATTENTION_KINDS,
-} from '../../../packages/daemon/src/lib/neo/attention/decide.ts';
-import {
-  createNeoAttention,
-  neoAttentionDelivery,
-} from '../../../packages/daemon/src/lib/neo/attention/tell.ts';
-import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages/daemon/src/lib/internal-event-bus.ts';
+import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
+import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -20,71 +18,124 @@ mkdirSync(join(run, 'evidence'), { recursive: true });
 globalThis.fetch = (() => {
   throw new Error('External HTTP is disabled');
 }) as typeof fetch;
+
 const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
   verbose: false,
 });
-const RUNG = 4 * 3_600_000;
+const port = app.server.port;
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({
+  url: `ws://127.0.0.1:${port}/ws`,
+  createSocket: (url) => createLocalSocket(url),
+});
+hub.registerTransport(transport);
+const events = new InternalEventBus<DaemonInternalEventMap>();
+const service = createNeoService(app.db, app.sessionManager, app.messageHub, events);
+const evidence: Record<string, unknown> = { port, passed: false };
+
 try {
+  assert(port && port !== 8399);
   await app.jobProcessor.stop();
-  const registry = app.sessionManager.getOperationRegistry();
-  const opened = await invokeOperation(registry, 'neo.open', {}, { source: 'rpc', principal: 'local' });
-  assert.equal(opened.kind, 'completed', JSON.stringify(opened));
-  const root = (opened.value as { sessionId: string }).sessionId;
-  const db = app.db.getDatabase();
-  const jobs = (queue: string) =>
-    (
-      db
-        .prepare('SELECT payload FROM job_queue WHERE queue = ? ORDER BY created_at, rowid')
-        .all(queue) as { payload: string }[]
-    )
-      .map((row) => JSON.parse(row.payload))
-      .filter((entry) => entry.to?.sessionId === root)
-      .map((entry) => String(entry.message.message.content));
-  let covered = false;
-  const drops: string[] = [];
-  const tell = createNeoAttention({
-    kinds: () => NEO_ATTENTION_KINDS,
-    read: () => ({ covered, latestReportAt: null }),
-    ...neoAttentionDelivery(
-      db,
-      () => root,
-      () => false
-    ),
-    dropped: (event, reason) => drops.push(`${event.kind}: ${reason}`),
+  const sessionId = 'neo:10000000-0000-4000-8000-000000001274';
+  const now = Date.now();
+  const timestamp = new Date(now).toISOString();
+  await app.db.createSession({
+    id: sessionId,
+    title: 'Synthetic Neo',
+    workspacePath: run,
+    status: 'active',
+    createdAt: timestamp,
+    lastActiveAt: timestamp,
+    config: { queryMode: 'manual' },
+    metadata: {
+      messageCount: 0,
+      totalTokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalCost: 0,
+      toolCallCount: 0,
+    },
   });
-  const step: NeoAttentionEvent = {
-    kind: 'todo.stalled',
-    subject: { type: 'todo', id: 'synthetic-todo' },
-    since: 1_000,
-    facts: { text: 'The synthetic step is stalled.' },
-  };
-  const blocked: NeoAttentionEvent = {
-    ...step,
-    kind: 'todo.blocked',
-    facts: { text: 'Todo "Synthetic step" is blocked: synthetic reason.' },
-  };
-  const before = { wakes: jobs('mailbox').length, digests: jobs('neo_notes').length };
-  const outcomes = [
-    await tell(step, 1_000),
-    await tell(step, 1_000 + RUNG - 1),
-    await tell(step, 1_000 + RUNG),
-    await tell(step, 1_000 + RUNG + 1),
-    await tell(blocked, 1_000),
-    await tell(blocked, 2_000),
-  ];
-  covered = true;
-  outcomes.push(await tell(step, 1_000 + 2 * RUNG));
-  const wakes = jobs('mailbox').slice(before.wakes);
-  const digests = jobs('neo_notes').slice(before.digests);
-  const evidence = { root, outcomes, wakes, digests, drops };
-  writeFileSync(join(run, 'evidence/neo-attention-entry.json'), JSON.stringify(evidence, null, 2));
-  console.log(JSON.stringify({ wakes: wakes.length, digests: digests.length, drops }));
-  assert.equal(wakes.length, 2, 'step 0 and the 4 h rung each reach the mailbox once');
-  assert(wakes.every((text) => text === 'The synthetic step is stalled.'));
-  assert.deepEqual(digests, ['Todo "Synthetic step" is blocked: synthetic reason.']);
-  assert.deepEqual(drops, ['todo.stalled: covered by card']);
-  console.log('PASS');
+  const db = app.db.getDatabase();
+  new NeoRepository(db).reserveBinding({ sessionId, kind: 'neo', projectId: null });
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'processing', messageId: 'synthetic-turn', phase: 'thinking' }),
+    sessionId
+  );
+  const queue = new NeoWakeQueueRepository(db);
+  const jobs = app.jobQueue;
+  const active = (lane: string) => jobs.listActiveByPayload(lane, { 'to.sessionId': sessionId });
+  const tell = (kind: string, text: string, facts: Record<string, unknown> = {}, since = now) =>
+    service.attend({ kind, subject: { type: 'todo', id: 'synthetic-step' }, since, facts: { text, ...facts } });
+  const legacy = (text: string) =>
+    queue.hold(createMailboxEntry({
+      to: { kind: 'session', sessionId },
+      origin: 'session:synthetic',
+      messageUuid: text,
+      message: { type: 'user', parent_tool_use_id: null, message: { content: text } },
+    }));
+
+  await tell('work.cleanup', 'Cleaned the synthetic workspace');
+  await tell('todo.wait_ended', 'The build wait ended');
+  await tell('todo.wait_ended', 'The build wait ended');
+  await tell('turn.report', 'Old progress', { status: 'working' });
+  await tell('turn.report', 'New progress', { status: 'working' }, now + 1);
+  await tell('turn.report', 'Old progress replay', { status: 'working' }, now);
+  assert.equal(active('mailbox').length, 0, 'only P1 requests an immediate round');
+
+  legacy('Legacy for the prompt');
+  const attached = JSON.stringify(queue.attach(sessionId, 'Human prompt', undefined, 'human-prompt'));
+  evidence.attached = attached;
+  assert.match(attached, /Legacy for the prompt/);
+  assert.doesNotMatch(attached, /Cleaned the synthetic workspace|The build wait ended|progress/,
+    'legacy attach leaves all level rows for the round');
+
+  legacy('Legacy for the timer');
+  queue.flushDue(Date.now() + 16 * 60_000, {
+    sdkMessageRepo: app.db.getSDKMessageRepo(),
+    jobQueue: jobs,
+    hold: 'immediate',
+  });
+  assert.equal(active('neo_notes').length, 3, 'the timer only releases legacy rows');
+
+  await tell('worker.session_error', 'The synthetic worker disconnected');
+  await tell('worker.session_error', 'The synthetic worker disconnected');
+  const [wake, ...extra] = active('mailbox');
+  assert(wake);
+  assert.deepEqual(extra, [], 'a replay adds no second message');
+  const { messageUuid: uuid, message } = wake.payload as unknown as ReturnType<typeof createMailboxEntry>;
+  assert(uuid);
+  const body = message.message.content;
+  assert.equal(typeof body, 'string');
+  assert.match(String(body), /# Neo attention round[\s\S]*## P1[\s\S]*disconnected[\s\S]*## P2[\s\S]*## P4[\s\S]*Cleaned the synthetic workspace/);
+  assert.match(String(body), /New progress/);
+  assert.doesNotMatch(String(body), /Old progress|Legacy/);
+  assert.equal(String(body).match(/The build wait ended/g)?.length, 1);
+
+  await transport.connect();
+  app.jobProcessor.start();
+  const deadline = performance.now() + 10_000;
+  while (app.db.getSDKMessageRepo().getUserSendStatus(sessionId, uuid) !== 'deferred') {
+    assert(performance.now() < deadline, 'the P1 round did not reach the deferred message list');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  await app.jobProcessor.stop();
+  const delivered = await hub.request<{
+    messages: { uuid: string; text: string }[];
+  }>('session.messages.byStatus', { sessionId, status: 'deferred' });
+  assert.deepEqual(delivered.messages.filter((entry) => entry.uuid === uuid).map((entry) => entry.text), [body]);
+  evidence.delivered = delivered;
+  evidence.passed = true;
+  console.log('PASS: legacy attach and flush, one deferred P1/P2/P4 round, report replacement and replay');
+} catch (error) {
+  evidence.error = String(error);
+  throw error;
 } finally {
+  await transport.close();
+  hub.cleanup();
+  await service.dispose();
   await app.cleanup();
+  evidence.resourcesStopped = true;
+  writeFileSync(join(run, 'evidence/neo-attention-entry.json'), JSON.stringify(evidence, null, 2));
 }
