@@ -244,7 +244,7 @@ try {
   assert((await wait(reviewAt)).ok);
   assert.equal(stops, 1);
   assert.equal(status, 'stopped');
-  const visible = await call<{ entry: NeoAskEntry }>('neo.ask.read', { askId });
+  const visible = await call<{ entry: NeoAskEntry }>('neo.matter.read', { matterId: askId });
   const line = visible.entry.todos.find((entry) => entry.id === todoId)?.status;
   assert.match(line ?? '', /Checks every 10 min/);
   assert(line?.includes(new Date(reviewAt).toISOString()));
@@ -367,7 +367,7 @@ try {
   const refresh = () => runNeoJob('neo.work.driver.refresh', { refreshed: true });
   const sweep = () => runNeoJob('neo.pack.sweep', { swept: true });
   const readTodo = async (id: string) => {
-    const { entry } = await call<{ entry: NeoAskEntry }>('neo.ask.read', { askId });
+    const { entry } = await call<{ entry: NeoAskEntry }>('neo.matter.read', { matterId: askId });
     const todo = entry.todos.find((item) => item.id === id);
     assert(todo);
     return todo;

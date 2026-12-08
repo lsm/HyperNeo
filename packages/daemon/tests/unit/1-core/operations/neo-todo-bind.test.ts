@@ -81,7 +81,7 @@ function setup() {
     return (await op!.execute(op!.inputSchema.parse(input), caller)) as {
       ok: boolean;
       todo: NeoTodo;
-      todos: NeoTodo[];
+      todos: (Omit<NeoTodo, 'askId'> & { matterId: string })[];
       reason?: string;
     };
   };
@@ -89,7 +89,7 @@ function setup() {
 }
 
 describe('bind an already running worker without dispatch', () => {
-  test.each(['neo.ask.propose', 'neo.todo.add'])(
+  test.each(['neo.matter.propose', 'neo.todo.add'])(
     '%s refuses a todo with no instruction, a bind or a check-only step alike, as work_missing',
     async (name) => {
       const { db, calls, invoke } = setup();
@@ -103,7 +103,7 @@ describe('bind an already running worker without dispatch', () => {
             ...(target ? { target } : {}),
           };
           const input =
-            name === 'neo.ask.propose'
+            name === 'neo.matter.propose'
               ? { title: 'Synthetic work', request: 'Track work', todos: [draft] }
               : { ...draft, askId: 'ask' };
           await expect(invoke(name, input)).rejects.toThrow('work_missing');
@@ -130,7 +130,7 @@ describe('bind an already running worker without dispatch', () => {
   test('a bind with an instruction records doing on that worker and sends it the instruction', async () => {
     const { db, sessions, sent, invoke } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Observed worker',
         request: 'Track work',
@@ -147,7 +147,7 @@ describe('bind an already running worker without dispatch', () => {
       const added = await invoke('neo.todo.add', {
         plan: false,
         after: [],
-        askId: opened.todos[0].askId,
+        askId: opened.todos[0].matterId,
         title: 'Worker task',
         instruction: 'Finish the running task and report.',
         check: pendingTodoCheck,
@@ -182,7 +182,7 @@ describe('bind an already running worker without dispatch', () => {
   test('a bind target waits for nothing unfinished: it is refused and adds no todo', async () => {
     const { db, store, calls, invoke } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Observed worker',
         request: 'Track work',
@@ -200,14 +200,14 @@ describe('bind an already running worker without dispatch', () => {
       const refused = await invoke('neo.todo.add', {
         plan: false,
         after: [first.id],
-        askId: first.askId,
+        askId: first.matterId,
         title: 'Worker task',
         instruction: 'Do it.',
         check: pendingTodoCheck,
         target: { verb: 'bind', ref },
       });
       expect(refused).toMatchObject({ ok: false, reason: expect.stringContaining('not_ready') });
-      expect(store.listTodos(first.askId).map((todo) => todo.title)).toEqual(['First step']);
+      expect(store.listTodos(first.matterId).map((todo) => todo.title)).toEqual(['First step']);
       expect(calls).toEqual([]);
     } finally {
       db.close();
@@ -217,7 +217,7 @@ describe('bind an already running worker without dispatch', () => {
   test('a wait through the base operation opens no decision card', async () => {
     const { db, store, invoke } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Synthetic work',
         request: 'Track work',
@@ -252,7 +252,7 @@ describe('bind an already running worker without dispatch', () => {
   test('hold is its own operation: neo.todo.hold opens a hold card, edit refuses hold', async () => {
     const { db, store, calls, invoke } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Synthetic work',
         request: 'Track work',

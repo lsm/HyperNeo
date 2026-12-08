@@ -11,9 +11,10 @@ bun run api:surface
 bun run check:api-surface
 ```
 
-Require all seven pinned phone event subscriptions over a real WebSocket:
+Require all pinned phone event subscriptions over a real WebSocket:
 message snapshot/delta from `messages.bySession` and a synthetic repository write;
-settings RPC/session projection pushes; the Neo service notification; speech
+settings RPC/session projection pushes; the Neo service notification and a
+populated working update with a model hold; speech
 listen/say through RPC/MCP, including actual local audio/end/failure frames; and
 voice-stream RPCs relaying a local ASR transcript. Every received payload must
 validate against its source-owned Zod schema, and all five speech variants must

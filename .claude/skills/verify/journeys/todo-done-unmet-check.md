@@ -18,7 +18,7 @@ restarting the isolated daemon. After restart Neo fixes the wrong check with
 `neo.todo.edit` to an existing file; the next sweep finishes it as done while
 the PR todo stays blocked.
 
-A separate ask's `neo.ask.settle` done request is refused with `todos_unfinished`,
+A separate ask's `neo.matter.settle` done request is refused with `todos_unfinished`,
 leaving its blocked todo and open ask unchanged. Explicit dropped settlement
 removes active work without certifying it. A seeded legacy removed row without
 a reason also refuses done; neo.todo.remove cannot amend that terminal row.

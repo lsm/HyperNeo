@@ -86,7 +86,7 @@ function setup() {
       ok: boolean;
       reason?: string;
       todo: NeoTodo;
-      todos: NeoTodo[];
+      todos: (Omit<NeoTodo, 'askId'> & { matterId: string })[];
     };
   };
   const step = (title: string, after: (string | number)[] = []) => ({
@@ -104,7 +104,7 @@ describe('todo dependencies', () => {
   test('a plan names which earlier steps each step waits for', async () => {
     const { db, invoke, step } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Plan',
         request: 'Plan with a join',
@@ -123,14 +123,14 @@ describe('todo dependencies', () => {
   test('missing, self and circular dependencies are refused', async () => {
     const { db, store, invoke, step } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Plan',
         request: 'Plan',
         todos: [step('A'), step('B', [0])],
       });
       const [a, b] = opened.todos;
-      const askId = a.askId;
+      const askId = a.matterId;
       expect(await invoke('neo.todo.add', { askId, ...step('C', ['no-such-todo']) })).toMatchObject(
         { ok: false, reason: expect.stringContaining('dependency_not_found') }
       );
@@ -155,7 +155,7 @@ describe('todo dependencies', () => {
   test('a bad reference anywhere in a plan refuses the whole plan before anything is saved', async () => {
     const { db, store, invoke, step } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Plan',
         request: 'Plan with a forward reference',
@@ -171,14 +171,14 @@ describe('todo dependencies', () => {
   test('start on a step that waits for unfinished steps approves it without dispatching', async () => {
     const { db, invoke, step } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Plan',
         request: 'Plan',
         todos: [step('A')],
       });
       const added = await invoke('neo.todo.add', {
-        askId: opened.todos[0].askId,
+        askId: opened.todos[0].matterId,
         ...step('B', [opened.todos[0].id]),
         instruction: 'Do B.',
         target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
@@ -195,8 +195,8 @@ describe('todo dependencies', () => {
     const { db, invoke, step } = setup();
     try {
       const plan = { title: 'Plan', sourcePlan: null, request: 'Plan' };
-      await invoke('neo.ask.propose', { ...plan, todos: [step('A'), step('B', [0])] });
-      const again = (await invoke('neo.ask.propose', {
+      await invoke('neo.matter.propose', { ...plan, todos: [step('A'), step('B', [0])] });
+      const again = (await invoke('neo.matter.propose', {
         ...plan,
         todos: [step('A'), step('B', [])],
       })) as unknown as { records?: string[] };
@@ -257,14 +257,14 @@ describe('todo dependencies', () => {
         instruction: 'Do it.',
         target: { verb: 'send', ref: { adapter: 'hyperneo', id: 'w' } },
       };
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         ...plan,
         todos: [
           { ...step('A'), ...work },
           { ...step('B', [0]), ...work },
         ],
       });
-      const again = await invoke('neo.ask.propose', {
+      const again = await invoke('neo.matter.propose', {
         ...plan,
         todos: [
           { ...step('A'), ...work },
@@ -283,9 +283,9 @@ describe('todo dependencies', () => {
     const { db, store, invoke, step } = setup();
     try {
       const plan = { title: 'Plan', sourcePlan: null, request: 'Plan' };
-      const opened = await invoke('neo.ask.propose', { ...plan, todos: [step('A')] });
-      store.updateTodo(opened.todos[0], { state: 'done', evidence: 'Done.' }, 5);
-      const again = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', { ...plan, todos: [step('A')] });
+      store.updateTodo(store.getTodo(opened.todos[0].id)!, { state: 'done', evidence: 'Done.' }, 5);
+      const again = await invoke('neo.matter.propose', {
         ...plan,
         todos: [
           step('A'),
@@ -306,14 +306,14 @@ describe('todo dependencies', () => {
   test('what a started todo waits for cannot change under its running worker', async () => {
     const { db, store, invoke, step } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
         sourcePlan: null,
         title: 'Plan',
         request: 'Plan',
         todos: [step('A'), step('B', [])],
       });
       const [a, b] = opened.todos;
-      store.updateTodo(b, { state: 'doing', startedAt: 5 }, 5);
+      store.updateTodo(store.getTodo(b.id)!, { state: 'doing', startedAt: 5 }, 5);
       expect(await invoke('neo.todo.edit', { todoId: b.id, after: [a.id] })).toMatchObject({
         ok: false,
         reason: expect.stringContaining('already_started'),

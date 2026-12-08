@@ -108,7 +108,7 @@ const work = {
 
 async function approvedPlan() {
   const world = setup();
-  const opened = await world.invoke('neo.ask.propose', {
+  const opened = await world.invoke('neo.matter.propose', {
     sourcePlan: null,
     title: 'Plan',
     request: 'Plan',

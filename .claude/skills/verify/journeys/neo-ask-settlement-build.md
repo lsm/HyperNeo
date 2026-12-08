@@ -10,7 +10,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/ask-se
 This build rung leaves runtime callers unchanged. Before construction, the
 same proof fails because the settlement worker commands are not registered.
 It then runs real reader/writer workers and observes full Work cards through
-`neo.ask.read` over WebSocket.
+`neo.matter.read` over WebSocket.
 
 A late todo write failure must roll back the header, todos and card retirement
 together, emitting no table changes. Hold a WAL lock: no receipt or notification

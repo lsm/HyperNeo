@@ -64,7 +64,7 @@ try {
   const snapshotMs = performance.now() - start;
   assert(snapshot.ok && snapshot.todoAsks.length > 0, 'populated Neo snapshot');
   const pageStart = performance.now();
-  const page = await rpc('operation.invoke', { name: 'neo.ask.doneTodos', input: { askId: 'a0', offset: 0, limit: 20 } }) as { ok: boolean; todos: { id: string; evidence: string }[]; doneCount: number; nextOffset: number | null };
+  const page = await rpc('operation.invoke', { name: 'neo.matter.doneTodos', input: { matterId: 'a0', offset: 0, limit: 20 } }) as { ok: boolean; todos: { id: string; evidence: string }[]; doneCount: number; nextOffset: number | null };
   const donePageMs = performance.now() - pageStart;
   assert(page.ok);
   assert.deepEqual(page.todos.map((todo) => todo.id), ['t0', 't1128']);

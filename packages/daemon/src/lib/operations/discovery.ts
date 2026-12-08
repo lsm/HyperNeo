@@ -2,7 +2,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { isAdvertisedToProfile } from '../tools/session-tool-profiles.ts';
 import { z } from 'zod';
 import { compactNeoDiscovery, CompactDiscoverySchema } from './neo-discovery.ts';
-import { isOperationAdmitted, isOperationSourceAdmitted } from './invoke.ts';
+import { isOperationAdmitted } from './invoke.ts';
 import {
   enabledOperationPacks,
   defineOperation,
@@ -121,7 +121,6 @@ export function findDescribedOperation(
   const operation = registry.get(name);
   const enabled = caller?.role === 'neo' ? enabledOperationPacks(registry) : [];
   return operation &&
-    isOperationSourceAdmitted(operation, caller) &&
     (!caller ||
       (caller.role !== 'neo' && caller.profile !== 'desktop') ||
       isOperationAdmitted(operation, caller, enabled))

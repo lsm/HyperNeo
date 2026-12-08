@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createNeoCardSearchOperations } from '../../../../src/lib/neo/card-search-operation.ts';
+import { createNeoCardSearchOperation } from '../../../../src/lib/neo/card-search-operation.ts';
 import {
   createOperationRegistry,
   type OperationCaller,
@@ -11,7 +11,7 @@ const neoCaller: OperationCaller = { source: 'mcp', sessionId: 'neo:c', role: 'n
 const admitAll = () => ({ value: neoCaller });
 const rpcCaller: OperationCaller = { source: 'rpc', principal: 'local' };
 
-describe('neo.ask.search operation', () => {
+describe('neo.matter.search operation', () => {
   test('passes query, cursor and limit through and returns pointer rows', async () => {
     const page: NeoCardSearchPage = {
       results: [
@@ -27,17 +27,21 @@ describe('neo.ask.search operation', () => {
       nextCursor: '2',
     };
     const calls: unknown[][] = [];
-    const [op] = createNeoCardSearchOperations(async (query, cursor, limit) => {
+    const op = createNeoCardSearchOperation(async (query, cursor, limit) => {
       calls.push([query, cursor, limit]);
       return page;
     }, admitAll);
     const result = await op.execute({ query: 'catalog', cursor: '1', limit: 5 }, neoCaller);
     expect(calls).toEqual([['catalog', '1', 5]]);
-    expect(result).toEqual({ ok: true, results: page.results, nextCursor: '2' });
+    expect(result).toEqual({
+      ok: true,
+      results: page.results.map(({ askId, ...hit }) => ({ matterId: askId, ...hit })),
+      nextCursor: '2',
+    });
   });
 
   test('admission refusals surface as typed rejections', async () => {
-    const [op] = createNeoCardSearchOperations(
+    const op = createNeoCardSearchOperation(
       async () => ({ results: [], nextCursor: null }),
       () => ({ reason: { ok: false, reason: 'This operation belongs to Neo.' } })
     );
@@ -51,13 +55,13 @@ describe('neo.ask.search operation', () => {
     'rejects an unsearchable query %s before reading cards',
     async (query) => {
       let reads = 0;
-      const [op] = createNeoCardSearchOperations(async () => {
+      const op = createNeoCardSearchOperation(async () => {
         reads++;
         return { results: [], nextCursor: null };
       }, admitAll);
       const result = await invokeOperation(
         createOperationRegistry([op]),
-        'neo.ask.search',
+        'neo.matter.search',
         { query },
         rpcCaller
       );
@@ -73,25 +77,30 @@ describe('neo.ask.search operation', () => {
   test.each(['a', 'ab', '中文', '%', '_', '\\'])(
     'accepts the single short literal %s',
     async (query) => {
-      const [op] = createNeoCardSearchOperations(
+      const op = createNeoCardSearchOperation(
         async () => ({ results: [], nextCursor: null }),
         admitAll
       );
       expect(
-        await invokeOperation(createOperationRegistry([op]), 'neo.ask.search', { query }, rpcCaller)
+        await invokeOperation(
+          createOperationRegistry([op]),
+          'neo.matter.search',
+          { query },
+          rpcCaller
+        )
       ).toMatchObject({ kind: 'completed', value: { ok: true } });
     }
   );
 
   test('accepts a searchable term beside short words', async () => {
-    const [op] = createNeoCardSearchOperations(
+    const op = createNeoCardSearchOperation(
       async () => ({ results: [], nextCursor: null }),
       admitAll
     );
     expect(
       await invokeOperation(
         createOperationRegistry([op]),
-        'neo.ask.search',
+        'neo.matter.search',
         { query: 'a catalog' },
         rpcCaller
       )
@@ -99,7 +108,7 @@ describe('neo.ask.search operation', () => {
   });
 
   test('rejects blank and oversized queries at the schema', async () => {
-    const [op] = createNeoCardSearchOperations(
+    const op = createNeoCardSearchOperation(
       async () => ({ results: [], nextCursor: null }),
       admitAll
     );

@@ -36,8 +36,8 @@ the event-contract module must stay at zero typed payloads, even when the curren
 checkout owns schemas. Never interpret newly recorded coverage as historical
 compatibility.
 
-The default 0.5.0 (6) source association is owner-reported timing, without a retained
-upload receipt. Keep that caveat in the report. The simple literal-call scan does
+The default 0.9.23 source association is owner confirmed, with simulator
+verification accepted for the matter cutover. The simple literal-call scan does
 not infer computed method names; verify that all canonical operation-name
 literals in the pinned product Swift source are covered. Legacy transport names
 without operation schemas are not a validated API contract.

@@ -10,7 +10,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-s
 Before construction, the same proof fails because the internal writer command
 has no recovery method. This build rung leaves runtime recovery callers
 unchanged. It executes only the internal command in a real writer worker and
-observes its complete Work cards through `neo.ask.read` over WebSocket.
+observes its complete Work cards through `neo.matter.read` over WebSocket.
 
 An injected late ask-stamp failure must roll back the worker ref, state
 and question pruning together, without table notifications. Under a held WAL

@@ -82,7 +82,7 @@ try {
   assert.equal(refused, 401);
   socket = createLocalSocket(`${base.replace('http:', 'ws:')}/ws`);
   await new Promise<void>((done, fail) => { socket!.onopen = () => done(); socket!.onerror = () => fail(new Error('Human WebSocket failed')); });
-  assert.equal((await rpc<{ok:boolean}>('neo.ask.read', { askId: 'synthetic' })).ok, true);
+  assert.equal((await rpc<{ok:boolean}>('neo.matter.read', { matterId: 'synthetic' })).ok, true);
   const madeReply = await cli('pair', '--kind', 'agent', '--name', 'Synthetic remote agent');
   assert.equal(madeReply.code, 0, madeReply.stderr);
   const made = JSON.parse(madeReply.stdout);

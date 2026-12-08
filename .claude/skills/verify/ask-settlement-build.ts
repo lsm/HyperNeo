@@ -29,7 +29,7 @@ const off=hub.onEvent('neo.changed',()=>{neoEvents++;});
 type Receipt={ok:false;reason:string}|{ok:true;matter:NeoAsk;todos:NeoTodo[];records?:string[]};
 const command=<T>(name:string,mode:'read'|'write',method:string,args:unknown[])=>app.db.gateway.run({name,mode,run:()=>{throw new Error('Settlement must run in DB workers');}} as DbOp<object,T>,{method,args});
 const settle=()=>command<Receipt>('neo.matterSettlementWrites','write','settle',[{matterId:'ask',status:'dropped',outcome:'Explicitly ended'},10]);
-const visible=(askId='ask')=>hub.request<{ok:true;entry:{ask:NeoAsk;todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
+const visible=(askId='ask')=>hub.request<{ok:true;entry:{matter:NeoAsk;todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});
 const result:Record<string,unknown>={runtimeCallersMoved:false};
 try{
  await app.spaceRuntimeService.ready();await app.jobProcessor.stop();await transport.connect();
@@ -66,7 +66,7 @@ try{
  store.updateTodo(store.getTodo('child-work')!,{state:'blocked',blockedBy:'needs-human',blockedReason:'Choose'},3);
  store.askQuestion('child-card','child',{kind:'choice',todoId:'child-work',text:'Choose',options:['Go','Stop'],multiple:false,yesLabel:null,noLabel:null},3);
  const beforeChild=await visible('child');
- assert.equal((await visible('parent')).entry.ask.status,'open');assert.deepEqual(await visible('child'),beforeChild);
+ assert.equal((await visible('parent')).entry.matter.status,'open');assert.deepEqual(await visible('child'),beforeChild);
  store.retireQuestion(store.getQuestion('child-card')!,'Neo decided per the human',null,30);
  record=true;
  const released=await command<{todo:NeoTodo}>('neo.todoRunnerWrites','write','recompute',['child-work',null,{},40,{state:'no_opinion'}]);record=false;

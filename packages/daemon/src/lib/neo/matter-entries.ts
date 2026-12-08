@@ -15,7 +15,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
-import { defineOperation, defineRpcAlias, type OperationCaller } from '../operations/registry.ts';
+import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import type { NeoPack } from './pack-contract.ts';
 import { neoTodoHeldBy } from './daemon-cards.ts';
 import { neoQuestionCodes } from './answered-cards.ts';
@@ -422,31 +422,24 @@ export function createNeoDoneTodosOperations(
     input: z.infer<typeof DoneTodos>,
     caller: OperationCaller
   ) => Promise<DonePage | Rejection>;
-  const legacy = defineRpcAlias({
-    name: 'neo.ask.doneTodos',
-    description: neoToolDescription('neo.ask.doneTodos'),
-    inputSchema: DoneTodos,
-    resultSchema: z.union([
-      z.object({ ok: z.literal(false), reason: z.string() }),
-      z.object({
-        ok: z.literal(true),
-        todos: z.array(NeoTodoEntrySchema),
-        doneCount: z.number(),
-        nextOffset: z.number().nullable(),
-      }),
-    ]),
-    policy: { safetyClass: 'read', roles: ['neo'] },
-    execute: read,
-  });
   const inputSchema = DoneTodos.omit({ askId: true }).extend({ matterId: DoneTodos.shape.askId });
   return [
-    legacy,
     defineOperation({
       name: 'neo.matter.doneTodos',
       description: neoToolDescription('neo.matter.doneTodos'),
       inputSchema: inputSchema,
-      resultSchema: matterSchema(legacy.resultSchema),
-      policy: legacy.policy,
+      resultSchema: matterSchema(
+        z.union([
+          z.object({ ok: z.literal(false), reason: z.string() }),
+          z.object({
+            ok: z.literal(true),
+            todos: z.array(NeoTodoEntrySchema),
+            doneCount: z.number(),
+            nextOffset: z.number().nullable(),
+          }),
+        ])
+      ),
+      policy: { safetyClass: 'read', roles: ['neo'] },
       execute: async ({ matterId, ...input }, caller) =>
         toMatter(await read({ ...input, askId: matterId }, caller)),
     }),
@@ -460,18 +453,17 @@ export function createNeoMatterReadOperations(
   project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]>
 ) {
   const id = z.string().trim().min(1);
-  const inputSchema = z
-    .object({ askId: id.optional(), todoId: id.optional(), questionId: id.optional() })
+  const matterInput = z
+    .object({ matterId: id.optional(), todoId: id.optional(), questionId: id.optional() })
     .refine(
-      (input) => !!(input.askId || input.todoId || input.questionId),
-      'Provide an ask, todo or question id.'
+      ({ matterId, todoId, questionId }) => !!(matterId || todoId || questionId),
+      'Provide a matter, todo or question id.'
     );
   const read = (superpipe({})('neo.matter.read') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admit, 'caller', 'result:outcome')
     .pipe(
-      ({ askId: matterId, ...input }: z.infer<typeof inputSchema>) =>
-        store.read('matterFacts', { ...input, matterId }),
+      (input: z.infer<typeof matterInput>) => store.read('matterFacts', input),
       'input',
       'facts'
     )
@@ -504,41 +496,27 @@ export function createNeoMatterReadOperations(
       'outcome'
     )
     .endAsync('outcome') as (
-    input: z.infer<typeof inputSchema>,
+    input: z.infer<typeof matterInput>,
     caller: OperationCaller
   ) => Promise<{ ok: true; entry: NeoAskEntry } | Rejection>;
-  const legacy = defineRpcAlias({
-    name: 'neo.ask.read',
-    description: neoToolDescription('neo.ask.read'),
-    inputSchema,
-    resultSchema: z.union([
-      z.object({ ok: z.literal(false), reason: z.string() }),
-      z.object({
-        ok: z.literal(true),
-        entry: NeoMatterEntrySchema.extend({
-          todos: z.array(z.union([NeoTodoEntrySchema, TodoLine])),
-        }),
-      }),
-    ]),
-    policy: { safetyClass: 'read', roles: ['neo'] },
-    execute: read,
-  });
-  const matterInput = z
-    .object({ matterId: id.optional(), todoId: id.optional(), questionId: id.optional() })
-    .refine(
-      ({ matterId, todoId, questionId }) => !!(matterId || todoId || questionId),
-      'Provide a matter, todo or question id.'
-    );
   return [
-    legacy,
     defineOperation({
       name: 'neo.matter.read',
       description: neoToolDescription('neo.matter.read'),
       inputSchema: matterInput,
-      resultSchema: matterSchema(legacy.resultSchema),
-      policy: legacy.policy,
-      execute: async ({ matterId, ...input }, caller) =>
-        toMatter(await read({ ...input, askId: matterId }, caller)),
+      resultSchema: matterSchema(
+        z.union([
+          z.object({ ok: z.literal(false), reason: z.string() }),
+          z.object({
+            ok: z.literal(true),
+            entry: NeoMatterEntrySchema.extend({
+              todos: z.array(z.union([NeoTodoEntrySchema, TodoLine])),
+            }),
+          }),
+        ])
+      ),
+      policy: { safetyClass: 'read', roles: ['neo'] },
+      execute: async (input, caller) => toMatter(await read(input, caller)),
     }),
   ] as const;
 }

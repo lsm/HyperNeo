@@ -40,7 +40,7 @@ const scripted=createOperationRegistry(registry.entries.map(entry=>entry.name!==
 app.sessionManager.setOperationRegistryProvider(()=>scripted);
 type Receipt={ok:false;reason:string}|{ok:true;todo:NeoTodo;records?:string[]};
 const mutate=(kind:'done'|'remove',id:string,replacedBy?:string)=>hub.request<Receipt>('operation.invoke',{name:`neo.todo.${kind}`,input:{todoId:id,reason:'Explicit human outcome',...(replacedBy?{replacedBy}:{})}});
-const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
+const visible=(askId='ask')=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});
 const seed=(id:string,askId='ask')=>{
  store.addTodo(id,askId,{ approvedAt: 1, dependsOn: [], title:id,doneWhen:'Observed',check:null,instruction:null,named:null},1);
  store.updateTodo(store.getTodo(id)!,{state:'doing',report},2);

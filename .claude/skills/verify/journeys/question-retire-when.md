@@ -20,7 +20,7 @@ same pack policy as todo checks. A deferred coding check without PR URLs must re
 `retireWhen: {pack, kind, params}`, the same request opens an unlinked card and
 blocks a waiting todo. Run the actual pack sweep: the missing evidence file
 leaves that card open and the hold intact. Create the synthetic file and sweep
-again. `neo.question.get` and `neo.ask.read` must show retirement with the check's
+again. `neo.question.get` and `neo.matter.read` must show retirement with the check's
 evidence, no fabricated human answer, and a released todo. The existing durable mailbox queue receives the Neo line in the same write
 transaction. Force its enqueue to fail: the card and its hold must roll back
 together. Remove the fault and sweep again: retirement and exactly one notice

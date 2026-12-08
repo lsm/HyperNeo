@@ -46,7 +46,7 @@ try{
  const history='all-history';store.openMatter({id:history,title:'Synthetic finished history',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic history outside the queue',createdAt:now});
  for(let i=1;i<=4;i++){const todo=store.addTodo(`history-todo-${i}`,history,{title:`Finished history step ${i}`,doneWhen:'Observed synthetic result',check:null,instruction:null,named:null},now+i);store.updateTodo(todo,{state:'done',report:`History report ${i}`},now+i);}
  const past=store.askQuestion('history-answered',history,{...draft,text:'**Past question**',document:undefined},now+7);store.answerQuestion(past,'Past answer','chat',now+8);
- const entry=await hub.request<{ok:boolean;entry:{questions:{id:string;text:string}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});assert(entry.ok && entry.entry.questions.some(q=>q.id==='answered-long' && q.text===full));
+ const entry=await hub.request<{ok:boolean;entry:{questions:{id:string;text:string}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});assert(entry.ok && entry.entry.questions.some(q=>q.id==='answered-long' && q.text===full));
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));
  front=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request,server){
   const path=new URL(request.url).pathname;

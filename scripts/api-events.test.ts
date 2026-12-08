@@ -15,6 +15,7 @@ const events = [
   'liveQuery.snapshot',
   'neo.changed',
   'neo.speech',
+  'neo.working',
   'state.session',
   'state.settings',
   'voice.stream.text',
@@ -34,6 +35,9 @@ const payloads = {
   },
   'neo.changed': {},
   'neo.speech': { type: 'say', id: 'speech', sessionId: 'neo:fixture', text: 'Hello' },
+  'neo.working': {
+    working: [{ sessionId: 'neo:fixture', projectId: null, title: 'Neo', status: 'processing' }],
+  },
   'state.session': {
     worker: null,
     sessionInfo: null,

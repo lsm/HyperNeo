@@ -74,7 +74,7 @@ try {
   store.askQuestion('synthetic-start', 'synthetic-ask', { text: 'Ready for these steps?', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null, todos: [internal.id, external.id] }, Date.now());
   socket = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { socket!.onopen = () => done(); socket!.onerror = () => fail(new Error('WebSocket failed')); });
-  const card = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.ask.read', { askId: 'synthetic-ask' });
+  const card = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.matter.read', { matterId: 'synthetic-ask' });
   assert(card.ok);
   assert.equal(card.entry.todos.find(todo => todo.id === internal.id)?.doneWhen, '', 'The human card must hide its internal completion sentence');
   assert.equal(card.entry.todos.find(todo => todo.id === external.id)?.doneWhen, external.doneWhen);
@@ -88,7 +88,7 @@ try {
   const editCompletion = async (doneWhen: string) => {
     const edited = JSON.parse((await invoke({ name: 'neo.todo.edit', input: { todoId: internal.id, doneWhen } })).content[0].text);
     assert.equal(edited.ok, true, JSON.stringify(edited));
-    const updated = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.ask.read', { askId: 'synthetic-ask' });
+    const updated = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.matter.read', { matterId: 'synthetic-ask' });
     assert(updated.ok);
     return updated.entry.todos.find(todo => todo.id === internal.id)!.doneWhen;
   };

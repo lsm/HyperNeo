@@ -13,7 +13,7 @@ env -i HOME="$RUN/home" PATH="$PATH" NODE_ENV=test TMPDIR="${TMPDIR:-/tmp}" \
 
 The helper owns an ephemeral daemon and seeds 376 asks, 1,213 todos and 989
 session links, matching observed row counts without copying live data. Through
-the real WebSocket it reads `neo.snapshot` and `neo.ask.doneTodos`, checks done
+the real WebSocket it reads `neo.snapshot` and `neo.matter.doneTodos`, checks done
 IDs/count/order, and verifies the full multilingual evidence body by SHA-256.
 Main-connection instrumentation must observe zero reads of the four todo/ask
 tables during these RPCs. Snapshot, done-page and health latency must each stay

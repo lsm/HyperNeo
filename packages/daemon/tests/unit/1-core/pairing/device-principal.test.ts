@@ -35,7 +35,7 @@ function connectedAs(device: UpgradeIdentity | null) {
       [
         'client.list',
         'neo.snapshot',
-        'neo.ask.read',
+        'neo.matter.read',
         'session.archive',
         'message.send',
         'work.status',
@@ -61,7 +61,7 @@ describe('operation callers from paired devices', () => {
   test('an agent device cannot invoke even a read or pairing operation', async () => {
     const call = connectedAs({ deviceId: 'reader', kind: 'agent' } as UpgradeIdentity);
     for (const name of [
-      'neo.ask.read',
+      'neo.matter.read',
       'neo.snapshot',
       'client.list',
       'message.send',
@@ -85,7 +85,7 @@ describe('operation callers from paired devices', () => {
   test('a paired relay keeps the reads the push relay makes and nothing else', async () => {
     const call = connectedAs({ deviceId: 'relay', kind: 'relay' });
     expect(await call('neo.snapshot')).toEqual({ principal: 'local', kind: 'relay' });
-    expect(await call('neo.ask.read')).toEqual({ principal: 'local', kind: 'relay' });
+    expect(await call('neo.matter.read')).toEqual({ principal: 'local', kind: 'relay' });
     expect(await call('client.list')).toEqual({ principal: 'local', kind: 'relay' });
     await refused(call('session.archive'), 'session.archive', 'relay');
   });

@@ -71,6 +71,8 @@ try {
     VALUES ('old-chinese','neo:proof','历史记录','旧记录里的构建版本已完成',1,1)`);
   db.exec(`INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at)
     VALUES ('finished-proof','neo:proof','Finished work','Reviewed the result','done',1,2)`);
+  db.exec(`INSERT INTO neo_todos (id, matter_id, position, title, state, created_at, updated_at, done_when)
+    VALUES ('finished-step', 'finished-proof', 0, 'Review result', 'done', 1, 2, 'Result reviewed')`);
   db.exec(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
     VALUES ('q-standalone', 'neo:proof', 'Catalog 构建', 'reply', 3)`);
   db.exec(`UPDATE neo_questions SET state = 'answered', answer = '"Index-only answer"', answered_at = 4
@@ -97,12 +99,18 @@ try {
   await transport.initialize();
   const invoke = (name: string, input: Record<string, unknown>) =>
     hub.request('operation.invoke', { name, input });
-  const search = (input: Record<string, unknown>, name = 'neo.ask.search') =>
+  const retired = ['doneTodos', 'history', 'outcome', 'propose', 'read', 'search', 'settle', 'topic'];
+  for (const verb of retired) {
+    const name = `neo.ask.${verb}`;
+    await assert.rejects(invoke(name, {}), { message: new RegExp(`^Unknown operation: ${name}\\b`) });
+  }
+  evidence.retiredOperations = retired.length;
+  const search = (input: Record<string, unknown>) =>
     hub.request<{
       ok: boolean;
       results: Record<string, unknown>[];
       nextCursor: string | null;
-    }>('operation.invoke', { name, input });
+    }>('operation.invoke', { name: 'neo.matter.search', input });
   const shortMessages = await hub.request<{ results: { messageId: string }[] }>('message.search', { query: '构建' });
   assert.deepEqual(shortMessages.results.map((hit) => hit.messageId), ['old-chinese-title']);
   evidence.shortMessageTitles = shortMessages;
@@ -129,31 +137,21 @@ try {
   assert.equal(paged.results.length, 2);
   assert.equal(typeof paged.nextCursor, 'string');
   const rest = await search({ query: 'catalog', limit: 2, cursor: paged.nextCursor! });
-  assert.equal(rest.results.length, 1);
+  assert.equal(rest.results.length, 2);
   assert.equal(rest.nextCursor, null);
   assert.deepEqual([...paged.results, ...rest.results], page.results);
-  const standaloneAnswer = await search({ query: 'index-only' });
-  evidence.standaloneLegacySearch = standaloneAnswer;
-  assert.deepEqual(standaloneAnswer, { ok: true, results: [], nextCursor: null });
-  const matterSearch = (input: Record<string, unknown>) => search(input, 'neo.matter.search');
-  const standalone = await matterSearch({ query: 'index-only' });
+  const standalone = await search({ query: 'index-only' });
   assert.deepEqual(standalone.results.map(({ field, score, snippet, ...pointer }) => pointer), [
     { questionId: 'q-standalone' },
   ]);
   assert.equal(standalone.results[0]?.field, 'body');
-  const matterShort = await matterSearch({ query: '构建', limit: 1 });
+  const matterShort = await search({ query: '构建', limit: 1 });
   assert.equal(matterShort.results[0]?.questionId, 'q-standalone');
   assert.equal(matterShort.nextCursor, '1');
-  const matterShortRest = await matterSearch({ query: '构建', limit: 1, cursor: '1' });
+  const matterShortRest = await search({ query: '构建', limit: 1, cursor: '1' });
   assert.equal(matterShortRest.results[0]?.matterId, 'old-chinese');
   assert.equal(matterShortRest.nextCursor, null);
-  const matterPage = await matterSearch({ query: 'catalog' });
-  const attached = matterPage.results.filter((hit) => hit.matterId !== undefined);
-  assert.deepEqual(
-    attached.map(({ matterId, ...hit }) => ({ askId: matterId, ...hit })),
-    page.results
-  );
-  evidence.matterSearch = { standalone, matterShort, matterShortRest, count: matterPage.results.length };
+  evidence.matterSearch = { standalone, matterShort, matterShortRest, count: page.results.length };
   const bracket = await search({ query: 'herbarium' });
   evidence.bracketPage = bracket;
   assert.equal(bracket.results.length, 1);
@@ -164,14 +162,11 @@ try {
   assert.equal(bracketTitle.results[0].field, 'title');
   assert.equal(typeof bracketTitle.results[0].snippet, 'string');
   const chinese = await search({ query: '构建版' });
-  assert.deepEqual(chinese.results.map((hit) => [hit.askId, hit.field]), [['old-chinese', 'meta']]);
+  assert.deepEqual(chinese.results.map((hit) => [hit.matterId, hit.field]), [['old-chinese', 'meta']]);
   const short = await search({ query: '构建' });
-  assert.deepEqual(short.results.map((hit) => [hit.askId, hit.field]), [['old-chinese', 'meta']]);
+  assert.deepEqual(short.results.map((hit) => [hit.matterId, hit.field]), [[undefined, 'title'], ['old-chinese', 'meta']]);
   evidence.oldChineseCard = { threeCharacters: chinese, twoCharacters: short, noPriorCardRead: true };
   await assert.rejects(search({ query: 'a bc' }), /query_too_short/);
-  const legacy = await invoke('neo.ask.read', { askId: 'ask-garden' });
-  assert.equal(legacy.entry.ask.id, 'ask-garden');
-  assert.equal(legacy.entry.todos[0].askId, 'ask-garden');
   const matter = await invoke('neo.matter.read', { matterId: 'ask-garden' });
   assert.equal(matter.entry.matter.id, 'ask-garden');
   assert.equal(matter.entry.todos[0].matterId, 'ask-garden');
@@ -183,22 +178,33 @@ try {
   const standaloneQuestion = await invoke('neo.question.get', { questionId: 'q-standalone' });
   assert.equal(standaloneQuestion.ok, true);
   assert.equal(standaloneQuestion.question.state, 'answered');
-  evidence.matterRead = { legacy, matter, attachedQuestion, standaloneQuestion };
+  evidence.matterRead = { matter, attachedQuestion, standaloneQuestion };
   const relay = createOperationRpcHandler(app.sessionManager.getOperationRegistry(), () => ({
     device: { kind: 'relay', deviceId: 'synthetic-relay' },
   }));
   const relayCall = (name: string, input: Record<string, unknown>) => relay({ name, input }, {
     messageId: 'relay-proof', method: 'operation.invoke', sessionId: 'global', timestamp: 'proof',
   });
-  assert.deepEqual(await relayCall('neo.ask.read', { askId: 'ask-garden' }), legacy);
   assert.deepEqual(await relayCall('neo.matter.read', { matterId: 'ask-garden' }), matter);
   const historyInput = { before: { updatedAt: 10, id: 'proof-cursor' } };
-  assert.deepEqual(await relayCall('neo.ask.history', historyInput), await invoke('neo.ask.history', historyInput));
-  assert.deepEqual(await relayCall('neo.matter.history', historyInput), await invoke('neo.matter.history', historyInput));
-  for (const name of ['neo.ask.search', 'neo.matter.search']) {
-    await assert.rejects(relayCall(name, { query: 'catalog' }), /not available to a paired relay device/);
-  }
-  evidence.relay = { admitted: 4, refused: 2 };
+  const history = await invoke('neo.matter.history', historyInput);
+  assert.equal(history.entries[0].matter.id, 'finished-proof');
+  const relayHistory = await relayCall('neo.matter.history', historyInput);
+  assert.deepEqual(JSON.parse(JSON.stringify(relayHistory)), history);
+  await assert.rejects(relayCall('neo.matter.search', { query: 'catalog' }), /not available to a paired relay device/);
+  evidence.relay = { admitted: 2, refused: 1 };
+  const done = await invoke('neo.matter.doneTodos', { matterId: 'finished-proof' });
+  assert.equal(done.doneCount, 1);
+  assert.equal(done.todos[0].matterId, 'finished-proof');
+  assert.equal(done.todos[0].id, 'finished-step');
+  measuring = false;
+  const settled = await invoke('neo.matter.settle', {
+    matterId: 'ask-bracket', status: 'dropped', outcome: 'Ended the fixture work',
+  });
+  assert.equal(settled.matter.status, 'dropped');
+  const readBack = await invoke('neo.matter.read', { matterId: 'ask-bracket' });
+  assert.equal(readBack.entry.matter.outcome, 'Ended the fixture work');
+  evidence.completedAndSettled = { done: done.doneCount, settled: readBack.entry.matter.status };
   evidence.backend = inMemory ? 'memory' : 'file';
   if (inMemory) assert(mainCardSqlAttempts > 0);
   else assert.equal(mainCardSqlAttempts, 0);

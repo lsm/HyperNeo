@@ -58,7 +58,6 @@ export interface OperationEntry<Input, Output> {
   readonly inputSchema: z.ZodType<Input>;
   readonly resultSchema: z.ZodType<Output>;
   readonly policy?: OperationPolicy;
-  readonly rpcOnly?: boolean;
   readonly pack?: {
     readonly id: string;
     readonly enabledIds: () => readonly string[];
@@ -82,12 +81,6 @@ export function defineOperation<Input, Output>(
   entry: OperationEntry<Input, Output>
 ): OperationDefinition {
   return operationDefinition(entry);
-}
-
-export function defineRpcAlias<Input, Output>(
-  entry: OperationEntry<Input, Output>
-): OperationDefinition {
-  return operationDefinition({ ...entry, rpcOnly: true });
 }
 
 export interface OperationRegistry {

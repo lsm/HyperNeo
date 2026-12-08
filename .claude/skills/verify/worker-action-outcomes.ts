@@ -68,7 +68,7 @@ try {
   await rpc('neo.question.answer', { questionId: openApproval.id, answer: ['Approve'] });
   await rpc('neo.question.answer', { questionId: openDecline.id, answer: ["Don't approve"] });
   const readCards = async () => {
-    const read = await rpc('neo.ask.read', { askId });
+    const read = await rpc('neo.matter.read', { matterId: askId });
     return Object.fromEntries(read.entry.questions.map(({ id, action }: {
       id: string; action?: { outcome?: unknown };
     }) => [id, action]));

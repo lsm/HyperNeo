@@ -207,7 +207,7 @@ try {
     };
     const target = (id = 'flow') => ({ verb: 'send', ref: { adapter: 'codex-desktop', id } });
     const step = (title: string, id = 'flow') => ({ plan: false, after: [], title, instruction: `Complete ${title}.`, target: target(id), check: { pack: 'core', kind: 'evidence', params: { path: join(run, title) } } });
-    const read = async (askId: string) => (await rpc('neo.ask.read', { askId })).entry;
+    const read = async (askId: string) => (await rpc('neo.matter.read', { matterId: askId })).entry;
     const complete = async (title: string) => { writeFileSync(join(run, title), 'Verified outcome'); await refresh(); };
     const open = (view: { questions: { state: string; todos?: string[] }[] }) => view.questions.filter((q) => q.state === 'open');
     const onlyHoldCard = (view: { questions: { state: string; todos?: string[] }[] }) => assert.deepEqual(open(view).map((q) => q.todos), [[held.id]]);

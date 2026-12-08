@@ -211,7 +211,7 @@ try {
     }
     const persisted = await rpc('neo.question.get', { questionId: card.id });
     assert.equal(persisted.question.state, 'open');
-    const openMatter = await rpc('neo.ask.read', { questionId: card.id });
+    const openMatter = await rpc('neo.matter.read', { questionId: card.id });
     assert(openMatter.ok, JSON.stringify(openMatter));
     assert.deepEqual(openMatter.entry.questions.find((item: { id: string }) => item.id === card.id).action, proposed);
     const dist = resolve('packages/web/dist');
@@ -241,7 +241,7 @@ try {
     const answered = await rpc('neo.question.get', { questionId: card.id });
     assert.deepEqual(answered.question.answer, ['Approve']);
     assert.equal(answered.answeredByHuman, true);
-    const answeredAsk = await rpc('neo.ask.read', { questionId: card.id });
+    const answeredAsk = await rpc('neo.matter.read', { questionId: card.id });
     assert(answeredAsk.ok, JSON.stringify(answeredAsk));
     assert.deepEqual(answeredAsk.entry.questions.find((item: { id: string }) => item.id === card.id).action, {
       ...proposed,

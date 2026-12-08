@@ -74,7 +74,7 @@ test('a standalone card appears in project snapshots and counts until held', asy
 
 test('paired relays can open summarized cards without gaining mutation access', async () => {
   const relay = { ...caller, device: { deviceId: 'relay', kind: 'relay' as const } };
-  const detail = await invokeOperation(registry, 'neo.ask.read', { askId: 'ask-18' }, relay);
+  const detail = await invokeOperation(registry, 'neo.matter.read', { matterId: 'ask-18' }, relay);
   expect(detail.kind).toBe('completed');
   if (detail.kind !== 'completed') throw new Error(detail.message);
   expect(
@@ -83,8 +83,8 @@ test('paired relays can open summarized cards without gaining mutation access', 
   expect(
     await invokeOperation(
       registry,
-      'neo.ask.settle',
-      { askId: 'ask-18', status: 'done', outcome: 'Not authorized' },
+      'neo.matter.settle',
+      { matterId: 'ask-18', status: 'done', outcome: 'Not authorized' },
       relay
     )
   ).toMatchObject({ kind: 'failed', code: 'forbidden' });
@@ -145,10 +145,15 @@ test.each([0, 1999, 2000, 2001, 2_000_000])(
           length > 2000 ? `${document.slice(0, 2000)}\n\n[Document preview truncated]` : document,
       },
     ]);
-    const detail = await invokeOperation(registry, 'neo.ask.read', { askId: 'ask-18' }, caller);
+    const detail = await invokeOperation(
+      registry,
+      'neo.matter.read',
+      { matterId: 'ask-18' },
+      caller
+    );
     if (detail.kind !== 'completed') throw new Error(detail.message);
     expect((detail.value as { entry: { questions: unknown[] } }).entry.questions).toContainEqual(
-      opened
+      expect.objectContaining({ id: opened.id, matterId: opened.askId, text: opened.text })
     );
     expect(service.todos.getQuestion(opened.id)).toEqual(opened);
   }
@@ -160,7 +165,7 @@ test('Work cards defer full todo bodies until the card is opened', async () => {
     .find((item) => item.id === 'todo-230')!;
   expect(todo.instruction).toBeNull();
   expect(todo.report).toBeNull();
-  const detail = await invokeOperation(registry, 'neo.ask.read', { todoId: todo.id }, caller);
+  const detail = await invokeOperation(registry, 'neo.matter.read', { todoId: todo.id }, caller);
   expect(detail.kind).toBe('completed');
   if (detail.kind !== 'completed') throw new Error(detail.message);
   expect(

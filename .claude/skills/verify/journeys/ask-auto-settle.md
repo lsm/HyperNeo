@@ -13,6 +13,8 @@ steps, one with a live todo and one with an open card. It records for each the
 consumed legacy wake message, under its historical ID, plus the
 terminal result row that together prove Neo's reminder was consumed in a turn
 that has ended, then invokes the production one-minute refresh handler once.
+The fixture reproduces the historical wake ID independently of the daemon's
+lookup. Its original text, including `neo.ask.settle`, is part of that ID.
 
 After the refresh the finished ask is `done` with the generated sentence
 "Finished Ship the slice.", and the ask that never had a todo stays `open` —

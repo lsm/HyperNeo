@@ -3,7 +3,7 @@
 Use SKILL.md resource guards, fresh HOME/data and existing dependencies. Build
 web first. The helper owns an isolated real daemon, disables external HTTP and
 providers, seeds only synthetic answered, retired, short and open questions, and
-checks the real neo.ask.read operation before serving the actual built assets.
+checks the real neo.matter.read operation before serving the actual built assets.
 
 ```sh
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/neo-settled-question-preview.ts before "$READY"

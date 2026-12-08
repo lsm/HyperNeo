@@ -9,7 +9,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/cjk-se
 
 The helper seeds an actual isolated daemon, closes it, and changes only that synthetic
 database to the legacy unicode61/detail=column indexes with the m462 marker absent. Two
-fresh daemon processes then upgrade and restart it. Both neo.ask.search and message.search
+fresh daemon processes then upgrade and restart it. Both neo.matter.search and message.search
 must find the old Chinese row with 构建版 and 构建. Compare content values, FTS integrity,
 schema and the unchanged applied marker across restart. Database row prototypes vary
 between Bun; the saved snapshots compare JSON values. The wrapper must exit zero and

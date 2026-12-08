@@ -41,7 +41,7 @@ type Input=Parameters<typeof neoTodoAddWrites.run>[1];type Receipt=ReturnType<ty
 const op={name:'neo.todoAddWrites',mode:'write',run:()=>{throw new Error('Todo add must execute in writer worker');}} as DbOp<Input,Receipt>;
 const input=(id:string):Input=>({askId:'ask',todoId:id,now:123,draft:{ after: [],title:id,check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}},instruction:'Do the complete work',target:{verb:'start',adapter:'hyperneo'},named:null,priority:'high'}});
 const call=(args:Input)=>app.db.gateway.run(op,args);
-const visible=()=>hub.request<{ok:boolean;entry:{ask:NeoAsk;todos:NeoTodo[];questions:unknown[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
+const visible=()=>hub.request<{ok:boolean;entry:{matter:NeoAsk;todos:NeoTodo[];questions:unknown[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const replay=app.db.gateway.onChanges;let held=false;const tables:string[]=[];
 app.db.gateway.onChanges=events=>{if(record)tables.push(...events.map(event=>event.table));replay(events);};
 const result:Record<string,unknown>={runtimeCallersMoved:false};const ghosts:DbGateway[]=[];

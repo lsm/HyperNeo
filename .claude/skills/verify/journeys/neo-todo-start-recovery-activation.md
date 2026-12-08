@@ -8,7 +8,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-s
 
 The helper seeds the persisted claim left by a restart, supplies a transcript
 from a synthetic driver, and runs the real runner refresh and writer. Read the
-Work card through `neo.ask.read` over WebSocket. It should be doing with its
+Work card through `neo.matter.read` over WebSocket. It should be doing with its
 original report and the recovered worker ref. No second worker should start.
 
 The helper also holds a WAL lock and injects a write fault to check that the

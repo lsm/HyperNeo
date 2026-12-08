@@ -53,7 +53,7 @@ try{
  store.focusMatter('retired-focus',retained,now+1);
  const retired=store.askQuestion('retired-focus-question','retired-focus',{kind:'reply',text:'Prepared focused context',options:null,multiple:false,noLabel:null,yesLabel:null,sourceSession:retained},now+1);
  store.retireQuestion(retired,'Discuss directly',null,now+2);
- const entry=await hub.request<{ok:boolean;entry:{questions:{sourceSession?:unknown}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'open-codex-worker'}});assert(entry.ok && entry.entry.questions[0].sourceSession);
+ const entry=await hub.request<{ok:boolean;entry:{questions:{sourceSession?:unknown}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'open-codex-worker'}});assert(entry.ok && entry.entry.questions[0].sourceSession);
  writeFileSync(join(run,'workspace/report.md'),'# Synthetic report\nPreview body\n');
  const preview=legacyAttachmentFixture(()=>db,join(run,'data')).execute({requestId:'open-controls-preview',context:{kind:'todo',id:'todo-local-worker'},path:'report.md',title:'Report'});assert(preview.accepted,JSON.stringify(preview));db.prepare(`UPDATE neo_questions SET artifacts_json=? WHERE id='question-local-worker'`).run(JSON.stringify([preview.artifact]));
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));

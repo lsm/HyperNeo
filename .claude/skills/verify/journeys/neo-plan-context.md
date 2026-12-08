@@ -19,7 +19,7 @@ all 12 open owners with card summaries and open questions. Snapshot text has no
 byte budget. Instrumentation must observe zero target-table reads on the main
 connection during both snapshot and gateway plan reads. The new read must
 return 12 asks, 480 family steps and 12 questions. The fitted digest must keep all
-12 headers, naming neo.ask.read and each owner's id for omitted steps. A full
+12 headers, naming neo.matter.read and each owner's id for omitted steps. A full
 compact-source digest includes the last owner and an unchanged prompt emits no
 context. Any domain-client invocation fails the proof.
 

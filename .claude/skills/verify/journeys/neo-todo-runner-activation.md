@@ -8,7 +8,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-r
 ```
 
 This journey runs the actual runner with the daemon's writer worker and a
-synthetic dispatch port. Its cards are read through the public `neo.ask.read`
+synthetic dispatch port. Its cards are read through the public `neo.matter.read`
 RPC. Before activation, an injected late ask-stamp failure leaves the start
 card retired; the saved red proof must fail on that visible difference.
 After activation, a failed recomputation or claim preserves the entire card

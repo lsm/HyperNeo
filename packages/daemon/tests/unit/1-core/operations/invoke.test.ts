@@ -58,7 +58,7 @@ describe('operation invocation gates', () => {
 
 describe('unknown operation suggestions', () => {
   function suggestionFixture() {
-    const definitions = ['neo.snapshot', 'neo.ask.settle', 'neo.ask.propose'].map((name) =>
+    const definitions = ['neo.snapshot', 'neo.matter.settle', 'neo.matter.propose'].map((name) =>
       defineOperation({
         name,
         description: name,
@@ -72,12 +72,12 @@ describe('unknown operation suggestions', () => {
 
   test('suggests the closest registered names for a near-miss name', () => {
     const registry = suggestionFixture();
-    expect(resolveOperation(registry, 'neo.ask.snapshot')).toEqual({
+    expect(resolveOperation(registry, 'neo.matter.snapshot')).toEqual({
       reason: {
         kind: 'failed',
         code: 'unknown_operation',
         message:
-          'Unknown operation: neo.ask.snapshot. Did you mean: neo.snapshot, neo.ask.propose, neo.ask.settle?',
+          'Unknown operation: neo.matter.snapshot. Did you mean: neo.matter.propose, neo.matter.settle, neo.snapshot?',
       },
     });
   });

@@ -7,7 +7,7 @@
    `evidence/gh.log` shows the `gh pr view`, and root's transcript holds the note
    `Todo "Fix the loader" is done: #8 merged`.
    Do not manually settle before observing this automatic-merge proof.
-   `neo.ask.settle` refuses done with `todos_unfinished` while any todo remains
+   `neo.matter.settle` refuses done with `todos_unfinished` while any todo remains
    unfinished, for both human and agent callers. Complete the work, explicitly
    remove abandoned steps with reasons, or settle dropped when abandoning the ask.
    See ask-bookkeeping-actions.md for that separate settlement proof.

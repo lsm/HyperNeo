@@ -12,7 +12,7 @@ import {
 import { neoToolDescription } from '@hyperneo/prompts';
 import { createPeerOperations } from './peer-operations.ts';
 import { neoSessionTrackRootRead } from '../../storage/repositories/neo-session-track-write.ts';
-import { createNeoCardSearchOperations } from './card-search-operation.ts';
+import { createNeoCardSearchOperation } from './card-search-operation.ts';
 import { readNeoReply } from './intake.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
@@ -25,7 +25,7 @@ import {
   NeoConversationWakeRepository,
   NeoConversationWakeSchema,
 } from '../../storage/repositories/neo-conversation-wake-repository.ts';
-import { readNeoWorking } from './working.ts';
+import { NeoWorkingSessionSchema, readNeoWorking } from './working.ts';
 import { hostname } from 'node:os';
 import { isNeoPlumbingFolder, neoProjectFolders } from './project-mirror.ts';
 import { neoFolderPath } from './folder.ts';
@@ -41,7 +41,7 @@ import { type GlobalSettings } from '@hyperneo/shared';
 import { z } from 'zod';
 import { isLocalUser } from '../operations/caller.ts';
 import type { OperationCaller } from '../operations/registry.ts';
-import { defineOperation, defineRpcAlias } from '../operations/registry.ts';
+import { defineOperation } from '../operations/registry.ts';
 import { hashString32 } from '../runtime-hash.ts';
 import type { NeoService } from './service.ts';
 import type { NeoProject } from '@hyperneo/shared/types/neo-context';
@@ -202,27 +202,7 @@ const SnapshotOk = z.object({
     )
     .optional(),
   omitted: z.object({ asks: z.number().int().optional() }).optional(),
-  working: z
-    .array(
-      z.object({
-        sessionId: z.string(),
-        worker: WorkerIdentitySchema.optional(),
-        projectId: z.string().nullable(),
-        title: z.string(),
-        status: z.enum(['queued', 'processing', 'rate_limit_cooldown']),
-        role: z.enum(['neo', 'front']).optional(),
-        modelHold: z
-          .object({
-            provider: z.string(),
-            reason: z.enum(['network', 'login', 'limit', 'overloaded']),
-            since: z.number(),
-            resetAt: z.number().optional(),
-          })
-          .optional(),
-      })
-    )
-    .max(100)
-    .optional(),
+  working: z.array(NeoWorkingSessionSchema).max(100).optional(),
   packPreferences: z.array(PackSettingSchema).optional(),
   preferences: z
     .object({
@@ -999,22 +979,6 @@ export function createNeoOperations(
     retry: (todoId, message) => service.todoRunner.retry(todoId, message),
     stop: (todo) => service.todoRunner.stop(todo),
   };
-  const legacyHistory = defineRpcAlias({
-    name: 'neo.ask.history',
-    description: neoToolDescription('neo.ask.history'),
-    inputSchema: z.object({ projectId: z.string().optional(), before: HistoryCursor }),
-    resultSchema: z.union([
-      Failure,
-      z.object({
-        ok: z.literal(true),
-        entries: z.array(NeoMatterEntrySchema),
-        nextCursor: HistoryCursor.nullable(),
-      }),
-    ]),
-    policy: { safetyClass: 'read', roles: ['neo'] },
-    execute: (input, caller) => readNeoMatterHistory(input, caller, service),
-  });
-
   return [
     createRestartReservationOperation(() => {
       const id = service.repo.defaultBinding()?.sessionId;
@@ -1124,9 +1088,8 @@ export function createNeoOperations(
         project: (todos) => service.todoWorkers(todos),
       }
     ),
-    ...createNeoCardSearchOperations(
-      (query, cursor, limit, includeStandalone) =>
-        service.db.searchNeoCardsAsync(query, cursor, limit, includeStandalone),
+    createNeoCardSearchOperation(
+      (query, cursor, limit) => service.db.searchNeoCardsAsync(query, cursor, limit),
       (caller) => admitNeoCaller(service, caller, 'neo.matter.search')
     ),
     ...createNeoMatterReadOperations(
@@ -1308,13 +1271,21 @@ export function createNeoOperations(
       policy: { safetyClass: 'read', roles: ['neo'] },
       execute: (input, caller) => readNeoPack(input, caller, service),
     }),
-    legacyHistory,
     defineOperation({
       name: 'neo.matter.history',
       description: neoToolDescription('neo.matter.history'),
       inputSchema: z.object({ projectId: z.string().optional(), before: HistoryCursor }),
-      resultSchema: matterSchema(legacyHistory.resultSchema),
-      policy: legacyHistory.policy,
+      resultSchema: matterSchema(
+        z.union([
+          Failure,
+          z.object({
+            ok: z.literal(true),
+            entries: z.array(NeoMatterEntrySchema),
+            nextCursor: HistoryCursor.nullable(),
+          }),
+        ])
+      ),
+      policy: { safetyClass: 'read', roles: ['neo'] },
       execute: async (input, caller) =>
         toMatter(await readNeoMatterHistory(input, caller, service)),
     }),

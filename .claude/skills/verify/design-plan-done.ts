@@ -70,7 +70,7 @@ try {
   assert(done.ok && done.todo?.state === 'done', `merged design closes: ${JSON.stringify(done)}`);
   const follow = await build('merged', [merged]);
   assert(follow.ok && follow.todo?.state === 'todo', `build follows the closed design: ${JSON.stringify(follow)}`);
-  const read = await call('neo.ask.read', { askId: 'merged' }, human) as unknown as { entry: { todos: { id: string; state: string }[] } };
+  const read = await call('neo.matter.read', { matterId: 'merged' }, human) as unknown as { entry: { todos: { id: string; state: string }[] } };
   assert.deepEqual(Object.fromEntries(read.entry.todos.map((todo) => [todo.id, todo.state])), { [merged]: 'done', [follow.todo.id]: 'todo' });
 
   const open = design('open', 3);

@@ -46,7 +46,7 @@ try {
   assert.equal(todo.instruction, mode === 'reproduce' ? 'x'.repeat(1155) : null);
   if (mode !== 'reproduce') {
     assert.equal(todo.report, null);
-    const detail = await invoke('neo.ask.read', { todoId: todo.id }) as unknown as { ok: boolean; entry: { todos: typeof rows[number]['todos'] } };
+    const detail = await invoke('neo.matter.read', { todoId: todo.id }) as unknown as { ok: boolean; entry: { todos: typeof rows[number]['todos'] } };
     assert(detail.ok);
     assert.equal(detail.entry.todos.find(item => item.id === todo.id)?.instruction, 'x'.repeat(1155));
     app.db.getDatabase().prepare(`INSERT INTO neo_questions
@@ -56,7 +56,7 @@ try {
     assert.equal(waiting.state, 'waiting');
     assert.equal(waiting.summary?.openQuestionCount, 1);
     assert.equal(waiting.questions.length, 0);
-    const opened = await invoke('neo.ask.read', { askId: 'ask-18' }) as unknown as { entry: typeof rows[number] };
+    const opened = await invoke('neo.matter.read', { matterId: 'ask-18' }) as unknown as { entry: typeof rows[number] };
     assert.equal(opened.entry.questions.find(question => question.id === 'summary-open')?.text, 'Full synthetic question');
     assert.deepEqual(opened.entry.questions.find(question => question.id === 'summary-open')?.options, ['Ship', 'Wait']);
   }

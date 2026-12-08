@@ -34,7 +34,7 @@ const off=hub.onEvent('neo.changed',()=>{neoEvents++;});
 type Receipt={recovery:{todo:NeoTodo;ask:NeoAsk}|null;changed:boolean};
 const ref={adapter:'hyperneo',id:'recovered-worker'};
 const recover=(id:string,now=10)=>app.db.gateway.run({name:'neo.todoRunnerWrites',mode:'write',run:()=>{throw new Error('Recovery must run in the writer worker');}} as DbOp<object,Receipt>,{method:'recover',args:[id,2,{ref},now]});
-const visible=()=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
+const visible=()=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const result:Record<string,unknown>={runtimeCallersMoved:false};
 const seed=(id:string)=>{
   store.addTodo(id,'ask',{ approvedAt: 1,title:id,doneWhen:'Observed',check:null,instruction:'Continue work',named:null},1);

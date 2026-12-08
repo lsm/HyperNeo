@@ -44,10 +44,10 @@ const scripted=createOperationRegistry(registry.entries.map(entry=>entry.name!==
  }finally{watch=traced;}
 }}));app.sessionManager.setOperationRegistryProvider(()=>scripted);
 const mcp=createOperationMcpHandler(scripted,()=>({sessionId:root,role:'neo'}));
-type Receipt={ok:false;reason:string}|{ok:true;ask:NeoAsk;todos:NeoTodo[];records?:string[]};
-const settle=(askId:string,status:'done'|'dropped'='dropped')=>hub.request<Receipt>('operation.invoke',{name:'neo.ask.settle',input:{askId,status,outcome:'Explicitly ended'}});
-const visible=(askId:string)=>hub.request<{ok:true;entry:{ask:NeoAsk;todos:NeoTodo[];questions:unknown[];doneCount:number}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});
-const stable=async(askId:string)=>{const {entry}=await visible(askId);return {ask:entry.ask,todos:entry.todos.map(({id,state,report,reason,evidence})=>({id,state,report,reason,evidence})),questions:entry.questions};};
+type Receipt={ok:false;reason:string}|{ok:true;matter:NeoAsk;todos:(Omit<NeoTodo,'askId'>&{matterId:string})[];records?:string[]};
+const settle=(askId:string,status:'done'|'dropped'='dropped')=>hub.request<Receipt>('operation.invoke',{name:'neo.matter.settle',input:{matterId: askId,status,outcome:'Explicitly ended'}});
+const visible=(askId:string)=>hub.request<{ok:true;entry:{matter:NeoAsk;todos:NeoTodo[];questions:unknown[];doneCount:number}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});
+const stable=async(askId:string)=>{const {entry}=await visible(askId);return {ask:entry.matter,todos:entry.todos.map(({id,state,report,reason,evidence})=>({id,state,report,reason,evidence})),questions:entry.questions};};
 const ask=(id:string,parentId:string|null=null)=>store.openMatter({id,parentId,projectId:null,sessionId:root,originMessageId:null,title:id,sourcePlan: null, request:'Keep full work',createdAt:1});
 const seed=(id:string,askId:string,adopted=false)=>{
  store.addTodo(id,askId,{ approvedAt: 1,title:id,doneWhen:'Observed outcome',check:null,instruction:'Observe the synthetic outcome',named:null},1);
@@ -75,7 +75,7 @@ try{
  let replied=false,error:unknown;const pending=settle('atomic');void pending.then(()=>{replied=true;},caught=>{replied=true;error=caught;});
  await Promise.race([atWrite,pending]);if(error)throw error;assert(held,'Settlement must reach the writer');
  await new Promise(resolve=>setTimeout(resolve,80));assert.equal(replied,false);assert.equal(notices,0);assert.equal(tableEvents,0);assert.deepEqual(await stable('atomic'),before);await hub.request('system.health',{});
- db.exec('ROLLBACK');held=false;const receipt=await pending;watch=false;assert(receipt.ok && receipt.ask.status==='dropped');assert.equal(receipt.todos[0].askId,'atomic');assert(!('matter' in receipt));assert.equal(receipt.todos[0].state,'removed');assert.equal(receipt.todos[0].report,report);assert(receipt.todos[0].reason?.includes('settled dropped'));
+ db.exec('ROLLBACK');held=false;const receipt=await pending;watch=false;assert(receipt.ok && receipt.matter.status==='dropped');assert.equal(receipt.todos[0].matterId,'atomic');assert(!('ask' in receipt));assert.equal(receipt.todos[0].state,'removed');assert.equal(receipt.todos[0].report,report);assert(receipt.todos[0].reason?.includes('settled dropped'));
  const after=await visible('atomic');assert.equal(after.entry.todos[0].report,report);assert.equal(after.entry.doneCount,0);assert.equal(store.getQuestion('atomic-card')!.state,'retired');assert.equal(store.getQuestion('atomic-card')!.answer,null);await hub.request('system.health',{});assert.equal(notices,1);assert(tableEvents>0);
  result.commitBeforeReply=true;result.notificationsAfterCommit=true;result.fullReport={bytes:Buffer.byteLength(report),sha256:createHash('sha256').update(report).digest('hex')};
  const prior=notices;assert(!(await settle('atomic')).ok);assert(!(await settle('missing')).ok);await hub.request('system.health',{});assert.equal(notices,prior);result.staleNoopsQuiet=true;
@@ -110,7 +110,7 @@ try{
  ask('matter-rpc');seed('matter-rpc-worker','matter-rpc',true);
  const matterReceipt=await hub.request<{ok:true;matter:NeoAsk;todos:(Omit<NeoTodo,'askId'>&{matterId:string})[]}>('operation.invoke',{name:'neo.matter.settle',input:{matterId:'matter-rpc',status:'dropped',outcome:'Explicitly ended'}});
  assert.equal(matterReceipt.ok,true);assert.equal(matterReceipt.matter.id,'matter-rpc');assert.equal(matterReceipt.matter.status,'dropped');assert(!('ask' in matterReceipt));
- assert.equal(matterReceipt.todos[0].matterId,'matter-rpc');assert(!('askId' in matterReceipt.todos[0]));assert.equal(matterReceipt.todos[0].state,'removed');assert.equal((await visible('matter-rpc')).entry.todos[0].askId,'matter-rpc');result.bothRpcShapes=true;
+ assert.equal(matterReceipt.todos[0].matterId,'matter-rpc');assert(!('askId' in matterReceipt.todos[0]));assert.equal(matterReceipt.todos[0].state,'removed');assert.equal((await visible('matter-rpc')).entry.todos[0].matterId,'matter-rpc');result.matterRpcShape=true;
  assert.equal(mainSql,0);result.settlementMainSql=mainSql;result.driverOutsideTransactions=true;result.verified=true;
 }finally{
  watch=false;if(held)db.exec('ROLLBACK');off();db.prepare=prepare;gateway.call=call;gateway.onChanges=replay;await transport.close();await app.cleanup();globalThis.fetch=network;result.resourcesStopped=true;result.mainSql=mainSql;result.commands=commands;result.stopCalls=calls;

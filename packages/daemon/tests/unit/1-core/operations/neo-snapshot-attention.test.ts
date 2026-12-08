@@ -97,7 +97,7 @@ test('history pages preserve same-time ordering, project scope, summaries and re
   const page = async (before: unknown) => {
     const result = await invokeOperation(
       registry,
-      'neo.ask.history',
+      'neo.matter.history',
       { projectId: 'a', before },
       {
         source: 'rpc',
@@ -107,16 +107,21 @@ test('history pages preserve same-time ordering, project scope, summaries and re
     );
     expect(result.kind).toBe('completed');
     if (result.kind !== 'completed') throw new Error(result.message);
-    return result.value as { entries: NonNullable<NeoSnapshot['todoAsks']>; nextCursor: unknown };
+    return result.value as {
+      entries: { matter: { id: string; projectId: string }; summary?: unknown }[];
+      nextCursor: unknown;
+    };
   };
   const older = await page({ updatedAt: 1000, id: 'done-22' });
   expect(older.entries).toHaveLength(20);
-  expect(older.entries.map((entry) => entry.ask.id)).toEqual(
+  expect(older.entries.map((entry) => entry.matter.id)).toEqual(
     Array.from({ length: 20 }, (_, i) => `done-${String(21 - i).padStart(2, '0')}`)
   );
-  expect(older.entries.every((entry) => !!entry.summary && entry.ask.projectId === 'a')).toBe(true);
+  expect(older.entries.every((entry) => !!entry.summary && entry.matter.projectId === 'a')).toBe(
+    true
+  );
   const last = await page(older.nextCursor);
-  expect(last.entries.map((entry) => entry.ask.id)).toEqual(['done-01', 'done-00']);
+  expect(last.entries.map((entry) => entry.matter.id)).toEqual(['done-01', 'done-00']);
   expect(last.nextCursor).toBeNull();
 });
 

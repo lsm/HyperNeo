@@ -12,7 +12,6 @@ import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import {
   defineOperation,
-  defineRpcAlias,
   isAgentSessionCaller,
   type OperationCaller,
 } from '../operations/registry.ts';
@@ -681,89 +680,50 @@ export function createNeoMatterRecordOperations(
     caller: OperationCaller
   ) => Promise<LegacyMatterReceipt | Rejection>;
 
-  const [legacyPropose, legacyOutcome, legacyTopic, legacySettle, merge] = [
-    defineRpcAlias({
-      name: 'neo.ask.propose',
-      description: neoToolDescription('neo.ask.propose'),
-      inputSchema: Open,
-      resultSchema: LegacyMatterResult,
-      policy: {
-        safetyClass: 'mutate',
-        roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
-      },
-      execute: async (input, caller) => present(await open(input, caller)),
-    }),
-    defineRpcAlias({
-      name: 'neo.ask.outcome',
-      description: neoToolDescription('neo.ask.outcome'),
-      inputSchema: Outcome,
-      resultSchema: LegacyMatterResult,
-      policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: async (input, caller) => present(recordOutcome(input, caller)),
-    }),
-    defineRpcAlias({
-      name: 'neo.ask.topic',
-      description: neoToolDescription('neo.ask.topic'),
-      inputSchema: TopicInput,
-      resultSchema: LegacyMatterResult,
-      policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: async (input, caller) => present(setTopic(input, caller)),
-    }),
-    defineRpcAlias({
-      name: 'neo.ask.settle',
-      description: neoToolDescription('neo.ask.settle'),
-      inputSchema: Settle,
-      resultSchema: LegacyMatterResult,
-      policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: async ({ askId, ...input }, caller) =>
-        present(await settle({ ...input, matterId: askId }, caller)),
-    }),
-    defineOperation({
-      name: 'neo.topic.merge',
-      description: neoToolDescription('neo.topic.merge'),
-      inputSchema: TopicMerge,
-      resultSchema: TopicMerged,
-      policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: async (input, caller) => mergeTopic(input, caller),
-    }),
-  ] as const;
+  const merge = defineOperation({
+    name: 'neo.topic.merge',
+    description: neoToolDescription('neo.topic.merge'),
+    inputSchema: TopicMerge,
+    resultSchema: TopicMerged,
+    policy: { safetyClass: 'mutate', roles: ['neo'] },
+    execute: async (input, caller) => mergeTopic(input, caller),
+  });
   return [
-    legacyPropose,
     defineOperation({
       name: 'neo.matter.propose',
       description: neoToolDescription('neo.matter.propose'),
       inputSchema: Open,
       resultSchema: matterSchema(LegacyMatterResult),
-      policy: legacyPropose.policy,
+      policy: {
+        safetyClass: 'mutate',
+        roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
+      },
       execute: async (input, caller) => toMatter(await present(await open(input, caller))),
     }),
-    legacyOutcome,
     defineOperation({
       name: 'neo.matter.outcome',
       description: neoToolDescription('neo.matter.outcome'),
       inputSchema: Outcome.omit({ askId: true }).extend({ matterId: Text }),
       resultSchema: matterSchema(LegacyMatterResult),
-      policy: legacyOutcome.policy,
+      policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async ({ matterId, ...input }, caller) =>
         toMatter(await present(await recordOutcome({ ...input, askId: matterId }, caller))),
     }),
-    legacyTopic,
     defineOperation({
       name: 'neo.matter.topic',
       description: neoToolDescription('neo.matter.topic'),
       inputSchema: TopicInput.omit({ askId: true }).extend({ matterId: Text }),
       resultSchema: matterSchema(LegacyMatterResult),
-      policy: legacyTopic.policy,
+      policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async ({ matterId, ...input }, caller) =>
         toMatter(await present(await setTopic({ ...input, askId: matterId }, caller))),
     }),
-    legacySettle,
     defineOperation({
       name: 'neo.matter.settle',
       description: neoToolDescription('neo.matter.settle'),
       inputSchema: Settle.omit({ askId: true }).extend({ matterId: Text }),
       resultSchema: matterSchema(LegacyMatterResult),
-      policy: legacySettle.policy,
+      policy: { safetyClass: 'mutate', roles: ['neo'] },
       execute: async (input, caller) => toMatter(await present(await settle(input, caller))),
     }),
     merge,

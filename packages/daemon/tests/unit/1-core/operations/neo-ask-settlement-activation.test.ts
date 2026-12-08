@@ -11,7 +11,7 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 type Receipt =
   | { ok: false; reason: string }
-  | { ok: true; ask: NeoAsk; todos: NeoTodo[]; records?: string[] };
+  | { ok: true; matter: NeoAsk; todos: NeoTodo[]; records?: string[] };
 describe('activated ask settlement', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
@@ -102,9 +102,9 @@ describe('activated ask settlement', () => {
   };
   const settle = (status: 'done' | 'dropped' = 'dropped') =>
     ops
-      .find((op) => op.name === 'neo.ask.settle')!
+      .find((op) => op.name === 'neo.matter.settle')!
       .execute(
-        { askId: 'ask', status, outcome: 'Explicitly ended' },
+        { matterId: 'ask', status, outcome: 'Explicitly ended' },
         { source: 'rpc', principal: 'local' }
       ) as Promise<Receipt>;
   const snapshot = () => ({
@@ -129,7 +129,7 @@ describe('activated ask settlement', () => {
     );
   const reopen = () =>
     ops
-      .find((op) => op.name === 'neo.ask.propose')!
+      .find((op) => op.name === 'neo.matter.propose')!
       .execute(
         { title: 'Work', request: 'Keep work', sourcePlan: null, todos: [] },
         { source: 'mcp', role: 'neo', sessionId: 'neo' }
@@ -169,9 +169,9 @@ describe('activated ask settlement', () => {
       question();
       const before = snapshot();
       const result = await ops
-        .find((op) => op.name === 'neo.ask.settle')!
+        .find((op) => op.name === 'neo.matter.settle')!
         .execute(
-          { askId: 'ask', status: 'done', outcome: 'Too soon' },
+          { matterId: 'ask', status: 'done', outcome: 'Too soon' },
           { source, principal: 'local', role: 'neo', sessionId: 'neo' }
         );
       expect(result).toMatchObject({
@@ -194,7 +194,7 @@ describe('activated ask settlement', () => {
     expect(effects).toEqual([]);
     expect(await settle('dropped')).toMatchObject({
       ok: true,
-      ask: { status: 'dropped' },
+      matter: { status: 'dropped' },
       todos: [{ state: 'removed', reason: null }],
     });
   });
@@ -207,7 +207,7 @@ describe('activated ask settlement', () => {
           payload: string;
         }[]
       ).map((row) => JSON.parse(row.payload));
-    expect(await settle('dropped')).toMatchObject({ ok: true, ask: { status: 'dropped' } });
+    expect(await settle('dropped')).toMatchObject({ ok: true, matter: { status: 'dropped' } });
     expect(replies()).toEqual([
       {
         todoId: 'first',
@@ -240,7 +240,7 @@ describe('activated ask settlement', () => {
           payload: string;
         }[]
       ).map((row) => JSON.parse(row.payload));
-    expect(await settle('dropped')).toMatchObject({ ok: true, ask: { status: 'dropped' } });
+    expect(await settle('dropped')).toMatchObject({ ok: true, matter: { status: 'dropped' } });
     expect(replies()).toEqual([
       {
         todoId: 'request',
@@ -392,7 +392,7 @@ describe('activated ask settlement', () => {
       card = store.getQuestion('child-card');
     expect(await reopen()).toMatchObject({
       ok: true,
-      ask: { status: 'open' },
+      matter: { status: 'open' },
       todos: [{ id: 'child-work', report: child!.report }],
     });
     expect(store.getTodo('child-work')).toEqual(child);
@@ -405,7 +405,7 @@ describe('activated ask settlement', () => {
   test('reopening a historical parent retains its own work', async () => {
     historicalChild();
     seed('root-late');
-    expect(await reopen()).toMatchObject({ ok: true, ask: { status: 'open' } });
+    expect(await reopen()).toMatchObject({ ok: true, matter: { status: 'open' } });
     expect(store.getTodo('root-late')!.state).toBe('doing');
     expect(effects).toEqual([]);
   });

@@ -32,7 +32,7 @@ try{
    const todo=store.addTodo(`${askId}-${i}`,askId,{title:i===0?'Unfinished step':`Completed step ${i}`,doneWhen:'Observed synthetic result',check:null,instruction:null,named:null},now+i);
    if(i>0)store.updateTodo(todo,{state:'done',report:'Synthetic completed report',evidence:'Observed fixture only'},now+i);
   }
-  const entry=await hub.request<{ok:boolean;entry:{doneCount:number}}>('operation.invoke',{name:'neo.ask.read',input:{askId}});assert(entry.ok&&entry.entry.doneCount===count);
+  const entry=await hub.request<{ok:boolean;entry:{doneCount:number}}>('operation.invoke',{name:'neo.matter.read',input:{matterId: askId}});assert(entry.ok&&entry.entry.doneCount===count);
  }
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));
  front=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request,server){

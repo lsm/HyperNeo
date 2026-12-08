@@ -63,7 +63,7 @@ try {
   const detail = await agent('neo.todo.read', { todoId: ids[3] });
   assert.equal(detail.todo.instruction, instruction(3)); assert.equal(detail.todo.report, report(3));
   assert.deepEqual(others(detail, 3), []);
-  const human = await invokeOperation(registry, 'neo.ask.read', { askId: opened.matter.id }, { source: 'rpc', principal: LOCAL_RPC_PRINCIPAL });
+  const human = await invokeOperation(registry, 'neo.matter.read', { matterId: opened.matter.id }, { source: 'rpc', principal: LOCAL_RPC_PRINCIPAL });
   assert.equal(human.kind, 'completed');
   const card = (human as { value: { entry: { state: string; questions: { state: string }[]; todos: { id: string; instruction: string | null; statusCodes?: { code: string }[] }[] } } }).value;
   assert.equal(card.entry.state, 'doing');

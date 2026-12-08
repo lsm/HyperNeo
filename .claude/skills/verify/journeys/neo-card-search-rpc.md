@@ -5,19 +5,20 @@ daemon. No provider turn, model mock, real credential or external HTTP is
 needed.
 
 Seed asks, a todo and an answered question through the production tables so
-the migration triggers index them, then call `neo.ask.search` over the
+the migration triggers index them, then call `neo.matter.search` over the
 WebSocket operations door as a local caller. Title matches must rank above
 report text, todo and question rows must come back with their pointer ids,
 the matched field and a snippet, answers must surface through the question
 pointer, and cursor paging must end with a null cursor.
 
-The helper also inserts a standalone card, answers it, and observes the indexed
-answer. The legacy RPC excludes that card from paginated trigram results and
-short-literal results. The matter RPC includes it in both paths, pages over it,
-and returns only its question pointer. `neo.question.get` reads its answer.
-The new matter reader maps nested todo and question identifiers and the old
-reader still returns the original shape. Inserts with no owner, both kinds of owner, or a todo
-on a standalone card must fail. The reproduction fails on the old schema
+The helper requires all eight retired operation names to return an unknown
+operation error over RPC. It inserts a standalone card, answers it and checks
+that search finds its answer and returns only its question pointer. The matter
+reader maps nested todo and question identifiers. The paired relay can read
+and page matter history, and search remains local. `neo.question.get` reads
+the standalone card's answer. The completed-todo operation returns a finished
+step and dropping a matter records the outcome on reread. Inserts with no owner,
+both kinds of owner, or a todo on a standalone card must fail. The reproduction fails on the old schema
 because the standalone owner column is missing.
 
 During the searches, preparing card-index SQL on the main connection throws:

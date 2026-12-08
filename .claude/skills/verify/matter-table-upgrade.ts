@@ -94,10 +94,7 @@ if (process.argv[2] === '--phase') {
     assert.deepEqual(db.prepare("SELECT id, source FROM neo_card_search_content WHERE entity_id = 'matter'").get()?.source, 'ask');
     db.exec("INSERT INTO neo_card_search_fts(neo_card_search_fts, rank) VALUES ('integrity-check', 1)");
 
-    const legacy = await call('neo.ask.read', { askId: 'matter' });
     const matter = await call('neo.matter.read', { matterId: 'matter' });
-    assert.equal(legacy.entry.ask.id, 'matter');
-    assert.equal(legacy.entry.todos[0].askId, 'matter');
     assert.equal(matter.entry.matter.id, 'matter');
     assert.equal(matter.entry.todos[0].matterId, 'matter');
     assert.equal(matter.entry.questions[0].id, 'attached');
@@ -108,7 +105,7 @@ if (process.argv[2] === '--phase') {
         (hit: { matterId?: string }) => hit.matterId
       );
     assert.deepEqual(await query(phase === 'restart' ? 'garden' : 'orchard'), ['matter']);
-    observed.read = { legacy, matter, question };
+    observed.read = { matter, question };
 
     if (phase === 'upgrade') {
       assert(scheduler, 'the daemon registered the reminder scheduler');

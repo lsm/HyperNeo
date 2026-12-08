@@ -44,23 +44,23 @@ try {
   db.prepare = ((sql: string) => { if (/\bFROM neo_(asks|todos|questions|todo_sessions)\b/i.test(sql)) mainQueries.push(sql); return prepare(sql); }) as typeof db.prepare;
   const snapshot = await rpc('neo.snapshot', {});
   assert(!snapshot.todoAsks.some((entry: any) => entry.ask.id === 'a0'), 'target must really be outside snapshot window');
-  const target = await rpc('neo.ask.read', { askId: 'a0' });
+  const target = await rpc('neo.matter.read', { matterId: 'a0' });
   Object.assign(report, { snapshotCount: snapshot.todoAsks.length, target, mainQueries });
   assert.equal(target.ok, true);
-  assert.equal(target.entry.ask.id, 'a0');
+  assert.equal(target.entry.matter.id, 'a0');
   assert.equal(target.entry.todos[0].id, 't0');
   assert.equal(target.entry.todos[0].report, 'Exact failure evidence');
   assert.equal(target.entry.questions[0].id, 'q0');
   for (const child of [{ todoId: 't0' }, { questionId: 'q0' }]) {
-    const parent = await rpc('neo.ask.read', child);
-    assert.equal(parent.entry.ask.id, 'a0');
+    const parent = await rpc('neo.matter.read', child);
+    assert.equal(parent.entry.matter.id, 'a0');
   }
-  const gone = await rpc('neo.ask.read', { askId: 'missing' });
+  const gone = await rpc('neo.matter.read', { matterId: 'missing' });
   assert.equal(gone.ok, false);
   assert(gone.reason.startsWith('not_found:'));
   assert.equal(mainQueries.length, 0);
   report.verified = true;
-  console.log(JSON.stringify({ verified: true, snapshotCount: snapshot.todoAsks.length, readAsk: target.entry.ask.id, mainQueries: mainQueries.length }));
+  console.log(JSON.stringify({ verified: true, snapshotCount: snapshot.todoAsks.length, readAsk: target.entry.matter.id, mainQueries: mainQueries.length }));
 } finally {
   socket.close(); await app.cleanup();
   writeFileSync(join(run, 'evidence/notification-ask-read.json'), JSON.stringify(report, null, 2));

@@ -87,7 +87,7 @@ try {
   assert.equal(reported.ok, true, JSON.stringify(reported));
   socket = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { socket!.onopen = () => done(); socket!.onerror = () => fail(new Error('WebSocket failed')); });
-  const card = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.ask.read', { askId: 'synthetic-ask' });
+  const card = await rpc<{ ok: boolean; entry: NeoAskEntry }>('neo.matter.read', { matterId: 'synthetic-ask' });
   assert(card.ok);
   const visible = card.entry.todos.find(todo => todo.id === internal.id)!;
   assert.equal(visible.evidence, null, 'The completed card must not repeat the internal completion proof');

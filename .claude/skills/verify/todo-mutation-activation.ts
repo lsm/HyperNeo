@@ -35,7 +35,7 @@ type Result = {ok:false;reason:string}|{ok:true;todo:NeoTodo;todos:NeoTodo[];rec
 const commit = ({kind,...input}:{kind:string;[key:string]:unknown}) => hub.request<Result>('operation.invoke',{name:`neo.todo.${kind}`,input});
 let notices=0;
 const off=hub.onEvent('neo.changed',()=>{notices++;});
-const visible = () => hub.request<{ok:true;entry:{todos:NeoTodo[];questions:{id:string;state:string}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
+const visible = () => hub.request<{ok:true;entry:{todos:NeoTodo[];questions:{id:string;state:string}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const result:Record<string,unknown> = {mutationRpcActivated:true};
 try {
   await app.spaceRuntimeService.ready(); await app.jobProcessor.stop(); await transport.connect();

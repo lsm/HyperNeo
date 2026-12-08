@@ -41,10 +41,10 @@ if (phase) {
       await transport.initialize();
       const evidence: Record<string, unknown> = { phase, port: app.server.port };
       for (const query of ['构建版', '构建']) {
-        const cards = await hub.request<{ ok: boolean; results: { askId: string }[] }>('operation.invoke', { name: 'neo.ask.search', input: { query } });
+        const cards = await hub.request<{ ok: boolean; results: { matterId: string }[] }>('operation.invoke', { name: 'neo.matter.search', input: { query } });
         const messages = await hub.request<{ results: { messageId: string }[] }>('message.search', { query });
         assert.equal(cards.ok, true);
-        assert.deepEqual(cards.results.map((row) => row.askId), ['old-cjk']);
+        assert.deepEqual(cards.results.map((row) => row.matterId), ['old-cjk']);
         assert.deepEqual(messages.results.map((row) => row.messageId), ['old-cjk-message']);
         evidence[query] = { cards, messages };
       }

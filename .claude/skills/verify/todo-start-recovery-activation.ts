@@ -45,7 +45,7 @@ let admission=false,mainSql=0,held=false,watchTables=false,recoveryWrites=0;
 const tables:string[]=[],effects:string[]=[],notes:string[]=[],warnings:string[]=[],calls:string[]=[];
 db.prepare=((sql:string)=>{if(admission && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql)) mainSql++; return prepare(sql);}) as typeof db.prepare;
 app.db.gateway.onChanges=changes=>{if(watchTables) tables.push(...changes.map(change=>change.table)); replay(changes);};
-const visible=()=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
+const visible=()=>hub.request<{ok:true;entry:{todos:NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const ref = { adapter: 'hyperneo', id: 'recovered-worker' };
 const place = { machine: 'synthetic', name: 'Fixture', folder: join(run, 'workspace') };
 const work = { ref, place, title: 'Recovered worker', status: 'running', lastActivityAt: 4 };
