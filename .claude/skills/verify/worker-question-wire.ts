@@ -20,32 +20,51 @@ mkdirSync(join(run, 'evidence'), { recursive: true });
 mkdirSync(join(run, 'bin'), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
-let modelTurns = 0;
+const workerTool = 'mcp__hyperneo-operations__report';
+const sdkProgress = 'Synthetic SDK report completed.';
+const doorProgress = 'Synthetic progress is ready to review.';
+let sender: string;
+let sentFromSdk = false;
+let sdkAcknowledged = false;
 const coordinatorBodies: string[] = [];
 let requests = 0;
 const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (new URL(request.url).pathname !== '/v1/messages') return Response.json({ data: [], has_more: false });
   const body = await request.json();
   writeFileSync(join(run, `evidence/model-${++requests}.json`), JSON.stringify(body, null, 2));
-  if (body.tools?.some((tool: { name: string }) => tool.name === 'mcp__hyperneo-operations__invoke')) { modelTurns++; coordinatorBodies.push(JSON.stringify(body)); }
+  const tools = body.tools ?? [];
+  const worker = tools.some((tool: { name: string }) => tool.name === workerTool);
+  const send = worker && !sentFromSdk;
+  if (send) sentFromSdk = true;
+  if (worker && JSON.stringify(body.messages).includes('Report received.')) sdkAcknowledged = true;
+  if (!worker && tools.some((tool: { name: string }) => tool.name === 'mcp__hyperneo-operations__invoke'))
+    coordinatorBodies.push(JSON.stringify(body));
   const start = { id: `msg_${requests}`, type: 'message', role: 'assistant', content: [], model: 'claude-sonnet-4-6', stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 0 } };
   const events = [
     ['message_start', { type: 'message_start', message: start }],
-    ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
-    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Synthetic blocker triage.' } }],
+    ['content_block_start', { type: 'content_block_start', index: 0, content_block: send
+      ? { type: 'tool_use', id: 'toolu_synthetic_report', name: workerTool, input: {} }
+      : { type: 'text', text: '' } }],
+    ['content_block_delta', { type: 'content_block_delta', index: 0, delta: send
+      ? { type: 'input_json_delta', partial_json: JSON.stringify({ kind: 'done', text: sdkProgress }) }
+      : { type: 'text_delta', text: 'Synthetic report triage.' } }],
     ['content_block_stop', { type: 'content_block_stop', index: 0 }],
-    ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } }],
+    ['message_delta', { type: 'message_delta', delta: { stop_reason: send ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } }],
     ['message_stop', { type: 'message_stop' }],
   ];
-  return new Response(events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''), { headers: { authorization: `Bearer ${readLocalCredential()}`, 'content-type': 'text/event-stream' } });
+  return new Response(events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
 } });
 process.env.HYPERNEO_USE_DEV_PROXY = '1';
 process.env.VERIFY_MOCK_PORT = String(model.port);
 const build = QueryOptionsBuilder.prototype.build;
 QueryOptionsBuilder.prototype.build = async function (...args) {
-  return { ...await build.apply(this, args), sandbox: { enabled: false } };
+  const options = await build.apply(this, args);
+  return { ...options, env: { ...options.env, ENABLE_TOOL_SEARCH: 'false' }, sandbox: { enabled: false } };
 };
-const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') });
+const config = {
+  ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
+  disableWorktrees: true,
+};
 const app = await createDaemonApp({ config, verbose: false });
 const receipts: unknown[] = [];
 async function rpc(name: string, input: unknown) {
@@ -68,7 +87,7 @@ async function workerSend(input: unknown) {
       });
     });
     call.on('error', reject);
-    call.end(JSON.stringify({ sender: 'synthetic-worker', name: 'message.send', input }));
+    call.end(JSON.stringify({ sender, name: 'message.send', input }));
   });
   receipts.push({ name: 'session-door:message.send', result });
   assert.equal(result.kind, 'completed', JSON.stringify(result));
@@ -83,18 +102,25 @@ try {
   const root = (await rpc('neo.open', {})).sessionId;
   assert(root);
   const db = app.db.getDatabase();
-  for (const id of ['synthetic-worker'])
-    db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, ?, ?, '2026-10-25T00:00:00Z', '2026-10-25T00:00:00Z', 'active', '{}', '{}')`).run(id, id, join(run, 'workspace'));
+  const workspace = join(run, 'workspace');
+  mkdirSync(workspace);
+  sender = (await rpc('rpc:session.create', {
+    title: 'Synthetic worker',
+    workspacePath: workspace,
+    worktreeMode: 'direct',
+    config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
+  })).sessionId;
+  assert(sender);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   store.openMatter({ id: 'synthetic-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: 1 });
-  const ref = { adapter: 'hyperneo', id: 'synthetic-worker' };
-  const todo = store.addTodo('synthetic-todo', 'synthetic-ask', { title: 'Build', doneWhen: 'Built', instruction: 'Stay quiet. No routine progress pings.', check: null, named: null }, 1);
+  const ref = { adapter: 'hyperneo', id: sender };
+  const todo = store.addTodo('synthetic-todo', 'synthetic-ask', { title: 'Build', approvedAt: 1, doneWhen: 'Built', instruction: 'Stay quiet. No routine progress pings.', check: null, named: null }, 1);
   sessions.create(todo.id, { verb: 'start', adapter: 'hyperneo', place: { machine: 'test', name: 'Synthetic' } });
   sessions.recordRef(todo.id, ref, 2);
   store.updateTodo(todo, { state: 'doing', startedAt: 2 }, 2);
-  const input = { to: root, from: 'session:synthetic-worker', kind: 'blocked', text: 'Original worker blocker', question: { todoId: todo.id, title: 'Choose a destination', options: ['Staging', 'Production'], language: 'en' } };
-  const done = { to: root, kind: 'done', text: 'Synthetic progress is ready to review.' };
+  const input = { to: root, from: 'session:untrusted', kind: 'blocked', text: 'Original worker blocker', question: { todoId: todo.id, title: 'Choose a destination', options: ['Staging', 'Production'], language: 'en' } };
+  const done = { to: root, kind: 'done', text: doorProgress };
   const progress = await workerSend(done);
   const wakes = () => app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': root });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
@@ -103,6 +129,16 @@ try {
   assert.equal(progress.kind, 'accepted');
   assert.equal(wakes().length, 0, 'a done report must wait for the attention round');
   assert.deepEqual(await workerSend(done), progress);
+
+  app.jobProcessor.start();
+  await rpc('rpc:message.send', { sessionId: sender, content: 'Emit the synthetic report.' });
+  const result = db.prepare("SELECT 1 FROM sdk_messages WHERE session_id = ? AND message_type = 'result'");
+  const workerDeadline = Date.now() + 45_000;
+  while (!result.get(sender) && Date.now() < workerDeadline) await Bun.sleep(50);
+  await app.jobProcessor.stop();
+  assert(result.get(sender), 'worker SDK turn completed');
+  assert(sentFromSdk && sdkAcknowledged, 'typed SDK report tool returned an acknowledgment');
+  assert.equal(wakes().length, 0, 'SDK done report must also wait for the attention round');
 
   const first = await workerSend(input);
   assert.equal(first.kind, 'accepted');
@@ -118,19 +154,37 @@ try {
   const wake = wakes()[0];
   app.jobProcessor.start();
   const deadline = Date.now() + 45_000;
-  while ((modelTurns === 0 || app.db.getJobQueueRepo().getJob(wake.id)?.status !== 'completed') && Date.now() < deadline)
+  while ((coordinatorBodies.length === 0 || app.db.getJobQueueRepo().getJob(wake.id)?.status !== 'completed') && Date.now() < deadline)
     await Bun.sleep(50);
   await app.jobProcessor.stop();
-  assert.equal(modelTurns, 1);
+  assert.equal(coordinatorBodies.length, 1);
   assert.equal(app.db.getJobQueueRepo().getJob(wake.id)?.status, 'completed');
-  for (const expected of ['Neo attention round', input.question.title, done.text, 'neo.question.ask with kind relay'])
+  for (const expected of [
+    'Neo attention round', input.question.title, done.text, sdkProgress, input.text,
+    'neo.question.ask with kind relay', sender,
+  ])
     assert(coordinatorBodies[0].includes(expected), expected);
+  assert(!coordinatorBodies[0].includes('session:untrusted'));
   assert.deepEqual(await workerSend(input), first);
   assert.equal(wakes().length, 0);
+  const nextQuestion = {
+    ...input,
+    text: 'A second decision is needed.',
+    question: { ...input.question, title: 'Choose a region' },
+  };
+  const next = await workerSend(nextQuestion);
+  assert.equal(next.kind, 'accepted');
+  assert.equal(wakes().length, 1);
+  app.db.getJobQueueRepo().markDead(wakes()[0].id, 'Synthetic undelivered round');
+  const replacement = await workerSend(nextQuestion);
+  assert.equal(replacement.kind, 'accepted');
+  assert.notDeepEqual(replacement, next);
+  assert.deepEqual(await workerSend(nextQuestion), replacement);
+  assert.equal(wakes().length, 1);
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
-    receipts, modelTurns, consumedRound: wake.id, daemonPort: app.server.port, modelPort: model.port,
+    receipts, modelTurns: coordinatorBodies.length, sdkAcknowledged, consumedRound: wake.id, replacement, daemonPort: app.server.port, modelPort: model.port,
   }, null, 2));
-  console.log('PASS: two worker receipts and timeline rows, one SDK round, no human card');
+  console.log('PASS: door receipts and worker SDK acknowledgment, one Neo SDK round, no human card');
 } finally {
   await app.cleanup();
   model.stop(true);

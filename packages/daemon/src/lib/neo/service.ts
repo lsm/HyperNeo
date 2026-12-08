@@ -39,7 +39,6 @@ import {
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../storage/repositories/global-settings-writes.ts';
 import {
-  findWorkerReportReceipt,
   neoWakeQueueWrite,
   readHeldNeoNotes,
 } from '../../storage/repositories/neo-wake-queue-repository.ts';
@@ -63,8 +62,6 @@ import {
   type SessionReportHandler,
   type SendMessageResultSchema,
 } from '../messaging/message-send.ts';
-import { enqueueMailboxEntry } from '../mailbox/enqueue.ts';
-import { wrapSessionContent } from '../messaging/session-envelope.ts';
 import { publishDroppedWork } from './dropped-work.ts';
 import { wakeStalledAsks } from './stalled-asks.ts';
 import { neoDerivedId } from './derived-id.ts';
@@ -73,6 +70,7 @@ import {
   NEO_REQUEST_REPLY,
   type NeoRequestReply,
   neoRequestAskId,
+  neoRequestTodoId,
   recordNeoRequestTodo,
 } from './request-todo.ts';
 import { decideRequestReplyOutcome } from './request-reply-outcome.ts';
@@ -169,7 +167,7 @@ import { neoTurnEffects } from './attention/turn-beat.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
-import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
+import { createNeoAttention, holdNeoWorkerReport, neoAttentionDelivery } from './attention/tell.ts';
 import {
   decidePlanCheck,
   neoAskPlanGap,
@@ -1474,7 +1472,7 @@ export class NeoService {
         const sender = sessionSender(origin);
         if (
           !sender ||
-          !['question', 'blocked'].includes(input.kind ?? '') ||
+          !input.kind ||
           this.repo.getBindingBySession(input.sessionId)?.kind !== 'neo'
         )
           return { reason: null };
@@ -1499,63 +1497,70 @@ export class NeoService {
             : content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n'));
         const files = input.handoff?.files ?? [];
         const jobs = this.db.getJobQueueRepo();
+        const now = Date.now();
+        const prepared =
+          input.handoff && typeof content !== 'string'
+            ? (content.find((block) => block.type === 'text')?.text ?? text)
+            : text;
         let receipt: z.infer<typeof SendMessageResultSchema> | null = null;
-        const wake = (incident: string, note: string, ask?: string) => {
-          if (files.length) note += `\n${JSON.stringify({ handoffFiles: files })}`;
-          const { key, receipt: prior } = findWorkerReportReceipt(
-            jobs,
-            input.sessionId,
-            incident,
-            !!input.question,
-            Date.now()
-          );
-          const submit = () =>
-            prior ??
-            jobs.commitSubmissionReceipt(key, key, () => {
-              const messageId = neoDerivedId(key);
-              const outcome = enqueueMailboxEntry(
-                jobs,
-                createMailboxEntry({
-                  to: { kind: 'session', sessionId: input.sessionId },
-                  origin,
-                  messageUuid: messageId,
-                  message: {
-                    type: 'user',
-                    parent_tool_use_id: null,
-                    inputKind: 'task',
-                    workerReportKind: input.kind,
-                    message: {
-                      content: wrapSessionContent(
-                        media.length
-                          ? [{ type: 'text', text: note || 'Worker report' }, ...media]
-                          : note,
-                        { sessionId: sender, name: null, ask }
-                      ) as MailboxMessageContent,
-                    },
-                  },
-                })
-              );
-              if (outcome.kind === 'rejected') throw new Error(outcome.reason);
-              return {
-                kind: 'accepted' as const,
-                mailboxId: outcome.id,
-                messageId,
-                ...(files.length ? { files } : {}),
-              };
-            });
+        let urgent = false;
+        const hold = (
+          incident: string,
+          subject: { type: string; id: string },
+          note: string,
+          ask?: string
+        ) => {
+          const submit = () => {
+            const held = holdNeoWorkerReport(
+              jobs,
+              {
+                kind: 'worker.report',
+                subject,
+                since: now,
+                facts: { kind: input.kind, text: note },
+              },
+              {
+                sessionId: input.sessionId,
+                origin,
+                sender,
+                ask,
+                incident,
+                keepConsumed: !!input.question,
+                media,
+                files,
+              }
+            );
+            urgent = held.urgent;
+            return held.receipt;
+          };
           receipt = retry
             ? jobs.commitSubmissionReceipt(retry.key, retry.fingerprint, submit)
             : submit();
         };
+        const finish = async () => {
+          if (urgent && !this.disposed) await this.attentionRound.trigger('p1');
+          return receipt;
+        };
         if (!input.question) {
+          const requestKind = input.kind === 'question' || input.kind === 'blocked';
           const incident = neoDerivedId(
-            JSON.stringify([origin, input.sessionId, text, media, files.map((f) => f.sha256)])
+            JSON.stringify([
+              origin,
+              input.sessionId,
+              text,
+              media,
+              files.map((file) => file.sha256),
+              ...(!requestKind
+                ? [input.kind, input.remaining ?? null, input.idempotencyKey ?? null]
+                : []),
+            ])
           );
-          const request = !this.todoSessions.doingTodoOn(
+          const assigned = this.todoSessions.doingTodoOn(
             sessionWorkerRef(sender, !!this.db.getSession(sender)),
             null,
             ['todo', 'doing', 'blocked']
           );
+          const request = requestKind && !assigned;
           const closed = request ? closedNeoRequest(this.todos, incident) : null;
           if (closed)
             return {
@@ -1563,11 +1568,11 @@ export class NeoService {
               reason: `request_closed: Neo already closed this request (todo ${closed}). Send a new request if something changed.`,
             };
           this.todos.inTransaction(() => {
-            wake(
+            const todoId = assigned?.id ?? (request ? neoRequestTodoId(incident) : null);
+            hold(
               incident,
-              input.handoff && typeof content !== 'string'
-                ? (content.find((b) => b.type === 'text')?.text ?? text)
-                : text,
+              todoId ? { type: 'todo', id: todoId } : { type: 'worker', id: sender },
+              prepared,
               request ? neoRequestAskId(incident) : undefined
             );
             const sent = receipt as z.infer<typeof SendMessageResultSchema> | null;
@@ -1581,7 +1586,7 @@ export class NeoService {
                 now: Date.now(),
               });
           });
-          return receipt;
+          return finish();
         }
         const todo = this.todos.getTodo(input.question.todoId);
         if (!todo || this.todos.getMatter(todo.askId)?.sessionId !== input.sessionId)
@@ -1611,15 +1616,14 @@ export class NeoService {
                 })
             );
           },
-          (staged, question, reportId) =>
-            wake(
-              reportId,
-              question.action
-                ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card records the decision. Leave any execution to the human.`
-                : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`
-            )
+          (staged, question, reportId) => {
+            const guidance = question.action
+              ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card records the decision. Leave any execution to the human.`
+              : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`;
+            hold(reportId, { type: 'todo', id: staged.id }, [guidance, prepared].join('\n\n'));
+          }
         );
-        return result.ok ? receipt : { kind: 'rejected', reason: result.reason };
+        return result.ok ? finish() : { kind: 'rejected', reason: result.reason };
       },
       ['receipt', 'input', 'origin', 'retry'],
       'receipt'
