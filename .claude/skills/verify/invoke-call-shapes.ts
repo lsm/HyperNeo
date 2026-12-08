@@ -46,9 +46,9 @@ const hub = new MessageHub();
 const session = AgentSession.restore(record.id, db, hub, new InternalEventBus(), async () => null,
   undefined, undefined, { autoReplayPendingMessages: false })!;
 session.setOperationRegistryProvider(() => registry);
-const roleClients = new Map<ReturnType<typeof session.getOperationMcpServer>, Client>();
+const roleClients = new Map<Awaited<ReturnType<typeof session.getOperationMcpServer>>, Client>();
 async function observeRole() {
-  const attached = session.getOperationMcpServer();
+  const attached = await session.getOperationMcpServer();
   let reader = roleClients.get(attached);
   if (!reader) {
     reader = new Client({ name: 'role-transition-proof', version: '1' });

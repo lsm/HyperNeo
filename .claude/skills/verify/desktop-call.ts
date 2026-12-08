@@ -424,7 +424,7 @@ try {
   assert.deepEqual(Object.keys(options.mcpServers ?? {}), ['desktop']);
   assert(options.systemPrompt && typeof options.systemPrompt === 'object');
   assert.equal(options.systemPrompt.type, 'custom');
-  const [registrySource, resolveCaller, recordRefusal] = templated.getOperationMcpRegistration();
+  const [registrySource, resolveCaller, recordRefusal] = await templated.getOperationMcpRegistration();
   const templateCall = createOperationMcpHandler(registrySource, resolveCaller, recordRefusal);
   for (const name of ['operations.list', 'operations.describe', 'file.reference.read']) {
     const denied = await templateCall({ name, input: {} });
@@ -452,7 +452,7 @@ try {
   assert.equal(requests.length, 1);
   setScope([{ bundleId, name: 'Calculator', seen: 'all' }]);
   sql.prepare('UPDATE neo_todos SET approved_at = ? WHERE id = ?').run(now, added.todo.id);
-  const { instance } = templated.getOperationMcpServer();
+  const { instance } = await templated.getOperationMcpServer();
   const report = (instance as unknown as {
     _registeredTools: { report: { handler: ReturnType<typeof createOperationMcpHandler> } };
   })._registeredTools.report.handler;
@@ -484,7 +484,7 @@ try {
   sql.prepare("INSERT INTO neo_matters(id,session_id,title,request,status,desktop_apps,created_at,updated_at) VALUES('ask','neo:fixture','Synthetic action','','open',?,?,?)").run(disclosedApps, now, now);
   sql.prepare("INSERT INTO neo_todos(id,matter_id,position,title,done_when,named,state,approved_at,desktop_apps,created_at,updated_at) VALUES('todo','ask',0,'Synthetic click','Observed',?, 'doing',?,?,?,?)").run(JSON.stringify({ desktopControl: true }), now, fixtureApps, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('todo', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: worker }));
-  const call = operationInvoke(agent.getOperationMcpServer());
+  const call = operationInvoke(await agent.getOperationMcpServer());
   const described = JSON.stringify(JSON.parse((await call({ name: 'operations.describe', input: { name: 'desktop.call' } })).content[0].text));
   const listedTools = catalog.filter(tool => described.includes(`"const":"${tool.name}"`));
   assert.equal(listedTools.length, catalog.length, described);
@@ -572,7 +572,7 @@ try {
   assert.equal(requests.length, 8);
   hostTimeout = false;
   const sibling = await app.sessionManager.createSession({ workspacePath: run, title: 'Synthetic sibling worker', config: modelConfig });
-  const siblingCall = operationInvoke(app.sessionManager.getSession(sibling)!.getOperationMcpServer());
+  const siblingCall = operationInvoke(await app.sessionManager.getSession(sibling)!.getOperationMcpServer());
   sql.prepare("INSERT INTO neo_todos(id,matter_id,position,title,done_when,named,state,approved_at,created_at,updated_at) VALUES('sibling','ask',2,'Sibling task','Observed','{}','doing',?,?,?)").run(now, now, now);
   sql.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run('sibling', JSON.stringify({ adapter: 'hyperneo' }), JSON.stringify({ adapter: 'hyperneo', id: sibling }));
   const isolated = JSON.parse((await siblingCall({ name: 'desktop.call', input })).content[0].text);
@@ -601,7 +601,7 @@ try {
 
   await agent.stateManager.setProcessing('fixture-input');
   let turn = new DesktopTurn();
-  const invokeTurn = operationInvoke(agent.getOperationMcpServer(undefined, () => turn));
+  const invokeTurn = operationInvoke(await agent.getOperationMcpServer(undefined, () => turn));
   const dispatch = async () => JSON.parse((await invokeTurn({ name: 'desktop.call', input })).content[0].text);
   holdDispatch = true;
   const inFlight = dispatch();

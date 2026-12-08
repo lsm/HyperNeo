@@ -6,8 +6,9 @@ import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation } from '../operations/registry.ts';
 import { readProcessIdentity, type ProcessIdentity } from '../runtime-process-identity.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import { desktopAllowed, readDesktopTodos, type DesktopTodoRow } from './opt-in.ts';
+import { desktopAllowed, desktopTodosRead, type DesktopTodoRow } from './opt-in.ts';
 import { desktopPidGone, desktopRecordMissing, readDesktopDriverRecord } from './stop-operation.ts';
 
 const State = z.enum(['off', 'unavailable', 'running', 'stopped', 'stop_unconfirmed']);
@@ -69,13 +70,11 @@ function recordedWorkers(dataDir: string): string[] {
   }
 }
 
-export function createDesktopStatusOperation(
-  db: Pick<Database, 'prepare'>,
-  options: DesktopStatusOptions = {}
-) {
+export function createDesktopStatusOperation(db: Database, options: DesktopStatusOptions = {}) {
+  const gateway = gatewayFor(db);
   const status = (superpipe({})('desktop.status') as PipelineAPI)
     .input(['input'])
-    .pipe((input: { worker?: string }) => readDesktopTodos(db, input.worker), 'input', 'rows')
+    .pipe((input: { worker?: string }) => gateway.run(desktopTodosRead, input), 'input', 'rows')
     .pipe(
       (input: { worker?: string }, rows: DesktopTodoRow[]) => {
         const dataDir = options.dataDir ?? getDataDir();
@@ -84,9 +83,10 @@ export function createDesktopStatusOperation(
           : [...new Set([...rows.map((row) => row.worker), ...recordedWorkers(dataDir)])];
         return Promise.all(
           workers.map(async (worker) => {
-            const own = rows.some((row) => row.worker === worker)
-              ? rows
-              : readDesktopTodos(db, worker);
+            const own =
+              input.worker || rows.some((row) => row.worker === worker)
+                ? rows
+                : await gateway.run(desktopTodosRead, { worker });
             const optIn = desktopAllowed(own, worker);
             const todo = optIn?.title ?? own.find((row) => row.worker === worker)?.title ?? null;
             return { worker, todo, state: await driverState(dataDir, worker, !!optIn, options) };

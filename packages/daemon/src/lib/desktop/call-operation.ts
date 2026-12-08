@@ -17,7 +17,7 @@ import {
   desktopAllowedRow,
   desktopApps,
   desktopConsent,
-  readDesktopTodos,
+  desktopTodosRead,
   liveDesktopTodos,
   type DesktopTodoRow,
 } from './opt-in.ts';
@@ -67,6 +67,7 @@ export function createDesktopCallOperation(
   }
 ) {
   const audit = new McpAuditLogRepository(db);
+  const gateway = gatewayFor(db);
   const call = (superpipe({})('desktop.call') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -84,9 +85,14 @@ export function createDesktopCallOperation(
       'result:outcome'
     )
     .pipe(
-      (worker: string): Facts => {
+      (worker: string) => gateway.run(desktopTodosRead, { worker, includeActive: true }),
+      'outcome',
+      'rows'
+    )
+    .pipe(
+      (worker: string, allRows: DesktopTodoRow[]): Facts => {
+        const rows = allRows.filter((row) => row.worker === worker);
         const session = options.getSession(worker);
-        const rows = readDesktopTodos(db, worker);
         const todo = desktopAllowed(rows, worker);
         const active = rows.filter((row) => row.active);
         const doing = active.filter((row) => row.doing);
@@ -102,7 +108,7 @@ export function createDesktopCallOperation(
           workDir: session?.worktree?.worktreePath ?? session?.workspacePath ?? null,
         };
       },
-      'outcome',
+      ['outcome', 'rows'],
       'facts'
     )
     .pipe(decideDesktopCall, 'facts', 'result:outcome')
@@ -116,23 +122,28 @@ export function createDesktopCallOperation(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof Input>, binding: Binding, caller: OperationCaller) =>
+      (
+        input: z.infer<typeof Input>,
+        binding: Binding,
+        caller: OperationCaller,
+        rows: DesktopTodoRow[]
+      ) =>
         dispatchAuditedDesktopCall(
           options.dataDir ?? getDataDir(),
           {
             ...binding,
-            todos: liveDesktopTodos(readDesktopTodos(db), options.getSession),
+            todos: liveDesktopTodos(rows, options.getSession),
             tool: input.tool,
             arguments: input.args,
             turn: caller.desktopTurn ?? undefined,
           },
           (entry, copyId) => {
             const row = { ...entry, agentName: caller.agentName, spaceId: caller.spaceId };
-            if (copyId) return gatewayFor(db).call(desktopClipboardWrites, 'record', row, copyId);
+            if (copyId) return gateway.call(desktopClipboardWrites, 'record', row, copyId);
             audit.createEntry(row);
           }
         ),
-      ['input', 'outcome', 'caller'],
+      ['input', 'outcome', 'caller', 'rows'],
       'reply'
     )
     .pipe(

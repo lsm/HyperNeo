@@ -23,3 +23,21 @@ Pass means the script prints `desktop status journey: PASS`:
 The helpers need only bun, so the run fits a build host without node.
 
 Not covered: a real Cua driver and the real HyperNeo Desktop control channel.
+
+## Todo reader responsiveness
+
+Run the same proof on the base and candidate with the shared isolated wrapper.
+
+```bash
+TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-dir \
+  .claude/skills/verify/desktop-todos-responsiveness.ts
+```
+
+The public `operation.invoke` RPC verifies that the desktop status list
+includes an approved local task, a worker-specific lookup retains its finished
+task title, and remotely assigned workers are excluded. The proof injects a
+1.2-second blocking wait if the todo query reaches the main connection.
+The baseline fails with main-thread reads and a delayed timer. The candidate
+must report zero main-thread reads, the same three status replies, and timer
+lag below one second. This reproduces the effect of a slow main-thread query
+with synthetic data without relying on disk pressure.
