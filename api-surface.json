@@ -77915,6 +77915,71 @@
                             "type": "string"
                           },
                           "type": "array"
+                        },
+                        "usage": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "context": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "first": {
+                                  "type": "number"
+                                },
+                                "peak": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "first",
+                                "peak"
+                              ],
+                              "type": "object"
+                            },
+                            "models": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "cacheRead": {
+                                    "type": "number"
+                                  },
+                                  "cacheWrite": {
+                                    "type": "number"
+                                  },
+                                  "input": {
+                                    "type": "number"
+                                  },
+                                  "model": {
+                                    "type": "string"
+                                  },
+                                  "output": {
+                                    "type": "number"
+                                  },
+                                  "rounds": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "model",
+                                  "rounds",
+                                  "input",
+                                  "cacheRead",
+                                  "cacheWrite",
+                                  "output"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "usageComplete": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "models",
+                            "context",
+                            "usageComplete"
+                          ],
+                          "type": "object"
                         }
                       },
                       "required": [

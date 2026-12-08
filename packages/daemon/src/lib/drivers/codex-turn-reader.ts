@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises';
+import { z } from 'zod';
 import { readTurnUrls } from '../../storage/hyperneo-turn-facts-read.ts';
 import { codexUserInput, parseLine } from './codex-rollout-lines.ts';
 import type { WorkTurnFact } from './types.ts';
@@ -8,6 +9,21 @@ const TURNS_PER_READ = 10;
 const READ_BYTES = 1024 * 1024;
 const TOOL_OUTPUTS = new Set(['function_call_output', 'custom_tool_call_output']);
 
+const tokens = z.number().int().nonnegative();
+const TokenTotals = z.object({
+  input_tokens: tokens,
+  cached_input_tokens: tokens.default(0),
+  cache_write_input_tokens: tokens.default(0),
+  output_tokens: tokens,
+});
+const NativeUsage = z.object({
+  response_id: z.string().min(1),
+  usage: TokenTotals,
+  turn_token_usage: TokenTotals.optional(),
+});
+type TokenTotals = z.infer<typeof TokenTotals>;
+type CodexCall = TokenTotals & { model: string };
+
 export type CodexOpenTurn = {
   id: string;
   startedAt: number;
@@ -15,6 +31,10 @@ export type CodexOpenTurn = {
   inputs: string[];
   urls: Set<string>;
   complete: boolean;
+  model?: string;
+  calls: Map<string, CodexCall>;
+  missingUsage?: true;
+  reportedTotals?: TokenTotals;
 };
 
 type Folded = { turn: CodexOpenTurn | null; fact?: WorkTurnFact };
@@ -27,6 +47,50 @@ const withUrls = (turn: CodexOpenTurn, text: unknown): CodexOpenTurn => ({
   urls: new Set([...turn.urls, ...textUrls(text)]),
 });
 
+function turnUsage(turn: CodexOpenTurn, complete: boolean): WorkTurnFact['usage'] {
+  const first = turn.calls.values().next().value?.input_tokens;
+  if (first === undefined) return undefined;
+  const models = new Map<string, NonNullable<WorkTurnFact['usage']>['models'][number]>();
+  let peak = first;
+  const counted = {
+    input_tokens: 0,
+    cached_input_tokens: 0,
+    cache_write_input_tokens: 0,
+    output_tokens: 0,
+  };
+  for (const call of turn.calls.values()) {
+    const totals = models.get(call.model) ?? {
+      model: call.model,
+      rounds: 0,
+      input: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+    };
+    totals.rounds++;
+    totals.input += call.input_tokens - call.cached_input_tokens - call.cache_write_input_tokens;
+    totals.cacheRead += call.cached_input_tokens;
+    totals.cacheWrite += call.cache_write_input_tokens;
+    totals.output += call.output_tokens;
+    peak = Math.max(peak, call.input_tokens);
+    models.set(call.model, totals);
+    counted.input_tokens += call.input_tokens;
+    counted.cached_input_tokens += call.cached_input_tokens;
+    counted.cache_write_input_tokens += call.cache_write_input_tokens;
+    counted.output_tokens += call.output_tokens;
+  }
+  return {
+    models: [...models.values()],
+    context: { first, peak },
+    usageComplete:
+      complete &&
+      !turn.missingUsage &&
+      Object.entries(turn.reportedTotals ?? {}).every(
+        ([field, total]) => counted[field as keyof TokenTotals] === total
+      ),
+  };
+}
+
 const turnFact = (
   turn: CodexOpenTurn,
   ended: string,
@@ -34,17 +98,21 @@ const turnFact = (
   complete: boolean,
   offset: number,
   finalUrls: string[] = []
-): WorkTurnFact => ({
-  id: turn.id,
-  startedAt: turn.startedAt,
-  endedAt,
-  ended,
-  inputs: turn.inputs,
-  urls: [...turn.urls],
-  finalUrls,
-  complete,
-  cursor: JSON.stringify({ seq: offset, consumed: 0 }),
-});
+): WorkTurnFact => {
+  const usage = turnUsage(turn, complete);
+  return {
+    id: turn.id,
+    startedAt: turn.startedAt,
+    endedAt,
+    ended,
+    inputs: turn.inputs,
+    urls: [...turn.urls],
+    finalUrls,
+    complete,
+    cursor: JSON.stringify({ seq: offset, consumed: 0 }),
+    ...(usage ? { usage } : {}),
+  };
+};
 
 export function foldCodexTurnLine(
   open: CodexOpenTurn | null,
@@ -62,11 +130,24 @@ export function foldCodexTurnLine(
     const id = typeof payload.turn_id === 'string' && payload.turn_id ? payload.turn_id : `${at}`;
     const next = { id, startedAt: at, lastAt: at, inputs: [], urls: new Set<string>() };
     return {
-      turn: { ...next, complete: true },
+      turn: { ...next, complete: true, calls: new Map() },
       ...(open ? { fact: turnFact(open, 'unknown', open.lastAt, false, lineStart) } : {}),
     };
   }
   if (!turn) return { turn: null };
+  if (entry.type === 'turn_context' && payload.turn_id === turn.id) {
+    const model = typeof payload.model === 'string' && payload.model ? payload.model : undefined;
+    return { turn: { ...turn, model } };
+  }
+  if (entry.type === 'token_usage_record' && payload.turn_id === turn.id) {
+    const call = NativeUsage.safeParse(payload);
+    if (!call.success || !turn.model) return { turn: { ...turn, missingUsage: true } };
+    const { response_id, usage, turn_token_usage } = call.data;
+    if (usage.cached_input_tokens + usage.cache_write_input_tokens > usage.input_tokens)
+      return { turn: { ...turn, missingUsage: true } };
+    if (!turn.calls.has(response_id)) turn.calls.set(response_id, { ...usage, model: turn.model });
+    return { turn: { ...turn, reportedTotals: turn_token_usage ?? turn.reportedTotals } };
+  }
   if (entry.type === 'event_msg' && payload.type === 'task_complete') {
     const final = withUrls(turn, payload.last_agent_message);
     const ended = payload.error ? 'errored' : 'completed';
