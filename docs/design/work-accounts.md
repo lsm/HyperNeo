@@ -325,10 +325,11 @@ returns it as `turnId` and `compactBeforeReuse` passes it on.
 The id goes on the fact that already records the compaction: both callers write
 `worker_reuse {worker, result: 'compacted'}` on the todo right after a confirmed compaction, and
 now add `turnId`. The compaction was done for that todo whatever happens to the send after it,
-so nothing travels through the send, its queue or its outcome. `readTurnTodoFacts` already
-lists the delivery rows that name the worker. For each todo among them it reads that todo's
-`worker_reuse` by primary key. When the fact names this worker and has a `turnId`, that id
-becomes a key of the todo, so step 1 gives it the turn. A confirmed compaction without an id
+so nothing travels through the send, its queue or its outcome. The facts are found by worker,
+not through delivery rows: a failed send clears the row's worker (`retarget(inputId, null)`),
+and a todo that closes before the send never sets it. `readTurnTodoFacts` reads the core
+`worker_reuse` rows in `pack_facts` whose `worker` is this worker and that have a `turnId`.
+Each id becomes a key of its todo, so step 1 gives it the turn. A confirmed compaction without an id
 still lets the reuse go ahead, and its turn keeps today's result. `worker_reuse` holds one value
 per todo, so a later reuse decision for the same todo replaces it. The earlier compaction turn
 then has no todo, as today.
@@ -393,8 +394,8 @@ One PR per step, from `dev`, in order, failing tests first.
    returns it, and `dispatch` and `reuseIdleWorker` add it to `worker_reuse`.
    `readTurnTodoFacts` turns it into a key. Tests through the real dispatch and
    `reuseIdleWorker`: a compacted `send` and a compacted reused `start` each give the compaction
-   turn to their todo; so does a compaction whose send then fails; a fact naming another worker
-   adds nothing; a confirmed compaction without an id still reuses the worker and adds no key.
+   turn to their todo; so does a compaction whose send then fails and one whose todo closes
+   before the send; a fact naming another worker adds nothing; a confirmed compaction without an id still reuses the worker and adds no key.
    Estimate: 6 files, 40 lines, 130 test lines.
 3. **Notice todo.** `notice` passed to `acceptWorkDeliveryInput` from both accept paths, which
    fills `todo_id` from the single unfinished binding. Tests through `work.send` on the queued
