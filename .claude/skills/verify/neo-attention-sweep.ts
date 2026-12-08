@@ -347,6 +347,25 @@ try {
     name: 'bounded mixed round and inactive history', firstIds, retained, firstBytes: Buffer.byteLength(firstPage), heldTurnLists: heldTurnLists.count,
   });
 
+  const corrected = 'corrected-step';
+  add(corrected, { instruction: null }, clock - HOUR);
+  db.prepare('INSERT INTO neo_turn_told VALUES (?, ?, ?, ?, ?, ?)').run(
+    'neo.turn_list', 'step', corrected, clock, 1, clock
+  );
+  const beforeCorrection = mailbox().length;
+  await service.sweepPacks();
+  await service.sweepPacks();
+  const correctedRounds = mailbox().slice(beforeCorrection).filter((text) => text.includes(`(${corrected}):`));
+  assert.equal(correctedRounds.length, 1, 'an earlier scanned episode is reported once before its repeat interval');
+  assert.match(correctedRounds[0]!, /told 0 times before this round/);
+  clock += HOUR;
+  const beforeRepeat = mailbox().length;
+  await service.sweepPacks();
+  const repeated = mailbox().slice(beforeRepeat).flatMap((text) => text.split('\n'))
+    .find((line) => line.includes(`(${corrected}):`));
+  assert.match(repeated ?? '', /told 1 time before this round/, 'the earlier episode advances its repeat count');
+  (evidence.checks as unknown[]).push({ name: 'earlier scanned episode', correctedRounds, repeated });
+
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
 } catch (error) {

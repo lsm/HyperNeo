@@ -42,6 +42,8 @@ With many due steps and a held progress note, the round fits within 4 KiB
 and reports the overflow. The sweep emits each visible step as a separate P3
 line and creates no held turn-list summary. Only visible steps count as told.
 The next sweep can send omitted steps.
+When a fresh scan finds an earlier start for a step, its next report starts at
+zero prior tells and the report after the repeat interval shows one prior tell.
 An empty sweep prunes inactive step history after 48 hours and retains live
 held steps and records for other kinds.
 
