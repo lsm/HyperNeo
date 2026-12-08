@@ -68,6 +68,9 @@ authenticated transcript shows the note without classified rows or scanned
 state from the current Neo session.
 If discovery of former sessions fails, the sweep still delivers progress to
 the current session.
+An overlapping P1 trigger and turn settlement still let the sweep deliver to
+the former session. If that session's note changes during commit, a queued
+settlement can run alongside the retry and only the replacement text is sent.
 
 An oversized level-less log reaches the mailbox and SDK transcript as a
 bounded preview with a handoff reference. The authenticated `handoff.read`

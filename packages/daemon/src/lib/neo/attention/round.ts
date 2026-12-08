@@ -230,19 +230,24 @@ export function createNeoAttentionRound(deps: {
     snapshot?: NeoStepSnapshot
   ) => Promise<ReturnType<typeof neoAttentionCommitRound.run> | undefined>;
 
-  let pending: Kind | undefined;
+  let pending: { settled: boolean; sweep: boolean } | undefined;
   let running: Promise<void> | undefined;
+  function queueRound(settled: boolean, sweep: boolean) {
+    pending ??= { settled: false, sweep: false };
+    pending.settled ||= settled;
+    pending.sweep ||= sweep;
+  }
+
   async function drain(sweep?: NeoStepSnapshot) {
     try {
       while (pending) {
-        const trigger = pending;
-        const settled = trigger === 'settled';
+        const { settled, sweep: scanLegacy } = pending;
         pending = undefined;
         const snapshot = settled ? undefined : sweep;
         sweep = undefined;
         const sessionId = deps.session();
         const targets = sessionId ? [sessionId] : [];
-        if (trigger === 'sweep') {
+        if (scanLegacy) {
           const legacySessions = await deps
             .runDbOp(neoAttentionLegacySessions, null)
             .catch((error) => {
@@ -253,14 +258,14 @@ export function createNeoAttentionRound(deps: {
         }
         for (const targetId of targets) {
           const legacyOnly = targetId !== sessionId;
+          const targetSettled = settled && !legacyOnly;
           const result = await round(
-            settled && !legacyOnly,
+            targetSettled,
             deps.now(),
             { sessionId: targetId, busy: deps.busy(targetId), legacyOnly },
             legacyOnly ? undefined : snapshot
           ).catch(deps.failed);
-          if (result?.kind === 'stale' && pending !== 'settled')
-            pending = settled ? 'settled' : 'sweep';
+          if (result?.kind === 'stale') queueRound(targetSettled, !targetSettled);
         }
       }
     } finally {
@@ -269,7 +274,7 @@ export function createNeoAttentionRound(deps: {
   }
   return {
     trigger: (trigger: Kind, snapshot?: NeoStepSnapshot) => {
-      if (pending !== 'settled') pending = trigger;
+      queueRound(trigger === 'settled', trigger === 'sweep');
       running ??= Promise.resolve().then(() => drain(snapshot));
       return running;
     },
