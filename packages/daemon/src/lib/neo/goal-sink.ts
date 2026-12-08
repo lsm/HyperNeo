@@ -16,6 +16,7 @@ import type { SessionGoalRepository } from '../../storage/repositories/session-g
 import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { openHumanCard } from './human-card.ts';
 import { type Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { GOAL_NEEDS_HUMAN, GOAL_STEP_SUBMIT } from '../goals/goal-round-admit.ts';
 import type { GoalSinks } from '../goals/goal-round-actions.ts';
@@ -116,10 +117,14 @@ function bumpTodoReportRevision(db: Database, todoId: string): number {
 
 export type GoalStepReopenResult = { value: GoalStepReopen | null } | { reason: string };
 
-export function reopenNeoGoalStep(db: Database, todo: NeoTodo): GoalStepReopenResult {
+export function reopenNeoGoalStep(
+  db: Database,
+  todo: NeoTodo,
+  changes?: Pick<ReactiveDatabase, 'notifyChange'>
+): GoalStepReopenResult {
   const stepId = neoGoalStepId(todo);
   if (!stepId) return { value: null };
-  const rows = new GoalStepRows(db);
+  const rows = new GoalStepRows(db, changes);
   const step = rows.get(stepId);
   const goal =
     step &&
@@ -152,9 +157,10 @@ export function restoreNeoGoalStep(
   db: Database,
   reopen: GoalStepReopen,
   todo: NeoTodo | null,
-  now: number
+  now: number,
+  changes?: Pick<ReactiveDatabase, 'notifyChange'>
 ): void {
-  const rows = new GoalStepRows(db);
+  const rows = new GoalStepRows(db, changes);
   const { step } = reopen;
   if (
     !rows.restoreReopen(reopen) ||
