@@ -170,15 +170,16 @@ function planRound(
     .filter((row) => consumed.has(row))
     .map(({ id, version }) => ({ id, version }));
   const counted = [
-    ...due.filter(({ line }) => shown.has(line)),
     ...delivered.filter(({ row }) => row.repeats),
+    ...due.filter(({ line }) => shown.has(line)),
   ];
   const updates = new Map<string, NeoRoundTold>();
-  for (const { line } of counted) {
+  for (const item of counted) {
+    const { line } = item;
     const { kind, subject, since, timesBefore } = line;
     const key = conditionKey(line);
     const previous = updates.get(key) ?? history.get(key);
-    if (previous && previous.since > since) continue;
+    if ('row' in item && previous && previous.since > since) continue;
     updates.set(key, { kind, subject, since, times: (timesBefore ?? 0) + 1, toldAt: now });
   }
   const bumps = sortBy([...updates.values()], conditionKey);
