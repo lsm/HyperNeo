@@ -19,7 +19,7 @@ import { NeoHomeRepository } from '../neo/packs/coding/home/repository.ts';
 import { neoFolderPath } from '../neo/folder.ts';
 import { homedir } from 'node:os';
 import { SessionScheduler } from '../scheduler/session-schedules.ts';
-import type { AttendScheduledWake } from '../scheduler/session-schedule-delivery.ts';
+import type { AttendSessionAttention } from '../neo/attention/tell.ts';
 import {
   createMemoryReviewDoneOperation,
   ensureMemoryReview,
@@ -261,7 +261,7 @@ export interface RPCHandlerSetupResult<SpaceServices> {
   prepareNeoInput: ReturnType<typeof createNeoService>['speech']['prepareInput'];
   attendPollingConcern: (event: NeoAttentionEvent) => Promise<unknown>;
   attendSessionExternalEvent: (delivery: SessionEventDelivery) => Promise<boolean>;
-  attendScheduledWake: AttendScheduledWake;
+  attendSessionAttention: AttendSessionAttention;
 }
 
 export async function setupRPCHandlers<SpaceServices = never>(
@@ -767,7 +767,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       if ('dropped' in outcome) throw new Error(outcome.dropped);
       return true;
     },
-    attendScheduledWake: async (sessionId, event) => {
+    attendSessionAttention: async (sessionId, event) => {
       if (sessionId !== neoService.defaultSessionId()) return false;
       const outcome = await neoService.attend(event);
       if ('dropped' in outcome) {

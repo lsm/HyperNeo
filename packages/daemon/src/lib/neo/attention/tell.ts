@@ -34,6 +34,11 @@ type Message = {
 };
 export type NeoAttentionOutcome = Omit<Message, 'latestOnly' | 'repeats'> | { dropped: string };
 
+export type AttendSessionAttention = (
+  sessionId: string,
+  event: NeoAttentionEvent
+) => Promise<boolean | 'target_gone'>;
+
 function heldAttention(
   event: NeoAttentionEvent,
   level: NeoAttentionLevel,
@@ -114,6 +119,7 @@ export const neoAttentionDelivery = (
   ): Promise<boolean | 'target_gone'> => {
     const sessionId = session();
     if (!sessionId) return false;
+    if (event.targetSessionId && event.targetSessionId !== sessionId) return 'target_gone';
     const { key, fingerprint, entryArgs } = sessionEventSubmission({
       sessionId: event.legacyDelivery?.sessionId ?? sessionId,
       messageUuid: uuid,

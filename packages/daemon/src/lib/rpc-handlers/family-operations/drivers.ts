@@ -10,6 +10,7 @@ import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts'
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
 import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
 import { qualifyRemoteOrigin, renderRemoteAddress } from '../../mailbox/address.ts';
+import { WORK_HANDOFF_ATTENTION } from '../../mailbox/entry.ts';
 import { proposalQuestionId, requireAcceptedAsk } from '../../neo/proposal.ts';
 import { NeoSessionMessageRepository } from '../../../storage/repositories/neo-session-message-repository.ts';
 import {
@@ -906,6 +907,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
             type: 'user',
             message: { role: 'user', content: message },
             parent_tool_use_id: null,
+            ...(from !== 'chat' && { neoAttentionKind: WORK_HANDOFF_ATTENTION }),
           },
           origin: from,
           messageUuid,

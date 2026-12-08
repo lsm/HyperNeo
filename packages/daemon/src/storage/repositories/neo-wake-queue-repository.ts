@@ -315,7 +315,8 @@ export class NeoWakeQueueRepository {
         (!pendingOnly || job.status === 'pending') &&
         entry.origin !== 'chat' &&
         !entry.message.workerReportKind &&
-        !entry.message.neoWakeEvent
+        !entry.message.neoWakeEvent &&
+        !entry.message.neoAttentionKind
       )
         this.hold({ ...entry, messageUuid: entry.messageUuid ?? entry.id });
     }
