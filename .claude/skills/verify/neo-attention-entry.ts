@@ -5,6 +5,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages/daemon/src/lib/internal-event-bus.ts';
 import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
+import { deliverNeoTurnReport } from '../../../packages/daemon/src/lib/neo/turn-report.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
@@ -157,6 +158,36 @@ try {
   assert.equal(repaired.length, 1, 'a todo notice cannot suppress a subsequent worker report');
   assert.match(repaired[0], /## P1[\s\S]*Edited worker output[\s\S]*## P2[\s\S]*waiting on a decision/);
   evidence.reportAfterTodoNotice = repaired[0];
+  const ask = service.todos.openMatter({
+    id: 'chronology-ask',
+    sessionId,
+    projectId: null,
+    originMessageId: null,
+    title: 'Report chronology',
+    request: 'Observe two worker reports',
+    createdAt: now,
+  });
+  const todo = service.todos.addTodo('chronology-step', ask.id, {
+    title: 'Check worker reports',
+    doneWhen: 'Both observations have been read',
+    instruction: null,
+    named: null,
+    check: null,
+  }, now);
+  const worker = { adapter: 'hyperneo', id: 'synthetic-worker' };
+  const output = (id: string, at: number, message: string) =>
+    deliverNeoTurnReport(ask, todo, 'chronology-dispatch', worker, { status: 'running' },
+      { id, at, message }, (event) => service.attend(event), service.todoSessions.turnReports);
+  const beforeChronology = active('mailbox').length;
+  const newerAt = now + 20;
+  await output('later-turn', newerAt, 'Newer worker report');
+  await output('earlier-turn', now + 10, 'Older worker report arrived late');
+  await events.publish('session.updated', { sessionId, processingState: { status: 'idle' } });
+  const [chronology] = active('mailbox').slice(beforeChronology).map(({ payload }) =>
+    String((payload as unknown as ReturnType<typeof createMailboxEntry>).message.message.content));
+  assert(chronology.includes(`Newer worker report (since ${new Date(newerAt).toISOString()})`), chronology);
+  assert.doesNotMatch(chronology, /Older worker report|1970-01-01/);
+  evidence.reportChronology = chronology;
   evidence.passed = true;
   console.log('PASS: legacy attach and flush, one deferred P1/P2/P4 round, report replacement and replay');
 } catch (error) {
