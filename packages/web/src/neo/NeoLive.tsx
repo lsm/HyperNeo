@@ -797,7 +797,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
         neo.setError(t('live.attachWait'));
         return;
       }
-      void attachments.add(files, neo.setError);
+      void attachments.add(files, neo.setError, true);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -1096,7 +1096,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               }
               onEditAsk={(requestId) => {
                 const failed = neo.pendingAsks.find((ask) => ask.requestId === requestId);
-                if (!failed || !restoreNeoImages(failed.sessionId, failed.images)) {
+                if (!failed || !restoreNeoImages(failed.sessionId, failed.images, failed.videos)) {
                   if (failed)
                     neo.setError(
                       'Remove some attachments first: a message can carry up to 6 files, 8 MB in all.'

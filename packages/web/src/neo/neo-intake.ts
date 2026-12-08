@@ -17,10 +17,17 @@ export type NeoQuote = {
   anchor: string;
   replyTo?: NeoReplyTo;
 };
+export type NeoVideo = {
+  name: string;
+  size: number;
+  media_type: 'video/mp4' | 'video/quicktime';
+  sha256: string;
+};
 export type NeoDraft = {
   sessionId: string;
   text: string;
   images?: readonly MessageImage[];
+  videos?: readonly NeoVideo[];
   quote?: NeoQuote;
   previewContext?: NeoPreviewReference;
 };
@@ -40,7 +47,10 @@ type Rejection = Extract<IntakeReceipt, { ok: false }>;
 export function admitNeoDraft<T extends NeoDraft>(
   submission: T
 ): { value: T } | { reason: Rejection } {
-  if (!submission.sessionId || (!submission.text.trim() && !submission.images?.length))
+  if (
+    !submission.sessionId ||
+    (!submission.text.trim() && !submission.images?.length && !submission.videos?.length)
+  )
     return { reason: { ok: false, reason: 'Add a message or attachment before sending.' } };
   if (
     submission.previewContext !== undefined &&
@@ -54,6 +64,7 @@ function captureNeoDraft<T extends NeoDraft>(draft: T): T {
   return {
     ...draft,
     images: draft.images?.map((image) => ({ ...image })),
+    ...(draft.videos ? { videos: draft.videos.map((video) => ({ ...video })) } : {}),
     ...(draft.quote
       ? {
           quote: {
@@ -178,20 +189,25 @@ export function neoPublicationQuoteExcerpt(
 }
 
 export function neoDraftPayload(submission: Submission, thumbnails: readonly NeoThumbnail[] = []) {
-  const { sessionId, requestId, images, text } = submission;
+  const { sessionId, requestId, images = [], videos = [], text } = submission;
   return {
     sessionId,
     requestId,
-    content: images?.length
-      ? [
-          ...(text.trim() ? [{ type: 'text' as const, text }] : []),
-          ...images.map((image) => ({
-            type: 'image' as const,
-            source: { type: 'base64' as const, data: image.data, media_type: image.media_type },
-          })),
-        ]
-      : text,
-    ...(images?.length && thumbnails.length ? { thumbnails: [...thumbnails] } : {}),
+    content:
+      images.length || videos.length
+        ? [
+            ...(text.trim() ? [{ type: 'text' as const, text }] : []),
+            ...images.map((image) => ({
+              type: 'image' as const,
+              source: { type: 'base64' as const, data: image.data, media_type: image.media_type },
+            })),
+            ...videos.map(({ name, media_type, sha256 }) => ({
+              type: 'file' as const,
+              source: { type: 'upload' as const, media_type, sha256, name },
+            })),
+          ]
+        : text,
+    ...(images.length && thumbnails.length ? { thumbnails: [...thumbnails] } : {}),
     ...(submission.quote?.replyTo ? { replyTo: submission.quote.replyTo } : {}),
     ...(submission.previewContext
       ? {
@@ -264,6 +280,8 @@ export const submitNeoDraft = (superpipe({})('neo-submit-draft') as PipelineAPI)
 function sameDraft(submission: Submission, draft: NeoDraft): boolean {
   const prior = submission.images ?? [];
   const current = draft.images ?? [];
+  const priorVideos = submission.videos ?? [];
+  const currentVideos = draft.videos ?? [];
   return (
     submission.sessionId === draft.sessionId &&
     submission.text === draft.text &&
@@ -280,6 +298,11 @@ function sameDraft(submission: Submission, draft: NeoDraft): boolean {
     prior.every(
       (image, index) =>
         image.data === current[index].data && image.media_type === current[index].media_type
+    ) &&
+    priorVideos.length === currentVideos.length &&
+    priorVideos.every(
+      (video, index) =>
+        video.sha256 === currentVideos[index].sha256 && video.name === currentVideos[index].name
     )
   );
 }
@@ -289,6 +312,7 @@ export type NeoPendingAsk = {
   sessionId: string;
   text: string;
   images: readonly MessageImage[];
+  videos?: readonly NeoVideo[];
   quote?: NeoQuote;
   previewContext?: NeoPreviewReference;
   createdAt: string;
@@ -334,12 +358,13 @@ export function createNeoIntakeClient(
   let pristine = true;
   function show(submission: Submission, state: NeoPendingAsk['state'], reason?: string) {
     pristine = false;
-    const { sessionId, text, images, quote, previewContext } = captureNeoDraft(submission);
+    const { sessionId, text, images, videos, quote, previewContext } = captureNeoDraft(submission);
     shown.set(submission.requestId, {
       requestId: submission.requestId,
       sessionId,
       text,
       images: images ?? [],
+      ...(videos?.length ? { videos } : {}),
       ...(quote ? { quote } : {}),
       ...(previewContext ? { previewContext } : {}),
       createdAt: shown.get(submission.requestId)?.createdAt ?? new Date().toISOString(),
@@ -407,11 +432,12 @@ export function createNeoIntakeClient(
     pending.get(entry.submission.sessionId)?.delete(entry);
     shown.delete(requestId);
     onPending([...shown.values()]);
-    const { sessionId, text, images, quote, previewContext } = entry.submission;
+    const { sessionId, text, images, videos, quote, previewContext } = entry.submission;
     return {
       sessionId,
       text,
       images,
+      ...(videos ? { videos } : {}),
       ...(quote ? { quote } : {}),
       ...(previewContext ? { previewContext } : {}),
     };

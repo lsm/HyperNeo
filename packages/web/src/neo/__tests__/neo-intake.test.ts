@@ -12,6 +12,12 @@ import {
 const uuid = '00000000-0000-4000-8000-000000000001';
 const other = '00000000-0000-4000-8000-000000000002';
 const image: MessageImage = { data: 'aGVsbG8=', media_type: 'image/png' };
+const video = {
+  name: 'clip.mov',
+  size: 42,
+  media_type: 'video/quicktime' as const,
+  sha256: 'b'.repeat(64),
+};
 type Payload = ReturnType<typeof neoDraftPayload>;
 const receipt = (requestId: string, created = true) => ({
   ok: true as const,
@@ -38,13 +44,41 @@ describe('admitNeoDraft', () => {
   it.each([
     { sessionId: 'neo:root', text: 'Hi' },
     { sessionId: 'neo:root', text: '', images: [image] },
-  ])('admits text or an image: %j', (draft) => {
+    { sessionId: 'neo:root', text: '', videos: [video] },
+  ])('admits text, an image or a video: %j', (draft) => {
     const submission = { ...draft, requestId: uuid };
     expect(admitNeoDraft(submission)).toEqual({ value: submission });
   });
 });
 
 describe('neoDraftPayload', () => {
+  it('sends uploaded videos as staged file references after text and photos', () => {
+    expect(
+      neoDraftPayload({
+        sessionId: 'neo:root',
+        requestId: uuid,
+        text: 'Watch this',
+        images: [image],
+        videos: [video],
+      }).content
+    ).toEqual([
+      { type: 'text', text: 'Watch this' },
+      { type: 'image', source: { type: 'base64', data: image.data, media_type: 'image/png' } },
+      {
+        type: 'file',
+        source: {
+          type: 'upload',
+          media_type: 'video/quicktime',
+          sha256: video.sha256,
+          name: 'clip.mov',
+        },
+      },
+    ]);
+    expect(
+      neoDraftPayload({ sessionId: 'neo:root', requestId: uuid, text: '', videos: [video] }).content
+    ).toEqual([expect.objectContaining({ type: 'file' })]);
+  });
+
   it('sends the reply text alone and names the quoted message in replyTo', () => {
     expect(
       neoDraftPayload({
