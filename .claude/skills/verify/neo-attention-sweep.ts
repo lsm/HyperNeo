@@ -65,6 +65,14 @@ try {
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const { todos, todoSessions } = service;
+  let stepReads = 0;
+  todoSessions.read = new Proxy(todoSessions.read, {
+    apply(read, repo, args) {
+      if (args[0] === 'neoStepFacts') stepReads++;
+      return Reflect.apply(read, repo, args);
+    },
+  });
+
   todos.openMatter({
     id: 'ask',
     sessionId: root,
@@ -138,8 +146,10 @@ try {
   const sweep = async (name: string, hours: number) => {
     const before = mailbox().length;
     clock = at + hours * HOUR;
+    const previousReads = stepReads;
     await service!.sweepPacks();
     await service!.sweepPacks();
+    assert.equal(stepReads - previousReads, 2, 'each sweep shares one step snapshot with the round');
     const fresh = mailbox().slice(before);
     const told = { lists: fresh.filter(isList), wakes: fresh.filter((text) => !isList(text)) };
     (evidence.checks as unknown[]).push({ name, hours, ...told });
@@ -237,8 +247,10 @@ try {
   assert.equal(mailbox().length, beforeSettle, 'a fresh step waits while Neo is busy');
   await events.publish('session.updated', { sessionId: stopped, processingState: { status: 'idle' } });
   assert.equal(mailbox().length, beforeSettle, 'a worker settling does not wake Neo');
+  const previousReads = stepReads;
   await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
   await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  assert.equal(stepReads - previousReads, 2, 'a settled round reads current step facts');
   const afterSettle = mailbox().slice(beforeSettle);
   assert.equal(afterSettle.length, 1, 'a settled Neo gets one round even if already busy again');
   assert(afterSettle[0]?.includes(`${entry('settled-step')}it has no instruction`));
