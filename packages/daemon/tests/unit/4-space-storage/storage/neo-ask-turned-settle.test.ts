@@ -385,9 +385,9 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     expect(await sweep()).toEqual(['ask']);
   });
 
-  test('a directly delivered wake also counts once its turn ends', async () => {
+  test('a persisted legacy wake settles the matter once its turn ends', async () => {
     add('finished', 'done');
-    sdk('user', wakeUuid('ask'), 20);
+    sdk('user', 'd8529b2c-b19d-8013-8755-95b645b3d9d2', 20);
     sdk('result', 'direct-result', 21);
     expect(await sweep()).toEqual(['ask']);
   });

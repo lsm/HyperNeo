@@ -113,7 +113,7 @@ try {
   const wakeUuid = (askId: string) =>
     neoDerivedId(JSON.stringify([
       'neo-attention', 'ask.finished', 'ask', askId, at, 0,
-      `Ask: ${askId} (${askId})\nAll todos are finished: write the outcome with neo.matter.settle, or add the next todo.`,
+      `Ask: ${askId} (${askId})\nAll todos are finished: write the outcome with neo.ask.settle, or add the next todo.`,
     ]));
   let seq = 0;
   const sdk = (kind: 'user' | 'result', uuid: string, consumedSeq: number) =>
