@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
@@ -13,6 +14,12 @@ import type { z } from 'zod';
 import { createHash, randomUUID } from 'node:crypto';
 import type { HeldNeoAttention } from '../../lib/neo/attention/round-plan.ts';
 import { canonicalJson, PromptContentConflictError } from '../../lib/agent/prompt-comparison.ts';
+import { sessionUnavailable } from '../../lib/session-resolution/session-lookup.ts';
+import { SessionRepository } from './session-repository.ts';
+import {
+  SessionScheduleRepository,
+  type ScheduledWakeAdmission,
+} from './session-schedule-repository.ts';
 
 const LANE = 'neo_notes';
 const INTERVAL = 15 * 60_000;
@@ -134,6 +141,15 @@ const joinText = (blocks: Exclude<MailboxMessageContent, string>) =>
 
 export class NeoWakeQueueRepository {
   constructor(private readonly db: Database) {}
+
+  holdScheduled(
+    entry: MailboxEntry,
+    subject: string,
+    attention: HeldAttention,
+    wake: ScheduledWakeAdmission
+  ): ScheduledHoldResult {
+    return holdScheduledWake(this.db, entry, subject, attention, wake);
+  }
 
   pendingDelivery(sessionId: string, messageUuid: string) {
     return (
@@ -374,9 +390,64 @@ export class NeoWakeQueueRepository {
   }
 }
 
+type ScheduledHoldResult = 'target_gone' | 'duplicate' | 'held';
+
+function readScheduledTarget(db: Database, entry: MailboxEntry, wake: ScheduledWakeAdmission) {
+  if (entry.to.kind !== 'session' || !entry.messageUuid)
+    throw new Error('Scheduled wake requires a session and message identity');
+  const { sessionId } = entry.to;
+  const session = new SessionRepository(db).getSession(sessionId);
+  const schedule = new SessionScheduleRepository(db).get(wake.metadata.scheduleId);
+  if (
+    !session ||
+    sessionUnavailable(session.status) ||
+    schedule?.status !== 'active' ||
+    schedule.pendingJobId !== wake.pendingJobId
+  )
+    return { reason: 'target_gone' as const };
+  return { value: { sessionId, messageId: entry.messageUuid } };
+}
+
+function recordScheduledHold(
+  db: Database,
+  target: { sessionId: string; messageId: string },
+  wake: ScheduledWakeAdmission
+) {
+  const schedules = new SessionScheduleRepository(db);
+  if (!schedules.recordWake(target.sessionId, target.messageId, wake.metadata, wake.firedAt))
+    return { reason: 'duplicate' as const };
+  if (!schedules.applyWakeNoteUpdate(wake.metadata.scheduleId, wake.update))
+    throw new Error('Schedule changed before the wake was held');
+  return { value: 'held' as const };
+}
+
+function holdScheduledOccurrence(
+  db: Database,
+  entry: MailboxEntry,
+  subject: string,
+  attention: HeldAttention
+): ScheduledHoldResult {
+  if (!new NeoWakeQueueRepository(db).holdOnce(entry, subject, attention))
+    throw new Error('Scheduled occurrence could not be held');
+  return 'held';
+}
+
+const holdScheduledWake = (superpipe({})('neo.attention.holdScheduled') as PipelineAPI)
+  .input(['db', 'entry', 'subject', 'attention', 'wake'])
+  .pipe(readScheduledTarget, ['db', 'entry', 'wake'], 'result:target')
+  .pipe(recordScheduledHold, ['db', 'target', 'wake'], 'result:outcome')
+  .pipe(holdScheduledOccurrence, ['db', 'entry', 'subject', 'attention'], 'outcome')
+  .end('outcome') as (
+  db: Database,
+  entry: MailboxEntry,
+  subject: string,
+  attention: HeldAttention,
+  wake: ScheduledWakeAdmission
+) => ScheduledHoldResult;
+
 export const neoWakeQueueWrite = defineRepositoryOp(
   'neo.wake-queue.write',
   'write',
   NeoWakeQueueRepository,
-  ['hold', 'holdOnce']
+  ['hold', 'holdOnce', 'holdScheduled']
 );

@@ -1,5 +1,8 @@
 import { neoDerivedId } from '../derived-id.ts';
 import { coveredNeoAttention } from './coverage.ts';
+import type { ScheduledWakeAdmission } from '../../../storage/repositories/session-schedule-repository.ts';
+
+export const SCHEDULED_WAKE_ATTENTION = 'schedule.wake';
 
 export type NeoAttentionEvent = {
   kind: string;
@@ -8,6 +11,7 @@ export type NeoAttentionEvent = {
   reportedAt?: number;
   identityText?: string;
   legacyDelivery?: { sessionId: string; messageUuid: string };
+  scheduledWake?: ScheduledWakeAdmission;
   facts: Record<string, unknown>;
 };
 
@@ -73,6 +77,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'worker.report', render: carried, decide: ({ facts }) => (facts.kind === 'done' ? 2 : 1) },
   { id: 'session.question', render: carried, decide: always(1) },
   { id: 'external.event', render: carried, decide: always(2) },
+  { id: SCHEDULED_WAKE_ATTENTION, render: carried, decide: always(1) },
   { id: 'todo.worker_release', render: carried, decide: always(2) },
   { id: 'turn.human_work', render: carried, decide: always(2) },
   { id: 'todo.line_moved', render: carried, decide: always(4) },

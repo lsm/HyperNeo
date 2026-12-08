@@ -18,6 +18,7 @@ import { invokeOperation } from '../operations/invoke.ts';
 import type { OperationRegistry } from '../operations/registry.ts';
 import { hyperneoWorkStatus } from '../drivers/hyperneo-adapter.ts';
 import { neoSessionStatus } from '../neo/session-status.ts';
+import { SCHEDULED_WAKE_ATTENTION, type NeoAttentionEvent } from '../neo/attention/decide.ts';
 import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
 import type { ScheduleWakeUpdate } from './session-schedules.ts';
 import type { ScheduleTargetStatus } from './session-schedule-fire.ts';
@@ -30,7 +31,16 @@ const accepted = (evidence: WorkInputEvidence | undefined, receipt: WorkInputRec
   evidence.receipt.inputId === receipt.inputId &&
   (evidence.state === 'observed' || evidence.transcriptState === 'accepted');
 
-export function createScheduleDelivery(db: Database, registry: () => OperationRegistry) {
+export type AttendScheduledWake = (
+  sessionId: string,
+  event: NeoAttentionEvent
+) => Promise<boolean | 'target_gone'>;
+
+export function createScheduleDelivery(
+  db: Database,
+  registry: () => OperationRegistry,
+  attendScheduledWake?: AttendScheduledWake
+) {
   const caller = { source: 'internal' as const, role: 'neo' as const };
   const call = async (name: string, input: unknown, waitProbe?: WaitProbeOccurrence) => {
     const outcome = await invokeOperation(
@@ -94,12 +104,12 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
       expiresAt?: number,
       wakeUpdate?: ScheduleWakeUpdate
     ): Promise<void | 'target_gone' | 'unconfirmed'> => {
-      const metadata = JSON.stringify({
+      const source = {
         scheduleId: schedule.id,
         sourceKind: schedule.sourceKind,
         sourceId: schedule.sourceId,
-      });
-      const origin = `scheduled_wake:${metadata}`;
+      };
+      const origin = `scheduled_wake:${JSON.stringify(source)}`;
       const message = `<daemon-note kind="scheduled_wake">\n${text.replace(/</g, '&lt;')}\n</daemon-note>`;
       const ref = schedule.target;
       if (ref.adapter !== 'hyperneo' || ref.daemon) {
@@ -126,6 +136,22 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
           repo.saveDeliveryReceipt(schedule.id, messageId, sent.value.receipt);
         return 'unconfirmed';
       }
+      const metadata = { ...source, title: wakeUpdate?.title ?? schedule.note };
+      const update = wakeUpdate && {
+        pendingJobId: schedule.pendingJobId,
+        previousNote: wakeUpdate.previousNote,
+        note: wakeUpdate.note,
+      };
+      const now = Date.now();
+      const attended = await attendScheduledWake?.(ref.id, {
+        kind: SCHEDULED_WAKE_ATTENTION,
+        subject: { type: 'schedule', id: schedule.id },
+        since: now,
+        legacyDelivery: { sessionId: ref.id, messageUuid: messageId },
+        scheduledWake: { metadata, pendingJobId: schedule.pendingJobId, firedAt: now, update },
+        facts: { text: message },
+      });
+      if (attended) return attended === 'target_gone' ? attended : undefined;
       const sent = await gatewayFor(db.getDatabase()).call(
         enqueueMailboxAdmission,
         'enqueueScheduled',
@@ -141,17 +167,8 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
             neoWakeEvent: true,
           },
         }),
-        {
-          scheduleId: schedule.id,
-          sourceKind: schedule.sourceKind,
-          sourceId: schedule.sourceId,
-          title: wakeUpdate?.title ?? schedule.note,
-        },
-        wakeUpdate && {
-          pendingJobId: schedule.pendingJobId,
-          previousNote: wakeUpdate.previousNote,
-          note: wakeUpdate.note,
-        }
+        metadata,
+        update
       );
       if (sent === 'target_gone') return sent;
     },

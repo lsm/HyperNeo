@@ -7,6 +7,7 @@ import {
   type MailboxEntry,
 } from '../../lib/mailbox/entry.ts';
 import type { NeoRoundTold, planNeoRound } from '../../lib/neo/attention/round-plan.ts';
+import { SCHEDULED_WAKE_ATTENTION } from '../../lib/neo/attention/decide.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -101,12 +102,18 @@ function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows
     "UPDATE message_send_receipts SET receipt=json_set(receipt, '$.roundMessageId', ?) WHERE key=? AND fingerprint=?"
   );
   const workerReports = new Set(plan.message?.workerReports);
+  const scheduleReceipt = jobs.db.prepare(
+    `UPDATE session_schedule_wakes SET metadata_json=json_set(metadata_json, '$.roundMessageId', ?)
+     WHERE session_id=? AND message_id=?`
+  );
   for (const row of rows) {
-    const { neoReceipt, neoProducerReceipt } = row.payload;
+    const { neoReceipt, neoProducerReceipt, neoAttention } = row.payload;
     const producer = neoProducerReceipt as NeoNoteProducerReceipt | undefined;
-    const reportId = row.payload.messageUuid ?? row.payload.id;
-    const batch = !producer?.workerReport || workerReports.has(String(reportId)) ? uuid : null;
+    const messageId = String(row.payload.messageUuid ?? row.payload.id);
+    const batch = !producer?.workerReport || workerReports.has(messageId) ? uuid : null;
     complete.run(now, batch, batch, row.id);
+    if (batch && (neoAttention as { kind: string } | undefined)?.kind === SCHEDULED_WAKE_ATTENTION)
+      scheduleReceipt.run(batch, input.sessionId, messageId);
     if (batch && typeof neoReceipt === 'string') delivered.run(JSON.stringify(batch), neoReceipt);
     if (producer?.workerReport) workerReceipt.run(batch, producer.key, producer.fingerprint);
     else if (producer)
