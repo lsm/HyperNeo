@@ -112,7 +112,7 @@ try{
  const tellNeo=createNeoAttention({kinds:()=>CODING_ATTENTION_KINDS,read:()=>({covered:false,latestReportAt:null}),hold:async({uuid,text})=>{if(!seen.has(uuid)){seen.add(uuid);notices.push(text);}return true;},dropped:()=>{}});
  const snapshot=()=>JSON.parse(readFileSync(join(run,'fixture.json'),'utf8'));
  const makePack=()=>createCodingPack({database:()=>db,readPrs:async()=>linkedIssue||assignedReview?[{url,state:'OPEN',checks:'passing',review:'approved',head:snapshot().pr.headRefOid}]:[],todoPrs:new CodingTodoPrRepository(db),prLedger:ledger,prEvents:new CodingPrEventRepository(db),prSweep:new CodingPrSweepRepository(db),projectRepos:()=>['synthetic/merge'],prSweepDeps:{human:async(key:string,text:string)=>humanDelivery&&publishCodingHumanMerge({conversation:()=>new NeoRepository(db).conversationId(),append:input=>app!.db.gateway.call(neoPublicationWrites,'append',input),notify:()=>{humanNotices.push(text);}},key,text),tell:async(_owner,_key,text)=>{if(stoppedReady){ownerMessages.push(text);return true;}if(external&&deliver){notices.push(text);return true;}return false;},wake:async()=>{throw new Error('Merge wakes must go through the attention entry');}},attend:async event=>{const text=String(event.facts.text);if(rejectSignoff&&text.includes('requires human sign-off')){rejectSignoff=false;throw new Error('Synthetic mailbox unavailable');}if(!deliver)return false;raised.push(text);const told='told' in await tellNeo(event,tick);return ciRetry?!!neo!.defaultSessionId()&&'told' in await neo!.attend(event):told;},readLedgerRepo:async()=>{if(ledgerFails)return {error:'synthetic ledger read unavailable'};
- const node={number:7,updatedAt:snapshot().updatedAt??null,body:snapshot().pr.body,title:'Synthetic daemon merge',headRefName:'fixture',headRefOid:snapshot().pr.headRefOid,state:terminal?(external?'MERGED':'CLOSED'):'OPEN',closedAt:terminal?new Date().toISOString():null,isDraft:false,mergeable:'MERGEABLE',reviewDecision:'APPROVED',files:{nodes:largeFiles?allPaths.slice(0,100).map(path=>({path})):[{path:'src/app.ts'}],pageInfo:{hasNextPage:largeFiles}},labels:{nodes:[],pageInfo:{hasNextPage:false}},reviews:{nodes:[{state:'APPROVED',commit:{oid:snapshot().pr.headRefOid},author:{login:'fixture-bot'}}]},commits:{nodes:[{commit:((pendingLedger&&!snapshot().ciReady)||humanWaiting)?{statusCheckRollup:ciStartup?{state:'PENDING'}:null,checkSuites:{totalCount:1}}:humanSibling?{statusCheckRollup:null,checkSuites:{totalCount:0}}:{statusCheckRollup:{state:'SUCCESS'}}}]}};
+ const node={number:7,updatedAt:snapshot().updatedAt??null,body:snapshot().pr.body,title:'Synthetic daemon merge',headRefName:'fixture',headRefOid:snapshot().pr.headRefOid,state:terminal?(external?'MERGED':'CLOSED'):'OPEN',closedAt:terminal?new Date().toISOString():null,isDraft:false,mergeable:'MERGEABLE',reviewDecision:'APPROVED',files:{nodes:largeFiles?allPaths.slice(0,100).map(path=>({path})):[{path:'src/app.ts'}],pageInfo:{hasNextPage:largeFiles}},labels:{nodes:[],pageInfo:{hasNextPage:false}},reviews:{nodes:[{state:'APPROVED',commit:{oid:snapshot().pr.headRefOid},author:{login:'fixture-bot'}}]},commits:{nodes:[{commit:((pendingLedger&&!snapshot().ciReady)||humanWaiting)?{statusCheckRollup:ciStartup?{state:'PENDING'}:null,checkSuites:{totalCount:1}}:(humanSibling||noChecks)?{statusCheckRollup:null,checkSuites:{totalCount:0}}:{statusCheckRollup:{state:'SUCCESS'}}}]}};
  return {data:{rateLimit:{remaining:5000},repository:{nameWithOwner:'synthetic/merge',open:{pageInfo:{hasNextPage:false},nodes:terminal?[]:humanSibling?[node,{...node,number:8,isDraft:true,commits:{nodes:[{commit:{statusCheckRollup:{state:'SUCCESS'}}}]}}]:isolated?[node,{...node,number:8}]:[node]},done:{nodes:terminal?[node]:[]}}}};
  }});
  let pack=makePack();let preferences=await rpc('pack.preferences.list',{});let tick=Date.now();
@@ -1022,6 +1022,7 @@ try{
  }else if(zeroRequired){
  rejectSignoff=false;
  if(noChecks){
+  assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key:'allowNoChecksMerge',value:false})).ok);
   for(const code of [502,504]){
    publish({labels:[[]],checksError:'gh: HTTP '+code});
    await runSweep();assert.equal(mergeCalls().length,0);
@@ -1029,6 +1030,13 @@ try{
    assert(holds.some(text=>text.includes('required_checks: gh: HTTP '+code)));
   }
   evidence.httpFailuresHeld=true;
+  publish({labels:[[]],zeroRequired:true,noChecks:true});
+  await runSweep();await runSweep();
+  assert.equal(mergeCalls().length,0,'Bot approval alone must not merge a head with no checks');
+  assert.deepEqual(await ledger.write('daemonMerge',{kind:'list'}),[]);
+  evidence.mergesBeforeOptIn=mergeCalls().length;
+  assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'repo',key:'synthetic/merge'},key:'allowNoChecksMerge',value:true})).ok);
+  preferences=await rpc('pack.preferences.list',{});
  }
  publish({labels:[[]],zeroRequired:true,noChecks});
  await runSweep();await runSweep();
