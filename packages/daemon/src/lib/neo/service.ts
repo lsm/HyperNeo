@@ -1811,18 +1811,24 @@ export class NeoService {
     await this.refreshPackPreferences();
     const scope =
       change.scope.kind === 'global' ? 'global' : `${change.scope.kind} ${change.scope.key}`;
-    await this.deliverForward(
-      root,
-      `neo-preference:${crypto.randomUUID()}`,
-      fillPrompt(NEO_PREFERENCE_CHANGED, {
-        pack: change.pack,
-        key: change.key,
-        scope,
-        value: JSON.stringify(change.value),
-        before: change.before === undefined ? 'unset (default)' : JSON.stringify(change.before),
-      }),
-      root,
-      'event'
+    const now = Date.now();
+    await this.attention(
+      {
+        kind: 'preference.changed',
+        subject: { type: 'preference', id: `${change.pack} ${change.key} (${scope})` },
+        since: now,
+        legacyDelivery: { sessionId: root, messageUuid: `neo-preference:${crypto.randomUUID()}` },
+        facts: {
+          text: fillPrompt(NEO_PREFERENCE_CHANGED, {
+            pack: change.pack,
+            key: change.key,
+            scope,
+            value: JSON.stringify(change.value),
+            before: change.before === undefined ? 'unset (default)' : JSON.stringify(change.before),
+          }),
+        },
+      },
+      now
     ).catch((error) => this.log.warn('Neo pack setting notice delivery failed', error));
   }
 

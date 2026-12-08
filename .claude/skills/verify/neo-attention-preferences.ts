@@ -47,7 +47,12 @@ try {
   const create = () =>
     hub.request<{ sessionId: string }>('session.create', {
       workspacePath: join(run, 'workspace'),
-      config: { queryMode: 'manual', provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
+      config: {
+        queryMode: 'manual',
+        provider: 'anthropic',
+        model: 'sonnet',
+        thinkingLevel: 'off',
+      },
     });
   const { sessionId: root } = await create();
   const { sessionId: worker } = await create();
@@ -87,19 +92,19 @@ try {
   });
   assert.equal(report.kind, 'accepted');
   assert.equal(mailbox().length, 1);
-  const { messages } = await (async () => {
-    app.jobProcessor.start();
-    const deadline = performance.now() + 10_000;
-    do {
+  app.jobProcessor.start();
+  const deadline = performance.now() + 10_000;
+  const messages: { text: string }[] = [];
+  while (!messages.length && performance.now() < deadline) {
+    for (const status of ['enqueued', 'deferred']) {
       const reply = await hub.request<{ messages: { text: string }[] }>(
         'session.messages.byStatus',
-        { sessionId: root, status: 'deferred' }
+        { sessionId: root, status }
       );
-      if (reply.messages.length) return reply;
-      await setTimeout(25);
-    } while (performance.now() < deadline);
-    throw new Error('The attention round did not reach the session');
-  })();
+      messages.push(...reply.messages);
+    }
+    if (!messages.length) await setTimeout(25);
+  }
   assert.equal(messages.length, 1);
   const body = messages[0].text;
   assert.match(body, /^# Neo attention round[\s\S]*## P1[\s\S]*Synthetic review needs a decision\./);
@@ -108,9 +113,9 @@ try {
   assert.equal(body.match(/The human changed a delegation pack setting/g)?.length, 2);
   writeFileSync(
     join(run, 'evidence/pack-preference-round.json'),
-    JSON.stringify({ mailboxBefore, deferredCount: messages.length, body }, null, 2)
+    JSON.stringify({ mailboxBefore, inputCount: messages.length, body }, null, 2)
   );
-  console.log('PASS: zero standalone wakes, one deferred round, two preference changes');
+  console.log('PASS: zero standalone wakes, one round input, two preference changes');
 } finally {
   await transport.close();
   await app.jobProcessor.stop();

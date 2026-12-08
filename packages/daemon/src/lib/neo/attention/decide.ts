@@ -78,6 +78,7 @@ export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   { id: 'session.question', render: carried, decide: always(1) },
   { id: 'external.event', render: carried, decide: always(2) },
   { id: SCHEDULED_WAKE_ATTENTION, render: carried, decide: always(1) },
+  { id: 'preference.changed', render: carried, decide: always(4) },
   { id: 'todo.worker_release', render: carried, decide: always(2) },
   { id: 'turn.human_work', render: carried, decide: always(2) },
   { id: 'todo.line_moved', render: carried, decide: always(4) },
