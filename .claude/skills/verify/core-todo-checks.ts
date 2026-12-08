@@ -27,7 +27,7 @@ writeFileSync(
 printf '%s\\n' "$*" >> '${ghLog}'
 case "$*" in
   'api repos/lsm/hyperneo/compare/'*) cat '${compare}' ;;
-  'api repos/o/r/issues/comments/5') printf '{"issue_url":"https://api.github.com/repos/o/r/issues/7"}' ;;
+  'api repos/o/r/issues/comments/5 --include') printf 'HTTP/2 200 OK\\r\\n\\r\\n%s' '{"issue_url":"https://api.github.com/repos/o/r/issues/7"}' ;;
   *) exit 1 ;;
 esac
 `,
@@ -216,10 +216,24 @@ try {
   const build = await rpc('system.build', {});
   assert.match(build.commit!, /^[0-9a-f]{40}$/);
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin', 'coding'] } });
-  await close(await add('evidence', { url: 'https://github.com/o/r/pull/7#issuecomment-5' }), 'done');
+  const historicalCheck = (id: string, pack: string, kind: string, params: Record<string, unknown>) =>
+    store.addTodo(id, 'ask', {
+      title: id,
+      doneWhen: 'Observe the existing result.',
+      instruction: null,
+      named: null,
+      check: { pack, kind, params },
+    }, Date.now());
+  await close(historicalCheck('Linked PR comment', 'core', 'evidence', {
+    url: 'https://github.com/o/r/pull/7#issuecomment-5',
+  }), 'done');
   await close(await add('evidence', { url: 'https://github.com/o/r/pull/8#issuecomment-5' }), 'blocked');
-  await close(await add('deployed', { repo: 'lsm/HyperNeo', sha: build.commit }, 'coding'), 'done');
-  await close(await add('deployed', { repo: 'lsm/HyperNeo', sha: 'a'.repeat(40) }, 'coding'), 'done');
+  await close(historicalCheck('Running build', 'coding', 'deployed', {
+    repo: 'lsm/HyperNeo', sha: build.commit,
+  }), 'done');
+  await close(historicalCheck('Ancestor build', 'coding', 'deployed', {
+    repo: 'lsm/HyperNeo', sha: 'a'.repeat(40),
+  }), 'done');
   writeFileSync(compare, JSON.stringify({ status: 'diverged' }));
   await close(
     await add('deployed', { repo: 'lsm/HyperNeo', sha: 'b'.repeat(40) }, 'coding'),

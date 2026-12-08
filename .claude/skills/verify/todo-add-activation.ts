@@ -22,7 +22,7 @@ writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const network=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
 let record=false,mainSql=0;
 const sqlitePrepare=SQLite.prototype.prepare,sqliteExec=SQLite.prototype.exec;
-const targetSql=/neo_matters|neo_todos|neo_questions|neo_todo_sessions|neo_session_bindings/;
+const targetSql=/neo_matters|neo_todos|neo_questions|neo_todo_sessions/;
 SQLite.prototype.prepare=function(...args){
  const statement=Reflect.apply(sqlitePrepare,this,args);
  if(!targetSql.test(args[0]))return statement;
@@ -40,7 +40,7 @@ const root='neo:todo-add-activation',registry=app.sessionManager.getOperationReg
 const mcp=createOperationMcpHandler(registry,()=>({sessionId:root,role:'neo'}));
 type Receipt={ok:false;reason:string}|{ok:true;todo?:NeoTodo;todos:NeoTodo[];records?:string[]};
 const input=(title:string)=>({askId:'ask',title,instruction:'Observe the synthetic result.',check:{pack:'core',kind:'evidence',params:{path:'/synthetic/result'}},plan: false, after:[],priority:'high'});
-const work=(title:string,after:string[])=>({...input(title),instruction:'Do the complete work',target:{verb:'start',adapter:'hyperneo'},after});
+const work=(title:string,after:string[])=>({...input(title),instruction:'Do the complete work',target:{verb:'start',adapter:'hyperneo',provider:'anthropic',model:'fixture-model',effort:'medium'},after});
 const add=(args:ReturnType<typeof input>)=>hub.request<Receipt>('operation.invoke',{name:'neo.todo.add',input:withTodoOperationWork('neo.todo.add', args)});
 const visible=()=>hub.request<{ok:boolean;entry:{ask:NeoAsk;todos:NeoTodo[];questions:{todos:string[]}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const replay=app.db.gateway.onChanges,runCommand=app.db.gateway.run.bind(app.db.gateway);let held=false,notices=0,commands=0,lockNext=false,reached=()=>{},failNext=false;
