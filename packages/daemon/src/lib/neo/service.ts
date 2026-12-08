@@ -140,8 +140,8 @@ import { createArtifactRefReader } from '../artifacts/read-operations.ts';
 import { sessionWorkerRef } from './worker-identity.ts';
 import type { WorkAdapter, WorkRef, WorkTurnFact } from '../drivers/types.ts';
 import {
-  WorkTurnRepository,
   readWorkTurnCursor,
+  recordWorkTurns,
 } from '../../storage/repositories/work-turn-repository.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
@@ -156,7 +156,7 @@ import { workStartedSessionReads } from '../../storage/repositories/work-started
 import type { SessionManager } from '../session/session-manager.ts';
 import { driverWorkCaller, readDriverLive, readDriverOutcome } from './driver-work.ts';
 import { readCatchUpWorkers } from '../../storage/repositories/work-delivery-input-repository.ts';
-import { catchUpWorkerTurns, planTurnCatchUp, recordWorkerTurns } from './turn-recording.ts';
+import { catchUpTodoTurns, recordWorkerTurns } from './turn-recording.ts';
 import { neoFolderPath, neoUserFolder } from './folder.ts';
 import { isNeoButtonOnlyCard } from './button-only-card.ts';
 import { openNeoDefaultSession } from './inbox.ts';
@@ -1895,7 +1895,7 @@ export class NeoService {
       turns: {
         cursor: (ref: WorkRef) => this.db.gateway.run(readWorkTurnCursor, ref),
         record: (ref: WorkRef, found: WorkTurnFact[]) =>
-          new WorkTurnRepository(this.db.getDatabase()).record(ref, found),
+          this.db.gateway.run(recordWorkTurns, { ref, turns: found }),
       },
       read: (work: WorkRef, cursor: string | null, limit?: number) =>
         invokeOperation(
@@ -1911,15 +1911,12 @@ export class NeoService {
     if (this.catchingUpTurns) return;
     this.catchingUpTurns = true;
     try {
-      const workers = await this.db.gateway.run(readCatchUpWorkers, Date.now() - 24 * 60 * 60_000);
-      for (const { ref, lastActivityAt } of planTurnCatchUp(workers, this.turnsSeen)) {
-        const caughtUp = await catchUpWorkerTurns(ref, this.turnRecording()).catch((error) => {
-          this.log.warn('Worker turns pending', error);
-          return false;
-        });
-        if (caughtUp && lastActivityAt !== null)
-          this.turnsSeen.set(JSON.stringify(ref), lastActivityAt);
-      }
+      await catchUpTodoTurns(Date.now(), {
+        ...this.turnRecording(),
+        workers: (since) => this.db.gateway.run(readCatchUpWorkers, since),
+        seen: this.turnsSeen,
+        warn: (error) => this.log.warn('Worker turns pending', error),
+      });
     } finally {
       this.catchingUpTurns = false;
     }
