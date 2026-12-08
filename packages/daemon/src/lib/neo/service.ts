@@ -16,7 +16,6 @@ import { createWorkerNameSource } from '../drivers/worker-names.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
 import { sweepNeoTrackerMirrors } from './tracker-mirror.ts';
 import { createQuestionRetirement } from './question-retirement.ts';
-import { neoStallReminderWrite } from '../../storage/repositories/neo-stall-reminder-write.ts';
 import { neoCardActionWrites } from '../../storage/repositories/neo-card-action-worker.ts';
 import { NeoSpeech } from './speech.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
@@ -2047,9 +2046,6 @@ export class NeoService {
       });
     if (this.watching || this.disposed) return;
     this.watching = runLagPhase('neo:driver:session_watch', async () => {
-      await this.runDbOp(neoStallReminderWrite, { now: Date.now() }).catch((error) =>
-        this.log.warn('Stalled todo reminders pending', error)
-      );
       const settleReady = await this.runDbOp(neoMatterTurnedSettleReads, {}).catch((error) => {
         this.log.warn('Ask auto-settle pending', error);
         return null;

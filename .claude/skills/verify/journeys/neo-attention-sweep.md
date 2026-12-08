@@ -25,8 +25,8 @@ Observe `neo-attention-sweep.json` and the mailbox queue it reads:
 - a finished todo marked `producesFollowUp` with nothing after it appears on
   the same turn list with instructions to add its follow-up;
 - a worker recorded as running is now stopped, so a refresh followed by two
-  sweeps puts each environment- and check-blocked todo on one list. A held
-  todo with the same worker is not on it.
+  sweeps puts each environment- and check-blocked todo on the same round. A held
+  todo with the same worker stays off the round.
 - a plan with no worker target names its missing implementation steps, then
   its missing check after a step is added, then its missing sign-off after the
   check passes. Its open sign-off card takes it off Neo's list. A design-only
@@ -46,6 +46,13 @@ When a fresh scan finds an earlier start for a step, its next report starts at
 zero prior tells and the report after the repeat interval shows one prior tell.
 An empty sweep prunes inactive step history after 48 hours and retains live
 held steps and records for other kinds.
+
+A stalled todo appears once in P3 on the first sweep, repeats at four hours
+with one prior tell, and stays quiet for the rest of the episode. Refreshing
+the worker does not enqueue a standalone reminder. An open card covering a
+stall keeps it out of the round. Progress clears the stall and a later stall
+starts with zero prior tells. After two tells and a day with no progress, one
+human card shows when Neo was last told.
 
 This does not show the round being consumed by a model turn, the pack `waiting`
 answer on a real pull request, or status from an external driver.

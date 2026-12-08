@@ -402,14 +402,27 @@ try {
   assert.match(lastStall[0]!, /told 1 time before this round/);
   assert.deepEqual(await stallLines(stallSince + 8 * HOUR), []);
   clock += HOUR;
-  todos.updateTodo(todos.getTodo(stalled)!, { state: 'doing' }, clock);
+  todoSessions.create(stalled, { verb: 'send', ref: worker });
+  todoSessions.recordRef(stalled, worker, clock);
+  todoSessions.recordNudge(stalled, { since: clock, nudges: 0, live: 'running', liveSince: clock });
+  todos.updateTodo(todos.getTodo(stalled)!, { state: 'doing', startedAt: clock }, clock);
   assert.deepEqual(await stallLines(clock), []);
   clock += HOUR;
   setStalled(stalled);
   const newStall = await stallLines(clock);
   assert.equal(newStall.length, 1);
   assert.match(newStall[0]!, /told 0 times before this round/);
-  (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall });
+  const restartedAt = clock;
+  await stallLines(restartedAt + 4 * HOUR);
+  const stallCards = () => todos.listQuestions('ask')
+    .filter((card) => card.cause === `neo_turn_overdue:${stalled}`);
+  await stallLines(restartedAt + 24 * HOUR - 1);
+  assert.deepEqual(stallCards(), [], 'an unchanged stall gets a day before escalation');
+  await stallLines(restartedAt + 24 * HOUR + 1);
+  const escalated = stallCards();
+  assert.equal(escalated.length, 1, 'two tells and a day open a single human card');
+  assert(escalated[0]!.text.includes(new Date(restartedAt + 4 * HOUR).toISOString()));
+  (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, card: escalated[0]!.text });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);

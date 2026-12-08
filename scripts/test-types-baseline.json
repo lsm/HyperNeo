@@ -188,7 +188,6 @@
     "packages/daemon/tests/unit/1-core/operations/neo-snapshot-batch.test.ts": 24,
     "packages/daemon/tests/unit/1-core/operations/neo-snapshot-read.test.ts": 3,
     "packages/daemon/tests/unit/1-core/operations/neo-speech.test.ts": 3,
-    "packages/daemon/tests/unit/1-core/operations/neo-stalled-todos.test.ts": 2,
     "packages/daemon/tests/unit/1-core/operations/neo-startup-config.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/neo-todo-cancelled.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/neo-todo-dependencies.test.ts": 1,
