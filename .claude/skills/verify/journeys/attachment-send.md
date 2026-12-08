@@ -18,10 +18,11 @@ accepted request after its staged file is deleted. The legacy work-chat
 both routes six mixed blocks are accepted, and seven blocks (with a repeated
 hash, or seven unstaged hashes) are refused with the six-image reason before
 any file read or persistence. Seven inline images still reach work chat.
-The same paired Neo socket sends a staged video alongside a photo. Require
-missing-video refusal, matching workspace and artifact bytes, the workspace
-path in the queued agent input, the video reference in the human conversation
-page, and replay without a staged file.
+The same paired Neo socket sends a staged video alongside a photo and on its
+own. Require distinct missing, oversized and artifact-quota refusals, matching
+workspace and artifact bytes, and replay without a staged file. The queued
+agent input retains the workspace path. The human conversation page shows the
+registered video and preserves the original image reference index.
 
 For browser proof, build the current web checkout and pass `--web` after the
 commit argument. Set NODE_PATH and VERIFY_BROWSER when needed as in SKILL.md.

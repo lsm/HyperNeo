@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
@@ -12,6 +12,8 @@ import { DevicePairingRepository } from '../../../packages/daemon/src/storage/re
 import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { ARTIFACT_DEFAULT_LIMITS } from '../../../packages/shared/src/types/artifact-file.ts';
+import { UPLOADED_VIDEO_MAX_BYTES } from '../../../packages/shared/src/types/video-container.ts';
 import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -23,6 +25,11 @@ for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_
   assert.equal(process.env[key], undefined);
 for (const dir of ['workspace', 'evidence', 'bin']) mkdirSync(join(run, dir), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+const quotaHeadroom = 1024 * 1024;
+const retained = join(data, 'artifacts/blobs', 'f'.repeat(64));
+mkdirSync(join(data, 'artifacts/blobs'), { recursive: true });
+writeFileSync(retained, '');
+truncateSync(retained, ARTIFACT_DEFAULT_LIMITS.retainedBytes - quotaHeadroom);
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==',
@@ -202,13 +209,25 @@ try {
   const video = web ? readFileSync(moviePath) : Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
   const file = { type: 'file', source: { type: 'upload', media_type: 'video/mp4', sha256: sha(video), name: 'clip.mp4' } };
   const missingVideo = await neo([file]);
-  assert.equal(missingVideo.ok, false);
-  const stagedVideo = await fetch(`${base}/api/attachments/${sha(video)}`, {
+  assert.deepEqual([missingVideo.ok, missingVideo.reason], [false, 'An attached video is missing or invalid. Upload it again.']);
+  const stageVideo = (bytes: Buffer) => fetch(`${base}/api/attachments/${sha(bytes)}`, {
     method: 'PUT',
     headers: { authorization: `Bearer ${credential}`, 'content-type': 'video/mp4' },
-    body: video,
+    body: bytes,
   });
-  assert.equal(stagedVideo.status, 204);
+  assert.equal((await stageVideo(video)).status, 204);
+  const overQuota = Buffer.alloc(quotaHeadroom + 1);
+  video.copy(overQuota);
+  assert.equal((await stageVideo(overQuota)).status, 204);
+  const quota = await neo([{ ...file, source: { ...file.source, sha256: sha(overQuota) } }]);
+  assert.deepEqual([quota.ok, quota.reason], [false, 'Artifact storage is full. Free space before sending the video.']);
+  const oversizedHash = 'e'.repeat(64);
+  const oversizedStaged = join(data, 'staged-attachments', oversizedHash);
+  writeFileSync(oversizedStaged, video.subarray(0, 1024));
+  truncateSync(oversizedStaged, UPLOADED_VIDEO_MAX_BYTES + 1);
+  const oversized = await neo([{ ...file, source: { ...file.source, sha256: oversizedHash } }]);
+  assert.deepEqual([oversized.ok, oversized.reason], [false, 'An attached video exceeds the 100 MiB limit.']);
+  receipt.videoRefusals = [missingVideo.reason, oversized.reason, quota.reason];
   const videoAsk = await neo([file, upload(a)]);
   assert(videoAsk.ok, videoAsk.reason);
   const artifacts = await hub.request<{ accepted: boolean; artifacts: { artifactId: string; kind: string; title: string }[] }>('operation.invoke', {
@@ -231,11 +250,19 @@ try {
   assert.deepEqual(readFileSync(join(run, 'workspace', meta.metadata.sourcePath)), video);
   const prompt = app.db.getSDKMessageRepo().getStoredPromptsByUuid(root, videoAsk.requestId)[0];
   assert(JSON.stringify(prompt).includes(`Attached video: ${meta.metadata.sourcePath}`));
-  const page = await hub.request<{ ok: boolean; items: { requestId: string; videoAttachments?: { artifactId: string }[] }[] }>('operation.invoke', {
+  const videoOnly = await neo([file]);
+  assert(videoOnly.ok, videoOnly.reason);
+  const page = await hub.request<{ ok: boolean; items: { requestId: string; sequence: number; content: { type: string; imageId?: string }[]; videoAttachments?: { artifactId: string }[] }[] }>('operation.invoke', {
     name: 'neo.conversation.asks.read', input: { conversationId, after: 0, limit: 50, imageRefs: true },
   });
   assert(page.ok);
-  assert.equal(page.items.find((ask) => ask.requestId === videoAsk.requestId)?.videoAttachments?.[0]?.artifactId, artifact.artifactId);
+  const mixedVideo = page.items.find((ask) => ask.requestId === videoAsk.requestId);
+  assert.equal(mixedVideo?.videoAttachments?.[0]?.artifactId, artifact.artifactId);
+  assert.deepEqual(mixedVideo?.content.map(({ type, imageId }) => [type, imageId]), [['image_ref', `${mixedVideo?.sequence}:1`]]);
+  const onlyVideo = page.items.find((ask) => ask.requestId === videoOnly.requestId);
+  assert.equal(onlyVideo?.videoAttachments?.length, 1);
+  assert.deepEqual(onlyVideo?.content, []);
+  receipt.videoConversationProjection = { mixedPhotoIndex: 1, videoOnly: true, workspacePathHidden: true };
   rmSync(join(data, 'staged-attachments', sha(video)));
   const retry = await neo([file, upload(a)], videoAsk.requestId);
   assert.deepEqual([retry.ok, retry.created], [true, false]);
@@ -265,7 +292,7 @@ try {
     const { code: browserCode } = pairing.createCode('human', 'Synthetic playback browser', true, Date.now());
     const browser = Bun.spawn(['node',
       new URL('./attachment-send-web.mjs', import.meta.url).pathname,
-      String(preview.port), videoAsk.requestId, run,
+      String(preview.port), videoOnly.requestId, run,
     ], { env: { ...process.env, PAIR_CODE: browserCode }, stdout: 'inherit', stderr: 'inherit' });
     assert.equal(await browser.exited, 0);
     receipt.webPlayback = true;
