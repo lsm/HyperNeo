@@ -44,7 +44,8 @@ const usageRecord = (
   second: number,
   response: string,
   usage = callUsage,
-  totals?: typeof callUsage
+  totals?: typeof callUsage,
+  model?: string
 ) =>
   JSON.stringify({
     type: 'token_usage_record',
@@ -53,6 +54,7 @@ const usageRecord = (
       turn_id: 'turn-1',
       root_turn_id: 'turn-1',
       response_id: response,
+      model,
       usage,
       turn_token_usage: totals,
     },
@@ -98,6 +100,30 @@ describe('readCodexTurnFacts', () => {
         context: { first: 30, peak: 30 },
         usageComplete: withFinalTotals,
       });
+    }
+  );
+
+  test.each(['compaction-model', undefined])(
+    'records compaction usage before turn context when the record supplies model %s',
+    async (model) => {
+      write(
+        started(1, 'turn-1'),
+        usageRecord(2, 'compaction', callUsage, callUsage, model),
+        JSON.stringify({ timestamp: at(3), type: 'compacted', payload: { message: '' } }),
+        modelContext(4),
+        completed(5, 'turn-1', '')
+      );
+
+      const [turn] = await readCodexTurnFacts(path);
+      expect(turn.usage).toEqual(
+        model
+          ? {
+              models: [{ model, rounds: 1, input: 15, cacheRead: 10, cacheWrite: 5, output: 2 }],
+              context: { first: 30, peak: 30 },
+              usageComplete: true,
+            }
+          : undefined
+      );
     }
   );
 
