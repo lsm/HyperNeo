@@ -30,6 +30,10 @@ Reject seven videos in one message and require repeated sends of the same video
 to share a single workspace copy. After two consecutive delivery failures and
 retries, a page containing only the latest retry still shows the original
 attachments.
+Send two videos in reverse artifact-ID order and require playback references in
+composer order. Replies to a mixed message quote its words, and replies to a
+video-only message show the attachment fallback. Reading a plain-text message
+page must issue no artifact table query.
 For the resulting multi-chunk video, require one full verification on the first
 read and no hashing on an unchanged continuation. Modify a byte outside the
 requested range and restore the file's modification time. The next read must

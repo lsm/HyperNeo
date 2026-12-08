@@ -105,9 +105,9 @@ try {
   hub.registerTransport(transport);
   await transport.initialize();
   type Receipt = { ok: boolean; created?: boolean; reason?: string };
-  const neo = (content: unknown, requestId = crypto.randomUUID(), thumbnails?: unknown[]) =>
+  const neo = (content: unknown, requestId = crypto.randomUUID(), thumbnails?: unknown[], replyTo?: { kind: 'message'; id: string }) =>
     hub
-      .request<Receipt>('operation.invoke', { name: 'neo.message.send', input: { sessionId: root, requestId, content, ...(thumbnails ? { thumbnails } : {}) } })
+      .request<Receipt>('operation.invoke', { name: 'neo.message.send', input: { sessionId: root, requestId, content, ...(thumbnails ? { thumbnails } : {}), ...(replyTo ? { replyTo } : {}) } })
       .then((result) => ({ ...result, requestId }));
   const order = (value: unknown, images: Buffer[]) => {
     const text = JSON.stringify(value);
@@ -279,10 +279,43 @@ try {
   const videoOnly = await neo(Array.from({ length: 6 }, () => file));
   assert(videoOnly.ok, videoOnly.reason);
   assert.deepEqual(workspaceNames(), beforeSharedCopy, 'repeated video uploads share the workspace copy');
-  const page = await hub.request<{ ok: boolean; items: { requestId: string; sequence: number; content: { type: string; imageId?: string }[]; videoAttachments?: { artifactId: string }[] }[] }>('operation.invoke', {
+  let orderedId = crypto.randomUUID();
+  const pair = [file, { ...file, source: { ...file.source, name: 'another clip.mp4' } }];
+  const artifactKey = (index: number, block: typeof file) =>
+    sha(Buffer.from(JSON.stringify([orderedId, index, block.source])));
+  for (let attempt = 0; attempt < 32 && artifactKey(0, pair[0]) < artifactKey(1, pair[1]); attempt++)
+    orderedId = crypto.randomUUID();
+  assert(artifactKey(0, pair[0]) > artifactKey(1, pair[1]));
+  const caption = 'Compare the movement in these clips.';
+  const withWords = await neo([...pair, { type: 'text', text: caption }], orderedId);
+  assert(withWords.ok, withWords.reason);
+  const reply = await neo('Here is what I saw.', undefined, undefined, { kind: 'message', id: withWords.requestId });
+  const replyToVideoOnly = await neo('Please review this.', undefined, undefined, { kind: 'message', id: videoOnly.requestId });
+  assert(reply.ok && replyToVideoOnly.ok);
+  const page = await hub.request<{ ok: boolean; items: { requestId: string; sequence: number; content: { type: string; imageId?: string }[]; replyTo?: { excerpt?: string }; videoAttachments?: { artifactId: string; displayName: string }[] }[] }>('operation.invoke', {
     name: 'neo.conversation.asks.read', input: { conversationId, after: 0, limit: 50, imageRefs: true },
   });
   assert(page.ok);
+  assert.equal(page.items.find((ask) => ask.requestId === reply.requestId)?.replyTo?.excerpt, caption);
+  assert.equal(page.items.find((ask) => ask.requestId === replyToVideoOnly.requestId)?.replyTo?.excerpt, '(attachment)');
+  assert.deepEqual(
+    page.items.find((ask) => ask.requestId === withWords.requestId)?.videoAttachments?.map((video) => video.displayName),
+    pair.map((block) => block.source.name)
+  );
+  const plainReply = page.items.find((ask) => ask.requestId === reply.requestId);
+  assert(plainReply);
+  const prepared = spyOn(db, 'prepare');
+  try {
+    const plainPage = await hub.request<{ ok: boolean; items: typeof page.items }>('operation.invoke', {
+      name: 'neo.conversation.asks.read', input: { conversationId, after: plainReply.sequence - 1, limit: 1, imageRefs: true },
+    });
+    assert(plainPage.ok);
+    assert.equal(plainPage.items[0]?.requestId, plainReply.requestId);
+    assert(!prepared.mock.calls.some(([sql]) => typeof sql === 'string' && sql.includes('artifact_files')));
+  } finally {
+    prepared.mockRestore();
+  }
+  receipt.videoQuoteAndOrder = true;
   const mixedVideo = page.items.find((ask) => ask.requestId === videoAsk.requestId);
   assert.equal(mixedVideo?.videoAttachments?.[0]?.artifactId, artifact.artifactId);
   assert.deepEqual(mixedVideo?.content.map(({ type, imageId }) => [type, imageId]), [['image_ref', `${mixedVideo?.sequence}:1`]]);
@@ -398,7 +431,7 @@ try {
     const { code: browserCode } = pairing.createCode('human', 'Synthetic playback browser', true, Date.now());
     const browser = Bun.spawn(['node',
       new URL('./attachment-send-web.mjs', import.meta.url).pathname,
-      String(preview.port), secondRetry.requestId, run,
+      String(preview.port), secondRetry.requestId, run, reply.requestId, caption,
     ], { env: { ...process.env, PAIR_CODE: browserCode }, stdout: 'inherit', stderr: 'inherit' });
     assert.equal(await browser.exited, 0);
     receipt.webPlayback = true;

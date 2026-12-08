@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
-const [port, requestId, run] = process.argv.slice(2);
+const [port, requestId, run, replyId, caption] = process.argv.slice(2);
 assert(!['8399', '8499'].includes(port));
 const base = `http://127.0.0.1:${port}`;
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -23,6 +23,9 @@ try {
   assert.equal(paired.status(), 200);
   const page = await context.newPage();
   await page.goto(`${base}/neo`);
+  const reply = page.locator(`[data-message-ref="${replyId}"]`);
+  await reply.getByText(caption, { exact: true }).waitFor();
+  assert(!(await reply.textContent()).includes('Attachment ID:'));
   const ask = page.locator(`[data-message-ref="${requestId}"]`);
   await ask.getByRole('button', { name: 'Retry', exact: true }).waitFor();
   assert.equal(await ask.getByRole('button', { name: 'Edit and send again' }).count(), 0);
