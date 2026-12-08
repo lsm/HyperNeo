@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+
+const [port, run] = process.argv.slice(2);
+assert(port && run && port !== '8399');
+const log = readFileSync(join(run, 'daemon.log'), 'utf8');
+assert(log.includes('HyperNeo Test Server') && log.includes(`Database: ${run}/`));
+const evidence = join(run, 'evidence');
+const surfaces = JSON.parse(readFileSync(join(evidence, 'schedule-web-seed.json'), 'utf8'));
+const base = `http://127.0.0.1:${port}`;
+function rpc(name, input) {
+  const output = execFileSync('bun', ['.claude/skills/verify/rpc.ts', name, JSON.stringify(input)], {
+    env: { ...process.env, VERIFY_PORT: port, HYPERNEO_DATA_DIR: join(run, 'data') },
+    encoding: 'utf8',
+  });
+  const { reply } = JSON.parse(output);
+  assert(!reply.error, name);
+  return reply;
+}
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const browser = await chromium.launch({
+  headless: true,
+  executablePath: process.env.VERIFY_BROWSER || undefined,
+});
+const observed = [];
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
+  const name = 'Synthetic schedule activity browser';
+  const pair = rpc('device.pair.create', { kind: 'human', name });
+  assert(pair.ok);
+  const paired = await context.request.post(`${base}/pair`, {
+    headers: { origin: base },
+    data: { code: pair.code, name },
+  });
+  assert.equal(paired.status(), 200);
+
+  for (const surface of [...surfaces].reverse()) {
+    const other = surfaces.find((candidate) => candidate !== surface);
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    await page.clock.install();
+    const reads = [];
+    const marks = [];
+    let capabilities;
+    let resolveCapabilities;
+    const activityReady = new Promise((resolve) => { resolveCapabilities = resolve; });
+    page.on('websocket', (socket) => {
+      socket.on('framesent', ({ payload }) => {
+        const { data } = JSON.parse(String(payload));
+        if (data?.name === 'schedule.session.list') reads.push(data.input.target);
+      });
+      socket.on('framereceived', ({ payload }) => {
+        const { data } = JSON.parse(String(payload));
+        if (data?.markKinds) {
+          capabilities = data.markKinds;
+          resolveCapabilities();
+        }
+        if (data?.marks) marks.push(...data.marks);
+      });
+    });
+    await page.goto(`${base}${surface.name === 'neo' ? '/neo' : `/session/${surface.sessionId}`}`);
+    if (surface.name === 'neo') {
+      await page.getByRole('button', { name: 'Scheduled', exact: true }).click();
+    } else {
+      await page.getByTestId('chat-menu-btn').click();
+      await page.getByRole('menu').getByTitle('Schedules', { exact: true }).click();
+    }
+    const strip = page.locator(`[data-session-schedules="${surface.sessionId}"]`);
+    const row = strip.locator(`[data-schedule="${surface.scheduleId}"]`);
+    await row.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+    await Promise.race([activityReady, page.waitForEvent('close', { timeout: 10000 })]);
+    assert(capabilities.includes('schedule'));
+
+    const result = { surface: surface.name, capabilities, reads, marks };
+    observed.push(result);
+    const initialReads = reads.length;
+    await page.clock.fastForward(31_000);
+    await page.clock.runFor(250);
+    await page.evaluate(() => {});
+    result.timerReads = reads.length - initialReads;
+    await page.screenshot({ path: join(evidence, `schedule-activity-${surface.name}-idle.png`) });
+    assert.equal(result.timerReads, 0, `${surface.name} issued a schedule list read after 30 s`);
+
+    const waitForMark = (scheduleId) => page.waitForEvent('console', {
+      predicate: (message) => message.text() === `schedule mark observed: ${scheduleId}`,
+    });
+    await page.evaluate(() => {
+      window.__messageHub.onEvent('work.activity', ({ marks: changes }) => {
+        for (const mark of changes ?? []) console.info(`schedule mark observed: ${mark.scheduleId}`);
+      });
+    });
+    const unrelated = waitForMark(other.scheduleId);
+    assert(rpc('schedule.session.pause', { scheduleId: other.scheduleId }).ok);
+    await unrelated;
+    result.unrelatedReads = reads.length - initialReads;
+    assert.equal(result.unrelatedReads, 0, `${surface.name} refreshed on another target's mark`);
+    assert(await row.getByRole('button', { name: 'Pause', exact: true }).isVisible());
+
+    assert(rpc('schedule.session.pause', { scheduleId: surface.scheduleId }).ok);
+    await row.getByRole('button', { name: 'Resume', exact: true }).waitFor();
+    result.matchingReads = reads.length - initialReads;
+    assert.equal(result.matchingReads, 1, `${surface.name} did not refresh exactly once`);
+    result.visibleStatus = await row.innerText();
+    await page.screenshot({ path: join(evidence, `schedule-activity-${surface.name}.png`) });
+    await page.close();
+    for (const changed of [other, surface]) {
+      assert(rpc('schedule.session.resume', { scheduleId: changed.scheduleId }).ok);
+    }
+    console.log(`${surface.name}: timer=${result.timerReads} unrelated=${result.unrelatedReads} matching=${result.matchingReads}, Resume visible`);
+  }
+} finally {
+  writeFileSync(join(evidence, 'schedule-activity-web.json'), JSON.stringify(observed, null, 2));
+  await browser.close();
+}
