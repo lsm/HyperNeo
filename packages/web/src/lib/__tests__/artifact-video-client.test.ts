@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { MessageHub } from '@hyperneo/shared';
+import type { ArtifactFileMetadata } from '@hyperneo/shared/types/artifact-file';
 import { describe, expect, it, vi } from 'vitest';
 import { downloadArtifact } from '../artifact-media-client.ts';
-import { readArtifactPreview } from '../artifact-preview-client.ts';
+import { gatePreviewLimit, readArtifactPreview } from '../artifact-preview-client.ts';
 import { readLiveFile } from '../live-file-client.ts';
 
 function movie(brand = 'mp42', length = 600007) {
@@ -15,12 +16,25 @@ function movie(brand = 'mp42', length = 600007) {
   bytes.write(brand, 20);
   return bytes;
 }
-function fixture(bytes: Buffer, path = 'clip.mp4') {
+function fixture(
+  bytes: Buffer,
+  path = 'clip.mp4',
+  context: ArtifactFileMetadata['context']['kind'] = 'ask'
+) {
   const metadata = {
-    artifact: { artifactId: 'video', title: path, kind: 'video', byteLength: bytes.length },
+    context: { kind: context, id: 'synthetic-context' },
+    artifact: {
+      daemonId: '00000000-0000-4000-8000-000000000001',
+      artifactId: 'video',
+      title: path,
+      kind: 'video',
+      byteLength: bytes.length,
+    },
     sourcePath: path,
     sha256: createHash('sha256').update(bytes).digest('hex'),
-  };
+    createdAt: 0,
+    producer: { adapter: 'hyperneo', id: 'synthetic-session' },
+  } satisfies ArtifactFileMetadata;
   const request = vi.fn(async (_method, { name, input }) => {
     if (name === 'artifact.file.get') return { accepted: true, metadata };
     const nextOffset = Math.min(bytes.length, input.offset + input.maxBytes);
@@ -50,12 +64,7 @@ describe('video preview collectors', () => {
     metadata.artifact.byteLength = 16 * 1024 * 1024 + 1;
     const write = vi.fn();
     await expect(
-      downloadArtifact(
-        hub,
-        metadata as Parameters<typeof downloadArtifact>[1],
-        new AbortController().signal,
-        write
-      )
+      downloadArtifact(hub, metadata, new AbortController().signal, write)
     ).rejects.toMatchObject({ reason: 'size_limit' });
     expect(request).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
@@ -75,6 +84,14 @@ describe('video preview collectors', () => {
   it('refuses oversized registered video before requesting any bytes', async () => {
     const { hub, request, metadata } = fixture(movie());
     metadata.artifact.byteLength = 16 * 1024 * 1024 + 1;
+    expect((await readArtifactPreview(hub, 'video')).state).toBe('limit');
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('admits message videos through 100 MiB and refuses larger snapshots before reading', async () => {
+    const { hub, request, metadata } = fixture(movie(), 'clip.mp4', 'message');
+    metadata.artifact.byteLength = 100 * 1024 * 1024;
+    expect(gatePreviewLimit(metadata)).toEqual({ value: metadata });
+    metadata.artifact.byteLength += 1;
     expect((await readArtifactPreview(hub, 'video')).state).toBe('limit');
     expect(request).toHaveBeenCalledTimes(1);
   });
