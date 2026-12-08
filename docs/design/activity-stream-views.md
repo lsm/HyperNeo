@@ -92,6 +92,20 @@ Mark events travel in a new `marks` array beside `events` on the page, and
 Clients built before this change decode `events` only and never see a new
 kind, so the daemon can ship first and each client switches on its own.
 
+With `marks: true`, `limit` counts events and marks together, and the page
+sets `more: true` when either source has rows left. A follower that asked for
+marks keeps reading while `more` is set, including pages with only marks; it
+no longer infers a full page from `events.length`. The publish loop emits a
+page when either array is non-empty and continues while `more` is set
+(today it checks `page.events.length`, `lib/drivers/work-activity.ts:257`,
+`:286`).
+
+An older daemon strips the unknown `marks` input (the input schema is not
+strict, `work-activity.ts:52`) and replies without a `marks` array. A client
+treats a reply without that array as "no marks here" and keeps its current
+timers for that connection. It decides again on each connect, so a client
+that moves between daemons uses timers only where the daemon lacks marks.
+
 The cursor gains a `marks` position. A cursor written before this change has
 none and decodes as `marks: 0`, which replays each mark once; that is at most
 one event per worker, goal and schedule.
@@ -122,11 +136,15 @@ the tables it listens to; each marking path calls
   and compares it with the last result it kept in memory over the union of both
   worker sets. A worker missing from the new result counts as `off`, so the
   last todo ending still marks its worker. It marks each worker whose
-  `{state, todo}` differs. It runs on a change under the desktop data directory
-  (`fs.watch`), on a change to `neo_todos`, `neo_matters` or
-  `neo_todo_sessions`, and every 5 s while any worker's last state is not
-  `off`. That timer is the one check that sees a driver process exit or the app
-  going away; it replaces one 5 s poll per open view with one per daemon. After
+  `{state, todo}` differs. It runs on a change to `neo_todos`, `neo_matters`
+  or `neo_todo_sessions`; on a timer, every 5 s while any worker's last state
+  is not `off` and every 30 s otherwise; and, as a fast path, on `fs.watch`
+  events from `desktop/workers/` and each worker directory under it, re-armed
+  whenever a run sees a directory appear or be replaced. The watch is only a
+  shortcut: the timer alone is enough to see every file change, a driver
+  process exit and the app going away, so a missed or unsupported watch event
+  delays a mark by at most 30 s. It replaces one 5 s poll per open view with
+  one timer per daemon. After
   a restart the first run marks every listed worker once.
 
 ### Auth
@@ -172,6 +190,9 @@ it. The hook guarantees, for every view:
 - **Register, then read.** The view's listener is in place before its first
   read, so a change after mount is never lost and one before mount is in the
   read.
+- **Capability.** On each connect the store's first reply says whether the
+  daemon sends marks. Until it does, `useActivityRefresh` keeps the view's old
+  timer.
 - **Reconnect.** The store resumes from its cursor. Each replayed mark reaches
   its views. If the read returns a snapshot instead (cursor too old), every
   view re-reads once. Views without a cursor-backed source, such as goal
@@ -180,7 +201,7 @@ it. The hook guarantees, for every view:
   flag; when the read returns, one more read starts. Only the newest read's
   response is applied, so an older response never overwrites a later one.
 
-iOS applies the same three rules to its one agenda follower.
+iOS applies the same rules to its one agenda follower.
 
 ## Where it lives
 
@@ -197,17 +218,18 @@ along.
 
 1. **Mark source on the stream.** Migration for `activity_marks`; the
    `markActivity` helper; the `marks` source in `work.activity.read` and the
-   publish loop; the three event kinds; the cursor default. No writers yet.
+   publish loop, including `more` and mark-only pages; the three event kinds;
+   the cursor default. No writers yet.
    Depends on nothing.
 2. **Schedule writes mark.** Every changing `SessionScheduleRepository` write,
    including delete, upserts its mark and notifies. Depends on 1.
 3. **Goal writes mark.** `appendGoalEvent`, `queueGoalPlace` and the other goal
    writes listed above upsert the goal's mark and notify. Depends on 1.
-4. **Desktop watch.** The daemon-side watch over files, todo tables and the
-   5 s timer while a worker is not `off`. Depends on 1.
+4. **Desktop watch.** The daemon-side watch over todo tables, the 5 s / 30 s
+   timer and the per-directory file watch. Depends on 1.
 5. **Web activity store.** The follow loop moves to the app-level store with
    `marks: true`; `useWorkerActivity` reads from it; `useActivityRefresh`
-   implements the three rules above. Depends on 1.
+   implements the rules above. Depends on 1.
 6. **Web desktop controls.** `DesktopControl` drops its timer and re-reads on
    `desktop.changed`. Depends on 4 and 5.
 7. **Web schedules.** `SessionSchedules` drops its timer and re-reads on
@@ -218,4 +240,4 @@ along.
 9. **iOS agenda.** The Work agenda follows the stream with `marks: true`,
    drops its 30 s timer and the repeated journal reads (the read on load
    stays), and re-reads goals or schedules on their events under the same
-   three rules. Depends on 2 and 3.
+   rules. Depends on 2 and 3.
