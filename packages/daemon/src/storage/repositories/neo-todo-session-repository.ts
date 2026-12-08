@@ -624,9 +624,9 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       .prepare(`INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES (?1, 'core', ?2, ?3)
         ON CONFLICT(todo_id, pack, key) DO UPDATE SET value_json = CASE WHEN ?4 IS NULL
           THEN excluded.value_json ELSE json_set(excluded.value_json, ?4,
-            (SELECT json_group_array(json(value)) FROM (
+            json((SELECT json_group_array(json(value)) FROM (
               SELECT value FROM json_each(pack_facts.value_json, ?4)
-              UNION ALL SELECT value FROM json_each(excluded.value_json, ?4)))) END`)
+              UNION ALL SELECT value FROM json_each(excluded.value_json, ?4))))) END`)
       .run(todoId, key, JSON.stringify(value), keep ?? null);
   }
 
