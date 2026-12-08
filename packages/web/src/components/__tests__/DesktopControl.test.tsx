@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DesktopControl } from '../DesktopControl.tsx';
 import { followActivity } from '../../lib/activity-store.ts';
 import { locale } from '../../lib/i18n/index.ts';
-import { connectionState } from '../../lib/state.ts';
 
 const { invoke, hub } = vi.hoisted(() => ({ invoke: vi.fn(), hub: {} }));
 vi.mock('../../lib/connection-manager.ts', () => ({
@@ -194,15 +193,19 @@ describe('DesktopControl', () => {
     }
   });
 
-  it('reads the status again once the connection is back', async () => {
-    connectionState.value = 'disconnected';
-    invoke.mockResolvedValue({ workers: [entry('running')] });
+  it('reads the status again once the connection is up', async () => {
+    invoke.mockRejectedValueOnce(new Error('offline'));
+    invoke.mockImplementation(async (_hub, name, input) =>
+      name === 'work.activity.read'
+        ? input.cursor
+          ? { cursor: input.cursor, events: [] }
+          : { cursor: 'a', events: [], snapshot: true, markKinds: ['desktop'] }
+        : { workers: [entry('running')] }
+    );
     render(<DesktopControl worker="worker-a" />);
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
-    act(() => {
-      connectionState.value = 'connected';
-    });
-    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(statusReads()).toBe(1));
+    await act(async () => markingDaemon().connect());
+    expect(await screen.findByText('The agent can use the desktop')).toBeTruthy();
   });
 
   it('keeps each row stopping on its own', async () => {
@@ -257,6 +260,9 @@ describe('DesktopControl', () => {
       );
       const daemon = markingDaemon();
       await act(async () => daemon.connect());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
       render(<DesktopControl worker="worker-a" />);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
