@@ -380,34 +380,68 @@ exit 1
   assert.equal(afterCard.entry.questions.find(question => question.id === created.question!.id)?.state, 'retired');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, null);
   assert.equal(store.getTodo(waiting.id)?.state, 'todo');
-  const notices = () => app!.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: `neo-question-retired:${created.question!.id}` });
-  assert.equal(notices().length, 1);
-  const line = (notices()[0].payload as { message: { message: { content: string } } }).message.message.content;
-  assert(!line.includes('\n'));
-  assert(line.startsWith(`Retired question ${created.question.id}: `));
-  await service.sweepPacks();
-  assert.equal(notices().length, 1);
+  const jobs = app.db.getJobQueueRepo();
+  const held = (id: string) => jobs.listActiveByPayload('neo_notes', {
+    'to.sessionId': owner, messageUuid: `neo-question-retired:${id}`,
+  });
+  const mailbox = () => jobs.listActiveByPayload('mailbox', { 'to.sessionId': owner });
+  const setting = { pack: 'delegation', scope: { kind: 'global', key: '' }, key: 'payment' };
+  for (const value of ['fillStop', 'confirmed', 'confirmed'])
+    assert.equal((await rpc('pack.preferences.set', { ...setting, value })).ok, true);
+  const preference = await rpc('pack.preferences.get', setting) as Receipt & {
+    preference: { value: string; setBy: string };
+  };
+  assert.equal(preference.preference.value, 'confirmed');
+  assert.equal(preference.preference.setBy, 'human');
+  const p4Only = mailbox().filter(({ payload }) =>
+    /Retired question |The human changed a delegation pack setting/.test(JSON.stringify(payload)));
+  assert.deepEqual(p4Only, [], 'retirement and preference changes must both wait for a round');
+  const [notice] = held(created.question.id);
+  assert.equal(held(created.question.id).length, 1);
+  assert.equal((notice.payload.neoAttention as { level: number }).level, 4);
+
   const retry = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Is the prerequisite ready now?', retireWhen: check });
   assert(retry.ok && retry.question);
-  db.exec("CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'mailbox' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END");
+  db.exec("CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'neo_notes' AND json_extract(NEW.payload, '$.neoAttention.kind') = 'question.retired' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END");
   await service.sweepPacks();
   const failedEnqueue = await rpc('neo.question.get', { questionId: retry.question.id });
   assert.equal(failedEnqueue.question?.state, 'open');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, 'waiting');
-  const retryNotices = () => app!.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: `neo-question-retired:${retry.question!.id}` });
-  assert.equal(retryNotices().length, 0);
+  assert.equal(held(retry.question.id).length, 0);
   db.exec('DROP TRIGGER fail_notice');
   await service.sweepPacks();
   const recoveredEnqueue = await rpc('neo.question.get', { questionId: retry.question.id });
   assert.equal(recoveredEnqueue.question?.state, 'retired');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, null);
-  assert.equal(retryNotices().length, 1);
+  assert.equal(held(retry.question.id).length, 1);
+
+  const beforeRound = mailbox();
+  assert(!beforeRound.some(({ payload }) => payload.origin === 'neo.attention'));
+  await service.attend({
+    kind: 'request.reply_failed', subject: { type: 'request', id: 'synthetic-reply' },
+    since: Date.now(), facts: { text: 'A synthetic reply needs attention' },
+  });
+  const [round, ...duplicates] = mailbox().filter(({ payload }) => payload.origin === 'neo.attention');
+  assert(round);
+  assert.equal(duplicates.length, 0);
+  const input = round.payload.message as { message: { content: string } };
+  const body = input.message.content;
+  const [head, record] = body.split('## P4');
+  assert.match(head, /A synthetic reply needs attention/);
+  assert(record);
+  for (const needle of [
+    `Retired question ${created.question.id}: `,
+    `Retired question ${retry.question.id}: `,
+    'now "fillStop", was unset (default)',
+    'now "confirmed", was "fillStop"',
+  ]) assert.equal(record.split(needle).length, 2, needle);
   await service.sweepPacks();
-  assert.equal(retryNotices().length, 1);
-  receipts.push({ failedEnqueue, recoveredEnqueue, retriedNotice: retryNotices()[0].payload });
-  receipts.push({ beforeCard, afterCard, releasedTodo: store.getTodo(waiting.id), neoNotice: notices()[0].payload, isolatedPort: app.server.port });
+  assert.equal(held(created.question.id).length, 0);
+  assert.equal(held(retry.question.id).length, 0);
+  assert.equal(mailbox().filter(({ payload }) => payload.origin === 'neo.attention').length, 1);
+  receipts.push({ beforeCard, afterCard, failedEnqueue, recoveredEnqueue, round: body, isolatedPort: app.server.port });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ passed: true, receipts, limits: 'Real isolated daemon, pack sweep and WebSocket operation receipts. No browser layout, provider, model or live database.' }, null, 2));
-  console.log('PASS: the real operation door rejects unchecked unlinked cards; unmet facts keep the hold; passed facts atomically retire with evidence, release the hold and enqueue one Neo line; enqueue failure rolls back and a later sweep recovers.');
+  console.log('PASS: the real operation door rejects unchecked unlinked cards; unmet facts keep the hold; passed facts atomically retire with evidence and hold a P4 note; failure rolls back and retry recovers; preferences and both retirements ride one urgent round.');
   }
 } finally {
   ws?.close();
