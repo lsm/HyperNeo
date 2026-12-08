@@ -2,9 +2,9 @@ import type { NeoQuestionAnswer, NeoQuestionEntry } from '@hyperneo/shared/types
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type MatterEntry, fromMatterOwner } from './matter-client.ts';
-import { useEffect, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { Dropdown } from '../components/ui/Dropdown.tsx';
-import { useVisibleTick } from '../hooks/useVisibleTick.ts';
+import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation, requireAccepted, type OperationRejection } from '../lib/operations.ts';
 import { locale, t } from '../lib/i18n/index.ts';
@@ -76,6 +76,33 @@ async function readCard(question: GoalQuestion): Promise<NeoQuestionEntry | null
 }
 
 const openQuestions = (state: GoalState) => state.questions.filter((q) => q.answeredAt === null);
+
+async function readCards(state: GoalState) {
+  const cards = await Promise.all(openQuestions(state).map(readCard));
+  return cards.filter((card) => card !== null);
+}
+
+async function readRows(sessionId: string): Promise<GoalRow[]> {
+  const { goals } = await read<{ goals: SessionGoal[] }>('goal.session.list', {
+    ownerSessionId: sessionId,
+    includeClosed: true,
+  });
+  return Promise.all(
+    goals.map(async (goal) => {
+      const state = await read<GoalState>('goal.state.get', { goalId: goal.id });
+      return { goal, state, cards: await readCards(state) };
+    })
+  );
+}
+
+async function readShownCards(rows: GoalRow[]) {
+  return new Map(
+    await Promise.all(rows.map(async (row) => [row.goal.id, await readCards(row.state)] as const))
+  );
+}
+
+const withCards = (rows: GoalRow[], cards: ReadonlyMap<string, NeoQuestionEntry[]>) =>
+  rows.map((row) => ({ ...row, cards: cards.get(row.goal.id) ?? row.cards }));
 const openSteps = (state: GoalState) => state.steps.filter((step) => step.status === 'open');
 
 function groupOf({ goal, state }: GoalRow): Group {
@@ -528,39 +555,33 @@ function GoalList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
-  useVisibleTick(30_000, true, () => setVersion((value) => value + 1));
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError('');
-    async function load() {
-      const { goals } = await read<{ goals: SessionGoal[] }>('goal.session.list', {
-        ownerSessionId: sessionId,
-        includeClosed: true,
-      });
-      const next = await Promise.all(
-        goals.map(async (goal) => {
-          const state = await read<GoalState>('goal.state.get', { goalId: goal.id });
-          const cards = await Promise.all(openQuestions(state).map(readCard));
-          return { goal, state, cards: cards.filter((card) => card !== null) };
-        })
-      );
-      if (alive) setRows(next);
-    }
-    void load()
-      .catch((cause) => {
-        if (alive) setError(cause instanceof Error ? cause.message : t('goals.failed'));
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
-      });
-    const refresh = () => setVersion((value) => value + 1);
-    window.addEventListener('focus', refresh);
-    return () => {
-      alive = false;
-      window.removeEventListener('focus', refresh);
-    };
-  }, [sessionId, version]);
+  const shown = useRef(rows);
+  shown.current = rows;
+  useActivityRefresh({
+    kind: 'goal',
+    fallbackMs: 30_000,
+    scope: `${sessionId}:${version}`,
+    read: async () => {
+      setError('');
+      try {
+        return await readRows(sessionId);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : t('goals.failed'));
+        setLoading(false);
+        throw cause;
+      }
+    },
+    apply: (next) => {
+      setRows(next);
+      setLoading(false);
+    },
+  });
+  useActivityRefresh({
+    kind: 'neo.changed',
+    scope: sessionId,
+    read: () => readShownCards(shown.current),
+    apply: (cards) => setRows((current) => withCards(current, cards)),
+  });
   const page = selected ? rows.find((row) => row.goal.id === selected) : null;
   const answered: Answer = {
     ...answer,
