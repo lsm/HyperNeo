@@ -1,4 +1,4 @@
-import { useEffect } from 'preact/hooks';
+import { useEffect, useRef } from 'preact/hooks';
 import { activityStore, type ActivityMark, type ActivityMarkKind } from '../lib/activity-store.ts';
 
 type ActivityRefresh<T> = {
@@ -7,33 +7,35 @@ type ActivityRefresh<T> = {
   read: () => Promise<T>;
   apply: (value: T) => void;
   fallbackMs?: number;
+  scope?: string;
 };
 
-export function useActivityRefresh<T>({
-  kind,
-  match,
-  read,
-  apply,
-  fallbackMs,
-}: ActivityRefresh<T>) {
+export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
+  const { kind, fallbackMs, scope } = options;
+  const latest = useRef(options);
+  latest.current = options;
+
   useEffect(() => {
     let active = true;
     let reading = false;
     let pending = false;
     let timer: ReturnType<typeof setInterval> | undefined;
+    const isCurrent = () =>
+      active && latest.current.kind === kind && latest.current.scope === scope;
     const refresh = async () => {
+      if (!isCurrent()) return;
       if (reading) {
         pending = true;
         return;
       }
       reading = true;
       try {
-        const value = await read();
-        if (active && !pending) apply(value);
+        const value = await latest.current.read();
+        if (isCurrent() && !pending) latest.current.apply(value);
       } catch {
       } finally {
         reading = false;
-        if (active && pending) {
+        if (isCurrent() && pending) {
           pending = false;
           void refresh();
         }
@@ -46,7 +48,7 @@ export function useActivityRefresh<T>({
           : notice.kind === 'snapshot' ||
             (notice.kind === 'marks' &&
               notice.marks.some(
-                (mark) => mark.kind === `${kind}.changed` && (match?.(mark) ?? true)
+                (mark) => mark.kind === `${kind}.changed` && (latest.current.match?.(mark) ?? true)
               ));
       if (changed) void refresh();
     });
@@ -67,5 +69,5 @@ export function useActivityRefresh<T>({
       stopCapability();
       unsubscribe();
     };
-  }, [kind, match, read, apply, fallbackMs]);
+  }, [kind, fallbackMs, scope]);
 }

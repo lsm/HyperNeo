@@ -195,4 +195,22 @@ describe('useActivityRefresh', () => {
     await waitFor(() => expect(view.result.current).toBe('second'));
     expect(read).toHaveBeenCalledTimes(2);
   });
+
+  it('reads the new scope and drops late results for the previous scope', async () => {
+    sessionConnection();
+    const previous = createDeferred<string>();
+    const read = vi.fn((scope: string) =>
+      scope === 'first' ? previous.promise : Promise.resolve(scope)
+    );
+    const apply = vi.fn();
+    const view = renderHook(
+      ({ scope }) =>
+        useActivityRefresh({ kind: 'schedule', scope, read: () => read(scope), apply }),
+      { initialProps: { scope: 'first' } }
+    );
+    view.rerender({ scope: 'second' });
+    await waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith('second'));
+    await act(async () => previous.resolve('first'));
+    expect(apply).toHaveBeenCalledExactlyOnceWith('second');
+  });
 });
