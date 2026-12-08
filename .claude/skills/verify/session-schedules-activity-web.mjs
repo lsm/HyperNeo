@@ -96,6 +96,8 @@ try {
     const unrelated = waitForMark(other.scheduleId);
     assert(rpc('schedule.session.pause', { scheduleId: other.scheduleId }).ok);
     await unrelated;
+    await page.clock.runFor(250);
+    await page.evaluate(() => {});
     result.unrelatedReads = reads.length - initialReads;
     assert.equal(result.unrelatedReads, 0, `${surface.name} refreshed on another target's mark`);
     assert(await row.getByRole('button', { name: 'Pause', exact: true }).isVisible());
