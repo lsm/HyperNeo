@@ -207,6 +207,44 @@ try {
   );
   assert.equal(humanInput.text, 'Direct human handoff');
   evidence.human = humanInput;
+
+  const defaultBinding = NeoRepository.prototype.defaultBinding;
+  const retryText = 'Handoff while the attention target is unavailable';
+  let retryId: string;
+  try {
+    NeoRepository.prototype.defaultBinding = () => null;
+    const retry = await send(neo, retryText);
+    assert.equal(retry.ok, true, JSON.stringify(retry));
+    retryId = retry.value.receipt.inputId;
+    const attempt = await waitFor(() => {
+      const job = jobs.getLatestByPayload('mailbox', { messageUuid: retryId });
+      return job && (job.status === 'completed' || job.retryCount > 0) ? job : undefined;
+    }, 'handoff was never attempted');
+    const unexpected = await matches(neo, retryText);
+    evidence.unavailable = { mailboxStatus: attempt.status, standalone: unexpected.length };
+    assert.deepEqual(unexpected, [], 'unavailable attention leaked a standalone handoff');
+    assert.equal(attempt.status, 'pending');
+    raw.prepare('UPDATE job_queue SET run_at = 0 WHERE id = ?').run(attempt.id);
+  } finally {
+    NeoRepository.prototype.defaultBinding = defaultBinding;
+  }
+  await waitFor(
+    () =>
+      jobs.getLatestByPayload('mailbox', { messageUuid: retryId })?.status === 'completed' ||
+      undefined,
+    'handoff did not retry after the attention target returned'
+  );
+  await app.internalEventBus.publish('session.updated', {
+    sessionId: neo,
+    processingState: { status: 'idle' },
+  });
+  const retried = await waitFor(
+    async () => (await matches(neo, retryText))[0],
+    'the retried handoff did not arrive'
+  );
+  assert.match(retried.text, /## P2/);
+  assert(retried.text.includes(retryId));
+  evidence.retried = retried;
 } finally {
   evidence.held = jobs.listJobs({ queue: 'neo_notes', limit: 20 }).map(({ payload, status }) => ({
     kind: (payload.neoAttention as { kind?: string } | undefined)?.kind ?? null,
@@ -219,3 +257,4 @@ try {
 }
 console.log('one P1 expiry notice and one full P2 handoff reached busy Neo together');
 console.log('one P1 dead-letter notice and one standalone human handoff reached Neo');
+console.log('one handoff retried through P2 after the attention target returned');
