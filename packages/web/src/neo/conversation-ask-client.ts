@@ -101,7 +101,7 @@ function askBlock(value: unknown): AskContent[number] | null {
 }
 
 function askContent(value: unknown): AskContent | null {
-  if (!Array.isArray(value) || value.length === 0) return null;
+  if (!Array.isArray(value)) return null;
   const blocks: AskContent[number][] = [];
   for (const entry of value) {
     const block = askBlock(entry);
@@ -146,6 +146,7 @@ function ask(value: unknown, page: Cursor): NeoConversationAskPageItem | null {
   const videoAttachments = Array.isArray(row.videoAttachments)
     ? row.videoAttachments.map(readNeoPreviewReference).filter((reference) => reference !== null)
     : [];
+  if (content.length === 0 && videoAttachments.length === 0) return null;
   return {
     conversationId: page.conversationId,
     requestId: row.requestId,

@@ -23,6 +23,7 @@ import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { NeoConversationAskSchema, NeoReplyToSchema } from './conversation-ask.ts';
 import { neoImageSize } from './image-size.ts';
+import { stagedVideoText } from './staged-video.ts';
 import {
   NeoConversationPageInput,
   NeoConversationPageShape,
@@ -129,36 +130,46 @@ async function readAskStatus(
   return {
     ...result,
     items: database
-      ? await Promise.all(
-          items.map(async (ask) => {
-            const presented = await presentNeoPreviewAsk(ask, database, caller);
-            if (
-              !isLocalUser(caller) ||
-              typeof ask.content === 'string' ||
-              !ask.content.some(
-                (block: { type: string; text?: string }) =>
-                  block.type === 'text' && block.text?.startsWith('Attached video: attachment-')
-              )
-            )
-              return presented;
-            const rows = new ArtifactFileReadRepository(database).list(
-              { kind: 'message', id: ask.retryOf ?? ask.requestId },
-              undefined,
-              ask.content.length
-            );
-            if (!rows?.length) return presented;
-            return {
-              ...presented,
-              videoAttachments: rows.map((row) => ({
-                artifactId: row.artifact_id,
-                snapshot: row.sha256,
-                displayName: JSON.parse(row.receipt).artifact.title as string,
-                state: 'available' as const,
-              })),
-            };
-          })
-        )
+      ? await Promise.all(items.map((ask) => presentNeoPreviewAsk(ask, database, caller)))
       : items,
+  };
+}
+
+function readAskVideos(
+  result: Result,
+  database: Database | undefined,
+  caller: OperationCaller
+): Result {
+  if (!result.ok || !database || !isLocalUser(caller)) return result;
+  const artifacts = new ArtifactFileReadRepository(database);
+  return {
+    ...result,
+    items: result.items.map((ask) => {
+      const rows = artifacts.list(
+        { kind: 'message', id: ask.retryOf ?? ask.requestId },
+        undefined,
+        Number.MAX_SAFE_INTEGER
+      );
+      if (!rows?.length) return ask;
+      const markers = new Set(rows.map((row) => stagedVideoText(row.source_path)));
+      const content =
+        typeof ask.content === 'string'
+          ? [{ type: 'text' as const, text: ask.content }]
+          : ask.content;
+      return {
+        ...ask,
+        content: content.filter(
+          (block: { type: string; text?: string }) =>
+            block.type !== 'text' || !block.text || !markers.delete(block.text)
+        ),
+        videoAttachments: rows.map((row) => ({
+          artifactId: row.artifact_id,
+          snapshot: row.sha256,
+          displayName: JSON.parse(row.receipt).artifact.title as string,
+          state: 'available' as const,
+        })),
+      };
+    }),
   };
 }
 
@@ -241,6 +252,7 @@ const read = (superpipe({})('neo.conversation.asks.read') as PipelineAPI)
   )
   .pipe(readAskStatus, ['page', 'presentStatus', 'database', 'caller'], 'page')
   .pipe(readAskImageRefs, ['request', 'page', 'ledger'], 'page')
+  .pipe(readAskVideos, ['page', 'database', 'caller'], 'page')
   .endAsync('page') as (
   request: AskPage,
   caller: OperationCaller,

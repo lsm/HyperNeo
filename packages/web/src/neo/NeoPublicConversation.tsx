@@ -274,18 +274,13 @@ export function neoMessageReplyLabels(
   );
 }
 
-export function publicAskText(
-  content: NeoAskItem['content'],
-  videos?: readonly { artifactId: string }[]
-): string {
+export function publicAskText(content: NeoAskItem['content']): string {
   if (typeof content === 'string') return content;
   return (Array.isArray(content) ? content : [])
     .flatMap((block: unknown) => {
       if (!block || typeof block !== 'object') return [];
       const item = block as { type?: unknown; text?: unknown };
-      if (item.type !== 'text' || typeof item.text !== 'string') return [];
-      const video = /^Attached video: attachment-([a-f0-9]{64})\.(?:mp4|mov)$/.exec(item.text);
-      return video && videos?.some(({ artifactId }) => artifactId === video[1]) ? [] : [item.text];
+      return item.type === 'text' && typeof item.text === 'string' ? [item.text] : [];
     })
     .join('\n\n');
 }
@@ -672,7 +667,7 @@ function PublicEntry({
   const full = publication?.fullText.trim() ?? '';
   const hasDetails = !!short && !!full && full !== short && publication?.verbatim !== true;
   const photos = ask ? publicAskPhotos(ask.content) : [];
-  const words = ask ? publicAskText(ask.content, ask.videoAttachments) : '';
+  const words = ask ? publicAskText(ask.content) : '';
   const sent = neoSplitSentMessage(words);
   const copyText = ask
     ? neoSentWords(words, photos.length > 0)

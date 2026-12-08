@@ -21,6 +21,10 @@ export type PreparedVideo = {
   path: string;
 };
 
+export const stagedVideoText = (path: string) => `Attached video: ${path}`;
+
+const missingVideo = { reason: 'An attached video is missing or invalid. Upload it again.' };
+
 export async function prepareStagedVideo(
   db: Database,
   staging: string,
@@ -28,7 +32,7 @@ export async function prepareStagedVideo(
   workspace: string,
   index: number,
   { source }: UploadVideo
-) {
+): Promise<{ value: PreparedVideo } | { reason: string }> {
   const { sha256, media_type, name } = source;
   const artifactId = createHash('sha256')
     .update(JSON.stringify([requestId, index, source]))
@@ -37,9 +41,11 @@ export async function prepareStagedVideo(
   const previous = repo.get(artifactId);
   if (previous)
     return {
-      artifact: JSON.parse(previous.receipt).artifact as ArtifactRef,
-      sha256,
-      path: previous.source_path,
+      value: {
+        artifact: JSON.parse(previous.receipt).artifact as ArtifactRef,
+        sha256,
+        path: previous.source_path,
+      },
     };
 
   const data = getDataDir();
@@ -50,15 +56,15 @@ export async function prepareStagedVideo(
     if (error.code !== 'ENOENT' && error.code !== 'ELOOP') throw error;
     return null;
   });
-  if (!file) return null;
+  if (!file) return missingVideo;
   let size: number;
   try {
     const info = await file.stat();
-    if (!info.isFile()) return null;
+    if (!info.isFile()) return missingVideo;
     size = info.size;
     const head = Buffer.alloc(VIDEO_HEADER_BYTES);
     const { bytesRead } = await file.read(head, 0, head.length, 0);
-    if (videoContainerType(head.subarray(0, bytesRead)) !== media_type) return null;
+    if (videoContainerType(head.subarray(0, bytesRead)) !== media_type) return missingVideo;
     const store = await artifactCaptureOwner(db, data);
     const captured = await store.capture(
       {
@@ -77,7 +83,15 @@ export async function prepareStagedVideo(
       resolveStorageAdmission,
       UPLOADED_VIDEO_MAX_BYTES
     );
-    if (!captured.accepted) return null;
+    if (!captured.accepted) {
+      if (captured.reason === 'size_limit')
+        return {
+          reason: `An attached video exceeds the ${UPLOADED_VIDEO_MAX_BYTES / (1024 * 1024)} MiB limit.`,
+        };
+      if (captured.reason === 'quota_full')
+        return { reason: 'Artifact storage is full. Free space before sending the video.' };
+      return missingVideo;
+    }
   } finally {
     await file.close();
   }
@@ -91,8 +105,10 @@ export async function prepareStagedVideo(
     await rm(temporary, { force: true });
   }
   return {
-    artifact: { artifactId, title: name, kind: 'video' as const, byteLength: size },
-    sha256,
-    path,
-  } satisfies PreparedVideo;
+    value: {
+      artifact: { artifactId, title: name, kind: 'video', byteLength: size },
+      sha256,
+      path,
+    },
+  };
 }

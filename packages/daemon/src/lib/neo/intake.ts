@@ -32,7 +32,7 @@ import {
   UploadImageSchema,
   UploadVideoSchema,
 } from '../rpc-handlers/attachment-upload-route.ts';
-import { prepareStagedVideo, type PreparedVideo } from './staged-video.ts';
+import { prepareStagedVideo, type PreparedVideo, stagedVideoText } from './staged-video.ts';
 import { voiceDiagnostic } from '../voice/diagnostics.ts';
 import { snapshotNeoCardQuote } from './card-quote.ts';
 import { NeoReplyRefSchema } from './conversation-ask.ts';
@@ -520,9 +520,9 @@ async function resolveNeoIntakeAttachments(
         index,
         block
       );
-      if (!video) return reject('An attached video is missing or invalid. Upload it again.');
-      videos.push(video);
-      content[index] = { type: 'text', text: `Attached video: ${video.path}` };
+      if ('reason' in video) return reject(video.reason);
+      videos.push(video.value);
+      content[index] = { type: 'text', text: stagedVideoText(video.value.path) };
     }
     input = { ...input, content };
   }
