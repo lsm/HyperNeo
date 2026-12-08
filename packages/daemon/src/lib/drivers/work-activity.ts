@@ -33,6 +33,7 @@ const ACTIVITY_TABLES = [
   'work_delivery_inputs',
   'activity_marks',
 ];
+const MARK_KINDS: (typeof ACTIVITY_MARK_KINDS)[number][] = ['schedule'];
 const SOURCES: readonly Source[] = ['deliveries', 'marks', 'messages', 'sessions'];
 
 const PositionSchema = z.object({
@@ -239,7 +240,7 @@ export function buildActivityPage(
       events: page.map(stateEvent),
       cursor: encodeActivityCursor(rows.baseline),
       snapshot: true,
-      ...(rows.marks ? { marks: [], markKinds: [], more } : {}),
+      ...(rows.marks ? { marks: [], markKinds: MARK_KINDS, more } : {}),
       ...(more && last
         ? { next: encodeActivityCursor({ ...rows.baseline, after: [last.adapter, last.id] }) }
         : {}),
@@ -250,7 +251,7 @@ export function buildActivityPage(
   return {
     events: merged.events,
     cursor: encodeActivityCursor(merged.position),
-    ...(rows.marks ? { marks: merged.marks, markKinds: [], more: merged.more } : {}),
+    ...(rows.marks ? { marks: merged.marks, markKinds: MARK_KINDS, more: merged.more } : {}),
   };
 }
 

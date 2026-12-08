@@ -12,7 +12,7 @@ import { queueNeoRequestReply } from '../../lib/neo/request-todo.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 import { neoDoneByDoer } from '../../lib/neo/todo-remaining.ts';
 import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
-import { sessionScheduleCreateWrites } from './session-schedule-create-write.ts';
+import { SessionScheduleCreator } from './session-schedule-create-write.ts';
 
 type Planner = InstanceType<typeof neoTodoMutationReads.Repository>;
 type Plan = Extract<ReturnType<Planner['plan']>, { patch: NeoTodoPatch }>;
@@ -128,7 +128,7 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
       });
       const wait = committed.todo?.wait;
       if (wait?.probe && plan.probeTarget)
-        new sessionScheduleCreateWrites.Repository(db).create(
+        new SessionScheduleCreator(db, changes).create(
           {
             sourceKind: 'wait_probe',
             sourceId: `${plan.todo.id}:${wait.since}`,

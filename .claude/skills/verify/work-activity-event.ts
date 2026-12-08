@@ -54,6 +54,7 @@ try {
   for (const id of [neo, worker]) await app.db.createSession({ id, title: id === neo ? 'Activity Neo' : 'Activity worker', type: 'worker', workspacePath: run, createdAt: at, lastActiveAt: at, status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(db()).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
   await until(() => !!db().prepare("SELECT 1 FROM work_sessions WHERE adapter = 'hyperneo' AND id = ?").get(worker), 'the worker session reaches work_sessions');
+  await until(() => !!db().prepare('SELECT 1 FROM activity_marks WHERE kind = ? AND owner LIKE ?').get('schedule', `%${neo}%`), "Neo's memory review schedule is marked before the snapshot");
 
   const hub = await connect();
   hub.onEvent('work.activity', (data) => published.push(CLIENT_EVENT_SCHEMAS['work.activity'].parse(data)));
@@ -85,7 +86,7 @@ try {
 
   const markBaseline = await read(hub, { marks: true });
   assert.deepEqual(markBaseline.marks, []);
-  assert.deepEqual(markBaseline.markKinds, []);
+  assert.deepEqual(markBaseline.markKinds, ['schedule']);
   assert.equal(markBaseline.more, false);
   const publishFrom = published.at(-1)!.cursor;
   const target = { adapter: 'hyperneo', id: worker };

@@ -4,7 +4,9 @@ import type {
   SessionScheduleStatus,
 } from '@hyperneo/shared/types/session-schedule';
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
+import { markActivity } from './activity-marks-worker.ts';
 
 export type {
   SessionSchedule,
@@ -81,7 +83,17 @@ export interface SessionScheduleRun {
 }
 
 export class SessionScheduleRepository {
-  constructor(private readonly db: BunDatabase) {}
+  constructor(
+    private readonly db: BunDatabase,
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {}
+
+  private marked(changed: boolean, id: string, target = this.get(id)?.target): boolean {
+    if (!changed || !target) return changed;
+    markActivity(this.db, { kind: 'schedule', key: id, owner: target, at: Date.now() });
+    this.changes?.notifyChange('activity_marks');
+    return true;
+  }
 
   recordRun(
     schedule: SessionSchedule,
@@ -125,14 +137,15 @@ export class SessionScheduleRepository {
   }
 
   replaceNote(id: string, previous: string | null, note: string): boolean {
-    return (
+    return this.marked(
       this.db.run(
         'UPDATE session_schedules SET note = ?, updated_at = ? WHERE id = ? AND note IS ?',
         note,
         Date.now(),
         id,
         previous
-      ).changes > 0
+      ).changes > 0,
+      id
     );
   }
 
@@ -191,6 +204,7 @@ export class SessionScheduleRepository {
         now,
         now
       );
+    this.marked(true, id, input.target);
     return this.get(id) as SessionSchedule;
   }
 
@@ -236,17 +250,19 @@ export class SessionScheduleRepository {
   }
 
   reserveExternalDelivery(schedule: SessionSchedule, messageId: string): boolean {
-    return (
+    return this.marked(
       this.db
         .prepare(`UPDATE session_schedules SET last_message_id = ?, delivery_receipt = NULL,
       last_outcome = 'sending', updated_at = ? WHERE id = ? AND status = 'active'
       AND pending_job_id IS ? AND last_message_id IS NOT ?`)
-        .run(messageId, Date.now(), schedule.id, schedule.pendingJobId, messageId).changes > 0
+        .run(messageId, Date.now(), schedule.id, schedule.pendingJobId, messageId).changes > 0,
+      schedule.id,
+      schedule.target
     );
   }
 
   releaseExternalDelivery(schedule: SessionSchedule, messageId: string): void {
-    this.db.run(
+    const released = this.db.run(
       `UPDATE session_schedules SET last_message_id = ?, last_outcome = ?, updated_at = ?
       WHERE id = ? AND last_message_id = ? AND last_outcome = 'sending' AND delivery_receipt IS NULL`,
       schedule.lastMessageId,
@@ -255,15 +271,17 @@ export class SessionScheduleRepository {
       schedule.id,
       messageId
     );
+    this.marked(released.changes > 0, schedule.id, schedule.target);
   }
 
   saveDeliveryReceipt(id: string, messageId: string, receipt: unknown): void {
-    this.db.run(
+    const saved = this.db.run(
       'UPDATE session_schedules SET delivery_receipt = ? WHERE id = ? AND last_message_id = ?',
       JSON.stringify(receipt),
       id,
       messageId
     );
+    this.marked(saved.changes > 0, id);
   }
 
   deliveryReceipt(id: string, messageId: string): unknown {
@@ -276,10 +294,11 @@ export class SessionScheduleRepository {
   }
 
   countDue(id: string, jobId: string, dueAt: number, now: number): SessionSchedule | null {
-    this.db
+    const counted = this.db
       .prepare(`UPDATE session_schedules SET last_run_at = ?, updated_at = ? WHERE id = ? AND status = 'active'
       AND pending_job_id = ? AND (last_run_at IS NULL OR last_run_at < ?)`)
       .run(now, now, id, jobId, dueAt);
+    this.marked(counted.changes > 0, id);
     const row = this.get(id);
     return row?.status === 'active' && row.pendingJobId === jobId ? row : null;
   }
@@ -310,7 +329,7 @@ export class SessionScheduleRepository {
     digest: string | null,
     messageId: string | null
   ): boolean {
-    return (
+    return this.marked(
       this.db
         .prepare(`UPDATE session_schedules SET last_outcome = ?,
       last_skip_reason = ?, facts_digest = ?, last_message_id = ?,
@@ -324,12 +343,14 @@ export class SessionScheduleRepository {
           Date.now(),
           schedule.id,
           schedule.pendingJobId
-        ).changes > 0
+        ).changes > 0,
+      schedule.id,
+      schedule.target
     );
   }
 
   setPending(id: string, expectedJobId: string | null, jobId: string, nextRunAt: number): boolean {
-    return (
+    return this.marked(
       this.db.run(
         `UPDATE session_schedules SET pending_job_id = ?, next_run_at = ?, updated_at = ?
          WHERE id = ? AND pending_job_id IS ?`,
@@ -338,7 +359,8 @@ export class SessionScheduleRepository {
         Date.now(),
         id,
         expectedJobId
-      ).changes > 0
+      ).changes > 0,
+      id
     );
   }
 
@@ -349,7 +371,7 @@ export class SessionScheduleRepository {
     expectedJobId: string | null,
     pending: { jobId: string; nextRunAt: number } | null
   ): boolean {
-    return (
+    return this.marked(
       this.db
         .prepare(
           `UPDATE session_schedules SET status = ?, pending_job_id = ?, next_run_at = ?, updated_at = ?
@@ -363,12 +385,14 @@ export class SessionScheduleRepository {
           id,
           from,
           expectedJobId
-        ).changes > 0
+        ).changes > 0,
+      id
     );
   }
 
   delete(id: string, expectedJobId: string | null): boolean {
     return this.db.transaction(() => {
+      const target = this.get(id)?.target;
       const deleted =
         this.db
           .prepare('DELETE FROM session_schedules WHERE id = ? AND pending_job_id IS ?')
@@ -379,7 +403,7 @@ export class SessionScheduleRepository {
           AND schedule_id NOT IN (SELECT id FROM session_schedules)`,
           Date.now() - 86_400_000
         );
-      return deleted;
+      return this.marked(deleted, id, target);
     })();
   }
 }

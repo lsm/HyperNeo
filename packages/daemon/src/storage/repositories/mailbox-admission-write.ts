@@ -10,13 +10,17 @@ import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
 import type { MailboxEntry } from '../../lib/mailbox/entry.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 
 type WakeResult = 'target_gone' | 'duplicate' | 'enqueued';
 
+type Changes = Pick<ReactiveDatabase, 'notifyChange'> | undefined;
+
 function recordScheduledWake(
   db: Database,
+  changes: Changes,
   entry: MailboxEntry,
   metadata: ScheduleWakeMetadata,
   update?: ScheduleWakeNoteUpdate
@@ -35,7 +39,7 @@ function recordScheduledWake(
     }).length
   )
     return 'duplicate';
-  const schedules = new SessionScheduleRepository(db);
+  const schedules = new SessionScheduleRepository(db, changes);
   if (!schedules.applyWakeNoteUpdate(metadata.scheduleId, update)) return 'target_gone';
   schedules.recordWake(sessionId, entry.messageUuid, metadata, Date.now());
   const sent = enqueueMailboxEntry(queue, entry);
@@ -44,12 +48,15 @@ function recordScheduledWake(
 }
 
 const enqueueScheduled = (superpipe({})('mailbox.enqueueScheduled') as PipelineAPI)
-  .input(['db', 'entry', 'metadata', 'update'])
-  .pipe(recordScheduledWake, ['db', 'entry', 'metadata', 'update'], 'result')
+  .input(['db', 'changes', 'entry', 'metadata', 'update'])
+  .pipe(recordScheduledWake, ['db', 'changes', 'entry', 'metadata', 'update'], 'result')
   .end('result') as typeof recordScheduledWake;
 
 class MailboxAdmissionRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly changes?: Changes
+  ) {}
 
   enqueue(entry: MailboxEntry) {
     return enqueueMailboxEntry(new JobQueueRepository(this.db), entry);
@@ -60,7 +67,7 @@ class MailboxAdmissionRepository {
     metadata: ScheduleWakeMetadata,
     update?: ScheduleWakeNoteUpdate
   ): WakeResult {
-    return enqueueScheduled(this.db, entry, metadata, update);
+    return enqueueScheduled(this.db, this.changes, entry, metadata, update);
   }
 }
 
