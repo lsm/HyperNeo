@@ -55,8 +55,7 @@ CREATE TABLE activity_marks (
 ```
 
 `key` is the worker, goal id or schedule id. `owner` is what a view filters
-by: the goal's owner session, the schedule's target `WorkRef` as JSON, null
-for desktop. A write upserts the row with `change_seq = MAX(change_seq) + 1`,
+by: the schedule's target `WorkRef` as JSON, null for goals and desktop. A write upserts the row with `change_seq = MAX(change_seq) + 1`,
 the same single-row stamp the stream already uses for
 `work_delivery_inputs`. Rows are never deleted.
 
@@ -70,11 +69,16 @@ tables, and desktop status has no row at all.
 `work.activity.read` and the `work.activity` event gain a fourth source,
 `marks`, merged like the others. Each mark becomes one event:
 
-| Kind               | Payload beyond `kind, at`       | Client re-reads                                                |
-| ------------------ | ------------------------------- | -------------------------------------------------------------- |
-| `desktop.changed`  | `worker`                        | `desktop.status {worker}`                                      |
-| `goal.changed`     | `goalId`, `ownerSessionId`      | `goal.session.list` for that owner and `goal.state.get` for it |
-| `schedule.changed` | `scheduleId`, `target: WorkRef` | `schedule.session.list` for that target                        |
+| Kind               | Payload beyond `kind, at`       | Client re-reads                                              |
+| ------------------ | ------------------------------- | ------------------------------------------------------------ |
+| `desktop.changed`  | `worker`                        | `desktop.status {worker}`                                    |
+| `goal.changed`     | `goalId`                        | every shown goal list; `goal.state.get` if that goal is open |
+| `schedule.changed` | `scheduleId`, `target: WorkRef` | `schedule.session.list` for that target                      |
+
+A goal list includes goals owned by the session's direct children
+(`session-goal-repository.ts:76`), and a session's parent can change, so a
+goal event carries no owner to filter by. Every shown goal list re-reads on any
+`goal.changed`; lists are small and re-reads coalesce (see Clients).
 
 Events carry ids only. Clients re-read through the existing operations, so
 every read keeps its own policy and shape, and no payload is duplicated.
@@ -82,6 +86,11 @@ Several changes to one thing between two reads collapse into one mark, so a
 client offline for an hour gets one event per changed thing.
 
 ### Cursor and catch-up
+
+Mark events travel in a new `marks` array beside `events` on the page, and
+`work.activity.read` returns them only when the input sets `marks: true`.
+Clients built before this change decode `events` only and never see a new
+kind, so the daemon can ship first and each client switches on its own.
 
 The cursor gains a `marks` position. A cursor written before this change has
 none and decodes as `marks: 0`, which replays each mark once; that is at most
@@ -106,11 +115,14 @@ the tables it listens to; each marking path calls
   target. Run and wake rows are not marked; the list does not show them.
 - **Goals.** `appendGoalEvent` and `queueGoalPlace` mark the goal, and so do the
   goal writes that call neither: the round insert in `place`, `link`, and the
-  step handoff, sink and note updates. The owner comes from `neo_goals` in the
-  same statement.
+  step handoff, sink and note updates. Every `SessionRepository` write to
+  `sessions.parent_id` marks the goals owned by the sessions it re-parents, so
+  the old and new parents' lists refresh.
 - **Desktop.** A daemon-side watch recomputes `desktop.status` for all workers
-  and marks each worker whose `{state, todo}` differs from the last result it
-  kept in memory. It runs on a change under the desktop data directory
+  and compares it with the last result it kept in memory over the union of both
+  worker sets. A worker missing from the new result counts as `off`, so the
+  last todo ending still marks its worker. It marks each worker whose
+  `{state, todo}` differs. It runs on a change under the desktop data directory
   (`fs.watch`), on a change to `neo_todos`, `neo_matters` or
   `neo_todo_sessions`, and every 5 s while any worker's last state is not
   `off`. That timer is the one check that sees a driver process exit or the app
@@ -125,8 +137,8 @@ policies; `desktop.status` stays `human_only`.
 
 ### Not in this design
 
-- The goal journal. It has no writer, so the iOS app reads it once per load
-  instead of every 30 s.
+- The goal journal. It has no writer, so the iOS app keeps its journal read on
+  load and drops only the 30 s repeat.
 - Question cards inside a goal. They already change with `neo.changed`; the web
   goal detail re-reads them on that event instead of on its timer.
 - Schedule run history. It is read on demand.
@@ -146,9 +158,29 @@ policies; `desktop.status` stays `human_only`.
 Both web desktop views and both web schedule views share one component each
 (`packages/web/src/components/DesktopControl.tsx`,
 `packages/web/src/components/SessionSchedules.tsx`), so each switch is one
-change. The web already follows the stream in
-`packages/web/src/neo/worker-activity.ts`; it becomes the one subscription
-that also hands mark events to views.
+change.
+
+### Clients
+
+The web follows the stream in `packages/web/src/neo/worker-activity.ts`, but
+only inside the Neo client (`neo/client.tsx:23`); session chat and its
+schedule panel sit outside it. Its follow loop moves to an app-level store
+that starts with the hub connection and keeps the cursor in memory.
+`useWorkerActivity` and a new `useActivityRefresh(match, read)` both read from
+it. The hook guarantees, for every view:
+
+- **Register, then read.** The view's listener is in place before its first
+  read, so a change after mount is never lost and one before mount is in the
+  read.
+- **Reconnect.** The store resumes from its cursor. Each replayed mark reaches
+  its views. If the read returns a snapshot instead (cursor too old), every
+  view re-reads once. Views without a cursor-backed source, such as goal
+  cards on `neo.changed`, also re-read once on each reconnect.
+- **Coalesce.** A matching event during an in-flight read sets one pending
+  flag; when the read returns, one more read starts. Only the newest read's
+  response is applied, so an older response never overwrites a later one.
+
+iOS applies the same three rules to its one agenda follower.
 
 ## Where it lives
 
@@ -173,14 +205,17 @@ along.
    writes listed above upsert the goal's mark and notify. Depends on 1.
 4. **Desktop watch.** The daemon-side watch over files, todo tables and the
    5 s timer while a worker is not `off`. Depends on 1.
-5. **Web mark subscription.** `worker-activity.ts` hands mark events to a
-   small hook that views use to re-read. Depends on 1.
+5. **Web activity store.** The follow loop moves to the app-level store with
+   `marks: true`; `useWorkerActivity` reads from it; `useActivityRefresh`
+   implements the three rules above. Depends on 1.
 6. **Web desktop controls.** `DesktopControl` drops its timer and re-reads on
    `desktop.changed`. Depends on 4 and 5.
 7. **Web schedules.** `SessionSchedules` drops its timer and re-reads on
    `schedule.changed` for its session. Depends on 2 and 5.
-8. **Web goals.** `NeoGoals` drops its timer, re-reads list and state on
-   `goal.changed` and cards on `neo.changed`. Depends on 3 and 5.
-9. **iOS agenda.** The Work agenda follows the stream, drops its 30 s timer
-   and the per-goal journal reads, and re-reads goals or schedules on their
-   events. Depends on 2 and 3.
+8. **Web goals.** `NeoGoals` drops its timer, re-reads lists and the open
+   goal's state on `goal.changed`, and cards on `neo.changed` and reconnect.
+   Depends on 3 and 5.
+9. **iOS agenda.** The Work agenda follows the stream with `marks: true`,
+   drops its 30 s timer and the repeated journal reads (the read on load
+   stays), and re-reads goals or schedules on their events under the same
+   three rules. Depends on 2 and 3.
