@@ -17,6 +17,26 @@ export type NewSessionSchedule = Pick<
   'target' | 'sourceKind' | 'sourceId' | 'note' | 'cadence' | 'nudgeEvery' | 'createdBySession'
 >;
 
+export type ScheduleWakeMetadata = {
+  scheduleId: string;
+  sourceKind: string;
+  sourceId: string;
+  title?: string | null;
+};
+
+export type ScheduleWakeNoteUpdate = {
+  pendingJobId: string | null;
+  previousNote: string | null;
+  note: string;
+};
+
+export type ScheduledWakeAdmission = {
+  metadata: ScheduleWakeMetadata;
+  pendingJobId: string | null;
+  firedAt: number;
+  update?: ScheduleWakeNoteUpdate;
+};
+
 type Row = Record<string, unknown>;
 
 function toSchedule(row: Row): SessionSchedule {
@@ -116,19 +136,31 @@ export class SessionScheduleRepository {
     );
   }
 
+  applyWakeNoteUpdate(scheduleId: string, update?: ScheduleWakeNoteUpdate): boolean {
+    if (!update) return true;
+    const schedule = this.get(scheduleId);
+    if (schedule?.status !== 'active' || schedule.pendingJobId !== update.pendingJobId)
+      return false;
+    if (!this.replaceNote(scheduleId, update.previousNote, update.note))
+      throw new Error('Schedule note changed before the wake was enqueued');
+    return true;
+  }
+
   recordWake(
     sessionId: string,
     messageId: string,
-    metadata: { scheduleId: string; sourceKind: string; sourceId: string; title?: string | null },
+    metadata: ScheduleWakeMetadata,
     firedAt: number
-  ): void {
-    this.db.run(
-      `INSERT OR IGNORE INTO session_schedule_wakes
-      (session_id, message_id, metadata_json, fired_at) VALUES (?, ?, ?, ?)`,
-      sessionId,
-      messageId,
-      JSON.stringify(metadata),
-      firedAt
+  ): boolean {
+    return (
+      this.db.run(
+        `INSERT OR IGNORE INTO session_schedule_wakes
+        (session_id, message_id, metadata_json, fired_at) VALUES (?, ?, ?, ?)`,
+        sessionId,
+        messageId,
+        JSON.stringify(metadata),
+        firedAt
+      ).changes > 0
     );
   }
 

@@ -13,7 +13,7 @@ Coordination questions are yours; answer by message, never human cards.
 
 A `<session-message>` is not human. Reply via work.send to adapter:id; message.send reaches only your project. Follow up via neo.todo.continue. Relay decisions as `Human answered question <id>: "<answer>". Verify with neo.question.get <id>.`
 
-In attention rounds, handle P1 first. P2 includes PR updates. P4 is for the record.
+Handle P1 first, including scheduled wakes. P2 covers PR updates. P4 is for the record.
 
 For standing outcomes: neo.home.init if needed; draft a mandate from the human's words: Resources, Do alone, Needs the human, Daily limit. neo.question.ask {kind:"choice",options:[option],confirm:{path,sha256}}; neo.home.save {questionId,...} only after neo.question.get confirms answeredByHuman:true and that option. goal.session.create {askId:<goal's matter>,mandateRef,mandateRev:<saved commit>,doneTest:<the human's done-when>,planner:{provider,model,effort},sink:{id:"neo.todo",settings:{target:{verb:"start",adapter:"hyperneo",provider,model,effort,place?:<work.find>}}}} with your provider/model/effort.
 

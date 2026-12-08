@@ -1,7 +1,11 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { sessionUnavailable } from '../../lib/session-resolution/session-lookup.ts';
 import { SessionRepository } from './session-repository.ts';
-import { SessionScheduleRepository } from './session-schedule-repository.ts';
+import {
+  SessionScheduleRepository,
+  type ScheduleWakeMetadata,
+  type ScheduleWakeNoteUpdate,
+} from './session-schedule-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
 import type { MailboxEntry } from '../../lib/mailbox/entry.ts';
@@ -9,20 +13,13 @@ import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 
-type WakeMetadata = {
-  scheduleId: string;
-  sourceKind: string;
-  sourceId: string;
-  title: string | null;
-};
-type WakeUpdate = { pendingJobId: string | null; previousNote: string | null; note: string };
 type WakeResult = 'target_gone' | 'duplicate' | 'enqueued';
 
 function recordScheduledWake(
   db: Database,
   entry: MailboxEntry,
-  metadata: WakeMetadata,
-  update?: WakeUpdate
+  metadata: ScheduleWakeMetadata,
+  update?: ScheduleWakeNoteUpdate
 ): WakeResult {
   if (entry.to.kind !== 'session' || !entry.messageUuid)
     throw new Error('Scheduled wake requires a session and message identity');
@@ -39,13 +36,7 @@ function recordScheduledWake(
   )
     return 'duplicate';
   const schedules = new SessionScheduleRepository(db);
-  if (update) {
-    const schedule = schedules.get(metadata.scheduleId);
-    if (schedule?.status !== 'active' || schedule.pendingJobId !== update.pendingJobId)
-      return 'target_gone';
-    if (!schedules.replaceNote(metadata.scheduleId, update.previousNote, update.note))
-      throw new Error('Schedule note changed before the wake was enqueued');
-  }
+  if (!schedules.applyWakeNoteUpdate(metadata.scheduleId, update)) return 'target_gone';
   schedules.recordWake(sessionId, entry.messageUuid, metadata, Date.now());
   const sent = enqueueMailboxEntry(queue, entry);
   if (sent.kind === 'rejected') throw new Error(sent.reason);
@@ -64,7 +55,11 @@ class MailboxAdmissionRepository {
     return enqueueMailboxEntry(new JobQueueRepository(this.db), entry);
   }
 
-  enqueueScheduled(entry: MailboxEntry, metadata: WakeMetadata, update?: WakeUpdate): WakeResult {
+  enqueueScheduled(
+    entry: MailboxEntry,
+    metadata: ScheduleWakeMetadata,
+    update?: ScheduleWakeNoteUpdate
+  ): WakeResult {
     return enqueueScheduled(this.db, entry, metadata, update);
   }
 }

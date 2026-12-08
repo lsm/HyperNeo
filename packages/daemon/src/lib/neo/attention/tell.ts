@@ -108,7 +108,10 @@ export const neoAttentionDelivery = (
   session: () => string | null,
   requestRound?: () => Promise<void> | undefined
 ) => ({
-  hold: async ({ uuid, text, told, latestOnly, repeats }: Message, event: NeoAttentionEvent) => {
+  hold: async (
+    { uuid, text, told, latestOnly, repeats }: Message,
+    event: NeoAttentionEvent
+  ): Promise<boolean | 'target_gone'> => {
     const sessionId = session();
     if (!sessionId) return false;
     const { key, fingerprint, entryArgs } = sessionEventSubmission({
@@ -117,16 +120,34 @@ export const neoAttentionDelivery = (
       text,
       mode: 'immediate',
     });
-    const inserted = await gatewayFor(db).call(
+    const entry = createMailboxEntry({
+      ...entryArgs,
+      to: { kind: 'session', sessionId },
+      origin: 'neo.attention',
+    });
+    const subject = `${event.kind}:${event.subject.id}`;
+    const attention = heldAttention(event, told, latestOnly, repeats);
+    const gateway = gatewayFor(db);
+    if (event.scheduledWake) {
+      if (event.legacyDelivery?.sessionId !== sessionId) return 'target_gone';
+      const result = await gateway.call(
+        neoWakeQueueWrite,
+        'holdScheduled',
+        entry,
+        subject,
+        attention,
+        event.scheduledWake
+      );
+      if (result === 'target_gone') return result;
+      if (result === 'held') await requestRound?.();
+      return true;
+    }
+    const inserted = await gateway.call(
       neoWakeQueueWrite,
       'holdOnce',
-      createMailboxEntry({
-        ...entryArgs,
-        to: { kind: 'session', sessionId },
-        origin: 'neo.attention',
-      }),
-      `${event.kind}:${event.subject.id}`,
-      heldAttention(event, told, latestOnly, repeats),
+      entry,
+      subject,
+      attention,
       { key, fingerprint },
       event.legacyDelivery?.sessionId
     );
@@ -138,7 +159,7 @@ export const neoAttentionDelivery = (
 export function createNeoAttention(deps: {
   kinds(): readonly NeoAttentionKind[];
   read(event: NeoAttentionEvent): NeoAttentionKnown | Promise<NeoAttentionKnown>;
-  hold(message: Message, event: NeoAttentionEvent): Promise<boolean>;
+  hold(message: Message, event: NeoAttentionEvent): Promise<boolean | 'target_gone'>;
   dropped(event: NeoAttentionEvent, reason: string): void;
 }) {
   return (superpipe({})('neo.attention.tell') as PipelineAPI)
@@ -169,7 +190,8 @@ export function createNeoAttention(deps: {
     )
     .pipe(
       async (event: NeoAttentionEvent, message: Message): Promise<NeoAttentionOutcome> => {
-        if (!(await deps.hold(message, event))) return { dropped: 'no_session' };
+        const held = await deps.hold(message, event);
+        if (held !== true) return { dropped: held || 'no_session' };
         deps
           .kinds()
           .find((kind) => kind.id === event.kind)
