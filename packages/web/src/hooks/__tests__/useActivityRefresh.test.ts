@@ -1,7 +1,7 @@
 import type { MessageHub } from '@hyperneo/shared';
-import { act, cleanup, renderHook } from '@testing-library/preact';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { followActivity } from '../../lib/activity-store';
+import { activityStore, followActivity } from '../../lib/activity-store';
 import { createDeferred } from '../../lib/timeout';
 import { useActivityRefresh } from '../useActivityRefresh';
 
@@ -93,8 +93,7 @@ describe('useActivityRefresh', () => {
     renderHook(() =>
       useActivityRefresh({ kind: 'neo.changed', read: readCards, apply: showCards })
     );
-    await act(async () => {});
-    expect(apply).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
 
     hub.request
       .mockResolvedValueOnce({
@@ -107,6 +106,7 @@ describe('useActivityRefresh', () => {
       .mockResolvedValueOnce({ cursor: 'c', events: [], marks: [schedule], more: false });
     hub.disconnect();
     await act(async () => hub.connect());
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(2));
     expect(hub.request).toHaveBeenNthCalledWith(2, 'operation.invoke', {
       name: 'work.activity.read',
       input: { cursor: 'a', limit: 100, marks: true },
@@ -126,7 +126,7 @@ describe('useActivityRefresh', () => {
       .mockResolvedValueOnce({ cursor: 'replacement', events: [] });
     hub.disconnect();
     await act(async () => hub.connect());
-    expect(apply).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(3));
     expect(showCards).toHaveBeenCalledTimes(3);
   });
 
@@ -134,6 +134,7 @@ describe('useActivityRefresh', () => {
     const hub = sessionConnection();
     hub.request.mockResolvedValueOnce({ cursor: 'a', events: [], markKinds: ['schedule'] });
     await act(async () => hub.connect());
+    await waitFor(() => expect(activityStore.markKinds.peek()).toContain('schedule'));
     const first = createDeferred<string>();
     const newest = createDeferred<string>();
     const read = vi
