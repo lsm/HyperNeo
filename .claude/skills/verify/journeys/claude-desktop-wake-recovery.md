@@ -11,16 +11,17 @@ TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.
 
 The daemon starts with the two legacy helpers, an outdated version of the
 combined helper, and a current helper that accepts requests without forwarding.
-Invoke `work.remoteControl` on a stopped worker. Expect one refusal, one fresh
-helper with the current brief, and one confirmed forward. The replacement
-must also enable Remote Control. `work.status` reports it on and returns a
-remote link. A second worker that starts a headless turn during the wake must
-be refused without retiring the healthy helper.
+Invoke `neo.session.follow` on a stopped worker. The first attempt sends one
+wake and returns `connecting` after the helper does not forward it. Follow
+again and expect one fresh helper, one confirmed forward and an `on` result
+with the bridge link. `work.status` reports `on` without a bridge URL. A
+second worker that starts a headless turn during wake stays `connecting` and
+the healthy helper remains available.
 
-The quit case stops the fixture's original worker after a bridge has been
-recorded. Expect `work.status` to still return the same bridge URL and
-`remoteControl: true`. Expect `work.remoteControl` to return `delivered: false`
-with zero new native requests.
+Disconnect the original worker's Remote Control while retaining its Desktop
+process and old bridge ID. Expect `work.status` to report the last `on` state
+without a URL. Follow again and expect two native reads, one switch and only
+the newly appended bridge URL.
 
 Inspect `proof.log`, `run-status.json` and `native-events.jsonl` for the
 operation results. The [replacement journey](claude-desktop-helper-replacement.md)

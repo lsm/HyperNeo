@@ -1,5 +1,6 @@
 import type { Session } from '@hyperneo/shared';
 import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
+import { isClaudeRemoteControlUrl } from '@hyperneo/shared/types/remote-control';
 import { workerIdentity, workerEngine } from '@hyperneo/shared/types/worker-identity';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -112,10 +113,10 @@ async function checkedRemoteControl(
     ?.value;
   if (!ensured || !('state' in ensured))
     return { remoteControl: 'connecting' as const, link: null };
-  return {
-    remoteControl: ensured.state,
-    link: ensured.state === 'on' ? neoSafeSessionLink(ensured.url, true) : null,
-  };
+  if (ensured.state !== 'on') return { remoteControl: ensured.state, link: null };
+  return isClaudeRemoteControlUrl(ensured.url)
+    ? { remoteControl: 'on' as const, link: ensured.url }
+    : { remoteControl: 'connecting' as const, link: null };
 }
 
 export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as PipelineAPI)

@@ -8,9 +8,11 @@ TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.
   /absolute/fresh/evidence-directory .claude/skills/verify/claude-desktop-link-protection.ts
 ```
 
-Publish linked workers and open source cards through Neo's MCP door. Run the
-idle sweep at the recorded fixture time, then read the resulting Remote Control
-state through `work.status`. The fixture starts with Remote Control workers
+Publish linked workers and open source cards through Neo's MCP door. Seed the
+last known state for these already connected fixtures so the test exercises idle
+protection independently of warmup and the host's process estimate. Run the
+idle sweep at the recorded fixture time, then read the resulting switches in
+the synthetic Desktop records. `work.status` must omit bridge URLs. The fixture starts with Remote Control workers
 filling HyperNeo's estimated Desktop process cap and no helper running. Expect
 the helper to open and the sweep to keep five workers on and turn six off.
 A publication at 59 minutes protects its worker. An open card still protects

@@ -11,6 +11,7 @@ import { runClaudeRemoteControlIdleOff } from '../../../packages/daemon/src/lib/
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
 import { DevicePairingRepository } from '../../../packages/daemon/src/storage/repositories/device-pairing-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -83,7 +84,20 @@ let peer: WebSocketClientTransport | undefined;
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  const registry = app.sessionManager.getOperationRegistry();
+  const baseRegistry = app.sessionManager.getOperationRegistry();
+  const seeded = new Set(workers.map(({ id }) => id));
+  const registry = createOperationRegistry(baseRegistry.entries.map((operation) => {
+    if (operation.name !== 'work.status') return operation;
+    return {
+      ...operation,
+      execute: async (input, caller) => {
+        const status = await operation.execute(input, caller) as Result<WorkDetail>;
+        if (!status.ok || !seeded.has(status.value.ref.id)) return status;
+        return { ok: true, value: { ...status.value, remoteControl: 'on' } };
+      },
+    };
+  }));
+  app.sessionManager.setOperationRegistryProvider(() => registry);
   const caller = { source: 'rpc' as const, principal: 'local' };
   const open = await invokeOperation(registry, 'neo.open', {}, caller);
   assert(open.kind === 'completed', JSON.stringify(open));
@@ -159,7 +173,7 @@ try {
       askId: ref.id, kind: 'reply', text: 'What should the worker do?', sourceSession: ref,
       retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
     });
-    assert(saved.ok && saved.question.sourceSession.link, JSON.stringify(saved));
+    assert(saved.ok && saved.question.sourceSession.link === null, JSON.stringify(saved));
     db.prepare('UPDATE neo_questions SET created_at = ? WHERE id = ?')
       .run(now - age * minute, saved.question.id);
     if (ref === closedCard) assert(store.answerQuestion(saved.question, 'Continue', 'chat', now));
@@ -185,12 +199,14 @@ try {
   const sweep = await runClaudeRemoteControlIdleOff(deps);
   outcomes.push({ sweep });
   async function observeStatus(ref: typeof attachedWorker, remoteControl: boolean) {
-    const result = await invokeOperation(registry, 'work.status', { ref }, caller);
+    const result = await invokeOperation(baseRegistry, 'work.status', { ref }, caller);
     assert(result.kind === 'completed', JSON.stringify(result));
     const status = result.value as Result<WorkDetail>;
     assert(status.ok, JSON.stringify(status));
-    outcomes.push({ title: status.value.title, remoteControl: status.value.remoteControl });
-    assert.equal(status.value.remoteControl, remoteControl, status.value.title);
+    assert.equal(status.value.remoteLink, undefined);
+    const record = JSON.parse(readFileSync(join(sessionsDir, 'synthetic/account', `${ref.id}.json`), 'utf8'));
+    outcomes.push({ title: status.value.title, remoteControl: record.remoteControlUserEnabled });
+    assert.equal(record.remoteControlUserEnabled, remoteControl, status.value.title);
   }
   for (const [ref, remoteControl] of [[attachedCard, true], [attachedPublication, true], [attachedOldCard, false], [attachedWorker, true], [expiredHold, false], [publication, true], [card, true], [oldPublication, false], [oldCard, false], [closedCard, false], [unlinked, false]] as const)
     await observeStatus(ref, remoteControl);

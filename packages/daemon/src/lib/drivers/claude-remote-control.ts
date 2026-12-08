@@ -541,7 +541,7 @@ async function relayWake(
     }
     failedSessionId = helper.sessionId;
     if (attempt + 1 === sendLimit) {
-      if (sendLimit === 2) failedDesktopHelpers.get(deps)?.add(failedSessionId);
+      failedDesktopHelpers.get(deps)?.add(failedSessionId);
       if (!sent.ok) return { reason: sent };
     }
   }
@@ -985,17 +985,15 @@ export async function awaitAppArchive(
   if (!sent.ok) return sent;
   const requests = archiveRequests.get(deps) ?? new Map<string, number>();
   archiveRequests.set(deps, requests.set(target.sessionId, deps.now()));
-  const records = await loadClaudeDesktopRecords(deps, new Map());
-  if (
-    records.some(
-      (record) =>
-        record.sessionId === target.sessionId && record.isArchived && record.archiveSetAtMs
-    )
-  )
-    return { ok: true, value: { archived: true } };
+  const archived = await awaitRecord(
+    target.sessionId,
+    (record) => !!record.isArchived && !!record.archiveSetAtMs,
+    deps
+  );
+  if (archived) return { ok: true, value: { archived: true } };
   return reject(
     'not_delivered',
-    `${HELPER_NAME} was asked to archive ${target.title}; the next release confirms it once Claude Desktop archives it.`
+    `${HELPER_NAME} was asked to archive ${target.title}; Claude Desktop did not confirm it in time.`
   );
 }
 

@@ -594,7 +594,7 @@ describe('NeoAskTodos', () => {
       name: 'Review worker',
       label: 'Claude Desktop · Review worker',
       provider: 'Claude',
-      link: 'claude://claude.ai/epitaxy/worker',
+      link: null,
     };
     const request = vi.fn(async () => source);
     const unsubscribe = vi.fn();
@@ -611,7 +611,8 @@ describe('NeoAskTodos', () => {
     );
     try {
       const app = render(card('First snapshot'));
-      await app.findByRole('button', { name: 'Open session: Review worker' });
+      const button = await app.findByRole('button', { name: 'Open session: Review worker' });
+      expect(button.hasAttribute('disabled')).toBe(false);
       app.rerender(card('Updated snapshot'));
       await app.findByText('Updated snapshot');
       expect(request).toHaveBeenCalledTimes(1);

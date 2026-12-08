@@ -286,9 +286,10 @@ export function neoTodoNeedsYouNote(
     waitingFor?: string;
     link?: string;
     remoteLink?: string;
-  }
+  },
+  ref?: WorkRef
 ): string {
-  const link = live.remoteLink ?? live.link;
+  const link = ref?.adapter === 'claude-desktop' ? live.link : (live.remoteLink ?? live.link);
   return `Todo "${todo.title}": its session is waiting on the human (${live.waitingFor ?? 'a prompt or question'}). Ask the human once to answer it there${link ? `: ${link}` : ''}. Do not send to it until it runs again.`;
 }
 
@@ -1300,7 +1301,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     lastInputAt: number | null
   ) => Promise<void>;
 
-  const noteNeedsYou = async (todoId: string, outcome: OperationOutcome) => {
+  const noteNeedsYou = async (todoId: string, outcome: OperationOutcome, ref: WorkRef) => {
     const live = readDriverLive(outcome);
     if (!live || live.status !== 'needs_you') return;
     if (live.turnQuestion)
@@ -1308,7 +1309,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const now = Date.now();
     const todo = await sessions.write('claimNeedsYou', todoId, now);
     if (!todo) return;
-    await note('turn.report', todo, now, neoTodoNeedsYouNote(todo, live), {
+    await note('turn.report', todo, now, neoTodoNeedsYouNote(todo, live, ref), {
       ...(isNeoCardWait(todo) && { cardWaitProgress: true }),
     });
   };
@@ -1362,8 +1363,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     recordProgress: (id, progress, now) =>
       refused() ? Promise.resolve(false) : sessions.write('recordProgress', id, progress, now),
     notifyChanged: () => deps.changed(),
-    noteUnsettled: async (card, _ref, outcome) => {
-      if (!refused()) await noteNeedsYou(card.id, outcome);
+    noteUnsettled: async (card, ref, outcome) => {
+      if (!refused()) await noteNeedsYou(card.id, outcome, ref);
     },
     forgetActivity: () => {},
     transition: (card, settled) => {
@@ -1674,7 +1675,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           { landed: null, live, cardStatus: live?.status ?? null },
           now
         );
-        await noteNeedsYou(todo.id, outcome);
+        await noteNeedsYou(todo.id, outcome, target.ref);
         if (
           todo.state === 'blocked' &&
           !isNeoCardWait(todo) &&

@@ -25,11 +25,11 @@ assert.notEqual(app.server.port, 8399);
 
 const publication: WorkRef = { adapter: 'claude-desktop', id: 'local_linked_publication' };
 const card: WorkRef = { adapter: 'claude-desktop', id: 'local_linked_card' };
-const controls = new Map([publication, card].map((ref) => [ref.id, false]));
+const controls = new Map<string, 'off' | 'on' | 'refused'>([publication, card].map((ref) => [ref.id, 'off']));
 const entered = new Map([publication, card].map((ref) => [ref.id, Promise.withResolvers<void>()]));
 const release = Promise.withResolvers<void>();
-const confirmed = Promise.withResolvers<void>();
-const operations: { name: string; id: string; on: boolean }[] = [];
+const requests: string[] = [];
+const bridge = 'https://claude.ai/code/session_SyntheticWarmup';
 const observed: Record<string, unknown> = {};
 try {
   await app.spaceRuntimeService.ready();
@@ -41,18 +41,19 @@ try {
       ...operation,
       execute: async (args, caller) => {
         const { ref } = args as { ref: WorkRef };
-        const on = controls.get(ref.id);
-        if (on === undefined) return operation.execute(args, caller);
-        operations.push({ name: operation.name, id: ref.id, on });
+        const state = controls.get(ref.id);
+        if (state === undefined) return operation.execute(args, caller);
         if (operation.name === 'work.remoteControl') {
+          requests.push(ref.id);
           entered.get(ref.id)!.resolve();
           await release.promise;
-          if (ref.id === card.id)
-            return { ok: false, reason: 'not_delivered', detail: 'Desktop refused the request.' };
-          controls.set(ref.id, true);
-          return { ok: true, value: { delivered: true } };
+          if (ref.id === card.id) {
+            controls.set(ref.id, 'refused');
+            return { ok: true, value: { delivered: false, state: 'refused' } };
+          }
+          controls.set(ref.id, 'on');
+          return { ok: true, value: { delivered: true, state: 'on', url: bridge } };
         }
-        if (ref.id === publication.id && on) confirmed.resolve();
         return {
           ok: true,
           value: {
@@ -61,9 +62,9 @@ try {
             place: { machine: 'synthetic', name: 'Synthetic Desktop' },
             lastActivityAt: 1,
             status: 'done',
-            remoteControl: on,
+            remoteControl: state,
             link: `claude://claude.ai/epitaxy/${ref.id}`,
-            ...(on ? { remoteLink: 'https://claude.ai/code/session_SyntheticWarmup' } : {}),
+            remoteLink: 'https://claude.ai/code/session_RetainedStale',
           },
         };
       },
@@ -81,7 +82,8 @@ try {
     assert(!reply.isError, JSON.stringify(reply));
     return JSON.parse(reply.content[0].text);
   };
-  new NeoAskTodoRepository(app.db.getDatabase()).openMatter({
+  const store = new NeoAskTodoRepository(app.db.getDatabase());
+  store.openMatter({
     id: 'source-ask', sessionId, projectId: null, originMessageId: null,
     title: 'Worker question', request: 'Find the linked worker', createdAt: Date.now(),
   });
@@ -101,24 +103,32 @@ try {
     }),
   ]));
   assert(published.accepted && published.created, JSON.stringify(published));
-  assert(asked.ok && asked.question.sourceSession.link, JSON.stringify(asked));
+  assert(asked.ok && asked.question.sourceSession.link === null, 'A question must carry the Desktop reference without a URL.');
   await bounded(Promise.all([...entered.values()].map(({ promise }) => promise)));
-  assert.equal(controls.get(publication.id), false, 'Both writes completed while activation was held');
+  assert.equal(controls.get(publication.id), 'off', 'Both writes completed while activation was held');
   assert.equal((await publish()).created, false);
   release.resolve();
-  await bounded(confirmed.promise);
   const link = await invoke('neo.session.link', { session: publication });
-  assert.equal(link.link, 'https://claude.ai/code/session_SyntheticWarmup');
-  assert.equal(link.remoteControl, true);
+  assert.equal(link.link, null);
+  assert.equal(link.remoteControl, 'on');
   const refused = await invoke('neo.session.link', { session: card });
-  assert.equal(refused.remoteControl, false, JSON.stringify(refused));
-  const requests = operations.filter(({ name }) => name === 'work.remoteControl');
-  assert.deepEqual(requests.map(({ id }) => id).sort(), [publication.id, card.id].sort());
-  assert(operations.some(({ name, id, on }) => name === 'work.status' && id === publication.id && on));
-  Object.assign(observed, { published, asked, link, refused });
-  console.log('Writes completed before activation: 2. Activation requests: 2. Confirmed HTTPS links: 1. Failed activation reported off: 1.');
+  assert.equal(refused.remoteControl, 'refused');
+  assert.equal(refused.link, null);
+  assert.deepEqual([...requests].sort(), [publication.id, card.id].sort());
+  const followed = await invoke('neo.session.follow', { session: publication });
+  assert.equal(followed.link, bridge);
+  assert.equal(followed.remoteControl, 'on');
+  assert.equal(requests.length, 3);
+  store.questionAnswers.bind(asked.question.id, 'synthetic-todo', {
+    ...asked.question.sourceSession, remoteControl: true,
+    link: 'https://claude.ai/code/session_RetainedStale',
+  });
+  const savedCard = await invoke('neo.question.get', { questionId: asked.question.id });
+  assert.equal(savedCard.answerDelivery[0].sourceSession.link, null);
+  Object.assign(observed, { published, asked, link, refused, followed, savedCard });
+  console.log('Writes completed before activation: 2. Background requests: 2. URL-free link reads: 2. Fresh follow: 1. Stale answer route URL withheld: 1.');
 } finally {
   release.resolve();
   await app.cleanup();
-  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ observed, operations }, null, 2));
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ observed, requests }, null, 2));
 }

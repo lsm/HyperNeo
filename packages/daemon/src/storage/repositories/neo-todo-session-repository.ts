@@ -75,11 +75,13 @@ function sessionLinks(row: StoredLinks | null | undefined) {
     : row?.target
       ? (JSON.parse(row.target).ref ?? null)
       : null;
-  const remote = neoSafeSessionLink(row?.remote, true);
+  const claude = ref?.adapter === 'claude-desktop';
+  const local = neoSafeSessionLink(row?.link, !!ref?.daemon);
+  const remote = claude ? null : neoSafeSessionLink(row?.remote, true);
   return {
     worker: ref ? workerIdentity(ref, null) : null,
     link:
-      neoSafeSessionLink(row?.link, !!ref?.daemon) ??
+      (claude && !local?.startsWith('claude://') ? null : local) ??
       remote ??
       (ref?.adapter === 'hyperneo' && !ref.daemon ? `/session/${ref.id}` : null),
     remoteLink: remote?.startsWith('https://') ? remote : null,
