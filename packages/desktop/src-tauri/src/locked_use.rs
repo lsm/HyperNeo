@@ -54,6 +54,7 @@ const RELEASE: Duration = Duration::from_secs(15);
 const LOCK_CHECK: Duration = Duration::from_millis(250);
 const RESUME: Duration = Duration::from_secs(600);
 pub(super) const SCREEN_LOCKED: &str = "screen_locked";
+pub(super) const DESKTOP_BUSY: &str = "desktop_busy";
 
 type GateReply = Result<Grant, &'static str>;
 
@@ -893,6 +894,23 @@ mod tests {
         LOCKED.store(true, Ordering::SeqCst);
         assert_eq!(gate.gate("first", true, None).await, Ok(()));
         assert!(gate.retired("first").await);
+    }
+
+    #[tokio::test]
+    async fn another_worker_holding_locked_use_answers_busy_not_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        let guardian = guardian_script(
+            dir.path(),
+            "echo 'covered 1'\necho unlocked\nwhile read line; do :; done\necho 'ended stopped'",
+        );
+        let (gate, task) = Gatekeeper::new(guardian, |_| true, None, false);
+        tokio::spawn(task);
+        assert_eq!(gate.gate("first", true, None).await, Ok(()));
+        assert_eq!(gate.gate("second", true, None).await, Err(DESKTOP_BUSY));
+        assert_eq!(gate.gate("second", false, None).await, Err(DESKTOP_BUSY));
+        assert!(gate.retired("first").await);
+        assert_eq!(gate.gate("second", true, None).await, Ok(()));
+        assert!(gate.retired("second").await);
     }
 
     #[tokio::test]
