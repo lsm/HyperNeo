@@ -139,6 +139,10 @@ try {
   const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId, role: 'neo' }));
   const reply = await mcp({ name, input });
   assert.deepEqual(JSON.parse(reply.content[0].text), rpc);
+  await record(codex, 'turn-at-until', until);
+  await record(claude, 'turn-after-until', until + 1, usage);
+  assert.deepEqual(await read(), rpc, 'A later account-worker turn must not affect the interval');
+  console.log('PASS account-worker turns ending at or after until do not change the result');
   const unbound = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({
     sessionId: 'unbound', role: 'neo',
   }));
