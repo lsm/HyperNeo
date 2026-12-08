@@ -14,8 +14,8 @@ mailbox receipt. The old external-event delivery path reuses the receipt under
 its original key. The daemon admits one deferred message with the rendered text,
 as observed through the authenticated session messages RPC.
 
-The proof also edits a held report and uses the old digest to consume a different
-report before trying to commit their old plans. Both commits request a fresh
+The proof also edits a held report and records another report as already
+consumed before trying to commit their old plans. Both commits request a fresh
 plan without adding a mailbox item or recording another tell. Inspect
 `neo-attention-round-commit.json` for the reply and the rejection outcomes.
 

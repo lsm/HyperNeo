@@ -1,3 +1,9 @@
+import { createNeoAttentionRound } from '../../../src/lib/neo/attention/round.ts';
+import { createNeoAttentionSweep } from '../../../src/lib/neo/attention/sweep.ts';
+import { neoTurnEffects } from '../../../src/lib/neo/attention/turn-beat.ts';
+import { gatewayFor } from '../../../src/storage/db-gateway/db-gateway.ts';
+import type { NeoAskTodoRepository } from '../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import type { Database } from '../../../src/storage/sqlite-compat.ts';
 import { readCodingTodoWorker } from '../../../src/lib/neo/packs/coding/worker-read.ts';
 import { codingProjectIdentity } from '../../../src/lib/neo/packs/coding/project-cleanup.ts';
 import { createNeoOperations as createCoreNeoOperations } from '../../../src/lib/neo/operations.ts';
@@ -18,4 +24,38 @@ export function createNeoOperations(service: NeoService) {
     ...(neoPacksExtension(service).operations?.() ?? []),
     ...createCoreNeoOperations(service, codingProjectIdentity, readCodingTodoWorker),
   ];
+}
+
+export function createNeoStepSweep(
+  db: Database,
+  store: NeoAskTodoRepository,
+  sessionId: string,
+  deps: Omit<Parameters<typeof createNeoAttentionSweep>[0], 'round'>
+) {
+  let now = 0;
+  const gateway = gatewayFor(db);
+  const run = gateway.run.bind(gateway);
+  const round = createNeoAttentionRound({
+    sessions: deps.sessions,
+    packs: deps.packs,
+    limits: deps.limits,
+    turns: neoTurnEffects(store, run),
+    messages: async () => [],
+    session: () => sessionId,
+    busy: () => false,
+    held: () => [],
+    runDbOp: run,
+    now: () => now,
+    failed: (error) => {
+      throw error;
+    },
+  });
+  const sweep = createNeoAttentionSweep({
+    ...deps,
+    round: (snapshot) => round.trigger('sweep', snapshot),
+  });
+  return (at: number) => {
+    now = at;
+    return sweep(at);
+  };
 }

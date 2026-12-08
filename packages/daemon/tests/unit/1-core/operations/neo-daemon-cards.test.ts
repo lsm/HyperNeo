@@ -1,3 +1,4 @@
+import { createNeoStepSweep } from '../../helpers/neo-service.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
@@ -15,7 +16,6 @@ import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/questio
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
-import { neoStallReminderWrite } from '../../../../src/storage/repositories/neo-stall-reminder-write.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -272,6 +272,7 @@ describe('neoDaemonCardCodes', () => {
 describe('daemon cards in the store', () => {
   let db: Database;
   let gateway: DbGateway;
+  let sweep: (now: number) => Promise<void>;
   let store: NeoAskTodoRepository;
   beforeEach(() => {
     db = new Database(':memory:');
@@ -280,6 +281,16 @@ describe('daemon cards in the store', () => {
     createCodingPackTables(db);
     gateway = new DbGateway(':memory:', db);
     store = new NeoAskTodoRepository(db);
+    sweep = createNeoStepSweep(db, store, 'neo', {
+      sessions: new NeoTodoSessionRepository(db),
+      packs: () => [],
+      limits: () => ({ running: 6, perGroup: 3 }),
+      scan: async () => [],
+      tell: async () => {},
+      failed: (_event, error) => {
+        throw error;
+      },
+    });
     db.prepare(
       "INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES ('neo','Neo','/tmp','2026-11-13T00:00:00Z','2026-11-13T00:00:00Z','active','{}','{}')"
     ).run();
@@ -309,7 +320,6 @@ describe('daemon cards in the store', () => {
     await gateway.close();
     db.close();
   });
-  const sweep = (now: number) => gateway.run(neoStallReminderWrite, { now });
   const open = () =>
     store.listQuestions('ask').filter((q) => q.state === 'open' && q.cause === 'human_step');
   const after = (id: string, dependsOn: string[], instruction: string | null = null) =>

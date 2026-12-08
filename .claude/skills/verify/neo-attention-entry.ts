@@ -8,7 +8,6 @@ import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/ent
 import { deliverNeoTurnReport } from '../../../packages/daemon/src/lib/neo/turn-report.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
-import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
@@ -64,19 +63,10 @@ try {
     JSON.stringify({ status: 'processing', messageId: 'synthetic-turn', phase: 'thinking' }),
     sessionId
   );
-  const queue = new NeoWakeQueueRepository(db);
   const jobs = app.jobQueue;
   const active = (lane: string) => jobs.listActiveByPayload(lane, { 'to.sessionId': sessionId });
   const tell = (kind: string, text: string, facts: Record<string, unknown> = {}, since = now, id = 'synthetic-step') =>
     service.attend({ kind, subject: { type: 'todo', id }, since, facts: { text, ...facts } });
-  const legacy = (text: string) =>
-    queue.hold(createMailboxEntry({
-      to: { kind: 'session', sessionId },
-      origin: 'session:synthetic',
-      messageUuid: text,
-      message: { type: 'user', parent_tool_use_id: null, message: { content: text } },
-    }));
-
   await tell('work.cleanup', 'Cleaned the synthetic workspace');
   await events.publish('session.updated', { sessionId, processingState: { status: 'idle' } });
   const p4Only = { messages: active('mailbox').length, held: active('neo_notes').length };
@@ -88,21 +78,6 @@ try {
   await tell('turn.report', 'New progress', { status: 'working' }, now + 1);
   await tell('turn.report', 'Old progress replay', { status: 'working' }, now);
   assert.equal(active('mailbox').length, 0, 'only P1 requests an immediate round');
-
-  legacy('Legacy for the prompt');
-  const attached = JSON.stringify(queue.attach(sessionId, 'Human prompt', undefined, 'human-prompt'));
-  evidence.attached = attached;
-  assert.match(attached, /Legacy for the prompt/);
-  assert.doesNotMatch(attached, /Cleaned the synthetic workspace|The build wait ended|progress/,
-    'legacy attach leaves all level rows for the round');
-
-  legacy('Legacy for the timer');
-  queue.flushDue(Date.now() + 16 * 60_000, {
-    sdkMessageRepo: app.db.getSDKMessageRepo(),
-    jobQueue: jobs,
-    hold: 'immediate',
-  });
-  assert.equal(active('neo_notes').length, 3, 'the timer only releases legacy rows');
 
   await tell('todo.stalled', 'The synthetic step is stalled');
   await tell('worker.session_error', 'The synthetic worker disconnected');
@@ -116,7 +91,7 @@ try {
   assert.equal(typeof body, 'string');
   assert.match(String(body), /# Neo attention round[\s\S]*## P1[\s\S]*disconnected[\s\S]*## P2[\s\S]*## P4[\s\S]*Cleaned the synthetic workspace/);
   assert.match(String(body), /New progress/);
-  assert.doesNotMatch(String(body), /Old progress|Legacy|step is stalled/);
+  assert.doesNotMatch(String(body), /Old progress|step is stalled/);
   assert.equal(String(body).match(/The build wait ended/g)?.length, 1);
   assert.equal(String(body).match(/Cleaned the synthetic workspace/g)?.length, 1);
 
@@ -217,7 +192,7 @@ try {
   assert.match(repeats[1], /repeated blocker needs a decision \(told 1 time before this round/);
   evidence.heldRepeats = repeats;
   evidence.passed = true;
-  console.log('PASS: legacy attach and flush, one deferred P1/P2/P4 round, report replacement and replay');
+  console.log('PASS: one deferred P1/P2/P4 round, report replacement and replay');
 } catch (error) {
   evidence.error = String(error);
   throw error;

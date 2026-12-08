@@ -58,21 +58,6 @@ export const neoUnresolvedHumanInputs = defineDbOp({
   },
 });
 
-export const neoTurnLastShown = defineDbOp({
-  name: 'neo.turnList.lastShown',
-  mode: 'read',
-  run: (db: Database, _args: null): number | null =>
-    (
-      db
-        .prepare(`SELECT MAX(shownAt) AS shownAt FROM (
-        SELECT shown_at AS shownAt FROM neo_turn_list WHERE id = 1
-        UNION ALL
-        SELECT MAX(told_at) FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step'
-      )`)
-        .get() as { shownAt: number | null } | undefined
-    )?.shownAt ?? null,
-});
-
 export const neoTurnTold = defineDbOp({
   name: 'neo.turnList.told',
   mode: 'read',
@@ -82,20 +67,4 @@ export const neoTurnTold = defineDbOp({
         "SELECT id, since, times, told_at AS toldAt FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step'"
       )
       .all() as (NeoTurnTold & { toldAt: number })[],
-});
-
-export const neoTurnMarkTold = defineDbOp({
-  name: 'neo.turnList.markTold',
-  mode: 'write',
-  run: (db: Database, { at, told }: { at: number; told: readonly NeoTurnTold[] }): void => {
-    db.prepare(`INSERT INTO neo_turn_list (id, shown_at) VALUES (1, ?)
-      ON CONFLICT(id) DO UPDATE SET shown_at = max(shown_at, excluded.shown_at)`).run(at);
-    db.prepare(
-      "DELETE FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step'"
-    ).run();
-    const insert =
-      db.prepare(`INSERT INTO neo_turn_told (kind, subject_type, id, since, times, told_at)
-      VALUES ('neo.turn_list', 'step', ?, ?, ?, ?)`);
-    for (const { id, since, times } of told) insert.run(id, since, times, at);
-  },
 });

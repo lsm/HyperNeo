@@ -101,9 +101,19 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
       }),
       `ask.idle:${askId}`
     );
+  const deliverLegacyBatch = (sessionId: string, batchUuid: string) => {
+    const receipts = db.prepare('UPDATE message_send_receipts SET receipt = ? WHERE key = ?');
+    const rows = db
+      .prepare(`UPDATE job_queue SET status = 'completed'
+      WHERE queue = 'neo_notes' AND status = 'pending'
+        AND json_extract(payload, '$.to.sessionId') = ?
+      RETURNING json_extract(payload, '$.neoReceipt') AS receipt`)
+      .all(sessionId) as { receipt: string }[];
+    for (const { receipt } of rows) receipts.run(JSON.stringify(batchUuid), receipt);
+  };
   const wakeNote = (askId: string, batch?: string) => {
     held(`idle-${askId}`, 'neo', askId);
-    if (batch) queue().attach('neo', [], undefined, batch);
+    if (batch) deliverLegacyBatch('neo', batch);
   };
   const consumedWake = (askId: string, turnEnds = true) => {
     wakeNote(askId, `batch-${askId}`);
@@ -448,7 +458,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     session('earlier');
     add('removed', 'removed', { reason: 'Not needed' });
     held('idle-first', 'earlier');
-    queue().attach('earlier', [], undefined, 'earlier-batch');
+    deliverLegacyBatch('earlier', 'earlier-batch');
     sdk('user', 'earlier-batch', 20, 'consumed', 0, 0, 'earlier');
     sdk('result', 'earlier-result', 21, 'consumed', 0, 0, 'earlier');
     expect(await sweep()).toEqual(['ask']);
@@ -457,7 +467,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   test('a digest read before the queue cleanup settles the ask once its child settles', async () => {
     add('removed', 'removed', { reason: 'Not needed' });
     held('idle-first');
-    queue().attach('neo', [], undefined, 'digest-batch');
+    deliverLegacyBatch('neo', 'digest-batch');
     sdk('user', 'digest-batch', 10);
     sdk('result', 'digest-result', 11);
     store.openMatter({
@@ -485,11 +495,11 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
     session('earlier');
     add('removed', 'removed', { reason: 'Not needed' });
     held('idle-first', 'earlier');
-    queue().attach('earlier', [], undefined, 'earlier-batch');
+    deliverLegacyBatch('earlier', 'earlier-batch');
     sdk('user', 'earlier-batch', 20, 'consumed', 0, 0, 'earlier');
     sdk('result', 'earlier-result', 21, 'consumed', 0, 0, 'earlier');
     held('idle-repeat', 'coordinator');
-    queue().attach('coordinator', [], undefined, 'repeat-batch');
+    deliverLegacyBatch('coordinator', 'repeat-batch');
     sdk('user', 'repeat-batch', 30, 'consumed', 0, 0, 'coordinator');
     expect(await sweep()).toEqual([]);
     expect(store.getMatter('ask')).toMatchObject({ status: 'open' });
@@ -738,7 +748,7 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
         'consumed'
       );
     for (let i = 0; i < 1946; i += 1) held(`bulk-note-${i}`, 'big', asks[i % asks.length]!);
-    queue().attach('big', [], undefined, 'bulk-batch');
+    deliverLegacyBatch('big', 'bulk-batch');
     db.transaction(() => {
       for (let i = 0; i < 86_710; i += 1)
         bulkSdk(i % 2 ? 'result' : 'user', `bulk-msg-${i}`, i + 1);

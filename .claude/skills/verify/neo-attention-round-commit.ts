@@ -184,13 +184,15 @@ try {
   assert.deepEqual(replacedOutcome, { kind: 'stale', id: replaced.id });
   assert.equal(jobs.getJob(replaced.version.jobId)?.status, 'pending');
 
-  const consumed = hold('consumed-event', 'Read by the old digest');
-  queue.attach(sessionId, [], undefined, 'earlier-digest');
+  const consumed = hold('consumed-event', 'Read by a prior round');
+  db.prepare("UPDATE job_queue SET status = 'completed' WHERE id = ?").run(consumed.version.jobId);
+  db.prepare('UPDATE message_send_receipts SET receipt = ? WHERE key = ?')
+    .run(JSON.stringify('earlier-round'), `neo-note:synthetic:${consumed.id}:${sessionId}`);
   const consumedOutcome = await commit(plan(consumed));
   assert.deepEqual(consumedOutcome, { kind: 'stale', id: consumed.id });
   assert.equal(
     jobs.submissionReceipt(`neo-note:synthetic:${consumed.id}:${sessionId}`, 'v1'),
-    'earlier-digest'
+    'earlier-round'
   );
   assert.equal(mailbox().length, 0);
   assert.deepEqual(told(), [{ kind: 'ask.idle', id: original.id, times: 1 }]);

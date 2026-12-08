@@ -66,7 +66,6 @@ describe('neo.attention.commitRound', () => {
     assert(saved);
     return {
       ...stalled,
-      entryId: entry.id,
       kind: 'turn.report',
       covered,
       id,
@@ -176,11 +175,8 @@ describe('neo.attention.commitRound', () => {
           "UPDATE job_queue SET payload = json_set(payload, '$.message.message.content', ?) WHERE id = ?"
         ).run('New report', stale.version.jobId);
       } else {
-        new NeoWakeQueueRepository(db).attach(
-          sessionId,
-          [],
-          unaffected.entryId,
-          'earlier-delivery'
+        db.prepare("UPDATE job_queue SET status = 'completed' WHERE id = ?").run(
+          stale.version.jobId
         );
       }
       const before = jobs.getJob(stale.version.jobId);
