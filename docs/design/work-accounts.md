@@ -329,10 +329,12 @@ so nothing travels through the send, its queue or its outcome. The facts are fou
 not through delivery rows: a failed send clears the row's worker (`retarget(inputId, null)`),
 and a todo that closes before the send never sets it. `readTurnTodoFacts` reads the core
 `worker_reuse` rows in `pack_facts` whose `worker` is this worker and that have a `turnId`.
-Each id becomes a key of its todo, so step 1 gives it the turn. A confirmed compaction without an id
-still lets the reuse go ahead, and its turn keeps today's result. `worker_reuse` holds one value
-per todo, so a later reuse decision for the same todo replaces it. The earlier compaction turn
-then has no todo, as today.
+Each id becomes a key of its todo, so step 1 gives it the turn. The account read adds that
+worker to the todo's workers, so its turns load from the first one even when no delivery or
+start of the todo names it. A confirmed compaction without an id still lets the reuse go ahead,
+and its turn keeps today's result. `worker_reuse` holds one value per todo, so a later reuse
+decision for the same todo replaces it, and the earlier compaction turn then has no todo, as
+today. Deleting a todo deletes its facts with it, and the turn has no todo either.
 
 The same turns also lack usage. In a compaction turn the `token_usage_record` comes before
 `turn_context`, so the Codex reader has no model yet and marks the turn `missingUsage`. The
@@ -342,18 +344,16 @@ record carries its own `model`. The reader uses it when `turn_context` has not a
 (`requireSendPurpose` refuses both together). The delivery row has no `todo_id`, so its receipt
 names no todo (551 turns in 8 days). Both accept paths, the worker input queue
 (`WorkerInputJobs.accept`) and the direct one (`acceptWorkInput`), write the row through
-`acceptWorkDeliveryInput`. They pass `notice` to it. For a notice, that write fills `todo_id`
-when exactly one unfinished todo binds the target worker in `neo_todo_sessions`. With none or
-several, it stays empty as today. The value is recorded once, at accept time, and never read
-again from bindings. Queueing on the todo (`queueOn`) still reads only the caller's `todoId`, so
-it does not change.
+`acceptWorkDeliveryInput`. They pass `notice` to it. For a notice, that write puts
+`noticeTodoId` on the row's `target` when exactly one unfinished todo binds the target worker in
+`neo_todo_sessions`. With none or several, it is left out. The value is recorded once, at accept
+time, and never read again from bindings. `readTurnTodoFacts` uses `todoId ?? target.noticeTodoId`
+as the row's todo.
 
-Three consequences follow from rules that read `todo_id`, and are intended:
-
-- A notice still queued when its todo is removed or its ask closes is cancelled, like any send
-  of that todo, instead of reaching the worker.
-- A pending notice counts as a queued input of that todo.
-- If that todo is not the worker's starter, the row takes step 2 away from the starter.
+`todo_id` stays empty. Rules that read it treat the row as a send of that todo: queued sends are
+cancelled when the todo is removed, pending inputs are counted, and a blocker report must answer
+the todo's latest input (`worker-blocker.ts`). A notice changes none of them, and delivery does
+not change.
 
 **C. An unkeyed Claude turn continues the previous turn's todo.** Claude Code and Claude
 Desktop start turns that no delivery names: task notifications, meta rows, CI monitor events,
@@ -363,7 +363,8 @@ starter takes the todo of the same worker's previous turn. The human chose this 
 turn, plain text included. Telling openers apart would need a new turn fact. Its limits:
 
 - A turn whose keys match two todos keeps none, and so does the next unkeyed turn after it.
-- A worker's first turn without a key has none, and passes none on.
+- A worker's first turn without a key or a starter has none, and passes none on. With a
+  starter it keeps the starter's todo, as today.
 - An assigned turn passes its todo on, so a run of unkeyed turns keeps the todo of the last
   keyed one.
 
@@ -392,29 +393,36 @@ One PR per step, from `dev`, in order, failing tests first.
    Estimate: 1 file, 10 lines, 40 test lines.
 2. **Compaction turn id.** Both Codex compact routes return `turnId`. `compactBeforeReuse`
    returns it, and `dispatch` and `reuseIdleWorker` add it to `worker_reuse`.
-   `readTurnTodoFacts` turns it into a key. Tests through the real dispatch and
-   `reuseIdleWorker`: a compacted `send` and a compacted reused `start` each give the compaction
-   turn to their todo; so does a compaction whose send then fails and one whose todo closes
-   before the send; a fact naming another worker adds nothing; a confirmed compaction without an id still reuses the worker and adds no key.
-   Estimate: 6 files, 40 lines, 130 test lines.
+   `readTurnTodoFacts` turns it into a key, and the account read adds the worker to the todo.
+   Tests through the real dispatch and `reuseIdleWorker`: a compacted `send` and a compacted
+   reused `start` each give the compaction turn to their todo; so does a compaction whose send
+   then fails and one whose todo closes before the send, with the worker in that todo's
+   account; a fact naming another worker adds nothing; a confirmed compaction without an id
+   still reuses the worker and adds no key.
+   Estimate: 7 files, 50 lines, 140 test lines.
 3. **Notice todo.** `notice` passed to `acceptWorkDeliveryInput` from both accept paths, which
-   fills `todo_id` from the single unfinished binding. Tests through `work.send` on the queued
-   and the direct path: one binding gives its todo; none or two give none; a later rebind does
-   not change the row; a send with `todoId` is unchanged; a queued notice whose ask closes
-   before dispatch is cancelled.
-   Estimate: 4 files, 35 lines, 110 test lines.
+   puts `noticeTodoId` from the single unfinished binding on the target, and
+   `readTurnTodoFacts` reads it. Tests through `work.send` on the queued and the direct path:
+   one binding gives its todo; none or two give none; a later rebind does not change the row;
+   a send with `todoId` is unchanged; a queued notice whose ask closes before dispatch is still
+   delivered; a blocker report that arrives while a notice is queued is still recorded.
+   Estimate: 5 files, 35 lines, 120 test lines.
 4. **Previous Claude turn.** The third step in `planTurnTodo`, the per-worker previous result
    in `assembleAccounts`, and full history for Claude workers in the facts read. Tests: an
    unkeyed Claude Desktop turn after a keyed one takes its todo; a run of unkeyed turns keeps
-   it; a turn after an ambiguous one has none; a first turn has none; a predecessor just before
+   it; a turn after an ambiguous one has none; a first turn has none, or the starter's todo
+   when the worker has one; a predecessor just before
    `since` gives the same result as a wider window; a Codex or HyperNeo turn is unchanged; a
    keyed turn is never overridden.
    Estimate: 3 files, 40 lines, 120 test lines.
 5. **Re-measure.** The cohort is todos added after step 4 ships and finished in the week that
    follows, so all their turns were read with usage and these rules. Read
-   `neo.todo.accounts` for that week. Report the share of the cohort with `usageComplete`
+   `neo.todo.accounts` for that week; it returns no creation time, so the cohort is chosen by
+   `neo_todos.created_at`, read-only. Report the share of the cohort with `usageComplete`
    against the 95% target, the share of turns with a todo per adapter, and each remaining
-   blocker with its todo count. Older todos are reported apart and stay out of the target.
+   blocker with its todo count. A cohort todo made incomplete by an older turn of a reused
+   worker stays in the target and is counted on its own line. Todos added before step 4 are
+   reported apart and stay out of the target.
    Check 20 random step-C turns against their transcripts: at least 19 must match the todo a
    reader assigns, with turns the human started counted apart. Missing that, the target is not
    met whatever the coverage. Below 95%, report the blockers; no further rule without a new
