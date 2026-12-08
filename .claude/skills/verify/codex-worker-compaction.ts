@@ -89,7 +89,7 @@ try {
     itemType: (event.params as { item?: { type?: string } } | undefined)?.item?.type,
     error: event.method === 'error' ? event.params : undefined,
   }));
-  assert.equal(compacted, true, JSON.stringify({ requests: requests - baseline, compactEvents }));
+  assert.ok(compacted, JSON.stringify({ requests: requests - baseline, compactEvents }));
   assert.ok(requests > baseline, 'The live app-server did not request compaction');
   const sameThread = events.slice(turnEvents).flatMap(({ method, params }) => {
     const notice = params as {
@@ -112,6 +112,7 @@ try {
   assert.ok(start?.turn?.id, 'Expected turn/started with params.turn.id');
   const notice = sameThread[compactNotice];
   assert.equal(notice.turnId ?? start.turn.id, start.turn.id);
+  assert.equal(compacted, start.turn.id);
   const end = sameThread
     .slice(compactNotice + 1)
     .find(({ method, turn }) => method === 'turn/completed' && turn?.id === start.turn?.id);
