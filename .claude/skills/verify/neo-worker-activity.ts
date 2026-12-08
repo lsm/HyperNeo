@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter, once } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -221,19 +222,26 @@ try {
   observed.resumeReadCount = resumeCursors.length - readsBeforeDisconnect;
 
   const session = await context.newPage();
+  const markReads = new EventEmitter();
   const reads: { marks?: boolean }[] = [];
   await session.routeWebSocket('**/ws', (socket) => {
     const server = socket.connectToServer();
     socket.onMessage((message) => {
       const frame = JSON.parse(String(message));
-      if (frame.data?.name === 'work.activity.read') reads.push(frame.data.input);
+      if (frame.data?.name === 'work.activity.read') {
+        reads.push(frame.data.input);
+        if (frame.data.input.marks === true) markReads.emit('read');
+      }
       server.send(message);
     });
   });
   await session.goto(`${origin}/session/${worker}`);
   await session.waitForFunction(() => window.__messageHubReady);
   await session.waitForURL(`**/session/${worker}`, { timeout: 12000 });
-  assert(reads.some((read) => read.marks === true), 'Session chat follows activity with marks enabled');
+  if (!reads.some((read) => read.marks === true)) {
+    await once(markReads, 'read', { signal: AbortSignal.timeout(12000) });
+  }
+  await session.screenshot({ path: join(evidence, 'session-activity.png') });
 
   await session.evaluate(() => {
     const output = document.createElement('output');
