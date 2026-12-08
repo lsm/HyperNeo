@@ -122,27 +122,40 @@ export class WorkDeliveryInputRepository {
     return gatewayFor(this.db).run(findWorkDeliveryInput, { todoId, messages, ref });
   }
 
-  openWorkerRefs(): { ref: WorkRef; lastActivityAt: number | null }[] {
+  catchUpWorkerRefs(finishedSince: number): { ref: WorkRef; lastActivityAt: number | null }[] {
     const rows = this.db
-      .prepare(`WITH workers(ref) AS (
-          SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref'))
-            FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
+      .prepare(`WITH eligible(id, finishedAt) AS (
+          SELECT t.id, NULL FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
+            WHERE a.status = 'open' AND t.state NOT IN ('done', 'removed')
+          UNION ALL
+          SELECT t.id, COALESCE(t.finished_at, t.updated_at) FROM neo_todos t
+            WHERE (t.state IN ('done', 'failed', 'removed') OR (t.state = 'blocked' AND t.blocked_by = 'failure'))
+              AND COALESCE(t.finished_at, t.updated_at) >= ?
+        ), workers(ref, finishedAt) AS (
+          SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref')), t.finishedAt
+            FROM eligible t
             JOIN work_delivery_inputs d ON d.todo_id = t.id
-            WHERE a.status = 'open'
-              AND t.state NOT IN ('done', 'removed')
-          UNION
-          SELECT s.ref
-            FROM neo_matters a JOIN neo_todos t ON t.matter_id = a.id
+            WHERE t.finishedAt IS NULL OR json_extract(d.outcome, '$.notSent') IS NOT TRUE
+          UNION ALL
+          SELECT s.ref, t.finishedAt FROM eligible t
             JOIN neo_todo_sessions s ON s.todo_id = t.id
-            WHERE a.status = 'open'
-              AND t.state NOT IN ('done', 'removed')
-              AND json_extract(s.target, '$.verb') = 'adopt'
+            WHERE json_extract(s.target, '$.verb') = 'adopt'
+          UNION ALL
+          SELECT json_object('adapter', s.adapter, 'id', s.id), t.finishedAt FROM eligible t
+            JOIN work_started_sessions s ON s.todo_id = t.id WHERE t.finishedAt IS NOT NULL
+          UNION ALL
+          SELECT CASE WHEN s.daemon IS NULL THEN json_object('adapter', s.adapter, 'id', s.id)
+            ELSE json_object('adapter', s.adapter, 'id', s.id, 'daemon', s.daemon) END, t.finishedAt
+            FROM eligible t JOIN work_adoptions s ON s.todo_id = t.id WHERE t.finishedAt IS NOT NULL
+        ), by_ref AS (
+          SELECT ref, CASE WHEN count(*) = count(finishedAt) THEN max(finishedAt) END AS finishedAt
+          FROM workers WHERE ref IS NOT NULL GROUP BY ref
         )
-        SELECT workers.ref AS ref, w.last_activity_at AS lastActivityAt FROM workers
-        LEFT JOIN work_sessions w ON w.adapter = json_extract(workers.ref, '$.adapter')
-          AND w.id = json_extract(workers.ref, '$.id')
-        WHERE workers.ref IS NOT NULL ORDER BY workers.ref`)
-      .all() as { ref: string; lastActivityAt: number | null }[];
+        SELECT by_ref.ref, CASE WHEN by_ref.finishedAt IS NULL THEN w.last_activity_at
+          ELSE max(by_ref.finishedAt, COALESCE(w.last_activity_at, by_ref.finishedAt)) END AS lastActivityAt
+        FROM by_ref LEFT JOIN work_sessions w ON w.adapter = json_extract(by_ref.ref, '$.adapter')
+          AND w.id = json_extract(by_ref.ref, '$.id') ORDER BY by_ref.ref`)
+      .all(finishedSince) as { ref: string; lastActivityAt: number | null }[];
     return rows.map((row) => ({ ...row, ref: JSON.parse(row.ref) as WorkRef }));
   }
 
