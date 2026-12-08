@@ -2,6 +2,7 @@ import { createDesktopAccessOperation } from '../../desktop/access-operation.ts'
 import { createDesktopCallOperation } from '../../desktop/call-operation.ts';
 import { createDesktopControlOperation } from '../../desktop/control-operation.ts';
 import { createDesktopStatusOperation } from '../../desktop/status-operation.ts';
+import { startDesktopStatusWatch } from '../../desktop/status-watch.ts';
 import { createDesktopStopOperation } from '../../desktop/stop-operation.ts';
 import type { OperationDefinition } from '../../operations/registry.ts';
 import { registerClientOperations } from './clients.ts';
@@ -16,13 +17,16 @@ import { createProjectFolderOperation } from '../../session/project-folder-opera
 export type { FamilyOperationContext } from './context.ts';
 
 export function collectFamilyOperations(context: FamilyOperationContext): OperationDefinition[] {
+  const db = context.deps.db.getDatabase();
+  if (context.driverCleanup)
+    context.driverCleanup.push(startDesktopStatusWatch(context.deps.reactiveDb, db));
   return [
-    createDesktopCallOperation(context.deps.db.getDatabase(), {
+    createDesktopCallOperation(db, {
       getSession: (id) => context.deps.db.getSession(id),
     }),
     createDesktopAccessOperation(),
-    createDesktopControlOperation(context.deps.db.getDatabase()),
-    createDesktopStatusOperation(context.deps.db.getDatabase()),
+    createDesktopControlOperation(db),
+    createDesktopStatusOperation(db),
     createDesktopStopOperation(),
     createProjectFolderOperation(context.deps.db.workspaceHistory),
     ...registerClientOperations(context),

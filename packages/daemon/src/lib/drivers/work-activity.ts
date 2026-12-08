@@ -27,6 +27,7 @@ const logger = new Logger('work-activity');
 export const ACTIVITY_TEXT_CHARS = 280;
 export const WORK_ACTIVITY_CHANNEL = 'work.activity';
 const PUBLISH_LIMIT = 100;
+const WRITTEN_MARK_KINDS: (typeof ACTIVITY_MARK_KINDS)[number][] = ['desktop'];
 const ACTIVITY_TABLES = [
   'work_sessions',
   'neo_session_messages',
@@ -239,7 +240,7 @@ export function buildActivityPage(
       events: page.map(stateEvent),
       cursor: encodeActivityCursor(rows.baseline),
       snapshot: true,
-      ...(rows.marks ? { marks: [], markKinds: [], more } : {}),
+      ...(rows.marks ? { marks: [], markKinds: WRITTEN_MARK_KINDS, more } : {}),
       ...(more && last
         ? { next: encodeActivityCursor({ ...rows.baseline, after: [last.adapter, last.id] }) }
         : {}),
@@ -250,7 +251,9 @@ export function buildActivityPage(
   return {
     events: merged.events,
     cursor: encodeActivityCursor(merged.position),
-    ...(rows.marks ? { marks: merged.marks, markKinds: [], more: merged.more } : {}),
+    ...(rows.marks
+      ? { marks: merged.marks, markKinds: WRITTEN_MARK_KINDS, more: merged.more }
+      : {}),
   };
 }
 
