@@ -19,7 +19,14 @@ export type { FamilyOperationContext } from './context.ts';
 export function collectFamilyOperations(context: FamilyOperationContext): OperationDefinition[] {
   const db = context.deps.db.getDatabase();
   if (context.driverCleanup)
-    context.driverCleanup.push(startDesktopStatusWatch(context.deps.reactiveDb, db));
+    context.driverCleanup.push(
+      startDesktopStatusWatch(context.deps.reactiveDb, db, {
+        onNeoChanged: (listener) =>
+          context.deps.internalEventBus.subscribe('neo.changed', listener, {
+            subscriberName: 'desktop-status-watch',
+          }),
+      })
+    );
   return [
     createDesktopCallOperation(db, {
       getSession: (id) => context.deps.db.getSession(id),

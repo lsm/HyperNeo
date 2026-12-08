@@ -18,6 +18,7 @@ let app: Server | undefined;
 let alive: boolean;
 let stop: (() => Promise<void>) | undefined;
 const changes = new EventEmitter();
+const neo = new EventEmitter();
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsw-'));
@@ -91,6 +92,10 @@ function start(activeMs = 60_000, idleMs = 60_000) {
     readIdentity: async () => (alive ? identity : null),
     activeMs,
     idleMs,
+    onNeoChanged: (listener) => {
+      neo.on('changed', listener);
+      return () => neo.off('changed', listener);
+    },
   });
 }
 
@@ -149,4 +154,15 @@ test('stopping during the first run leaves no live directory watch', async () =>
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(marks()['worker-a'] ?? 0).toBe(before);
   expect(marks()['worker-c']).toBeUndefined();
+});
+
+test('a neo.changed event marks a newly dispatched worker', async () => {
+  start();
+  const seq = await markedAfter('worker-a', 0, 2000);
+  db.prepare(`UPDATE neo_todo_sessions SET ref = ?`).run(
+    JSON.stringify({ adapter: 'hyperneo', id: 'worker-d' })
+  );
+  neo.emit('changed');
+  await markedAfter('worker-d', 0, 2000);
+  expect(marks()['worker-a']).toBeGreaterThan(seq);
 });

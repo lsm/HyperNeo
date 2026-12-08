@@ -19,7 +19,11 @@ const logger = new Logger('desktop-status-watch');
 const TODO_TABLES = ['neo_todos', 'neo_matters', 'neo_todo_sessions'];
 type Seen = { state: string; todo: string | null };
 type View = Record<string, Seen>;
-type Options = DesktopStatusOptions & { activeMs?: number; idleMs?: number };
+type Options = DesktopStatusOptions & {
+  activeMs?: number;
+  idleMs?: number;
+  onNeoChanged?: (listener: () => void) => () => void;
+};
 
 export function desktopMarks(previous: View | null, next: View): string[] {
   if (!previous) return Object.keys(next);
@@ -128,11 +132,13 @@ export function startDesktopStatusWatch(
     if ((args[0] as TableChangeEvent).tables.some((table) => TODO_TABLES.includes(table))) run();
   };
   changes.on('change', onChange);
+  const offNeoChanged = options.onNeoChanged?.(run);
   run();
   return async () => {
     closed = true;
     clearTimeout(timer);
     changes.off('change', onChange);
+    offNeoChanged?.();
     await running;
     for (const { watcher } of watchers.values()) watcher.close();
     watchers.clear();
