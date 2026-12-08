@@ -42,7 +42,7 @@ try {
   await transport.initialize();
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
-  const sessionId = 'neo:work-accounts';
+  const sessionId = 'neo:10000000-0000-4000-8000-000000009732';
   await app.db.createSession({
     id: sessionId,
     title: 'Work accounts proof',
@@ -174,6 +174,68 @@ try {
   mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(join(run, 'evidence/todo-work-accounts.json'), JSON.stringify({ initial: rpc, afterReuse }, null, 2));
   console.log(`PASS work accounts through RPC and Neo MCP: ${rpc.rows.length} accounts, ${Object.keys(rpc.unattributedByAdapter).length} adapters`);
+
+  const day = 24 * 60 * 60 * 1000;
+  for (const [id, finishedAt] of [['recent', since - 60_000], ['expired', since - day - 60_000]] as const) {
+    const closed = seedHistoricalAsk(store, sessionId, { title: id, request: 'Finish before worker turns are read' });
+    const todo = store.addTodo(id, closed.id, draft, finishedAt - 100);
+    const worker = crypto.randomUUID();
+    const ref = { adapter: 'hyperneo', id: worker };
+    const timestamp = new Date(finishedAt - 10).toISOString();
+    await app.db.createSession({
+      id: worker, title: id, workspacePath: join(run, 'workspace'), createdAt: timestamp,
+      lastActiveAt: timestamp, status: 'archived', config: { queryMode: 'manual' },
+      metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+    });
+    db.prepare(`INSERT INTO work_delivery_inputs
+      (id, todo_id, origin_session_id, target, message, accepted_at, deadline_at, outcome)
+      VALUES (?, ?, ?, ?, 'synthetic', ?, ?, ?)`)
+      .run(`${id}-send`, id, sessionId, JSON.stringify({ verb: 'send', ref }), finishedAt - 100, finishedAt,
+        JSON.stringify({ ref, receipt: { inputId: `${id}-input` } }));
+    const sdk = db.prepare(`INSERT INTO sdk_messages
+      (id, session_id, message_type, message_subtype, sdk_message, timestamp, sdk_uuid, consumed_seq, is_terminal, send_status, first_block_type)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'consumed', ?)`);
+    sdk.run(`${id}-input`, worker, 'user', null, JSON.stringify({ type: 'user', uuid: `${id}-input`, message: { content: 'Do it' } }),
+      timestamp, `${id}-input`, 1, 0, 'text');
+    sdk.run(`${id}-assistant`, worker, 'assistant', null, JSON.stringify({ type: 'assistant', uuid: `${id}-assistant`,
+      message: { id: `${id}-call`, model: 'fixture', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text: 'Done' }] } }),
+      timestamp, `${id}-assistant`, null, 0, 'text');
+    sdk.run(`${id}-result`, worker, 'result', 'success', JSON.stringify({ type: 'result', subtype: 'success', uuid: `${id}-result`, result: 'Done' }),
+      timestamp, `${id}-result`, 1, 1, null);
+    store.updateTodo(todo, { state: 'done', finishedAt }, finishedAt);
+    store.settleMatter(closed, 'done', 'Done', finishedAt);
+  }
+  const readFinished = async () => {
+    const response = await hub.request<{
+      ok: boolean;
+      rows: { todoId: string; turns: { usage?: unknown }[]; usageComplete: boolean }[];
+    }>('operation.invoke', { name, input: { since: since - 2 * day, until: since } });
+    assert.equal(response.ok, true, JSON.stringify(response));
+    return response.rows.map(({ todoId, turns, usageComplete }) => ({ todoId, turns: turns.length, usageComplete }));
+  };
+  const beforeSweep = await readFinished();
+  assert.deepEqual(beforeSweep, [
+    { todoId: 'expired', turns: 0, usageComplete: false },
+    { todoId: 'recent', turns: 0, usageComplete: false },
+  ]);
+  const sweep = app.jobQueue.enqueue({ queue: 'neo.pack.sweep', payload: { scope: 'neo' }, runAt: Date.now(), maxRetries: 0 });
+  app.jobProcessor.start();
+  const deadline = performance.now() + 25_000;
+  for (;;) {
+    const current = app.jobQueue.getJob(sweep.id);
+    if (current?.status === 'completed') break;
+    assert.notEqual(current?.status, 'dead', JSON.stringify(current));
+    assert(performance.now() < deadline, 'pack sweep did not complete');
+    await new Promise((done) => setTimeout(done, 20));
+  }
+  await app.jobProcessor.stop();
+  const afterSweep = await readFinished();
+  writeFileSync(join(run, 'evidence/finished-todo-turns.json'), JSON.stringify({ beforeSweep, afterSweep }, null, 2));
+  assert.deepEqual(afterSweep, [
+    { todoId: 'expired', turns: 0, usageComplete: false },
+    { todoId: 'recent', turns: 1, usageComplete: true },
+  ]);
+  console.log('PASS pack sweep attributes one archived worker turn with complete usage to its recently finished todo');
 } finally {
   await transport.close();
   await app.cleanup();
