@@ -57,6 +57,8 @@ to workers in the order they first call desktop.call. After the current
 worker's todo ends, that worker is stopped or archived, or it makes no call for
 three minutes, the next one gets the desktop on its next call, within about a
 minute. Waiting workers get desktop_queued and keep their place. A worker
+that gets desktop_busy hears that another task is using the desktop; it waits
+for that task to finish and continues on its own, so no one needs to act. A worker
 waiting on the human keeps the others waiting for up to three minutes, so
 finish or stop its todo once it no longer needs the Mac.
 

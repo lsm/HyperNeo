@@ -18,7 +18,7 @@ export type CodingDaemonMergeFacts =
       draft: boolean;
       mergeable: string;
       passingCommitStatus: boolean;
-      requiredCi: { head: string; green: boolean; count: number };
+      requiredCi: { head: string; green: boolean; count: number; hasOptionalChecks?: true };
       threads: { head: string; unresolved: number };
       reviews: readonly { login: string; type?: string; head: string; state: string }[];
       files: readonly string[] | null;
@@ -76,23 +76,33 @@ const requireResolved = (facts: Facts): Gate =>
   facts.threads.head === facts.head && facts.threads.unresolved === 0
     ? { value: facts }
     : skip('review_threads_unresolved_or_stale');
-export const codingNoChecksNeedsHuman = (policy: CodingMergePolicy, count: number) =>
+export const codingNoChecksNeedsHuman = (
+  policy: CodingMergePolicy,
+  count: number,
+  hasOptionalChecks = true
+) =>
   count === 0 &&
-  !(policy.mergePolicy === 'review_bot' && policy.reviewBot) &&
+  !(
+    policy.mergePolicy === 'review_bot' &&
+    policy.reviewBot &&
+    (hasOptionalChecks || policy.allowNoChecksMerge === true)
+  ) &&
   !(policy.mergePolicy === 'ci_only' && policy.allowNoChecksMerge === true);
 
 const requireNoSignoff = (facts: Facts, policy: CodingMergePolicy, planReady?: true): Gate => {
   const signoff = codingHumanSignoff(policy.humanSignoff ?? [], facts.files, facts.labels);
+  const zeroChecks = codingNoChecksNeedsHuman(
+    policy,
+    facts.requiredCi.count,
+    facts.requiredCi.hasOptionalChecks === true
+  );
   if (
     (planReady || facts.planConsent === true) &&
     signoff !== null &&
-    (planReady ||
-      (policy.mergePolicy !== 'human' && !codingNoChecksNeedsHuman(policy, facts.requiredCi.count)))
+    (planReady || (policy.mergePolicy !== 'human' && !zeroChecks))
   )
     return { value: facts };
-  return policy.mergePolicy === 'human' ||
-    signoff === true ||
-    codingNoChecksNeedsHuman(policy, facts.requiredCi.count)
+  return policy.mergePolicy === 'human' || signoff === true || zeroChecks
     ? { reason: { kind: 'needs_human_signoff' } }
     : signoff === null
       ? { reason: { kind: 'read_failure', reason: 'signoff_scope_incomplete' } }

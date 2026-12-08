@@ -484,7 +484,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
   void sharedLiveSessions(spawnProcess)
     .listed()
     .catch(() => {});
-  const sessionScheduler = new SessionScheduler(deps.db.getDatabase(), deps.jobQueue);
+  const sessionScheduler = new SessionScheduler(deps.db.getDatabase(), deps.jobQueue, deps.db);
   const driverCleanup: (() => Promise<void>)[] = [];
   const familyContext: FamilyOperationContext = {
     driverCleanup,

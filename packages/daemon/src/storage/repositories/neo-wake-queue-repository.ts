@@ -1,5 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
   ensurePromptInTransaction,
@@ -140,7 +141,10 @@ const joinText = (blocks: Exclude<MailboxMessageContent, string>) =>
   }, []);
 
 export class NeoWakeQueueRepository {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {}
 
   holdScheduled(
     entry: MailboxEntry,
@@ -148,7 +152,7 @@ export class NeoWakeQueueRepository {
     attention: HeldAttention,
     wake: ScheduledWakeAdmission
   ): ScheduledHoldResult {
-    return holdScheduledWake(this.db, entry, subject, attention, wake);
+    return holdScheduledWake(this.db, this.changes, entry, subject, attention, wake);
   }
 
   pendingDelivery(sessionId: string, messageUuid: string) {
@@ -410,10 +414,11 @@ function readScheduledTarget(db: Database, entry: MailboxEntry, wake: ScheduledW
 
 function recordScheduledHold(
   db: Database,
+  changes: Pick<ReactiveDatabase, 'notifyChange'> | undefined,
   target: { sessionId: string; messageId: string },
   wake: ScheduledWakeAdmission
 ) {
-  const schedules = new SessionScheduleRepository(db);
+  const schedules = new SessionScheduleRepository(db, changes);
   if (!schedules.recordWake(target.sessionId, target.messageId, wake.metadata, wake.firedAt))
     return { reason: 'duplicate' as const };
   if (!schedules.applyWakeNoteUpdate(wake.metadata.scheduleId, wake.update))
@@ -433,12 +438,13 @@ function holdScheduledOccurrence(
 }
 
 const holdScheduledWake = (superpipe({})('neo.attention.holdScheduled') as PipelineAPI)
-  .input(['db', 'entry', 'subject', 'attention', 'wake'])
+  .input(['db', 'changes', 'entry', 'subject', 'attention', 'wake'])
   .pipe(readScheduledTarget, ['db', 'entry', 'wake'], 'result:target')
-  .pipe(recordScheduledHold, ['db', 'target', 'wake'], 'result:outcome')
+  .pipe(recordScheduledHold, ['db', 'changes', 'target', 'wake'], 'result:outcome')
   .pipe(holdScheduledOccurrence, ['db', 'entry', 'subject', 'attention'], 'outcome')
   .end('outcome') as (
   db: Database,
+  changes: Pick<ReactiveDatabase, 'notifyChange'> | undefined,
   entry: MailboxEntry,
   subject: string,
   attention: HeldAttention,

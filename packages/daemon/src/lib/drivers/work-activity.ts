@@ -228,6 +228,7 @@ export function mergeActivity(
 
 const SUPPORTED_MARK_KINDS = [
   'goal',
+  'schedule',
 ] as const satisfies readonly (typeof ACTIVITY_MARK_KINDS)[number][];
 
 export function buildActivityPage(

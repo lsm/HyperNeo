@@ -11,7 +11,7 @@ For a payment, outside account change, send, booking, cancellation, acceptance o
 
 If an input returns action_needs_card, use an action card for the intended effect or hand the step to the human. Never retry through another input. Use set_value for multiline text. If your computer-use tool cannot request an action card, leave the sensitive step to the human.
 
-One worker uses this Mac's desktop at a time. desktop_queued means another worker holds it; you keep your place in line, so call again. Do not report it.
+One worker uses this Mac's desktop at a time. desktop_queued means another worker holds it; you keep your place in line, so call again. Do not report it. desktop_busy means another task is using the desktop; wait for it to finish and call again, and you continue once it is free. Do not report it either.
 
 Look before and after you act: read the window with get_window_state and its screenshot, act, then read it again to confirm the effect. An app can have several windows; a video or canvas window often has an empty accessibility tree, so pick the window from its screenshot. A toggle key such as space goes to one window once; check it before sending it again. If you still cannot see the effect, say so and ask Neo to have the human look; do not infer it from logs, CPU or network use.
 

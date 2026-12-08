@@ -113,7 +113,7 @@ export function createScheduleDelivery(
       const message = `<daemon-note kind="scheduled_wake">\n${text.replace(/</g, '&lt;')}\n</daemon-note>`;
       const ref = schedule.target;
       if (ref.adapter !== 'hyperneo' || ref.daemon) {
-        const repo = new SessionScheduleRepository(db.getDatabase());
+        const repo = new SessionScheduleRepository(db.getDatabase(), db);
         if (!repo.reserveExternalDelivery(schedule, messageId)) {
           const receipt = repo.deliveryReceipt(schedule.id, messageId) as WorkInputReceipt | null;
           if (!receipt) return 'unconfirmed';
