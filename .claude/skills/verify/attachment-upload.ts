@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdir, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
@@ -141,6 +142,42 @@ try {
     assert.equal(await put(videoHash, video, { 'content-type': type === 'video/mp4' ? 'video/quicktime' : 'video/mp4' }), 415);
   }
   receipt.videoFormats = 2;
+  const mib = 1024 * 1024;
+  const header = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
+  const first = Buffer.alloc(mib);
+  header.copy(first);
+  const padding = Buffer.alloc(mib);
+  const largeDigest = createHash('sha256').update(first);
+  for (let i = 1; i < 100; i++) largeDigest.update(padding);
+  const largeHash = largeDigest.digest('hex');
+  async function largeUpload(over: boolean) {
+    const upload = request(endpoint(largeHash), {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'video/mp4', 'transfer-encoding': 'chunked' },
+    });
+    const finished = once(upload, 'response').then(async ([result]) => {
+      result.resume();
+      await once(result, 'end');
+      return result.statusCode;
+    });
+    upload.setTimeout(15_000, () => upload.destroy(new Error('Video upload timed out')));
+    upload.write(first);
+    for (let i = 1; i < 100; i++) {
+      if (!upload.write(padding)) await once(upload, 'drain');
+    }
+    if (over) upload.write(Buffer.of(0));
+    else upload.end();
+    try {
+      return await finished;
+    } finally {
+      upload.destroy();
+    }
+  }
+  assert.equal(await largeUpload(false), 204);
+  assert.equal((await stat(join(staging, largeHash))).size, 100 * mib);
+  assert.equal(await largeUpload(true), 413);
+  assert(!(await readdir(staging)).some((name) => name.endsWith('.part')));
+  receipt.videoBoundary = { bytes: 100 * mib, accepted: 204, oneMoreByteBeforeEof: 413 };
   receipt.passed = true;
 } finally {
   await app.cleanup();

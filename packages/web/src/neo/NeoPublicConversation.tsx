@@ -274,13 +274,18 @@ export function neoMessageReplyLabels(
   );
 }
 
-export function publicAskText(content: NeoAskItem['content']): string {
+export function publicAskText(
+  content: NeoAskItem['content'],
+  videos?: readonly { artifactId: string }[]
+): string {
   if (typeof content === 'string') return content;
   return (Array.isArray(content) ? content : [])
     .flatMap((block: unknown) => {
       if (!block || typeof block !== 'object') return [];
       const item = block as { type?: unknown; text?: unknown };
-      return item.type === 'text' && typeof item.text === 'string' ? [item.text] : [];
+      if (item.type !== 'text' || typeof item.text !== 'string') return [];
+      const video = /^Attached video: attachment-([a-f0-9]{64})\.(?:mp4|mov)$/.exec(item.text);
+      return video && videos?.some(({ artifactId }) => artifactId === video[1]) ? [] : [item.text];
     })
     .join('\n\n');
 }
@@ -667,9 +672,10 @@ function PublicEntry({
   const full = publication?.fullText.trim() ?? '';
   const hasDetails = !!short && !!full && full !== short && publication?.verbatim !== true;
   const photos = ask ? publicAskPhotos(ask.content) : [];
-  const sent = neoSplitSentMessage(ask ? publicAskText(ask.content) : '');
+  const words = ask ? publicAskText(ask.content, ask.videoAttachments) : '';
+  const sent = neoSplitSentMessage(words);
   const copyText = ask
-    ? neoSentWords(publicAskText(ask.content), photos.length > 0)
+    ? neoSentWords(words, photos.length > 0)
     : hasDetails
       ? `${short}\n\n${full}`
       : full || short;
@@ -780,6 +786,9 @@ function PublicEntry({
         )}
       </div>
       <SentMedia photos={photos} files={sent.files} conversationId={ask?.conversationId ?? ''} />
+      {ask?.videoAttachments?.map((reference) => (
+        <NeoPreviewReference key={reference.artifactId} reference={reference} />
+      ))}
       {(!ask || text || ask.replyTo || ask.previewContext) && (
         <div
           class={`neo-message-bubble rounded-2xl border px-4 py-3 ${ask ? 'rounded-tr-sm' : 'rounded-tl-sm'} ${undelivered ? '!border-danger' : ''}`}

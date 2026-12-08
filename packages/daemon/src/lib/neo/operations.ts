@@ -622,7 +622,8 @@ export function createNeoOperations(
   service: NeoService,
   identity: NeoProjectIdentityPolicy,
   readWorker: NeoTodoWorkerRead,
-  stagedImages?: StagedImages
+  stagedImages?: StagedImages,
+  stagedDirectory?: string
 ) {
   const mutationGateway = gatewayFor(service.db.getDatabase());
   const messageStatuses: NeoMessageStatusPresenter = (items) =>
@@ -1004,7 +1005,8 @@ export function createNeoOperations(
       service.repo,
       () => service.notifyChanged(),
       service.todos,
-      stagedImages
+      stagedImages,
+      stagedDirectory
     ),
     createNeoReorganizeOperation(neoReorganizeRuntime(service, identity)),
     createNeoProjectListOperation(service.repo, hostname),

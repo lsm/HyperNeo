@@ -1,4 +1,5 @@
 export const VIDEO_MAX_BYTES = 16 * 1024 * 1024;
+export const UPLOADED_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
 export const VIDEO_HEADER_BYTES = 1024;
 
 export function videoExtension(path: string) {

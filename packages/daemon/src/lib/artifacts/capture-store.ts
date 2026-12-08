@@ -1,7 +1,7 @@
 import type { ArtifactLimits } from '@hyperneo/shared/types/artifact-file';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, fstatSync, read, type Stats } from 'node:fs';
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { withStoredArtifactDescriptor } from '../runtime-artifact-open.ts';
@@ -9,6 +9,13 @@ import { ArtifactLimitsSchema } from './file-contracts.ts';
 import type { StorageAdmission } from './capture-admission.ts';
 
 const readDescriptor = promisify(read);
+function byteWriter(source: Uint8Array) {
+  const bytes = Buffer.from(source);
+  return async (file: FileHandle) => {
+    await file.writeFile(bytes);
+    return createHash('sha256').update(bytes).digest('hex');
+  };
+}
 async function syncDirectory(path: string) {
   const handle = await fs.open(
     path,
@@ -87,12 +94,18 @@ export async function createArtifactCaptureStore(
         entries: (await inventory(root)).entries,
       };
     },
-    async capture(source: Uint8Array, admitArtifactStorage: StorageAdmission) {
-      const admission = admitArtifactStorage(source.byteLength, limits, used, reserved);
+    async capture(
+      source: Uint8Array | { size: number; write: (file: FileHandle) => Promise<string | null> },
+      admitArtifactStorage: StorageAdmission,
+      artifactBytes = limits.artifactBytes
+    ) {
+      const policy = { ...limits, artifactBytes };
+      const size = source instanceof Uint8Array ? source.byteLength : source.size;
+      const admission = admitArtifactStorage(size, policy, used, reserved);
       if (typeof admission !== 'number') return admission;
-      const bytes = Buffer.from(source);
+      const write = source instanceof Uint8Array ? byteWriter(source) : source.write;
       const consume = async (initial: { size: number }) => {
-        const admission = admitArtifactStorage(initial.size, limits, used, reserved);
+        const admission = admitArtifactStorage(initial.size, policy, used, reserved);
         if (typeof admission !== 'number') return admission;
         reserved += admission;
         const staged = join(root, 'staging', randomUUID());
@@ -101,16 +114,20 @@ export async function createArtifactCaptureStore(
           await syncDirectory(root);
           await syncDirectory(dirname(root));
           const snapshot = await fs.open(staged, 'wx', 0o600);
-          let sha256: string;
+          let sha256: string | null;
           try {
             await syncDirectory(join(root, 'staging'));
-            sha256 = await snapshot
-              .writeFile(bytes)
-              .then(() => createHash('sha256').update(bytes).digest('hex'));
-            await snapshot.chmod(0o444);
-            await snapshot.sync();
+            sha256 = await write(snapshot);
+            if (sha256) {
+              await snapshot.chmod(0o444);
+              await snapshot.sync();
+            }
           } finally {
             await snapshot.close();
+          }
+          if (!sha256) {
+            await fs.unlink(staged);
+            return { accepted: false as const, reason: 'unavailable' as const };
           }
           const previousCommit = commit;
           let release = () => {};
@@ -147,7 +164,7 @@ export async function createArtifactCaptureStore(
           reserved -= admission;
         }
       };
-      return consume({ size: bytes.length });
+      return consume({ size });
     },
   };
 }

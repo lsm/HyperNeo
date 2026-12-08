@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
+import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
 import NodeWebSocket from 'ws';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -51,6 +54,7 @@ const app = await createDaemonApp({
   verbose: false,
 });
 const receipt: Record<string, unknown> = { head: process.argv[2] };
+let preview: Awaited<ReturnType<typeof createHttpWsServer>> | undefined;
 let transport: InstanceType<typeof WebSocketClientTransport> | undefined;
 try {
   await app.jobProcessor.stop();
@@ -188,7 +192,14 @@ try {
   order(chatImages(sevenInline.messageId), [a, b, c, d]);
   receipt.chatCap = { sixAccepted: true, seventhRefused: CAP, unreadSevenRefused: CAP, sevenInlineAccepted: true };
 
-  const video = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
+  const web = process.argv.includes('--web');
+  const moviePath = join(run, 'synthetic-video.mp4');
+  if (web)
+    execFileSync('ffmpeg', [
+      '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=128x96:d=3',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', moviePath,
+    ]);
+  const video = web ? readFileSync(moviePath) : Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
   const file = { type: 'file', source: { type: 'upload', media_type: 'video/mp4', sha256: sha(video), name: 'clip.mp4' } };
   const missingVideo = await neo([file]);
   assert.equal(missingVideo.ok, false);
@@ -202,7 +213,7 @@ try {
   assert(videoAsk.ok, videoAsk.reason);
   const artifacts = await hub.request<{ accepted: boolean; artifacts: { artifactId: string; kind: string; title: string }[] }>('operation.invoke', {
     name: 'artifact.file.list',
-    input: { context: { kind: 'ask', id: videoAsk.requestId } },
+    input: { context: { kind: 'message', id: videoAsk.requestId } },
   });
   assert(artifacts.accepted);
   assert.equal(artifacts.artifacts.length, 1);
@@ -213,13 +224,57 @@ try {
   });
   assert(snapshot.accepted);
   assert.deepEqual(Buffer.from(snapshot.data, 'base64'), video);
+  const meta = await hub.request<{ accepted: boolean; metadata: { sourcePath: string } }>('operation.invoke', {
+    name: 'artifact.file.get', input: { artifactId: artifact.artifactId },
+  });
+  assert(meta.accepted);
+  assert.deepEqual(readFileSync(join(run, 'workspace', meta.metadata.sourcePath)), video);
+  const prompt = app.db.getSDKMessageRepo().getStoredPromptsByUuid(root, videoAsk.requestId)[0];
+  assert(JSON.stringify(prompt).includes(`Attached video: ${meta.metadata.sourcePath}`));
+  const page = await hub.request<{ ok: boolean; items: { requestId: string; videoAttachments?: { artifactId: string }[] }[] }>('operation.invoke', {
+    name: 'neo.conversation.asks.read', input: { conversationId, after: 0, limit: 50, imageRefs: true },
+  });
+  assert(page.ok);
+  assert.equal(page.items.find((ask) => ask.requestId === videoAsk.requestId)?.videoAttachments?.[0]?.artifactId, artifact.artifactId);
+  rmSync(join(data, 'staged-attachments', sha(video)));
   const retry = await neo([file, upload(a)], videoAsk.requestId);
   assert.deepEqual([retry.ok, retry.created], [true, false]);
   receipt.videoSnapshotAndReplay = true;
+  if (web) {
+    const dist = resolve('packages/web/dist');
+    preview = await createHttpWsServer({
+      hostname: '127.0.0.1',
+      port: 0,
+      async fetch(req, upgrade, client) {
+        const refused = await app.guardRequest(req);
+        if (refused) return refused;
+        const { pathname } = new URL(req.url);
+        if (pathname === '/pair' && req.method === 'POST') return app.handlePair(req);
+        if (pathname === '/ws') {
+          const device = await app.authenticateUpgrade(req, client?.remoteAddress ?? null);
+          if (!device) return new Response('Pairing required', { status: 401 });
+          return upgrade(req, { connectionSessionId: 'global', device }) ?? new Response(null, { status: 204 });
+        }
+        const full = resolve(dist, pathname === '/neo' ? 'neo/index.html' : decodeURIComponent(pathname).slice(1));
+        if (!full.startsWith(`${dist}/`)) return new Response(null, { status: 404 });
+        const staticFile = Bun.file(full);
+        return await staticFile.exists() ? new Response(staticFile) : new Response(null, { status: 404 });
+      },
+      websocket: createWebSocketHandlers(app.transport, app.sessionManager),
+    });
+    const { code: browserCode } = pairing.createCode('human', 'Synthetic playback browser', true, Date.now());
+    const browser = Bun.spawn(['node',
+      new URL('./attachment-send-web.mjs', import.meta.url).pathname,
+      String(preview.port), videoAsk.requestId, run,
+    ], { env: { ...process.env, PAIR_CODE: browserCode }, stdout: 'inherit', stderr: 'inherit' });
+    assert.equal(await browser.exited, 0);
+    receipt.webPlayback = true;
+  }
   receipt.passed = true;
   console.log('PASS upload image blocks resolve in Neo and work-chat sends');
 } finally {
   await transport?.close();
+  await preview?.stop(true);
   await app.cleanup();
   writeFileSync(join(run, 'evidence/attachment-send.json'), JSON.stringify(receipt, null, 2));
 }

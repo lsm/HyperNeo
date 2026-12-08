@@ -28,6 +28,9 @@ import {
 import { sdkMessageChanges, sdkMessageWrites } from './sdk-message-writes.ts';
 import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 import type { MailboxEntry } from '../../lib/mailbox/entry.ts';
+import type { PreparedVideo } from '../../lib/neo/staged-video.ts';
+import { publishArtifactFileRow } from './artifact-file-row-write.ts';
+import { ensureArtifactFileIdentity } from './artifact-file-identity.ts';
 
 const MAIN_ONLY = {
   db: true,
@@ -103,12 +106,13 @@ export const sdkNeoIntake = defineDbOp({
       ask: NeoConversationAskInput;
       message: Parameters<NeoConversationAskRepository['acceptPrompt']>[1];
       hold: PromptHold;
+      videos?: PreparedVideo[];
     },
     changes: ChangeRecorder
   ) => {
     applySdkBodyWriteMode(db, args);
     const deps = sdkDependencies(db, changes);
-    return persistNeoIntakeTransaction(
+    const receipt = persistNeoIntakeTransaction(
       args.ask,
       args.message,
       args.hold,
@@ -118,6 +122,20 @@ export const sdkNeoIntake = defineDbOp({
       deps.jobQueue,
       (publish) => publish()
     );
+    if (receipt.accepted && receipt.created && args.videos?.length) {
+      const daemonId = ensureArtifactFileIdentity(db);
+      for (const { artifact, sha256, path } of args.videos)
+        publishArtifactFileRow(db, [
+          { kind: 'message', id: args.ask.requestId },
+          artifact.artifactId,
+          artifact.artifactId,
+          sha256,
+          { ...artifact, daemonId },
+          JSON.stringify({ adapter: 'hyperneo', id: args.ask.askOrigin.sessionId }),
+          path,
+        ]);
+    }
+    return receipt;
   },
 });
 export const sdkNeoWakeQueue = defineDbOp({

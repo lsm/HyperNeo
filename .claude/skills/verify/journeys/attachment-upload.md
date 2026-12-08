@@ -15,5 +15,7 @@ signature mismatch, and a 413 from a chunked upload before the client finishes
 the body. A duplicate PUT refreshes the existing file, and two concurrent PUTs
 succeed with one lowercase file containing the original bytes. Startup removes
 an expired image and abandoned temporary file while retaining a recent image.
+The two synthetic video containers stage under their matching types. A streamed
+MP4 of exactly 100 MiB commits. One more byte yields 413 before EOF.
 Rejected writes leave no temporary files. Require wrapper exit zero and retain
 `attachment-upload.json` and `run-status.json`.

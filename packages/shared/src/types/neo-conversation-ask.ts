@@ -25,6 +25,7 @@ export interface NeoConversationAskInput {
 }
 
 export interface NeoConversationAsk extends NeoConversationAskInput {
+  readonly videoAttachments?: readonly NeoPreviewReference[];
   readonly sequence: number;
   readonly createdAt: string;
   readonly delivery?: {

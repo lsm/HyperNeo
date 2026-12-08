@@ -95,7 +95,7 @@ export type ArtifactReadResult =
     };
 
 export interface ArtifactFileMetadata {
-  readonly context: { readonly kind: 'todo' | 'ask'; readonly id: string };
+  readonly context: { readonly kind: 'todo' | 'ask' | 'message'; readonly id: string };
   readonly artifact: ArtifactRef;
   readonly sha256: string;
   readonly createdAt: number;

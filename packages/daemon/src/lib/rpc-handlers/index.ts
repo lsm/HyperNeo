@@ -418,7 +418,8 @@ export async function setupRPCHandlers<SpaceServices = never>(
     readGithubReviewThreads: (url, workspacePath) =>
       neoService.readReviewThreads(url, workspacePath),
   });
-  const stagedImages = createStagedImages(stagedAttachmentDirectory(deps.config.dbPath));
+  const stagedDirectory = stagedAttachmentDirectory(deps.config.dbPath);
+  const stagedImages = createStagedImages(stagedDirectory);
   setupSessionHandlers(
     deps.messageHub,
     deps.sessionManager,
@@ -576,7 +577,13 @@ export async function setupRPCHandlers<SpaceServices = never>(
       scheduler: sessionScheduler,
       defaultSessionId: () => neoService.defaultSessionId(),
     }),
-    ...createNeoOperations(neoService, codingProjectIdentity, readCodingTodoWorker, stagedImages),
+    ...createNeoOperations(
+      neoService,
+      codingProjectIdentity,
+      readCodingTodoWorker,
+      stagedImages,
+      stagedDirectory
+    ),
     ...createVoiceTestOperations(deps.settingsManager, providerCredentialManager),
     createVoicePresetOperation(deps.db.gateway, (settings) =>
       publishGlobalSettings(deps.internalEventBus, settings, deps.credentialManager)
