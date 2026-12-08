@@ -55,12 +55,14 @@ try {
   const runDbOp = gateway.run;
   let legacyReadFailures = 0;
   let failLegacyRead = false;
+  let beforeRoundCommit: ((sessionId: string) => void) | undefined;
   gateway.run = new Proxy(runDbOp, {
     apply(runOp, receiver, args) {
       if (failLegacyRead && args[0].name === 'neo.attention.legacySessions') {
         legacyReadFailures++;
         return Promise.reject(new Error('Synthetic legacy session read failure'));
       }
+      if (args[0].name === 'neo.attention.commitRound') beforeRoundCommit?.(args[1].sessionId);
       return Reflect.apply(runOp, receiver, args);
     },
   });
@@ -682,6 +684,42 @@ try {
   assert.equal(legacyReadFailures, 1);
   assert.equal(mailbox().filter((text) => text.includes(activeText)).length, 1);
   (evidence.checks as unknown[]).push({ name: 'active round still delivers after legacy discovery fails', legacyReadFailures });
+
+  const round = service['attentionRound'];
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(JSON.stringify({ status: 'idle' }), formerNeo);
+  const holdFormerProgress = (id: string, text: string) => {
+    assert(legacy.holdOnce(createMailboxEntry({
+      to: formerEntry.to, origin: formerEntry.origin, messageUuid: id,
+      message: { type: 'user', parent_tool_use_id: null, message: { content: text } },
+    }), legacySubject));
+    return `neo-note:${legacySubject}:${id}:${formerNeo}`;
+  };
+  const coalescedKey = holdFormerProgress('coalesced-sweep', 'Former recipient progress during a turn settlement.');
+  await Promise.all([round.trigger('sweep'), round.trigger('p1'), round.trigger('settled')]);
+  const coalescedRound = jobs.submissionReceipt(coalescedKey, 'v1');
+  assert(typeof coalescedRound === 'string', 'an overlapping sweep still reaches the former recipient');
+  (evidence.checks as unknown[]).push({ name: 'settlement and P1 preserve former-session sweep', coalescedRound });
+
+  const staleId = 'stale-legacy-plan';
+  const staleText = 'Former recipient progress before replacement.';
+  const freshText = 'Former recipient progress after replacement.';
+  const staleKey = holdFormerProgress(staleId, staleText);
+  const staleJob = jobs.getLatestByPayload('neo_notes', { messageUuid: staleId });
+  assert(staleJob);
+  beforeRoundCommit = (sessionId) => {
+    if (sessionId !== formerNeo) return;
+    beforeRoundCommit = undefined;
+    db.prepare("UPDATE job_queue SET payload = json_set(payload, '$.message.message.content', ?) WHERE id = ?")
+      .run(freshText, staleJob.id);
+    void round.trigger('settled');
+  };
+  await round.trigger('sweep');
+  const retriedRound = jobs.submissionReceipt(staleKey, 'v1');
+  assert(typeof retriedRound === 'string', 'a pending settlement does not suppress retrying a stale former-session round');
+  const formerJobs = jobs.listActiveByPayload('mailbox', { 'to.sessionId': formerNeo });
+  assert.equal(formerJobs.filter(({ payload }) => JSON.stringify(payload).includes(freshText)).length, 1);
+  assert(formerJobs.every(({ payload }) => !JSON.stringify(payload).includes(staleText)));
+  (evidence.checks as unknown[]).push({ name: 'settlement preserves stale former-session retry', retriedRound });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
