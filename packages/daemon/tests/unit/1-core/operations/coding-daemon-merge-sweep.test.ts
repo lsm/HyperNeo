@@ -42,6 +42,7 @@ let state: string,
   labels: string[],
   files: string[],
   ci: string,
+  statusCheckRollup: { __typename: string }[],
   reviewHead: string,
   unresolved: boolean,
   deliver: boolean,
@@ -114,6 +115,7 @@ const spawn: SpawnFn = (args) => {
       isDraft: false,
       mergeable,
       mergeStateStatus,
+      statusCheckRollup,
       author: { login: 'author' },
       changedFiles: files.length,
       files: files.slice(0, 100).map((path) => ({ path })),
@@ -207,6 +209,7 @@ beforeEach(async () => {
   labels = [];
   files = ['src/app.ts'];
   ci = 'pass';
+  statusCheckRollup = [{ __typename: 'CheckRun' }];
   reviewHead = head;
   unresolved = false;
   deliver = true;
@@ -646,7 +649,10 @@ describe('daemon merge sweep behavior', () => {
   ] as const)(
     'daemon merges a zero-required-checks PR once with owner=%s and %s',
     async (owned, diagnostic) => {
-      if (diagnostic === 'no checks') policy('allowNoChecksMerge', true);
+      if (diagnostic === 'no checks') {
+        statusCheckRollup = [];
+        policy('allowNoChecksMerge', true);
+      }
       if (owned)
         db.prepare('UPDATE pack_coding_pr_ledger SET owner=?').run(
           JSON.stringify({ adapter: 'hyperneo', id: 'fixture-owner' })
