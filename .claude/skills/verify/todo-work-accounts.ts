@@ -139,6 +139,14 @@ try {
   const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId, role: 'neo' }));
   const reply = await mcp({ name, input });
   assert.deepEqual(JSON.parse(reply.content[0].text), rpc);
+  const unbound = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({
+    sessionId: 'unbound', role: 'neo',
+  }));
+  const refused = await unbound({ name, input });
+  assert.deepEqual(JSON.parse(refused.content[0].text), {
+    ok: false, reason: 'This operation belongs to Neo.',
+  });
+  console.log('PASS an unbound session receives a Neo admission refusal');
   const claimant = store.addTodo('claimant', matter.id, draft, since + 4);
   const sessions = new NeoTodoSessionRepository(db);
   assert(sessions.claimWorker(codex, claimant.id));

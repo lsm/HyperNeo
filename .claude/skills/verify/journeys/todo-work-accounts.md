@@ -11,5 +11,6 @@ Neo MCP. It checks failed and removed todos, usage from two workers, absent
 pack facts, saved coding measurements, interval bounds and per-adapter attribution. Unattributed turns
 affect completeness only for todos that reached their worker. A new claim alone
 preserves starter attribution. A subsequent delivery to that worker credits
-its matching turn and leaves earlier unkeyed usage incomplete. The wrapper
+its matching turn and leaves earlier unkeyed usage incomplete. An unbound MCP
+session receives the Neo admission refusal. The wrapper
 stops the daemon and retains the result JSON and exit log outside the run.

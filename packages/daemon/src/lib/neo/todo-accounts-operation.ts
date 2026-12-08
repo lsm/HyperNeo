@@ -157,7 +157,7 @@ export const readNeoTodoAccounts = (superpipe({})('neo.todo.accounts') as Pipeli
     (service: NeoService, caller: OperationCaller) =>
       admitNeoCaller(service, caller, 'neo.todo.accounts'),
     ['service', 'caller'],
-    'result:admission'
+    'result:outcome'
   )
   .pipe(
     (gateway: DbGateway, input: Interval) => gateway.call(todoAccountReads, 'read', input),
