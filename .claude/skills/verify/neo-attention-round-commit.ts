@@ -14,7 +14,10 @@ import { planNeoRound } from '../../../packages/daemon/src/lib/neo/attention/rou
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { neoAttentionCommitRound } from '../../../packages/daemon/src/storage/repositories/neo-attention-round-write.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
-import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
+import {
+  NeoWakeQueueRepository,
+  readHeldNeoNotes,
+} from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
@@ -187,6 +190,48 @@ try {
   assert.equal(mailbox().length, 0);
   assert.deepEqual(told(), [{ kind: 'ask.idle', id: original.id, times: 1 }]);
   evidence.rejected = { replaced: replacedOutcome, consumed: consumedOutcome, told: told() };
+
+  const image = {
+    type: 'image' as const,
+    source: {
+      type: 'base64' as const,
+      media_type: 'image/png' as const,
+      data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jF2cAAAAASUVORK5CYII=',
+    },
+  };
+  const reportId = 'synthetic-worker-report';
+  queue.holdOnce(
+    createMailboxEntry({
+      to,
+      origin: 'session:synthetic-worker',
+      messageUuid: reportId,
+      message: {
+        type: 'user',
+        parent_tool_use_id: null,
+        workerReportKind: 'failed',
+        message: { content: [{ type: 'text', text: 'The worker included a screenshot.' }, image] },
+      },
+    }),
+    'worker.report',
+    {
+      kind: 'worker.report',
+      level: 1,
+      subject: { type: 'todo', id: 'synthetic-worker-todo' },
+      since: now,
+      latestOnly: false,
+    }
+  );
+  const report = readHeldNeoNotes(db, sessionId).find(({ id }) => id === reportId);
+  assert(report);
+  const reportPlan = planNeoRound([{ ...report, covered: false }], [], [], {
+    busy: true,
+    settled: false,
+  }, now);
+  assert(reportPlan.message);
+  evidence.workerReport = { message: reportPlan.message };
+  assert.match(reportPlan.message.text, /The worker included a screenshot\./);
+  assert.equal((await commit(reportPlan)).kind, 'enqueued');
+  assert(JSON.stringify(mailbox()[0].payload).includes(image.source.data), 'the round must carry the original image');
   evidence.passed = true;
   console.log('PASS: one deferred round, original receipt replayed, two stale plans refused');
 } finally {
