@@ -51,7 +51,24 @@ try {
   assert(app.server.port > 0 && app.server.port !== 8399);
   evidence.port = app.server.port;
   const events = new InternalEventBus<DaemonInternalEventMap>();
-  service = createNeoService(app.db, app.sessionManager, app.messageHub, events);
+  const gateway = app.db.gateway;
+  const runDbOp = gateway.run;
+  let legacyReadFailures = 0;
+  let failLegacyRead = false;
+  gateway.run = new Proxy(runDbOp, {
+    apply(runOp, receiver, args) {
+      if (failLegacyRead && args[0].name === 'neo.attention.legacySessions') {
+        legacyReadFailures++;
+        return Promise.reject(new Error('Synthetic legacy session read failure'));
+      }
+      return Reflect.apply(runOp, receiver, args);
+    },
+  });
+  try {
+    service = createNeoService(app.db, app.sessionManager, app.messageHub, events);
+  } finally {
+    gateway.run = runDbOp;
+  }
   const db = app.db.getDatabase();
   const root = 'neo:00000000-0000-4000-8000-00000000a771';
   db.prepare(
@@ -649,6 +666,22 @@ try {
     0
   );
   (evidence.checks as unknown[]).push({ name: 'cancelled legacy progress never joins a round', cancelledId });
+
+  const activeText = 'Active Neo still gets this update when legacy discovery fails.';
+  await service.attend({
+    kind: 'todo.wait_ended', subject: { type: 'todo', id: 'active-progress' },
+    since: clock, facts: { text: activeText },
+  });
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(JSON.stringify({ status: 'idle' }), root);
+  failLegacyRead = true;
+  try {
+    await service.sweepPacks();
+  } finally {
+    failLegacyRead = false;
+  }
+  assert.equal(legacyReadFailures, 1);
+  assert.equal(mailbox().filter((text) => text.includes(activeText)).length, 1);
+  (evidence.checks as unknown[]).push({ name: 'active round still delivers after legacy discovery fails', legacyReadFailures });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
