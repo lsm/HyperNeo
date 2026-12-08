@@ -85,7 +85,11 @@ import { getDataDir } from '../data-dir.ts';
 import { closeEndedDesktopTabs } from '../desktop/close-ended.ts';
 import { desktopCallAuditWrite } from '../desktop/call-audit.ts';
 import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
-import { readWorkerActionTarget } from '../desktop/worker-action.ts';
+import {
+  prepareWorkerAction,
+  readWorkerActionSnapshot,
+  type WorkerActionScope,
+} from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
 import { receivedNeoHumanInput } from './human-input.ts';
 import { parseProcessingState } from '../session/space-session-reads.ts';
@@ -1022,7 +1026,8 @@ export class NeoService {
     stored?: (question: NeoQuestion) => void,
     cause?: string,
     answerInApp = false,
-    turnStage?: TurnQuestionStage
+    turnStage?: TurnQuestionStage,
+    snapshot?: NonNullable<NeoQuestion['action']>['snapshot']
   ) {
     return createNeoWorkerQuestionWriter(
       this.todos,
@@ -1033,7 +1038,8 @@ export class NeoService {
       cause,
       answerInApp,
       (source) => this.warmLinkedSession(source),
-      turnStage
+      turnStage,
+      snapshot
     )(ref, report);
   }
 
@@ -1130,7 +1136,7 @@ export class NeoService {
           if ('reason' in card) return card.reason;
         }
         const language = expectedReportLanguage(setting);
-        const { fromTurn, answerInApp, ...report } = staged;
+        const { fromTurn, answerInApp, snapshot, ...report } = staged;
         return this.storeWorkerQuestion(
           ref,
           { ...report, ...(report.action ? { todoId: input.todoId } : input), language },
@@ -1150,7 +1156,8 @@ export class NeoService {
           },
           cause,
           answerInApp,
-          stage ?? undefined
+          stage ?? undefined,
+          snapshot
         );
       },
       ['outcome', 'facts', 'input', 'cause'],
@@ -1597,25 +1604,11 @@ export class NeoService {
           sessionWorkerRef(sender, !!this.db.getSession(sender)),
           { ...input.question, kind: input.kind, report: text },
           this.db.getGlobalSettings().language,
-          async (todoId, action) => {
-            const rows = await this.runDbOp(desktopTodosRead, {});
-            const worker = this.db.getSession(sender);
-            return readWorkerActionTarget(
-              action,
-              rows.find((row) => row.id === todoId && row.worker === sender),
-              worker?.worktree?.worktreePath ?? worker?.workspacePath ?? null,
-              liveDesktopTodos(rows, (id) => this.db.getSession(id)),
-              getDataDir(),
-              (entry) =>
-                this.runDbOp(desktopCallAuditWrite, {
-                  ...entry,
-                  spaceId: worker?.context?.spaceId,
-                })
-            );
-          },
+          async (todoId, action) =>
+            readWorkerActionSnapshot(action, await this.workerActionScope(todoId, sender)),
           (staged, question, reportId) => {
             const guidance = question.action
-              ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card records the decision. Leave any execution to the human.`
+              ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card shows the action for the human to approve.`
               : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`;
             hold(reportId, { type: 'todo', id: staged.id }, [guidance, prepared].join('\n\n'));
           }
@@ -2010,6 +2003,22 @@ export class NeoService {
     this.notifyChanged();
   }
 
+  private async workerActionScope(
+    todoId: string | null | undefined,
+    workerId: string | undefined
+  ): Promise<WorkerActionScope> {
+    const rows = await this.runDbOp(desktopTodosRead, {});
+    const worker = workerId ? this.db.getSession(workerId) : null;
+    return {
+      todo: rows.find((row) => row.id === todoId && row.worker === workerId),
+      workDir: worker?.worktree?.worktreePath ?? worker?.workspacePath ?? null,
+      liveTodos: liveDesktopTodos(rows, (id) => this.db.getSession(id)),
+      dataDir: getDataDir(),
+      recordAudit: (entry) =>
+        this.runDbOp(desktopCallAuditWrite, { ...entry, spaceId: worker?.context?.spaceId }),
+    };
+  }
+
   async deliverQuestionAnswers(questionId?: string): Promise<void> {
     const warn = (error: unknown) => this.log.warn('Worker answer delivery pending', error);
     await this.cardActionRecovery;
@@ -2021,9 +2030,11 @@ export class NeoService {
       this.deliverForward.bind(this),
       warn,
       (card) =>
-        applyWorkerCardAction(card, this.db.gateway, () => ({
-          refused: 'desktop_action_unavailable',
-        }))
+        applyWorkerCardAction(card, this.db.gateway, ({ action, id, todoId, sourceSession }) =>
+          prepareWorkerAction(action, id, () =>
+            this.workerActionScope(todoId, sourceSession?.daemon ? undefined : sourceSession?.id)
+          )
+        )
     )(questionId).catch(warn);
     if (questionId) await this.todoRunner.advance().catch(warn);
     if (questionId)

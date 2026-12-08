@@ -1,3 +1,4 @@
+import type { NeoQuestionActionSnapshot } from '@hyperneo/shared/types/neo-ask';
 import type { WorkerAction } from '../desktop/worker-action.ts';
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 
@@ -10,6 +11,7 @@ export interface StagedWorkerQuestion {
   language: 'en' | 'zh-Hans';
   report: string;
   action?: WorkerAction;
+  snapshot?: NeoQuestionActionSnapshot;
   fromTurn?: true;
   answerInApp?: true;
 }

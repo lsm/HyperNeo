@@ -189,6 +189,7 @@ struct Request {
     arguments: Option<Value>,
     instance: Option<Value>,
     call_id: Option<String>,
+    approved_card: Option<String>,
     /// Bundle ids the daemon's human approved for this worker's todo. A dispatch may act only on these.
     apps: Option<Vec<String>>,
     /// The todo this call works for, and every todo that may still use the desktop.
@@ -1376,7 +1377,8 @@ impl Drivers {
                             arguments["fixture_copy_bundle"].as_str().unwrap_or(bundle)
                         });
                         // Recheck for the person, stop and shutdown after the foreground wait.
-                        if clipboard["changed"] != true
+                        if request.approved_card.is_none()
+                            && clipboard["changed"] != true
                             && delivery::wants_foreground(tool, arguments, body, repeatable, copy_target)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)

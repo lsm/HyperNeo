@@ -69,6 +69,7 @@ export function dispatchDesktopCall(
     tool: string;
     arguments: Record<string, unknown>;
     callId: string;
+    approvedCard?: string;
     turn?: DesktopTurn;
   }
 ): Promise<z.infer<typeof DesktopDispatchReply>> {

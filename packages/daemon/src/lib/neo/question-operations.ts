@@ -6,6 +6,7 @@ import { openHumanCard, replaceHumanCard, requireHumanCard } from './human-card.
 import { neoDerivedId } from './derived-id.ts';
 import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
+import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
 import { WorkerActionSchema, type WorkerAction } from '../desktop/worker-action.ts';
 import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
 import type {
@@ -13,6 +14,7 @@ import type {
   NeoAsk,
   NeoQuestion,
   NeoQuestionAnswer,
+  NeoQuestionActionSnapshot,
   NeoTodo,
 } from '@hyperneo/shared/types/neo-ask';
 import { neoLabelledOptions, isAgentResolvedQuestion } from '@hyperneo/shared/types/neo-ask';
@@ -103,7 +105,10 @@ export async function stageNeoWorkerQuestion(
   ref: WorkRef,
   raw: unknown,
   language: LanguageSetting | undefined,
-  readAction: (todoId: string, action: WorkerAction) => Promise<string | null>,
+  readAction: (
+    todoId: string,
+    action: WorkerAction
+  ) => Promise<string | { snapshot: NeoQuestionActionSnapshot }>,
   staged: (todo: NeoTodo, question: StagedWorkerQuestion, reportId: string) => void
 ): Promise<{ ok: true } | Rejection> {
   const parsed = WorkerQuestion.safeParse(raw);
@@ -129,11 +134,14 @@ export async function stageNeoWorkerQuestion(
     ok: false,
     reason: 'report_assignment: choose a current todo assigned to this worker.',
   } as const;
+  let snapshot: NeoQuestionActionSnapshot | undefined;
   if (question.action) {
     if (!assignedTodo()) return unassigned;
-    const reason = await readAction(todoId, question.action);
-    if (reason) return { ok: false, reason };
+    const observed = await readAction(todoId, question.action);
+    if (typeof observed === 'string') return { ok: false, reason: observed };
+    snapshot = observed.snapshot;
   }
+  const stagedQuestion = snapshot ? { ...question, snapshot } : question;
   const now = Date.now();
   return store.inTransaction(() => {
     const todo = assignedTodo();
@@ -156,9 +164,9 @@ export async function stageNeoWorkerQuestion(
         at: now,
         triagedAt: recorded.updatedAt,
       },
-      workerQuestion: question,
+      workerQuestion: stagedQuestion,
     });
-    staged(recorded, question, reportId);
+    staged(recorded, stagedQuestion, reportId);
     return { ok: true };
   });
 }
@@ -175,7 +183,8 @@ export function createNeoWorkerQuestionWriter(
   cause?: string,
   answerInApp = false,
   linkCreated: (source: NeoQuestionSource) => void = () => {},
-  turnStage?: TurnQuestionStage
+  turnStage?: TurnQuestionStage,
+  snapshot?: NeoQuestionActionSnapshot
 ) {
   const schema = answerInApp
     ? WorkerQuestion.extend({ options: z.array(ReportLine).max(6) })
@@ -245,7 +254,7 @@ export function createNeoWorkerQuestionWriter(
             .filter((q) => q.todoId === todo.id && q.state === 'open');
           const others = open.filter((q) => !isNeoTodoStalledCard(q.text));
           const inChinese = input.language === 'zh-Hans';
-          const action = input.action;
+          const action = input.action && { ...input.action, ...(snapshot && { snapshot }) };
           const { text, options } = action
             ? workerActionCard(action, input.language)
             : answerInApp
@@ -557,6 +566,7 @@ export const NeoQuestionSchema = z.object({
   confirm: Confirmation.nullable().optional(),
   archive: ArchiveRefs.nullable().optional(),
   action: WorkerActionSchema.extend({
+    snapshot: DesktopApprovalSnapshot.optional(),
     call: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }),
     outcome: z
       .union([
@@ -974,7 +984,7 @@ export function requireNeoQuestionAnswered(written: {
 
 export function neoQuestionAnsweredNote(question: NeoQuestion): string {
   if (question.action)
-    return `The human pressed ${[question.answer].flat().join(', ')} for "${question.action.summary}". The button recorded a decision only. Desktop action execution is unavailable.`;
+    return `The human pressed ${[question.answer].flat().join(', ')} for "${question.action.summary}". Read the card for the action outcome.`;
   const answer = question.answer ?? '';
   const label = answer === 'yes' ? question.yesLabel : question.noLabel;
   const said =

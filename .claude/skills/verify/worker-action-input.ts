@@ -60,8 +60,13 @@ let hostRefusal: string | null = null;
 let hostDisconnect = false;
 let currentRecipient = recipient;
 let currentTarget = row.label;
+let currentDraft = draft;
+let currentBundle = chrome;
+let duplicateTarget = false;
 let truncated = false;
+let beforeReadReply: (() => void) | undefined;
 function snapshotReply(locate: boolean) {
+  const targetRow = { ...row, label: currentTarget, value: currentDraft, walk_order: locate ? 2 : 3, element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
   return {
     ...windowIdentity,
     window_title: windowTitle,
@@ -70,7 +75,7 @@ function snapshotReply(locate: boolean) {
     ui_tree_revision: 6,
     located: locate ? 2 : undefined,
     truncated,
-    elements: [{ ...row, label: currentTarget, walk_order: locate ? 2 : 3, element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } }],
+    elements: [targetRow, ...(duplicateTarget ? [{ ...targetRow, walk_order: 4, element_token: 's00000006:4' }] : [])],
     observations: [
       { role: 'AXStaticText', walk_order: 0, label: currentRecipient },
       { role: 'AXStaticText', walk_order: 1, label: 'Earlier transcript message', scroll_path: [1] },
@@ -89,8 +94,9 @@ const host = createServer((socket) => {
       socket.end();
       return;
     }
+    if (read.tool === 'get_window_state') beforeReadReply?.();
     socket.end(JSON.stringify({ ok: true, result: {
-      call_id: read.callId, bundle_id: chrome, class: 'observe',
+      call_id: read.callId, bundle_id: currentBundle, class: 'observe',
       decision: hostRefusal ? 'refused' : 'allowed', reason: hostRefusal, dispatched: !hostRefusal,
       structuredContent: read.tool === 'get_window_state'
         ? snapshotReply(read.arguments.locate !== undefined)
@@ -251,30 +257,30 @@ try {
     assert(openMatter.ok, JSON.stringify(openMatter));
     assert.deepEqual(openMatter.entry.questions.find((item: { id: string }) => item.id === card.id).action, { ...proposed, snapshot });
     if (proveCard) {
-    const dist = resolve('packages/web/dist');
-    assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the card journey');
-    const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {
-      const refusal = await app.guardRequest(request);
-      if (refusal) return refusal;
-      const path = new URL(request.url).pathname;
-      if (path === '/ws') {
-        const device = await app.authenticateUpgrade(request, '127.0.0.1');
-        if (!device) return new Response('Unauthorized', { status: 401 });
-        if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
-        return new Response('Upgrade failed', { status: 500 });
-      }
-      const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
-      return await file.exists() ? new Response(file) : new Response('Not found', { status: 404 });
-    }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
-    try {
-      const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic action-card browser' });
-      assert(pair.ok);
-      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText, windowTitle, recipient, draft };
-      const browser = Bun.spawn(['node', join(import.meta.dir, 'worker-action-card-web.mjs'), run], {
-        stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit',
-      });
-      assert.equal(await browser.exited, 0, 'Browser journey');
-    } finally { front.stop(true); }
+      const dist = resolve('packages/web/dist');
+      assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the card journey');
+      const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {
+        const refusal = await app.guardRequest(request);
+        if (refusal) return refusal;
+        const path = new URL(request.url).pathname;
+        if (path === '/ws') {
+          const device = await app.authenticateUpgrade(request, '127.0.0.1');
+          if (!device) return new Response('Unauthorized', { status: 401 });
+          if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
+          return new Response('Upgrade failed', { status: 500 });
+        }
+        const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
+        return await file.exists() ? new Response(file) : new Response('Not found', { status: 404 });
+      }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
+      try {
+        const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic action-card browser' });
+        assert(pair.ok);
+        const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText, windowTitle, recipient, draft };
+        const browser = Bun.spawn(['node', join(import.meta.dir, 'worker-action-card-web.mjs'), run], {
+          stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit',
+        });
+        assert.equal(await browser.exited, 0, 'Browser journey');
+      } finally { front.stop(true); }
     } else {
       await rpc('neo.question.answer', { questionId: card.id, answer: ['Approve'] });
     }
@@ -289,17 +295,24 @@ try {
       outcome: { done: 'Desktop host confirmed the action.' },
     });
     assert.equal(answered.answerDelivery[0].state, 'pending');
-    const effects = () => requests.filter(({ tool }) => tool !== 'get_window_state');
-    const freshRead = requests.at(-2)?.arguments as { session: string; locate?: unknown };
-    const stagingRead = requests.at(-3)?.arguments as {
-      session: string; locate: { element_token: string }; max_elements: number;
-    };
-    assert.equal(stagingRead.locate.element_token, target.element_token);
+    const effects = () => requests.filter(({ tool }) => tool && tool !== 'get_window_state');
+    const reads = requests.filter(({ tool }) => tool === 'get_window_state').map(
+      ({ arguments: input }) => input as {
+        session: string; locate?: { element_token: string }; max_elements: number;
+      }
+    );
+    const dispatchedArgs = effects()[0]?.arguments as { session?: string } | undefined;
+    const freshRead = reads.find(({ session }) => session === dispatchedArgs?.session);
+    const stagingRead = reads.findLast(({ locate }) => !!locate);
+    assert(freshRead && stagingRead);
+    assert.equal(stagingRead.locate?.element_token, target.element_token);
     assert.equal(stagingRead.max_elements, 600);
     assert.notEqual(stagingRead.session, freshRead.session);
     assert.match(freshRead.session, /^hyperneo-approval-/);
     assert.equal(freshRead.locate, undefined);
-    assert.deepEqual(effects().map(({ callId: _id, ...effect }) => effect), [{
+    assert.deepEqual(effects().map(({ apps, tool, arguments: input, approvedCard }) => ({
+      apps, tool, arguments: input, approvedCard,
+    })), [{
       apps: [chrome],
       tool: proposed.call.tool,
       arguments: { ...proposed.call.args, element_token: freshToken, ui_tree_revision: 6, session: freshRead.session },
@@ -311,15 +324,21 @@ try {
     ).filter((entry: { approvedCard?: string }) => entry.approvedCard === card.id);
     assert.equal(recordedEffect.length, 1);
     assert.equal(recordedEffect[0].callId, effects()[0].callId);
-    for (const [reason, change] of [
-      ['context_changed', () => { currentRecipient = 'To: Different Recipient'; }],
-      ['target_changed', () => { currentTarget = 'Different control'; }],
-      ['context_incomplete', () => { truncated = true; }],
-      ['desktop_consent_outdated', () => {
-        db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([{ ...appGrant(chrome), seen: 'active' }]), askId);
-      }],
-    ] as const) {
-      const refusingTodo = addFixtureTodo(reason);
+    const withdrawConsent = () => {
+      db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([{ ...appGrant(chrome), seen: 'active' }]), askId);
+    };
+    const refusals = [
+      ['recipient', 'context_changed', () => { currentRecipient = 'To: Different Recipient'; }],
+      ['draft', 'context_changed', () => { currentDraft = 'Different message'; }],
+      ['control', 'target_changed', () => { currentTarget = 'Different control'; }],
+      ['ambiguous', 'target_changed', () => { duplicateTarget = true; }],
+      ['partial', 'context_incomplete', () => { truncated = true; }],
+      ['bundle', 'app_not_in_todo_scope', () => { currentBundle = helper; }],
+      ['consent', 'desktop_consent_outdated', withdrawConsent],
+      ['consent-during-read', 'desktop_consent_outdated', () => { beforeReadReply = withdrawConsent; }],
+    ] as const;
+    for (const [scenario, reason, change] of refusals) {
+      const refusingTodo = addFixtureTodo(scenario);
       assert.equal((await report(proposed, 'en', refusingTodo.id)).kind, 'accepted');
       const relayed = await ask({ kind: 'relay', todoId: refusingTodo.id, text: 'Review desktop action', options: [] });
       assert(relayed.kind === 'completed');
@@ -330,7 +349,11 @@ try {
       assert.deepEqual(refused.entry.questions.find((item: { id: string }) => item.id === question.id).action.outcome, { refused: reason });
       currentRecipient = recipient;
       currentTarget = row.label;
+      currentDraft = draft;
+      currentBundle = chrome;
+      duplicateTarget = false;
       truncated = false;
+      beforeReadReply = undefined;
       db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);
     }
     const sweeper = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
@@ -352,7 +375,7 @@ try {
     const localizedCard = (localizedRelay.value as { question: { text: string; options: string[] } }).question;
     assert.equal(localizedCard.text, `发送 · ${chrome}\n${localized.summary}`);
     assert.deepEqual(localizedCard.options, ['批准', '不批准']);
-    console.log('PASS worker action card: 2 languages, 1 exact dispatch, 4 spent refusals, 3 card mutations refused');
+    console.log(`PASS worker action card: 2 languages, 1 exact dispatch, ${refusals.length} spent refusals, 3 card mutations refused`);
   }
 } finally {
   if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));

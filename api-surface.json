@@ -29161,6 +29161,76 @@
                                   }
                                 ]
                               },
+                              "snapshot": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "rows": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "role": {
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "role"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "target": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "at": {
+                                        "items": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": -9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        "maxItems": 4,
+                                        "minItems": 4,
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "scroll_path": {
+                                        "items": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": -9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "at",
+                                      "scroll_path"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "window": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "window",
+                                  "target",
+                                  "rows"
+                                ],
+                                "type": "object"
+                              },
                               "summary": {
                                 "maxLength": 200,
                                 "minLength": 1,
@@ -32388,6 +32458,76 @@
                                   "type": "object"
                                 }
                               ]
+                            },
+                            "snapshot": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "rows": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "value": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "role"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "target": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "at": {
+                                      "items": {
+                                        "maximum": 9007199254740991,
+                                        "minimum": -9007199254740991,
+                                        "type": "integer"
+                                      },
+                                      "maxItems": 4,
+                                      "minItems": 4,
+                                      "type": "array"
+                                    },
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "scroll_path": {
+                                      "items": {
+                                        "maximum": 9007199254740991,
+                                        "minimum": -9007199254740991,
+                                        "type": "integer"
+                                      },
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "role",
+                                    "at",
+                                    "scroll_path"
+                                  ],
+                                  "type": "object"
+                                },
+                                "window": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "window",
+                                "target",
+                                "rows"
+                              ],
+                              "type": "object"
                             },
                             "summary": {
                               "maxLength": 200,
@@ -36563,6 +36703,76 @@
                             }
                           ]
                         },
+                        "snapshot": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "rows": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "role"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "target": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "items": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": -9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "maxItems": 4,
+                                  "minItems": 4,
+                                  "type": "array"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "role": {
+                                  "type": "string"
+                                },
+                                "scroll_path": {
+                                  "items": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": -9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "role",
+                                "at",
+                                "scroll_path"
+                              ],
+                              "type": "object"
+                            },
+                            "window": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "window",
+                            "target",
+                            "rows"
+                          ],
+                          "type": "object"
+                        },
                         "summary": {
                           "maxLength": 200,
                           "minLength": 1,
@@ -37374,6 +37584,76 @@
                                     "type": "object"
                                   }
                                 ]
+                              },
+                              "snapshot": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "rows": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "role": {
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "role"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "target": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "at": {
+                                        "items": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": -9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        "maxItems": 4,
+                                        "minItems": 4,
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "scroll_path": {
+                                        "items": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": -9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "at",
+                                      "scroll_path"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "window": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "window",
+                                  "target",
+                                  "rows"
+                                ],
+                                "type": "object"
                               },
                               "summary": {
                                 "maxLength": 200,
@@ -41459,6 +41739,76 @@
                               }
                             ]
                           },
+                          "snapshot": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "role"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "at": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "maxItems": 4,
+                                    "minItems": 4,
+                                    "type": "array"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "scroll_path": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "role",
+                                  "at",
+                                  "scroll_path"
+                                ],
+                                "type": "object"
+                              },
+                              "window": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "window",
+                              "target",
+                              "rows"
+                            ],
+                            "type": "object"
+                          },
                           "summary": {
                             "maxLength": 200,
                             "minLength": 1,
@@ -42038,6 +42388,76 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "snapshot": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "role"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "at": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "maxItems": 4,
+                                    "minItems": 4,
+                                    "type": "array"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "scroll_path": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "role",
+                                  "at",
+                                  "scroll_path"
+                                ],
+                                "type": "object"
+                              },
+                              "window": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "window",
+                              "target",
+                              "rows"
+                            ],
+                            "type": "object"
                           },
                           "summary": {
                             "maxLength": 200,
@@ -43349,6 +43769,76 @@
                           }
                         ]
                       },
+                      "snapshot": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "rows": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "label": {
+                                  "type": "string"
+                                },
+                                "role": {
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "role"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "target": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "at": {
+                                "items": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
+                                  "type": "integer"
+                                },
+                                "maxItems": 4,
+                                "minItems": 4,
+                                "type": "array"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "role": {
+                                "type": "string"
+                              },
+                              "scroll_path": {
+                                "items": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": -9007199254740991,
+                                  "type": "integer"
+                                },
+                                "type": "array"
+                              }
+                            },
+                            "required": [
+                              "role",
+                              "at",
+                              "scroll_path"
+                            ],
+                            "type": "object"
+                          },
+                          "window": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "window",
+                          "target",
+                          "rows"
+                        ],
+                        "type": "object"
+                      },
                       "summary": {
                         "maxLength": 200,
                         "minLength": 1,
@@ -44612,6 +45102,76 @@
                               }
                             ]
                           },
+                          "snapshot": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "role"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "at": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "maxItems": 4,
+                                    "minItems": 4,
+                                    "type": "array"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "scroll_path": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "role",
+                                  "at",
+                                  "scroll_path"
+                                ],
+                                "type": "object"
+                              },
+                              "window": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "window",
+                              "target",
+                              "rows"
+                            ],
+                            "type": "object"
+                          },
                           "summary": {
                             "maxLength": 200,
                             "minLength": 1,
@@ -45191,6 +45751,76 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "snapshot": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "role"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "at": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "maxItems": 4,
+                                    "minItems": 4,
+                                    "type": "array"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "scroll_path": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "role",
+                                  "at",
+                                  "scroll_path"
+                                ],
+                                "type": "object"
+                              },
+                              "window": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "window",
+                              "target",
+                              "rows"
+                            ],
+                            "type": "object"
                           },
                           "summary": {
                             "maxLength": 200,
@@ -45928,6 +46558,76 @@
                               }
                             ]
                           },
+                          "snapshot": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "role"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "at": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "maxItems": 4,
+                                    "minItems": 4,
+                                    "type": "array"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "scroll_path": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "role",
+                                  "at",
+                                  "scroll_path"
+                                ],
+                                "type": "object"
+                              },
+                              "window": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "window",
+                              "target",
+                              "rows"
+                            ],
+                            "type": "object"
+                          },
                           "summary": {
                             "maxLength": 200,
                             "minLength": 1,
@@ -46507,6 +47207,76 @@
                                 "type": "object"
                               }
                             ]
+                          },
+                          "snapshot": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "rows": {
+                                "items": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "label": {
+                                      "type": "string"
+                                    },
+                                    "role": {
+                                      "type": "string"
+                                    },
+                                    "value": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "role"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "target": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "at": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "maxItems": 4,
+                                    "minItems": 4,
+                                    "type": "array"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "scroll_path": {
+                                    "items": {
+                                      "maximum": 9007199254740991,
+                                      "minimum": -9007199254740991,
+                                      "type": "integer"
+                                    },
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "role",
+                                  "at",
+                                  "scroll_path"
+                                ],
+                                "type": "object"
+                              },
+                              "window": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "window",
+                              "target",
+                              "rows"
+                            ],
+                            "type": "object"
                           },
                           "summary": {
                             "maxLength": 200,
@@ -49131,6 +49901,76 @@
                             }
                           ]
                         },
+                        "snapshot": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "rows": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "role": {
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "role"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "target": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "at": {
+                                  "items": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": -9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "maxItems": 4,
+                                  "minItems": 4,
+                                  "type": "array"
+                                },
+                                "label": {
+                                  "type": "string"
+                                },
+                                "role": {
+                                  "type": "string"
+                                },
+                                "scroll_path": {
+                                  "items": {
+                                    "maximum": 9007199254740991,
+                                    "minimum": -9007199254740991,
+                                    "type": "integer"
+                                  },
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "role",
+                                "at",
+                                "scroll_path"
+                              ],
+                              "type": "object"
+                            },
+                            "window": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "window",
+                            "target",
+                            "rows"
+                          ],
+                          "type": "object"
+                        },
                         "summary": {
                           "maxLength": 200,
                           "minLength": 1,
@@ -49942,6 +50782,76 @@
                                     "type": "object"
                                   }
                                 ]
+                              },
+                              "snapshot": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "rows": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "label": {
+                                          "type": "string"
+                                        },
+                                        "role": {
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "role"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": "array"
+                                  },
+                                  "target": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "at": {
+                                        "items": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": -9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        "maxItems": 4,
+                                        "minItems": 4,
+                                        "type": "array"
+                                      },
+                                      "label": {
+                                        "type": "string"
+                                      },
+                                      "role": {
+                                        "type": "string"
+                                      },
+                                      "scroll_path": {
+                                        "items": {
+                                          "maximum": 9007199254740991,
+                                          "minimum": -9007199254740991,
+                                          "type": "integer"
+                                        },
+                                        "type": "array"
+                                      }
+                                    },
+                                    "required": [
+                                      "role",
+                                      "at",
+                                      "scroll_path"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "window": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "window",
+                                  "target",
+                                  "rows"
+                                ],
+                                "type": "object"
                               },
                               "summary": {
                                 "maxLength": 200,
