@@ -1447,7 +1447,7 @@ describe('codex-desktop adapter status and send', () => {
       });
       expect(await compacting).toEqual({
         ok: true,
-        value: { compacted: true },
+        value: { compacted: true, turnId: 'compact' },
       });
       expect(call).toHaveBeenCalledTimes(2);
       expect(call).toHaveBeenNthCalledWith(1, 'thread/resume', { threadId: 'idle' });

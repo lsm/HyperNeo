@@ -569,7 +569,10 @@ describe('withCodexDesktopIpc', () => {
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(f.seen).toHaveLength(beforeDelivery);
         turn('task_complete', finishedId);
-        expect(await compacting).toEqual({ ok: true, value: { compacted: true } });
+        expect(await compacting).toEqual({
+          ok: true,
+          value: { compacted: true, ...(startedId ? { turnId: startedId } : {}) },
+        });
         const [sent, steered, queued] = await Promise.all(deliveries);
         expect(sent.ok).toBe(true);
         expect(steered.ok).toBe(true);

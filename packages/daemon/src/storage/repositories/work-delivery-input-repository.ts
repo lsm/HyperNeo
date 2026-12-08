@@ -147,6 +147,11 @@ export class WorkDeliveryInputRepository {
           SELECT CASE WHEN s.daemon IS NULL THEN json_object('adapter', s.adapter, 'id', s.id)
             ELSE json_object('adapter', s.adapter, 'id', s.id, 'daemon', s.daemon) END, t.finishedAt
             FROM eligible t JOIN work_adoptions s ON s.todo_id = t.id WHERE t.finishedAt IS NOT NULL
+          UNION ALL
+          SELECT json_object('adapter', json_extract(c.value, '$.worker.adapter'),
+              'id', json_extract(c.value, '$.worker.id')), t.finishedAt
+            FROM eligible t JOIN pack_facts f ON f.todo_id = t.id, json_each(f.value_json, '$.compactions') c
+            WHERE f.pack = 'core' AND f.key = 'worker_reuse'
         ), by_ref AS (
           SELECT ref, CASE WHEN count(*) = count(finishedAt) THEN max(finishedAt) END AS finishedAt
           FROM workers WHERE ref IS NOT NULL GROUP BY ref

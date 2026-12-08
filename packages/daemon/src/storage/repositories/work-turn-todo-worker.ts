@@ -52,6 +52,17 @@ export function readTurnTodoFacts(db: Database, ref: WorkRef): TurnTodoFacts {
     if (row.todoId)
       for (const key of deliveryKeys(row))
         if (!keys[key]?.includes(row.todoId)) (keys[key] ??= []).push(row.todoId);
+  const compactions = ref.daemon
+    ? []
+    : (db
+        .prepare(`SELECT f.todo_id AS todoId, json_extract(c.value, '$.turnId') AS turnId
+          FROM pack_facts f, json_each(f.value_json, '$.compactions') c
+          WHERE f.pack = 'core' AND f.key = 'worker_reuse'
+            AND json_extract(c.value, '$.worker.adapter') = ? AND json_extract(c.value, '$.worker.id') = ?
+            AND json_extract(c.value, '$.worker.daemon') IS NULL`)
+        .all(ref.adapter, ref.id) as { todoId: string; turnId: string }[]);
+  for (const { todoId, turnId } of compactions)
+    if (!keys[turnId]?.includes(todoId)) (keys[turnId] ??= []).push(todoId);
   const roles = ref.daemon
     ? []
     : (db

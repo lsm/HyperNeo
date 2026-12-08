@@ -619,12 +619,15 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     );
   }
 
-  private writeCoreFact(todoId: string, key: string, value: unknown): void {
+  private writeCoreFact(todoId: string, key: string, value: unknown, keep?: string): void {
     this.db
-      .prepare(
-        "INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES (?, 'core', ?, ?) ON CONFLICT(todo_id, pack, key) DO UPDATE SET value_json = excluded.value_json"
-      )
-      .run(todoId, key, JSON.stringify(value));
+      .prepare(`INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES (?1, 'core', ?2, ?3)
+        ON CONFLICT(todo_id, pack, key) DO UPDATE SET value_json = CASE WHEN ?4 IS NULL
+          THEN excluded.value_json ELSE json_set(excluded.value_json, ?4,
+            json((SELECT json_group_array(json(value)) FROM (
+              SELECT value FROM json_each(pack_facts.value_json, ?4)
+              UNION ALL SELECT value FROM json_each(excluded.value_json, ?4))))) END`)
+      .run(todoId, key, JSON.stringify(value), keep ?? null);
   }
 
   doingTodoOn(
@@ -1053,8 +1056,13 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     };
   }
 
-  recordWorkerReuse(todoId: string, value: unknown): void {
-    this.writeCoreFact(todoId, 'worker_reuse', value);
+  recordWorkerReuse(
+    todoId: string,
+    value: { worker: WorkRef; turnId?: string; [field: string]: unknown }
+  ): void {
+    const { turnId, ...rest } = value;
+    const compactions = turnId ? [{ worker: value.worker, turnId }] : [];
+    this.writeCoreFact(todoId, 'worker_reuse', { ...rest, compactions }, '$.compactions');
   }
 
   reusesMatterWorker(todoId: string): boolean {

@@ -165,7 +165,12 @@ export interface WorkVerbDeps {
   unclaimWorker?: (todoId: string, ref: WorkRef, role?: string) => Promise<void>;
   recordWorkerReuse?: (
     todoId: string,
-    value: { worker: WorkRef; result: 'compacted' | 'fresh'; reason?: WorkerReuseReason }
+    value: {
+      worker: WorkRef;
+      result: 'compacted' | 'fresh';
+      reason?: WorkerReuseReason;
+      turnId?: string;
+    }
   ) => Promise<void>;
   isOpenTodo?: (todoId: string, sessionId: string) => boolean;
   acceptedTodo?: (todoId: string) => boolean;
@@ -1326,7 +1331,11 @@ export async function reuseIdleWorker(
       );
       if (!confirmed) clean = { action: 'fresh', reason: 'not_confirmed' };
       else if (todoId)
-        await deps.recordWorkerReuse?.(todoId, { worker: work.ref, result: 'compacted' });
+        await deps.recordWorkerReuse?.(todoId, {
+          worker: work.ref,
+          result: 'compacted',
+          ...confirmed,
+        });
     }
     if (clean.action === 'fresh') {
       if (todoId) {

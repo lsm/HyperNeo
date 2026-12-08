@@ -31,6 +31,8 @@ import {
   readStartedWork,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
+import { readTurnTodoFacts } from '../../../../src/storage/repositories/work-turn-todo-worker.ts';
+import { planTurnTodo } from '../../../../src/lib/neo/turn-todo.ts';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke.ts';
 
 const worker = { adapter: 'hyperneo', id: 'worker-1' };
@@ -1018,6 +1020,41 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
       await h.start(next.id);
       expect(h.events).toEqual([`compact ${worker.id}`, `send ${worker.id}`]);
       expect(h.sessions.readRef(next.id)).toEqual(worker);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('gives the compaction turn to the todo its worker was compacted for', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const next = h.add({ verb: 'send', ref: worker });
+      h.setCompact(async () => ({ ok: true, value: { compacted: true, turnId: 'compaction' } }));
+      await h.start(next.id);
+      expect(h.events).toEqual([`send ${worker.id}`]);
+      expect(
+        planTurnTodo({ id: 'compaction', inputs: [] }, readTurnTodoFacts(h.db, worker))?.todo
+      ).toBe(next.id);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('gives the compaction turn to a todo removed before its send', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const next = h.add({ verb: 'send', ref: worker });
+      h.setCompact(async () => {
+        h.store.updateTodo(h.store.getTodo(next.id)!, { state: 'removed' }, Date.now());
+        return { ok: true, value: { compacted: true, turnId: 'compaction' } };
+      });
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(
+        planTurnTodo({ id: 'compaction', inputs: [] }, readTurnTodoFacts(h.db, worker))?.todo
+      ).toBe(next.id);
     } finally {
       h.db.close();
     }
