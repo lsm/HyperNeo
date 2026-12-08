@@ -141,11 +141,12 @@ export function foldCodexTurnLine(
   }
   if (entry.type === 'token_usage_record' && payload.turn_id === turn.id) {
     const call = NativeUsage.safeParse(payload);
-    if (!call.success || !turn.model) return { turn: { ...turn, missingUsage: true } };
+    const model = turn.model ?? (typeof payload.model === 'string' ? payload.model : undefined);
+    if (!call.success || !model) return { turn: { ...turn, missingUsage: true } };
     const { response_id, usage, turn_token_usage } = call.data;
     if (usage.cached_input_tokens + usage.cache_write_input_tokens > usage.input_tokens)
       return { turn: { ...turn, missingUsage: true } };
-    if (!turn.calls.has(response_id)) turn.calls.set(response_id, { ...usage, model: turn.model });
+    if (!turn.calls.has(response_id)) turn.calls.set(response_id, { ...usage, model });
     return { turn: { ...turn, reportedTotals: turn_token_usage ?? turn.reportedTotals } };
   }
   if (entry.type === 'event_msg' && payload.type === 'task_complete') {

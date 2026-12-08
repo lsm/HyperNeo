@@ -45,12 +45,14 @@ const usage = (
   response: string,
   input: number,
   output: number,
-  turnTotals?: { input_tokens: number; cached_input_tokens: number; cache_write_input_tokens: number; output_tokens: number }
+  turnTotals?: { input_tokens: number; cached_input_tokens: number; cache_write_input_tokens: number; output_tokens: number },
+  model?: string
 ) =>
   line(second, 'token_usage_record', {
     turn_id: turn,
     root_turn_id: turn,
     response_id: response,
+    model,
     usage: { input_tokens: input, cached_input_tokens: 20, cache_write_input_tokens: 10, output_tokens: output },
     turn_token_usage: turnTotals,
   });
@@ -211,17 +213,28 @@ try {
   assert.equal(page.ok, true);
   assert.deepEqual(page.value.turns[0].usage, bigUsage);
 
+  const compactTurn = (second: number, turn: string, model?: string) =>
+    started(second, turn) +
+    usage(second + 1, turn, `response-${turn}`, 50, 3, {
+      input_tokens: 50, cached_input_tokens: 20, cache_write_input_tokens: 10, output_tokens: 3,
+    }, model) +
+    line(second + 2, 'compacted', { message: '', replacement_history: [] }) +
+    context(second + 3, turn) +
+    completed(second + 4, turn, '');
+
   appendFileSync(
     rollout,
     started(25, 'next-turn') +
       context(25, 'next-turn') +
       usage(25, 'next-turn', 'response-c', 40, 2) +
-      completed(26, 'next-turn', 'https://github.com/o/r/pull/3')
+      completed(26, 'next-turn', 'https://github.com/o/r/pull/3') +
+      compactTurn(27, 'compaction-with-model', 'compaction-model') +
+      compactTurn(32, 'compaction-without-model')
   );
   touch();
   await refresh();
   const next = turns.list(ref);
-  assert.equal(next.length, 8, 'the next read continues from where the last one stopped');
+  assert.equal(next.length, 10, 'the next read continues from where the last one stopped');
   assert.deepEqual(next[7].urls, ['https://github.com/o/r/pull/3']);
   assert.deepEqual(next[7].usage, {
     models: [{ model: 'fixture-model', rounds: 1, input: 10, cacheRead: 20, cacheWrite: 10, output: 2 }],
@@ -229,8 +242,25 @@ try {
     usageComplete: true,
   });
   evidence.afterAppend = next[7];
+  const refreshed = await hub.request<{ ok: true; value: { turns: WorkTurnFact[] } }>(
+    'operation.invoke',
+    { name: 'work.turns', input: { ref, limit: 10 } }
+  );
+  assert.equal(refreshed.ok, true);
+  assert.equal(refreshed.value.turns.length, 10);
+  const compactionWithModel = refreshed.value.turns.find(({ id }) => id === 'compaction-with-model');
+  const compactionWithoutModel = refreshed.value.turns.find(({ id }) => id === 'compaction-without-model');
+  evidence.compaction = [compactionWithModel, compactionWithoutModel];
+  assert.equal(compactionWithoutModel?.ended, 'completed');
+  assert.equal(compactionWithoutModel?.usage, undefined);
+  assert.equal(compactionWithModel?.ended, 'completed');
+  assert.deepEqual(compactionWithModel?.usage, {
+    models: [{ model: 'compaction-model', rounds: 1, input: 20, cacheRead: 20, cacheWrite: 10, output: 3 }],
+    context: { first: 50, peak: 50 },
+    usageComplete: true,
+  });
   evidence.verified = true;
-  console.log('PASS: 8 stored turns, 2 distinct calls in the first turn, 1 after resume, and usage returned by work.turns');
+  console.log('PASS: work.turns returned 10 turns, complete usage for compaction with a model, and absent usage for compaction without one');
 } finally {
   await socket.close();
   hub.cleanup();
@@ -255,11 +285,12 @@ try {
   const marker = db.prepare('SELECT key FROM migration_markers WHERE key = ?').get('migration_577');
   assert.deepEqual(marker, { key: 'migration_577' });
   const rows = new WorkTurnRepository(db).list(ref);
-  assert.equal(rows.length, 8);
+  assert.equal(rows.length, 10);
   assert.deepEqual(rows.slice(0, 7), evidence.recorded);
   assert.deepEqual(rows[7], evidence.afterAppend);
+  assert.deepEqual(rows.slice(8), evidence.compaction);
   evidence.migrationRetried = true;
-  console.log('PASS: restart restored the migration marker and preserved all 8 turns and their usage');
+  console.log('PASS: restart restored the migration marker and preserved all 10 turns and their usage');
 } finally {
   await restarted.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

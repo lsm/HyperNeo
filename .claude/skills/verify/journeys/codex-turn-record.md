@@ -13,8 +13,12 @@ turn or a mismatch with Codex's cumulative turn totals keeps the known cost and
 marks it incomplete, even if a later record omits those totals. The appended
 turn gets its own total.
 
+Two appended compaction turns use Codex's rollout order: start, usage, compacted
+history, turn context, completion. In `work.turns`, the record with a model has
+complete usage under that model. The record without a model leaves usage absent.
+
 The daemon then restarts with the usage column already present and its migration
-marker missing. Startup restores the marker and preserves all eight turns.
+marker missing. Startup restores the marker and preserves all ten turns.
 
 Read SKILL.md's shared isolation setup. The helper owns a real test daemon, a fresh
 home and a synthetic Codex state database and log. No provider, model, GUI or port
