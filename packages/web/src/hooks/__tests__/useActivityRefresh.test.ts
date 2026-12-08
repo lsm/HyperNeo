@@ -1,5 +1,6 @@
 import type { MessageHub } from '@hyperneo/shared';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/preact';
+import { useState } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activityStore, followActivity } from '../../lib/activity-store';
 import { createDeferred } from '../../lib/timeout';
@@ -161,6 +162,37 @@ describe('useActivityRefresh', () => {
     expect(read).toHaveBeenCalledTimes(2);
     view.unmount();
     await act(async () => hub.mark('e', 'f'));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses inline callbacks without refreshing when the view rerenders', async () => {
+    const hub = sessionConnection();
+    hub.request.mockResolvedValueOnce({ cursor: 'a', events: [], markKinds: ['schedule'] });
+    await act(async () => hub.connect());
+    await waitFor(() => expect(activityStore.markKinds.peek()).toContain('schedule'));
+
+    const read = vi.fn(async (scheduleId: string) => scheduleId);
+    const view = renderHook(
+      ({ scheduleId }) => {
+        const [shown, show] = useState('');
+        useActivityRefresh({
+          kind: 'schedule',
+          match: (mark) => mark.kind === 'schedule.changed' && mark.scheduleId === scheduleId,
+          read: () => read(scheduleId),
+          apply: (value) => show(value),
+        });
+        return shown;
+      },
+      { initialProps: { scheduleId: 'first' } }
+    );
+    await waitFor(() => expect(view.result.current).toBe('first'));
+    expect(read).toHaveBeenCalledTimes(1);
+
+    view.rerender({ scheduleId: 'second' });
+    await act(async () => hub.mark('a', 'b', { ...schedule, scheduleId: 'first' }));
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => hub.mark('b', 'c', { ...schedule, scheduleId: 'second' }));
+    await waitFor(() => expect(view.result.current).toBe('second'));
     expect(read).toHaveBeenCalledTimes(2);
   });
 });
