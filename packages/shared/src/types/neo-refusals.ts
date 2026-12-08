@@ -84,8 +84,12 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'The job or plan changed while the draft was being recorded, or the plan already has steps. Read the current matter before submitting again.',
   breakdown_design_not_ready:
     'This breakdown can start once the design is ready at the job’s recorded revision. Wait for the scheduler to recheck it.',
+  design_pr_unobserved:
+    'Wait for the coding pack to observe the design pull request and its current readiness.',
+  plan_signoff_is_daemon_owned:
+    'Wait for the daemon to post the sign-off card for the current design and steps.',
   plan_check_unavailable:
-    'Only the Neo that owns an active merged implementation plan with current steps can retry its check.',
+    'Only the Neo that owns an active implementation plan with current steps and a ready design can retry its check.',
   plan_check_not_retryable:
     'Retry only after the current attempt ends. Let an open attempt finish or time out.',
   plan_check_changed:

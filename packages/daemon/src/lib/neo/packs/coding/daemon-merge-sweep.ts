@@ -67,7 +67,8 @@ export const admitCodingDaemonMerge = (observed: Observed, planReady?: true) => 
         : decision.kind;
   const ledgerReady =
     observed.ledgerState === 'approved_green' ||
-    (planReady && observed.ledgerState === 'waiting_human') ||
+    ((planReady || (observed.facts.ok && observed.facts.planConsent === true)) &&
+      observed.ledgerState === 'waiting_human') ||
     (['approved_pending', 'waiting_ci'].includes(observed.ledgerState) &&
       observed.facts.ok &&
       observed.facts.requiredCi.count === 0) ||
@@ -82,7 +83,8 @@ export function createCodingDaemonMergeSweep(
   ledger: CodingPrLedgerRepository,
   events: CodingPrEventRepository,
   delivery: Pick<CodingSweepDeps, 'tell' | 'human'> & { attend: CodingAttend },
-  spawn: SpawnFn = spawnProcess
+  spawn: SpawnFn = spawnProcess,
+  planConsent?: (url: string, head: string) => boolean | 'withdrawn' | undefined
 ) {
   const actor = 'daemon:coding-sweep';
   let holdRevision = 0;
@@ -198,9 +200,21 @@ export function createCodingDaemonMergeSweep(
       await record({ ...receipt, kind: 'void', at: receipt.startedAt });
     }
   };
+  const withConsent = (observed: Observed): Observed => {
+    if (!observed.facts.ok || !planConsent) return observed;
+    const consent = planConsent(observed.url, observed.facts.head);
+    return {
+      ...observed,
+      facts: { ...observed.facts, planConsent: consent === 'withdrawn' ? false : consent },
+    };
+  };
   const merge = (superpipe({})('coding.sweep-daemon-merge') as PipelineAPI)
     .input(['observed', 'now'])
-    .pipe(admitCodingDaemonMerge, 'observed', 'result:result')
+    .pipe(
+      (observed: Observed) => admitCodingDaemonMerge(withConsent(observed)),
+      'observed',
+      'result:result'
+    )
     .pipe(
       async (observed: Observed, now: number) => {
         const { url, head } = observed;
@@ -229,10 +243,12 @@ export function createCodingDaemonMergeSweep(
           const revision = holdRevision;
           observed = { ...observed, facts: await read(receipt.url) };
           remember(receipt.url, observed.readKey, observed.facts, now, revision);
-          const fresh = admitCodingDaemonMerge({
-            ...observed,
-            policy: ledger.policy(`${owner}/${repo}`),
-          });
+          const fresh = admitCodingDaemonMerge(
+            withConsent({
+              ...observed,
+              policy: ledger.policy(`${owner}/${repo}`),
+            })
+          );
           if ('reason' in fresh) return fresh.reason;
           admitted = true;
         } finally {
@@ -287,6 +303,13 @@ export function createCodingDaemonMergeSweep(
         const { repo, number, head, state, stateSince } = row;
         const { policy, health } = await ledger.pollContextCurrent(repo);
         const url = prUrl(row);
+        if (planConsent?.(url, head) === 'withdrawn')
+          await attend(
+            'coding.plan_consent_unavailable',
+            { url, head },
+            0,
+            `${url} is held because it has no active plan that can be signed. Close the pull request or track it with an active plan.`
+          );
         const reviewHolds = await new CodingAssignmentsRepository(database())
           .reviewHoldsCurrent(url, head)
           .catch(() => []);
@@ -405,7 +428,11 @@ export function createCodingDaemonMergeSweep(
       }
       if (!facts.get(candidate.url)!.ok) continue;
       const current = facts.get(candidate.url)!;
-      if (decideCodingHumanHandoff(current, candidate.policy, candidate.head) === true) {
+      const consent = planConsent?.(candidate.url, candidate.head);
+      if (
+        (consent === undefined || consent === true) &&
+        decideCodingHumanHandoff(current, candidate.policy, candidate.head) === true
+      ) {
         const pr = parsePrUrl(candidate.url)!;
         await ledger.write(
           'holdForHuman',

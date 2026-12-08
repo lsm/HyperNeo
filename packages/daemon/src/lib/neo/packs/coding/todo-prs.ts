@@ -1,3 +1,7 @@
+import {
+  migrationAppliedAt,
+  NEO_PLAN_SIGNOFF_ROLLOUT,
+} from '../../../../storage/schema/migration-marker-time.ts';
 import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTrackerMirrorRepository } from '../../../../storage/repositories/neo-tracker-mirror.ts';
 import { NEO_TRACKER_FAILURE_LIMIT } from '../../tracker-mirror-plan.ts';
@@ -138,12 +142,13 @@ export class CodingTodoPrRepository {
     return row ? (JSON.parse(row.prs) as NeoWorkPr[]) : [];
   }
 
-  private trackingReceipts(filter: string, args: (string | null)[]) {
+  private trackingReceipts(filter: string, args: (string | null)[], active = true) {
     return this.db
       .prepare(
         `SELECT t.matter_id AS askId, t.id AS todoId, p.prs_json AS prs
            FROM pack_coding_todo_prs p
-           JOIN neo_todos t ON t.id = p.todo_id AND t.state IN ('todo', 'doing', 'blocked')
+           JOIN neo_todos t ON t.id = p.todo_id
+             ${active ? "AND t.state IN ('todo', 'doing', 'blocked')" : ''}
            ${filter}`
       )
       .all(...args) as { askId: string; todoId: string; prs: string }[];
@@ -282,6 +287,49 @@ export class CodingTodoPrRepository {
       required.some((pr) => codingPrKey(pr.url) === url) ? null : url
     );
     return [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)];
+  }
+
+  planConsentNeeded(todo: NeoTodo): boolean {
+    if (!todo.plan || todo.check?.pack !== 'coding' || todo.check.kind !== 'pr_merged')
+      return false;
+    const urls = this.planUrls(todo);
+    if (urls.length !== 1) return false;
+    const [url] = urls;
+    const key = codingPrKey(url);
+    const ledger = new CodingPrLedgerRepository(this.db);
+    const merged = this.prs(todo.id).find(
+      (pr) => codingPrKey(pr.url) === key && pr.state === 'MERGED'
+    );
+    const mergedAt = merged?.mergedAt ?? ledger.mergedAt(url);
+    if (mergedAt === null) return true;
+    const rollout = migrationAppliedAt(this.db, NEO_PLAN_SIGNOFF_ROLLOUT);
+    return rollout === null || mergedAt >= rollout;
+  }
+
+  plansForPr(url: string): NeoTodo[] {
+    const store = new NeoAskTodoRepository(this.db);
+    const recorded = this.trackingReceipts(
+      `WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
+        WHERE lower(json_extract(pr.value, '$.url')) = ?)`,
+      [url],
+      false
+    );
+    const todos = new Map(
+      store.getTodos(recorded.map(({ todoId }) => todoId)).map((todo) => [todo.id, todo])
+    );
+    for (const todo of store.listTodosForMatters(store.listOpenMatters().map(({ id }) => id)))
+      todos.set(todo.id, todo);
+    return [...todos.values()].filter(
+      (todo) => this.planConsentNeeded(todo) && codingPrKey(this.planUrls(todo)[0]) === url
+    );
+  }
+
+  planPrMerged(url: string, todoId?: string | null): boolean {
+    return (
+      !!new CodingPrLedgerRepository(this.db).mergedHead(url) ||
+      (!!todoId &&
+        this.prs(todoId).some((pr) => codingPrKey(pr.url) === url && pr.state === 'MERGED'))
+    );
   }
 
   planRevision(todo: NeoTodo): string | null {
@@ -557,11 +605,18 @@ type CodingTodoFacts = {
 
 export function createCodingTodoPolicy(
   repo: Pick<CodingTodoPrRepository, 'urls' | 'place'> &
-    Partial<Pick<CodingTodoPrRepository, 'planRevision'>>
+    Partial<Pick<CodingTodoPrRepository, 'planRevision' | 'planConsentNeeded'>>
 ): Required<
   Pick<
     NeoTodoPack,
-    'writerAdd' | 'doneWhen' | 'addUrls' | 'refuse' | 'record' | 'repository' | 'planRevision'
+    | 'writerAdd'
+    | 'doneWhen'
+    | 'addUrls'
+    | 'refuse'
+    | 'record'
+    | 'repository'
+    | 'planRevision'
+    | 'planConsentNeeded'
   >
 > {
   const places = new WeakMap<NeoTodoPolicyScope, CodingTodoPlace>();
@@ -603,6 +658,7 @@ export function createCodingTodoPolicy(
   };
   return {
     writerAdd: true,
+    planConsentNeeded: (todo) => repo.planConsentNeeded?.(todo) ?? false,
     planRevision: (todo) => (repo.planRevision ? repo.planRevision(todo) : null),
     repository,
     doneWhen: codingTodoDoneWhen,

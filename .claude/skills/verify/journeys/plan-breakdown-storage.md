@@ -14,9 +14,9 @@ different worker, an empty report, and rollback when a second step cannot be
 inserted. A valid receipt finishes the breakdown and attaches two ordinary
 steps to the unfinished plan. The live-job reader excludes unfinished jobs
 whose matter is already dropped. The daemon publishes table changes for each
-committed write. Refusals, rollback and replay leave the published table
-versions unchanged.
+committed write, including the worker targets queued for the reported steps.
+Refusals, rollback and replay leave the published table versions unchanged.
 
-The fixture supplies a ledger head and a worker binding. The scheduler and worker
-report entry points are wired and verified in the next slice. Keep
-`observed.json`, the proof log and wrapper exit status.
+The fixture supplies a ledger head and a worker binding. The
+[one-card sign-off journey](one-card-plan-signoff.md) drives the scheduler and
+worker report. Keep `observed.json`, the proof log and wrapper exit status.

@@ -5,12 +5,11 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkRef, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
-import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationMcpServer } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
-import { neoPlanRefusal } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
+import { neoPlanRefusal, neoPlanSubject } from '../../../packages/daemon/src/lib/neo/todo-follow-up.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -79,12 +78,15 @@ try {
     title: 'Check the plan',
     message: 'Additional notes',
     todoId: 'plan',
-    checkPlan: true,
+    role: 'check',
     provider: 'anthropic',
     model: 'claude-haiku-5-5',
     effort: 'high',
   };
-  const unmarked = await invokeOperation(registry, 'work.start', startInput, caller);
+  const unmarked = await invokeOperation(registry, 'work.start', startInput, {
+    ...caller,
+    planCheckAttempt: 'unmarked-plan-attempt',
+  });
   observed.unmarked = unmarked;
   assert(unmarked.kind === 'completed' && (unmarked.value as { reason?: string }).reason === 'todo_required', JSON.stringify(unmarked));
   db.prepare("UPDATE neo_todos SET plan=1, approved_at=1, evidence='Synthetic design' WHERE id='plan'").run();
@@ -93,26 +95,26 @@ try {
   assert(empty.kind === 'completed' && (empty.value as { ok: boolean }).ok === false, JSON.stringify(empty));
   store.addTodo('step', 'ask', { title: 'Add expiry', doneWhen: 'Built', check: null, instruction: 'Preserve cache keys', named: null, dependsOn: ['plan'] }, 1);
   const design = 'https://github.com/example/designs/pull/7';
-  db.prepare("UPDATE neo_todos SET check_json = ? WHERE id = 'plan'")
-    .run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [design] } }));
-  const stage = new CodingStageFactsRepository(db);
   const revision = 'a'.repeat(40);
+  const stage = new CodingStageFactsRepository(db);
   stage.observeHead(design, revision, 1);
   if (process.argv.includes('daemon-check')) {
+    db.prepare("UPDATE neo_todos SET check_json = ? WHERE id = 'plan'")
+      .run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [design] } }));
     const ledger = new CodingPrLedgerRepository(db);
     const at = Date.now();
     const [receipt] = await ledger.write('daemonMerge', { kind: 'begin', url: design, head: revision, actor: 'daemon:fixture', at });
     assert(receipt);
     await ledger.write('daemonMerge', { ...receipt, kind: 'finish', commit: 'c'.repeat(40), at });
     neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
-    app.sessionManager.setOperationRegistryProvider(() => createOperationRegistry(registry.entries.map((entry) =>
-      entry.name === 'work.start' ? { ...entry, execute: async (input, caller) => {
-        const result = await entry.execute(input, caller);
-        observed.startResult = result;
-        return result;
-      } } : entry
-    )));
-    await neo.todoRunner.refresh((message, error) => { if (message === 'Plan checker pending') throw new Error(message, { cause: error }); });
+    const subject = neoPlanSubject(store.getTodo('plan')!, [store.getTodo('step')!], revision);
+    const id = crypto.randomUUID();
+    db.prepare("UPDATE neo_todos SET plan_check_json = ? WHERE id = 'plan'").run(JSON.stringify({
+      attempt: { id, n: 1, key: subject, startedAt: at, outcome: null, notes: null, at: null },
+    }));
+    observed.startResult = await invokeOperation(registry, 'work.start', {
+      ...startInput, message: `Read the design head ${revision}.`,
+    }, { ...caller, planCheckAttempt: id });
     const deliveries = new WorkDeliveryInputRepository(db).list('plan');
     const delivery = deliveries.find(({ target }) => target.verb === 'start' && target.planStepIds);
     assert(delivery?.outcome && 'ref' in delivery.outcome, JSON.stringify({ deliveries, start: observed.startResult }));
@@ -154,7 +156,7 @@ try {
     assert(signoff.kind === 'completed', JSON.stringify(signoff));
     const gap = signoff.value as { ok: boolean; reason?: string };
     assert.equal(gap.ok, false);
-    assert.match(gap.reason ?? '', /^plan_check_missing: Wait for the daemon to check the current steps/);
+    assert.equal(gap.reason, 'plan_signoff_is_daemon_owned');
     assert.equal(new WorkDeliveryInputRepository(db).list('plan').length, 1);
     const snapshot = await hub.request<{ humanQueue: { items: { todoId?: string; owner: string }[] } }>(
       'operation.invoke', { name: 'neo.snapshot', input: {} }
@@ -166,6 +168,11 @@ try {
     observed.manualAfterEdit = { refusal: manual.value, gap: gap.reason, receipt: missingAttempt.value, ownerAfterEdit };
     console.log(`PASS: ${deliveries.length} checker start, accepted CLI verdict (exit ${exit}), and refused stale manual start`);
   } else {
+  const companion = 'https://github.com/example/designs/pull/8';
+  const companionHead = 'c'.repeat(40);
+  stage.observeHead(companion, companionHead, 1);
+  db.prepare("UPDATE neo_todos SET check_json = ? WHERE id = 'plan'")
+    .run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [design, companion] } }));
   const start = await invokeOperation(registry, 'work.start', startInput, caller);
   observed.start = start;
   assert(start.kind === 'completed', JSON.stringify(start));
@@ -318,7 +325,7 @@ try {
   observed.card = card;
   assert(card.ok && card.question, JSON.stringify(card));
   const subject = store.getQuestion(card.question.id)?.subject;
-  assert.equal(subject?.revision, revision);
+  assert.equal(subject?.revision, JSON.stringify([revision, companionHead]));
   assert.equal(subject.scope, 'implementation');
   observed.subject = subject;
   const human = { source: 'rpc' as const, principal: 'local', sessionId: owner };
