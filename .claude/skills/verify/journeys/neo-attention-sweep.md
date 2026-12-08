@@ -62,5 +62,10 @@ driver refresh nor sent them from a sweep. On turn-settled, one deferred P2
 round contains both notes. The original receipt and held row point to that
 round, and retrying the original ID yields no duplicate.
 
+After rebinding, a sweep delivers an older level-less note to its original
+session once that session's own busy grace passes. The former session's
+authenticated transcript shows the note without classified rows or scanned
+state from the current Neo session.
+
 This does not show the round being consumed by a model turn, the pack `waiting`
 answer on a real pull request, or status from an external driver.

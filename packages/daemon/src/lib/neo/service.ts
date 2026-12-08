@@ -496,8 +496,8 @@ export class NeoService {
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
       busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',
-      held: (id) =>
-        readHeldNeoNotes(attentionDb, id).map((row) => ({
+      held: (id, legacyOnly) =>
+        readHeldNeoNotes(attentionDb, id, legacyOnly).map((row) => ({
           ...row,
           covered: covered(row.subject),
         })),

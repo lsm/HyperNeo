@@ -81,9 +81,10 @@ type HeldAttention = Pick<
 export const heldNeoVersion = (payload: unknown) =>
   createHash('sha256').update(canonicalJson(payload)).digest('hex');
 
-export function readHeldNeoNotes(db: Database, sessionId: string) {
+export function readHeldNeoNotes(db: Database, sessionId: string, legacyOnly = false) {
   return new JobQueueRepository(db)
     .listActiveByPayload(LANE, { 'to.sessionId': sessionId }, ['pending'])
+    .filter(({ payload }) => !legacyOnly || !payload.neoAttention)
     .map((job) => {
       const { neoAttention, neoProducerReceipt, id, messageUuid, message } =
         job.payload as unknown as MailboxEntry & {

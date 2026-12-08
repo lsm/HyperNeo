@@ -540,6 +540,21 @@ try {
   });
   assert.equal(legacy.holdOnce(formerEntry, legacySubject), true);
   const formerKey = `neo-note:${legacySubject}:former-progress:${formerNeo}`;
+  assert.equal(legacy.hold({
+    ...formerEntry,
+    messageUuid: 'former-leveled-progress',
+    message: { ...formerEntry.message, message: { content: 'Already classified progress.' } },
+  }, undefined, {
+    kind: 'todo.wait_ended', subject: { type: 'todo', id: 'former-todo' },
+    since: clock, level: 2, latestOnly: false,
+  }), true);
+  db.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
+    JSON.stringify({ status: 'processing', messageId: 'former-turn', phase: 'thinking' }), formerNeo
+  );
+  await events.publish('session.updated', { sessionId: root, processingState: { status: 'idle' } });
+  await service.sweepPacks();
+  assert.equal(jobs.submissionReceipt(formerKey, 'v1'), true, 'a busy former recipient keeps its own grace');
+  clock += 31 * 60_000;
   await service.sweepPacks();
   const formerReceipt = jobs.submissionReceipt(formerKey, 'v1');
   assert(typeof formerReceipt === 'string', 'a sweep delivers the pending note to its former Neo session');
@@ -549,11 +564,22 @@ try {
   assert.match(formerBody, /## P2 · Progress/);
   assert(formerBody.includes(formerText));
   assert(!formerBody.includes('## P3'));
+  assert(!formerBody.includes('Already classified progress.'));
   assert(mailbox().every((text) => !text.includes(formerText)));
   assert.equal(legacy.holdOnce(formerEntry, legacySubject), false);
+  app.jobProcessor.start();
+  await waitUntil(
+    () => sdk.getUserSendStatus(formerNeo, formerReceipt) === 'deferred',
+    'the former recipient did not receive its deferred round'
+  );
+  await app.jobProcessor.stop();
+  const formerTranscript = await hub.request<{ messages: { uuid: string; text: string }[] }>(
+    'session.messages.byStatus', { sessionId: formerNeo, status: 'deferred' }
+  );
+  assert.equal(formerTranscript.messages.find(({ uuid }) => uuid === formerReceipt)?.text, formerBody);
   (evidence.checks as unknown[]).push({
     name: 'legacy progress keeps its intended session after rebinding',
-    formerNeo, formerReceipt, formerBody,
+    formerNeo, formerReceipt, formerTranscript,
   });
 
   evidence.passed = true;
