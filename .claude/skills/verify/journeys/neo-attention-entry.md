@@ -18,3 +18,7 @@ round, triggered here by the main session's idle signal.
 Compare the deferred message from the authenticated session messages RPC with
 the rendered round in `neo-attention-entry.json`. The journey closes the
 socket and stops the daemon without a model or browser.
+
+The mixed-priority budget check raises two long progress lines and a P1.
+The first round stays within 4 KiB and shows one progress line. The next turn
+settlement delivers the other line exactly once.

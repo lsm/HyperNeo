@@ -66,6 +66,29 @@ describe('planNeoRound', () => {
     ]);
   });
 
+  test('a full page leaves omitted holds and scanned episodes for the next round', () => {
+    const urgent = held('urgent', 1, { text: '🚀'.repeat(800) });
+    const progress = held('progress', 2, { text: 'Build ready. '.repeat(100) });
+    const condition = scanned('todo.blocked');
+    const first = planNeoRound([progress, urgent], [condition], [], busy, since);
+    expect(Buffer.byteLength(first.message!.text)).toBeLessThanOrEqual(4096);
+    expect(first.message?.text).toContain(urgent.text);
+    expect(first.message?.text).toContain('2 more not shown.');
+    expect(first.consume.map(({ id }) => id)).toEqual(['urgent']);
+    expect(first.told).toEqual([]);
+    const next = planNeoRound([progress], [condition], first.told, idle, since);
+    expect(next.consume.map(({ id }) => id)).toEqual(['progress']);
+    expect(next.told).toEqual([told(condition, 1)]);
+  });
+
+  test('a single oversized line makes progress without breaking a Unicode character', () => {
+    const urgent = held('urgent', 1, { text: `Check this: ${'🚀'.repeat(2000)}` });
+    const plan = planNeoRound([urgent], [], [], busy, since);
+    expect(Buffer.byteLength(plan.message!.text)).toBeLessThanOrEqual(4096);
+    expect(plan.message!.text).toMatch(/Check this: (?:🚀)+… \[truncated\]$/u);
+    expect(plan.consume.map(({ id }) => id)).toEqual(['urgent']);
+  });
+
   test('card coverage is per line, including with a P1 trigger and no outgoing message', () => {
     const covered = held('covered question', 1, { covered: true });
     const supported = held('card wait progress', 2, {
