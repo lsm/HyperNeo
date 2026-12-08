@@ -38,8 +38,10 @@ has resumed processing. Repeating the signal adds no second wake. The helper
 observes one deferred message with its P3 text through the authenticated session
 messages RPC.
 
-With many due steps, the round fits within 4 KiB and reports the overflow.
-Only the visible steps count as told. The next sweep can send omitted steps.
+With many due steps and a held progress note, the round fits within 4 KiB
+and reports the overflow. The sweep emits each visible step as a separate P3
+line and creates no held turn-list summary. Only visible steps count as told.
+The next sweep can send omitted steps.
 An empty sweep prunes inactive step history after 48 hours and retains live
 held steps and records for other kinds.
 
