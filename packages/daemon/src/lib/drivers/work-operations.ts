@@ -185,7 +185,8 @@ export interface WorkVerbDeps {
       todoId: string | null,
       from: string,
       target: WorkTarget,
-      message: string
+      message: string,
+      notice?: boolean
     ): Promise<string>;
     recordOutcome(id: string, target: WorkTarget, outcome: StartResult | SendResult): Promise<void>;
     recordFailure(id: string, error: unknown): Promise<void>;
@@ -560,7 +561,8 @@ const acceptWorkInput = (
         records.length ? null : (input.todoId ?? null),
         from,
         workTarget(input),
-        input.message
+        input.message,
+        'notice' in input ? input.notice : undefined
       )
     : undefined;
 

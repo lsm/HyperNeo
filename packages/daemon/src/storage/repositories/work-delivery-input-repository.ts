@@ -4,7 +4,7 @@ import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 
-type Target = NeoDeliveryTarget | { verb: 'todo'; todoId: string };
+type Target = (NeoDeliveryTarget | { verb: 'todo'; todoId: string }) & { noticeTodoId?: string };
 type Outcome = ReturnType<typeof readDriverOutcome> & { notSent?: true };
 type InputRow = {
   id: string;
@@ -30,6 +30,18 @@ function readInput({ seq: _seq, ...row }: InputRow & { seq: number }) {
   };
 }
 
+function readNoticeTodo(db: Database, ref: WorkRef): string | undefined {
+  const row = db
+    .prepare(`SELECT min(t.id) AS id FROM neo_todo_sessions s
+      JOIN neo_todos t ON t.id = s.todo_id
+      WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
+        AND json_extract(s.ref, '$.daemon') IS ?
+        AND (t.state IN ('todo', 'doing') OR (t.state = 'blocked' AND t.blocked_by IS NOT 'failure'))
+      HAVING count(*) = 1`)
+    .get(ref.adapter, ref.id, ref.daemon ?? null) as { id: string } | null;
+  return row?.id;
+}
+
 export const acceptWorkDeliveryInput = defineDbOp({
   name: 'work.deliveryInput.accept',
   mode: 'write',
@@ -40,17 +52,22 @@ export const acceptWorkDeliveryInput = defineDbOp({
       todoId: string | null;
       originSessionId: string;
       target: Target;
+      notice?: boolean;
       message: string;
       now: number;
     }
   ): void => {
+    const noticeTodoId =
+      input.notice && input.target.verb === 'send'
+        ? readNoticeTodo(db, input.target.ref)
+        : undefined;
     db.prepare(`INSERT INTO work_delivery_inputs
       (id, todo_id, origin_session_id, target, message, accepted_at, deadline_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(
       input.id,
       input.todoId,
       input.originSessionId,
-      JSON.stringify(input.target),
+      JSON.stringify({ ...input.target, noticeTodoId }),
       input.message,
       input.now,
       input.now + 30_000
@@ -87,7 +104,8 @@ export class WorkDeliveryInputRepository {
     originSessionId: string,
     target: Target,
     message: string,
-    now: number
+    now: number,
+    notice?: boolean
   ): Promise<string> {
     const id = crypto.randomUUID();
     await gatewayFor(this.db).run(acceptWorkDeliveryInput, {
@@ -95,6 +113,7 @@ export class WorkDeliveryInputRepository {
       todoId,
       originSessionId,
       target,
+      notice,
       message,
       now,
     });
@@ -105,13 +124,16 @@ export class WorkDeliveryInputRepository {
     return gatewayFor(this.db).run(recordWorkDeliveryOutcome, { id, outcome, now });
   }
 
-  list(scope: string | { adapter: string; id: string; daemon?: string }) {
+  list(scope: string | WorkRef, { includeNotices = false } = {}) {
     const names = (column: 'outcome' | 'target') =>
       `${SELECT} WHERE json_extract(${column}, '$.ref.adapter') = ?1
         AND json_extract(${column}, '$.ref.id') = ?2 AND json_extract(${column}, '$.ref.daemon') IS ?3`;
+    const attributedNotice = includeNotices
+      ? " OR (todo_id IS NULL AND json_extract(target, '$.noticeTodoId') = ?1)"
+      : '';
     const sql =
       typeof scope === 'string'
-        ? `${SELECT} WHERE todo_id = ?1 ORDER BY acceptedAt, seq`
+        ? `${SELECT} WHERE todo_id = ?1${attributedNotice} ORDER BY acceptedAt, seq`
         : `${names('outcome')} UNION ${names('target')} ORDER BY acceptedAt, seq`;
     const params =
       typeof scope === 'string' ? [scope] : [scope.adapter, scope.id, scope.daemon ?? null];
@@ -135,6 +157,7 @@ export class WorkDeliveryInputRepository {
           SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref')), t.finishedAt
             FROM eligible t
             JOIN work_delivery_inputs d ON d.todo_id = t.id
+              OR (d.todo_id IS NULL AND json_extract(d.target, '$.noticeTodoId') = t.id)
             WHERE t.finishedAt IS NULL OR json_extract(d.outcome, '$.notSent') IS NOT TRUE
           UNION ALL
           SELECT s.ref, t.finishedAt FROM eligible t

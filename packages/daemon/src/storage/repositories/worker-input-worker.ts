@@ -18,6 +18,7 @@ import { hyperneoSessionBusy, readHyperneoSession } from '../../lib/drivers/hype
 export type WorkerInput = {
   message: string;
   todoId?: string;
+  notice?: boolean;
   ref?: WorkRef;
   idempotencyKey?: string;
   continuation?: boolean;
@@ -62,6 +63,7 @@ export class WorkerInputJobs {
         todoId: input.todoId ?? null,
         originSessionId: from,
         target: ref ? { verb: 'send', ref } : { verb: 'todo', todoId: input.todoId! },
+        notice: input.notice,
         message: input.message,
         now,
       },

@@ -117,8 +117,8 @@ function fixture(
       queueInput: delivery.accept,
       workInputs: recordTurnIds
         ? {
-            accept: (todoId, from, target, message) =>
-              inputs.accept(todoId, from, target, message, Date.now()),
+            accept: (todoId, from, target, message, notice) =>
+              inputs.accept(todoId, from, target, message, Date.now(), notice),
             recordOutcome: (id, target, value) =>
               inputs.recordOutcome(
                 id,

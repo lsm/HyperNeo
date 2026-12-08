@@ -1103,8 +1103,15 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         }),
     } satisfies WorkVerbDeps['todoWorker'],
     workInputs: {
-      accept: (todoId, from, target, message) =>
-        new WorkDeliveryInputRepository(db()).accept(todoId, from, target, message, Date.now()),
+      accept: (todoId, from, target, message, notice) =>
+        new WorkDeliveryInputRepository(db()).accept(
+          todoId,
+          from,
+          target,
+          message,
+          Date.now(),
+          notice
+        ),
       recordOutcome: (id, target, outcome) =>
         new WorkDeliveryInputRepository(db()).recordOutcome(
           id,
