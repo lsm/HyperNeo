@@ -18,7 +18,8 @@ import { invokeOperation } from '../operations/invoke.ts';
 import type { OperationRegistry } from '../operations/registry.ts';
 import { hyperneoWorkStatus } from '../drivers/hyperneo-adapter.ts';
 import { neoSessionStatus } from '../neo/session-status.ts';
-import { SCHEDULED_WAKE_ATTENTION, type NeoAttentionEvent } from '../neo/attention/decide.ts';
+import { SCHEDULED_WAKE_ATTENTION } from '../neo/attention/decide.ts';
+import type { AttendSessionAttention } from '../neo/attention/tell.ts';
 import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
 import type { ScheduleWakeUpdate } from './session-schedules.ts';
 import type { ScheduleTargetStatus } from './session-schedule-fire.ts';
@@ -31,15 +32,10 @@ const accepted = (evidence: WorkInputEvidence | undefined, receipt: WorkInputRec
   evidence.receipt.inputId === receipt.inputId &&
   (evidence.state === 'observed' || evidence.transcriptState === 'accepted');
 
-export type AttendScheduledWake = (
-  sessionId: string,
-  event: NeoAttentionEvent
-) => Promise<boolean | 'target_gone'>;
-
 export function createScheduleDelivery(
   db: Database,
   registry: () => OperationRegistry,
-  attendScheduledWake?: AttendScheduledWake
+  attendScheduledWake?: AttendSessionAttention
 ) {
   const caller = { source: 'internal' as const, role: 'neo' as const };
   const call = async (name: string, input: unknown, waitProbe?: WaitProbeOccurrence) => {

@@ -6,6 +6,7 @@ import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { createMailboxExpireHandler } from '../job-handlers/mailbox-expire.handler.ts';
 import { MAILBOX_EXPIRE_FIRE } from '../job-queue-constants.ts';
+import type { AttendSessionAttention } from '../neo/attention/tell.ts';
 import type { SessionManager } from '../session-manager.ts';
 import {
   createMailboxDeferredReplayScheduler,
@@ -14,6 +15,8 @@ import {
 } from './deferred-replay-scheduler.ts';
 import { createMailboxDeliveryHandler, type MailboxDeliveryDeps } from './delivery.ts';
 import { MAILBOX_LANE } from './enqueue.ts';
+import type { MailboxEntry } from './entry.ts';
+import { decodeUlidTimestamp } from './ulid.ts';
 import {
   createMailboxDeadHandler,
   materializeMailboxFailure,
@@ -35,6 +38,7 @@ interface MailboxRegistrationDeps {
   getSession: MailboxDeliveryDeps['getSession'];
   isSessionArchived: MailboxDeliveryDeps['isSessionArchived'];
   captureAdmission?: MailboxDeliveryDeps['captureAdmission'];
+  attendSessionAttention: AttendSessionAttention;
   logError: (message: string) => void;
 }
 
@@ -83,6 +87,45 @@ function registerExpiration(deps: MailboxRegistrationDeps, failure: MailboxFailu
   );
 }
 
+async function prepareMailboxEntry(
+  deps: MailboxRegistrationDeps,
+  entry: MailboxEntry,
+  jobId: string
+): Promise<MailboxEntry | null> {
+  if (
+    entry.to.kind !== 'session' ||
+    new NeoRepository(deps.db.getDatabase()).getBindingBySession(entry.to.sessionId)?.kind !== 'neo'
+  )
+    return entry;
+
+  const {
+    neoAttentionKind: kind,
+    message: { content },
+  } = entry.message;
+  if (kind && typeof content === 'string') {
+    const sessionId = entry.to.sessionId;
+    const attended = await deps.attendSessionAttention(sessionId, {
+      kind,
+      subject: { type: 'mailbox', id: entry.id },
+      since: decodeUlidTimestamp(entry.id),
+      targetSessionId: sessionId,
+      facts: { text: content },
+    });
+    if (attended === true) return null;
+  }
+
+  return deps.db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue, {
+    prepare: [
+      entry,
+      jobId,
+      entry.origin === 'chat' ||
+        !!entry.message.workerReportKind ||
+        !!entry.message.neoWakeEvent ||
+        !!kind,
+    ],
+  });
+}
+
 function registerDelivery(
   deps: MailboxRegistrationDeps,
   scheduler: MailboxDeferredReplayScheduler,
@@ -94,20 +137,7 @@ function registerDelivery(
       jobQueue: deps.jobQueue,
       db: deps.db.getDatabase(),
       sdkMessageRepo: deps.db.getSDKMessageRepo(),
-      prepareEntry: async (entry, jobId) =>
-        entry.to.kind === 'session' &&
-        new NeoRepository(deps.db.getDatabase()).getBindingBySession(entry.to.sessionId)?.kind ===
-          'neo'
-          ? deps.db.getSDKMessageRepo().runWrite(sdkNeoWakeQueue, {
-              prepare: [
-                entry,
-                jobId,
-                entry.origin === 'chat' ||
-                  !!entry.message.workerReportKind ||
-                  !!entry.message.neoWakeEvent,
-              ],
-            })
-          : entry,
+      prepareEntry: (entry, jobId) => prepareMailboxEntry(deps, entry, jobId),
       getSession: deps.getSession,
       captureAdmission: deps.captureAdmission,
       isSessionArchived: deps.isSessionArchived,

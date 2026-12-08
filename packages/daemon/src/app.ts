@@ -1687,6 +1687,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       );
     registerMailboxJobs({
       jobQueue,
+      attendSessionAttention: rpcHandlers.attendSessionAttention,
       jobProcessor,
       mailboxExpireProcessor,
       db,
@@ -1822,7 +1823,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         ...createScheduleDelivery(
           db,
           () => sessionManager.getOperationRegistry(),
-          rpcHandlers.attendScheduledWake
+          rpcHandlers.attendSessionAttention
         ),
       })
     );

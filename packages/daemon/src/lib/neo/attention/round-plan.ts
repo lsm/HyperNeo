@@ -1,5 +1,6 @@
 import { neoDerivedId } from '../derived-id.ts';
 import type { MessageContent } from '@hyperneo/shared';
+import { WORK_HANDOFF_ATTENTION } from '../../mailbox/entry.ts';
 import { coveredNeoAttention } from './coverage.ts';
 import type { NeoAttentionEvent, NeoAttentionKind, NeoAttentionLevel } from './decide.ts';
 import { NEO_TURN_LIST_BUDGET, NEO_TURN_REPEAT } from './turn-list.ts';
@@ -81,6 +82,7 @@ function dueAt(item: ScannedNeoAttention, previous: NeoRoundTold | undefined): n
 const absolute = (time: number) => new Date(time).toISOString();
 
 const ROUND_HEADING = '# Neo attention round';
+const HANDOFF_PREVIEW_BYTES = 512;
 const levelHeading = (level: Level) => `## P${level} · ${LEVEL_NAMES[level]}`;
 const bytes = (value: string) => Buffer.byteLength(value);
 const overflow = (remaining: number) => `\n\n${remaining} more not shown.`;
@@ -121,7 +123,12 @@ function renderNeoRound(lines: readonly RoundLine[]) {
     const heading = newLevel ? `\n\n${levelHeading(line.level)}` : '';
     const group =
       newLevel || key !== previousSubject ? `\n\n### ${line.subject.type} ${line.subject.id}` : '';
-    const block = `${heading}${group}\n${renderRoundLine(line)}`;
+    const handoffDetails =
+      line.kind === WORK_HANDOFF_ATTENTION && bytes(line.text) > HANDOFF_PREVIEW_BYTES;
+    const preview = handoffDetails
+      ? { ...line, text: clipRoundLine(line.text, HANDOFF_PREVIEW_BYTES) }
+      : line;
+    const block = `${heading}${group}\n${renderRoundLine(preview)}`;
     const remaining = ordered.length - index - 1;
     const limit = NEO_TURN_LIST_BUDGET - used - (remaining ? bytes(overflow(remaining)) : 0);
     if (bytes(block) > limit && shown.size) break;
@@ -129,10 +136,10 @@ function renderNeoRound(lines: readonly RoundLine[]) {
     const visible = clipped ? clipRoundLine(block, limit) : block;
     text += visible;
     used += bytes(visible);
-    const completeReport = clipped && line.workerReport;
-    if (completeReport || line.details?.length) {
+    const fullText = handoffDetails || (clipped && line.workerReport);
+    if (fullText || line.details?.length) {
       content.push({ type: 'text', text: text.slice(offset) });
-      if (completeReport) content.push({ type: 'text', text: line.text });
+      if (fullText) content.push({ type: 'text', text: line.text });
       if (line.details) content.push(...line.details);
       offset = text.length;
     }

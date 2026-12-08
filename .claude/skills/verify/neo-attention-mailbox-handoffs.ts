@@ -70,7 +70,9 @@ const messages = (sessionId: string, status: string) =>
     status,
   });
 const matches = async (sessionId: string, text: string) => {
-  const pages = await Promise.all(['deferred', 'enqueued'].map((status) => messages(sessionId, status)));
+  const pages = await Promise.all(
+    ['deferred', 'enqueued'].map((status) => messages(sessionId, status))
+  );
   return pages.flatMap((page) => page.messages.filter((message) => message.text.includes(text)));
 };
 
@@ -80,61 +82,92 @@ try {
   await expiry.stop();
   await transport.initialize();
   const create = async () =>
-    (await hub.request<{ sessionId: string }>('session.create', {
-      workspacePath: join(run, 'workspace'),
-      config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
-    })).sessionId;
+    (
+      await hub.request<{ sessionId: string }>('session.create', {
+        workspacePath: join(run, 'workspace'),
+        config: {
+          provider: 'anthropic',
+          model: 'sonnet',
+          thinkingLevel: 'off',
+          queryMode: 'manual',
+        },
+      })
+    ).sessionId;
   const neo = await create();
   const worker = await create();
   const plain = await create();
   new NeoRepository(raw).reserveBinding({ sessionId: neo, kind: 'neo', projectId: null });
-  raw.prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(
-    JSON.stringify({ status: 'processing', messageId: 'synthetic-turn', phase: 'thinking' }),
-    neo
-  );
+  raw
+    .prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
+    .run(
+      JSON.stringify({ status: 'processing', messageId: 'synthetic-turn', phase: 'thinking' }),
+      neo
+    );
   const handoff = `Synthetic work handoff ${'x'.repeat(4200)} end of handoff`;
-  const send = (sessionId: string, message: string) =>
+  const send = (sessionId: string, message: string, human = false) =>
     hub.request<{ ok: boolean; value: { receipt: { inputId: string } } }>('operation.invoke', {
       name: 'work.send',
-      input: { ref: { adapter: 'hyperneo', id: sessionId }, message, from: renderAddress({ kind: 'session', sessionId: worker }) },
+      input: {
+        ref: { adapter: 'hyperneo', id: sessionId },
+        message,
+        ...(!human && { from: renderAddress({ kind: 'session', sessionId: worker }) }),
+      },
     });
   const sent = await send(neo, handoff);
   assert.equal(sent.ok, true, JSON.stringify(sent));
   const inputId = sent.value.receipt.inputId;
   await waitFor(
-    () => jobs.getLatestByPayload('mailbox', { messageUuid: inputId })?.status === 'completed' || undefined,
+    () =>
+      jobs.getLatestByPayload('mailbox', { messageUuid: inputId })?.status === 'completed' ||
+      undefined,
     'work.send left an unfinished mailbox job'
   );
-  assert.deepEqual(await matches(neo, 'Synthetic work handoff'), [], 'busy Neo got a standalone handoff');
+  assert.deepEqual(
+    await matches(neo, 'Synthetic work handoff'),
+    [],
+    'busy Neo got a standalone handoff'
+  );
   const direct = await send(plain, 'Ordinary work handoff');
   assert.equal(direct.ok, true, JSON.stringify(direct));
-  evidence.plain = await waitFor(async () => (await matches(plain, 'Ordinary work handoff'))[0], 'ordinary work handoff did not arrive');
+  evidence.plain = await waitFor(
+    async () => (await matches(plain, 'Ordinary work handoff'))[0],
+    'ordinary work handoff did not arrive'
+  );
 
+  const expiredInput = (messageUuid: string, runAt: number) =>
+    jobs.enqueue({
+      queue: 'mailbox',
+      runAt,
+      payload: {
+        id: createUlid(Date.now() - 120_000),
+        to: { kind: 'session', sessionId: worker },
+        origin: renderAddress({ kind: 'session', sessionId: neo }),
+        messageUuid,
+        message: {
+          type: 'user',
+          message: { content: 'Expired synthetic input' },
+          parent_tool_use_id: null,
+        },
+        status: 'enqueued',
+        deliveryMode: 'immediate',
+        policy: { ttlMs: 60_000, maxAttempts: 5, priority: 0 },
+      },
+    });
+  const failure = (messageUuid: string) =>
+    waitFor(async () => {
+      const status = await hub.request<{ status: string }>('operation.invoke', {
+        name: 'message.status',
+        input: { sessionId: worker, messageId: messageUuid },
+      });
+      return status.status === 'failed' ? status : undefined;
+    }, 'expired message did not fail');
   const messageUuid = 'synthetic-expired-message';
-  const expired = jobs.enqueue({
-    queue: 'mailbox',
-    runAt: Date.now() + 60_000,
-    payload: {
-      id: createUlid(Date.now() - 120_000),
-      to: { kind: 'session', sessionId: worker },
-      origin: renderAddress({ kind: 'session', sessionId: neo }),
-      messageUuid,
-      message: { type: 'user', message: { content: 'Expired synthetic input' }, parent_tool_use_id: null },
-      status: 'enqueued',
-      deliveryMode: 'immediate',
-      policy: { ttlMs: 60_000, maxAttempts: 5, priority: 0 },
-    },
-  });
+  const expired = expiredInput(messageUuid, Date.now() + 60_000);
   const [sweep] = jobs.listJobs({ queue: 'mailbox.expire', status: 'pending', limit: 1 });
   assert(sweep);
   raw.prepare('UPDATE job_queue SET run_at = 0 WHERE id = ?').run(sweep.id);
   assert.equal(await expiry.tick(), 1);
-  evidence.expired = await waitFor(async () => {
-    const status = await hub.request<{ status: string }>('operation.invoke', {
-      name: 'message.status', input: { sessionId: worker, messageId: messageUuid },
-    });
-    return status.status === 'failed' ? status : undefined;
-  }, 'expired message did not fail');
+  evidence.expired = await failure(messageUuid);
   assert.equal(jobs.getJob(expired.id)?.status, 'dead');
 
   const seen = await waitFor(async () => {
@@ -147,6 +180,27 @@ try {
   assert.match(seen[0].text, /## P2/);
   assert(seen[0].text.includes(handoff), 'the full handoff did not reach Neo');
   assert.deepEqual(await matches(neo, 'Synthetic work handoff'), seen);
+
+  const deadUuid = 'synthetic-dead-letter';
+  const dead = expiredInput(deadUuid, Date.now());
+  evidence.dead = await failure(deadUuid);
+  assert.equal(jobs.getJob(dead.id)?.status, 'dead');
+  const deadNotices = await waitFor(async () => {
+    const rows = await matches(neo, deadUuid);
+    return rows.length ? rows : undefined;
+  }, 'the delivery dead-letter notice never reached busy Neo');
+  assert.equal(deadNotices.length, 1);
+  assert.match(deadNotices[0].text, /## P1/);
+  evidence.deadNotices = deadNotices;
+
+  const human = await send(neo, 'Direct human handoff', true);
+  assert.equal(human.ok, true, JSON.stringify(human));
+  const humanInput = await waitFor(
+    async () => (await matches(neo, 'Direct human handoff'))[0],
+    'direct human handoff did not arrive'
+  );
+  assert.equal(humanInput.text, 'Direct human handoff');
+  evidence.human = humanInput;
 } finally {
   evidence.held = jobs.listJobs({ queue: 'neo_notes', limit: 20 }).map(({ payload, status }) => ({
     kind: (payload.neoAttention as { kind?: string } | undefined)?.kind ?? null,
@@ -158,3 +212,4 @@ try {
   writeFileSync(join(run, 'evidence/mailbox-handoffs.json'), JSON.stringify(evidence, null, 2));
 }
 console.log('one P1 expiry notice and one full P2 handoff reached busy Neo together');
+console.log('one P1 dead-letter notice and one standalone human handoff reached Neo');
