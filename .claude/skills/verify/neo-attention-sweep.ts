@@ -6,6 +6,8 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages/daemon/src/lib/internal-event-bus.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
+import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
@@ -423,6 +425,33 @@ try {
   assert.equal(escalated.length, 1, 'two tells and a day open a single human card');
   assert(escalated[0]!.text.includes(new Date(restartedAt + 4 * HOUR).toISOString()));
   (evidence.checks as unknown[]).push({ name: 'stalled todo round and four-hour ladder', firstStall, lastStall, newStall, card: escalated[0]!.text });
+
+  const legacyId = 'legacy-progress';
+  const legacySubject = 'ask.idle:synthetic-upgrade';
+  const legacyText = 'An upgrade must preserve this queued progress note.';
+  const legacyEntry = createMailboxEntry({
+    to: { kind: 'session', sessionId: root },
+    origin: 'session:synthetic-worker',
+    messageUuid: legacyId,
+    message: { type: 'user', parent_tool_use_id: null, message: { content: legacyText } },
+  });
+  const legacy = new NeoWakeQueueRepository(db);
+  assert.equal(legacy.holdOnce(legacyEntry, legacySubject), true);
+  const legacyKey = `neo-note:${legacySubject}:${legacyId}:${root}`;
+  const jobs = app.db.getJobQueueRepo();
+  assert.equal(jobs.submissionReceipt(legacyKey, 'v1'), true);
+  const beforeUpgrade = mailbox().length;
+  await service.sweepPacks();
+  const adopted = mailbox().slice(beforeUpgrade).filter((text) => text.includes(legacyText));
+  assert.equal(adopted.length, 1, 'the round adopts pending level-less progress');
+  assert.match(adopted[0]!, /## P2 · Progress/);
+  assert(adopted[0]!.includes(legacyId));
+  const batchUuid = jobs.submissionReceipt<string>(legacyKey, 'v1');
+  assert.equal(typeof batchUuid, 'string', 'the original receipt points to the adopted round');
+  assert.equal(legacy.holdOnce(legacyEntry, legacySubject), false);
+  await service.sweepPacks();
+  assert.equal(mailbox().slice(beforeUpgrade).filter((text) => text.includes(legacyText)).length, 1);
+  (evidence.checks as unknown[]).push({ name: 'level-less upgrade receipt', legacyId, batchUuid, adopted });
 
   evidence.passed = true;
   console.log(`PASS: ${(evidence.checks as unknown[]).length} sweep scenarios`);
