@@ -438,7 +438,21 @@ export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJud
     judgement.completesStandalonePlan
   )
     return {};
-  return facts ? { reason: neoPlanRefusal(facts) } : {};
+  if (!facts) return {};
+  const reason = neoPlanRefusal(facts);
+  if (
+    reason &&
+    facts.managed &&
+    facts.subject &&
+    judgement.state === 'done' &&
+    judgement.completesStandalonePlan
+  )
+    return {
+      reason:
+        'plan_merged_without_signoff: The design merged before this revision was signed. Start a new plan for the remaining work.',
+      failed: true as const,
+    };
+  return { reason };
 }
 
 type PlanFactPacks = readonly { todos?: Pick<NeoTodoPack, 'planFacts'> }[];

@@ -116,7 +116,7 @@ export function codingMergeCardPolicy(
     CodingTodoPrRepository,
     'mergeCardReceipts' | 'hasMergeCardTracking' | 'stageFacts'
   > &
-    Partial<Pick<CodingTodoPrRepository, 'planUrls' | 'plansForPr'>>,
+    Partial<Pick<CodingTodoPrRepository, 'planUrls' | 'plansForPr' | 'planPrMerged'>>,
   request: NeoCardPolicyRequest
 ): NeoCardPolicyDecision | null {
   if (request.kind === 'planSignoff') {
@@ -172,7 +172,9 @@ export function codingMergeCardPolicy(
   if (current && fullHead.test(current) && current !== identity.head) return superseded;
   if (question.cause !== NEO_PLAN_SIGNOFF && tracking.plansForPr?.(identity.url).length)
     return { ...reject('plan_signoff_is_daemon_owned'), retire: true };
-  if (request.kind === 'sweep' || question.cause === NEO_PLAN_SIGNOFF) return null;
+  if (question.cause === NEO_PLAN_SIGNOFF)
+    return tracking.planPrMerged?.(identity.url, question.todoId) ? superseded : null;
+  if (request.kind === 'sweep') return null;
   const scope = uniqueScope(tracking.mergeCardReceipts(identity.url, identity.head));
   if (scope.kind === 'reject') return scope;
   return scope.askId === question.askId

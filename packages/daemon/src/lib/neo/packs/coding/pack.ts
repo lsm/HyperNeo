@@ -123,7 +123,12 @@ export function createCodingPack(deps: {
       const plans = deps.todoPrs.plansForPr(codingPrKey(url) ?? url);
       if (!plans.length) return undefined;
       const store = new NeoMatterRepository(deps.database());
-      return plans.every((todo) => store.planConsent(todo, revision));
+      const active = plans.filter(
+        (todo) => todo.blockedBy !== 'failure' && store.getCheckable(todo.id)
+      );
+      return active.length
+        ? active.every((todo) => store.planConsent(todo, revision))
+        : 'withdrawn';
     }
   );
   const refreshThreads = createCodingReviewThreadReader(deps.database);

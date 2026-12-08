@@ -20,3 +20,8 @@ check replaces the one recorded on the card during merge.
 
 Keep the proof log, JSON receipt and wrapper exit status. The receipt must show
 the isolated listener closed after cleanup.
+
+Run the two hold cases through the same helper by using `plan-premature-merge`
+and `plan-withdrawn` instead of `plan-signoff`. A design that merges outside
+the sign-off flow fails the plan, retires its card and starts no work. Withdrawing
+a plan keeps the pull request held and emits one notice explaining the hold.

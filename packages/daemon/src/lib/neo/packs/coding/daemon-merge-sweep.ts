@@ -84,7 +84,7 @@ export function createCodingDaemonMergeSweep(
   events: CodingPrEventRepository,
   delivery: Pick<CodingSweepDeps, 'tell' | 'human'> & { attend: CodingAttend },
   spawn: SpawnFn = spawnProcess,
-  planConsent?: (url: string, head: string) => boolean | undefined
+  planConsent?: (url: string, head: string) => boolean | 'withdrawn' | undefined
 ) {
   const actor = 'daemon:coding-sweep';
   let holdRevision = 0;
@@ -200,13 +200,14 @@ export function createCodingDaemonMergeSweep(
       await record({ ...receipt, kind: 'void', at: receipt.startedAt });
     }
   };
-  const withConsent = (observed: Observed): Observed =>
-    observed.facts.ok && planConsent
-      ? {
-          ...observed,
-          facts: { ...observed.facts, planConsent: planConsent(observed.url, observed.facts.head) },
-        }
-      : observed;
+  const withConsent = (observed: Observed): Observed => {
+    if (!observed.facts.ok || !planConsent) return observed;
+    const consent = planConsent(observed.url, observed.facts.head);
+    return {
+      ...observed,
+      facts: { ...observed.facts, planConsent: consent === 'withdrawn' ? false : consent },
+    };
+  };
   const merge = (superpipe({})('coding.sweep-daemon-merge') as PipelineAPI)
     .input(['observed', 'now'])
     .pipe(
@@ -302,6 +303,13 @@ export function createCodingDaemonMergeSweep(
         const { repo, number, head, state, stateSince } = row;
         const { policy, health } = await ledger.pollContextCurrent(repo);
         const url = prUrl(row);
+        if (planConsent?.(url, head) === 'withdrawn')
+          await attend(
+            'coding.plan_consent_unavailable',
+            { url, head },
+            0,
+            `${url} is held because it has no active plan that can be signed. Close the pull request or track it with an active plan.`
+          );
         const reviewHolds = await new CodingAssignmentsRepository(database())
           .reviewHoldsCurrent(url, head)
           .catch(() => []);
@@ -420,8 +428,9 @@ export function createCodingDaemonMergeSweep(
       }
       if (!facts.get(candidate.url)!.ok) continue;
       const current = facts.get(candidate.url)!;
+      const consent = planConsent?.(candidate.url, candidate.head);
       if (
-        planConsent?.(candidate.url, candidate.head) !== false &&
+        (consent === undefined || consent === true) &&
         decideCodingHumanHandoff(current, candidate.policy, candidate.head) === true
       ) {
         const pr = parsePrUrl(candidate.url)!;

@@ -1659,6 +1659,8 @@ export class NeoMatterRepository {
       const family = this.listFamilyTodos(current.askId);
       if (current.subject) {
         if (by !== 'button') return 'button_required: the human must use the card button.';
+        const plan = current.todoId && this.getCheckable(current.todoId);
+        if (!plan || plan.blockedBy === 'failure') return 'question_closed: the plan ended.';
         if (this.prunePlanSignoff(current, now)) return 'question_closed: the plan changed.';
       }
       const effects = [

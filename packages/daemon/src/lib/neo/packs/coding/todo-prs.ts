@@ -312,6 +312,14 @@ export class CodingTodoPrRepository {
     );
   }
 
+  planPrMerged(url: string, todoId?: string | null): boolean {
+    return (
+      !!new CodingPrLedgerRepository(this.db).mergedHead(url) ||
+      (!!todoId &&
+        this.prs(todoId).some((pr) => codingPrKey(pr.url) === url && pr.state === 'MERGED'))
+    );
+  }
+
   planRevision(todo: NeoTodo): string | null {
     if (todo.check?.kind !== 'pr_merged') return '';
     const urls = this.planUrls(todo).toSorted();

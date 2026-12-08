@@ -32,7 +32,9 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 
 const crossModel = process.argv.includes('cross-model');
 const planSignoff = process.argv.includes('plan-signoff');
-const planBreakdown = planSignoff || process.argv.includes('plan-breakdown');
+const prematureMerge = process.argv.includes('plan-premature-merge');
+const withdrawnPlan = process.argv.includes('plan-withdrawn');
+const planBreakdown = planSignoff || prematureMerge || withdrawnPlan || process.argv.includes('plan-breakdown');
 const planCheck = process.argv.includes('plan-check');
 const cancelReview = process.argv.includes('bot-review-cancel');
 const botReviewRepro = process.argv.includes('bot-review-repro') || cancelReview;
@@ -379,6 +381,34 @@ try{
    )).entry.todos;
    assert.deepEqual((await read()).map(({ id }) => id), ['breakdown-plan']);
    assert.deepEqual(starts, []);
+   if (prematureMerge || withdrawnPlan) {
+     if (prematureMerge) {
+       const card = neo.todos.listQuestions('breakdown-ask').find(({ state }) => state === 'open');
+       assert(card);
+       publish({ pr: { ...pr, state: 'MERGED', mergeCommit: { oid: 'c'.repeat(40) } } });
+       await refresh();
+       const plan = (await read())[0];
+       assert.equal(plan.blockedBy, 'failure', JSON.stringify(plan));
+       assert.match(plan.blockedReason ?? '', /^plan_merged_without_signoff/);
+       assert.equal(neo.todos.getQuestion(card.id)?.state, 'retired');
+       const answer = await rpc('neo.question.answer', { questionId: card.id, answer: 'Sign' });
+       assert.equal(answer.ok, false);
+       assert.deepEqual(starts, []);
+       evidence.prematureMerge = { plan, answer };
+     } else {
+       const withdrawal = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.todo.remove', {
+         todoId: 'breakdown-plan', reason: 'The design was withdrawn.',
+       }, { source: 'mcp', role: 'neo', sessionId: root });
+       assert(withdrawal.kind === 'completed' && withdrawal.value.ok, JSON.stringify(withdrawal));
+       await runSweep();
+       await runSweep();
+       assert.equal(mergeCalls().length, 0);
+       const notice = notices.filter((text) => text.includes('no active plan that can be signed'));
+       assert.equal(notice.length, 1, JSON.stringify(notices));
+       evidence.withdrawn = notice;
+     }
+     evidence.verified = true;
+   } else {
    if (planSignoff) {
      const designCard = neo.todos.listQuestions('breakdown-ask').find(({ state }) => state === 'open');
      assert(designCard?.subject?.scope === 'design', JSON.stringify(designCard));
@@ -570,6 +600,7 @@ try{
    }
    evidence.breakdown = { starts, stops, invalid, outside, raced, stale, duplicate, receipt, cliExit, placedRepo, build, verify, oldListenerClosed: closed, restarted: true };
    evidence.verified = true;
+   }
  } else if (process.argv.includes('label-invalidation-race')) {
    rejectSignoff = false;
    publish({ labelRace: true });
