@@ -8,6 +8,6 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-w
 
 The proof reads the same synthetic accounts through local WebSocket RPC and
 Neo MCP. It checks failed and removed todos, usage from two workers, absent
-pack facts, interval bounds and per-adapter attribution. Unattributed turns
+pack facts, saved coding measurements, interval bounds and per-adapter attribution. Unattributed turns
 affect completeness only for todos that reached their worker. The wrapper
 stops the daemon and retains the result JSON and exit log outside the run.

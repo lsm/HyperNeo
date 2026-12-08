@@ -188,6 +188,7 @@ import {
   recordNeoSessionMessage,
   sentDuringTurn,
 } from '../repositories/neo-session-message-repository.ts';
+import { todoAccountReads } from '../repositories/neo-todo-account-worker.ts';
 import { recordWorkTurns } from '../repositories/work-turn-repository.ts';
 import {
   acceptWorkDeliveryInput,
@@ -436,6 +437,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     recordWorkDeliveryOutcome,
     retargetWorkDeliveryInput,
     recordWorkTurns,
+    todoAccountReads,
     jobEnqueueWrites,
     enqueueMailboxAdmission,
     cancelRateLimitDelivery,

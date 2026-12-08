@@ -57,10 +57,22 @@ try {
   const since = Date.now();
   const until = since + 100;
   const draft = { title: 'Synthetic', doneWhen: 'Done', check: null, instruction: null, named: { workKind: 'investigate' } };
-  for (const [id, state, finishedAt] of [['both', 'failed', since], ['gap', 'removed', since + 1], ['later', 'done', until]] as const) {
+  for (const [id, state, finishedAt] of [['both', 'blocked', since], ['gap', 'removed', since + 1], ['later', 'done', until]] as const) {
     const todo = store.addTodo(id, matter.id, draft, since - 500);
-    store.updateTodo(todo, { state, finishedAt }, finishedAt);
+    store.updateTodo(todo, state === 'blocked' ? { state, blockedBy: 'failure' } : { state, finishedAt }, finishedAt);
   }
+  const size = { files: 2, lines: 17, testLines: 8 };
+  const prUrl = 'https://github.com/fixture/work/pull/12';
+  const coding = store.addTodo('coding', matter.id, {
+    ...draft,
+    named: { workKind: 'coding.write' },
+    estimate: { ...size, by: 'design' },
+    check: { pack: 'coding', kind: 'pr_merged', params: { urls: [prUrl] } },
+  }, since - 500);
+  store.updateTodo(coding, { state: 'done', finishedAt: since + 2 }, since + 2);
+  db.prepare(`INSERT INTO pack_coding_pr_measurements
+    (repo, number, head, changes_requested, failing, merged, observed, size_json)
+    VALUES ('fixture/work', 12, 'head', 1, 0, 1, 1, ?)`).run(JSON.stringify(size));
   const codex = { adapter: 'codex-desktop', id: 'first' } as const;
   const claude = { adapter: 'claude-code', id: 'second' } as const;
   const adopted = { adapter: 'codex-desktop', id: 'adopted' } as const;
@@ -71,6 +83,11 @@ try {
   }
   db.prepare('INSERT INTO work_adoptions (todo_id, adapter, id, at) VALUES (?, ?, ?, ?)')
     .run('gap', adopted.adapter, adopted.id, since);
+  db.prepare(`INSERT INTO work_delivery_inputs
+    (id, todo_id, origin_session_id, target, message, accepted_at, deadline_at, outcome)
+    VALUES ('gap-send', 'gap', ?, ?, 'synthetic', ?, ?, ?)`)
+    .run(sessionId, JSON.stringify({ verb: 'send', ref: adopted }), since, until,
+      JSON.stringify({ ref: adopted, receipt: { inputId: 'adopted-attributed' } }));
   const turns = new WorkTurnRepository(db);
   const record = (ref: WorkRef, id: string, endedAt: number, usage?: WorkTurnFact['usage']) =>
     turns.record(ref, [{
@@ -84,6 +101,7 @@ try {
   };
   await record(codex, 'earlier-attributed', since - 1, usage);
   await record(claude, 'second-attributed', since + 1, usage);
+  await record(adopted, 'adopted-attributed', since + 1, usage);
   await record(adopted, 'unassigned', since + 2);
   await record(unrelated, 'unrelated', since + 3);
   await record(unrelated, 'outside-window', until);
@@ -99,20 +117,27 @@ try {
   assert.deepEqual(rpc.rows.map(({ todoId, state, usageComplete }) => ({ todoId, state, usageComplete })), [
     { todoId: 'both', state: 'failed', usageComplete: true },
     { todoId: 'gap', state: 'removed', usageComplete: false },
+    { todoId: 'coding', state: 'done', usageComplete: false },
   ]);
   assert.deepEqual(rpc.rows[0]!.turns.map(({ id, usage: turnUsage }) => ({ id, usage: turnUsage })), [
     { id: 'earlier-attributed', usage },
     { id: 'second-attributed', usage },
   ]);
+  assert.deepEqual(rpc.rows[1]!.turns.map(({ id, usage: turnUsage }) => ({ id, usage: turnUsage })), [
+    { id: 'adopted-attributed', usage },
+  ]);
   assert.equal(rpc.rows[0]!.size, undefined);
   assert.equal(rpc.rows[0]!.rework, undefined);
+  assert.deepEqual(rpc.rows[2]!.size, size);
+  assert.deepEqual(rpc.rows[2]!.rework, { changes_requested: 1, failing: 0 });
   assert.deepEqual(rpc.unattributedByAdapter, {
     'claude-code': { total: 2, withoutTodo: 1, share: 0.5 },
-    'codex-desktop': { total: 1, withoutTodo: 1, share: 1 },
+    'codex-desktop': { total: 2, withoutTodo: 1, share: 0.5 },
   });
   const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId, role: 'neo' }));
   const reply = await mcp({ name, input });
   assert.deepEqual(JSON.parse(reply.content[0].text), rpc);
+  mkdirSync(join(run, 'evidence'), { recursive: true });
   writeFileSync(join(run, 'evidence/todo-work-accounts.json'), JSON.stringify(rpc, null, 2));
   console.log(`PASS work accounts through RPC and Neo MCP: ${rpc.rows.length} accounts, ${Object.keys(rpc.unattributedByAdapter).length} adapters`);
 } finally {
