@@ -839,7 +839,7 @@ function admitStartWorkspace(
       input.createFolder ||
       input.inPlace ||
       input.prepareFolder ||
-      input.role === 'check')
+      input.planStepIds)
   )
     return {
       reason: reject('unsupported', 'Exclusive work needs a new local HyperNeo worktree.', true),
@@ -1580,9 +1580,10 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
   .pipe(
     (input: StartInput, caller: OperationCaller, deps: WorkVerbDeps) =>
       input.role === 'check'
-        ? (deps.preparePlanCheck?.(input, caller) ?? {
-            reason: reject('unsupported', 'Plan checks are unavailable.', true),
-          })
+        ? (deps.preparePlanCheck?.(input, caller) ??
+          (caller.planCheckAttempt
+            ? { reason: reject('unsupported', 'Plan checks are unavailable.', true) }
+            : { value: input }))
         : { value: input },
     ['outcome', 'caller', 'deps'],
     'result:outcome'
@@ -1628,7 +1629,7 @@ const runStartWork = (superpipe({})('work.start') as PipelineAPI)
     ) =>
       recordThrownWork(
         async () =>
-          (input.role === 'check' || desktop || input.exclusiveWorkspace
+          (input.planStepIds || desktop || input.exclusiveWorkspace
             ? null
             : await reuseIdleWorker(route, input, from, caller, deps, inputId)) ??
           startWork(route, input, from, caller, deps),

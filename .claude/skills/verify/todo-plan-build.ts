@@ -83,7 +83,10 @@ try {
     model: 'claude-haiku-5-5',
     effort: 'high',
   };
-  const unmarked = await invokeOperation(registry, 'work.start', startInput, caller);
+  const unmarked = await invokeOperation(registry, 'work.start', startInput, {
+    ...caller,
+    planCheckAttempt: 'unmarked-plan-attempt',
+  });
   observed.unmarked = unmarked;
   assert(unmarked.kind === 'completed' && (unmarked.value as { reason?: string }).reason === 'todo_required', JSON.stringify(unmarked));
   db.prepare("UPDATE neo_todos SET plan=1, approved_at=1, evidence='Synthetic design' WHERE id='plan'").run();

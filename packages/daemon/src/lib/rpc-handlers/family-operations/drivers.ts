@@ -998,6 +998,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     preparePlanCheck: (async (input, caller) => {
       const store = new NeoAskTodoRepository(db());
       const todo = input.todoId ? store.getCheckable(input.todoId) : null;
+      if (!todo?.plan && !caller.planCheckAttempt) return { value: input };
       if (
         !todo ||
         caller.role !== 'neo' ||
