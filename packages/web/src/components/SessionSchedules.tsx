@@ -203,7 +203,7 @@ function ScheduleStrip({
         { scheduleId: row.id }
       );
       if (!result.ok) throw new Error(result.reason);
-      refresh();
+      if (!activityStore.markKinds.peek().includes('schedule')) refresh();
     } catch (cause) {
       setError(errorText(cause));
     } finally {
