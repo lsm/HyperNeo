@@ -13,6 +13,7 @@ const workers = new Set([
   'lib/neo/packs/coding/review-merge-hold-worker.ts',
   'lib/neo/packs/coding/session-assignments-worker.ts',
   'lib/neo/packs/coding/unowned-claims-worker.ts',
+  'lib/neo/packs/coding/work-account-worker.ts',
   'storage/db-gateway/db-gateway-worker.ts',
   'storage/repositories/desktop-clipboard-worker.ts',
   'storage/repositories/desktop-context-handoff-worker.ts',

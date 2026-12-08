@@ -131,6 +131,10 @@ import { workSessionWrites } from '../repositories/work-session-repository.ts';
 import { readWorkActivityRows } from '../repositories/work-activity-read.ts';
 import { claudeDesktopOutboxWrites } from '../repositories/claude-desktop-outbox-repository.ts';
 import { codingLedgerReads, codingLedgerWrites } from '../../lib/neo/packs/coding/pr-ledger.ts';
+import {
+  codingPrMeasurementReads,
+  codingPrMeasurementWrites,
+} from '../../lib/neo/packs/coding/work-account-worker.ts';
 import { codingAssignmentWrites } from '../../lib/neo/packs/coding/assignments.ts';
 import {
   codingAssignmentReads,
@@ -386,6 +390,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     editStandaloneTaskWithDependencies,
     codingLedgerReads,
     codingLedgerWrites,
+    codingPrMeasurementReads,
+    codingPrMeasurementWrites,
     codingAssignmentReads,
     codingHandoffWrites,
     codingAssignmentWrites,

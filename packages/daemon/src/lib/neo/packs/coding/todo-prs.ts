@@ -755,7 +755,7 @@ export function createCodingTodoPack(
   readPrs: NeoWorkPrReader,
   ledger?: CodingLedgerState,
   readRefs?: NeoRefStateReader,
-  readApproval?: (url: string) => Promise<NeoTodoCheckResult>,
+  readApproval?: (url: string, persist: boolean) => Promise<NeoTodoCheckResult>,
   readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>
 ): NeoTodoPack & NeoTodoFactJudge<CodingTodoFacts | null> {
   const readFacts = async (todo: NeoTodo, persist = true): Promise<CodingTodoFacts | null> => {
@@ -764,7 +764,7 @@ export function createCodingTodoPack(
       return {
         prs: [],
         observedAt: Date.now(),
-        external: await readApproval?.(String(todo.check.params.url)),
+        external: await readApproval?.(String(todo.check.params.url), persist),
       };
     if (todo.check?.kind === 'deployed')
       return {

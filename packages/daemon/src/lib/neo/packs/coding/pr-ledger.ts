@@ -48,6 +48,7 @@ import type { LedgerQuota } from './ledger-quota.ts';
 import { codingPrKey } from './pr-key.ts';
 import type { CodingLedgerRead } from './pr-ledger-source.ts';
 import { readCodingReviewThreads } from './connector-review-thread-reader.ts';
+import { CodingPrMeasurementRepository } from './work-account-worker.ts';
 
 export {
   codingLedgerArgs,
@@ -789,6 +790,7 @@ export class CodingPrLedgerRepository {
         needsHuman: (target) => codingNoChecksNeedsHuman(this.policy(target), 0),
       });
       this.upsert(rows, now, observedAt);
+      new CodingPrMeasurementRepository(this.db).recordObserved(rows);
       this.db
         .prepare(
           `DELETE FROM pack_coding_pr_ledger WHERE repo = ? AND closed_at IS NULL
