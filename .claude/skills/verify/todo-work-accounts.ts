@@ -7,6 +7,7 @@ import type { WorkRef, WorkTurnFact } from '../../../packages/daemon/src/lib/dri
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { WorkTurnRepository } from '../../../packages/daemon/src/storage/repositories/work-turn-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -108,11 +109,12 @@ try {
 
   const name = 'neo.todo.accounts';
   const input = { since, until };
-  const rpc = await hub.request<{
+  const read = () => hub.request<{
     ok: boolean;
     rows: { todoId: string; state: string; turns: { id: string; usage?: unknown }[]; usageComplete: boolean; size?: unknown; rework?: unknown }[];
     unattributedByAdapter: Record<string, { total: number; withoutTodo: number; share: number }>;
   }>('operation.invoke', { name, input });
+  const rpc = await read();
   assert.equal(rpc.ok, true, JSON.stringify(rpc));
   assert.deepEqual(rpc.rows.map(({ todoId, state, usageComplete }) => ({ todoId, state, usageComplete })), [
     { todoId: 'both', state: 'failed', usageComplete: true },
@@ -137,8 +139,28 @@ try {
   const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId, role: 'neo' }));
   const reply = await mcp({ name, input });
   assert.deepEqual(JSON.parse(reply.content[0].text), rpc);
+  const claimant = store.addTodo('claimant', matter.id, draft, since + 4);
+  const sessions = new NeoTodoSessionRepository(db);
+  assert(sessions.claimWorker(codex, claimant.id));
+  assert.deepEqual(await read(), rpc, 'A new claim alone must not move turns to a different todo');
+
+  db.prepare(`INSERT INTO work_delivery_inputs
+    (id, todo_id, origin_session_id, target, message, accepted_at, deadline_at, outcome)
+    VALUES ('claimant-send', ?, ?, ?, 'synthetic', ?, ?, ?)`)
+    .run(claimant.id, sessionId, JSON.stringify({ verb: 'send', ref: codex }), since + 4, until,
+      JSON.stringify({ ref: codex, receipt: { inputId: 'claimant-attributed' } }));
+  await record(codex, 'claimant-attributed', since + 5, usage);
+  store.updateTodo(claimant, { state: 'done', finishedAt: since + 6 }, since + 6);
+  const afterReuse = await read();
+  const starterAccount = afterReuse.rows.find(({ todoId }) => todoId === 'both');
+  const claimantAccount = afterReuse.rows.find(({ todoId }) => todoId === claimant.id);
+  assert.deepEqual(starterAccount?.turns.map(({ id }) => id), ['second-attributed']);
+  assert.equal(starterAccount?.usageComplete, false);
+  assert.deepEqual(claimantAccount?.turns.map(({ id }) => id), ['claimant-attributed']);
+  assert.equal(claimantAccount?.usageComplete, false);
+  console.log('PASS a claim preserves starter credit; a subsequent delivery credits only its matching turn');
   mkdirSync(join(run, 'evidence'), { recursive: true });
-  writeFileSync(join(run, 'evidence/todo-work-accounts.json'), JSON.stringify(rpc, null, 2));
+  writeFileSync(join(run, 'evidence/todo-work-accounts.json'), JSON.stringify({ initial: rpc, afterReuse }, null, 2));
   console.log(`PASS work accounts through RPC and Neo MCP: ${rpc.rows.length} accounts, ${Object.keys(rpc.unattributedByAdapter).length} adapters`);
 } finally {
   await transport.close();
