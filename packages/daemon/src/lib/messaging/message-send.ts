@@ -364,8 +364,7 @@ export function requireNeoReportKind(
   origin: string,
   isNeo: (sessionId: string) => boolean
 ): { value: SendInput } | { reason: SendResult } {
-  const sender = sessionSender(origin);
-  return sender !== null && !input.kind && !input.check && isNeo(input.sessionId) && !isNeo(sender)
+  return sessionSender(origin) !== null && !input.kind && !input.check && isNeo(input.sessionId)
     ? { reason: { kind: 'rejected', reason: NEO_REPORT_KIND_REQUIRED } }
     : { value: input };
 }

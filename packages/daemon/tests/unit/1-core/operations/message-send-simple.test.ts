@@ -171,25 +171,30 @@ describe('simple message.send worker handoff', () => {
       expect(mailbox.rows()).toHaveLength(1);
     });
 
-    test('from another Neo or from the RPC door needs no kind', async () => {
-      const catalog = neoRegistry();
+    test.each([
+      ['another Neo', { source: 'mcp', sessionId: 'neo:second' }],
+      ['a session on another daemon', { source: 'rpc' }],
+    ] as const)('from %s is refused without a kind', async (_name, from) => {
+      const input = { to: 'neo:root', text: 'Coordinator note.' };
+      const relayed =
+        from.source === 'rpc' ? { ...input, from: 'daemon:other::session:neo:x' } : input;
+      expect(await invokeOperation(neoRegistry(), 'message.send', relayed, from)).toEqual({
+        kind: 'completed',
+        value: { kind: 'rejected', reason: NEO_REPORT_KIND_REQUIRED },
+      });
+      expect(mailbox.rows()).toHaveLength(0);
+    });
+
+    test('from the RPC door needs no kind', async () => {
       expect(
         await invokeOperation(
-          catalog,
-          'message.send',
-          { to: 'neo:root', text: 'Coordinator note.' },
-          { source: 'mcp', sessionId: 'neo:second' }
-        )
-      ).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
-      expect(
-        await invokeOperation(
-          catalog,
+          neoRegistry(),
           'message.send',
           { to: 'neo:root', text: 'Human words.' },
           { source: 'rpc' }
         )
       ).toMatchObject({ kind: 'completed', value: { kind: 'accepted' } });
-      expect(mailbox.rows()).toHaveLength(2);
+      expect(mailbox.rows()).toHaveLength(1);
     });
 
     test('to an ordinary session needs no kind', async () => {
