@@ -40,6 +40,7 @@ import {
   type StagedVideo,
   stagedVideoText,
 } from './staged-video.ts';
+import { stagedVideoProjection } from './staged-video-projection.ts';
 import { voiceDiagnostic } from '../voice/diagnostics.ts';
 import { snapshotNeoCardQuote } from './card-quote.ts';
 import { NeoReplyRefSchema } from './conversation-ask.ts';
@@ -618,12 +619,15 @@ const runIntake = (superpipe({})('neo.message.send') as PipelineAPI)
   .pipe(
     (input: IntakeInput, admitted: IntakeTarget, database: SqliteDatabase) => {
       const asks = new NeoConversationAskRepository(database);
-      return input.replyTo?.kind === 'message'
-        ? {
-            quoted: asks.find(admitted.conversationId, input.replyTo.id),
-            stored: asks.find(admitted.conversationId, input.requestId),
-          }
-        : { quoted: null, stored: asks.find(admitted.conversationId, input.requestId) };
+      const stored = asks.find(admitted.conversationId, input.requestId);
+      const quoted =
+        !stored && input.replyTo?.kind === 'message'
+          ? asks.find(admitted.conversationId, input.replyTo.id)
+          : null;
+      return {
+        stored,
+        quoted: quoted ? stagedVideoProjection(database, asks)(quoted) : null,
+      };
     },
     ['input', 'receipt', 'database'],
     'asks'
