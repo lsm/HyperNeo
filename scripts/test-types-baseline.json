@@ -101,7 +101,6 @@
     "packages/daemon/tests/unit/1-core/drivers/copilot-rename.test.ts": 8,
     "packages/daemon/tests/unit/1-core/drivers/driver-health-status.test.ts": 1,
     "packages/daemon/tests/unit/1-core/drivers/driver-session-worktree.test.ts": 6,
-    "packages/daemon/tests/unit/1-core/drivers/feed-listing-responsiveness.test.ts": 1,
     "packages/daemon/tests/unit/1-core/drivers/hyperneo-query-failure.test.ts": 1,
     "packages/daemon/tests/unit/1-core/drivers/neo-work-reply-line.test.ts": 1,
     "packages/daemon/tests/unit/1-core/drivers/owned-input-withdrawal.test.ts": 2,

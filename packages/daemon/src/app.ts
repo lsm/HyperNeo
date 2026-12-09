@@ -201,7 +201,6 @@ import {
   JobQueueRepository,
   jobQueueWrites,
 } from './storage/repositories/job-queue-repository.ts';
-import { purgeWorkFeedSessions } from './storage/work-feed.ts';
 import { JobQueueProcessor, applyStaleReclaimJitter } from './storage/job-queue-processor.ts';
 import { createCleanupHandler } from './lib/job-handlers/cleanup.handler.ts';
 import {
@@ -1298,7 +1297,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           }
         ),
         extensions,
-        purgeClaudeFeed: (sessionIds) => purgeWorkFeedSessions(db.gateway, 'claude', sessionIds),
         deviceOf: (clientId) => transport.deviceOf(clientId),
         watchSessionRepo: async (owner, repo) =>
           (await githubEventExtension?.watchSessionRepo(owner, repo)) ?? null,

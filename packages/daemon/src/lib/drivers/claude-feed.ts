@@ -7,8 +7,9 @@ import { nativeFeedEnqueueWrites } from '../../storage/repositories/native-feed-
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import {
-  deleteWorkFeedSessions,
+  purgeWorkFeedSessions,
   readWorkFeedOffsets,
+  type WorkFeedOffset,
   type WorkFeedTurn,
 } from '../../storage/work-feed.ts';
 import {
@@ -19,8 +20,7 @@ import {
   feedWorkFiles,
   listFeedFilesAsync,
   pendingFeedPaths,
-  pruneVanishedFeeds,
-  dropForeignFeeds,
+  pruneWorkFeed,
   ownFeedFiles,
   withKnownFeedFiles,
 } from './work-feed.ts';
@@ -196,54 +196,45 @@ export async function scheduleClaudeFeed(queue: JobQueueRepository): Promise<voi
 }
 
 export const runClaudeFeed = (superpipe({})('work-feed-claude') as PipelineAPI)
-  .input(['queue', 'db', 'root', 'now', 'purge', 'own'])
+  .input(['queue', 'db', 'root', 'now', 'own'])
   .pipe(scheduleClaudeFeed, 'queue')
   .pipe(readHyperneoSdkSessions, 'db', 'hyperneo')
   .pipe(
-    (
-      db: BunDatabase,
-      hyperneo: ReadonlySet<string>,
-      purge?: (sessionIds: string[]) => Promise<void>
-    ) =>
+    (db: BunDatabase, hyperneo: ReadonlySet<string>) =>
       runLagPhase('feed:claude:purge', () =>
-        purge ? purge([...hyperneo]) : deleteWorkFeedSessions(db, 'claude', [...hyperneo])
+        purgeWorkFeedSessions(gatewayFor(db), 'claude', [...hyperneo])
       ),
-    ['db', 'hyperneo', 'purge'],
-    'purged'
+    ['db', 'hyperneo']
   )
-  .pipe(
-    (db: BunDatabase, root: string, hyperneo: ReadonlySet<string>) =>
-      runLagPhase('feed:claude:prune', () =>
-        pruneVanishedFeeds(db, root, claudeFeedSource(hyperneo))
-      ),
-    ['db', 'root', 'hyperneo'],
-    'pruned'
-  )
+  .pipe(readWorkFeedOffsets, ['db', 'root'], 'offsets')
   .pipe(
     (
       db: BunDatabase,
       root: string,
       hyperneo: ReadonlySet<string>,
+      offsets: Map<string, WorkFeedOffset>,
       own: ReadonlySet<string> | null
-    ) => dropForeignFeeds(db, root, claudeFeedSource(hyperneo), own),
-    ['db', 'root', 'hyperneo', 'own'],
-    'foreign'
+    ) =>
+      runLagPhase('feed:claude:prune', () =>
+        pruneWorkFeed(db, root, claudeFeedSource(hyperneo), offsets, own)
+      ),
+    ['db', 'root', 'hyperneo', 'offsets', 'own']
   )
   .pipe(
-    (db: BunDatabase, root: string, now: number) =>
+    (root: string, now: number, offsets: ReadonlyMap<string, WorkFeedOffset>) =>
       runLagPhase('feed:claude:list', async () =>
         withKnownFeedFiles(
           await listFeedFilesAsync(root, now - FEED_WINDOW_MS, TRANSCRIPT_DEPTH),
-          pendingFeedPaths(root, readWorkFeedOffsets(db))
+          pendingFeedPaths(root, offsets)
         )
       ),
-    ['db', 'root', 'now'],
+    ['root', 'now', 'offsets'],
     'files'
   )
   .pipe(
-    (db: BunDatabase, files: FeedFile[]) =>
-      runLagPhase('feed:claude:changed', () => changedFeedFiles(files, readWorkFeedOffsets(db))),
-    ['db', 'files'],
+    (files: FeedFile[], offsets: ReadonlyMap<string, WorkFeedOffset>) =>
+      runLagPhase('feed:claude:changed', () => changedFeedFiles(files, offsets)),
+    ['files', 'offsets'],
     'changed'
   )
   .pipe(
@@ -251,12 +242,13 @@ export const runClaudeFeed = (superpipe({})('work-feed-claude') as PipelineAPI)
       db: BunDatabase,
       changed: FeedFile[],
       hyperneo: ReadonlySet<string>,
-      own: ReadonlySet<string> | null
+      own: ReadonlySet<string> | null,
+      offsets: ReadonlyMap<string, WorkFeedOffset>
     ) => {
       const source = claudeFeedSource(hyperneo);
-      return feedWorkFiles(db, ownFeedFiles(changed, source, own), source);
+      return feedWorkFiles(db, ownFeedFiles(changed, source, own), source, undefined, offsets);
     },
-    ['db', 'changed', 'hyperneo', 'own'],
+    ['db', 'changed', 'hyperneo', 'own', 'offsets'],
     'result'
   )
   .endAsync('result') as (
@@ -264,6 +256,5 @@ export const runClaudeFeed = (superpipe({})('work-feed-claude') as PipelineAPI)
   db: BunDatabase,
   root: string,
   now: number,
-  purge?: (sessionIds: string[]) => Promise<void>,
   own?: ReadonlySet<string> | null
 ) => Promise<{ files: number; turns: number }>;

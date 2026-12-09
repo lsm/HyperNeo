@@ -11,7 +11,7 @@ import {
 import {
   changedFeedFiles,
   listFeedFilesAsync,
-  pruneVanishedFeeds,
+  pruneWorkFeed,
 } from '../../../../src/lib/drivers/work-feed';
 import {
   createFeedTurnIndex,
@@ -120,7 +120,7 @@ describe('feedCodexFiles', () => {
     const run = async () =>
       feedCodexFiles(
         db,
-        changedFeedFiles(await listFeedFilesAsync(root, 0), readWorkFeedOffsets(db))
+        changedFeedFiles(await listFeedFilesAsync(root, 0), await readWorkFeedOffsets(db))
       );
     expect(await run()).toEqual({ files: 2, turns: 1 });
     expect(await run()).toEqual({ files: 0, turns: 0 });
@@ -146,8 +146,10 @@ describe('feedCodexFiles', () => {
     );
     await feedCodexFiles(db, await listFeedFilesAsync(root, 0));
     unlinkSync(gone);
-    expect(await pruneVanishedFeeds(db, root, codexFeedSource)).toEqual([]);
+    expect(
+      await pruneWorkFeed(db, root, codexFeedSource, await readWorkFeedOffsets(db, root))
+    ).toEqual([]);
     expect(rows().map((row) => (row as { body: string }).body)).toEqual(['keep me']);
-    expect([...readWorkFeedOffsets(db).keys()]).toEqual([keep]);
+    expect([...(await readWorkFeedOffsets(db)).keys()]).toEqual([keep]);
   });
 });

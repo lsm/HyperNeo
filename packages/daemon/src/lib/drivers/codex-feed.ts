@@ -6,7 +6,11 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { nativeFeedEnqueueWrites } from '../../storage/repositories/native-feed-enqueue-write.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
-import { readWorkFeedOffsets, type WorkFeedTurn } from '../../storage/work-feed.ts';
+import {
+  readWorkFeedOffsets,
+  type WorkFeedOffset,
+  type WorkFeedTurn,
+} from '../../storage/work-feed.ts';
 import {
   changedFeedFiles,
   type FeedFile,
@@ -14,9 +18,8 @@ import {
   type FeedSource,
   feedWorkFiles,
   listFeedFilesAsync,
-  dropForeignFeeds,
   ownFeedFiles,
-  pruneVanishedFeeds,
+  pruneWorkFeed,
 } from './work-feed.ts';
 import type { StartedWork } from '../../storage/repositories/work-started-sessions-worker.ts';
 
@@ -128,25 +131,25 @@ export function ownCodexSessions(started: readonly StartedWork[]): Set<string> {
 
 export function feedCodexFiles(
   db: BunDatabase,
-  files: readonly FeedFile[]
+  files: readonly FeedFile[],
+  offsets?: ReadonlyMap<string, WorkFeedOffset>
 ): Promise<{ files: number; turns: number }> {
-  return feedWorkFiles(db, files, codexFeedSource);
+  return feedWorkFiles(db, files, codexFeedSource, undefined, offsets);
 }
 
 export const runCodexFeed = (superpipe({})('work-feed-codex') as PipelineAPI)
   .input(['queue', 'db', 'root', 'now', 'own'])
   .pipe(scheduleCodexFeed, 'queue')
+  .pipe(readWorkFeedOffsets, ['db', 'root'], 'offsets')
   .pipe(
-    (db: BunDatabase, root: string) =>
-      runLagPhase('feed:codex:prune', () => pruneVanishedFeeds(db, root, codexFeedSource)),
-    ['db', 'root'],
-    'pruned'
-  )
-  .pipe(
-    (db: BunDatabase, root: string, own: ReadonlySet<string> | null) =>
-      dropForeignFeeds(db, root, codexFeedSource, own),
-    ['db', 'root', 'own'],
-    'foreign'
+    (
+      db: BunDatabase,
+      root: string,
+      offsets: Map<string, WorkFeedOffset>,
+      own: ReadonlySet<string> | null
+    ) =>
+      runLagPhase('feed:codex:prune', () => pruneWorkFeed(db, root, codexFeedSource, offsets, own)),
+    ['db', 'root', 'offsets', 'own']
   )
   .pipe(
     (root: string, now: number) =>
@@ -155,9 +158,9 @@ export const runCodexFeed = (superpipe({})('work-feed-codex') as PipelineAPI)
     'files'
   )
   .pipe(
-    (db: BunDatabase, files: FeedFile[]) =>
-      runLagPhase('feed:codex:changed', () => changedFeedFiles(files, readWorkFeedOffsets(db))),
-    ['db', 'files'],
+    (files: FeedFile[], offsets: ReadonlyMap<string, WorkFeedOffset>) =>
+      runLagPhase('feed:codex:changed', () => changedFeedFiles(files, offsets)),
+    ['files', 'offsets'],
     'changed'
   )
   .pipe(
@@ -166,11 +169,11 @@ export const runCodexFeed = (superpipe({})('work-feed-codex') as PipelineAPI)
     ['changed', 'own'],
     'owned'
   )
-  .pipe(feedCodexFiles, ['db', 'owned'], 'result')
+  .pipe(feedCodexFiles, ['db', 'owned', 'offsets'], 'result')
   .endAsync('result') as (
   queue: JobQueueRepository,
   db: BunDatabase,
   root: string,
   now: number,
-  own: ReadonlySet<string> | null
+  own?: ReadonlySet<string> | null
 ) => Promise<{ files: number; turns: number }>;

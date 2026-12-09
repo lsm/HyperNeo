@@ -150,6 +150,24 @@ try {
     assert.deepEqual(evidence.failedChunk, evidence.initial);
     db.exec('DROP TRIGGER fail_checkpoint');
     await feed('claude');
+    db.exec("INSERT INTO work_started_sessions (adapter, id, started_at, kind) VALUES ('claude-code', 'session', 1, 'worker')");
+    await hub.request('settings.global.update', { updates: { workFeedScope: 'own' } });
+    await Promise.all([feed('claude'), feed('codex')]);
+    evidence.ownScope = snapshot();
+    assert.deepEqual(evidence.ownScope, {
+      claude: complete(initial + additional),
+      codex: null,
+      oriole: 1,
+      kestrel: 2,
+      osprey: 0,
+      claudeRows: 3,
+      codexRows: 0,
+    });
+    await hub.request('settings.global.update', { updates: { workFeedScope: 'all' } });
+    await feed('codex');
+    evidence.allScope = snapshot();
+    assert.equal(matches('osprey'), 65);
+    assert.deepEqual(checkpoint(codex), complete(rollout));
     unlinkSync(codex);
     await feed('codex');
     evidence.final = snapshot();
@@ -161,6 +179,26 @@ try {
       osprey: 0,
       claudeRows: 3,
       codexRows: 0,
+    });
+    const sibling = join(dirname(claude), 'sibling.jsonl');
+    writeFileSync(sibling, initial);
+    await feed('claude');
+    assert.equal(indexed('claude'), 3);
+    unlinkSync(claude);
+    await feed('claude');
+    evidence.sibling = {
+      deleted: checkpoint(claude),
+      retained: checkpoint(sibling),
+      oriole: matches('oriole'),
+      kestrel: matches('kestrel'),
+      claudeRows: indexed('claude'),
+    };
+    assert.deepEqual(evidence.sibling, {
+      deleted: null,
+      retained: complete(initial),
+      oriole: 1,
+      kestrel: 0,
+      claudeRows: 1,
     });
     const { status } = await hub.request<{ status: string }>('system.health', {});
     assert.equal(status, 'ok');
@@ -176,4 +214,4 @@ try {
   await app?.cleanup();
   writeFileSync(join(run, 'evidence/work-feed-writer.json'), JSON.stringify(evidence, null, 2));
 }
-console.log('Both feeds indexed, unchanged files skipped, failed checkpoint rolled back, retry indexed, 65 pruned, 0 main feed statements');
+console.log('Both feeds indexed, unchanged files skipped, failed checkpoint rolled back, retry indexed, scope round trip, 65 pruned, sibling reindexed, 0 main feed statements');

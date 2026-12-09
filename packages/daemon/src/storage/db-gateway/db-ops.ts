@@ -210,7 +210,11 @@ import { spaceTaskWrites } from '../repositories/space-task-repository.ts';
 import { createStandaloneTask } from '../tasks/create-task.ts';
 import { editStandaloneTaskWithDependencies } from '../tasks/set-task-dependencies.ts';
 import { transitionStandaloneTask } from '../tasks/transition-task.ts';
-import { deleteWorkFeedBatch } from '../work-feed.ts';
+import {
+  deleteWorkFeedBatch,
+  readWorkFeedOffsetsOp,
+  writeWorkFeedChunk,
+} from '../work-feed-worker.ts';
 import { enqueueMailboxAdmission } from '../repositories/mailbox-admission-write.ts';
 import { cancelRateLimitDelivery } from '../repositories/rate-limit-cancel-write.ts';
 import { claimOwnedInputWithdrawal } from '../repositories/owned-input-withdrawal-write.ts';
@@ -386,6 +390,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     cleanupJobs,
     ingestSessionEvent,
     readLatestSessionPrState,
+    readWorkFeedOffsetsOp,
+    writeWorkFeedChunk,
     deleteWorkFeedBatch,
     sessionWrites,
     sessionToolPreferenceReads,

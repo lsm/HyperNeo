@@ -169,7 +169,6 @@ export interface RPCHandlerDependencies {
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
   restartCutSessionIds?: readonly string[];
-  purgeClaudeFeed?: (sessionIds: string[]) => Promise<void>;
   reactiveDb: ReactiveDatabase;
   liveQueries: LiveQueryEngine;
   skillsManager: SkillsManager;
@@ -723,7 +722,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
         deps.db.getDatabase(),
         claudeProjectsRoot(),
         Date.now(),
-        deps.purgeClaudeFeed,
         started && (await ownClaudeSessions(started, CLAUDE_DESKTOP_SESSIONS))
       )),
     };

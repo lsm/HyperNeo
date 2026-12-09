@@ -179,11 +179,11 @@ describe('work feed scope', () => {
   test("switching to 'own' hides already-indexed foreign Claude sessions", async () => {
     await startThroughWorkStart('claude-code', 'cli-started');
     for (const session of ['cli-started', 'cli-foreign']) writeClaudeTranscript(root, session);
-    await runClaudeFeed(queue, db, root, Date.now(), undefined, null);
+    await runClaudeFeed(queue, db, root, Date.now(), null);
     expect(feedSessions('claude')).toEqual(['cli-foreign', 'cli-started']);
 
     const own = await ownClaudeSessions(readStartedWork(db), join(root, 'desktop'));
-    await runClaudeFeed(queue, db, root, Date.now(), undefined, own);
+    await runClaudeFeed(queue, db, root, Date.now(), own);
     expect(feedSessions('claude')).toEqual(['cli-started']);
   });
 
@@ -201,7 +201,7 @@ describe('work feed scope', () => {
       writeClaudeTranscript(transcripts, session);
 
     const own = await ownClaudeSessions(readStartedWork(db), join(root, 'desktop'));
-    await runClaudeFeed(queue, db, transcripts, Date.now(), undefined, own);
+    await runClaudeFeed(queue, db, transcripts, Date.now(), own);
 
     expect(feedSessions('claude')).toEqual(['cli-desk', 'cli-started']);
   });
@@ -210,7 +210,7 @@ describe('work feed scope', () => {
     for (const session of ['cli-started', 'cli-desk', 'cli-foreign'])
       writeClaudeTranscript(root, session);
 
-    await runClaudeFeed(queue, db, root, Date.now(), undefined, null);
+    await runClaudeFeed(queue, db, root, Date.now(), null);
 
     expect(feedSessions('claude')).toEqual(['cli-desk', 'cli-foreign', 'cli-started']);
   });
