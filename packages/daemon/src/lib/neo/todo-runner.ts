@@ -2367,14 +2367,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       return proceed(todoId, message ?? gate.value.instruction ?? 'Retry this todo.');
     const reopened = await reopenGoalStep(gate.value);
     if ('reason' in reopened) return fail(reopened.reason).reason;
-    if (gate.value.breakdown) {
-      const line = await planBreakdownLine(
-        enabledPacks(),
-        store.getMatter(gate.value.askId)?.projectId
-      );
-      if (!line) return fail('breakdown_model_unavailable').reason;
-      await sessions.write('create', todoId, { verb: 'start', adapter: 'hyperneo', ...line }, true);
-    }
     store.updateTodo(gate.value, { state: 'todo', startedAt: null, finishedAt: null }, Date.now());
     return start(todoId);
   };

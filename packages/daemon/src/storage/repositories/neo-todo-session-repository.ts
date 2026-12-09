@@ -1136,7 +1136,6 @@ export const neoTodoSessionWrites = defineRepositoryOp(
   'write',
   NeoTodoSessionRepository,
   [
-    'create',
     'recordLive',
     'recordFollowAnchor',
     'recordDispatch',
