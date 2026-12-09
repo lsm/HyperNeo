@@ -14,11 +14,11 @@ export function seedHistoricalAsk(
 export async function approveStandaloneProposal(
   store: NeoAskTodoRepository,
   receipt: { ok: boolean; proposal?: { questionId: string } },
-  pressYes: (questionId: string) => Promise<{ ok: boolean }> = async (questionId) => {
+  pressYes: (questionId: string) => Promise<{ ok: boolean; reason?: string }> = async (questionId) => {
     const question = store.getQuestion(questionId);
     assert(question, 'Expected an open proposal');
-    const answered = store.answerQuestion(question, 'yes', 'button', Date.now());
-    return { ok: !!answered && typeof answered !== 'string' };
+    const answered = store.answerQuestionWithPlanGuard(question, 'yes', 'button', Date.now());
+    return typeof answered === 'string' ? { ok: false, reason: answered } : { ok: answered !== null };
   }
 ) {
   const questionId = receipt.proposal?.questionId;

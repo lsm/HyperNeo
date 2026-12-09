@@ -13,6 +13,7 @@ card, a competing key is refused, and chat approval leaves the card open. A
 revision can replace the card while keeping its title and key. Button yes opens
 one matter. When competing work appears before approval, stale yes leaves the
 proposal open and button no closes it without changing either matter.
+The shared approval helper reports why the stale approval was refused.
 A proposal named like an open session request keeps its own card and opens a
 separate matter on approval.
 
