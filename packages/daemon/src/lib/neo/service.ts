@@ -539,7 +539,22 @@ export class NeoService {
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
       clone: this.attentionClone,
-      turns: neoTurnEffects(this.todos, this.runDbOp),
+      turns: neoTurnEffects(this.todos, this.runDbOp, {
+        posted: (id) => {
+          const conversation = this.repo.conversationId();
+          return !conversation || !!this.publications.get(conversation, id);
+        },
+        post: (publicationId, cardQuestionId, text) => {
+          const conversationId = this.repo.conversationId();
+          if (!conversationId) return;
+          const receipt = this.publications.append(
+            { conversationId, publicationId, shortText: text, fullText: text, links: [] },
+            undefined,
+            { cardQuestionId }
+          );
+          if (receipt.accepted && receipt.created) this.notifyPublicationsChanged(conversationId);
+        },
+      }),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
       busy: (id) => parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle',

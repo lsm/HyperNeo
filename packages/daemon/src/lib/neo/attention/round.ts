@@ -20,7 +20,7 @@ import {
   type ScannedNeoAttention,
 } from './round-plan.ts';
 import { type NeoStepRow, type NeoStepSnapshot, neoTurnListOf, readNeoSteps } from './sweep.ts';
-import { type NeoTurnEffects, planNeoTurnCards } from './turn-beat.ts';
+import { type NeoTurnEffects, planNeoStuckCards, planNeoTurnCards } from './turn-beat.ts';
 import { type NeoTurnEntry, neoTurnWakeEntries, renderNeoTurnEntry } from './turn-list.ts';
 
 type History = Awaited<ReturnType<NeoTurnEffects['told']>>;
@@ -215,15 +215,29 @@ export function createNeoAttentionRound(deps: {
     .pipe(boundLegacyRound, ['plan', 'target'], 'plan')
     .pipe(planRoundCards, ['facts', 'now'], 'cards')
     .pipe(
+      ({ due }: ReturnType<typeof planRoundCards>) =>
+        due.length ? deps.turns.cards(due) : new Map(),
+      'cards',
+      'matterCards'
+    )
+    .pipe(
+      (
+        { due }: ReturnType<typeof planRoundCards>,
+        matterCards: Parameters<typeof planNeoStuckCards>[1]
+      ) => planNeoStuckCards(due, matterCards),
+      ['cards', 'matterCards'],
+      'stuck'
+    )
+    .pipe(
       async (
         { plan, inactive }: ReturnType<typeof planSteps>,
-        { due, lastTold }: ReturnType<typeof planRoundCards>,
+        { lastTold }: ReturnType<typeof planRoundCards>,
+        stuck: ReturnType<typeof planNeoStuckCards>,
         { sessionId }: Target,
         now: number
       ) => {
-        const opened = due.length ? deps.turns.opened(due) : new Set<string>();
-        for (const entry of due)
-          if (!opened.has(entry.id)) deps.turns.escalate(entry, now, lastTold.get(entry.id));
+        for (const { entry, cardId } of stuck.raise) deps.turns.raise(entry, cardId);
+        for (const entry of stuck.open) deps.turns.escalate(entry, now, lastTold.get(entry.id));
         if (!plan.message && !plan.consume.length && !inactive.length) return;
         const committed = await deps.runDbOp(neoAttentionCommitRound, {
           sessionId,
@@ -235,7 +249,7 @@ export function createNeoAttentionRound(deps: {
         if (plan.clone && committed.kind !== 'stale') await deps.clone.start(plan.clone);
         return committed;
       },
-      ['plan', 'cards', 'target', 'now'],
+      ['plan', 'cards', 'stuck', 'target', 'now'],
       'committed'
     )
     .endAsync('committed') as (
