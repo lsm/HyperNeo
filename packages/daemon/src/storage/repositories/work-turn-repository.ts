@@ -62,6 +62,12 @@ const readTurnRow = ({ usage, ...row }: TurnRow): WorkTurnFact => ({
   ...(usage ? { usage: JSON.parse(usage) } : {}),
 });
 
+export const readWorkTurnCursor = defineDbOp({
+  name: 'work.turn.cursor',
+  mode: 'read',
+  run: (db: Database, ref: WorkRef) => new WorkTurnRepository(db).cursor(ref),
+});
+
 export class WorkTurnRepository {
   constructor(private readonly db: Database) {}
 
