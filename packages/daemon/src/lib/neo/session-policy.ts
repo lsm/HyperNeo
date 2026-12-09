@@ -15,6 +15,13 @@ export function neoCloneParent(
   return parent && neoCoordinatorBinding(db, parent) ? parent : null;
 }
 
+export function neoRuntimeBinding(
+  db: Pick<Database, 'getDatabase' | 'getSession'> | undefined,
+  sessionId: string
+): NeoBinding | null {
+  return neoCoordinatorBinding(db, neoCloneParent(db, sessionId) ?? sessionId);
+}
+
 export function neoCoordinatorBinding(
   db: Pick<Database, 'getDatabase'> | undefined,
   sessionId: string

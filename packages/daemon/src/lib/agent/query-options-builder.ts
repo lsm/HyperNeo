@@ -60,7 +60,7 @@ import {
 import { neoReadAccess } from '../neo/read-access.ts';
 import { neoSecretReadRules } from '../neo/secret-read-rules.ts';
 import { neoReadTools } from '../neo/session-config.ts';
-import { neoCoordinatorBinding, neoSessionCompactPercent } from '../neo/session-policy.ts';
+import { neoRuntimeBinding, neoSessionCompactPercent } from '../neo/session-policy.ts';
 import { NON_ANTHROPIC_PREFIX_PROVIDER_VARS } from '../provider-service.ts';
 import {
   getProviderContextManager,
@@ -552,7 +552,7 @@ export class QueryOptionsBuilder {
       : this.buildSystemPrompt(await this.ctx.getSpaceBriefing?.());
     const disallowedTools = this.getDisallowedTools();
     const allowedTools = desktop ? DESKTOP_WORKER_TOOLS : this.getAllowedTools();
-    const neo = neoCoordinatorBinding(this.ctx.db, session.id);
+    const neo = neoRuntimeBinding(this.ctx.db, session.id);
     const readAccess = neo
       ? await neoReadAccess(session.id, this.getCwd(), this.ctx.getGithubToken?.bind(this.ctx))
       : undefined;
@@ -1036,7 +1036,7 @@ export class QueryOptionsBuilder {
   private joinSystemPromptAppendParts(parts: Array<string | undefined>): string {
     return [
       ...parts,
-      !neoCoordinatorBinding(this.ctx.db, this.ctx.session.id) && this.getCwd()
+      !neoRuntimeBinding(this.ctx.db, this.ctx.session.id) && this.getCwd()
         ? workerWorkLocationsBrief(this.getCwd()!)
         : undefined,
     ]
@@ -1075,7 +1075,7 @@ export class QueryOptionsBuilder {
       disallowedTools.push(...this.exaWebToolsActivation.disallowedTools);
     }
 
-    if (neoCoordinatorBinding(this.ctx.db, this.ctx.session.id)) {
+    if (neoRuntimeBinding(this.ctx.db, this.ctx.session.id)) {
       disallowedTools.push(...neoSecretReadRules());
     }
 
@@ -1366,9 +1366,7 @@ export class QueryOptionsBuilder {
 
   private admittedConfig(session: Session = this.ctx.session): Session['config'] {
     const config = stripRejectedSessionConfig(session.config);
-    return neoCoordinatorBinding(this.ctx.db, session.id)
-      ? { ...config, ...neoReadTools() }
-      : config;
+    return neoRuntimeBinding(this.ctx.db, session.id) ? { ...config, ...neoReadTools() } : config;
   }
 
   private async getSDKCliPath(): Promise<string | undefined> {

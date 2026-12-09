@@ -3004,6 +3004,36 @@ describe('QueryOptionsBuilder', () => {
       }
     );
 
+    it('gives a live Neo clone the Neo runtime rules of its parent', async () => {
+      const sqlite = new BunDatabase(':memory:');
+      try {
+        createNeoTables(sqlite);
+        const parent = `neo:${generateUUID()}`;
+        sqlite
+          .prepare(
+            'INSERT INTO neo_session_bindings (session_id,concern_id,kind) VALUES (?,NULL,?)'
+          )
+          .run(parent, 'neo');
+        mockSession.id = `neo:clone:${generateUUID()}`;
+        const clone = { ...mockSession, status: 'active' as const, parentSessionId: parent };
+        const build = (status: 'active' | 'ended') =>
+          new QueryOptionsBuilder({
+            ...mockContext,
+            db: {
+              ...mockContext.db!,
+              getDatabase: () => sqlite,
+              getSession: (id: string) => (id === clone.id ? { ...clone, status } : null),
+            },
+          }).build();
+        const live = await build('active');
+        expect(live.disallowedTools).toEqual(neoSecretReadRules());
+        expect(live.env?.TMPDIR).toBe(join(tmpdir(), 'hyperneo-neo', clone.id));
+        expect((await build('ended')).disallowedTools).toBeUndefined();
+      } finally {
+        sqlite.close();
+      }
+    });
+
     it('should include sdkToolsPreset when configured', async () => {
       mockSession.config.sdkToolsPreset = 'full';
       const options = await builder.build();
