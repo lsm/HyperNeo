@@ -185,7 +185,7 @@ const ASK_SELECT = `SELECT id, goal_id AS goalId, project_id AS projectId, paren
 
 const ASK_ATTENTION = `SELECT id FROM neo_matters WHERE status = 'open'
   UNION SELECT matter_id FROM neo_todos WHERE state NOT IN ('done', 'removed')
-  UNION SELECT matter_id FROM neo_questions WHERE matter_id IS NOT NULL AND state = 'open'`;
+  UNION SELECT matter_id FROM neo_questions WHERE state = 'open' AND matter_id IS NOT NULL`;
 
 type AskRow = Omit<NeoAsk, 'focusedSession' | 'desktopApps'> & {
   focusedSessionJson: string | null;
