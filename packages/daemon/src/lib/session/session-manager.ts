@@ -1,5 +1,6 @@
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { neoCloneParent, neoCoordinatorBinding, neoNightlyParent } from '../neo/session-policy.ts';
+import { createNightlyChild } from '../neo/nightly-child.ts';
 import type { OperationRegistry, OperationRegistryProvider } from '../operations/registry.ts';
 import { PLAIN_SESSION_SCOPE, type CallerScopeResolver } from '../operations/caller.ts';
 import type { ScopeContribution } from '../briefings/contribution.ts';
@@ -90,6 +91,7 @@ export class SessionManager {
   private sessionCache: SessionCache;
   private directStopVerificationJobs = new Map<string, Promise<unknown>>();
   private sessionLifecycle: SessionLifecycle;
+  readonly nightlyReview: ReturnType<typeof createNightlyChild>;
   private toolsConfigManager: ToolsConfigManager;
   private messagePersistence: MessagePersistence;
   private spaceRuntimeMcpProvider?: SpaceRuntimeMcpProvider;
@@ -125,6 +127,9 @@ export class SessionManager {
     private mcpOAuthProxy?: AgentSessionRuntimeOptions['mcpOAuthProxy']
   ) {
     this.logger = new Logger('SessionManager');
+    this.nightlyReview = createNightlyChild(db, this, (error) =>
+      this.logger.warn('Nightly review retirement failed', error)
+    );
     this.worktreeManager = new WorktreeManager();
 
     this.toolsConfigManager = new ToolsConfigManager(db);
@@ -184,6 +189,7 @@ export class SessionManager {
         loginRecovery: this.loginRecovery,
         ...runtimeOptions,
         getGithubToken: this.getGithubToken,
+        nightlyOperationServer: () => this.nightlyReview.operationServer(session.id),
         mcpOAuthProxy: this.mcpOAuthProxy,
         operationRegistryProvider: () => this.getOperationRegistry(),
         callerScopeResolver: (sessionId) => this.resolveCallerScope(sessionId),
@@ -430,6 +436,14 @@ export class SessionManager {
       { subscriberName: 'SessionManager.skillsChanged' }
     );
     this.internalEventBusUnsubscribers.push(unsubSkills);
+    this.internalEventBusUnsubscribers.push(
+      this.internalEventBus.subscribe(
+        'session.updated',
+        ({ sessionId, processingState }) =>
+          this.nightlyReview.observe(sessionId, processingState?.status),
+        { subscriberName: 'SessionManager.nightlyReview' }
+      )
+    );
   }
 
   private reconcileActiveSessionsMcp(): void {
@@ -996,6 +1010,7 @@ export class SessionManager {
     this.cleanupState = CleanupState.CLEANING;
 
     try {
+      this.nightlyReview.dispose();
       await this.sessionLifecycle.closeOperationMcp();
       for (const unsubscribe of this.internalEventBusUnsubscribers) {
         try {
