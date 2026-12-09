@@ -549,6 +549,21 @@ describe('Writer-backed todo operation activation', () => {
     expect(store.getTodo('peer')?.state).toBe('doing');
   });
 
+  test('done closes a checkless tracked todo', async () => {
+    const todo = store.updateTodo(
+      store.getTodo('first')!,
+      { check: null, state: 'doing', startedAt: 2 },
+      2
+    );
+    new NeoTodoSessionRepository(db).create(todo.id, {
+      verb: 'adopt',
+      ref: { adapter: 'hyperneo', id: 'tracked-session' },
+    });
+    expect(
+      await call('neo.todo.done', { todoId: todo.id, reason: 'The session reported its result' })
+    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+  });
+
   test('done refuses an unmet check and leaves the todo and successor unchanged', async () => {
     checkDone = false;
     const before = store.getTodo('first');

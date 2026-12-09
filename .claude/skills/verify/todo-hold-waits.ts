@@ -226,15 +226,30 @@ try {
   add('already-merged');
   add('already-closed');
   pr(4, 'CLOSED');
-  const missing = await wait('missing', { until: until(url(1), url(3)) });
+  await assert.rejects(
+    wait('missing', { until: until(url(1), url(3)) }),
+    /Could not verify the wait condition/
+  );
   const alreadyMerged = await wait('already-merged', { until: until(url(1)) });
   const alreadyClosed = await wait('already-closed', { until: until(url(4)) });
-  assert.match(missing.reason ?? '', /^wait_unavailable:/);
   assert.match(alreadyMerged.reason ?? '', /^wait_already_met:/);
   assert.match(alreadyClosed.reason ?? '', /^wait_unavailable:/);
   for (const id of ['missing', 'already-merged', 'already-closed'])
     assert.equal((await read(id)).state, 'todo', id);
-  evidence.refused = { missing, alreadyMerged, alreadyClosed };
+  evidence.refused = { alreadyMerged, alreadyClosed };
+
+  add('temporarily-unavailable');
+  pending = async () => null;
+  await assert.rejects(
+    wait('temporarily-unavailable', { until: until(url(11)) }),
+    /Could not verify the wait condition/
+  );
+  assert.equal((await read('temporarily-unavailable')).state, 'todo');
+  pending = undefined;
+  pr(11, 'OPEN');
+  assert.equal((await wait('temporarily-unavailable', { until: until(url(11)) })).ok, true);
+  assert.equal((await read('temporarily-unavailable')).blockedBy, 'waiting');
+  evidence.retriedAfterReadFailure = true;
 
   pr(3, 'OPEN');
   pr(4, 'OPEN');

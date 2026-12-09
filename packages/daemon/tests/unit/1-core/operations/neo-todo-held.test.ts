@@ -184,9 +184,11 @@ describe('a held todo', () => {
     ));
     const id = w.add('conditional');
     expect(await w.hold(id, [merged, second])).toMatchObject({
-      kind: 'completed',
-      value: { ok: false, reason: expect.stringMatching(/^wait_unavailable:/) },
+      kind: 'failed',
+      code: 'execution_failed',
+      message: expect.stringMatching(/Could not verify the wait condition/),
     });
+    expect(w.todo(id).state).toBe('todo');
     expect(await w.hold(id, [merged])).toMatchObject({
       kind: 'completed',
       value: { ok: false, reason: expect.stringMatching(/^wait_already_met:/) },
