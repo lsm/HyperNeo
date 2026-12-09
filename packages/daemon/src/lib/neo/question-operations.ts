@@ -1345,7 +1345,10 @@ export function createNeoQuestionOperations(
         if (question.sessionId !== undefined && question.sessionId !== caller.sessionId)
           return fail('other_session: only the Neo session that owns the card can retire it.');
         if (question.state !== 'open') return { reason: { ok: true, question } };
-        if (question.cause === NEO_PLAN_SIGNOFF || buttonOnlyCard(question))
+        if (
+          (question.cause === NEO_PLAN_SIGNOFF || buttonOnlyCard(question)) &&
+          neoCardPolicy(policies(), { kind: 'withdraw', question })?.kind !== 'withdraw'
+        )
           return fail('human_decision_required: the human must answer this card.');
         if (question.heldAt) return fail(QUESTION_HELD);
         if (question.sessionId !== undefined) return { value: question };

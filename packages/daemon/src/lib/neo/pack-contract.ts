@@ -190,7 +190,7 @@ export type NeoCardPolicyRequest =
         input?: string;
       };
     }
-  | { kind: 'answer' | 'sweep' | 'discard'; question: NeoQuestion };
+  | { kind: 'answer' | 'sweep' | 'discard' | 'withdraw'; question: NeoQuestion };
 
 export type NeoCardPolicyRejection = { kind: 'reject'; reason: string; retire?: true };
 
@@ -199,7 +199,8 @@ export type NeoCardPolicyDecision =
   | { kind: 'scope'; askId: string; todoId: string }
   | { kind: 'standalone'; verify: () => Promise<NeoCardPolicyRejection | null> }
   | NeoCardPolicyRejection
-  | { kind: 'discard' };
+  | { kind: 'discard' }
+  | { kind: 'withdraw' };
 
 export type NeoTodoWorkAccount = {
   size?: { files: number; lines: number; testLines: number };

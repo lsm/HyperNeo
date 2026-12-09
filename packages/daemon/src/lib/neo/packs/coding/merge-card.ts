@@ -169,6 +169,8 @@ export function codingMergeCardPolicy(
   const { question } = request;
   const check = mergeCardCheck(question);
   if (!check) return null;
+  if (request.kind === 'withdraw')
+    return question.cause === CODING_MERGE_SIGNOFF ? { kind: 'withdraw' } : null;
   if (request.kind === 'discard')
     return question.cause === NEO_PLAN_SIGNOFF || question.cause === CODING_MERGE_SIGNOFF
       ? null

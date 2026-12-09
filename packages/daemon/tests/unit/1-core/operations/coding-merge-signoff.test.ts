@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { CodingDaemonMergeFacts } from '../../../../src/lib/neo/packs/coding/daemon-merge-gates.ts';
 import { codingMergeCardPolicy } from '../../../../src/lib/neo/packs/coding/merge-card.ts';
 import {
@@ -7,7 +7,9 @@ import {
   codingMergeNeedsOnlySignoff,
   codingMergeSigned,
   codingMergeSignoffCard,
+  codingMergeSignoffHeldBack,
   codingMergeSignoffWaiting,
+  planCodingMergeSignoff,
 } from '../../../../src/lib/neo/packs/coding/merge-signoff.ts';
 
 const head = 'a'.repeat(40);
@@ -118,6 +120,94 @@ describe('the coding merge sign-off card', () => {
       reason: expect.stringContaining('merge_signoff_is_daemon_owned'),
     });
     expect(policyFor(false)).toEqual({ kind: 'scope', askId: 'a1', todoId: 't1' });
+  });
+
+  test('Neo may withdraw the sign-off card but not a plan sign-off', () => {
+    const question = {
+      ...codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy),
+      id: 'q',
+      askId: 'a1',
+      state: 'open',
+    } as unknown as NeoQuestion;
+    const track = tracking(true) as unknown as Parameters<typeof codingMergeCardPolicy>[0];
+    expect(codingMergeCardPolicy(track, { kind: 'withdraw', question })).toEqual({
+      kind: 'withdraw',
+    });
+    expect(
+      codingMergeCardPolicy(track, {
+        kind: 'withdraw',
+        question: { ...question, cause: 'plan-signoff' },
+      })
+    ).toBeNull();
+    expect(codingMergeCardPolicy(track, { kind: 'discard', question })).toBeNull();
+  });
+
+  test('holds the card back while the step waits or already asks about the pull request', () => {
+    type Step = Pick<NeoTodo, 'id' | 'state' | 'blockedBy' | 'wait'>;
+    const doing = { id: 't1', state: 'doing' } as Step;
+    type Card = Pick<NeoQuestion, 'cause' | 'state' | 'todoId' | 'todos' | 'retireWhen'>;
+    const card = { state: 'open', todos: [] as string[] } as Card;
+    expect(codingMergeSignoffHeldBack(url, [doing], [])).toBe(false);
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [{ ...doing, state: 'blocked', blockedBy: 'waiting' } as Step],
+        []
+      )
+    ).toBe(true);
+    expect(codingMergeSignoffHeldBack(url, [{ ...doing, wait: { since: 1 } } as Step], [])).toBe(
+      true
+    );
+    expect(codingMergeSignoffHeldBack(url, [doing], [{ ...card, todoId: 't1' } as Card])).toBe(
+      true
+    );
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [doing],
+        [
+          {
+            ...card,
+            retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+          } as Card,
+        ]
+      )
+    ).toBe(true);
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [doing],
+        [{ ...card, state: 'answered', todoId: 't1' } as Card]
+      )
+    ).toBe(false);
+    const previous = codingMergeSignoffCard(
+      url,
+      { ...facts, head: 'b'.repeat(40) },
+      { todoId: 't1' },
+      policy
+    );
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [doing],
+        [{ ...previous, state: 'open', todoId: 't1', todos: [] } as Card]
+      )
+    ).toBe(false);
+  });
+
+  test('a withdrawn card holds the merge and is never opened again for that head', () => {
+    const card = codingMergeSignoffCard(url, facts, { todoId: 'todo' }, policy);
+    const existing = { ...card, state: 'retired' as const, answeredBy: null, answer: null };
+    let asked = false;
+    const heldBack = () => {
+      asked = true;
+      return false;
+    };
+    expect(planCodingMergeSignoff(existing, heldBack)).toBe('held');
+    expect(planCodingMergeSignoff({ ...existing, state: 'open' }, heldBack)).toBe('waiting');
+    expect(asked).toBe(false);
+    expect(planCodingMergeSignoff(null, heldBack)).toBe('open');
+    expect(planCodingMergeSignoff(null, () => true)).toBe('held');
   });
 
   test('a new head retires the card', () => {

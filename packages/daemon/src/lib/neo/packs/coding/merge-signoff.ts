@@ -1,8 +1,9 @@
-import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoDerivedId } from '../../derived-id.ts';
 import { choiceCard } from '../../human-card.ts';
 import { type CodingDaemonMergeFacts, decideCodingDaemonMerge } from './daemon-merge-gates.ts';
 import type { CodingMergePolicy } from './pr-ledger.ts';
+import { codingPrKey } from './pr-key.ts';
 
 export const CODING_MERGE_SIGNOFF = 'coding-merge-signoff';
 const MERGE = 'Merge';
@@ -60,3 +61,41 @@ export const codingMergeSigned = (
 export const codingMergeSignoffWaiting = (
   card: Pick<NeoQuestion, 'cause' | 'state' | 'answeredBy' | 'answer'>
 ) => card.state === 'open' || codingMergeSigned(card);
+
+const asksAbout = (card: Pick<NeoQuestion, 'retireWhen'>, url: string) => {
+  const urls = card.retireWhen?.pack === 'coding' ? card.retireWhen.params.urls : undefined;
+  return (
+    Array.isArray(urls) &&
+    urls.some((item) => typeof item === 'string' && (codingPrKey(item) ?? item) === url)
+  );
+};
+
+export const planCodingMergeSignoff = (
+  existing: Pick<NeoQuestion, 'cause' | 'state' | 'answeredBy' | 'answer'> | null,
+  heldBack: () => boolean
+): 'waiting' | 'held' | 'open' =>
+  existing
+    ? codingMergeSignoffWaiting(existing)
+      ? 'waiting'
+      : 'held'
+    : heldBack()
+      ? 'held'
+      : 'open';
+
+export const codingMergeSignoffHeldBack = (
+  url: string,
+  todos: readonly Pick<NeoTodo, 'id' | 'state' | 'blockedBy' | 'wait'>[],
+  cards: readonly Pick<NeoQuestion, 'cause' | 'state' | 'todoId' | 'todos' | 'retireWhen'>[]
+) =>
+  todos.some(
+    (todo) =>
+      todo.wait != null ||
+      (todo.state === 'blocked' && (todo.blockedBy === 'waiting' || todo.blockedBy === 'held'))
+  ) ||
+  cards.some(
+    (card) =>
+      card.state === 'open' &&
+      card.cause !== CODING_MERGE_SIGNOFF &&
+      (asksAbout(card, url) ||
+        todos.some((todo) => card.todoId === todo.id || card.todos.includes(todo.id)))
+  );
