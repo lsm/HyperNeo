@@ -105,7 +105,10 @@ test('only the dispatched child can file the morning report, once', async () => 
         { summaries: { done: 'Finished the review' }, details: 'Full review evidence' },
         { role: 'neo', source: 'mcp', sessionId: neo, cloneSessionId }
       );
-    const denied = { kind: 'completed', value: { accepted: false, reason: 'no_pending_review' } };
+    const denied = {
+      kind: 'completed',
+      value: { accepted: false, reason: 'no_pending_review' },
+    } as const;
     const reports = new NeoPublicationRepository(db.getDatabase());
     const file = join(reportFolder, conversation, `${window.date}.md`);
     const child = nightlyChildId(neo, attempt.runId);
