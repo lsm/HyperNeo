@@ -50,7 +50,14 @@ export function NeoPublicationSession({
             NeoQuestionSource | null | { ok: false; reason: string }
           >(hub, 'neo.session.link', { session: target }).catch(() => null);
           if (!current || read !== version) return;
-          resolvedSource = value && 'link' in value ? value : null;
+          const next = value && 'link' in value ? value : null;
+          if (
+            next?.remoteControl === 'on' ||
+            next?.remoteControlDetail ||
+            next?.remoteControl !== resolvedSource?.remoteControl
+          )
+            setRefusal(null);
+          resolvedSource = next;
           setSource(resolvedSource);
           if (!resolvedSource?.link || resolvedSource.remoteControl !== undefined) setReady(null);
         };
@@ -77,6 +84,7 @@ export function NeoPublicationSession({
   }, [target]);
   const desktop = source?.adapter === 'claude-desktop';
   const state = source?.remoteControl;
+  const detail = refusal ?? source?.remoteControlDetail;
   const canOpen = desktop || !!source?.link;
   const follow = async () =>
     invokeOperation<NeoQuestionSource | { ok: false; reason: string; detail?: string }>(
@@ -101,7 +109,7 @@ export function NeoPublicationSession({
             : undefined
       }
       title={
-        refusal ??
+        detail ??
         (ready
           ? t('session.followReady')
           : source !== undefined && !canOpen
@@ -123,7 +131,15 @@ export function NeoPublicationSession({
               if (state === 'unavailable' || (state === 'on' && !result.opened))
                 setRefusal(result.detail ?? t('session.loadFailed'));
               if (state !== 'unavailable')
-                setSource((current) => current && { ...current, link: null, remoteControl: state });
+                setSource(
+                  (current) =>
+                    current && {
+                      ...current,
+                      link: null,
+                      remoteControl: state,
+                      remoteControlDetail: undefined,
+                    }
+                );
             })
             .finally(() => setFollowing(false));
           return;
@@ -140,11 +156,11 @@ export function NeoPublicationSession({
       }}
     />
   );
-  return refusal || state === 'refused' ? (
+  return detail || state === 'refused' ? (
     <span class="inline-flex flex-col items-end gap-1">
       {open}
       <span role="status" class="text-right text-xs text-fg-muted">
-        {refusal ?? t('session.remoteControlRefused')}
+        {detail ?? t('session.remoteControlRefused')}
       </span>
     </span>
   ) : (

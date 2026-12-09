@@ -109,6 +109,7 @@ async function checkedRemoteControl(
   if (!follow)
     return {
       remoteControl: typeof current.remoteControl === 'string' ? current.remoteControl : undefined,
+      remoteControlDetail: current.remoteControlDetail,
       link: null,
     };
   const outcome = await read('work.remoteControl', { ref });

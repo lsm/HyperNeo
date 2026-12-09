@@ -118,7 +118,9 @@ try {
         timestamp: new Date().toISOString(),
         data: {
           name,
-          input: name === 'neo.open' ? {} : name === 'neo.session.follow' ? { session: work } : { ref: work },
+          input: name === 'neo.open' ? {} : name === 'neo.session.follow' || name === 'neo.session.link'
+            ? { session: work }
+            : { ref: work },
         },
       }));
     });
@@ -234,6 +236,8 @@ try {
 
   const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
   const pendingRef = { ...ref, id: `local_${pending}` };
+  const retiredWhileWaiting = seed('Worker archived during approval', 'Pending Remote Control', 'running');
+  const retiredRef = { ...ref, id: `local_${retiredWhileWaiting}` };
   const { sessionId: neo } = await rpc<{ sessionId: string }>('neo.open');
   assert(neo);
   writeFileSync(join(evidence, 'fault'), 'count-approval-probes');
@@ -251,6 +255,8 @@ try {
   const followBlocked = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', pendingRef);
   assert.equal(followBlocked.ok, false);
   assert.match(followBlocked.detail, /archive_session approval/);
+  const retiredBlocked = await rpc<Result<unknown>>('work.remoteControl', retiredRef);
+  assert(!retiredBlocked.ok && retiredBlocked.detail.includes('archive_session approval'));
   await Bun.sleep(2_250);
   assert.equal(readEvents().length, beforeApproval, 'No helper requests while approval is pending');
   const notices = app.db.getJobQueueRepo().listActiveByPayload(
@@ -261,9 +267,11 @@ try {
   assert.equal(notices.length, 1);
   assert.match(JSON.stringify(notices[0]?.payload), /Blocked.*archive_session approval/);
   await new Promise<void>((resolve, reject) => {
+    const pendingIds = new Set([pendingRef.id, retiredRef.id]);
     const receive = (event: MessageEvent) => {
       const frame = JSON.parse(String(event.data));
-      if (frame.method !== 'neo.session.link.changed' || frame.data?.id !== pendingRef.id) return;
+      if (frame.method !== 'neo.session.link.changed' ||
+        !pendingIds.delete(frame.data?.id) || pendingIds.size) return;
       clearTimeout(timer);
       socket.removeEventListener('message', receive);
       resolve();
@@ -273,6 +281,9 @@ try {
       reject(new Error('The pending request did not publish its recovered link state'));
     }, 25_000);
     socket.addEventListener('message', receive);
+    writeFileSync(join(scope, `local_${retiredWhileWaiting}.json`), JSON.stringify({
+      ...record(retiredWhileWaiting), isArchived: true,
+    }));
     setSession(replacementId, { status: 'idle', waitingFor: '' });
   });
   const recovered = await rpc<Result<WorkDetail>>('work.status', pendingRef);
@@ -280,6 +291,13 @@ try {
   assert.equal(readEvents().slice(beforeApproval).filter(
     (event) => event.kind === 'rc-request' && event.target === pending
   ).length, 1);
+  const failedRecovery = await rpc<{ remoteControl: string; remoteControlDetail: string; link: string | null }>(
+    'neo.session.link', retiredRef
+  );
+  assert.equal(failedRecovery.remoteControl, 'refused');
+  assert.match(failedRecovery.remoteControlDetail, /is archived/);
+  assert.equal(failedRecovery.link, null);
+  console.log('Archive-only approval probes: 0. A worker archived while waiting published its new refusal reason.');
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
 } finally {
   socket.close();

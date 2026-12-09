@@ -170,7 +170,7 @@ export interface ClaudeDesktopAdapterDeps {
   processCap?: number;
   slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
   helperBlocked?: (id: string, detail: string, since: number) => Promise<void>;
-  remoteControlRecovered?: (id: string) => void;
+  remoteControlChanged?: (id: string) => void;
   usageLimited?: DriverLimitRecorder;
 }
 

@@ -16,7 +16,8 @@ import { connectionManager } from ${JSON.stringify(resolve('packages/web/src/lib
 const ref = { id: 'worker', adapter: 'claude-desktop' };
 const source = { ...ref, name: 'Approval worker', label: 'Approval worker', link: null, provider: 'Claude' };
 let listener;
-let next = source;
+const prior = new URLSearchParams(location.search);
+let next = { ...source, remoteControl: prior.get('state'), remoteControlDetail: prior.get('detail') };
 window.open = () => null;
 connectionManager.getHub = async () => ({
   request: async (_, { name }) => name === 'neo.session.follow'
@@ -49,7 +50,10 @@ try {
   for (const [state, detail] of [['on', undefined], ['refused', failure]]) {
     const page = await browser.newPage();
     try {
-      await page.goto(String(server.url));
+      const url = new URL(server.url);
+      url.searchParams.set('state', state);
+      if (detail) url.searchParams.set('detail', detail);
+      await page.goto(url.href);
       const button = page.getByRole('button', { name: 'Open session: Approval worker' });
       await button.click({ timeout: 5_000 });
       await page.getByText(approval, { exact: true }).waitFor({ timeout: 5_000 });

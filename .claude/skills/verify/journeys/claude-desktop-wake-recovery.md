@@ -28,10 +28,24 @@ client. Expect one archive refusal, a `not_delivered` RPC result, zero
 simulated approval requests, and the existing link still on.
 
 Put the replacement helper in a waiting state with a named approval. A
-Remote Control request and a Follow both report the approval. Neo receives one
+standalone archive refusal triggers no background helper probe. A Remote
+Control request and a Follow both report the approval. Neo receives one
 blocked report and the helper receives no request while waiting. Return the
 helper to idle and expect one native enable request and `work.status` to show
-`on` without another Follow.
+`on` without another Follow. A second queued worker is archived during the
+wait. Its link refresh reports the archive reason once replay finishes.
+
+To check what a person sees on a publication card, use the shared headless
+browser setup in `SKILL.md` and run:
+
+```bash
+TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh \
+  /absolute/fresh/evidence-directory .claude/skills/verify/claude-desktop-approval-web.ts
+```
+
+The actual web component receives controlled RPC results and link events.
+Click Open to see the approval reason. On background success the reason
+disappears. On background failure the card replaces it with the new reason.
 
 Inspect `proof.log`, `run-status.json` and `native-events.jsonl` for the
 operation results. The [replacement journey](claude-desktop-helper-replacement.md)

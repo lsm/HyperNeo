@@ -122,7 +122,11 @@ function readyHelper(
     return {
       reason: reject('unsupported', `${record.title} has no confirmed native Desktop owner.`),
     };
-  if (live.status !== 'waiting') return { value: { record, liveSessions } };
+  if (live.status !== 'waiting') {
+    if (live.status === 'idle' && waitingHelpers.get(deps) === live.sessionId)
+      waitingHelpers.delete(deps);
+    return { value: { record, liveSessions } };
+  }
   const detail = `${record.title} is waiting for ${live.waitingFor ?? 'a native permission prompt'} in Claude Desktop.`;
   if (waitingHelpers.get(deps) !== live.sessionId) {
     waitingHelpers.set(deps, live.sessionId);
@@ -1138,7 +1142,7 @@ export function withCheckedClaudeRemoteControl(
   wake: typeof runClaudeDesktopWake = runClaudeDesktopWake,
   cleanup?: (() => Promise<void>)[]
 ): WorkAdapter {
-  const states = new Map<string, RemoteControlState>();
+  const states = new Map<string, { state: RemoteControlState; detail?: string }>();
   const pending = new Map<
     string,
     {
@@ -1164,15 +1168,17 @@ export function withCheckedClaudeRemoteControl(
       return failure;
     }
     pending.delete(target.sessionId);
-    states.set(target.sessionId, value.state);
+    states.set(target.sessionId, { state: value.state });
     return { ok: true, value };
   };
   let recovery: Promise<void> | undefined;
   const timer = setInterval(() => {
+    if (!pending.size || recovery) return;
     const waiting = waitingHelpers.get(deps);
-    if (!waiting || recovery) return;
     recovery = (async () => {
-      const live = await probeLiveClaudeSessions(deps);
+      const live = await probeLiveClaudeSessions({
+        liveSessions: deps.liveSessionsListed ?? deps.liveSessions,
+      });
       if ('reason' in live) return;
       const helper = live.value.find((entry) => entry.sessionId === waiting);
       if (helper && helper.status !== 'idle') return;
@@ -1182,12 +1188,15 @@ export function withCheckedClaudeRemoteControl(
         if (!pending.delete(id)) continue;
         try {
           const result = await request(target, deps, new Map(), context);
-          if (result.ok) {
-            recordFollowed(deps, id);
-            deps.remoteControlRecovered?.(id);
-          }
+          if (result.ok) recordFollowed(deps, id);
+          else if (pending.has(id)) continue;
+          else states.set(id, { state: 'refused', detail: result.detail });
+          deps.remoteControlChanged?.(id);
         } catch (error) {
           log.warn(`Could not resume Remote Control for ${id}`, error);
+          const detail = error instanceof Error ? error.message : String(error);
+          states.set(id, { state: 'refused', detail });
+          deps.remoteControlChanged?.(id);
         }
       }
     })()
@@ -1205,7 +1214,8 @@ export function withCheckedClaudeRemoteControl(
   const project = <T extends WorkSummary>(value: T): T => ({
     ...value,
     remoteLink: undefined,
-    remoteControl: states.get(value.ref.id),
+    remoteControl: states.get(value.ref.id)?.state,
+    remoteControlDetail: states.get(value.ref.id)?.detail,
   });
   const projectResult = <T extends WorkSummary>(result: Result<T>): Result<T> =>
     result.ok ? { ok: true, value: project(result.value) } : result;
@@ -1223,7 +1233,10 @@ export function withCheckedClaudeRemoteControl(
     async (...args) => {
       const result = await wake(...args);
       return result.ok
-        ? { ok: true, value: { ...result.value, remoteControl: states.get(args[0].sessionId) } }
+        ? {
+            ok: true,
+            value: { ...result.value, remoteControl: states.get(args[0].sessionId)?.state },
+          }
         : result;
     }
   );

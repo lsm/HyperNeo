@@ -556,7 +556,7 @@ function claudeDesktopAdapters(
         },
       });
     },
-    remoteControlRecovered: (id) =>
+    remoteControlChanged: (id) =>
       context.neoSessionLinkChanged?.({ adapter: 'claude-desktop', id }),
   };
   const adapter = createClaudeDesktopAdapter({
