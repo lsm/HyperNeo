@@ -98,7 +98,6 @@ import {
 import { planNeoTurnReportSweep } from './turn-report-sweep.ts';
 import {
   BREAKDOWN_OBSOLETE,
-  breakdownId,
   breakdownPolicy,
   decidePlanBreakdown,
   needsPlanBreakdown,
@@ -2475,10 +2474,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(decidePlanBreakdown, ['ready', 'jobs'], 'decision')
     .pipe(
       (decision: PlanBreakdownDecision, plan: NeoTodo | null, jobs: readonly NeoTodo[]) => {
-        const busy = new Set(starting.values());
-        const ids = jobs.map(({ id }) => id);
-        if (plan && decision.add) ids.push(breakdownId(plan.id, decision.add));
-        return ids.some((id) => busy.has(id)) ? { remove: [], add: null, restart: [] } : decision;
+        const plans = new Set([plan?.id, ...jobs.map(({ breakdown }) => breakdown?.planId)]);
+        plans.delete(undefined);
+        const busy = [...starting.values()].some((id) =>
+          plans.has(store.getTodo(id)?.breakdown?.planId)
+        );
+        return busy ? { remove: [], add: null, restart: [] } : decision;
       },
       ['decision', 'plan', 'jobs'],
       'decision'
