@@ -30,6 +30,7 @@ const workers = new Set([
   'storage/repositories/remote-daemon-secret-worker.ts',
   'storage/repositories/mailbox-delivery-read-worker.ts',
   'storage/repositories/neo-matter-input-worker.ts',
+  'storage/repositories/neo-matter-proposal-worker.ts',
   'storage/repositories/neo-card-action-worker.ts',
   'storage/repositories/neo-answered-card-read.ts',
   'storage/repositories/neo-front-input-worker.ts',

@@ -73,6 +73,7 @@ export const EXCLUDED_TABLE_NAMES: string[] = [
   'neo_pack_preferences',
   'neo_pack_preference_proposals',
   'neo_rule_proposals',
+  'neo_matter_proposals',
   'neo_home_github',
   'pack_facts',
   'pack_coding_repo_health',
