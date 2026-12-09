@@ -71,13 +71,27 @@ try {
   const follower = store.openMatter({ ...proposed.matter, id: 'follower', createdAt: now });
   assert.equal((await readCard(follower.id)).entry.matter.title, 'Follow up');
   assert.deepEqual(plan(await findOrigin()), { kind: 'join', matterId: follower.id, after: [] });
+  const unfinished = store.addTodo('unfinished', follower.id, {
+    title: 'Follow-up step', doneWhen: 'Finished', check: null, named: null, instruction: null,
+  }, now);
   store.settleMatter(follower, 'done', 'Released', now + 1);
   const settled = await findOrigin();
   assert.equal(settled?.status, 'done');
   const refused = plan(settled);
   assert.equal(refused.kind, 'refuse');
   assert.match(refused.reason, /^follow_up_settled:/);
-  evidence.results = [live.kind, proposed.kind, 'origin join', refused.reason];
+  const closedCard = await readCard(follower.id);
+  assert.equal(closedCard.entry.matter.status, 'done');
+  assert.equal(store.getTodo(unfinished.id)?.state, 'removed');
+  const named = planNeoTodoPlacement({ ...request, askId: follower.id, after: [] }, {
+    matters: [{ ask: closedCard.entry.matter, questions: [] }],
+    todos: store.listTodos(follower.id),
+    targetedTodos: new Set(),
+  }, now + 2);
+  assert.equal(named.kind, 'refuse', 'an explicitly named settled matter must refuse placement');
+  assert.match(named.reason, /^ask_settled:/);
+  assert.deepEqual(await readCard(follower.id), closedCard);
+  evidence.results = [live.kind, proposed.kind, 'origin join', refused.reason, named.reason];
   evidence.cardStayedUnchanged = true;
 } finally {
   await transport.close();

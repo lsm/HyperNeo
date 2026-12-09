@@ -193,6 +193,14 @@ describe('planNeoTodoPlacement', () => {
     expect(planNeoTodoPlacement(...scenario({}, []))).toEqual(refuse('proposal_required'));
   });
 
+  test('refuses an explicit matter settled before any todo finished', () => {
+    const settled = matter('a', { status: 'done', settledAt: now - 1 });
+    const removed = { ...live, state: 'removed' } as const;
+    expect(planNeoTodoPlacement(...scenario(named, [removed], [settled]))).toEqual(
+      refuse('ask_settled')
+    );
+  });
+
   test('infers one live matter and keeps only its dependencies', () => {
     expect(
       planNeoTodoPlacement(
