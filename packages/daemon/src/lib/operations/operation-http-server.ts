@@ -9,6 +9,7 @@ import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import { judgeOriginHost } from '../pairing/origin-host.ts';
 import { readBoundedText } from '../pairing/pair-route.ts';
 import { createHttpWsServer, type ServerHandle } from '../runtime-server/index.ts';
+import { NEO_NIGHTLY_PREFIX } from '../neo/session-policy.ts';
 import { registerOperationMcpTools } from './mcp-server.ts';
 
 const HOST = '127.0.0.1';
@@ -38,6 +39,8 @@ export class OperationMcpHttpServer {
 
   async grant(session: AgentSession) {
     const { id } = session.getSessionData();
+    if (id.startsWith(NEO_NIGHTLY_PREFIX))
+      throw new Error('Nightly operations require a scoped grant.');
     const existing = this.grants.get(id);
     if (existing && !existing.session) throw new Error('A scoped operations grant already exists.');
     return this.openGrant(

@@ -1,3 +1,4 @@
+import { NEO_NIGHTLY_PREFIX } from '../neo/session-policy.ts';
 import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import type {
   SessionToolApplication,
@@ -12,6 +13,7 @@ import type {
   CurrentModelInfo,
   DeclarativeToolGuard,
   FallbackModelEntry,
+  McpHttpServerConfig,
   McpServerConfig,
   MessageContent,
   MessageHub,
@@ -177,6 +179,7 @@ export interface AgentSessionInit {
 export interface AgentSessionRuntimeOptions {
   oxap?: import('./query-runner.ts').OxapQueryRuntime;
   mcpOAuthProxy?: QueryOptionsBuilderContext['mcpOAuthProxy'];
+  nightlyOperationServer?: () => McpHttpServerConfig;
   getGithubToken?(): Promise<string | null>;
   operationRegistryProvider?: () => OperationRegistry | undefined;
   callerScopeResolver?: CallerScopeResolver;
@@ -404,6 +407,12 @@ export class AgentSession
 
   private desktopTurn?: DesktopTurn;
 
+  getNightlyOperationMcpServer(): McpHttpServerConfig {
+    const server = this.runtimeOptions.nightlyOperationServer?.();
+    if (!server) throw new Error('The nightly session has no active scoped operations grant.');
+    return server;
+  }
+
   async getOperationMcpServer(
     inputOrigin?: () => { messageId: string } | null,
     desktopTurn?: () => DesktopTurn | null
@@ -429,6 +438,8 @@ export class AgentSession
     inputOrigin?: () => { messageId: string } | null,
     desktopTurn?: () => DesktopTurn | null
   ): Promise<Parameters<typeof createOperationMcpServer>> {
+    if (this.session.id.startsWith(NEO_NIGHTLY_PREFIX))
+      throw new Error('Nightly operations require a scoped grant.');
     const profile = this.session.config.toolProfile;
     const role = this.operationCallerIdentity().role;
     const reportTarget = async () =>

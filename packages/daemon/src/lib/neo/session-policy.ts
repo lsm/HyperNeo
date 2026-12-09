@@ -4,7 +4,7 @@ import type { Database } from '../../storage/database.ts';
 import { isMainNeoBinding } from './binding-roles.ts';
 
 export const NEO_CLONE_PREFIX = 'neo:clone:';
-const NEO_NIGHTLY_PREFIX = 'neo:nightly:';
+export const NEO_NIGHTLY_PREFIX = 'neo:nightly:';
 
 export function neoNightlyParent(db: Pick<Database, 'getDatabase' | 'getSession'>, id: string) {
   if (!id.startsWith(NEO_NIGHTLY_PREFIX)) return null;
@@ -31,7 +31,8 @@ export function neoRuntimeBinding(
   db: Pick<Database, 'getDatabase' | 'getSession'> | undefined,
   sessionId: string
 ): NeoBinding | null {
-  return neoCoordinatorBinding(db, neoCloneParent(db, sessionId) ?? sessionId);
+  const parent = db && (neoCloneParent(db, sessionId) ?? neoNightlyParent(db, sessionId));
+  return neoCoordinatorBinding(db, parent ?? sessionId);
 }
 
 export function neoCoordinatorBinding(

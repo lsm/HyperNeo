@@ -47,7 +47,7 @@ import { getDataDir } from '../data-dir.ts';
 import { readClaudeWorkerSandbox } from '../drivers/claude-native-writes.ts';
 import { handoffDraftDirectory } from '../handoffs/outbox.ts';
 import { Logger } from '../logger.ts';
-import { mergeSessionMcpServers } from '../mcp/built-in-servers.ts';
+import { mergeSessionMcpServers, OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import { resolveMcpServers, scopeChainForSession } from '../mcp/resolve-mcp-servers.ts';
 import { sessionDoorPath } from '../messaging/session-door.ts';
 import { createSendMessageRedirectHook } from '../messaging/session-reply.ts';
@@ -61,6 +61,7 @@ import { neoReadAccess } from '../neo/read-access.ts';
 import { neoSecretReadRules } from '../neo/secret-read-rules.ts';
 import { neoReadTools } from '../neo/session-config.ts';
 import {
+  NEO_NIGHTLY_PREFIX,
   neoCloneParent,
   neoRuntimeBinding,
   neoSessionCompactPercent,
@@ -300,6 +301,7 @@ export interface QueryOptionsBuilderContext {
     inputOrigin?: QuestionInputOriginSource,
     desktopTurn?: () => DesktopTurn | null
   ): SdkMcpServerConfig | Promise<SdkMcpServerConfig>;
+  getNightlyOperationMcpServer?(): SdkMcpServerConfig;
   mcpOAuthProxy?(id: string, name: string): Promise<SdkMcpServerConfig | undefined>;
   getSpaceBriefing?(): string | undefined | Promise<string | undefined>;
   readonly session: Session;
@@ -425,6 +427,11 @@ export class QueryOptionsBuilder {
     inputs = this.canonicalToolInputs(),
     config = this.admittedConfig()
   ): Promise<Record<string, SdkMcpServerConfig> | undefined> {
+    if (this.ctx.session.id.startsWith(NEO_NIGHTLY_PREFIX)) {
+      const granted = this.ctx.getNightlyOperationMcpServer?.();
+      if (!granted) throw new Error('The nightly session has no active scoped operations grant.');
+      return { [OPERATIONS_MCP_SERVER_NAME]: granted };
+    }
     const operationServer =
       this.ctx.session.config.operationTools === false
         ? undefined
@@ -625,7 +632,7 @@ export class QueryOptionsBuilder {
     const sdkCliPath = await this.getSDKCliPath();
 
     this.operationServer =
-      config.operationTools === false
+      config.operationTools === false || session.id.startsWith(NEO_NIGHTLY_PREFIX)
         ? undefined
         : await this.ctx.getOperationMcpServer?.(
             overrides?.operationInputOrigin,
@@ -1371,7 +1378,12 @@ export class QueryOptionsBuilder {
   private admittedConfig(session: Session = this.ctx.session): Session['config'] {
     const config = stripRejectedSessionConfig(session.config);
     if (!neoRuntimeBinding(this.ctx.db, session.id)) return config;
-    return { ...config, ...neoReadTools(!!neoCloneParent(this.ctx.db, session.id)) };
+    return {
+      ...config,
+      ...neoReadTools(
+        session.id.startsWith(NEO_NIGHTLY_PREFIX) || !!neoCloneParent(this.ctx.db, session.id)
+      ),
+    };
   }
 
   private async getSDKCliPath(): Promise<string | undefined> {

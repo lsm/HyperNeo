@@ -2,14 +2,12 @@ import type { Session } from '@hyperneo/shared';
 import { fillPrompt, NEO_ATTENTION_CLONE, NEO_ATTENTION_CLONE_RETURN } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
-import { renderAddress } from '../../mailbox/address.ts';
-import { handoffPromptToMailbox } from '../../mailbox/handoff.ts';
-import { stripRejectedSessionConfig } from '../../session/create-session-config.ts';
+import { NEO_CHILD_LIMIT, neoChildSession, sendNeoChildBrief } from '../child-session.ts';
 import type { CreateSessionParams } from '../../session/session-lifecycle.ts';
 import { NEO_CLONE_PREFIX } from '../session-policy.ts';
 import type { NeoCloneBatch, NeoCloneRecord } from './round-plan.ts';
 
-export const NEO_CLONE_LIMIT = 30 * 60_000;
+export const NEO_CLONE_LIMIT = NEO_CHILD_LIMIT;
 
 type Running = {
   sessionId: string;
@@ -35,22 +33,8 @@ export function createNeoAttentionClone(deps: {
   jobQueue(): JobQueueRepository;
 }) {
   let current: Running | undefined;
-  const send = async (to: string, from: string, uuid: string, content: string) => {
-    const outcome = await handoffPromptToMailbox({
-      to: renderAddress({ kind: 'session', sessionId: to }),
-      origin: renderAddress({ kind: 'session', sessionId: from }),
-      messageUuid: uuid,
-      message: {
-        type: 'user',
-        message: { role: 'user', content },
-        parent_tool_use_id: null,
-        inputKind: 'system',
-      },
-      deliveryMode: 'immediate',
-      jobQueue: deps.jobQueue(),
-    });
-    if (outcome.kind === 'rejected') throw new Error(outcome.reason);
-  };
+  const send = (to: string, from: string, uuid: string, content: string) =>
+    sendNeoChildBrief(deps.jobQueue(), to, from, uuid, content);
   const end = (sessionId: string) => {
     const running = current?.sessionId === sessionId && !current.ending ? current : undefined;
     if (!running) return;
@@ -122,15 +106,7 @@ export function createNeoAttentionClone(deps: {
     )
     .pipe(
       ({ neo, sessionId }: Claim) =>
-        deps.create({
-          sessionId,
-          title: `${neo.title} · 分身`,
-          workspacePath: neo.workspacePath,
-          detectGit: false,
-          worktreeMode: 'direct',
-          parentSessionId: neo.id,
-          config: stripRejectedSessionConfig(neo.config),
-        }),
+        deps.create(neoChildSession(neo, sessionId, `${neo.title} · 分身`)),
       ['clone', 'retired'],
       'created'
     )
