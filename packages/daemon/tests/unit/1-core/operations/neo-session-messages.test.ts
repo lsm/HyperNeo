@@ -189,3 +189,30 @@ describe('NeoConversationReader human history plan', () => {
     db.close();
   });
 });
+
+describe('NeoSessionMessageRepository sentTo plan', () => {
+  test('finds a sender-to-recipient message by index, not by scanning history', () => {
+    const db = new Database(':memory:');
+    runMigrations(db, () => {});
+    createTables(db);
+    const plans: string[] = [];
+    const prepare = db.prepare.bind(db);
+    const messages = new NeoSessionMessageRepository(
+      Object.assign(Object.create(db), {
+        prepare: (sql: string) => {
+          plans.push(
+            ...(
+              prepare(`EXPLAIN QUERY PLAN ${sql}`).all('worker-1', 'neo:root') as {
+                detail: string;
+              }[]
+            ).map((row) => row.detail)
+          );
+          return prepare(sql);
+        },
+      })
+    );
+    expect(messages.sentTo('worker-1', 'neo:root')).toBe(false);
+    expect(plans.join('\n')).toContain('idx_neo_session_messages_sender_recipient');
+    db.close();
+  });
+});

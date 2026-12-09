@@ -39,10 +39,9 @@ async function expectKept(owned: ReturnType<typeof ownedClone>) {
 }
 
 describe('owned clone removal', () => {
-  test('removes a clean, published clone with the marker', async () => {
+  test('keeps a clean, published legacy clone with the marker', async () => {
     const owned = ownedClone();
-    expect(await owned.cleanup()).toEqual({ directory: owned.folder, removed: true });
-    expect(existsSync(owned.folder)).toBe(false);
+    await expectKept(owned);
   });
 
   test('keeps a clone with an untracked file', async () => {

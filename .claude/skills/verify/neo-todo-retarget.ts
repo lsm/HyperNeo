@@ -78,8 +78,8 @@ for (const phase of ['request', 'recovery']) {
       db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,'Neo',?,'2026-11-16','2026-11-16','active','{}','{}')").run(root, join(run, 'workspace'));
       service.repo.reserveBinding({ sessionId: root, projectId: null, kind: 'neo' });
       service.repo.conversationId();
-      todos.openAsk({ id: 'ask', sessionId: root, projectId: null, originMessageId: null, title: 'Core move', request: 'Continue in the stored place', createdAt: 1 });
-      db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/example/repo', 'ask');
+      todos.openMatter({ id: 'ask', sessionId: root, projectId: null, originMessageId: null, title: 'Core move', request: 'Continue in the stored place', createdAt: 1 });
+      db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/example/repo', 'ask');
       const target = { verb: 'start' as const, adapter: 'hyperneo', place: { machine: hostname(), name: 'workspace', folder: join(run, 'workspace') } };
       for (const id of ['requested', 'interrupted']) {
         const todo = todos.addTodo(id, 'ask', { title: id, doneWhen: 'Done', instruction: 'Continue the synthetic work', check: { pack: 'coding', kind: 'pr', params: {} }, named: null, approvedAt: 1 }, 1);

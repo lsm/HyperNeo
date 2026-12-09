@@ -176,7 +176,7 @@ const refresh = async () => {
   throw new Error('Driver refresh did not complete');
 };
 const ask = (id: string) =>
-  store.openAsk({
+  store.openMatter({
     id,
     title: id,
     request: 'Synthetic ordered work',

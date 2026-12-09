@@ -112,15 +112,25 @@ async fn serve() {
         });
     let sidecar = std::sync::Arc::new(std::sync::Mutex::new(child));
     let fixture_dir = std::path::PathBuf::from(&args[1]);
+    let permissions_dir = fixture_dir.clone();
     let desktop_ready = std::sync::Arc::new(move || {
         use std::io::Write;
         let mut events = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(fixture_dir.join("permission-checks"))
+            .open(permissions_dir.join("permission-checks"))
             .unwrap();
         writeln!(events, "check").unwrap();
-        !fixture_dir.join("permissions-missing").exists()
+        !permissions_dir.join("permissions-missing").exists()
+    });
+    let show_setup = std::sync::Arc::new(move || {
+        use std::io::Write;
+        let mut events = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(fixture_dir.join("setup-requests"))
+            .unwrap();
+        writeln!(events, "show").unwrap();
     });
     let control = desktop_drivers::Control::setup(
         base,
@@ -128,6 +138,7 @@ async fn serve() {
         args[3].clone(),
         sidecar.clone(),
         desktop_ready,
+        show_setup,
     )
     .await;
     let mut shutdown_signal =

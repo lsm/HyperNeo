@@ -23,6 +23,8 @@ export function applyPackPreferenceAnswer(db: Database, questionId: string) {
       | undefined;
     if (!row) return { ok: false as const, reason: 'no_bound_proposal' };
     if (row.applied_at !== null) return { ok: true as const, applied: false };
+    if (row.state !== 'answered' || row.answered_by !== 'button')
+      return { ok: false as const, reason: 'human_apply_required' };
     const stored = JSON.parse(row.values_json) as
       | NeoPackSetting[]
       | { values?: NeoPackSetting[]; alternatives?: NeoPackSetting[][] };
@@ -37,8 +39,7 @@ export function applyPackPreferenceAnswer(db: Database, questionId: string) {
       : question.kind === 'choice' &&
         !Array.isArray(stored) &&
         stored.alternatives?.[question.options?.indexOf([question.answer].flat().join('\n')) ?? -1];
-    if (row.state !== 'answered' || !values || !['button', 'chat'].includes(row.answered_by ?? ''))
-      return { ok: false as const, reason: 'human_apply_required' };
+    if (!values) return { ok: false as const, reason: 'human_apply_required' };
     if (row.text !== row.question_text) throw new Error('proposal_question_changed');
     const insert = db.prepare(`INSERT INTO neo_pack_preferences
       (pack, scope_kind, scope_key, key, value_json, set_by, set_at) VALUES (?, ?, ?, ?, ?, 'human', ?)

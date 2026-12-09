@@ -125,6 +125,7 @@ export class SessionGoalRepository {
       changed?.(this.get(id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
+    this.reactiveDb?.notifyChange('activity_marks');
     return this.get(id)!;
   }
 
@@ -154,17 +155,15 @@ export class SessionGoalRepository {
           ...completedAt,
           goal.id
         );
-      if (keys.length)
-        appendGoalEvent(this.db, {
-          goalId: goal.id,
-          at: now,
-          kind: 'edit',
-          by,
-          detail: patch,
-        });
+      if (keys.length) {
+        const detail = { ...patch };
+        if (detail.doneTest === goal.doneTest) delete detail.doneTest;
+        appendGoalEvent(this.db, { goalId: goal.id, at: now, kind: 'edit', by, detail });
+      }
       changed?.(this.get(goal.id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
+    if (keys.length) this.reactiveDb?.notifyChange('activity_marks');
     return this.get(goal.id)!;
   }
 

@@ -18,7 +18,7 @@ human card. A marker before a different last line keeps ordinary behavior.
 Read the resulting public snapshot, advance the fixture clock past the hour, open a linked card as Neo would, answer it through the public RPC, and verify delivery to the assigned worker without reopening the card on report replay. Retain blocker-lines.json and proof.log.
 No model reasoning or GUI rendering is claimed. All owned resources close in finally.
 
-An exact `Blocked (waiting): <PR URLs>` line appears as a wait in `neo.ask.read`.
+An exact `Blocked (waiting): <PR URLs>` line appears as a wait in `neo.matter.read`.
 Synthetic PR results keep it waiting past the stall window and through the
 first merge. The last merge releases the wait and queues one continuation for
 the assigned worker. A waiting line without a PR URL leaves the todo doing.

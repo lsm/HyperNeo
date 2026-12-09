@@ -9,7 +9,7 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/fresh/evid
 
 The helper seeds one synthetic card with a todo, an open choice question, an
 answered question and an outcome. It reads the public entry through the real
-`neo.ask.read` WebSocket operation and compares its fields with the HTTP Markdown.
+`neo.matter.read` WebSocket operation and compares its fields with the HTTP Markdown.
 An unpaired GET must return 401 with `Device pairing required` and the
 `hyperneo read <link>` hint. Paired bearer
 and cookie requests return Markdown with `Cache-Control: no-store`. Pairing uses

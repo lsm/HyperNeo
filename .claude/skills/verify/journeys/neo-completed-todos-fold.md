@@ -25,7 +25,7 @@ history surface. Preserve the original inline-fold evidence as historical proof.
 
 On the original #9239 build, rebuild and repeat after with fresh evidence. Small lists
 keep their initial visible rows. Larger lists reveal and page through the real
-neo.ask.doneTodos operation. Hide done todos must remove every completed row
+neo.matter.doneTodos operation. Hide done todos must remove every completed row
 while leaving the unfinished row. Reveal again must restore all cached rows,
 then another fold must work too, including lists larger than one page.
 Inspect expanded/folded card screenshots at both widths for readable labels,

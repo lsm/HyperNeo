@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -73,7 +74,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({ id: 'synthetic-stop-ask', title: 'Synthetic stopped todo recovery', sourcePlan: null, request: 'Observe only synthetic worker facts', sessionId: root, projectId: null, originMessageId: null, createdAt: old });
+  store.openMatter({ id: 'synthetic-stop-ask', title: 'Synthetic stopped todo recovery', sourcePlan: null, request: 'Observe only synthetic worker facts', sessionId: root, projectId: null, originMessageId: null, createdAt: old });
   for (const id of ids) {
     const todo = store.addTodo(id, 'synthetic-stop-ask', { title: id, doneWhen: 'Synthetic evidence observed', check: null, instruction: 'Synthetic work only', named: null }, old);
     sessions.create(id, { verb: 'send', ref: { adapter: 'codex-desktop', id } });
@@ -127,7 +128,7 @@ try {
   edit.close();
   writeFileSync(join(run, 'home/.codex/activity.jsonl'), JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'task_started', turn_id: 'synthetic-activity-turn' } }) + '\n', { flag: 'a' });
   const handler = createOperationMcpHandler(() => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: root, role: 'neo' }));
-  const reply = await handler({ name: 'neo.todo.add', input: { plan: false, after: [], askId: 'synthetic-stop-ask', title: 'Synthetic sibling starts', doneWhen: 'Synthetic facts observed', instruction: 'Synthetic sibling work', target: { verb: 'send', ref: { adapter: 'codex-desktop', id: 'sibling' } } } });
+  const reply = await handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: 'synthetic-stop-ask', title: 'Synthetic sibling starts', doneWhen: 'Synthetic facts observed', instruction: 'Synthetic sibling work', target: { verb: 'send', ref: { adapter: 'codex-desktop', id: 'sibling' } } }) });
   assert.equal(reply.content[0].type, 'text');
   const started = JSON.parse(reply.content[0].text);
   evidence.siblingStart = started;

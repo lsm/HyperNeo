@@ -105,6 +105,17 @@ describe('Neo intake snapshot contract', () => {
     expect(getHub).not.toHaveBeenCalled();
   });
 
+  it('roundtrips a video-only entry and refuses a malformed video reference', () => {
+    const video = { name: 'clip.mp4', size: 42, media_type: 'video/mp4', sha256: 'c'.repeat(64) };
+    const original = { ...row(), text: '', images: [], thumbnails: undefined, videos: [video] };
+    delete original.thumbnails;
+    expect(codec().decode(raw([original]))).toEqual({ version: 1, entries: [original] });
+    expect(codec().decode(raw([{ ...original, videos: [{ ...video, sha256: 'x' }] }]))).toEqual(
+      refusal
+    );
+    expect(codec().decode(raw([{ ...original, videos: [] }]))).toEqual(refusal);
+  });
+
   it.each(['sending', 'accepted', 'failed'])(
     'preserves %s instead of silently resending or settling it',
     (state) => {

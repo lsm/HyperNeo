@@ -435,7 +435,7 @@ describe('updateSpaceAgent', () => {
     test('accepts valid enum values', async () => {
       const outcome = await run(h, {
         id: 'agent-1',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
         settingSources: ['user', 'project'],
         status: 'paused',
         autonomyLevel: 3,

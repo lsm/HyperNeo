@@ -28,6 +28,7 @@ describe('registerMailboxJobs', () => {
     order = [];
     deps = {
       jobQueue: mailbox.jobQueue,
+      attendSessionAttention: mock(async () => false as const),
       jobProcessor: {
         register: (...args) => {
           calls.push(args);

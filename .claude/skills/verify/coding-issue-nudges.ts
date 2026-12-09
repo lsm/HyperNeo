@@ -175,7 +175,7 @@ const refresh = async (queue = 'neo.work.driver.refresh') => {
   );
 };
 const ask = (id: string) =>
-  store.openAsk({
+  store.openMatter({
     id,
     title: id,
     request: 'Synthetic ordered work',

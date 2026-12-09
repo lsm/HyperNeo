@@ -39,7 +39,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
   const add = (id: string) => store.addTodo(id, 'ask', { title: id, instruction: null, named: null, check: null, doneWhen: 'Done' }, 2);
   try {
     if (process.argv.includes('--seed')) {
-      store.openAsk({ id: 'ask', projectId: null, sessionId: 'synthetic', originMessageId: null, title: 'Synthetic plan', request: 'Private details', createdAt: 1 });
+      store.openMatter({ id: 'ask', projectId: null, sessionId: 'synthetic', originMessageId: null, title: 'Synthetic plan', request: 'Private details', createdAt: 1 });
       await Promise.all([neo.sweepPacks(), neo.sweepPacks()]);
     } else {
       const facts = await app.db.gateway.call(neoTrackerReads, 'facts');
@@ -61,14 +61,14 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       await neo.sweepPacks();
       app.db.getDatabase().prepare("UPDATE neo_todos SET state = 'blocked', blocked_by = 'failure' WHERE id = 'failed'").run();
       await neo.sweepPacks();
-      app.db.getDatabase().prepare("UPDATE neo_asks SET status = 'done'").run();
+      app.db.getDatabase().prepare("UPDATE neo_matters SET status = 'done'").run();
       await neo.sweepPacks();
       const waiting = await app.db.gateway.call(neoTrackerReads, 'facts');
       assert.equal(waiting.mirrors.find((row) => row.ownerKind === 'ask')?.state, 'bound');
       await neo.sweepPacks();
-      store.openAsk({ id: 'dropped', projectId: null, sessionId: 'synthetic', originMessageId: null, title: 'Cancelled plan', request: 'Private details', createdAt: 3 });
+      store.openMatter({ id: 'dropped', projectId: null, sessionId: 'synthetic', originMessageId: null, title: 'Cancelled plan', request: 'Private details', createdAt: 3 });
       await neo.sweepPacks();
-      app.db.getDatabase().prepare("UPDATE neo_asks SET status = 'dropped' WHERE id = 'dropped'").run();
+      app.db.getDatabase().prepare("UPDATE neo_matters SET status = 'dropped' WHERE id = 'dropped'").run();
       await neo.sweepPacks();
       const effects = readFileSync(join(run, 'bin/gh.effects'), 'utf8').trim().split('\n');
       assert.deepEqual(effects.filter((line) => line.startsWith('close ')), [
@@ -76,19 +76,19 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
         'close example/repo#4 not_planned', 'close example/repo#1 completed', 'close example/repo#5 not_planned',
       ]);
       assert.equal((await app.db.gateway.call(neoTrackerReads, 'facts')).mirrors.length, 0);
-      store.openAsk({ id: 'capped', projectId: null, sessionId: 'synthetic', originMessageId: null, title: 'Fail-open plan', request: 'Private details', createdAt: 4 });
+      store.openMatter({ id: 'capped', projectId: null, sessionId: 'synthetic', originMessageId: null, title: 'Fail-open plan', request: 'Private details', createdAt: 4 });
       store.addTodo('cap-child', 'capped', { title: 'Failing child', instruction: null, named: null, check: null, doneWhen: 'Done' }, 5);
       await neo.sweepPacks();
       const closeCalls: string[] = [];
       adapter.close = async (ref) => { closeCalls.push(ref); return ref === 'example/repo#7' ? { reason: 'Unavailable' } : true; };
-      app.db.getDatabase().prepare("UPDATE neo_asks SET status = 'done' WHERE id = 'capped'").run();
+      app.db.getDatabase().prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'capped'").run();
       for (let sweep = 0; sweep < 6; sweep++) await neo.sweepPacks();
       assert.deepEqual(closeCalls, ['example/repo#7', 'example/repo#7', 'example/repo#7', 'example/repo#6']);
       const capped = await app.db.gateway.call(neoTrackerReads, 'facts');
       assert.equal(capped.mirrors.length, 0);
       assert.deepEqual(app.db.getDatabase().prepare("SELECT failures FROM neo_tracker_mirrors WHERE owner_id = 'cap-child'").get(), { failures: 3 });
       writeFileSync(join(run, 'evidence/retry-cap.json'), JSON.stringify({ closeCalls, failures: 3, parentClosed: true }));
-      store.openAsk({ id: 'timed-out', projectId: null, sessionId: 'synthetic', originMessageId: null, title: 'Timeout recovery', request: 'Private details', createdAt: 6 });
+      store.openMatter({ id: 'timed-out', projectId: null, sessionId: 'synthetic', originMessageId: null, title: 'Timeout recovery', request: 'Private details', createdAt: 6 });
       const create = adapter.create;
       adapter.create = async (item) => { await create(item); return new Promise<never>(() => {}); };
       const began = Date.now();

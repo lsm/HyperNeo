@@ -306,7 +306,7 @@ try {
   const heard = (text: string) => told().filter((note) => note.text.includes(text));
   const onTodo = async (item: Worker, title: string) => {
     const id = crypto.randomUUID();
-    store.openAsk({
+    store.openMatter({
       id,
       sessionId: 'synthetic-neo',
       projectId: null,

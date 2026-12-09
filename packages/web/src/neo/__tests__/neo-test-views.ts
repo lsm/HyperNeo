@@ -1,4 +1,18 @@
 import type { NeoAskEntry, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
+import type { MatterEntry } from '../matter-client.ts';
+
+export function testMatterOwner<T extends { askId: string }>({ askId, ...item }: T) {
+  return { ...item, matterId: askId };
+}
+
+export function testMatterEntry({ ask, todos, questions, ...entry }: NeoAskEntry): MatterEntry {
+  return {
+    ...entry,
+    matter: ask,
+    todos: todos.map(testMatterOwner),
+    questions: questions.map(testMatterOwner),
+  };
+}
 
 export function testTodo(id: string, patch: Partial<NeoTodoEntry> = {}): NeoTodoEntry {
   return {

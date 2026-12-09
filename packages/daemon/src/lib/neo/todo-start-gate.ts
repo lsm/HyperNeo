@@ -1,5 +1,5 @@
-import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { NEO_TURN_OVERDUE, neoTurnOverdueCause, planNeoDaemonCardPrune } from './daemon-cards.ts';
+import type { NeoAsk, NeoPlanSubject, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { NEO_TURN_OVERDUE, neoAskTurnOverdueCause, neoTurnOverdueCause } from './daemon-cards.ts';
 import {
   NEO_TODO_NOT_READY,
   NEO_TODO_PREREQUISITE_UNFINISHED,
@@ -8,8 +8,13 @@ import {
   neoTodoFinished,
   neoTodoReady,
 } from './todo-dependencies.ts';
-import { livePlanSteps, NEO_PLAN_SIGNOFF, samePlanSteps } from './todo-follow-up.ts';
-import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
+import {
+  livePlanSteps,
+  matchesPlanSubject,
+  NEO_PLAN_SIGNOFF,
+  neoAskPlanGap,
+  samePlanSteps,
+} from './todo-follow-up.ts';
 
 export const NEO_TODO_NOT_APPROVED = 'not_approved: the human has not approved this step.';
 
@@ -57,19 +62,12 @@ export const neoTodoCancellationPending = (todo: NeoTodo, family: readonly NeoTo
     (todo.state === 'blocked' && (todo.blockedBy === 'waiting' || todo.blockedBy === 'check'))) &&
   neoTodoCancelledDependencies(family, todo.id).length > 0;
 
-export type NeoQuestionPrune =
-  | { retire: string }
-  | {
-      retire?: undefined;
-      kept: string[];
-      text: string;
-      state: NeoQuestion['state'];
-      retiredReason: string | null;
-    };
+export type NeoQuestionPrune = { retire: string };
 
 export function planNeoQuestionPrune(
   question: NeoQuestion,
-  family: readonly NeoTodo[]
+  family: readonly NeoTodo[],
+  subject?: NeoPlanSubject | null
 ): { value: NeoQuestionPrune } | { reason: 'unchanged' } {
   const active = family.some(
     (todo) =>
@@ -78,20 +76,20 @@ export function planNeoQuestionPrune(
   if (question.todoId && !active) return { value: { retire: 'todo no longer active' } };
   if (
     question.cause === NEO_PLAN_SIGNOFF &&
-    question.todoId &&
-    !samePlanSteps(question.todos, livePlanSteps(question.todoId, family))
-  )
-    return { value: { retire: 'plan steps changed' } };
-  if (
-    question.cause === NEO_REMOVED_PREREQUISITE &&
-    !family.some(
+    question.subject &&
+    family.some(
       (todo) =>
-        question.todos.includes(todo.id) &&
-        todo.startedAt === null &&
-        !['done', 'removed'].includes(todo.state)
+        todo.id === question.todoId && (todo.state === 'done' || todo.blockedBy === 'failure')
     )
   )
-    return { value: { retire: 'nothing left to decide' } };
+    return { value: { retire: 'the plan ended' } };
+  if (
+    question.cause === NEO_PLAN_SIGNOFF &&
+    question.todoId &&
+    (!samePlanSteps(question.todos, livePlanSteps(question.todoId, family)) ||
+      (question.subject && !matchesPlanSubject(question.subject, subject)))
+  )
+    return { value: { retire: 'plan steps changed' } };
   if (
     question.cause?.startsWith(NEO_TURN_OVERDUE) &&
     !family.some(
@@ -100,23 +98,20 @@ export function planNeoQuestionPrune(
     )
   )
     return { value: { retire: 'the step is finished' } };
-  const daemonCard = planNeoDaemonCardPrune(question, family);
-  if (daemonCard) return { value: daemonCard };
+  if (
+    question.askId !== undefined &&
+    question.cause === neoAskTurnOverdueCause(question.askId) &&
+    family.some(
+      (todo) => todo.askId === question.askId && ['todo', 'doing', 'blocked'].includes(todo.state)
+    ) &&
+    !neoAskPlanGap(question.askId, family)
+  )
+    return { value: { retire: 'the ask has a next todo' } };
   return { reason: 'unchanged' };
 }
 
-export const neoTodosAwaitingNeoDecision = (
-  family: readonly NeoTodo[],
-  ask: NeoAsk | null,
-  questions: readonly NeoQuestion[]
-) =>
+export const neoTodosAwaitingNeoDecision = (family: readonly NeoTodo[], ask: NeoAsk | null) =>
   family.filter(
     (todo) =>
-      ask?.status === 'open' &&
-      todo.askId === ask.id &&
-      neoTodoCancellationPending(todo, family) &&
-      !questions.some(
-        (q) =>
-          q.state === 'open' && q.cause === NEO_REMOVED_PREREQUISITE && q.todos.includes(todo.id)
-      )
+      ask?.status === 'open' && todo.askId === ask.id && neoTodoCancellationPending(todo, family)
   );

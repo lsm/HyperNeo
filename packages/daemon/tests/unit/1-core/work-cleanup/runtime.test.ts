@@ -118,7 +118,7 @@ test.each(
     expect(unpublished.status).toBe(0);
     const todos = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    todos.openAsk({
+    todos.openMatter({
       id: 'ask',
       sessionId: 'neo',
       projectId: null,

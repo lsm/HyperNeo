@@ -259,7 +259,7 @@ describe('workerName', () => {
       'INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES (?, ?, ?)'
     );
     const todo = db.prepare(
-      `INSERT INTO neo_todos (id, ask_id, position, title, done_when, created_at, updated_at)
+      `INSERT INTO neo_todos (id, matter_id, position, title, done_when, created_at, updated_at)
        VALUES (?, 'ask', 0, ?, 'Seen', 0, ?)`
     );
     for (const [id, title, at] of [

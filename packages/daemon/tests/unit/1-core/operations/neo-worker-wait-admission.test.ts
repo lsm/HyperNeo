@@ -29,7 +29,7 @@ const packs: NeoPack[] = [
 describe('admitNeoTodoWait', () => {
   test.each([
     ['a pack condition', { reason: url, until }, { wait: url, until }],
-    ['a review time', { reason: 'Later', reviewAt: now }, { wait: 'Later', reviewAt: now }],
+    ['a review time', { reason: 'Later', reviewAt: now + 1 }, { wait: 'Later', reviewAt: now + 1 }],
     ['releasing a wait', { reason: null }, { wait: null }],
   ])('admits %s', (_name, input, value) => {
     expect(admitNeoTodoWait({ todoId, ...input }, now)).toEqual({
@@ -42,6 +42,7 @@ describe('admitNeoTodoWait', () => {
     ['no end', { reason: 'Later' }, 'wait_needs_end'],
     ['an unsupported condition', { reason: url, until: null }, 'unsupported_until'],
     ['a past review time', { reason: 'Later', reviewAt: now - 1 }, 'invalid_review_at'],
+    ['the current time', { reason: 'Now', reviewAt: now }, 'invalid_review_at'],
     [
       'a distant review time',
       { reason: 'Later', reviewAt: now + 31 * 86_400_000 },

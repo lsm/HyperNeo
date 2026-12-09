@@ -1,6 +1,7 @@
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { ClipboardChange } from './clipboard-evidence.ts';
 
 export class DesktopTurn {
   readonly calls = new Set<string>();
@@ -44,6 +45,8 @@ export const DesktopDispatchReply = z.object({
   decision: z.enum(['allowed', 'refused']),
   reason: z.string().nullable(),
   dispatched: z.boolean(),
+  clipboard_changed: z.boolean().optional(),
+  clipboard: ClipboardChange.optional().catch('unverifiable'),
   content: z
     .array(z.looseObject({ type: z.string() }))
     .optional()
@@ -55,6 +58,7 @@ const Envelope = z.object({ ok: z.literal(true), result: DesktopDispatchReply })
 export function dispatchDesktopCall(
   dataDir: string,
   {
+    deadline,
     turn,
     ...request
   }: {
@@ -66,14 +70,20 @@ export function dispatchDesktopCall(
     tool: string;
     arguments: Record<string, unknown>;
     callId: string;
+    approvedCard?: string;
+    deadline?: number;
     turn?: DesktopTurn;
   }
 ): Promise<z.infer<typeof DesktopDispatchReply>> {
   return new Promise((resolve, reject) => {
+    const timeoutMs =
+      deadline === undefined ? 105000 : Math.min(105000, deadline - performance.now());
+    const timeoutError = new Error('Desktop host timed out.');
+    if (timeoutMs <= 0) return reject(timeoutError);
     const client = createConnection(join(dataDir, 'desktop/control.sock'));
     client.setEncoding('utf8');
     let text = '';
-    const timer = setTimeout(() => fail(new Error('Desktop host timed out.')), 105000);
+    const timer = setTimeout(() => fail(timeoutError), timeoutMs);
     function fail(error: Error) {
       clearTimeout(timer);
       client.destroy();
@@ -96,6 +106,7 @@ export function dispatchDesktopCall(
       });
     }
     client.once('connect', () => {
+      if (deadline !== undefined && performance.now() >= deadline) return fail(timeoutError);
       if (turn?.stopped) return refuse('turn_stopped');
       turn?.calls.add(request.callId);
       client.write(JSON.stringify({ action: 'dispatch', ...request }) + '\n');
@@ -118,10 +129,10 @@ export function dispatchDesktopCall(
         if (busy.success) return refuse('desktop_busy');
         const { result } = Envelope.parse(envelope);
         if (result.call_id !== request.callId)
-          throw new Error('Desktop host reply does not match this call.');
+          return fail(new Error('Desktop host reply does not match this call.'));
         finish(result);
-      } catch (error) {
-        fail(error instanceof Error ? error : new Error('Invalid desktop host reply.'));
+      } catch {
+        fail(new Error('Invalid desktop host reply.'));
       }
     });
   });

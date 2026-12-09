@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { createNeoOperations } from '../../helpers/neo-service.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
+import { readHeldNeoNotes } from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createOperationRegistry,
@@ -37,9 +38,8 @@ afterEach(() => {
 const invoke = (name: string, input: unknown, caller = human) =>
   invokeOperation(createOperationRegistry(createNeoOperations(service)), name, input, caller);
 
-describe('pack setting changes reach Neo at once', () => {
-  test('tells Neo once per real change and refreshes its stored prompt', async () => {
-    const told = mock(async (..._args: unknown[]) => {});
+describe('pack setting changes wait for a Neo attention round', () => {
+  test('holds one P4 note per real change and refreshes the stored prompt', async () => {
     const live = createNeoService(
       db,
       {
@@ -48,7 +48,7 @@ describe('pack setting changes reach Neo at once', () => {
       { event: mock(() => {}) } as unknown as MessageHub,
       new InternalEventBus<DaemonInternalEventMap>()
     );
-    live.deliverForward = told as unknown as typeof live.deliverForward;
+    const held = () => readHeldNeoNotes(db.getDatabase(), 'neo:root');
     const run = (input: unknown) =>
       invokeOperation(
         createOperationRegistry(createNeoOperations(live)),
@@ -63,28 +63,38 @@ describe('pack setting changes reach Neo at once', () => {
       value: 'phoneOnly',
     };
     expect(await run(humanStep)).toMatchObject({ value: { ok: true } });
-    expect(told).toHaveBeenCalledTimes(1);
-    const [to, , text, from, kind] = told.mock.calls[0];
-    expect([to, from, kind]).toEqual(['neo:root', 'neo:root', 'event']);
-    expect(text).toContain('delegation');
-    expect(text).toContain('humanStep');
-    expect(text).toContain('"phoneOnly"');
-    expect(text).toContain('unset (default)');
+    expect(held()).toMatchObject([
+      {
+        level: 4,
+        kind: 'preference.changed',
+        text: expect.stringContaining(
+          'humanStep (global) changed from unset (default) to "phoneOnly"'
+        ),
+      },
+    ]);
     expect(db.getSession('neo:root')!.config.systemPrompt).toContain(
       '"key":"humanStep","value":"phoneOnly"'
     );
     expect(await run(humanStep)).toMatchObject({ value: { ok: true } });
-    expect(told).toHaveBeenCalledTimes(1);
+    expect(held()).toHaveLength(1);
     expect(await run({ ...humanStep, value: 'computer' })).toMatchObject({ value: { ok: true } });
-    expect(told).toHaveBeenCalledTimes(2);
-    expect(told.mock.calls[1][2]).toContain('was "phoneOnly"');
+    expect(held()).toHaveLength(2);
+    expect(held().map(({ text }) => text)).toContainEqual(
+      expect.stringContaining('changed from "phoneOnly" to "computer"')
+    );
     expect(await run({ ...setting, scope: { kind: 'global', key: '' } })).toMatchObject({
       value: { ok: true },
     });
     expect(await run(setting)).toMatchObject({ value: { ok: true } });
-    expect(told).toHaveBeenCalledTimes(4);
-    expect(told.mock.calls[3][2]).toContain('repo synthetic/repo');
-    expect(told.mock.calls[3][2]).toContain('unset (default)');
+    expect(held()).toHaveLength(4);
+    expect(held().map(({ text }) => text)).toContainEqual(
+      expect.stringContaining(
+        'mergePolicy (repo synthetic/repo) changed from unset (default) to "review_bot"'
+      )
+    );
+    expect(
+      db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': 'neo:root' })
+    ).toEqual([]);
     expect(db.getSession('neo:root')!.config.systemPrompt).toContain(
       '"scope":{"kind":"repo","key":"synthetic/repo"},"key":"mergePolicy","value":"review_bot"'
     );

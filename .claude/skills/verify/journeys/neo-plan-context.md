@@ -19,7 +19,7 @@ all 12 open owners with card summaries and open questions. Snapshot text has no
 byte budget. Instrumentation must observe zero target-table reads on the main
 connection during both snapshot and gateway plan reads. The new read must
 return 12 asks, 480 family steps and 12 questions. The fitted digest must keep all
-12 headers, naming neo.ask.read and each owner's id for omitted steps. A full
+12 headers, naming neo.matter.read and each owner's id for omitted steps. A full
 compact-source digest includes the last owner and an unchanged prompt emits no
 context. Any domain-client invocation fails the proof.
 
@@ -65,4 +65,11 @@ and the storage reader-worker regression, then
 check:neo-pack-imports and check:db-main-thread. New core files contain no domain
 vocabulary. Per-turn SDK delivery and streaming-hook behavior belong to 7-B.
 
-The same real SessionStart and UserPromptSubmit hooks use the session manager’s reactive database proxy to read four-state step facts from the running daemon. A compact includes the Neo-owned steps and stores the display time; an immediate prompt omits the list, and a prompt after the recorded time is moved back 30 minutes includes it and stores a new time.
+The real `SessionStart` and `UserPromptSubmit` hooks run against the daemon's
+reactive database proxy with a legacy display timestamp older than 30 minutes
+and Neo-owned steps available. Compaction retains open plans and unanswered
+messages. A synthetic completed turn omits a reply, so the next prompt still
+points Neo to that message. Both hooks omit the legacy turn list and leave its
+display timestamp unchanged. See `compactContext`, `promptContext`, `priorShow` and `shownAt` in
+`observed.json`. The turn-beat journey proves the round still delivers the
+steps.

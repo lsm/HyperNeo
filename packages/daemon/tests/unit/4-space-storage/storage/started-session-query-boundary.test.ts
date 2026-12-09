@@ -9,7 +9,7 @@ const repositories = fileURLToPath(
 
 test('release and reviewed ownership queries use the started-session table boundary', () => {
   const read = (file: string) => readFileSync(resolve(repositories, file), 'utf8');
-  const ask = read('neo-ask-input-worker.ts');
+  const ask = read('neo-matter-input-worker.ts');
   const start = ask.indexOf('export function releaseReuseFacts');
   const end = ask.indexOf('export type SessionReuseFacts');
   expect(start).toBeGreaterThanOrEqual(0);

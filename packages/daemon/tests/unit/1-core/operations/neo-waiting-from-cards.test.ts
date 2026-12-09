@@ -1,5 +1,5 @@
 import type { MessageHub } from '@hyperneo/shared';
-import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { type WorkRef, WorkRefSchema } from '../../../../src/lib/drivers/types.ts';
 import {
@@ -7,7 +7,6 @@ import {
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus.ts';
 import { stageNeoWorkerQuestion } from '../../../../src/lib/neo/question-operations.ts';
-import { NEO_HUMAN_STEP } from '../../../../src/lib/neo/daemon-cards.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createOperationRegistry,
@@ -90,7 +89,7 @@ beforeEach(async () => {
     }),
   ]);
   service.repo.reserveBinding({ sessionId, projectId: null, kind: 'neo' });
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     title: 'Deploy the release',
     request: 'Deploy the release',
@@ -157,7 +156,7 @@ async function relay(beforeCard?: () => Promise<void>) {
   addStep(true);
   workerStatus = 'done';
   expect(
-    stageNeoWorkerQuestion(
+    await stageNeoWorkerQuestion(
       service.todos,
       service.todoSessions,
       worker,
@@ -170,6 +169,9 @@ async function relay(beforeCard?: () => Promise<void>) {
         report: 'The deployment needs a destination.',
       },
       'en',
+      async () => {
+        throw new Error('No desktop action');
+      },
       () => {}
     )
   ).toEqual({ ok: true });
@@ -200,7 +202,9 @@ test('the button answer on a relayed worker question reaches the worker and resu
     value: { ok: true, question: { state: 'answered', answer: ['Staging'] } },
   });
 
-  expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
+  expect(received).toEqual([
+    { ref: worker, message: expect.stringContaining('The human pressed Staging on the card') },
+  ]);
   expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
 });
 
@@ -260,38 +264,6 @@ test.each(['failure', 'check', 'environment', 'stalled', 'worker'] as const)(
     expect(received).toEqual([]);
   }
 );
-
-test('narrowing a daemon card releases only the steps it drops', () => {
-  const seed = {
-    title: 'Verify release',
-    doneWhen: 'Verified',
-    instruction: null,
-    named: null,
-    check: { pack: 'core', kind: 'evidence', params: {} },
-  };
-  const first = service.todos.addTodo('first', 'ask', seed, 1);
-  service.todos.addTodo('second', 'ask', seed, 1);
-  const card = service.todos.askQuestion(
-    'daemon-card',
-    'ask',
-    {
-      text: 'Did the steps finish?',
-      kind: 'choice',
-      options: ['Mark done', 'Remove'],
-      multiple: false,
-      noLabel: null,
-      yesLabel: null,
-      cause: NEO_HUMAN_STEP,
-      todos: ['first', 'second'],
-    },
-    2
-  );
-  expect(service.todos.getTodo(first.id)).toMatchObject(cardWait);
-  service.todos.updateTodo(first, { instruction: 'Verify the release.' }, 3);
-  expect(service.todos.getQuestion(card.id)).toMatchObject({ state: 'open', todos: ['second'] });
-  expect(service.todos.getTodo(first.id)).toMatchObject({ state: 'todo', blockedBy: null });
-  expect(service.todos.getTodo('second')).toMatchObject(cardWait);
-});
 
 test('a started step under a card still reserves its assigned worker', async () => {
   const questionId = await relay();
@@ -398,73 +370,77 @@ test.each(
 )('$wait defers the worker answer given by $source', async ({ source, wait }) => {
   const questionId = await relay(wait === 'card' ? undefined : () => startSeparateWait(wait));
   const other = wait === 'card' ? openCard('other') : null;
-  const delivery = spyOn(service, 'deliverQuestionAnswers');
-  try {
-    if (source === 'button') await answerCard(questionId, ['Staging']);
-    else
-      await invoke(
-        'neo.message.send',
-        {
-          sessionId,
-          requestId: crypto.randomUUID(),
-          content: 'Staging',
-          replyTo: { kind: 'question', id: questionId },
-        },
-        human
-      );
-    await Promise.all(delivery.mock.results.map(({ value }) => value));
-    expect(await readCard(questionId)).toMatchObject({
-      value: { question: { state: 'answered' }, answerDelivery: [{ state: 'pending' }] },
-    });
-    expect(await readTodo()).toMatchObject({
-      value: { todo: { state: 'blocked', blockedBy: wait === 'hold' ? 'held' : 'waiting' } },
-    });
-    expect(received).toEqual([]);
-
-    await service.deliverQuestionAnswers();
-    expect(received).toEqual([]);
-    if (other) await answerCard(other.id, 'Yes');
-    if (wait !== 'card') await endSeparateWait(wait);
-    await service.deliverQuestionAnswers();
-    expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
-    expect(await readCard(questionId)).toMatchObject({
-      value: { answerDelivery: [{ state: 'accepted' }] },
-    });
-  } finally {
-    delivery.mockRestore();
-  }
-});
-
-test('chat quoting a relayed question sends the human’s words to the worker and resumes the step', async () => {
-  const questionId = await relay();
-  const delivery = spyOn(service, 'deliverQuestionAnswers');
-  try {
-    const words = 'Use staging and keep the previous release available.';
+  if (source === 'button') await answerCard(questionId, ['Staging']);
+  else {
+    const messageId = crypto.randomUUID();
+    const words = 'Staging';
     expect(
       await invoke(
         'neo.message.send',
         {
           sessionId,
-          requestId: crypto.randomUUID(),
+          requestId: messageId,
           content: words,
           replyTo: { kind: 'question', id: questionId },
         },
         human
       )
     ).toMatchObject({ value: { ok: true } });
-    await Promise.all(delivery.mock.results.map(({ value }) => value));
-
-    expect(await readCard(questionId)).toMatchObject({
-      value: {
-        question: { state: 'answered', answer: words },
-        answerDelivery: [{ answeredBy: 'chat', state: 'accepted' }],
-      },
+    expect(await invoke('neo.question.recordReply', { questionId, messageId })).toMatchObject({
+      value: { ok: true, answer: words, words },
     });
-    expect(received).toEqual([{ ref: worker, message: expect.stringContaining(words) }]);
-    expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
-  } finally {
-    delivery.mockRestore();
   }
+  expect(await readCard(questionId)).toMatchObject({
+    value: { question: { state: 'answered' }, answerDelivery: [{ state: 'pending' }] },
+  });
+  expect(await readTodo()).toMatchObject({
+    value: { todo: { state: 'blocked', blockedBy: wait === 'hold' ? 'held' : 'waiting' } },
+  });
+  expect(received).toEqual([]);
+
+  await service.deliverQuestionAnswers();
+  expect(received).toEqual([]);
+  if (other) await answerCard(other.id, 'Yes');
+  if (wait !== 'card') await endSeparateWait(wait);
+  await service.deliverQuestionAnswers();
+  expect(received).toEqual([{ ref: worker, message: expect.stringContaining('Staging') }]);
+  expect(await readCard(questionId)).toMatchObject({
+    value: { answerDelivery: [{ state: 'accepted' }] },
+  });
+});
+
+test('Neo records a quoted reply, delivers the human’s words and resumes the step', async () => {
+  const questionId = await relay();
+  const messageId = crypto.randomUUID();
+  const words = 'Use staging and keep the previous release available.';
+  expect(
+    await invoke(
+      'neo.message.send',
+      {
+        sessionId,
+        requestId: messageId,
+        content: words,
+        replyTo: { kind: 'question', id: questionId },
+      },
+      human
+    )
+  ).toMatchObject({ value: { ok: true } });
+  expect(await readCard(questionId)).toMatchObject({ value: { question: { state: 'open' } } });
+  expect(received).toEqual([]);
+  expect(await invoke('neo.question.recordReply', { questionId, messageId })).toMatchObject({
+    value: { ok: true, answer: words, words },
+  });
+  expect(await readCard(questionId)).toMatchObject({
+    value: {
+      question: { state: 'answered', answer: words },
+      answerDelivery: [{ answeredBy: 'chat', state: 'accepted' }],
+    },
+  });
+  expect(received).toEqual([
+    { ref: worker, message: expect.stringContaining(`The human replied in chat`) },
+  ]);
+  expect(received[0]?.message).toContain(words);
+  expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
 });
 
 test('neo.todo.continue sends the worker on and retires its unanswered card', async () => {
@@ -493,33 +469,6 @@ test('neo.todo.continue sends the worker on and retires its unanswered card', as
     value: { question: { state: 'retired', answer: null } },
   });
   expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
-});
-
-test.each([
-  { cause: 'hold', choice: 'Start', started: false, message: 'Deploy the release.' },
-  { cause: 'pause', choice: 'Resume', started: true, message: 'The human resumed this step.' },
-])('$choice on a $cause card dispatches the step', async ({ cause, choice, started, message }) => {
-  addStep(started);
-  expect(
-    await invoke('neo.todo.hold', {
-      todoId,
-      decision: true,
-      reason: 'Wait for the release window.',
-    })
-  ).toMatchObject({ value: { ok: true } });
-  const card = service.todos.listQuestions('ask').find((question) => question.state === 'open');
-  expect(card).toMatchObject({ cause, options: [choice, 'Remove'] });
-  if (started) expect(workerStatus).toBe('stopped');
-  expect(received).toEqual([]);
-
-  expect(await answerCard(card!.id, [choice])).toMatchObject({
-    value: { ok: true, question: { state: 'answered' } },
-  });
-
-  expect(received).toEqual([{ ref: worker, message: expect.stringContaining(message) }]);
-  expect(await readTodo()).toMatchObject({
-    value: { todo: { state: 'doing', startedAt: expect.any(Number) } },
-  });
 });
 
 test('an unstarted step waits for its covering card and starts after the answer', async () => {

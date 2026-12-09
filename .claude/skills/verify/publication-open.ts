@@ -42,7 +42,7 @@ try {
  const stored=JSON.parse((await publish({name:'neo.publication.publish',input:{requestId:crypto.randomUUID(),text:'Stored Neo session reply'}})).content[0].text).publication.publicationId;
  app.db.getDatabase().prepare("UPDATE neo_publications SET payload_json=json_set(payload_json,'$.session',?) WHERE publication_id=?").run(root,stored);fixtures.push({session:undefined,title:'Stored Neo session reply',id:stored});
  const store=new NeoAskTodoRepository(app.db.getDatabase()),links=new NeoTodoSessionRepository(app.db.getDatabase()),at=Date.now();
- store.openAsk({id:'comparison-work',sessionId:root,projectId:null,originMessageId:null,title:'Comparison work card',request:'Synthetic comparison',createdAt:at});
+ store.openMatter({id:'comparison-work',sessionId:root,projectId:null,originMessageId:null,title:'Comparison work card',request:'Synthetic comparison',createdAt:at});
  const todo=store.addTodo('comparison-todo','comparison-work',{title:'Same local worker',doneWhen:'Observed Open',check:null,instruction:null,named:null},at);links.bind(todo.id,{adapter:'hyperneo',id:worker},at);links.recordRef(todo.id,{adapter:'hyperneo',id:worker},at,`/session/${worker}`);
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));
  front=Bun.serve({hostname:'127.0.0.1',port:0,async fetch(request,server){

@@ -46,10 +46,13 @@ type Page = {
   cursor: string;
   snapshot?: true;
   next?: string;
+  marks?: Record<string, unknown>[];
+  markKinds?: string[];
+  more?: boolean;
 };
 
 function reader(operation: ReturnType<typeof createWorkActivityReadOperation>) {
-  return async (input: { cursor?: string; limit?: number }) =>
+  return async (input: { cursor?: string; limit?: number; marks?: boolean }) =>
     (await operation.execute(
       operation.inputSchema.parse(input) as never,
       { source: 'rpc' } as never
@@ -57,6 +60,50 @@ function reader(operation: ReturnType<typeof createWorkActivityReadOperation>) {
 }
 
 describe('createWorkActivityReadOperation', () => {
+  test('opt-in resumes a legacy cursor across mixed and mark-only pages', async () => {
+    const db = database();
+    const read = reader(createWorkActivityReadOperation(() => db));
+    const { cursor } = await read({});
+    expect(await read({ marks: true })).toMatchObject({
+      marks: [],
+      markKinds: ['desktop', 'goal', 'schedule'],
+      more: false,
+    });
+    state(db, 1, 'a', 200);
+    db.exec(`INSERT INTO activity_marks (kind, key, owner, change_seq, at) VALUES
+      ('desktop', 'worker-a', NULL, 1, 100), ('goal', 'goal-a', NULL, 2, 300),
+      ('schedule', 'schedule-a', '{"adapter":"hyperneo","id":"session-a"}', 3, 400)`);
+
+    const mixed = await read({ cursor, marks: true, limit: 2 });
+    expect(mixed.events.map((event) => event.ref.id)).toEqual(['a']);
+    expect(mixed.marks).toEqual([{ kind: 'desktop.changed', worker: 'worker-a', at: 100 }]);
+    expect(mixed.more).toBe(true);
+
+    const rest = await read({ cursor: mixed.cursor, marks: true, limit: 2 });
+    expect(rest.events).toEqual([]);
+    expect(rest.marks).toEqual([
+      { kind: 'goal.changed', goalId: 'goal-a', at: 300 },
+      {
+        kind: 'schedule.changed',
+        scheduleId: 'schedule-a',
+        target: { adapter: 'hyperneo', id: 'session-a' },
+        at: 400,
+      },
+    ]);
+    expect(rest.more).toBe(false);
+    const legacy = await read({ cursor });
+    expect(Object.keys(legacy).sort()).toEqual(['cursor', 'events']);
+    expect(legacy.events).toEqual(mixed.events);
+
+    const baseline = await read({ marks: true });
+    expect(baseline.marks).toEqual([]);
+    expect(await read({ cursor: baseline.cursor, marks: true })).toMatchObject({
+      events: [],
+      marks: [],
+      more: false,
+    });
+  });
+
   test('a snapshot pages every row under one baseline and the resume replays rows changed meanwhile', async () => {
     const db = database();
     state(db, 1, 'a', 100);

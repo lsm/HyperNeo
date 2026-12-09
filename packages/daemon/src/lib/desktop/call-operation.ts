@@ -1,41 +1,34 @@
 import type { Session } from '@hyperneo/shared';
-import { randomUUID } from 'node:crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { z } from 'zod';
 import { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-repository.ts';
+import { desktopClipboardWrites } from '../../storage/repositories/desktop-clipboard-worker.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
+import { dispatchAuditedDesktopCall } from './call-audit.ts';
+import { DesktopCallInput as Input } from './call-input.ts';
+import { observesClipboard } from './clipboard-evidence.ts';
+import { DesktopDispatchReply } from './host-dispatch.ts';
 import {
   desktopAllowed,
   desktopAllowedRow,
   desktopApps,
   desktopConsent,
-  readDesktopTodos,
+  desktopTodosRead,
   liveDesktopTodos,
   type DesktopTodoRow,
 } from './opt-in.ts';
-import catalog from './tool-catalog.json' with { type: 'json' };
-
-const arm = (tool: { name: string; description: string; inputSchema: unknown }) =>
-  z
-    .object({
-      tool: z.literal(tool.name).describe(tool.description),
-      args: z.fromJSONSchema(tool.inputSchema as z.core.JSONSchema.JSONSchema) as z.ZodType<
-        Record<string, unknown>
-      >,
-    })
-    .strict();
-const [first, ...rest] = catalog.map(arm);
-const Input = z.discriminatedUnion('tool', [first, ...rest]);
 const Refusal = z.object({
   ok: z.literal(false),
   decision: z.literal('refused'),
   reason: z.string(),
   dispatched: z.literal(false),
+  clipboard: z.literal('unverifiable').optional(),
 });
+const Result = z.union([DesktopDispatchReply.extend({ ok: z.boolean() }), Refusal]);
 const refuse = (reason: string) => ({
   reason: { ok: false, decision: 'refused', reason, dispatched: false },
 });
@@ -66,24 +59,6 @@ export function decideDesktopCall(facts: Facts) {
   };
 }
 
-const SECRET_SHAPE =
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{12,}|github_pat_[A-Za-z0-9_]{12,}|xox[a-z]-[A-Za-z0-9-]{12,}|AKIA[A-Z0-9]{16})\b/;
-
-function redactDesktopResult(reply: z.infer<typeof DesktopDispatchReply>) {
-  const text = reply.content?.some(
-    (block) =>
-      block.type === 'text' && typeof block.text === 'string' && SECRET_SHAPE.test(block.text)
-  );
-  if (!text && !SECRET_SHAPE.test(JSON.stringify(reply.structuredContent ?? null))) return reply;
-  return {
-    ...reply,
-    content: [
-      { type: 'text', text: 'Desktop observation redacted because it contains a possible secret.' },
-    ],
-    structuredContent: undefined,
-  };
-}
-
 export function createDesktopCallOperation(
   db: Database,
   options: {
@@ -92,6 +67,7 @@ export function createDesktopCallOperation(
   }
 ) {
   const audit = new McpAuditLogRepository(db);
+  const gateway = gatewayFor(db);
   const call = (superpipe({})('desktop.call') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -109,9 +85,14 @@ export function createDesktopCallOperation(
       'result:outcome'
     )
     .pipe(
-      (worker: string): Facts => {
+      (worker: string) => gateway.run(desktopTodosRead, { worker, includeActive: true }),
+      'outcome',
+      'rows'
+    )
+    .pipe(
+      (worker: string, allRows: DesktopTodoRow[]): Facts => {
+        const rows = allRows.filter((row) => row.worker === worker);
         const session = options.getSession(worker);
-        const rows = readDesktopTodos(db, worker);
         const todo = desktopAllowed(rows, worker);
         const active = rows.filter((row) => row.active);
         const doing = active.filter((row) => row.doing);
@@ -127,55 +108,50 @@ export function createDesktopCallOperation(
           workDir: session?.worktree?.worktreePath ?? session?.workspacePath ?? null,
         };
       },
-      'outcome',
+      ['outcome', 'rows'],
       'facts'
     )
     .pipe(decideDesktopCall, 'facts', 'result:outcome')
     .pipe(
-      (input: z.infer<typeof Input>, binding: Binding, caller: OperationCaller) =>
-        dispatchDesktopCall(options.dataDir ?? getDataDir(), {
-          worker: binding.worker,
-          workDir: binding.workDir,
-          apps: binding.apps,
-          todo: binding.todo,
-          todos: liveDesktopTodos(readDesktopTodos(db), options.getSession),
-          tool: input.tool,
-          arguments: input.args,
-          callId: randomUUID(),
-          turn: caller.desktopTurn ?? undefined,
-        }),
-      ['input', 'outcome', 'caller'],
-      'reply'
+      (input: z.infer<typeof Input>, binding: Binding) =>
+        (input.tool === 'clipboard_clear' || input.tool === 'clipboard_save') &&
+        process.platform !== 'darwin'
+          ? refuse('unverifiable')
+          : { value: binding },
+      ['input', 'outcome'],
+      'result:outcome'
     )
     .pipe(
       (
         input: z.infer<typeof Input>,
         binding: Binding,
-        reply: z.infer<typeof DesktopDispatchReply>,
-        caller: OperationCaller
-      ) => {
-        audit.createEntry({
-          sessionId: binding.worker,
-          agentName: caller.agentName,
-          spaceId: caller.spaceId,
-          toolName: 'desktop.call',
-          paramsSummary: JSON.stringify({
-            todo: binding.todo,
-            session: binding.worker,
+        caller: OperationCaller,
+        rows: DesktopTodoRow[]
+      ) =>
+        dispatchAuditedDesktopCall(
+          options.dataDir ?? getDataDir(),
+          {
+            ...binding,
+            todos: liveDesktopTodos(rows, options.getSession),
             tool: input.tool,
-            app: reply.bundle_id,
-            class: reply.class,
-            decision: reply.decision,
-            reason: reply.reason,
-            dispatched: reply.dispatched,
-          }),
-        });
-        return {
-          ...redactDesktopResult(reply),
-          ok: reply.decision === 'allowed' && reply.reason === null,
-        };
-      },
-      ['input', 'outcome', 'reply', 'caller'],
+            arguments: input.args,
+            turn: caller.desktopTurn ?? undefined,
+          },
+          (entry, copyId) => {
+            const row = { ...entry, agentName: caller.agentName, spaceId: caller.spaceId };
+            if (copyId) return gateway.call(desktopClipboardWrites, 'record', row, copyId);
+            audit.createEntry(row);
+          }
+        ),
+      ['input', 'outcome', 'caller', 'rows'],
+      'reply'
+    )
+    .pipe(
+      (reply: z.infer<typeof DesktopDispatchReply>) => ({
+        ...reply,
+        ok: reply.decision === 'allowed' && reply.reason === null,
+      }),
+      'reply',
       'outcome'
     )
     .endAsync('outcome');
@@ -184,8 +160,14 @@ export function createDesktopCallOperation(
     description:
       'Run a desktop action for this in-process session’s approved todo, on an app the human approved for its ask. Only a worker session can call it; Neo gets desktop_worker_only and has no switch to turn it on.',
     inputSchema: Input,
-    resultSchema: z.union([DesktopDispatchReply.extend({ ok: z.boolean() }), Refusal]),
+    resultSchema: Result,
     policy: { safetyClass: 'mutate' },
-    execute: call,
+    execute: async (input, caller) => {
+      const reply = (await call(input, caller)) as z.infer<typeof Result>;
+      if (observesClipboard(input.tool) && reply.clipboard === undefined) {
+        return { ...reply, clipboard: 'unverifiable' as const };
+      }
+      return reply;
+    },
   });
 }

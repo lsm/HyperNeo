@@ -26,6 +26,12 @@ match the native path before applying the result limit.
 The proof then changes the fixture schema. The Cursor read must report the
 schema error while a queued HyperNeo SDK read still completes.
 
+The proof also puts a transcript in the local Cursor project store. Read the
+two newest messages through `work.read`, then use the cursor to read the first
+two. The tool event should not appear. A catalog entry with no saved transcript
+reports unavailable, and the subagent transcript must stay out of the result.
+Neither the transcript nor the open catalog WAL should change.
+
 The Windows path cases in `cursor-desktop-discovery.test.ts` check that an
 explicit `APPDATA` takes precedence and that a missing value falls back to the
 user's roaming profile. They also cover encoded drive letters and native path

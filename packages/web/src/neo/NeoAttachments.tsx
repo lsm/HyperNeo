@@ -10,10 +10,12 @@ export function NeoFileChip({
   name,
   size,
   image,
+  uploaded,
 }: {
   name: string;
   size: number;
   image?: MessageImage;
+  uploaded?: number;
 }) {
   return (
     <>
@@ -30,7 +32,11 @@ export function NeoFileChip({
         <span class="block max-w-36 truncate text-xs" title={name}>
           {name}
         </span>
-        <span class="text-3xs text-fg-faint">{formatFileSize(size)}</span>
+        <span class="text-3xs text-fg-faint">
+          {uploaded !== undefined && uploaded < size
+            ? t('composer.uploading', { percent: String(Math.floor((uploaded / size) * 100)) })
+            : formatFileSize(size)}
+        </span>
       </span>
     </>
   );
@@ -80,6 +86,7 @@ export function NeoAttachments({
             name={file.name}
             size={file.size}
             image={file.kind === 'image' ? file.image : undefined}
+            uploaded={file.kind === 'video' ? file.uploaded : undefined}
           />
           <button
             type="button"

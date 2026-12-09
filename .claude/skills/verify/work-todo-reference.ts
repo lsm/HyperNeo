@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -34,9 +35,9 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   for (const id of ['open', 'closed', 'foreign']) {
-    const ask = store.openAsk({ id, projectId: null, sessionId: id === 'foreign' ? worker : root, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Synthetic admission proof', createdAt: Date.now() });
+    const ask = store.openMatter({ id, projectId: null, sessionId: id === 'foreign' ? worker : root, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Synthetic admission proof', createdAt: Date.now() });
     store.addTodo(id + '-todo', ask.id, { title: 'Synthetic todo', doneWhen: 'Tracked', instruction: null, named: null, check: null }, Date.now());
-    if (id === 'closed') store.settleAsk(ask, 'done', 'Synthetic closure', Date.now());
+    if (id === 'closed') store.settleMatter(ask, 'done', 'Synthetic closure', Date.now());
   }
   const registry = app.sessionManager.getOperationRegistry();
   const caller = { sessionId: root, role: 'neo' as const };
@@ -44,7 +45,7 @@ try {
   const ref = { adapter: 'hyperneo', id: worker };
   const receipts: unknown[] = [];
   const call = async (name: string, input: Record<string, unknown>) => {
-    const reply = await mcp({ name, input });
+    const reply = await mcp({ name, input: withTodoOperationWork(name, input) });
     const result = JSON.parse(reply.content[0].text);
     receipts.push({ name, input, result });
     return result;

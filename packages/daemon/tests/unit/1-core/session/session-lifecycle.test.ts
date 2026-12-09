@@ -183,7 +183,7 @@ import {
   type SessionLifecycleConfig,
 } from '../../../../src/lib/session/session-lifecycle';
 import type { ToolsConfigManager } from '../../../../src/lib/session/tools-config';
-import { WorktreeManager } from '../../../../src/lib/worktree-manager';
+import type { WorktreeManager } from '../../../../src/lib/worktree-manager';
 import { WORKTREE_IN_USE, WORKTREE_UNVERIFIED } from '../../../../src/lib/drivers/work-placement';
 import { spawn } from 'node:child_process';
 import { getWorktreeBaseDir } from '../../../../src/lib/worktree-path-utils';
@@ -203,8 +203,8 @@ afterEach(() => {
   delete process.env.HYPERNEO_DATA_DIR;
 });
 
-function sessionWithRemovableWorktree(id: string) {
-  const worktreePath = mkdtempSync(join(tmpdir(), 'worker-session-tree-'));
+function sessionWithWorkFolders(id: string) {
+  const worktreePath = mkdtempSync(join(workerDataDir, 'worker-session-tree-'));
   const places = {
     ...workerWorkLocations(worktreePath),
     evidence: join(workerDataDir, 'work', 'evidence', workerWorkKey(worktreePath)),
@@ -221,17 +221,14 @@ function sessionWithRemovableWorktree(id: string) {
       metadata: {},
       worktree: { worktreePath, branch: 'session/synthetic', mainRepoPath: '/test/main' },
     },
-    removeWorktree: async () => rmSync(worktreePath, { recursive: true, force: true }),
   };
 }
 
-function expectWorkFoldersReleased(
+function expectWorkFoldersKept(
   places: ReturnType<typeof workerWorkLocations> & { evidence: string }
 ) {
-  expect(existsSync(places.builds)).toBe(false);
-  expect(existsSync(places.scratch)).toBe(false);
-  expect(existsSync(places.ghConfig)).toBe(false);
-  expect(existsSync(join(places.evidence, 'synthetic'))).toBe(true);
+  for (const place of [places.builds, places.scratch, places.ghConfig, places.evidence])
+    expect(readFileSync(join(place, 'synthetic'), 'utf8')).toBe('synthetic');
 }
 
 describe('SessionLifecycle', () => {
@@ -770,7 +767,7 @@ describe('SessionLifecycle', () => {
           maxTokens: 4096,
           temperature: 0.5,
           autoScroll: false,
-          thinkingLevel: 'think32k',
+          thinkingLevel: 'xhigh',
         },
       });
 
@@ -781,7 +778,7 @@ describe('SessionLifecycle', () => {
             maxTokens: 4096,
             temperature: 0.5,
             autoScroll: false,
-            thinkingLevel: 'think32k',
+            thinkingLevel: 'xhigh',
           }),
         }),
         expect.anything()
@@ -1226,11 +1223,11 @@ describe('SessionLifecycle', () => {
     it('refuses an explicit thinking level for an OXAP chat but not the global default', async () => {
       await expect(
         lifecycle.create({
-          config: { provider: 'anthropic-codex', model: 'gpt-5.5', thinkingLevel: 'think16k' },
+          config: { provider: 'anthropic-codex', model: 'gpt-5.5', thinkingLevel: 'medium' },
         })
       ).rejects.toThrow(/does not publish support for this thinking level/);
       expect(createdSessions).toHaveLength(0);
-      mockDb.getGlobalSettings = settings({ thinkingLevel: 'think16k' }) as never;
+      mockDb.getGlobalSettings = settings({ thinkingLevel: 'medium' }) as never;
       await lifecycle.create({ config: { provider: 'anthropic-codex', model: 'gpt-5.5' } });
       expect(createdSessions.map((session) => session.config.harness)).toEqual(['oxap-codex']);
     });
@@ -1322,7 +1319,7 @@ describe('SessionLifecycle', () => {
   });
 
   it.each(['archive', 'delete'] as const)(
-    'releases prepared-worker runtime roots on %s',
+    'preserves nonempty prepared-worker runtime roots on %s',
     async (action) => {
       const root = mkdtempSync(join(tmpdir(), 'worker-lifecycle-'));
       mkdirSync(join(root, '.git'));
@@ -1340,8 +1337,8 @@ describe('SessionLifecycle', () => {
         if (action === 'archive')
           await lifecycle.archiveResources('owned-worker', 'ui_session_archive');
         else await lifecycle.deleteResources('owned-worker', 'ui_session_delete');
-        expect(existsSync(env.TMPDIR)).toBe(false);
-        expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+        expect(existsSync(env.TMPDIR)).toBe(true);
+        expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
         expect(existsSync(root)).toBe(true);
       } finally {
         if (existsSync(locked)) chmodSync(locked, 0o700);
@@ -1351,34 +1348,29 @@ describe('SessionLifecycle', () => {
     }
   );
 
-  it.each(['archive', 'delete'] as const)(
-    'keeps the session unarchived when runtime release fails during %s',
-    async (action) => {
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-        id: 'owned-worker',
-        workspacePath: '/synthetic/worker',
-        status: 'idle',
-        metadata: {},
-      });
-      const failure = vi
-        .spyOn(sandbox, 'releaseWorkerSandbox')
-        .mockRejectedValue(new Error('synthetic EBUSY'));
-      try {
-        const result =
-          action === 'archive'
-            ? lifecycle.archiveResources('owned-worker', 'ui_session_archive')
-            : lifecycle.deleteResources('owned-worker', 'ui_session_delete');
-        await expect(result).rejects.toThrow('synthetic EBUSY');
-        expect(mockDb.updateSession).not.toHaveBeenCalledWith(
-          'owned-worker',
-          expect.objectContaining({ status: 'archived' })
-        );
-        expect(mockDb.deleteSession).not.toHaveBeenCalled();
-      } finally {
-        failure.mockRestore();
-      }
+  it('keeps the session unarchived when empty scratch cleanup fails during delete', async () => {
+    (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
+      id: 'owned-worker',
+      workspacePath: '/synthetic/worker',
+      status: 'idle',
+      metadata: {},
+    });
+    const failure = vi
+      .spyOn(sandbox, 'releaseWorkerSandbox')
+      .mockRejectedValue(new Error('synthetic EBUSY'));
+    try {
+      await expect(lifecycle.deleteResources('owned-worker', 'ui_session_delete')).rejects.toThrow(
+        'synthetic EBUSY'
+      );
+      expect(mockDb.updateSession).not.toHaveBeenCalledWith(
+        'owned-worker',
+        expect.objectContaining({ status: 'archived' })
+      );
+      expect(mockDb.deleteSession).not.toHaveBeenCalled();
+    } finally {
+      failure.mockRestore();
     }
-  );
+  });
 
   describe('deleteResources (UI-only: session.delete)', () => {
     it('should delete session from database', async () => {
@@ -1421,19 +1413,16 @@ describe('SessionLifecycle', () => {
       expect(mockAgentSession.cleanup).toHaveBeenCalled();
     });
 
-    it('removes the work folders of a deleted worktree session', async () => {
-      const fixture = sessionWithRemovableWorktree('test-id');
+    it('keeps the work folders of a deleted worktree session', async () => {
+      const fixture = sessionWithWorkFolders('test-id');
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue(fixture.session);
-      (mockWorktreeManager.removeWorktree as ReturnType<typeof mock>).mockImplementation(
-        fixture.removeWorktree
-      );
 
       await lifecycle.deleteResources('test-id', 'ui_session_delete');
 
-      expectWorkFoldersReleased(fixture.places);
+      expectWorkFoldersKept(fixture.places);
     });
 
-    it('should delete worktree if present', async () => {
+    it('preserves a worktree when deleting its session', async () => {
       const sessionWithWorktree = {
         id: 'test-id',
         workspacePath: '/test',
@@ -1447,10 +1436,8 @@ describe('SessionLifecycle', () => {
 
       await lifecycle.deleteResources('test-id', 'ui_session_delete');
 
-      expect(mockWorktreeManager.removeWorktree).toHaveBeenCalledWith(
-        sessionWithWorktree.worktree,
-        true
-      );
+      expect(mockWorktreeManager.removeWorktree).not.toHaveBeenCalled();
+      expect(mockDb.deleteSession).toHaveBeenCalledWith('test-id');
     });
 
     it('should broadcast deletion event', async () => {
@@ -1484,24 +1471,6 @@ describe('SessionLifecycle', () => {
       (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
         id: 'test-id',
         workspacePath: '/test',
-      });
-
-      await lifecycle.deleteResources('test-id', 'ui_session_delete');
-      expect(mockDb.deleteSession).toHaveBeenCalledWith('test-id');
-    });
-
-    it('should continue deletion even if worktree removal fails', async () => {
-      (mockWorktreeManager.removeWorktree as ReturnType<typeof mock>).mockRejectedValue(
-        new Error('Worktree removal failed')
-      );
-      (mockDb.getSession as ReturnType<typeof mock>).mockReturnValue({
-        id: 'test-id',
-        workspacePath: '/test',
-        worktree: {
-          worktreePath: '/test/worktree',
-          branch: 'test-branch',
-          mainRepoPath: '/test/main',
-        },
       });
 
       await lifecycle.deleteResources('test-id', 'ui_session_delete');
@@ -1761,7 +1730,7 @@ describe('SessionLifecycle', () => {
     });
   });
 
-  describe('worktree removal follows who archives or deletes', () => {
+  describe('archives and session deletion keep legacy worktrees', () => {
     beforeEach(() => {
       process.env.HYPERNEO_DATA_DIR = realpathSync(workerDataDir);
     });
@@ -1782,10 +1751,6 @@ describe('SessionLifecycle', () => {
         metadata: {},
         worktree: { worktreePath: folder, branch: `session/${id}`, mainRepoPath: repo },
       });
-      (mockWorktreeManager.removeWorktree as ReturnType<typeof mock>).mockImplementation(
-        (worktree: Parameters<WorktreeManager['removeWorktree']>[0], deleteBranch?: boolean) =>
-          new WorktreeManager().removeWorktree(worktree, deleteBranch)
-      );
       return folder;
     }
 
@@ -1828,22 +1793,19 @@ describe('SessionLifecycle', () => {
         });
         expect(await lifecycle.cleanupArchivedWorktree('busy-archive')).toEqual({
           directory: folder,
-          removed: true,
+          removed: false,
+          reason: expect.stringContaining('Exclusive ownership'),
         });
-        expect(existsSync(folder)).toBe(false);
-        expect(mockDb.updateSession).toHaveBeenCalledWith(
-          'busy-archive',
-          expect.objectContaining({ worktree: undefined })
-        );
+        expect(existsSync(folder)).toBe(true);
       } finally {
         busy.kill();
       }
     });
 
-    it("a human's own delete still removes the worktree", async () => {
+    it('session deletion retains an uncommitted draft', async () => {
       const folder = sessionWithUnsavedWorktree('human-delete');
       await lifecycle.deleteResources('human-delete', 'ui_session_delete');
-      expect(existsSync(folder)).toBe(false);
+      expect(readFileSync(join(folder, 'unsaved.txt'), 'utf8')).toBe('local work');
     });
   });
 

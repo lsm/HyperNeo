@@ -1,5 +1,5 @@
+import { THINKING } from '@hyperneo/shared/thinking';
 import {
-  THINKING_LEVELS,
   type NodeExecution,
   type SpaceWorkflow,
   type SpaceWorkflowRun,
@@ -31,8 +31,6 @@ export const WorkflowSummarySchema = z.object({
   updatedAt: z.number(),
 }) satisfies z.ZodType<SpaceWorkflowSummary>;
 
-const ThinkingLevelSchema = z.enum(THINKING_LEVELS);
-
 const HeaderMapSchema = z.record(z.string(), z.string());
 
 const McpServerConfigSchema = z.union([
@@ -59,6 +57,8 @@ const ToolGuardSchema = z.object({
   reason: z.string(),
 });
 
+const ThinkingLevelSchema = z.enum(THINKING);
+
 const ModelPoolEntrySchema = z.object({
   model: z.string(),
   provider: z.string().optional(),
@@ -74,7 +74,7 @@ const NodeAgentSchema = z.object({
   model: z.string().optional(),
   provider: z.string().optional(),
   modelPool: z.array(ModelPoolEntrySchema).optional(),
-  thinkingLevel: ThinkingLevelSchema.optional(),
+  thinkingLevel: ThinkingLevelSchema.nullish(),
   customPrompt: z.object({ value: z.string() }).optional(),
   replaceAgentPrompt: z.boolean().optional(),
   disabledSkillIds: z.array(z.string()).optional(),

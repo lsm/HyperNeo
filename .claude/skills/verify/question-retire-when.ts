@@ -5,6 +5,14 @@ import { join, resolve } from 'node:path';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { decideCodingDaemonMerge } from '../../../packages/daemon/src/lib/neo/packs/coding/daemon-merge-gates.ts';
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
+import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
+import { NEO_BUTTON_ONLY } from '../../../packages/daemon/src/lib/neo/button-only-card.ts';
+import { renderAddress } from '../../../packages/daemon/src/lib/mailbox/address.ts';
+import { enqueueMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/enqueue.ts';
+import { createMailboxEntry } from '../../../packages/daemon/src/lib/mailbox/entry.ts';
 import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -33,11 +41,11 @@ const owner = 'neo:10000000-0000-4000-8000-000000009400';
 const receipts: unknown[] = [];
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
-type Receipt = { entry?: { state: string; todos: NeoTodo[]; questions: NeoQuestion[] }; ok?: boolean; reason?: string; records?: string[]; question?: NeoQuestion; todos?: NeoTodo[]; error?: unknown };
-async function rpc(name: string, input: unknown): Promise<Receipt> {
+type Receipt = { entry?: { state: string; todos: NeoTodo[]; questions: NeoQuestion[] }; ok?: boolean; reason?: string; records?: string[]; question?: NeoQuestion; todos?: NeoTodo[]; code?: string; answeredByHuman?: boolean; error?: unknown };
+async function rpc<T = Receipt>(name: string, input: unknown, operation = true): Promise<T> {
   assert(ws);
   const id = crypto.randomUUID();
-  const result = await new Promise<Receipt>((done, fail) => {
+  const result = await new Promise<T>((done, fail) => {
     const timeout = setTimeout(() => fail(new Error(`${name} timed out`)), 15000);
     ws!.onmessage = (event) => {
       const message = JSON.parse(String(event.data));
@@ -45,7 +53,7 @@ async function rpc(name: string, input: unknown): Promise<Receipt> {
       clearTimeout(timeout);
       done(message.error ? { error: message.error } : message.data.value ?? message.data);
     };
-    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+    ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: operation ? 'operation.invoke' : name, data: operation ? { name, input } : input, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
   receipts.push({ name, input, result });
   return result;
@@ -62,7 +70,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
   const at = Date.now();
-  store.openAsk({ id: 'ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Stale facts', request: 'Let facts retire a card', createdAt: at });
+  store.openMatter({ id: 'ask', sessionId: owner, projectId: null, originMessageId: null, title: 'Stale facts', request: 'Let facts retire a card', createdAt: at });
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'facts.txt') } };
   const previous = store.addTodo('previous', 'ask', { title: 'Previous worker task', doneWhen: 'Reported', check, instruction: null, named: null }, at);
   store.updateTodo(previous, { state: 'done' }, at + 1);
@@ -71,6 +79,260 @@ try {
     headers: { authorization: `Bearer ${await readLocalCredential()}` },
   } as unknown as string[]);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
+  if (process.argv.includes('--standalone-merge-card')) {
+    const url = 'https://github.com/example/project/pull/88';
+    const head = 'a'.repeat(40);
+    const pr = join(run, 'pr.json');
+    writeFileSync(pr, JSON.stringify({ url, headRefOid: head, state: 'OPEN' }));
+    writeFileSync(join(run, 'bin/gh'), `#!/bin/sh
+if [ "$1 $2 $3 $4 $5" = "pr view ${url} --json url,headRefOid,state" ]; then
+  exec cat "${pr}"
+fi
+exit 1
+`, { mode: 0o700 });
+    const mcp = createOperationMcpHandler(
+      () => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' })
+    );
+    const input = {
+      kind: 'choice', text: 'Merge the standalone project change?', options: ['Merge'], buttonOnly: true,
+      intent: { pack: 'coding', kind: 'merge_approval' },
+      retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } },
+    };
+    const ask = async (proposal: unknown = input): Promise<Receipt> => {
+      const response = await mcp({ name: 'neo.question.ask', input: proposal });
+      assert(!response.isError, JSON.stringify(response));
+      const result = JSON.parse((response.content[0] as { text: string }).text) as Receipt;
+      receipts.push({ name: 'neo.question.ask', proposal, result });
+      return result;
+    };
+    assert.match((await ask({ ...input, askId: 'ask' })).reason ?? '', /merge_card_scope_conflict/);
+    assert.match((await ask({ ...input, todoId: waiting.id })).reason ?? '', /merge_card_scope_conflict/);
+    const opened = await ask();
+    assert(opened.ok && opened.question, JSON.stringify(opened));
+    assert.equal(opened.question.askId, undefined);
+    assert.equal(opened.question.todoId, undefined);
+    assert.equal(opened.question.sessionId, owner);
+    assert.equal(opened.question.discardAction, true);
+    const retire = await mcp({ name: 'neo.question.retire', input: { questionId: opened.question.id, reason: 'Agent request' } });
+    assert.match(JSON.stringify(retire), /human_decision_required/);
+    const answer = { questionId: opened.question.id, answer: 'Merge' };
+    const pushedHead = 'b'.repeat(40);
+    writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
+    assert.match((await rpc('neo.question.answer', answer)).reason ?? '', /question_superseded/);
+    const expired = await rpc('neo.question.get', { questionId: opened.question.id });
+    assert.equal(expired.question?.state, 'retired');
+    assert.equal(expired.question?.answer, null);
+    assert.match((await ask()).reason ?? '', /merge_card_stale_head/);
+    const updated = { ...input, retireWhen: { ...input.retireWhen, params: { urls: [url], head: pushedHead } } };
+    const reissued = await ask(updated);
+    assert(reissued.ok && reissued.question);
+    writeFileSync(pr, '{}');
+    assert.match((await rpc('neo.question.answer', { ...answer, questionId: reissued.question.id })).reason ?? '', /merge_card_head_unreadable/);
+    assert.match((await ask(updated)).reason ?? '', /merge_card_head_unreadable/);
+    const discarded = await rpc('neo.question.discard', { questionId: reissued.question.id, reason: 'Wrong approval' });
+    assert(discarded.ok);
+    const closed = await rpc('neo.question.get', { questionId: reissued.question.id });
+    assert.equal(closed.question?.answer, null);
+    assert.equal(closed.answeredByHuman, false);
+    assert.match(closed.question?.retiredReason ?? '', /Discarded by the human: Wrong approval/);
+    assert.equal(app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
+      'to.sessionId': owner, messageUuid: `neo-question-retired:${reissued.question.id}`,
+    }).length, 1);
+    writeFileSync(pr, JSON.stringify({ url: 'https://github.com/example/project/pull/89', headRefOid: pushedHead, state: 'OPEN' }));
+    assert.match((await ask(updated)).reason ?? '', /merge_card_scope_conflict/);
+    writeFileSync(pr, JSON.stringify({ url, headRefOid: pushedHead, state: 'OPEN' }));
+    const current = await ask(updated);
+    assert(current.ok && current.question);
+    const gate = () => decideCodingDaemonMerge({
+      ok: true, head: pushedHead, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
+      requiredCi: { head: pushedHead, green: true, count: 1 }, threads: { head: pushedHead, unresolved: 0 },
+      reviews: [], files: [], labels: ['human-merge'],
+    }, { mergeBy: 'daemon', mergePolicy: 'ci_only', humanSignoff: ['label:human-merge'] });
+    assert.equal(gate().kind, 'needs_human_signoff');
+    if (process.argv.includes('--web')) {
+      const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic standalone approval browser' });
+      assert(pair.ok && pair.code);
+      const { verifyAnsweredCardsWeb } = await import('./answered-card-records-web.ts');
+      await verifyAnsweredCardsWeb(app, run, 'en', 'standalone', pair.code, 'merge-card-discard-web.mjs');
+    } else {
+      assert((await rpc('neo.question.answer', { ...answer, questionId: current.question.id })).ok);
+    }
+    const accepted = await rpc('neo.question.get', { questionId: current.question.id });
+    assert.deepEqual(accepted.question?.answer, ['Merge']);
+    assert.equal(accepted.question?.retireWhen?.params.head, pushedHead);
+    assert.equal(accepted.answeredByHuman, true);
+    assert.equal(gate().kind, 'needs_human_signoff');
+    const conflict = await ask(updated);
+    assert(conflict.question);
+    store.addTodo('tracking-started', 'ask', {
+      title: 'Track the project change', doneWhen: 'Merged', check: updated.retireWhen, instruction: null, named: null,
+    }, Date.now());
+    assert.match((await ask(updated)).reason ?? '', /merge_card_untracked/);
+    assert.match((await rpc('neo.question.answer', { ...answer, questionId: conflict.question.id })).reason ?? '', /merge_card_scope_conflict/);
+    assert.equal((await rpc('neo.question.get', { questionId: conflict.question.id })).question?.answer, null);
+    console.log('PASS: standalone approval scoped to its Neo, current head verified, stale card retired, unreadable head refused, and discard records no answer.');
+  } else if (process.argv.includes('--merge-card')) {
+    const url = 'https://github.com/example/project/pull/78';
+    const head = 'a'.repeat(40);
+    const retireWhen = { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } };
+    store.openMatter({ id: 'merge', sessionId: owner, projectId: null, originMessageId: null, title: 'Merge the project change', request: 'Track the pull request', createdAt: at });
+    const tracked = store.addTodo('tracked', 'merge', { title: 'Track project change', doneWhen: 'Merged', check: retireWhen, instruction: null, named: null }, at);
+    const tracking = new CodingTodoPrRepository(db);
+    const pr = { url, head, state: 'OPEN', checks: 'passing', review: 'approved', title: 'Project change', blockers: [] } as const;
+    const intent = { pack: 'coding', kind: 'merge_approval' };
+    const input = { askId: 'ask', kind: 'choice', text: 'Merge project change?', options: ['Merge'], buttonOnly: true, intent, retireWhen };
+    const oldCheck = { ...retireWhen, params: { urls: [url] } };
+    const localizedMerge = '\u5408\u5e76';
+    const legacy = store.askQuestion('legacy', 'ask', { text: input.text, kind: 'choice', options: [localizedMerge], multiple: false, noLabel: null, yesLabel: null, cause: NEO_BUTTON_ONLY, retireWhen: oldCheck }, at);
+    const mcp = createOperationMcpHandler(
+      () => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'neo' })
+    );
+    const discardInput = { questionId: legacy.id, reason: 'Misplaced pull request approval card' };
+    const shown = (await rpc('neo.matter.read', { matterId: 'ask' })).entry?.questions.find((question) => question.id === legacy.id);
+    assert.equal(shown?.discardAction, true, 'the server must declare the discard action');
+    const unboundAnswer = await rpc('neo.question.answer', { questionId: legacy.id, answer: localizedMerge });
+    assert.match(unboundAnswer.reason ?? '', /merge_card_identity/);
+    const agentDiscard = await mcp({ name: 'neo.question.discard', input: discardInput });
+    assert.equal(agentDiscard.isError, true);
+    receipts.push({ agentDiscard });
+    const retired = await rpc('neo.question.retire', { questionId: legacy.id, reason: 'Wrong matter' });
+    assert.match(JSON.stringify(retired), /human_decision_required/);
+    const note = { askId: 'ask', kind: 'choice', text: 'Confirm the note?', options: ['Confirm note'], retireWhen: oldCheck };
+    const plain = await rpc('neo.question.ask', note);
+    assert(plain.ok && plain.question, 'a headless PR retirement check must allow an ordinary choice');
+    assert.equal(plain.question.discardAction, undefined);
+    assert((await rpc('neo.question.answer', { questionId: plain.question.id, answer: 'Confirm note' })).ok);
+    const linked = await rpc('neo.question.ask', { ...note, askId: 'merge', todoId: tracked.id, retireWhen: undefined, buttonOnly: true });
+    assert(linked.ok && linked.question, 'a PR todo check must not turn its linked choice into an approval');
+    assert.equal(linked.question.discardAction, undefined);
+    assert((await rpc('neo.question.answer', { questionId: linked.question.id, answer: 'Confirm note' })).ok);
+    const legacyLinked = store.askQuestion('legacy-linked', 'merge', {
+      text: note.text, kind: 'choice', options: note.options, cause: NEO_BUTTON_ONLY,
+      multiple: false, noLabel: null, yesLabel: null, todoId: tracked.id, retireWhen: oldCheck,
+    }, at);
+    const legacyLinkedRead = await rpc('neo.question.get', { questionId: legacyLinked.id });
+    assert.equal(legacyLinkedRead.question?.state, 'open');
+    assert.equal(legacyLinkedRead.question.discardAction, undefined);
+    assert.match((await rpc('neo.question.discard', { ...discardInput, questionId: legacyLinked.id })).reason ?? '', /discard_unsupported/);
+    assert((await rpc('neo.question.answer', { questionId: legacyLinked.id, answer: 'Confirm note' })).ok);
+    const ordinaryAsked = await rpc('neo.question.ask', { ...note, buttonOnly: true });
+    assert(ordinaryAsked.ok && ordinaryAsked.question);
+    const ordinary = ordinaryAsked.question;
+    const ordinaryRead = await rpc('neo.question.get', { questionId: ordinary.id });
+    assert.equal(ordinaryRead.question?.state, 'open');
+    assert.equal(ordinaryRead.question?.discardAction, undefined);
+    const ordinaryInput = { ...discardInput, questionId: ordinary.id };
+    assert.match((await rpc('neo.question.discard', ordinaryInput)).reason ?? '', /discard_unsupported/);
+    assert.match((await rpc('neo.question.retire', ordinaryInput)).reason ?? '', /human_decision_required/);
+
+    for (const [key, value] of Object.entries({ mergeBy: 'daemon', mergePolicy: 'ci_only', humanSignoff: ['label:human-merge'] })) {
+      assert((await rpc('pack.preferences.set', { pack: 'coding', scope: { kind: 'repo', key: 'example/project' }, key, value })).ok);
+    }
+    const ledger = new CodingPrLedgerRepository(db);
+    const policyBefore = ledger.policy('example/project');
+    const gate = () => decideCodingDaemonMerge({
+      ok: true, head, state: 'OPEN', draft: false, mergeable: 'MERGEABLE', passingCommitStatus: true,
+      requiredCi: { head, green: true, count: 1 }, threads: { head, unresolved: 0 },
+      reviews: [], files: [], labels: ['human-merge'],
+    }, ledger.policy('example/project'));
+    const gateBefore = gate();
+    assert.equal(gateBefore.kind, 'needs_human_signoff');
+    if (process.argv.includes('--web')) {
+      const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic merge card browser' });
+      assert(pair.ok && pair.code);
+      const { verifyAnsweredCardsWeb } = await import('./answered-card-records-web.ts');
+      await verifyAnsweredCardsWeb(app, run, 'en', 'reference', pair.code, 'merge-card-discard-web.mjs');
+    } else {
+      assert((await rpc('neo.question.discard', discardInput)).ok);
+    }
+    const ordinaryOpen = await rpc('neo.question.get', { questionId: ordinary.id });
+    assert.equal(ordinaryOpen.question?.state, 'open');
+    assert.equal(ordinaryOpen.question?.answer, null);
+    assert((await rpc('neo.question.answer', { questionId: ordinary.id, answer: 'Confirm note' })).ok);
+    const discardedRead = await rpc('neo.question.get', { questionId: legacy.id });
+    assert.equal(discardedRead.question?.state, 'retired');
+    assert.equal(discardedRead.question?.answer, null);
+    assert.equal(discardedRead.question?.answeredAt, null);
+    assert.equal(discardedRead.answeredByHuman, false);
+    assert.match(discardedRead.question?.retiredReason ?? '', /Discarded by the human.*(?:Misplaced pull request approval card|Discard requested from the card)/);
+    assert.deepEqual(ledger.policy('example/project'), policyBefore);
+    assert.deepEqual(gate(), gateBefore);
+    assert.match((await rpc('neo.question.discard', discardInput)).reason ?? '', /question_closed/);
+    const notices = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: 'neo-question-retired:legacy' });
+    assert.equal(notices.length, 1);
+    assert.match(JSON.stringify(notices[0].payload), /Reissue question legacy/);
+    receipts.push({ gateBefore, gateAfter: gate(), reissueNotices: notices.length });
+
+    const missingTracking = await rpc('neo.question.ask', input);
+    assert.equal(missingTracking.ok, false);
+    assert.match(missingTracking.reason ?? '', /merge_card_untracked:.*neo.todo.edit addUrls.*current head/);
+    assert(!(await rpc('neo.matter.read', { matterId: 'ask' })).entry?.questions.some((question) => question.state === 'open'));
+
+    tracking.record(tracked.id, [{ ...pr, blockers: [] }], at);
+    const noTodo = await rpc('neo.question.ask', input);
+    assert.equal(noTodo.question?.askId, 'merge', 'a foreign askId without a todo cannot determine the card matter');
+    assert.equal(noTodo.question?.todoId, tracked.id);
+    assert((await rpc('neo.question.discard', { ...discardInput, questionId: noTodo.question.id })).ok);
+    const foreignTodo = await rpc('neo.question.ask', { ...input, todoId: waiting.id });
+    assert.equal(foreignTodo.question?.askId, 'merge', 'a foreign askId and todoId cannot determine the card matter');
+    assert.equal(foreignTodo.question?.todoId, tracked.id);
+    assert((await rpc('neo.question.discard', { ...discardInput, questionId: foreignTodo.question.id })).ok);
+    const newCard = await rpc('neo.question.ask', { ...input, askId: undefined });
+    assert.equal(newCard.question?.askId, 'merge');
+    assert.equal(newCard.question?.state, 'open');
+    assert.equal(newCard.question?.answer, null);
+    const foreignAsk = await rpc('neo.matter.read', { matterId: 'ask' });
+    assert(!foreignAsk.entry?.questions.some((question) => question.state === 'open'));
+
+    const withoutHead = await rpc('neo.question.ask', {
+      ...input, options: [localizedMerge], retireWhen: oldCheck,
+    });
+    assert.match(withoutHead.reason ?? '', /merge_card_identity/);
+    const withoutIntent = await rpc('neo.question.ask', {
+      ...input, options: [localizedMerge], intent: undefined,
+    });
+    assert.match(withoutIntent.reason ?? '', /merge_card_intent/);
+    const invalidHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'invalid' } } });
+    assert.match(invalidHead.reason ?? '', /merge_card_identity/);
+    const wrongHead = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: 'b'.repeat(40) } } });
+    assert.match(wrongHead.reason ?? '', /merge_card_untracked/);
+    tracking.record(waiting.id, [{ ...pr, blockers: [] }], at + 3);
+    assert.match((await rpc('neo.question.ask', input)).reason ?? '', /merge_card_ambiguous/);
+    const ambiguousAnswer = await rpc('neo.question.answer', { questionId: newCard.question.id, answer: 'Merge' });
+    assert.match(ambiguousAnswer.reason ?? '', /merge_card_ambiguous/);
+    tracking.record(waiting.id, [], at + 4);
+    const nextHead = 'b'.repeat(40);
+    tracking.record(tracked.id, [{ ...pr, head: nextHead, blockers: [] }], at + 5);
+    assert.match((await rpc('neo.question.ask', input)).reason ?? '', /merge_card_untracked/);
+    const staleAnswer = await rpc('neo.question.answer', { questionId: newCard.question.id, answer: 'Merge' });
+    assert.equal(staleAnswer.ok, false, 'the old Merge button must refuse after a push');
+    assert.match(staleAnswer.reason ?? '', /question_superseded/);
+    const expired = await rpc('neo.question.get', { questionId: newCard.question.id });
+    assert.equal(expired.question?.state, 'retired');
+    assert.equal(expired.question?.answer, null);
+    assert.equal(expired.answeredByHuman, false);
+    const atNextHead = await rpc('neo.question.ask', {
+      ...input, replaces: newCard.question.id, retireWhen: { ...retireWhen, params: { urls: [url], head: nextHead } },
+    });
+    assert.equal(atNextHead.question?.askId, 'merge');
+    assert.equal(atNextHead.question?.state, 'open');
+    const retireCurrent = await rpc('neo.question.retire', { questionId: atNextHead.question.id, reason: 'Synthetic latest card' });
+    assert.match(retireCurrent.reason ?? '', /human_decision_required/);
+    const currentHead = 'c'.repeat(40);
+    tracking.record(tracked.id, [{ ...pr, head: currentHead, blockers: [] }], at + 6);
+    await service.sweepPacks();
+    const autoExpired = await rpc('neo.question.get', { questionId: atNextHead.question.id });
+    assert.equal(autoExpired.question?.state, 'retired');
+    assert.equal(autoExpired.question?.answer, null);
+    const currentCard = await rpc('neo.question.ask', { ...input, retireWhen: { ...retireWhen, params: { urls: [url], head: currentHead } } });
+    assert(currentCard.ok && currentCard.question);
+    const accepted = await rpc('neo.question.answer', { questionId: currentCard.question.id, answer: 'Merge' });
+    assert(accepted.ok && accepted.question);
+    assert.deepEqual(accepted.question.answer, ['Merge']);
+    assert.equal(accepted.question.retireWhen?.params.head, currentHead);
+    assert.deepEqual(gate(), gateBefore);
+    console.log('PASS: the Chinese legacy card supports recovery and refuses a headless answer. Typed approval requires a head, and exact-head creation requires intent. Ordinary headless and linked choices accept answers; Web shows discard only for the eligible card, the server refuses discard on the other protected card, untracked recovery reports the next step, two foreign scopes corrected, legacy, ambiguous and stale consent refused, and a later stale card retired by the sweep. Only the current exact-head answer was recorded. The merge gate still requires human sign-off.');
+  } else {
   const invalid = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Missing retirement condition' });
   assert.notEqual(invalid.ok, true);
   assert.match(JSON.stringify(invalid), /retireWhen is required without a linked todo/);
@@ -105,7 +367,7 @@ try {
   await service.sweepPacks();
   const before = await rpc('neo.question.get', { questionId: created.question.id });
   assert.equal(before.question?.state, 'open');
-  const beforeCard = await rpc('neo.ask.read', { askId: 'ask' });
+  const beforeCard = await rpc('neo.matter.read', { matterId: 'ask' });
   assert.equal(beforeCard.entry?.state, 'waiting');
   assert.equal(beforeCard.entry.todos.find(todo => todo.id === waiting.id)?.blockedBy, 'waiting');
   assert.deepEqual(store.getTodo(waiting.id)?.wait, { since: created.question.createdAt });
@@ -115,40 +377,132 @@ try {
   assert.equal(after.question?.state, 'retired');
   assert.equal(after.question?.retiredReason, `File ${check.params.path} exists.`);
   assert.equal(after.question?.answer, null);
-  const afterCard = await rpc('neo.ask.read', { askId: 'ask' });
+  const afterCard = await rpc('neo.matter.read', { matterId: 'ask' });
   assert.equal(afterCard.entry?.state, 'todo');
   assert.equal(afterCard.entry.todos.find(todo => todo.id === waiting.id)?.blockedBy, null);
   assert.equal(afterCard.entry.questions.find(question => question.id === created.question!.id)?.state, 'retired');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, null);
   assert.equal(store.getTodo(waiting.id)?.state, 'todo');
-  const notices = () => app!.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: `neo-question-retired:${created.question!.id}` });
-  assert.equal(notices().length, 1);
-  const line = (notices()[0].payload as { message: { message: { content: string } } }).message.message.content;
-  assert(!line.includes('\n'));
-  assert(line.startsWith(`Retired question ${created.question.id}: `));
-  await service.sweepPacks();
-  assert.equal(notices().length, 1);
+  const jobs = app.db.getJobQueueRepo();
+  const held = (id: string) => jobs.listActiveByPayload('neo_notes', {
+    'to.sessionId': owner, messageUuid: `neo-question-retired:${id}`,
+  });
+  const mailbox = () => jobs.listActiveByPayload('mailbox', { 'to.sessionId': owner });
+  const setting = { pack: 'delegation', scope: { kind: 'global', key: '' }, key: 'payment' };
+  const firstChange = { ...setting, value: 'fillStop' };
+  db.exec(`CREATE TRIGGER fail_preference_notice BEFORE INSERT ON job_queue
+    WHEN NEW.queue = 'neo_notes' AND json_extract(NEW.payload, '$.neoAttention.kind') = 'preference.changed'
+    BEGIN SELECT RAISE(ABORT, 'synthetic preference notice failure'); END`);
+  const failedPreferenceSave = await (async () => {
+    try {
+      const reply = await rpc('pack.preferences.set', firstChange);
+      const read = await rpc<{ preference: unknown }>('pack.preferences.get', setting);
+      return { reply, preference: read.preference };
+    } finally {
+      db.exec('DROP TRIGGER fail_preference_notice');
+    }
+  })();
+  for (const value of ['fillStop', 'confirmed', 'confirmed'])
+    assert.equal((await rpc('pack.preferences.set', { ...setting, value })).ok, true);
+  const preference = await rpc<{
+    preference: { value: string; setBy: string };
+  }>('pack.preferences.get', setting);
+  assert.equal(preference.preference.value, 'confirmed');
+  assert.equal(preference.preference.setBy, 'human');
+  const p4Only = mailbox().filter(({ payload }) =>
+    /Retired question |The human changed a delegation pack setting/.test(JSON.stringify(payload)));
+  assert.deepEqual(p4Only, [], 'retirement and preference changes must both wait for a round');
+  const [notice] = held(created.question.id);
+  assert.equal(held(created.question.id).length, 1);
+  assert.equal((notice.payload.neoAttention as { level: number }).level, 4);
+
   const retry = await rpc('neo.question.ask', { askId: 'ask', kind: 'reply', text: 'Is the prerequisite ready now?', retireWhen: check });
   assert(retry.ok && retry.question);
-  db.exec("CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'mailbox' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END");
+  db.exec("CREATE TRIGGER fail_notice BEFORE INSERT ON job_queue WHEN NEW.queue = 'neo_notes' AND json_extract(NEW.payload, '$.neoAttention.kind') = 'question.retired' BEGIN SELECT RAISE(ABORT, 'notice enqueue failed'); END");
   await service.sweepPacks();
   const failedEnqueue = await rpc('neo.question.get', { questionId: retry.question.id });
   assert.equal(failedEnqueue.question?.state, 'open');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, 'waiting');
-  const retryNotices = () => app!.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': owner, messageUuid: `neo-question-retired:${retry.question!.id}` });
-  assert.equal(retryNotices().length, 0);
+  assert.equal(held(retry.question.id).length, 0);
   db.exec('DROP TRIGGER fail_notice');
   await service.sweepPacks();
   const recoveredEnqueue = await rpc('neo.question.get', { questionId: retry.question.id });
   assert.equal(recoveredEnqueue.question?.state, 'retired');
   assert.equal(store.getTodo(waiting.id)?.blockedBy, null);
-  assert.equal(retryNotices().length, 1);
+  assert.equal(held(retry.question.id).length, 1);
+
+  const legacy = store.askQuestion('old-retirement', 'ask', {
+    kind: 'reply', text: 'A question already retired before the upgrade', retireWhen: check,
+    options: null, multiple: false, noLabel: null, yesLabel: null,
+  }, Date.now());
+  const legacyText = `Retired question ${legacy.id}: Retired before the upgrade.`;
+  const legacyId = `neo-question-retired:${legacy.id}`;
+  const to = { kind: 'session' as const, sessionId: owner };
+  assert(store.retireQuestion(legacy, 'Retired before the upgrade.', null, Date.now()));
+  assert.equal(enqueueMailboxEntry(jobs, createMailboxEntry({
+    to, origin: renderAddress(to), messageUuid: legacyId,
+    message: { type: 'user', parent_tool_use_id: null, inputKind: 'system', neoWakeEvent: true, message: { content: legacyText } },
+  })).kind, 'enqueued');
+
+  const beforeRound = mailbox();
+  assert(!beforeRound.some(({ payload }) => payload.origin === 'neo.attention'));
+  await service.attend({
+    kind: 'request.reply_failed', subject: { type: 'request', id: 'synthetic-reply' },
+    since: Date.now(), facts: { text: 'A synthetic reply needs attention' },
+  });
+  const [round, ...duplicates] = mailbox().filter(({ payload }) => payload.origin === 'neo.attention');
+  assert(round);
+  assert.equal(duplicates.length, 0);
+  const roundId = round.payload.messageUuid;
+  assert(typeof roundId === 'string');
+  const input = round.payload.message as { message: { content: string } };
+  const body = input.message.content;
+  const [head, record] = body.split('## P4');
+  assert.match(head, /A synthetic reply needs attention/);
+  assert(record);
+  for (const needle of [
+    `Retired question ${created.question.id}: `,
+    `Retired question ${retry.question.id}: `,
+    'changed from unset (default) to "fillStop"',
+    'changed from "fillStop" to "confirmed"',
+  ]) assert.equal(record.split(needle).length - 1, 1, `P4 occurrences of ${needle}`);
+  assert.notEqual(failedPreferenceSave.reply.ok, true);
+  assert.equal(failedPreferenceSave.preference, null);
   await service.sweepPacks();
-  assert.equal(retryNotices().length, 1);
-  receipts.push({ failedEnqueue, recoveredEnqueue, retriedNotice: retryNotices()[0].payload });
-  receipts.push({ beforeCard, afterCard, releasedTodo: store.getTodo(waiting.id), neoNotice: notices()[0].payload, isolatedPort: app.server.port });
+  assert.equal(held(created.question.id).length, 0);
+  assert.equal(held(retry.question.id).length, 0);
+  assert.equal(held(legacy.id).length, 0);
+  assert.equal(mailbox().filter(({ payload }) => payload.origin === 'neo.attention' &&
+    /Retired question |The human changed a delegation pack setting/.test(JSON.stringify(payload))).length, 1);
+  assert(!body.includes(legacyText));
+
+  app.jobProcessor.start();
+  const deadline = performance.now() + 10_000;
+  const delivered = [];
+  for (const [uuid, text] of [[roundId, body], [legacyId, legacyText]]) {
+    for (;;) {
+      const status = app.db.getSDKMessageRepo().getUserSendStatus(owner, uuid);
+      if (status) {
+        const { messages } = await rpc<{ messages: { uuid: string; text: string }[] }>('session.messages.byStatus', {
+          sessionId: owner, status,
+        }, false);
+        const message = messages.find((message) => message.uuid === uuid);
+        assert.equal(message?.text, text);
+        delivered.push({ uuid, text, status });
+        break;
+      }
+      if (performance.now() >= deadline) {
+        const job = jobs.getLatestByPayload('mailbox', { messageUuid: uuid });
+        assert.fail(`Message ${uuid} did not reach the session reader (${job?.status}: ${JSON.stringify(job?.result ?? job?.error)})`);
+      }
+      await Bun.sleep(25);
+    }
+  }
+  await app.jobProcessor.stop();
+  receipts.push({ beforeCard, afterCard, failedEnqueue, recoveredEnqueue, delivered, isolatedPort: app.server.port });
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ passed: true, receipts, limits: 'Real isolated daemon, pack sweep and WebSocket operation receipts. No browser layout, provider, model or live database.' }, null, 2));
-  console.log('PASS: the real operation door rejects unchecked unlinked cards; unmet facts keep the hold; passed facts atomically retire with evidence, release the hold and enqueue one Neo line; enqueue failure rolls back and a later sweep recovers.');
+  console.log('PASS: the real operation door rejects unchecked unlinked cards; unmet facts keep the hold; passed facts atomically retire with evidence and hold a P4 note; failure rolls back and retry recovers; preferences and both retirements ride one urgent round.');
+  }
 } finally {
   ws?.close();
   await app?.cleanup();

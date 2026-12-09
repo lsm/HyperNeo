@@ -93,14 +93,14 @@ try {
   await record('picked-while-busy', (s) =>
     s.title.includes('Busy Target') && s.title.includes('Thinking: Medium') &&
     s.text.includes('switches next turn') && s.session.status === 'processing' &&
-    s.session.pending?.model === target.id && s.session.pending?.thinkingLevel === 'think16k');
+    s.session.pending?.model === target.id && s.session.pending?.thinkingLevel === 'medium');
 
   rmSync(`${run}/hold`);
   await eventually(() => row(root).status === 'idle' && !row(root).pending);
   await box.focus();
   await eventually(async () => !(await pill.innerText()).includes('switches next turn'), false);
   await record('applied', (s) =>
-    s.session.model === target.id && s.session.thinking === 'think16k' &&
+    s.session.model === target.id && s.session.thinking === 'medium' &&
     s.title.includes('Busy Target') && s.title.includes('Thinking: Medium') && !s.text.includes('switches next turn'));
   console.log('PASS: model and thinking picked while Neo replies are both kept for the next turn and applied after it.');
 } catch (error) {

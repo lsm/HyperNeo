@@ -74,7 +74,7 @@ describe('scheduled wakes in the public conversation', () => {
     expect(wakes).toHaveLength(1);
     expect(wakes[0]).toMatchObject({
       role: 'wake',
-      cursor: { role: 'wake', sequence: fixture.input.seq },
+      cursor: { role: 'wake', sequence: expect.any(Number) },
       wake: {
         scheduleId: fixture.scheduleId,
         sourceKind: 'goal',

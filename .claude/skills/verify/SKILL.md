@@ -74,6 +74,11 @@ export HYPERNEO_DATA_DIR="$RUN/data"
   `debug`) on `launch.sh` to see its errors in `daemon.log`.
 - Keep launch and proof in the same owning shell with a `stop.sh` EXIT trap;
   exiting a tool shell can terminate its children before the next tool call.
+- A separate watchdog stops the daemon and mock groups when the owner exits,
+  even if SIGKILL prevents shell cleanup. It checks every five seconds and
+  expires runs after three hours by default. Set `VERIFY_RUN_MAX_SECONDS` to
+  give a launch a different age limit in seconds. Save evidence before manually
+  removing a run directory left by SIGKILL.
 - At startup, the wrapper or a standalone launch sweeps same-user verify
   services reparented to PID 1 for runs at least three hours old. Services
   launched by the current skill carry their owner PID so long-running active
@@ -143,6 +148,11 @@ For journeys that exercise unrelated behavior on historical work, the
 `accepted-ask-fixtures.ts` helper seeds a historical ask or records a synthetic
 approval. These are setup only. Use `journeys/new-work-source.md` to verify the
 actual Neo MCP and human RPC approval path.
+
+For synthetic todo drafts, `withTodoOperationWork(name, input)` in
+`packages/daemon/tests/unit/helpers/todo-work.ts` supplies a work kind and
+estimate while retaining the caller's named facts. Pass the original input
+when exercising work kind or estimate admission itself.
 
 ## In-process RPC proofs
 
@@ -390,7 +400,7 @@ kill "$(cat "$RUN/asr-stub.pid")"   # only if journey 2 started it
 .claude/skills/verify/stop.sh "$RUN"
 ```
 
-`stop.sh` stops both service groups using the run's PID files, waits for
+`stop.sh` stops the service and watchdog groups using the run's PID files, waits for
 them to exit, and removes the PID files. The wrapper retains the run directory
 if a group survives cleanup. Close
 the browser tab you opened. After saving evidence, immediately delete the
@@ -452,18 +462,9 @@ These helpers preserve CLI tool results and report simulated Desktop transport
 separately from actual OS enforcement. Never disable the sandbox for these proofs.
 
 
-Worker runtime cleanup uses its own OS write boundary: `sandbox-exec` on macOS,
-and `/usr/bin/bwrap` (the bubblewrap package) on Linux. The daemon test jobs
-install bubblewrap because cleanup enforcement stays enabled even when a model
-transport fixture disables the SDK sandbox. Missing cleanup enforcement must
-fail closed with runtime retained and no new archived status. Windows does not
-apply POSIX permission repair; native Windows cleanup isolation is unverified.
-
-Ubuntu runners must also permit the user-namespace UID mapping used by bubblewrap.
-The workflow configures that permission on its disposable CI VMs and runs a
-bubblewrap startup probe before testing. Local Ubuntu verification requires a
-host policy allowing those namespaces; this journey changes no local host policy.
-The cleanup OS boundary stays enabled during these tests.
+Worker resource cleanup removes only empty work folders. The
+[archive preservation journey](journeys/worker-work-folders.md) checks actual
+archive and deletion with synthetic checkouts and runtimes.
 
 For opt-in speech separate from publications, follow [spoken replies](journeys/spoken-replies.md).
 

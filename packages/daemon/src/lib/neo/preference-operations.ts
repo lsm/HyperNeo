@@ -148,31 +148,35 @@ export function validatePackPreference(input: Input, packs: readonly NeoPack[]) 
       };
 }
 
-export type PackPreferenceChange = Input & { before: unknown };
+export type PackPreferenceChange = Input & { before: unknown; at: number };
 
 export function createPackPreferenceOperations(
   db: Database,
   packs: () => readonly NeoPack[],
-  changed?: (change: PackPreferenceChange) => Promise<void>
+  effects?: {
+    holdNotice(db: Database, change: PackPreferenceChange): void;
+    refresh(): Promise<void>;
+  }
 ) {
-  const save = db.transaction((input: Input): PackPreferenceChange | undefined => {
+  const save = db.transaction((input: Input): boolean => {
     const { pack, scope, key, value } = input;
     const saved = getNeoPackPreference(db, pack, scope, key);
     const before =
       saved?.scope.kind === scope.kind && saved.scope.key === scope.key ? saved.value : undefined;
     const json = JSON.stringify(value);
-    if (JSON.stringify(before) === json) return;
+    if (JSON.stringify(before) === json) return false;
 
-    saveNeoPackPreference(db, pack, scope, key, value, Date.now());
-    return { ...input, before };
+    const at = Date.now();
+    saveNeoPackPreference(db, pack, scope, key, value, at);
+    effects?.holdNotice(db, { ...input, before, at });
+    return true;
   }, 'immediate');
   const set = (superpipe({})('pack.preferences.set') as PipelineAPI)
     .input(['input'])
     .pipe((input: Input) => validatePackPreference(input, packs()), 'input', 'result:setting')
     .pipe(
       async (input: Input) => {
-        const change = save(input);
-        if (change) await changed?.(change);
+        if (save(input)) await effects?.refresh();
         return { ok: true as const };
       },
       'setting',

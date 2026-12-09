@@ -220,9 +220,9 @@ describe('owned Copilot lifecycle', () => {
     expect(spawnSync('git', ['-C', folder, 'clean', '-fd']).status).toBe(0);
     expect(await adapter.archive!(result.value.ref, () => null)).toMatchObject({
       ok: true,
-      value: { archived: false, worktree: { directory: folder, removed: true } },
+      value: { archived: false, worktree: { directory: folder, removed: false } },
     });
-    expect(existsSync(folder)).toBe(false);
+    expect(existsSync(folder)).toBe(true);
   });
 
   test.each([
@@ -326,7 +326,7 @@ describe('owned Copilot lifecycle', () => {
       createTables(db);
       const store = new NeoAskTodoRepository(db);
       const sessions = new NeoTodoSessionRepository(db);
-      store.openAsk({
+      store.openMatter({
         id: 'copilot-matter',
         sessionId: 'neo',
         title: 'Summary matter',

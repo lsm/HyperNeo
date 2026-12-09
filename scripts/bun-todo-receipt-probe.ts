@@ -53,10 +53,10 @@ try {
   const askId = 'bun-todo-ask',
     todoId = 'bun-todo';
   db.prepare(
-    'INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
+    'INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
   ).run(askId, 'bun-root', 'Synthetic todo', 'Observe');
   db.prepare(
-    'INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,started_at,created_at,updated_at) VALUES(?,?,0,?,?,?,1,1,1)'
+    'INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,started_at,created_at,updated_at) VALUES(?,?,0,?,?,?,1,1,1)'
   ).run(todoId, askId, 'Synthetic step', 'Observed', 'doing');
   db.prepare('INSERT INTO neo_todo_sessions(todo_id,target) VALUES(?,?)').run(todoId, '{}');
   const starts = await gateway.call(neoTodoSessionReads, 'unrecordedStarts');
@@ -87,7 +87,7 @@ try {
     'SELECT ref,actual_model,sent_opening FROM neo_todo_sessions WHERE todo_id=?'
   );
   const receipt = readReceipt.get(todoId);
-  assert(dispatched.askOpen);
+  assert(dispatched.matterOpen);
   assert.equal(dispatched.todo?.id, todoId);
   assert.equal(JSON.parse(String(receipt?.ref)).id, 'bun-worker');
   assert.equal(receipt?.actual_model, 'synthetic-model');
@@ -116,9 +116,9 @@ try {
   const cards = await gateway.call(neoTodoReads, 'snapshot', undefined, 50);
   const page = await gateway.call(neoTodoReads, 'doneTodoFacts', 'bun-read-missing');
   const checks = await gateway.call(neoTodoReads, 'listCheckable');
-  assert(Array.isArray(cards.asks));
+  assert(Array.isArray(cards.matters));
   assert(cards.facts.links instanceof Map);
-  assert.equal(page.ask, null);
+  assert.equal(page.matter, null);
   assert.deepEqual(page.todos, []);
   assert(Array.isArray(checks));
   evidence.readerSnapshots = true;

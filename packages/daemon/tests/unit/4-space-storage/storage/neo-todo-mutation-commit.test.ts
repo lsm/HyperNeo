@@ -26,7 +26,7 @@ describe('Atomic todo mutation commits', () => {
     changes = [];
     gateway.onChanges = (events) => changes.push(...events.map((event) => event.table));
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -54,7 +54,7 @@ describe('Atomic todo mutation commits', () => {
     db.close();
   });
   const snapshot = () => ({
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     todos: store.listTodos('ask'),
     cards: store.listQuestions('ask'),
   });
@@ -203,7 +203,7 @@ describe('Atomic todo mutation commits', () => {
   test.each(['done', 'dropped'] as const)(
     'a %s ask returns an unchanged successful receipt',
     async (status) => {
-      store.settleAsk(store.getAsk('ask')!, status, 'Human settled it', 2);
+      store.settleMatter(store.getMatter('ask')!, status, 'Human settled it', 2);
       const before = snapshot();
       expect(await commit({ kind: 'edit', todoId: 'first', title: 'Ignored' })).toMatchObject({
         ok: true,
@@ -247,7 +247,7 @@ describe('Atomic todo mutation commits', () => {
     replyCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(commit({ kind: 'remove', todoId: 'first', reason: 'Replaced' })).rejects.toThrow(
       'synthetic rollback'

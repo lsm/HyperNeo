@@ -10,7 +10,6 @@ import * as fs from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
-  COPILOT_CLI_VERSION,
   CopilotEffortUnavailableError,
   CopilotModelUnavailableError,
   CopilotPermissionModeError,
@@ -55,6 +54,7 @@ interface Deps extends StartFolderDeps {
   spawn?: SpawnFn;
   projectFolder?: (folder: string) => string | Promise<string>;
   desktop?: W.WorkAdapter;
+  desktopOnline?: () => boolean;
   saveSessions?: (rows: W.WorkSessionFact[]) => Promise<unknown>;
   readSession?: (id: string) => W.WorkSessionFact | null;
 }
@@ -114,7 +114,6 @@ export function createCopilotAdapter(
           write(inputPath(record.work.ref.id, id), input);
     const worker = await openCopilotWorker({
       cliPath: await deps.resolveCliPath(),
-      expectedVersion: COPILOT_CLI_VERSION,
       sessionId: record.work.ref.id,
       cwd: record.directory,
       stateDirectory: join(deps.directory, record.work.ref.id),
@@ -701,7 +700,11 @@ export function createCopilotAdapter(
       (request.permissionMode && request.copilotClient !== 'desktop')
     )
       return start(request);
-    if (deps.desktop?.capabilities.includes('start') && deps.desktop.start) {
+    if (
+      deps.desktop?.capabilities.includes('start') &&
+      deps.desktop.start &&
+      (request.copilotClient === 'desktop' || deps.desktopOnline?.() !== false)
+    ) {
       const result = await deps.desktop.start(request, context);
       if (
         request.copilotClient === 'desktop' ||

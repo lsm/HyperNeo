@@ -1092,16 +1092,16 @@ describe('createCustomAgentInit', () => {
   it('applies thinking level precedence slot > agent > app default', () => {
     const slot = createCustomAgentInit(
       makeConfig({
-        customAgent: makeAgent({ thinkingLevel: 'think8k' }),
-        slotOverrides: { thinkingLevel: 'think32k' },
+        customAgent: makeAgent({ thinkingLevel: 'low' }),
+        slotOverrides: { thinkingLevel: 'xhigh' },
       })
     );
-    expect(slot.thinkingLevel).toBe('think32k');
+    expect(slot.thinkingLevel).toBe('xhigh');
 
     const agent = createCustomAgentInit(
-      makeConfig({ customAgent: makeAgent({ thinkingLevel: 'think16k' }) })
+      makeConfig({ customAgent: makeAgent({ thinkingLevel: 'medium' }) })
     );
-    expect(agent.thinkingLevel).toBe('think16k');
+    expect(agent.thinkingLevel).toBe('medium');
 
     const fallback = createCustomAgentInit(
       makeConfig({ customAgent: makeAgent({ thinkingLevel: undefined }) })

@@ -1,13 +1,18 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
-import { DESKTOP_MCP_SERVER_NAME, DESKTOP_SELF_WAKE_TOOLS } from '../desktop/worker-profile.ts';
+import { DESKTOP_MCP_SERVER_NAME, DESKTOP_OPERATION_TOOLS } from '../desktop/worker-profile.ts';
+import { WorkerActionSchema } from '../desktop/worker-action.ts';
+import { CopySteps } from '../desktop/clipboard-evidence.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
+import { PlanCheckReportSchema } from '../messaging/message-send.ts';
+import { PlanBreakdownSteps } from '../neo/plan-breakdown.ts';
 import {
   createOperationMcpHandler,
   OperationMcpInvocationSchema,
   type OperationRefusal,
 } from './mcp-adapter.ts';
 import type { CallerIdentity } from './caller.ts';
+import { DescribeOperationInputSchema, ListOperationsInputSchema } from './discovery.ts';
 import {
   resolveOperationRegistry,
   type OperationCallerRole,
@@ -31,19 +36,28 @@ type OperationMcpRegistration = [
   registry: OperationRegistrySource,
   resolveCaller: (operation: string) => CallerIdentity | Promise<CallerIdentity>,
   recordRefusal?: (refusal: OperationRefusal) => void | Promise<void>,
-  descriptionRole?: OperationCallerRole | 'desktop',
-  reportTarget?: () => { to: string; todoId: string } | undefined,
+  descriptionRole?: OperationCallerRole | 'desktop' | 'worker' | 'neo_clone',
+  reportTarget?: () =>
+    | { to: string; todoId: string }
+    | undefined
+    | Promise<{ to: string; todoId: string } | undefined>,
   fullDesktopSnapshots?: () => boolean,
 ];
 
-const DesktopReport = z.object({
+const WorkerReport = z.object({
   kind: z.enum(['done', 'question', 'blocked', 'failed']),
   text: z.string().trim().min(1),
+  check: PlanCheckReportSchema.optional(),
+  steps: PlanBreakdownSteps.optional(),
+  copySteps: CopySteps.optional().describe(
+    'IDs of completed copy steps marked on desktop actions.'
+  ),
   question: z
     .object({
       title: z.string().trim().min(1).max(80),
       options: z.array(z.string().trim().min(1).max(80)).min(2).max(6),
       language: z.enum(['en', 'zh-Hans']),
+      action: WorkerActionSchema.optional(),
     })
     .optional(),
 });
@@ -65,22 +79,16 @@ export function registerOperationMcpTools(
     recordRefusal,
     fullDesktopSnapshots
   );
-  if (descriptionRole === 'desktop') {
-    for (const { name, description, inputSchema } of desktopCatalog) {
-      const schema = z.fromJSONSchema(
-        inputSchema as unknown as z.core.JSONSchema.JSONSchema
-      ) as z.ZodObject;
-      register(name, description, schema.shape, (args) =>
-        invoke({ name: 'desktop.call', input: { tool: name, args } })
-      );
-    }
+  if (descriptionRole === 'desktop' || descriptionRole === 'worker') {
     register(
       'report',
-      'Send a result, question or blocker for the assigned task.',
-      DesktopReport.shape,
+      'Send a result, question or blocker for the assigned task. For a plan verdict, include check with the step IDs. For a breakdown, include steps with zero-based after indexes.',
+      descriptionRole === 'desktop'
+        ? WorkerReport.shape
+        : WorkerReport.omit({ copySteps: true }).shape,
       async (args) => {
-        const { kind, text, question } = DesktopReport.parse(args);
-        const target = reportTarget?.();
+        const { kind, text, question, check, steps, copySteps } = WorkerReport.parse(args);
+        const target = await reportTarget?.();
         if (!target || (question && kind !== 'question' && kind !== 'blocked')) {
           return {
             isError: true,
@@ -93,16 +101,38 @@ export function registerOperationMcpTools(
             to: target.to,
             kind,
             text,
+            ...(check ? { check } : {}),
+            ...(steps ? { steps } : {}),
+            ...(copySteps ? { copySteps } : {}),
             ...(question ? { question: { ...question, todoId: target.todoId } } : {}),
           },
         });
-        return JSON.parse(receipt.content[0].text)?.kind === 'accepted'
+        const result = JSON.parse(receipt.content[0].text);
+        return result?.kind === 'accepted' || result?.kind === 'recorded'
           ? { content: [{ type: 'text', text: 'Report received.' }] }
-          : { isError: true, content: [{ type: 'text', text: 'Report was not delivered.' }] };
+          : {
+              isError: true,
+              content: [
+                {
+                  type: 'text',
+                  text: result?.reason || 'Report was not delivered.',
+                },
+              ],
+            };
       }
     );
+  }
+  if (descriptionRole === 'desktop') {
+    for (const { name, description, inputSchema } of desktopCatalog) {
+      const schema = z.fromJSONSchema(
+        inputSchema as unknown as z.core.JSONSchema.JSONSchema
+      ) as z.ZodObject;
+      register(name, description, schema.shape, (args) =>
+        invoke({ name: 'desktop.call', input: { tool: name, args } })
+      );
+    }
     const operations = resolveOperationRegistry(registry);
-    for (const [name, operation] of Object.entries(DESKTOP_SELF_WAKE_TOOLS)) {
+    for (const [name, operation] of Object.entries(DESKTOP_OPERATION_TOOLS)) {
       const definition = operations.get(operation);
       if (!definition) continue;
       register(
@@ -114,21 +144,40 @@ export function registerOperationMcpTools(
     }
     return;
   }
-  const discovery =
-    descriptionRole === 'neo'
-      ? 'operations.list {prefix,cursor?}; operations.describe {name}. message.send acceptance means durable mailbox persistence, not an agent reply.'
-      : 'operations.list discovers others; operations.describe {name} returns full schemas.';
+  const neo = descriptionRole === 'neo' || descriptionRole === 'neo_clone';
+  const discovery = neo
+    ? 'operations.list {prefix,cursor?}; operations.describe {name}. message.send acceptance means durable mailbox persistence, not an agent reply.'
+    : 'operations.list discovers others; operations.describe {name} returns full schemas.';
   register(
     'invoke',
-    descriptionRole === 'neo'
+    neo
       ? discovery
       : `Invoke {name,input}. ${discovery} message.send acceptance means durable mailbox persistence, not an agent reply.`,
     OperationMcpInvocationSchema.shape,
     invoke
   );
-  if (descriptionRole === 'neo') {
+  if (descriptionRole === 'worker') {
+    register(
+      'operations_list',
+      'List available operations. Use query to filter by keywords or all to include the full catalog.',
+      ListOperationsInputSchema.pick({ all: true, query: true }).shape,
+      (input) => invoke({ name: 'operations.list', input })
+    );
+    register(
+      'operations_describe',
+      'Describe an operation and its input and result schemas.',
+      DescribeOperationInputSchema.shape,
+      (input) => invoke({ name: 'operations.describe', input })
+    );
+  }
+  if (neo) {
     const operations = resolveOperationRegistry(registry);
     for (const family of NEO_RESIDENT_FAMILIES) {
+      if (
+        descriptionRole === 'neo_clone' &&
+        (family.name === 'neo_publish' || family.name === 'neo_speech')
+      )
+        continue;
       const schema =
         family.actions.length === 1
           ? z.object({ input: z.looseObject({}), action: z.never().optional() })

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, test } from 'bun:test';
 import { expect, vi } from 'vitest';
-import type { Session, SessionConfig, SessionMetadata, ThinkingLevel } from '@hyperneo/shared';
+import type { Session, SessionConfig, SessionMetadata, Thinking } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables } from '../../../../src/storage/schema/index.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
@@ -41,7 +41,7 @@ vi.mock('../../../../src/lib/providers/factory.js', async (original) => ({
   }),
 }));
 vi.mock('../../../../src/lib/sdk-session-file-manager.ts', () => ({
-  stripThinkingBlocksFromSessionFile: () => {
+  rewriteSessionFileForProviderSwitch: () => {
     throw new Error('strip failed');
   },
 }));
@@ -159,7 +159,7 @@ describe('runtime settings commit admission', () => {
     return { session, handler: new ModelSwitchHandler(ctx), ctx, publish, updateSession, restart };
   }
 
-  function commit(thinkingLevel?: ThinkingLevel): RuntimeSettingsCommit {
+  function commit(thinkingLevel?: Thinking): RuntimeSettingsCommit {
     return thinkingLevel ? { snapshot: snapshot(), thinkingLevel } : { snapshot: snapshot() };
   }
 
@@ -177,7 +177,7 @@ describe('runtime settings commit admission', () => {
     async (_label, parked, reason) => {
       const { handler } = fixture(parked);
       const before = stored();
-      const payload = commit('think16k');
+      const payload = commit('medium');
       const result = await handler.switchModel('old-model', 'anthropic', true, payload);
       expect(result).toEqual({ success: false, model: 'old-model', error: reason });
       expect(stored()).toEqual(before);
@@ -187,7 +187,7 @@ describe('runtime settings commit admission', () => {
   test('missing infrastructure on a same-pair thinking-only commit never rolls back', async () => {
     const { handler, session, updateSession } = fixture();
     const before = stored();
-    const payload = commit('think16k');
+    const payload = commit('medium');
     run('DELETE FROM session_incarnations WHERE session_id = ?', ID);
     const result = await handler.switchModel('old-model', 'anthropic', true, payload);
     expect(result.success).toBe(false);
@@ -213,7 +213,7 @@ describe('runtime settings commit admission', () => {
 
   test.each(LOST)('%s loses the compare with every memory field unchanged', async (_l, drift) => {
     const { handler, session } = fixture({ sdkIdentity: true });
-    const payload = commit('think16k');
+    const payload = commit('medium');
     drift();
     const persisted = stored();
     const result = await handler.switchModel('new-model', 'glm', true, payload);
@@ -231,10 +231,10 @@ describe('runtime settings commit admission', () => {
 
   test('a combined model, provider and thinking commit lands as one won CAS', async () => {
     const { handler, session } = fixture();
-    const payload = commit('think16k');
+    const payload = commit('medium');
     const result = await handler.switchModel('new-model', 'glm', true, payload);
     expect(result).toEqual({ success: true, model: 'new-model' });
-    const expected = { model: 'new-model', provider: 'glm', thinkingLevel: 'think16k' };
+    const expected = { model: 'new-model', provider: 'glm', thinkingLevel: 'medium' };
     expect(session.config).toMatchObject({ ...expected, maxTokens: 4096 });
     expect(storedConfig()).toMatchObject({ ...expected, maxTokens: 4096 });
   });
@@ -243,11 +243,11 @@ describe('runtime settings commit admission', () => {
     '%s refuses before any async model validation',
     async (mode) => {
       const { handler, session } = fixture();
-      let payload = commit('think16k');
+      let payload = commit('medium');
       if (mode === 'pair drift') session.config.model = 'other-model';
       if (mode === 'archivedAt') {
         run('UPDATE sessions SET archived_at = ? WHERE id = ?', '2026-02-02T00:00:00.000Z', ID);
-        payload = commit('think16k');
+        payload = commit('medium');
       }
       if (mode === 'wrong id') payload = { ...payload, snapshot: { ...payload.snapshot, id: 'x' } };
       vi.mocked(isValidModel).mockClear();
@@ -331,9 +331,9 @@ describe('runtime settings commit admission', () => {
   test('a post-commit fault that starts a new query keeps it and the commit', async () => {
     const live: Live = { queryObject: null, queryPromise: null, generation: 0 };
     const { handler, session, ctx, updateSession, restart } = fixture({ publishFault: true, live });
-    const result = await handler.switchModel('new-model', 'glm', true, commit('think16k'));
+    const result = await handler.switchModel('new-model', 'glm', true, commit('medium'));
     expect(result.success).toBe(true);
-    const applied = { model: 'new-model', provider: 'glm', thinkingLevel: 'think16k' };
+    const applied = { model: 'new-model', provider: 'glm', thinkingLevel: 'medium' };
     expect(session.config).toMatchObject(applied);
     expect(storedConfig()).toMatchObject(applied);
     expect(Object.is(live.queryObject, NEW_QUERY)).toBe(true);

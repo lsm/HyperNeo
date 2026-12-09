@@ -115,7 +115,7 @@ try {
     },
   });
   new NeoRepository(app!.db.getDatabase()).reserveBinding({ sessionId: root, projectId: null, kind: 'neo' });
-  new NeoAskTodoRepository(app!.db.getDatabase()).openAsk({
+  new NeoAskTodoRepository(app!.db.getDatabase()).openMatter({
     id: 'synthetic-home', sessionId: root, projectId: null, originMessageId: null,
     title: 'Synthetic home', request: 'Review private home publication', createdAt: Date.now(),
   });
@@ -130,6 +130,16 @@ try {
   const missingConsent = await rpc('neo.home.github', { questionId: 'missing' });
   assert(!openConsent.ok && !missingConsent.ok);
   assert.equal(creates().length, 0);
+  const db = app!.db.getDatabase();
+  db.prepare("UPDATE neo_questions SET state='answered', answer=?, answered_by='chat', answered_at=? WHERE id=?")
+    .run(JSON.stringify(['Create private repo']), Date.now(), proposed.questionId);
+  const chatConsent = await rpc('neo.home.github', { questionId: proposed.questionId });
+  evidence.chatConsent = chatConsent;
+  assert.match(chatConsent.reason ?? '', /^confirmation_required:/);
+  assert.equal(creates().length, 0);
+  const reopened = await rpc<{ question: { state: string } }>('neo.question.get', { questionId: proposed.questionId });
+  evidence.reopened = reopened.question?.state;
+  assert.equal(reopened.question?.state, 'open', 'The stored chat proposal must be available to answer by button');
   assert((await rpc('neo.question.answer', { questionId: proposed.questionId, answer: 'Create private repo' })).ok);
   const consent = await rpc<{ answeredByHuman: boolean }>('neo.question.get', { questionId: proposed.questionId });
   assert.equal(consent.answeredByHuman, true);

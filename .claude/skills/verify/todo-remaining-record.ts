@@ -37,7 +37,7 @@ try {
   for (const id of [owner, 'doer', 'stranger'])
     session.run(id, id, 'general', folder, timestamp, timestamp, 'active', '{}', '{}');
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
-  store.openAsk({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Lanes', request: 'Carry out the plan', createdAt: 1 });
+  store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Lanes', request: 'Carry out the plan', createdAt: 1 });
   for (const id of ['lane', 'other'])
     store.addTodo(id, 'ask', { title: id, doneWhen: 'First PR merged', check: null, instruction: 'Ship the lane as several PRs', named: null }, 1);
   db.prepare("INSERT INTO neo_todo_roles (todo_id, role, adapter, id, at) VALUES ('lane', 'do', 'hyperneo', 'doer', 2), ('other', 'do', 'hyperneo', 'doer', 2)").run();

@@ -11,6 +11,7 @@ import type { Result, WorkDelivery, WorkDetail, WorkStarted, WorkTurnFact } from
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { queueNextTodo } from './worker-reuse-todo.ts';
 import { copilotFolder, copilotSession, prepareCopilotFixture } from '../../../packages/daemon/tests/helpers/copilot-fixture.ts';
 import type { z } from 'zod';
@@ -25,8 +26,8 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
 const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
 const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
-const desktopOnlyControl = ['control', 'compact-failure', 'compact-refused', ...startupModes];
-assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
+const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', 'todo-release', ...startupModes];
+assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
 const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
 const desktop = mode !== 'cli';
@@ -72,10 +73,24 @@ if (desktop) {
     JSON.stringify({ ...event, timestamp: `2026-11-19T15:00:0${i}Z` })).join('\n') + '\n');
 }
 const before = desktop ? readFileSync(state) : null;
+const cold = mode === 'cold-control' || mode === 'both-cold-control';
+const launchLog = join(run, 'desktop-launches');
+if (cold) {
+  mkdirSync(join(home, 'Applications/GitHub Copilot.app'), { recursive: true });
+  writeFileSync(join(run, 'bin/open'), `#!/bin/sh\n[ "$*" = '-g -b com.github.githubapp' ] || exit 1\necho launch >> '${launchLog}'\n`, { mode: 0o700 });
+}
 const compaction = mode === 'compact-failure' ? 'failed' : mode === 'compact-refused' ? 'refused' : 'applied';
-const peer = ['both-control', ...desktopOnlyControl].includes(mode)
-  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy)
+const peer = ['both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode)
+  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy, cold)
   : undefined;
+let advertised = 0;
+const advertiseAfterLaunch = cold ? setInterval(() => {
+  if (!existsSync(launchLog)) return;
+  const launches = readFileSync(launchLog, 'utf8').trim().split('\n').length;
+  if (launches === advertised) return;
+  advertised = launches;
+  peer?.advertise();
+}, 100) : undefined;
 globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 process.chdir(run);
 const app = await createDaemonApp({
@@ -136,7 +151,7 @@ try {
     const db = app.db.getDatabase();
     const asks = new NeoAskTodoRepository(db);
     const workers = new NeoTodoSessionRepository(db);
-    asks.openAsk({ id: 'question-ask', sessionId, projectId: null, originMessageId: null,
+    asks.openMatter({ id: 'question-ask', sessionId, projectId: null, originMessageId: null,
       title: 'Choose fixture destination', request: 'Prepare the release', createdAt: at });
     const todo = asks.addTodo('question-todo', 'question-ask', {
       title: 'Prepare release', doneWhen: 'Ready', check: null, instruction: 'Prepare release', named: null,
@@ -268,6 +283,41 @@ try {
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
       ...evidence, wakes: wakes(), publicCard, refused, reminderRuns, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, journalForm, journalChoice, journalSettled, finished,
     }, null, 2));
+  } else if (mode === 'todo-release' && peer) {
+    const folder = join(run, 'workspace');
+    mkdirSync(folder);
+    const started = await rpc<Result<WorkStarted>>('work.start', {
+      adapter, copilotClient: 'desktop', title: 'Release fixture', message: 'Start the fixture',
+      model: 'desktop-model', effort: 'high', place: { machine: hostname(), folder, name: 'Fixture' },
+    });
+    assert(started.ok, JSON.stringify(started));
+    const { ref } = started.value;
+    const stopped = await rpc<Result<{ stopped: boolean }>>('work.stop', { ref });
+    assert(stopped.ok && stopped.value.stopped, JSON.stringify(stopped));
+    const db = app.db.getDatabase();
+    const asks = new NeoAskTodoRepository(db);
+    const workers = new NeoTodoSessionRepository(db);
+    const now = Date.now();
+    const ask = asks.openMatter({ id: 'release-ask', sessionId: 'release-neo', projectId: null,
+      originMessageId: null, title: 'Copilot release', request: 'Release the fixture', createdAt: now });
+    const todo = asks.addTodo('release-todo', ask.id, { title: 'Copilot release', doneWhen: 'Done',
+      check: null, instruction: null, named: null }, now);
+    workers.create(todo.id, { verb: 'start', adapter });
+    workers.recordRef(todo.id, ref);
+    recordWorkerStarted(db, ref, { startedBy: ask.sessionId, todoId: todo.id, machine: 'fixture', harness: adapter });
+    asks.updateTodo(todo, { state: 'done', finishedAt: now }, now);
+    const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: now });
+    const deadline = Date.now() + 20_000;
+    while (app.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline)
+      await Bun.sleep(100);
+    assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed');
+    const status = await rpc<Result<WorkDetail>>('work.status', { ref, since: now });
+    assert(status.ok, JSON.stringify(status));
+    const observed = { archived: !!status.value.archived, requests: peer.messages.filter((message) => message === 'archive_workspace').length };
+    mkdirSync(join(run, 'evidence'), { recursive: true });
+    writeFileSync(join(run, 'evidence/copilot-release.json'), JSON.stringify(observed));
+    console.log(JSON.stringify(observed));
+    assert.deepEqual(observed, { archived: true, requests: 1 });
   } else if (peer) {
     const folder = join(run, 'forced-cli');
     mkdirSync(folder);
@@ -277,8 +327,10 @@ try {
       place: { machine: hostname(), folder, name: 'Fixture' },
     });
     assert.equal(peer.messages.length, messageCount);
-    if (cli) {
-      assert(forced.ok && forced.value.copilotClient === 'cli', JSON.stringify(forced));
+    if (cli) assert(forced.ok && forced.value.copilotClient === 'cli', JSON.stringify(forced));
+    else assert(!forced.ok && forced.notSent && /CLI is unavailable/.test(forced.detail));
+    if (cold) assert(!existsSync(launchLog));
+    if (cli && !cold && forced.ok) {
       assert(forced.value.receipt);
       let idle = false;
       for (let attempt = 0; !idle && attempt < 50; attempt++) {
@@ -294,7 +346,7 @@ try {
       const workers = new NeoTodoSessionRepository(db);
       const sessionId = 'cli-reuse-neo';
       const askId = 'cli-reuse-ask';
-      asks.openAsk({ id: askId, projectId: null, sessionId, originMessageId: null, title: 'Reuse CLI worker', request: 'Run the fixture', createdAt: now });
+      asks.openMatter({ id: askId, projectId: null, sessionId, originMessageId: null, title: 'Reuse CLI worker', request: 'Run the fixture', createdAt: now });
       for (const id of ['cli-reuse-first', 'cli-reuse-next']) {
         asks.addTodo(id, askId, { title: id, doneWhen: 'Settled', check: null, instruction: id, named: null }, now);
       }
@@ -302,17 +354,24 @@ try {
       asks.updateTodo(asks.getTodo('cli-reuse-first')!, { state: 'done', finishedAt: now }, now);
       const outcome = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.start', {
         adapter, title: 'Continue CLI', message: 'settled', place: forced.value.place, todoId: 'cli-reuse-next',
+        model: 'synthetic-effort-model', effort: 'medium',
       }, { source: 'internal', role: 'neo', sessionId });
       assert(outcome.kind === 'completed', JSON.stringify(outcome));
       const reused = outcome.value as Result<WorkStarted>;
       assert(reused.ok && reused.value.reused && reused.value.ref.id === forced.value.ref.id, JSON.stringify(reused));
       assert.equal(peer.messages.length, messageCount);
       console.log('PASS Auto preserved the prior CLI worker while Desktop was available.');
-    } else assert(!forced.ok && forced.notSent && /CLI is unavailable/.test(forced.detail));
+    }
     const verifyCompaction = async (work: WorkStarted) => {
+      const sync = app.jobQueue.enqueue({
+        queue: 'work.sessions.sync.adapter', payload: { adapter }, runAt: Date.now(),
+      });
+      for (let attempt = 0; app.jobQueue.getJob(sync.id)?.status !== 'completed' && attempt < 100; attempt++)
+        await Bun.sleep(50);
+      assert.equal(app.jobQueue.getJob(sync.id)?.status, 'completed');
       const delivered = queueNextTodo(app.db.getDatabase(), work, 'fixture-neo');
       for (let attempt = 0; !delivered() && attempt < 240; attempt++) await Bun.sleep(50);
-      assert(delivered(), 'the next todo must reach the worker whether or not compaction succeeds');
+      assert(delivered(), JSON.stringify(new NeoAskTodoRepository(app.db.getDatabase()).getTodo('compact-next')));
       assert.equal(peer.messages.filter(message => message === 'execute_session_command').length, 1);
       if (compaction === 'applied')
         assert.match(readFileSync(join(home, '.copilot/session-state', work.ref.id, 'events.jsonl'), 'utf8'), /session\.compaction_complete/);
@@ -320,10 +379,15 @@ try {
       console.log(`PASS Desktop compaction ${compaction} ran once before the next todo was sent.`);
     };
     await verifyCopilotDesktopControl(
-      rpc, run, peer, cli ? 'auto' : 'desktop',
-      startupModes.includes(mode) ? undefined : verifyCompaction,
-      mode === 'control-manual' ? 'default' : undefined
+      rpc, run, peer, cli && !cold ? 'auto' : 'desktop',
+      cold || startupModes.includes(mode) ? undefined : verifyCompaction,
+      mode === 'control-manual' ? 'default' : undefined,
+      cold ? peer.withdrawAdvertisement : undefined
     );
+    if (cold) {
+      assert.equal(readFileSync(launchLog, 'utf8'), 'launch\nlaunch\n');
+      console.log('PASS Copilot Desktop started in the background once for start and once for archive.');
+    }
   } else {
   const query = { adapters: [adapter], localOnly: true };
   const found = await rpc<z.infer<typeof FindWorkResultSchema>>('work.find', query);
@@ -515,6 +579,7 @@ try {
   const guidance = await rpc<{ description: string }>('operations.describe', { name: 'work.send' });
   assert.match(guidance.description, /best-effort immediate input that may start a later turn/);
 } finally {
+  clearInterval(advertiseAfterLaunch);
   socket?.close();
   await app.cleanup();
   await peer?.close();

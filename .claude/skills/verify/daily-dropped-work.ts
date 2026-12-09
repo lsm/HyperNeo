@@ -57,7 +57,7 @@ try {
   app!.db.getDatabase().prepare('INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)').run(root, 'Synthetic coordinator', 'general', join(run, 'workspace'), new Date(at).toISOString(), new Date(at).toISOString(), 'active', '{}', '{}');
   service!.repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   for (const id of ['stalled', 'waiting', 'idle']) {
-    service!.todos.openAsk({ id, sessionId: root, projectId: null, originMessageId: null, title: id, request: 'Synthetic task', createdAt: at - 3 * hour });
+    service!.todos.openMatter({ id, sessionId: root, projectId: null, originMessageId: null, title: id, request: 'Synthetic task', createdAt: at - 3 * hour });
     if (id !== 'stalled') {
       const item = service!.todos.addTodo(id, id, { title: id, doneWhen: 'Done', check: null, instruction: null, named: null }, at - 3 * hour);
       if (id === 'idle') {
@@ -77,12 +77,12 @@ try {
   await open();
   await sweepNeoPacks(app!.jobQueue, service!);
   await read('restart does not repeat today', 1);
-  service!.todos.settleAsk(service!.todos.getAsk('stalled')!, 'done', 'Settled', clock);
+  service!.todos.settleMatter(service!.todos.getMatter('stalled')!, 'done', 'Settled', clock);
   clock += 24 * hour;
   await sweepNeoPacks(app!.jobQueue, service!);
   const messages = await read('next day keeps history and new counts', 2);
   assert.equal(messages[0].publication.fullText, first.fullText);
-  const nextDayStalled = await service!.todos.read('listStalledAsks', clock - 2 * hour);
+  const nextDayStalled = await service!.todos.read('listStalledMatters', clock - 2 * hour);
   assert.deepEqual(nextDayStalled.map(ask => ask.id), ['idle']);
   evidence.nextDayStalled = nextDayStalled;
   assert(messages[1].publication.fullText.includes('stalled asks: 1'));

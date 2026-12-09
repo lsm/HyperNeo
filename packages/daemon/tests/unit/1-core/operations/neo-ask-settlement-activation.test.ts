@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
@@ -11,12 +11,12 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 type Receipt =
   | { ok: false; reason: string }
-  | { ok: true; ask: NeoAsk; todos: NeoTodo[]; records?: string[] };
+  | { ok: true; matter: NeoAsk; todos: NeoTodo[]; records?: string[] };
 describe('activated ask settlement', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
-  let ops: ReturnType<typeof createNeoAskRecordOperations>;
+  let ops: ReturnType<typeof createNeoMatterRecordOperations>;
   let beforeWrite: () => void | Promise<void>;
   let afterWrite: () => void | Promise<void>;
   let onStop: (todo: NeoTodo) => Promise<string | null>;
@@ -35,12 +35,12 @@ describe('activated ask settlement', () => {
     const gateway = gatewayFor(db),
       call = gateway.call.bind(gateway);
     gateway.call = (async (op, method, ...args) => {
-      if (op.name === 'neo.askSettlementWrites') await beforeWrite();
+      if (op.name === 'neo.matterSettlementWrites') await beforeWrite();
       const result = await Reflect.apply(call, gateway, [op, method, ...args]);
-      if (op.name === 'neo.askSettlementWrites') await afterWrite();
+      if (op.name === 'neo.matterSettlementWrites') await afterWrite();
       return result;
     }) as typeof gateway.call;
-    ops = Reflect.apply(createNeoAskRecordOperations, undefined, [
+    ops = Reflect.apply(createNeoMatterRecordOperations, undefined, [
       store,
       sessions,
       {
@@ -69,7 +69,7 @@ describe('activated ask settlement', () => {
         },
       },
     ]);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       title: 'Work',
       request: 'Keep work',
@@ -102,13 +102,13 @@ describe('activated ask settlement', () => {
   };
   const settle = (status: 'done' | 'dropped' = 'dropped') =>
     ops
-      .find((op) => op.name === 'neo.ask.settle')!
+      .find((op) => op.name === 'neo.matter.settle')!
       .execute(
-        { askId: 'ask', status, outcome: 'Explicitly ended' },
+        { matterId: 'ask', status, outcome: 'Explicitly ended' },
         { source: 'rpc', principal: 'local' }
       ) as Promise<Receipt>;
   const snapshot = () => ({
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     todos: store.listTodos('ask'),
     questions: store.listQuestions('ask'),
   });
@@ -129,14 +129,14 @@ describe('activated ask settlement', () => {
     );
   const reopen = () =>
     ops
-      .find((op) => op.name === 'neo.ask.propose')!
+      .find((op) => op.name === 'neo.matter.propose')!
       .execute(
         { title: 'Work', request: 'Keep work', sourcePlan: null, todos: [] },
         { source: 'mcp', role: 'neo', sessionId: 'neo' }
       ) as Promise<Receipt>;
   const historicalChild = () => {
     db.prepare('DELETE FROM neo_todos WHERE id=?').run('first');
-    store.openAsk({
+    store.openMatter({
       id: 'child',
       parentId: 'ask',
       title: 'Child',
@@ -169,9 +169,9 @@ describe('activated ask settlement', () => {
       question();
       const before = snapshot();
       const result = await ops
-        .find((op) => op.name === 'neo.ask.settle')!
+        .find((op) => op.name === 'neo.matter.settle')!
         .execute(
-          { askId: 'ask', status: 'done', outcome: 'Too soon' },
+          { matterId: 'ask', status: 'done', outcome: 'Too soon' },
           { source, principal: 'local', role: 'neo', sessionId: 'neo' }
         );
       expect(result).toMatchObject({
@@ -194,7 +194,7 @@ describe('activated ask settlement', () => {
     expect(effects).toEqual([]);
     expect(await settle('dropped')).toMatchObject({
       ok: true,
-      ask: { status: 'dropped' },
+      matter: { status: 'dropped' },
       todos: [{ state: 'removed', reason: null }],
     });
   });
@@ -207,7 +207,7 @@ describe('activated ask settlement', () => {
           payload: string;
         }[]
       ).map((row) => JSON.parse(row.payload));
-    expect(await settle('dropped')).toMatchObject({ ok: true, ask: { status: 'dropped' } });
+    expect(await settle('dropped')).toMatchObject({ ok: true, matter: { status: 'dropped' } });
     expect(replies()).toEqual([
       {
         todoId: 'first',
@@ -240,7 +240,7 @@ describe('activated ask settlement', () => {
           payload: string;
         }[]
       ).map((row) => JSON.parse(row.payload));
-    expect(await settle('dropped')).toMatchObject({ ok: true, ask: { status: 'dropped' } });
+    expect(await settle('dropped')).toMatchObject({ ok: true, matter: { status: 'dropped' } });
     expect(replies()).toEqual([
       {
         todoId: 'request',
@@ -256,7 +256,7 @@ describe('activated ask settlement', () => {
 
   test('current admission, sweeps and receipts avoid the main repository', async () => {
     const report = store.getTodo('first')!.report;
-    vi.spyOn(store, 'getAsk').mockImplementation(() => {
+    vi.spyOn(store, 'getMatter').mockImplementation(() => {
       throw new Error('Main settlement admission');
     });
     vi.spyOn(store, 'listTodos').mockImplementation(() => {
@@ -310,7 +310,7 @@ describe('activated ask settlement', () => {
     };
     const result = await settle('done');
     expect(result).toMatchObject({ ok: false, reason: expect.stringContaining('late (late)') });
-    expect(store.getAsk('ask')?.status).toBe('open');
+    expect(store.getMatter('ask')?.status).toBe('open');
     expect(store.getTodo('first')?.state).toBe('done');
     expect(store.getTodo('late')?.state).toBe('doing');
     expect(effects).toEqual(['stop:first']);
@@ -341,7 +341,7 @@ describe('activated ask settlement', () => {
       expect(await Promise.race([atWrite.then(() => 'write'), pending.then(() => 'early')])).toBe(
         'write'
       );
-      expect(store.getAsk('ask')!.status).toBe('dropped');
+      expect(store.getMatter('ask')!.status).toBe('dropped');
       expect(effects).toEqual(['stop:first']);
     } finally {
       release();
@@ -352,20 +352,20 @@ describe('activated ask settlement', () => {
 
   test('a competing settle wins without an overwrite or a new publication', async () => {
     beforeWrite = () => {
-      store.settleAsk(store.getAsk('ask')!, 'dropped', 'Other actor', 3);
+      store.settleMatter(store.getMatter('ask')!, 'dropped', 'Other actor', 3);
     };
     expect(await settle()).toMatchObject({
       ok: false,
       reason: 'ask_settled: this ask is dropped.',
     });
-    expect(store.getAsk('ask')!.outcome).toBe('Other actor');
+    expect(store.getMatter('ask')!.outcome).toBe('Other actor');
     expect(effects).toEqual(['stop:first']);
   });
 
   test('missing and settled asks cause neither stops nor publications', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'done', 'Ended', 3);
+    store.settleMatter(store.getMatter('ask')!, 'done', 'Ended', 3);
     expect(await settle()).toMatchObject({ ok: false, reason: 'ask_settled: this ask is done.' });
-    db.prepare('DELETE FROM neo_asks WHERE id=?').run('ask');
+    db.prepare('DELETE FROM neo_matters WHERE id=?').run('ask');
     expect(await settle()).toMatchObject({
       ok: false,
       reason: expect.stringContaining('not_found:'),
@@ -375,14 +375,14 @@ describe('activated ask settlement', () => {
 
   test('a failed stop cannot claim an already-settled ask is still open', async () => {
     onStop = async () => {
-      store.settleAsk(store.getAsk('ask')!, 'dropped', 'Other actor ended it', 3);
+      store.settleMatter(store.getMatter('ask')!, 'dropped', 'Other actor ended it', 3);
       return 'stop_failed: offline';
     };
     expect(await settle()).toMatchObject({
       ok: false,
       reason: 'ask_settled: this ask is dropped.',
     });
-    expect(store.getAsk('ask')!.outcome).toBe('Other actor ended it');
+    expect(store.getMatter('ask')!.outcome).toBe('Other actor ended it');
     expect(effects).toEqual(['stop:first']);
   });
 
@@ -392,7 +392,7 @@ describe('activated ask settlement', () => {
       card = store.getQuestion('child-card');
     expect(await reopen()).toMatchObject({
       ok: true,
-      ask: { status: 'open' },
+      matter: { status: 'open' },
       todos: [{ id: 'child-work', report: child!.report }],
     });
     expect(store.getTodo('child-work')).toEqual(child);
@@ -405,7 +405,7 @@ describe('activated ask settlement', () => {
   test('reopening a historical parent retains its own work', async () => {
     historicalChild();
     seed('root-late');
-    expect(await reopen()).toMatchObject({ ok: true, ask: { status: 'open' } });
+    expect(await reopen()).toMatchObject({ ok: true, matter: { status: 'open' } });
     expect(store.getTodo('root-late')!.state).toBe('doing');
     expect(effects).toEqual([]);
   });

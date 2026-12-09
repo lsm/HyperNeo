@@ -90,6 +90,13 @@ export class DatabaseCore {
   async initialize(): Promise<void> {
     if (this.db !== null) return;
 
+    const file = statSync(this.dbPath, { throwIfNoEntry: false });
+    if (file && file.nlink > 1) {
+      throw new Error(
+        `[Daemon] Database ${this.dbPath} has multiple hard links. Use a database with a single path.`
+      );
+    }
+
     this.lock.acquire();
 
     try {
@@ -365,6 +372,7 @@ export class DatabaseCore {
   }
 
   close(): void {
+    if (this.db === null) return;
     this.stopSdkMessageColumnsBackfill();
     this.bodyAdmissionCancel?.();
     this.bodyCopyClosed = true;

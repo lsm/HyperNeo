@@ -39,7 +39,7 @@ try {
   for (const id of [owner, 'doer'])
     session.run(id, id, 'general', folder, timestamp, timestamp, 'active', '{}', '{}');
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
-  store.openAsk({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Lanes', request: 'Carry out the plan', createdAt: 1 });
+  store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Lanes', request: 'Carry out the plan', createdAt: 1 });
   const lane = store.addTodo('lane', 'ask', { approvedAt: 1, title: 'Lane', doneWhen: 'First PR merged', check: { pack: 'core', kind: 'evidence', params: { path: result } }, instruction: 'Ship the lane as several PRs', named: null }, 1);
   store.updateTodo(lane, { state: 'doing', startedAt: 2 }, 2);
   const ref = { adapter: 'hyperneo', id: 'doer' };

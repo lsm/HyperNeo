@@ -59,7 +59,7 @@ try {
   const listed = async (sessionId: string) => {
     const session = await app.sessionManager.getSessionAsync(sessionId);
     assert(session, `session ${sessionId} not found`);
-    const reply = await operationInvoke(session.getOperationMcpServer())({ name: 'operations.list' });
+    const reply = await operationInvoke(await session.getOperationMcpServer())({ name: 'operations.list' });
     const content = reply.content[0];
     assert(content.type === 'text');
     return (JSON.parse(content.text) as { name: string }[]).map((entry) => entry.name).sort();

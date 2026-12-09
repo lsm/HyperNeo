@@ -303,7 +303,7 @@ describe('hyperneoSessionControl interrupt', () => {
 });
 
 describe('hyperneoSessionControl archive', () => {
-  test('an admitted archive retry releases an already archived SDK worker runtime', async () => {
+  test('an admitted archive retry keeps the SDK worker runtime', async () => {
     const root = mkdtempSync(join(tmpdir(), 'archived-runtime-'));
     mkdirSync(join(root, '.git'));
     const env = await prepareWorkerSandbox(root);
@@ -333,8 +333,8 @@ describe('hyperneoSessionControl archive', () => {
         ok: true,
         value: { archived: false },
       });
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
       expect(existsSync(root)).toBe(true);
     } finally {
       await releaseWorkerSandbox(root);
@@ -566,6 +566,7 @@ describe('createDriverSession', () => {
         sdkToolsPreset: [],
         allowedTools: [
           'report',
+          'blue_pill',
           'schedule_self_create',
           'schedule_self_list',
           'schedule_self_delete',
@@ -656,7 +657,7 @@ describe('createDriverSession model', () => {
       'swe-2-high',
       async () => offers(),
       'custom:synthetic',
-      'extra high',
+      'xhigh',
       true
     );
     expect(created).toEqual([
@@ -665,7 +666,7 @@ describe('createDriverSession model', () => {
         title: 'task',
         worktreeMode: 'direct',
         toolProfile: 'worker',
-        config: { model: 'swe-2-high', provider: 'custom:synthetic', thinkingLevel: 'think32k' },
+        config: { model: 'swe-2-high', provider: 'custom:synthetic', thinkingLevel: 'xhigh' },
       },
     ]);
   });
@@ -704,19 +705,26 @@ describe('createDriverSession model', () => {
     expect(created[0].config).toEqual({ model: 'glm-5.3[1m]', provider: 'glm' });
   });
 
-  test('applies effort to session configuration while retaining its default model', async () => {
-    const { created, manager } = sessionManager(false);
-    await createDriverSession(
-      manager as never,
-      '/notes',
-      'task',
-      undefined,
-      async () => offers(),
-      undefined,
-      'high'
-    );
-    expect(created[0].config).toEqual({ thinkingLevel: 'think24k' });
-  });
+  test.each([
+    { effort: 'high', expected: 'high' },
+    { effort: ' HIGH ', expected: 'high' },
+    { effort: 'xhigh', expected: 'xhigh' },
+  ])(
+    'stores $effort as $expected while retaining its default model',
+    async ({ effort, expected }) => {
+      const { created, manager } = sessionManager(false);
+      await createDriverSession(
+        manager as never,
+        '/notes',
+        'task',
+        undefined,
+        async () => offers(),
+        undefined,
+        effort
+      );
+      expect(created[0].config).toEqual({ thinkingLevel: expected });
+    }
+  );
 
   test('preserves the selected provider when another provider offers the same id', async () => {
     const { created, manager } = sessionManager(false);

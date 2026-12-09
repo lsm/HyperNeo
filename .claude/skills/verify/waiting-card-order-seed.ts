@@ -15,7 +15,7 @@ if (process.argv[3] === 'update') {
   const fixture = new Database(path);
   try {
     assert.equal(fixture.prepare("SELECT title FROM sessions WHERE id = 'neo:10000000-0000-4000-8000-000000008909'").get()?.title, 'Synthetic ordering proof');
-    fixture.prepare("UPDATE neo_asks SET outcome = 'Unrelated status update', updated_at = ? WHERE id = 'waiting-old'").run(Date.now());
+    fixture.prepare("UPDATE neo_matters SET outcome = 'Unrelated status update', updated_at = ? WHERE id = 'waiting-old'").run(Date.now());
   } finally { fixture.close(); }
   process.exit(0);
 }
@@ -43,7 +43,7 @@ try {
     ['done', 'Finished work', 6, 'done'],
   ] as const) {
     const now = base + time * minute;
-    store.openAsk({ id, title, sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic ordering verification.', createdAt: now });
+    store.openMatter({ id, title, sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic ordering verification.', createdAt: now });
     const todo = store.addTodo(`${id}-step`, id, { title: `${title} step`, doneWhen: 'Observed result', check: null, instruction: null, named: null }, now);
     store.updateTodo(todo, { state, ...(state === 'blocked' ? { blockedReason: 'Synthetic dependency' } : {}) }, now);
     const askedAt = id === 'waiting-old' ? base + 7 * minute : now;

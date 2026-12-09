@@ -1,4 +1,5 @@
 import { createSdkDownloadOperation } from '../agent/sdk-download-operation.ts';
+import type { ClipboardEvidenceRead } from '../desktop/clipboard-evidence.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { createDiscoveryOperations } from './discovery.ts';
 import {
@@ -32,6 +33,7 @@ export interface MessagingOperationDependencies {
   isNeo?: (sessionId: string) => boolean;
   inNeoProject?: (sessionId: string) => boolean;
   workerReport?: SessionReportHandler;
+  clipboardEvidence?: ClipboardEvidenceRead;
 }
 
 export function createDaemonOperationCatalog(
@@ -50,7 +52,8 @@ export function createDaemonOperationCatalog(
       messaging.sessionSent,
       messaging.isNeo,
       messaging.workerReport,
-      messaging.inNeoProject
+      messaging.inNeoProject,
+      messaging.clipboardEvidence
     ),
     createSdkDownloadOperation(),
     createAttachDaemonOperation(remoteDaemons),

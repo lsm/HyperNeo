@@ -45,7 +45,7 @@ try {
   assert(published.accepted, JSON.stringify(published));
   await app.db.saveSDKMessage(worker, { type: 'assistant', uuid: 'overflow-report', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: rich }] } } as SDKMessage);
   const store = new NeoAskTodoRepository(raw), links = new NeoTodoSessionRepository(raw), at = Date.now();
-  store.openAsk({ id: 'overflow-work', sessionId: root, projectId: null, originMessageId: null, title: `Work-${'LongUnbrokenTitle'.repeat(15)}`, request: rich, createdAt: at });
+  store.openMatter({ id: 'overflow-work', sessionId: root, projectId: null, originMessageId: null, title: `Work-${'LongUnbrokenTitle'.repeat(15)}`, request: rich, createdAt: at });
   const todo = store.addTodo('overflow-todo', 'overflow-work', { title: `Todo-${'UnbrokenTaskName'.repeat(15)}`, doneWhen: longLink, check: null, instruction: null, named: null }, at);
   links.bind(todo.id, { adapter: 'hyperneo', id: worker }, at);
   links.recordRef(todo.id, { adapter: 'hyperneo', id: worker }, at, `/session/${worker}`);

@@ -1,20 +1,27 @@
-import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
+import { proposalQuestionId, requireAcceptedAsk, requireNeoTodoAddAsk } from './proposal.ts';
 import type { NeoAsk, NeoDesktopApp, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { type DesktopAppName, resolveDesktopApps } from '../desktop/app-scope.ts';
+import { isLocalDesktopStart, withoutDesktopWorkerEffort } from '../desktop/worker-profile.ts';
+import type { FallbackModelEntry } from '@hyperneo/shared';
+import { pickDesktopEntry } from '../session/desktop-model-chain.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoTodoPlacementWrite } from '../../storage/repositories/neo-todo-placement.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { OperationCaller, OperationDefinition } from '../operations/registry.ts';
 import { neoUserFolder } from './folder.ts';
-import { type NeoInputReads, resolveNeoInputAsk } from './input-ask.ts';
-import type { NeoPack } from './pack-contract.ts';
+import { type NeoInputReads, resolveNeoInputMatter } from './input-matter.ts';
+import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
+import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
+import { neoTodoWorkRefusal } from './todo-work.ts';
 import type {
   NeoTodoControls,
   NeoTodoDraftSchema,
   ResolvedNeoTodoDraft,
 } from './todo-operations.ts';
 
+export type NeoTodoDestination = { ask: NeoAsk } | { placement: NeoTodoPlacementWrite };
 type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   askId?: string;
   input?: string;
@@ -30,19 +37,35 @@ export const DESKTOP_CONTROL_REFUSAL = {
     'desktop_control_requires_permission: Leave desktopControl out. A todo uses only the apps in its own desktopApps; call desktop.access.request {app} first so the Mac asks the human for that app.',
 };
 
-export function requireNeoTodoAddAsk(
-  ask: NeoAsk | null,
-  byAskId = false
-): { value: NeoAsk } | { reason: { ok: false; reason: string } } {
-  if (!ask) return { reason: { ok: false, reason: 'not_found: no such ask.' } };
-  if (ask.status !== 'open')
+export function planDesktopTodoTarget<T extends NonNullable<AddInput['target']>>(
+  target: T,
+  models: readonly FallbackModelEntry[]
+): { value: T } | { reason: Extract<Result, { ok: false }> } {
+  if (target.verb !== 'start' || !isLocalDesktopStart(target))
     return {
       reason: {
         ok: false,
-        reason: `ask_settled: this ask is ${ask.status}; the todo was not added. ${byAskId ? 'Pass the human message input without askId to open a new ask, or use' : 'Use'} neo.ask.propose with a new title.`,
+        reason: 'desktop_worker_required: Use a local HyperNeo start target for desktopApps.',
       },
     };
-  return { value: ask };
+  if (target.model !== undefined) {
+    const picked = pickDesktopEntry(models, { model: target.model, provider: target.provider });
+    if ('reason' in picked) return { reason: { ok: false, reason: picked.reason } };
+  }
+  return { value: withoutDesktopWorkerEffort<T>(target) };
+}
+
+function planTodoWorker(
+  input: AddInput,
+  models: readonly FallbackModelEntry[]
+): { value: AddInput } | { reason: Extract<Result, { ok: false }> } {
+  if (input.named?.desktopControl === true) return { reason: DESKTOP_CONTROL_REFUSAL };
+  if (!input.desktopApps) return { value: input };
+  const target = planDesktopTodoTarget(
+    input.target ?? { verb: 'start', adapter: 'hyperneo' },
+    models
+  );
+  return 'reason' in target ? target : { value: { ...input, target: target.value } };
 }
 
 async function neoTodoDesktopScope(
@@ -74,11 +97,11 @@ export async function recordNeoTodoAdmission(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   controls: Pick<NeoTodoControls, 'advance' | 'userFolder' | 'refreshIdentity' | 'proceed'>,
-  ask: NeoAsk,
+  destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<Result> {
-  const result = await admitNeoTodo(store, sessions, controls, ask, draft, packs);
+  const result = await admitNeoTodo(store, sessions, controls, destination, draft, packs);
   if (!result.ok || !result.todo || draft.target?.verb !== 'bind') return result;
   await controls.refreshIdentity?.(result.todo.id);
   const sent = await controls.proceed(result.todo.id, draft.instruction);
@@ -91,7 +114,7 @@ async function admitNeoTodo(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   controls: Pick<NeoTodoControls, 'advance' | 'userFolder'>,
-  ask: NeoAsk,
+  destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<Result> {
@@ -99,10 +122,10 @@ async function admitNeoTodo(
   const covered = pack?.todos?.writerAdd && (await store.writerAddPacks()).includes(pack.id);
   if (!covered) {
     const { recordNeoTodo } = await import('./todo-operations.ts');
-    return recordNeoTodo(store, sessions, controls, ask, draft, packs);
+    return recordNeoTodo(store, sessions, controls, destination, draft, packs);
   }
   const receipt = await store.commitAdd({
-    askId: ask.id,
+    ...('ask' in destination ? { askId: destination.ask.id } : destination),
     todoId: crypto.randomUUID(),
     draft,
     now: Date.now(),
@@ -129,29 +152,45 @@ export function wireNeoTodoAdd(
   const add = (superpipe({})('neo.todo.add-through-writer') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
+      (input: AddInput, caller: OperationCaller) => {
+        const reason =
+          caller.source === 'internal' &&
+          input.estimate === undefined &&
+          input.named?.workKind === undefined
+            ? null
+            : neoTodoWorkRefusal(input, controls.enabledPacks?.() ?? packs());
+        return reason ? { reason: { ok: false as const, reason } } : { value: input };
+      },
+      ['input', 'caller'],
+      'result:outcome'
+    )
+    .pipe(
       (input: AddInput, caller: OperationCaller) =>
-        resolveNeoInputAsk(
+        resolveNeoInputMatter(
           store,
           inputs,
           caller,
-          { ...input, statesSourcePlan: true },
+          { ...input, matterId: input.askId, statesSourcePlan: true },
           input.title
         ),
-      ['input', 'caller'],
+      ['outcome', 'caller'],
       'binding'
     )
     .pipe(
-      async (binding: Awaited<ReturnType<typeof resolveNeoInputAsk>>, input: AddInput) =>
+      async (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>, input: AddInput) =>
         'reason' in binding
           ? binding
-          : requireNeoTodoAddAsk(await store.read('getAsk', binding.value.askId), !input.input),
+          : requireNeoTodoAddAsk(
+              await store.read('getMatter', binding.value.matterId),
+              !input.input
+            ),
       ['binding', 'input'],
       'result:outcome'
     )
     .pipe((ask: NeoAsk) => ask, 'outcome', 'ask')
     .pipe(
       async (ask: NeoAsk) => {
-        const facts = await store.read('askFacts', { askId: ask.id });
+        const facts = await store.read('matterFacts', { matterId: ask.id });
         return { ask, facts };
       },
       'outcome',
@@ -163,7 +202,7 @@ export function wireNeoTodoAdd(
         facts,
       }: {
         ask: NeoAsk;
-        facts: Awaited<ReturnType<NeoAskTodoRepository['askFacts']>>;
+        facts: Awaited<ReturnType<NeoAskTodoRepository['matterFacts']>>;
       }) =>
         requireAcceptedAsk(
           ask,
@@ -175,18 +214,20 @@ export function wireNeoTodoAdd(
       'result:outcome'
     )
     .pipe(
-      async (_ask: NeoAsk, input: AddInput) => {
-        const { resolveNeoTodoDraft } = await import('./todo-operations.ts');
-        return resolveNeoTodoDraft(input, controls.resolveTarget, controls.identity);
-      },
-      ['outcome', 'input'],
-      'result:outcome'
+      (input: AddInput) => (input.desktopApps ? (controls.desktopModels?.() ?? []) : []),
+      'input',
+      'desktopModels'
     )
+    .pipe(planTodoWorker, ['input', 'desktopModels'], 'result:outcome')
     .pipe(
-      (draft: ResolvedNeoTodoDraft) =>
-        draft.named?.desktopControl === true
-          ? { reason: DESKTOP_CONTROL_REFUSAL }
-          : { value: draft },
+      async (input: AddInput) => {
+        const { resolveNeoTodoDraft } = await import('./todo-operations.ts');
+        return resolveNeoTodoDraft(
+          input,
+          controls.resolveTarget,
+          input.desktopApps ? undefined : controls.identity
+        );
+      },
       'outcome',
       'result:outcome'
     )
@@ -203,7 +244,19 @@ export function wireNeoTodoAdd(
     )
     .pipe(
       (draft: ResolvedNeoTodoDraft, ask: NeoAsk) =>
-        recordNeoTodoAdmission(store, sessions, controls, ask, draft, packs()),
+        readNeoTodoDraftCheck(packs(), { ...draft, askId: ask.id }),
+      ['outcome', 'ask'],
+      'held'
+    )
+    .pipe(
+      (draft: ResolvedNeoTodoDraft, held: NeoTodoCheckResult | null) =>
+        requireNeoTodoCheckUnmet(draft, held),
+      ['outcome', 'held'],
+      'result:outcome'
+    )
+    .pipe(
+      (draft: ResolvedNeoTodoDraft, ask: NeoAsk) =>
+        recordNeoTodoAdmission(store, sessions, controls, { ask }, draft, packs()),
       ['outcome', 'ask'],
       'outcome'
     )

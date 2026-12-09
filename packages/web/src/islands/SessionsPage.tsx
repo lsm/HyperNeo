@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { normalizeThinkingLevel } from '@hyperneo/shared';
+import { readThinkingLevel } from '@hyperneo/shared';
 import {
   isOxapHarness,
   oxapHarness,
@@ -13,7 +13,7 @@ import type {
   GitBranchesResponse,
   ModelInfo,
   Provider,
-  ThinkingLevel,
+  Thinking,
   WorkspaceHistoryEntry,
 } from '@hyperneo/shared';
 import { connectionState, globalSettings, sessions } from '../lib/state.ts';
@@ -61,7 +61,7 @@ interface NewChatSelection {
   mode: NewChatWorktreeMode;
   baseBranch: string | null;
   model: NewChatModelSelection | null;
-  thinkingLevel: ThinkingLevel | null;
+  thinkingLevel: Thinking | null;
   sandbox: boolean | null;
 }
 
@@ -108,9 +108,7 @@ function loadNewChatSelection(): NewChatSelection {
           ? { id: value.model.id, provider: value.model.provider }
           : null,
       thinkingLevel:
-        typeof value.thinkingLevel === 'string'
-          ? normalizeThinkingLevel(value.thinkingLevel)
-          : null,
+        typeof value.thinkingLevel === 'string' ? readThinkingLevel(value.thinkingLevel) : null,
       sandbox: typeof value.sandbox === 'boolean' ? value.sandbox : null,
     };
   } catch {
@@ -176,7 +174,7 @@ export function SessionsPage() {
   const [selectedModel, setSelectedModel] = useState<NewChatModelSelection | null>(
     initialSelection.model
   );
-  const [selectedThinking, setSelectedThinking] = useState<ThinkingLevel | null>(
+  const [selectedThinking, setSelectedThinking] = useState<Thinking | null>(
     initialSelection.thinkingLevel
   );
   const [harnessChoice, setHarnessChoice] = useState<{ provider: string; id: NewChatHarness }>();

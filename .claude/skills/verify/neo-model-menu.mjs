@@ -25,7 +25,7 @@ const find = (family) => {
   return model;
 };
 const start = find('sonnet'), picked = find('haiku');
-assert.equal(rpc('neo.preferences.set', { model: start.id, provider: 'anthropic', thinkingLevel: 'off', autoCompactPercent: 70 }).ok, true);
+assert.equal(rpc('neo.preferences.set', { model: start.id, provider: 'anthropic', thinkingLevel: 'high', autoCompactPercent: 70 }).ok, true);
 const preference = () => rpc('neo.snapshot').preferences;
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
@@ -43,6 +43,11 @@ try {
   const menu = page.getByRole('group', { name: 'Model and thinking settings', exact: true });
   const option = (model) => menu.getByRole('button', { name: `${model.display_name} · Anthropic`, exact: true });
   await page.getByRole('textbox', { name: 'Message Neo', exact: true }).focus();
+  await trigger.locator('[data-thinking-level="high"]').waitFor();
+  await trigger.screenshot({ path: `${run}/evidence/neo-model-canonical-thinking.png`, animations: 'disabled' });
+  evidence.initialTitle = await trigger.getAttribute('title');
+  assert.match(evidence.initialTitle, /Thinking: High$/);
+  assert.equal(await trigger.getByRole('img', { name: 'Thinking: High', exact: true }).count(), 1);
   await trigger.click();
   await option(picked).waitFor();
   assert.equal(await menu.getByRole('slider', { name: 'Thinking', exact: true }).count(), 1);
@@ -56,18 +61,19 @@ try {
     slider.dispatchEvent(new Event('input', { bubbles: true }));
     slider.dispatchEvent(new Event('change', { bubbles: true }));
   });
-  await assertEventually(() => preference().thinkingLevel === 'think16k');
+  await assertEventually(() => preference().thinkingLevel === 'medium');
   evidence.afterThinking = preference();
   assert.deepEqual([evidence.afterThinking.model, evidence.afterThinking.autoCompactPercent], [start.id, 70]);
   await option(picked).click();
   await assertEventually(() => preference().model === picked.id);
   evidence.saved = preference();
-  assert.deepEqual([evidence.saved.model, evidence.saved.provider, evidence.saved.thinkingLevel], [picked.id, 'anthropic', 'think16k']);
+  assert.deepEqual([evidence.saved.model, evidence.saved.provider, evidence.saved.thinkingLevel], [picked.id, 'anthropic', 'medium']);
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.reload();
     await page.getByRole('textbox', { name: 'Message Neo', exact: true }).focus();
+    await trigger.getByRole('img', { name: 'Thinking: Medium', exact: true }).waitFor();
     await trigger.click();
     await option(picked).waitFor();
     assert.equal(await option(picked).getAttribute('aria-pressed'), 'true');

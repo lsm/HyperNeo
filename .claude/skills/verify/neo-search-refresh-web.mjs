@@ -16,8 +16,8 @@ export async function verifySearchRefresh(page, fixture, { phase, evidence, touc
     const server = ws.connectToServer();
     ws.onMessage(raw => {
       const request = JSON.parse(String(raw));
-      if (request.data?.name === 'neo.ask.read') {
-        reads.push(request.data.input.askId);
+      if (request.data?.name === 'neo.matter.read') {
+        reads.push(request.data.input.matterId);
         if (hold) { held.push(() => server.send(raw)); return; }
       }
       server.send(raw);

@@ -688,13 +688,13 @@ describe('AnthropicToCopilotBridgeProvider', () => {
       const p = new AnthropicToCopilotBridgeProvider('/tmp', { COPILOT_GITHUB_TOKEN: 'gho_env' });
       const levels = (p as unknown as { sessionThinking: Map<string, string | undefined> })
         .sessionThinking;
-      for (let n = 0; n < 1000; n++) p.setSessionThinkingConfig(`s${n}`, 'think8k');
-      p.setSessionThinkingConfig('s0', 'think32k');
-      p.setSessionThinkingConfig('s1000', 'think16k');
+      for (let n = 0; n < 1000; n++) p.setSessionThinkingConfig(`s${n}`, 'low');
+      p.setSessionThinkingConfig('s0', 'xhigh');
+      p.setSessionThinkingConfig('s1000', 'medium');
       expect(levels.size).toBe(1000);
       expect(levels.has('s1')).toBe(false);
-      expect(levels.get('s0')).toBe('think32k');
-      expect(levels.get('s1000')).toBe('think16k');
+      expect(levels.get('s0')).toBe('xhigh');
+      expect(levels.get('s1000')).toBe('medium');
     });
 
     it('offers thinking levels only on models that support reasoning effort', async () => {

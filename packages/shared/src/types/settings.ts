@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from '../types.ts';
+import type { Thinking } from '../thinking.ts';
 import type { CustomEndpointConfig } from './custom-endpoint.ts';
 import type { SessionToolSelection } from './session-tool-choice.ts';
 
@@ -77,7 +77,7 @@ export interface FileOnlySettings {
 export interface FallbackModelEntry {
   model: string;
   provider: string;
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
 }
 
 export interface VoiceSettings {
@@ -125,9 +125,9 @@ export interface NeoModelPreference {
   autoCompactPercent?: number;
   model: string;
   provider: string;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: Thinking;
   fallbacks?: (FallbackModelEntry & {
-    thinkingLevel: ThinkingLevel;
+    thinkingLevel: Thinking;
     autoCompactPercent?: number;
   })[];
 }
@@ -220,7 +220,7 @@ export interface GlobalSettings extends SDKSupportedSettings, FileOnlySettings {
 
   providerModelAllowlists?: Record<string, string[]>;
 
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
 
   autoScroll?: boolean;
 
@@ -260,6 +260,7 @@ export interface GlobalSettings extends SDKSupportedSettings, FileOnlySettings {
     remoteControl?: 'enabled' | 'skipped';
     decision?: 'asked' | 'approved' | 'declined';
     questionId?: string;
+    unconfirmed?: true;
   };
   oxapHub?: { path: string; version: string; sha256: string };
 }

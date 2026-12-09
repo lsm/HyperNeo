@@ -37,12 +37,12 @@ function seed(count: number) {
     for (let i = 0; i < count; i++) {
       raw
         .prepare(
-          "INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES (?, 'neo:index', ?, ?, 'open', ?, ?)"
+          "INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES (?, 'neo:index', ?, ?, 'open', ?, ?)"
         )
         .run(`index-${i}`, 'Long ask '.repeat(100), 'Request '.repeat(1000), i, i);
       raw
         .prepare(
-          'INSERT INTO neo_todos (id,ask_id,position,title,done_when,instruction,report,created_at,updated_at) VALUES (?,?,0,?,?,?,?,?,?)'
+          'INSERT INTO neo_todos (id,matter_id,position,title,done_when,instruction,report,created_at,updated_at) VALUES (?,?,0,?,?,?,?,?,?)'
         )
         .run(
           `todo-${i}`,
@@ -227,7 +227,7 @@ test('a held Neo session reaches the snapshot with its role and model hold', asy
 test('MCP historyCursor retains the finished-ask continuation', async () => {
   seed(45);
   db.getDatabase().exec(
-    "UPDATE neo_asks SET status = 'done' WHERE updated_at < 15; UPDATE neo_todos SET state = 'done' WHERE ask_id IN (SELECT id FROM neo_asks WHERE status = 'done')"
+    "UPDATE neo_matters SET status = 'done' WHERE updated_at < 15; UPDATE neo_todos SET state = 'done' WHERE matter_id IN (SELECT id FROM neo_matters WHERE status = 'done')"
   );
   const app = await snapshot(rpc);
   const index = await snapshot();
@@ -244,10 +244,10 @@ test.each(['settle', 'insert'] as const)(
     seed(65);
     const first = await snapshot();
     if (change === 'settle') {
-      db.getDatabase().exec("UPDATE neo_asks SET status = 'done' WHERE id = 'index-64'");
+      db.getDatabase().exec("UPDATE neo_matters SET status = 'done' WHERE id = 'index-64'");
     } else {
       db.getDatabase().exec(
-        "INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at) VALUES ('new-ask', 'neo:index', 'New ask', '', 'open', 1000, 1000)"
+        "INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES ('new-ask', 'neo:index', 'New ask', '', 'open', 1000, 1000)"
       );
     }
     const seen = first.todoAsks!.map((entry) => entry.ask.id);
@@ -262,7 +262,7 @@ test.each(['settle', 'insert'] as const)(
 
 test('equal update times page in the same id order as RPC', async () => {
   seed(65);
-  db.getDatabase().exec('UPDATE neo_asks SET updated_at = 1');
+  db.getDatabase().exec('UPDATE neo_matters SET updated_at = 1');
   const expected = (await snapshot(rpc)).todoAsks!.map((entry) => entry.ask.id);
   let page = await snapshot();
   const seen = page.todoAsks!.map((entry) => entry.ask.id);
@@ -289,7 +289,7 @@ test('cursor replies contain the next ask page and shared counts', async () => {
 test('a fresh first page reveals an unseen ask updated ahead of the cursor', async () => {
   seed(65);
   const first = await snapshot();
-  db.getDatabase().exec("UPDATE neo_asks SET updated_at = 1000 WHERE id = 'index-10'");
+  db.getDatabase().exec("UPDATE neo_matters SET updated_at = 1000 WHERE id = 'index-10'");
   const next = await snapshot(mcp, { cursor: first.more!.asks!.cursor });
   expect(next.todoAsks!.some((entry) => entry.ask.id === 'index-10')).toBe(false);
   const refreshed = await snapshot();
@@ -369,7 +369,7 @@ test('the RPC snapshot carries the human queue with each todo owner and step', a
 test('a project-scoped snapshot still carries the whole human queue, like needsYou', async () => {
   seed(2);
   service.repo.saveProject({ id: 'scoped', title: 'Scoped', summary: '', context: '' }, 0);
-  db.getDatabase().exec("UPDATE neo_asks SET project_id = 'scoped' WHERE id = 'index-0'");
+  db.getDatabase().exec("UPDATE neo_matters SET project_id = 'scoped' WHERE id = 'index-0'");
   service.todos.askQuestion(
     'other-project-card',
     'index-1',

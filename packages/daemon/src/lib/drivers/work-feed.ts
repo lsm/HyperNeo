@@ -4,8 +4,7 @@ import { join, sep } from 'node:path';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import {
-  dropWorkFeedSession,
-  rereadWorkFeedPaths,
+  dropWorkFeedPaths,
   readWorkFeedOffsets,
   saveWorkFeedChunk,
   type WorkFeedKind,
@@ -125,21 +124,41 @@ export async function vanishedFeedPaths(
   return paths.filter((_path, index) => !present[index]);
 }
 
-export async function pruneVanishedFeeds<Meta extends FeedFileMeta>(
+function planFeedPrune<Meta extends FeedFileMeta>(
+  root: string,
+  source: FeedSource<Meta>,
+  offsets: ReadonlyMap<string, WorkFeedOffset>,
+  gone: readonly string[],
+  own: ReadonlySet<string> | null | undefined
+) {
+  const paths = new Set(gone);
+  const current = [...offsets.keys()].filter((path) => path.startsWith(`${root}${sep}`));
+  if (own) {
+    for (const path of current) {
+      if (!own.has(source.sessionOf(path))) paths.add(path);
+    }
+  }
+  return {
+    paths: [...paths],
+    sessions: [...paths].map(source.sessionOf),
+    reread: source.sharesTurnsWithSiblings ? current.filter((path) => !paths.has(path)) : [],
+  };
+}
+
+export async function pruneWorkFeed<Meta extends FeedFileMeta>(
   db: BunDatabase,
   root: string,
-  source: FeedSource<Meta>
+  source: FeedSource<Meta>,
+  offsets: Map<string, WorkFeedOffset>,
+  own?: ReadonlySet<string> | null
 ): Promise<string[]> {
-  const known = readWorkFeedOffsets(db);
-  const gone = await vanishedFeedPaths(root, known);
-  let dropped = 0;
-  for (const path of gone)
-    dropped += await dropWorkFeedSession(db, source.kind, source.sessionOf(path), path);
-  if (!source.sharesTurnsWithSiblings || dropped === 0) return [];
-  const reread = [...known.keys()].filter(
-    (path) => path.startsWith(`${root}${sep}`) && !gone.includes(path)
-  );
-  rereadWorkFeedPaths(db, reread);
+  const gone = await vanishedFeedPaths(root, offsets);
+  const { paths, sessions, reread } = planFeedPrune(root, source, offsets, gone, own);
+  if (paths.length === 0) return [];
+  const dropped = await dropWorkFeedPaths(db, source.kind, paths, sessions, reread);
+  for (const path of paths) offsets.delete(path);
+  if (dropped === 0) return [];
+  for (const path of reread) offsets.set(path, { ...offsets.get(path)!, offset: 0, size: -1 });
   return reread;
 }
 
@@ -168,28 +187,6 @@ export async function withKnownFeedFiles(
   return [...listed, ...extra.flat()].sort((a, b) => b.mtime - a.mtime);
 }
 
-export async function dropForeignFeeds<Meta extends FeedFileMeta>(
-  db: BunDatabase,
-  root: string,
-  source: FeedSource<Meta>,
-  own: ReadonlySet<string> | null | undefined
-): Promise<number> {
-  if (!own) return 0;
-  const paths = [...readWorkFeedOffsets(db).keys()].filter((path) =>
-    path.startsWith(`${root}${sep}`)
-  );
-  const foreign = paths.filter((path) => !own.has(source.sessionOf(path)));
-  let dropped = 0;
-  for (const path of foreign)
-    dropped += await dropWorkFeedSession(db, source.kind, source.sessionOf(path), path);
-  if (source.sharesTurnsWithSiblings && dropped > 0)
-    rereadWorkFeedPaths(
-      db,
-      paths.filter((path) => !foreign.includes(path))
-    );
-  return dropped;
-}
-
 export function ownFeedFiles<Meta extends FeedFileMeta>(
   files: readonly FeedFile[],
   source: FeedSource<Meta>,
@@ -204,10 +201,11 @@ export async function feedWorkFiles<Meta extends FeedFileMeta>(
   db: BunDatabase,
   files: readonly FeedFile[],
   source: FeedSource<Meta>,
-  budgetMs = FEED_BUDGET_MS
+  budgetMs = FEED_BUDGET_MS,
+  snapshot?: ReadonlyMap<string, WorkFeedOffset>
 ): Promise<{ files: number; turns: number }> {
   const started = Date.now();
-  const offsets = readWorkFeedOffsets(db);
+  const offsets = snapshot ?? (await readWorkFeedOffsets(db));
   let done = 0;
   let turns = 0;
   for (const file of files) {
@@ -226,7 +224,7 @@ export async function feedWorkFiles<Meta extends FeedFileMeta>(
       const found = meta
         ? runLagPhase(`feed:${source.kind}:parse`, () => source.turns(lines, meta))
         : [];
-      runLagPhase(`feed:${source.kind}:save`, () =>
+      await runLagPhase(`feed:${source.kind}:save`, () =>
         saveWorkFeedChunk(db, source.kind, meta?.title ?? '', found, file.path, {
           offset: next,
           size: next >= file.size ? file.size : -1,

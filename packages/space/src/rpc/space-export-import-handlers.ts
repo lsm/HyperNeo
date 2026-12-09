@@ -338,7 +338,7 @@ export function buildWorkflowCreateParams(
         model?: string;
         provider?: string;
         modelPool?: import('@hyperneo/shared').AgentModelPoolEntry[];
-        thinkingLevel?: import('@hyperneo/shared').ThinkingLevel;
+        thinkingLevel?: import('@hyperneo/shared').Thinking;
         customPrompt?: import('@hyperneo/shared').WorkflowNodeAgentOverride;
         replaceAgentPrompt?: boolean;
         disabledSkillIds?: string[];

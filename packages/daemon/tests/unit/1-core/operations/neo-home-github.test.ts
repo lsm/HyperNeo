@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { neoChoiceByNumber } from '@hyperneo/shared/types/neo-ask';
@@ -7,6 +8,9 @@ import { join } from 'node:path';
 import { createNeoHomeGithubOperation } from '../../../../src/lib/neo/packs/coding/home/github.ts';
 import { NeoHomeRepository } from '../../../../src/lib/neo/packs/coding/home/repository.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
+import { createQuestionRetirement } from '../../../../src/lib/neo/question-retirement.ts';
+import { neoSystemCardPacks } from '../../../../src/lib/neo/packs/system-cards.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createOperationRegistry,
@@ -93,6 +97,9 @@ esac
 `
   );
   await chmod(join(fixture, 'bin', 'gh'), 0o755);
+  const gh = spawnSync('/bin/sh', ['-c', 'command -v gh'], { env: process.env, encoding: 'utf8' });
+  if (gh.stdout.trim() !== join(fixture, 'bin', 'gh'))
+    throw new Error('fake gh is not first on PATH');
   await git('init', '--quiet');
   await git('config', 'user.name', 'Verify Neo');
   await git('config', 'user.email', 'verify@example.invalid');
@@ -100,7 +107,7 @@ esac
   await git('init', '--bare', join(fixture, 'remote.git'));
   db = await createTestDb();
   todos = new NeoAskTodoRepository(db.getDatabase());
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: owner.sessionId!,
@@ -109,7 +116,7 @@ esac
     request: 'Set up my home',
     createdAt: 1,
   });
-  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()), todos);
   await home.init();
 });
 afterEach(async () => {
@@ -247,6 +254,28 @@ describe('Neo private GitHub home proposal', () => {
       }
     }
   );
+  test('carries codes for the human language while open and after the answer', async () => {
+    const textCodes = [
+      { code: 'question.homeRepository', params: { repository: 'fixture-owner/neo-home' } },
+    ];
+    const { questionId } = await call({ askId: 'ask' });
+    await createQuestionRetirement(todos, () => [])(todos.getQuestion(questionId)!, null, 1);
+    const card = todos.getQuestion(questionId)!;
+    expect(card.state).toBe('open');
+    expect(neoSystemCardCodes(card, [], neoSystemCardPacks)).toEqual({
+      textCodes,
+      optionCodes: [
+        { code: 'question.homeRepositoryCreate', params: {} },
+        { code: 'question.homeKeepLocal', params: {} },
+      ],
+    });
+    await answer(questionId);
+    const recent = todos
+      .snapshot(null, 50, false, undefined, [], { id: 'root', readAnswers: true })
+      .answeredCards?.find((record) => record.questionId === questionId);
+    expect(recent?.textCodes).toEqual(textCodes);
+    expect(recent?.picked[0]?.code).toEqual({ code: 'question.homeRepositoryCreate', params: {} });
+  });
   test('asks once and creates/pushes only the human-approved bound private repository', async () => {
     const proposed = await call({ askId: 'ask' });
     expect(proposed).toMatchObject({
@@ -279,7 +308,7 @@ describe('Neo private GitHub home proposal', () => {
     });
     expect(await git('remote', 'get-url', 'origin')).toBe(join(fixture, 'remote.git'));
     expect(await git('rev-parse', '@{upstream}')).toBe(await git('rev-parse', 'HEAD'));
-    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()), todos);
     expect(await call({ questionId: proposed.questionId })).toEqual(created);
     expect((await log()).match(/repo create/g)).toHaveLength(1);
     expect(await git('status', '--porcelain')).toBe('');
@@ -289,6 +318,8 @@ describe('Neo private GitHub home proposal', () => {
     'keep',
     'chat B',
     'chat yes',
+    'chat 1',
+    'chat Create private repo',
     'retired',
     'unrelated',
     'foreign ask',
@@ -330,7 +361,7 @@ describe('Neo private GitHub home proposal', () => {
     } else {
       await answer(questionId, state === 'keep' ? 'Keep local' : CREATE);
       if (state === 'foreign ask')
-        db.getDatabase().prepare("UPDATE neo_asks SET session_id='worker' WHERE id='ask'").run();
+        db.getDatabase().prepare("UPDATE neo_matters SET session_id='worker' WHERE id='ask'").run();
       if (state === 'changed body')
         db.getDatabase()
           .prepare("UPDATE neo_questions SET text='Something else' WHERE id=?")
@@ -342,24 +373,12 @@ describe('Neo private GitHub home proposal', () => {
     if (state === 'keep')
       expect((await call({ askId: 'ask' })).questionId).toBe(proposed.questionId);
   });
-  test.each(['chat 1', 'chat exact words'])('creates the bound repository on %s', async (how) => {
-    const { questionId } = await call({ askId: 'ask' });
-    const q = todos.getQuestion(questionId)!;
-    todos.answerQuestion(
-      q,
-      how === 'chat 1' ? neoChoiceByNumber('1', q)! : CREATE,
-      'chat',
-      Date.now()
-    );
-    expect(await call({ questionId })).toMatchObject({ ok: true, status: 'created' });
-    expect((await log()).match(/repo create/g)).toHaveLength(1);
-  });
   test('stays local without GitHub and does not probe or ask again after restart', async () => {
     await writeFile(join(fixture, 'unavailable'), '');
     expect(await call({ askId: 'ask' })).toMatchObject({ ok: true, status: 'local' });
     const before = await log();
     await rm(join(fixture, 'unavailable'));
-    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()), todos);
     expect(await call({ askId: 'ask' })).toMatchObject({ ok: true, status: 'local' });
     expect(await log()).toBe(before);
     expect(todos.listQuestions('ask')).toHaveLength(0);
@@ -375,7 +394,7 @@ describe('Neo private GitHub home proposal', () => {
     expect(results.every((result) => !result.ok)).toBe(true);
     expect((await log()).match(/repo create/g)).toHaveLength(1);
     await rm(join(fixture, 'fail-create'));
-    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+    home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()), todos);
     expect(await call({ questionId: proposed.questionId })).toMatchObject({
       ok: false,
       reason: expect.stringContaining('unconfirmed'),
@@ -412,7 +431,7 @@ describe('Neo private GitHub home proposal', () => {
     expect(
       (await call({ askId: 'ask' }, { source: 'mcp', sessionId: 'worker', role: 'neo' })).ok
     ).toBe(false);
-    db.getDatabase().prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+    db.getDatabase().prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
     expect((await call({ askId: 'ask' })).ok).toBe(false);
     expect(await log()).toBe('');
   });

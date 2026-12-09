@@ -32,7 +32,7 @@ try {
   new SettingsRepository(db).updateGlobalSettings({ language });
   const store = new NeoAskTodoRepository(db);
   for (const [id, title, text, yesLabel, noLabel] of proposals) {
-    store.openAsk({ id, title, topic: '其他', sessionId: root, projectId: null, originMessageId: null, request: text, createdAt: Date.now() });
+    store.openMatter({ id, title, topic: '其他', sessionId: root, projectId: null, originMessageId: null, request: text, createdAt: Date.now() });
     store.askQuestion(proposalQuestionId(id), id, { text, kind: 'yesno', options: null, multiple: false, yesLabel, noLabel }, Date.now());
   }
   writeFileSync(join(run, 'evidence/seed.json'), JSON.stringify({ root, proposals, language, synthetic: true }, null, 2));

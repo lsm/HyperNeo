@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  createClaudeDesktopAdapter,
+  type ClaudeLiveSession,
+} from '../../../../src/lib/drivers/claude-desktop-adapter.ts';
+
+const CUT = '2026-01-01T10:00:05.000Z';
+const LATER = '2026-01-01T10:00:09.000Z';
+const ref = { adapter: 'claude-desktop', id: 'local_w' };
+const row = (type: string, timestamp: string, message: object, extra: object = {}) => ({
+  type,
+  timestamp,
+  uuid: `${type}-${timestamp}`,
+  entrypoint: 'sdk-cli',
+  message,
+  ...extra,
+});
+const prompt = row('user', '2026-01-01T10:00:00.000Z', { content: 'Build it' });
+const toolCall = (at = CUT, extra = {}) =>
+  row(
+    'assistant',
+    at,
+    { stop_reason: 'tool_use', content: [{ type: 'tool_use', name: 'Bash' }] },
+    extra
+  );
+const ended = row('assistant', CUT, {
+  stop_reason: 'end_turn',
+  content: [{ type: 'text', text: 'Done' }],
+});
+
+describe('a Claude Desktop turn cut off by a daemon restart', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'claude-cut-turn-'));
+    mkdirSync(join(dir, 'sessions/a/s'), { recursive: true });
+    mkdirSync(join(dir, 'projects/-work'), { recursive: true });
+    writeFileSync(
+      join(dir, 'sessions/a/s/local_w.json'),
+      JSON.stringify({
+        sessionId: 'local_w',
+        cliSessionId: 'cli-w',
+        cwd: '/work',
+        title: 'Worker',
+        isArchived: false,
+        lastActivityAt: 1,
+      })
+    );
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const cutAt = async (rows: object[], live: ClaudeLiveSession[] | Error = []) => {
+    writeFileSync(
+      join(dir, 'projects/-work/cli-w.jsonl'),
+      rows.map((entry) => `${JSON.stringify(entry)}\n`).join('')
+    );
+    const status = await createClaudeDesktopAdapter({
+      sessionsDir: join(dir, 'sessions'),
+      projectsDir: join(dir, 'projects'),
+      machine: 'laptop',
+      liveSessions: async () => {
+        if (live instanceof Error) throw live;
+        return live;
+      },
+      spawn: () => {
+        throw new Error('nothing may be spawned');
+      },
+      folderExists: () => true,
+      makeFolder: () => {},
+      homeDir: dir,
+      gitCheckout: async () => null,
+      newId: () => 'unused',
+      sleep: async () => {},
+      now: Date.now,
+    }).status!(ref);
+    if (!status.ok) throw new Error(status.detail);
+    return status.value.turnCutAt;
+  };
+
+  test.each([
+    ['in a tool call', [prompt, toolCall()], CUT],
+    ['before its first reply', [prompt], prompt.timestamp],
+    [
+      'after a tool result',
+      [prompt, toolCall(), row('user', LATER, { content: [{ type: 'tool_result' }] })],
+      LATER,
+    ],
+  ])('is reported when it stopped %s', async (_name, rows, at) => {
+    expect(await cutAt(rows)).toBe(Date.parse(at));
+  });
+
+  test.each([
+    ['finished normally', [prompt, ended]],
+    [
+      'was compacted after it finished',
+      [prompt, ended, row('user', LATER, { content: '<command-name>/compact</command-name>' })],
+    ],
+    [
+      'was interrupted by the human',
+      [prompt, toolCall(), row('user', LATER, { content: '[Request interrupted by user]' })],
+    ],
+    ['ran in the Desktop app', [prompt, toolCall(CUT, { entrypoint: 'claude-desktop' })]],
+    ['stopped after this daemon started', [prompt, toolCall('2999-01-01T00:00:00.000Z')]],
+  ])('is not reported when the turn %s', async (_name, rows) => {
+    expect(await cutAt(rows)).toBeUndefined();
+  });
+
+  test('is not reported while the worker still runs', async () => {
+    expect(
+      await cutAt([prompt, toolCall()], [{ sessionId: 'cli-w', status: 'busy', pid: 1 }])
+    ).toBeUndefined();
+  });
+
+  test('stays unknown while the running sessions cannot be listed', async () => {
+    expect(await cutAt([prompt, toolCall()], new Error('timed out'))).toBeNull();
+    expect(await cutAt([prompt, ended], new Error('timed out'))).toBeUndefined();
+  });
+});

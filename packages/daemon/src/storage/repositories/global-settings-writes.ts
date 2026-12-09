@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel, storedThinking } from '../../lib/thinking-level-write.ts';
 import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
 import { neoStandingRules, type NeoModelPreference } from '@hyperneo/shared/types/settings';
 import { canonicalJson } from '../../lib/agent/prompt-comparison.ts';
@@ -48,7 +49,14 @@ class GlobalSettingsWriter extends SettingsRepository {
     return super.updateGlobalSettings({
       neo: {
         ...neo,
-        preferences: { ...preferences, ...(fallbacks === undefined ? {} : { fallbacks }) },
+        preferences: {
+          ...canonicalThinkingLevel(preferences),
+          ...(fallbacks === undefined
+            ? {}
+            : {
+                fallbacks: fallbacks.map((entry) => canonicalThinkingLevel(entry, storedThinking)),
+              }),
+        },
       },
     });
   }
@@ -61,7 +69,16 @@ class GlobalSettingsWriter extends SettingsRepository {
         ...neo,
         front: {
           ...neo?.front,
-          model: { ...model, ...(fallbacks === undefined ? {} : { fallbacks }) },
+          model: {
+            ...canonicalThinkingLevel(model),
+            ...(fallbacks === undefined
+              ? {}
+              : {
+                  fallbacks: fallbacks.map((entry) =>
+                    canonicalThinkingLevel(entry, storedThinking)
+                  ),
+                }),
+          },
         },
       },
     });
@@ -204,11 +221,36 @@ class VoicePresetWriter extends SettingsRepository {
     };
     return { value: { provider, settings: this.updateGlobalSettings({ voice: next }) } };
   }
+
+  setPart(setting: VoicePartSetting) {
+    const row = getNeoPackPreference(this.database, 'voice', { kind: 'global', key: '' }, setting);
+    const value = typeof row?.value === 'string' ? row.value.trim() : '';
+    if (!row || !value) return { reason: 'value_not_chosen' as const };
+    const voice = this.getGlobalSettings().voice;
+    const parts = voiceParts(voice);
+    const name = setting === 'recordedModel' ? 'recorded' : 'speech';
+    const part = parts[name];
+    if (!part?.endpoint) return { reason: 'part_not_configured' as const };
+    const field = setting === 'speechVoice' ? 'voice' : 'model';
+    if ((part as { model?: string; voice?: string })[field] === value)
+      return { value: { settings: null } };
+    const written = this.globalSettingsWrittenSecond();
+    if (written !== null && written >= Math.floor(row.setAt / 1000))
+      return { reason: 'settings_changed_since_answer' as const };
+    const next = {
+      ...voice!,
+      [name]: { ...part, [field]: value },
+      ...(name === 'recorded' ? { model: value } : {}),
+    };
+    return { value: { settings: this.updateGlobalSettings({ voice: next }) } };
+  }
 }
+
+export type VoicePartSetting = 'recordedModel' | 'speechModel' | 'speechVoice';
 
 export const voiceProviderPresetWrites = defineRepositoryOp(
   'settings.voice.providerPreset',
   'write',
   VoicePresetWriter,
-  ['applyProviderPreset']
+  ['applyProviderPreset', 'setPart']
 );

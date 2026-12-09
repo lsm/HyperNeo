@@ -8,7 +8,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-a
 ```
 
 The helper owns an isolated daemon, reader/writer workers and real WebSocket
-public `neo.ask.read` requests. No model, browser, native worker, external HTTP,
+public `neo.matter.read` requests. No model, browser, native worker, external HTTP,
 credentials, live database or port 8399 is used. The writer is exercised directly
 through the daemon gateway; public add/open callers remain unchanged in this
 construction slice. Do not claim runtime activation or completion of #8712.

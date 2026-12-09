@@ -1,4 +1,9 @@
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
+import { createNeoTodoAccountsOperation } from '../../../../src/lib/neo/todo-accounts-operation.ts';
+import { readDriverOutcome } from '../../../../src/lib/neo/driver-work.ts';
+import { catchUpWorkerTurns } from '../../../../src/lib/neo/turn-recording.ts';
+import { planTurnTodo } from '../../../../src/lib/neo/turn-todo.ts';
+import { recordWorkerBlocker } from '../../../../src/lib/neo/worker-blocker.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
@@ -14,6 +19,8 @@ import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
+import { WorkTurnRepository } from '../../../../src/storage/repositories/work-turn-repository.ts';
+import { readTurnTodoFacts } from '../../../../src/storage/repositories/work-turn-todo-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -23,7 +30,11 @@ afterEach(() => {
 });
 const caller = { source: 'internal' as const, role: 'neo' as const, sessionId: 'synthetic-neo' };
 
-function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = {}) {
+function fixture(
+  adapterId = 'codex-desktop',
+  overrides: Partial<WorkAdapter> = {},
+  recordTurnIds = false
+) {
   const ref = { adapter: adapterId, id: 'synthetic-worker' };
   const db = new Database(':memory:');
   databases.push(db);
@@ -66,7 +77,14 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
     }),
     send: async (_ref: unknown, text: string) => {
       sent.push(text);
-      return { ok: true, value: { delivered: true, confirmedAt: Date.now() } };
+      return {
+        ok: true,
+        value: {
+          delivered: true,
+          confirmedAt: Date.now(),
+          ...(recordTurnIds ? { startedTurnId: `turn-${sent.length}` } : {}),
+        },
+      };
     },
     steer: async (_ref: unknown, text: string) => {
       sent.push(text);
@@ -92,9 +110,28 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
       throw new Error('Synthetic report response lost');
     }
   });
-  const registry = createOperationRegistry(
-    createWorkVerbOperations({ ...deps, queueInput: delivery.accept })
-  );
+  const inputs = new WorkDeliveryInputRepository(db);
+  const registry = createOperationRegistry([
+    ...createWorkVerbOperations({
+      ...deps,
+      queueInput: delivery.accept,
+      workInputs: recordTurnIds
+        ? {
+            accept: (todoId, from, target, message, notice) =>
+              inputs.accept(todoId, from, target, message, Date.now(), notice),
+            recordOutcome: (id, target, value) =>
+              inputs.recordOutcome(
+                id,
+                readDriverOutcome(target, { kind: 'completed', value }),
+                Date.now()
+              ),
+            recordFailure: (id, error) =>
+              inputs.recordOutcome(id, { failure: String(error) }, Date.now()),
+          }
+        : undefined,
+    }),
+    createNeoTodoAccountsOperation({ installedPacks: () => [] } as never, gatewayFor(db)),
+  ]);
   const jobs = new JobQueueRepository(db);
   const tick = async () => {
     db.prepare("UPDATE job_queue SET run_at = 0 WHERE queue = 'worker_input'").run();
@@ -121,13 +158,14 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
     send,
     tick,
     delivery,
+    inputs,
     adapter,
     registry,
     ref,
-    seedTodo: () => {
+    seedTodo: (id = 'synthetic-todo', askId = 'synthetic-ask') => {
       const store = new NeoAskTodoRepository(db);
-      store.openAsk({
-        id: 'synthetic-ask',
+      store.openMatter({
+        id: askId,
         title: 'Queue follow-ups',
         request: 'Synthetic queue proof',
         sessionId: caller.sessionId,
@@ -136,8 +174,8 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
         createdAt: 1,
       });
       const todo = store.addTodo(
-        'synthetic-todo',
-        'synthetic-ask',
+        id,
+        askId,
         {
           title: 'Synthetic todo',
           instruction: 'Original instruction',
@@ -172,6 +210,174 @@ function fixture(adapterId = 'codex-desktop', overrides: Partial<WorkAdapter> = 
     },
   };
 }
+
+describe.each(['codex-desktop', 'space'] as const)('work.send attribution on %s', (adapter) => {
+  test.each([
+    ['one binding', ['a'], false, 'a'],
+    ['no binding', [], false, null],
+    ['two bindings', ['a', 'b'], false, null],
+    ['a later rebind', ['a'], true, 'a'],
+    ['an explicit todo', ['a', 'b'], false, 'explicit'],
+  ] as const)('%s assigns the delivery turn', async (_, bindings, rebind, expected) => {
+    const h = fixture(adapter, {}, true);
+    const { sessions } = h.seedTodo();
+    for (const id of bindings) {
+      h.seedTodo(id, `ask-${id}`);
+      sessions.recordRef(id, h.ref, 1);
+    }
+    if (expected === 'explicit') {
+      h.seedTodo(expected, 'ask-explicit');
+      sessions.recordRef(expected, h.ref, 1);
+    }
+
+    const result = await invokeOperation(
+      h.registry,
+      'work.send',
+      {
+        ref: h.ref,
+        message: 'Record this input',
+        ...(expected === 'explicit' ? { todoId: expected } : { notice: true }),
+      },
+      caller
+    );
+    expect(result).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, value: { delivered: adapter === 'space' } },
+    });
+
+    if (rebind) {
+      sessions.recordRef('a', { ...h.ref, id: 'another-worker' }, 2);
+      h.seedTodo('b', 'ask-b');
+      sessions.recordRef('b', h.ref, 2);
+    }
+    h.setStatus('done');
+    await h.tick();
+    expect(h.sent).toHaveLength(1);
+    const assigned = planTurnTodo({ id: 'turn-1', inputs: [] }, readTurnTodoFacts(h.db, h.ref));
+    expect(assigned?.todo ?? null).toBe(expected);
+  });
+
+  test('a notice alone reaches an older turn through account read and catch-up', async () => {
+    const h = fixture(adapter, {}, true);
+    const { todo, store, sessions } = h.seedTodo();
+    sessions.recordRef(todo.id, h.ref, 1);
+    expect(await h.send('Record this notice')).toMatchObject({ value: { ok: true } });
+    h.setStatus('done');
+    await h.tick();
+    h.db.prepare('DELETE FROM neo_todo_sessions WHERE todo_id = ?').run(todo.id);
+    store.updateTodo(todo, { state: 'done', finishedAt: 40 }, 40);
+
+    const turns = new WorkTurnRepository(h.db);
+    for (const { ref } of h.inputs.catchUpWorkerRefs(30)) {
+      await catchUpWorkerTurns(ref, {
+        turns,
+        read: async () => ({
+          kind: 'completed',
+          value: {
+            ok: true,
+            value: {
+              turns: [
+                {
+                  id: 'turn-1',
+                  cursor: 'turn-1',
+                  startedAt: 10,
+                  endedAt: 20,
+                  ended: 'success',
+                  inputs: [],
+                  urls: [],
+                  finalUrls: [],
+                  complete: true,
+                },
+              ],
+            },
+          },
+        }),
+      });
+    }
+    expect(turns.list(h.ref).map(({ id }) => id)).toEqual(['turn-1']);
+    expect(
+      await invokeOperation(
+        h.registry,
+        'neo.todo.accounts',
+        { since: 30, until: 50 },
+        {
+          source: 'rpc',
+          principal: 'local',
+          role: 'neo',
+        }
+      )
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, rows: [{ todoId: todo.id, workers: [h.ref], turns: [{ id: 'turn-1' }] }] },
+    });
+  });
+});
+
+describe('queued notices keep their delivery behavior', () => {
+  test('closing the ask before dispatch still delivers its notice', async () => {
+    const h = fixture('codex-desktop', {}, true);
+    const { todo, store, sessions } = h.seedTodo();
+    sessions.recordRef(todo.id, h.ref, 1);
+    expect(await h.send('Deliver even after closing')).toMatchObject({
+      value: { ok: true, value: { delivered: false } },
+    });
+    store.settleMatter(store.getMatter(todo.askId)!, 'done', 'Completed', Date.now());
+    h.setStatus('done');
+    await h.tick();
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0]).toContain('Deliver even after closing');
+  });
+
+  test('a queued notice does not supersede a blocker report', async () => {
+    const h = fixture('codex-desktop', {}, true);
+    const { todo, store, sessions } = h.seedTodo();
+    sessions.recordRef(todo.id, h.ref, 1);
+    const running = store.updateTodo(todo, { state: 'doing', startedAt: 1 }, 1);
+    expect(
+      await invokeOperation(
+        h.registry,
+        'work.send',
+        {
+          ref: h.ref,
+          todoId: todo.id,
+          message: 'Do the work',
+        },
+        caller
+      )
+    ).toMatchObject({ value: { ok: true } });
+    h.setStatus('done');
+    await h.tick();
+    expect(h.sent).toHaveLength(1);
+    const [dispatch] = h.inputs.list(todo.id);
+    h.setStatus('running');
+    expect(await h.send('A queued notice')).toMatchObject({
+      value: { ok: true, value: { delivered: false } },
+    });
+    const at = Date.now();
+    const reason = 'The synthetic service is unavailable';
+    const message = `Blocked (environment): ${reason}`;
+    recordWorkerBlocker(
+      store,
+      sessions,
+      running,
+      h.ref,
+      dispatch!.id,
+      {
+        id: 'work-turn',
+        at,
+        message,
+      },
+      at,
+      { kind: 'environment', reason }
+    );
+    expect(store.getTodo(todo.id)).toMatchObject({
+      state: 'blocked',
+      blockedBy: 'environment',
+      report: message,
+    });
+    expect(h.sent).toHaveLength(1);
+  });
+});
 
 describe('durable worker follow-ups', () => {
   test('busy worker follow-up is kept and delivered after the turn', async () => {

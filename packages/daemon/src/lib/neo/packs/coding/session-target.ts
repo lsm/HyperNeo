@@ -1,3 +1,4 @@
+import { decodeLegacyThinking } from '@hyperneo/shared/thinking';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
@@ -34,7 +35,12 @@ export const decideCodingSessionTarget = (superpipe({})('coding.session-target')
       const usable = async (field: 'model' | 'effort') => {
         const value = !target[field] && saved[field];
         if (!value || !lines) return {};
-        const resolved = await lines.resolve({ adapter: target.adapter, [field]: value });
+        const requested =
+          field === 'effort' && target.adapter === 'hyperneo'
+            ? decodeLegacyThinking(value, 'effort')
+            : value;
+        if (requested === undefined) return {};
+        const resolved = await lines.resolve({ adapter: target.adapter, [field]: requested });
         return resolved?.ok ? { [field]: value } : {};
       };
       const start = { ...target, ...(await usable('model')), ...(await usable('effort')) };

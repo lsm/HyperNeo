@@ -8,7 +8,7 @@ export async function verifyWorkSearch(page, fixture, { evidence, touch = false 
     const server=ws.connectToServer();
     ws.onMessage(raw=>{
       const request=JSON.parse(String(raw));
-      if(request.type==='REQ'&&request.data?.name==='neo.ask.read'){
+      if(request.type==='REQ'&&request.data?.name==='neo.matter.read'){
         reads++;
         if(failRead){failRead=false;ws.send(JSON.stringify({...request,id:randomUUID(),requestId:request.id,type:'RSP',data:undefined,error:'Synthetic search read unavailable'}));return;}
       }

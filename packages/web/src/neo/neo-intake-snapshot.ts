@@ -1,6 +1,6 @@
 import type { MessageImage } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { NeoPendingAsk, NeoQuote, neoDraftThumbnails } from './neo-intake.ts';
+import type { NeoPendingAsk, NeoQuote, NeoVideo, neoDraftThumbnails } from './neo-intake.ts';
 import { readNeoPreviewReference } from './neo-preview-context.ts';
 
 type Thumbnail = Awaited<ReturnType<typeof neoDraftThumbnails>>[number];
@@ -37,6 +37,22 @@ function image(value: unknown): value is MessageImage {
     typeof value.media_type === 'string' &&
     ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(value.media_type)
   );
+}
+
+function video(value: unknown): value is NeoVideo {
+  return (
+    shape(value, 'name,size,media_type,sha256') &&
+    text(value.name, 200, true) &&
+    Number.isInteger(value.size) &&
+    Number(value.size) > 0 &&
+    (value.media_type === 'video/mp4' || value.media_type === 'video/quicktime') &&
+    typeof value.sha256 === 'string' &&
+    /^[a-f0-9]{64}$/.test(value.sha256)
+  );
+}
+
+function videos(value: unknown): value is NeoVideo[] | undefined {
+  return value === undefined || (Array.isArray(value) && value.length <= 6 && value.every(video));
 }
 
 function reply(value: unknown): boolean {
@@ -84,7 +100,7 @@ function entry(value: unknown): value is Entry {
   return (
     shape(
       value,
-      'requestId,sessionId,text,images,quote,previewContext,createdAt,state,reason,thumbnails'
+      'requestId,sessionId,text,images,videos,quote,previewContext,createdAt,state,reason,thumbnails'
     ) &&
     typeof value.requestId === 'string' &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -98,7 +114,8 @@ function entry(value: unknown): value is Entry {
     value.images.length <= 6 &&
     value.images.every(image) &&
     value.images.reduce((sum, item) => sum + item.data.length, 0) <= MAX_IMAGES &&
-    (!!value.text.trim() || value.images.length > 0) &&
+    videos(value.videos) &&
+    (!!value.text.trim() || value.images.length > 0 || !!value.videos?.length) &&
     (value.quote === undefined || quote(value.quote)) &&
     (value.previewContext === undefined ||
       readNeoPreviewReference(value.previewContext) !== null) &&
@@ -164,7 +181,8 @@ const encode = (superpipe({})('neo-intake-snapshot-encode') as PipelineAPI)
 export const neoIntakeSnapshots = {
   voiceContext(value: unknown): boolean {
     return (
-      shape(value, 'images,quote,suffix,attachmentIds') &&
+      shape(value, 'images,videos,quote,suffix,attachmentIds') &&
+      videos(value.videos) &&
       text(value.suffix, MAX_JSON) &&
       Array.isArray(value.attachmentIds) &&
       value.attachmentIds.every((id) => text(id, 200, true)) &&

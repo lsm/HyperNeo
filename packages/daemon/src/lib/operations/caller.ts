@@ -1,6 +1,9 @@
 import type { OperationCaller } from './registry.ts';
 
-export type CallerScope = Pick<OperationCaller, 'spaceId' | 'role' | 'agentId' | 'agentName'>;
+export type CallerScope = Pick<
+  OperationCaller,
+  'spaceId' | 'role' | 'agentId' | 'agentName' | 'sessionId' | 'cloneSessionId'
+>;
 
 export type CallerScopeResolver = (sessionId: string) => CallerScope | null;
 

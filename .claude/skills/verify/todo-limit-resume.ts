@@ -139,7 +139,7 @@ try {
   const rpc = <T>(name: string, input: object) =>
     hub.request<T>('operation.invoke', { name, input });
   const add = (id: string) => {
-    todos.openAsk({
+    todos.openMatter({
       id: `ask-${id}`,
       sessionId: root,
       projectId: null,
@@ -169,7 +169,7 @@ try {
     return todo;
   };
   const read = async (id: string) => {
-    const result = await rpc<{ entry: { todos: NeoTodo[] } }>('neo.ask.read', { askId: `ask-${id}` });
+    const result = await rpc<{ entry: { todos: NeoTodo[] } }>('neo.matter.read', { matterId: `ask-${id}` });
     const todo = result.entry.todos.find((item) => item.id === id);
     assert(todo, id);
     return todo;

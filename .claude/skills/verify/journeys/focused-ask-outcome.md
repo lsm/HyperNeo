@@ -17,10 +17,10 @@ env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/
 All state is synthetic; the provider key is registered through RPC into the test
 DB, GitHub PR reads use a stub and app launchers refuse. The existing proof first
 shows a normal focused turn relayed as status only without recording an outcome.
-In outcome mode, the worker's MCP door must refuse neo.ask.outcome. Its explicit
+In outcome mode, the worker's MCP door must refuse neo.matter.outcome. Its explicit
 settled report instead reaches Neo through message.send and the real mailbox.
 That report alone must not record or close the ask. The scripted owning Neo then
-calls neo.ask.outcome with the decision, document and PR links, and adds an
+calls neo.matter.outcome with the decision, document and PR links, and adds an
 execution todo with the existing coding PR check. Leave the ask open: recording
 the discussion outcome does not settle its execution. Explicit settlement is
 covered by ask-bookkeeping-actions.md: unfinished todos refuse done and leave

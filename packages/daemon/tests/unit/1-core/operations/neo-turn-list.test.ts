@@ -1,12 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { NeoStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
+import type { NeoStepOwner, NeoStepReason } from '../../../../src/lib/neo/attention/owner.ts';
 import {
-  NEO_TURN_LIST_BUDGET,
   type NeoTurnEntry,
   neoTurnList,
   planNeoTurnEscalation,
-  planNeoTurnList,
-  renderNeoTurnList,
 } from '../../../../src/lib/neo/attention/turn-list.ts';
 
 const MINUTE = 60_000;
@@ -15,12 +12,15 @@ const DAY = 24 * HOUR;
 const NOW = 10 * DAY;
 
 const step = (id: string, title = `Step ${id}`) => ({ id, title });
-const entry = (id: string, since: number, change: Partial<NeoTurnEntry> = {}): NeoTurnEntry => ({
+const entry = (
+  id: string,
+  since: number,
+  { title = `Step ${id}`, reason = 'no_worker' }: { title?: string; reason?: NeoStepReason } = {}
+): NeoTurnEntry => ({
   id,
-  title: `Step ${id}`,
-  reason: 'no_worker',
+  title,
+  reason,
   since,
-  ...change,
 });
 
 describe('neoTurnList', () => {
@@ -52,68 +52,15 @@ describe('neoTurnList', () => {
   });
 });
 
-describe('planNeoTurnList', () => {
-  const list = [entry('a', NOW - HOUR)];
-  test.each<
-    [string, NeoTurnEntry[], number | null, 'compact' | 'prompt' | 'beat', 'show' | 'none']
-  >([
-    ['empty list on compact', [], null, 'compact', 'none'],
-    ['empty list on beat', [], null, 'beat', 'none'],
-    ['compact always shows', list, NOW - MINUTE, 'compact', 'show'],
-    ['prompt, never shown', list, null, 'prompt', 'show'],
-    ['prompt, shown 29 minutes ago', list, NOW - 29 * MINUTE, 'prompt', 'none'],
-    ['prompt, shown 30 minutes ago', list, NOW - 30 * MINUTE, 'prompt', 'show'],
-    ['beat, never shown', list, null, 'beat', 'show'],
-    ['beat, shown 29 minutes ago', list, NOW - 29 * MINUTE, 'beat', 'none'],
-    ['beat, shown 2 hours ago', list, NOW - 2 * HOUR, 'beat', 'show'],
-  ])('%s', (_name, items, lastShownAt, source, expected) => {
-    expect(planNeoTurnList(items, lastShownAt, NOW, source)).toBe(expected);
-  });
-});
-
-describe('renderNeoTurnList', () => {
-  test('names each step with its reason and how long it waited; marks new entries', () => {
-    expect(
-      renderNeoTurnList(
-        [
-          entry('a', NOW - 2 * DAY - 3 * HOUR, { title: 'Ship it', reason: 'failed' }),
-          entry('b', NOW - 5 * HOUR, { title: 'Ask Bo', reason: 'idle_worker' }),
-          entry('c', NOW - 12 * MINUTE, { title: 'Write docs' }),
-        ],
-        NOW
-      )
-    ).toBe(
-      [
-        'Steps waiting on your next move (3):',
-        '- Todo "Ship it" (a): it failed; waiting 2d.',
-        '- Todo "Ask Bo" (b): its worker is idle and nothing is pending; waiting 5h.',
-        '- Todo "Write docs" (c): it is ready and the daemon cannot start it; waiting 12m; new.',
-      ].join('\n')
-    );
-  });
-
-  test('stays within the byte budget and ends with an overflow line', () => {
-    const list = Array.from({ length: 200 }, (_, index) =>
-      entry(`step-${index}`, NOW - HOUR, { title: `步骤 ${'x'.repeat(40)} ${index}` })
-    );
-    const text = renderNeoTurnList(list, NOW);
-    const lines = text.split('\n');
-    const shown = lines.filter((line) => line.startsWith('- Todo')).length;
-    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(NEO_TURN_LIST_BUDGET);
-    expect(lines[0]).toBe('Steps waiting on your next move (200):');
-    expect(shown).toBeGreaterThan(0);
-    expect(lines.at(-1)).toBe(`${200 - shown} more not shown; read each with neo.todo.read.`);
-  });
-});
-
 describe('planNeoTurnEscalation', () => {
   const list = [
-    entry('old', NOW - DAY),
-    entry('older', NOW - 3 * DAY),
-    entry('young', NOW - DAY + MINUTE),
+    { ...entry('old', NOW - DAY), woken: 2 },
+    { ...entry('older', NOW - 3 * DAY), woken: 3 },
+    { ...entry('young', NOW - DAY + MINUTE), woken: 2 },
+    { ...entry('unwoken', NOW - 2 * DAY), woken: 1 },
   ];
   test.each<[string, string[], string[]]>([
-    ['one day or more on the list, no card yet', [], ['old', 'older']],
+    ['one day or more on the list and woken twice, no card yet', [], ['old', 'older']],
     ['a card already opened is not opened again', ['older'], ['old']],
     ['all opened', ['old', 'older'], []],
   ])('%s', (_name, opened, expected) => {

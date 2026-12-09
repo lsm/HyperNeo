@@ -16,8 +16,8 @@ describe('refreshNeoDriverWork', () => {
 
   test('keeps one next run scheduled and refreshes even when a refresh fails', async () => {
     const before = Date.now();
-    scheduleDriverRefresh(mailbox.jobQueue);
-    scheduleDriverRefresh(mailbox.jobQueue);
+    await scheduleDriverRefresh(mailbox.jobQueue);
+    await scheduleDriverRefresh(mailbox.jobQueue);
     expect(mailbox.rowCount()).toBe(1);
     expect(mailbox.rows()[0].run_at).toBeGreaterThanOrEqual(before + 60_000);
     mailbox.db.prepare('UPDATE job_queue SET run_at = 0').run();

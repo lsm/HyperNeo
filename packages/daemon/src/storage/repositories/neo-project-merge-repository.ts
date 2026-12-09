@@ -103,7 +103,7 @@ export class NeoProjectMergeRepository {
             .prepare(`INSERT INTO neo_project_merges(source_id, target_id, merged_at)
           VALUES (?, ?, ?)`)
             .run(source.id, target.id, Date.now());
-          for (const table of ['neo_project_workspaces', 'neo_asks'])
+          for (const table of ['neo_project_workspaces', 'neo_matters'])
             this.db
               .prepare(`UPDATE ${table} SET project_id = ? WHERE project_id = ?`)
               .run(target.id, source.id);

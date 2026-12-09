@@ -38,8 +38,8 @@ touch "$run/evidence/pr-finished"
 const now = Date.now();
 const original = 'https://github.com/verify-test/demo/pull/14';
 await writeFile(`${run}/pr.json`, JSON.stringify({ url: original, number: 14, state: 'MERGED', createdAt: new Date(now).toISOString(), mergedAt: new Date(now).toISOString(), headRefOid: 'test', reviews: [], statusCheckRollup: [] }));
-db.query(`INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES ('concurrent-ask',?,'Concurrent URLs','Keep every required PR','open',?,?)`).run(sessionId, now, now);
-db.query(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,check_json,instruction,state,created_at,updated_at) VALUES ('concurrent-todo','concurrent-ask',0,'Land every PR','Merged',?,'Land every PR','todo',?,?)`).run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [original] } }), now, now);
+db.query(`INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('concurrent-ask',?,'Concurrent URLs','Keep every required PR','open',?,?)`).run(sessionId, now, now);
+db.query(`INSERT INTO neo_todos (id,matter_id,position,title,done_when,check_json,instruction,state,created_at,updated_at) VALUES ('concurrent-todo','concurrent-ask',0,'Land every PR','Merged',?,'Land every PR','todo',?,?)`).run(JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [original] } }), now, now);
 const urls = Array.from({ length: 20 }, (_, i) => `https://github.com/verify-test/demo/pull/${1000+i}`);
 const completing = mode === 'sweep' ? Promise.resolve(null) : rpc('neo.todo.edit', { todoId: 'concurrent-todo', ...(mode === 'edit-urls' ? { addUrls: [original] } : {}), done: 'met', evidence: 'Original merged' });
 const deadline = Date.now() + 210000;

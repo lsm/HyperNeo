@@ -46,13 +46,13 @@ try {
   const todos = new NeoAskTodoRepository(db);
   const id = 'first', reportText = 'Complete state command report 🦊\n'.repeat(20_000);
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');
-  todos.openAsk({ id: 'state-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Atomic ordered state', request: 'Commit without dispatch', createdAt: 1 });
+  todos.openMatter({ id: 'state-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Atomic ordered state', request: 'Commit without dispatch', createdAt: 1 });
   for (const todoId of [id, 'next']) todos.addTodo(todoId, 'state-ask', { title: todoId, doneWhen: 'Observed', check: null, instruction: 'Continue synthetic work', named: null }, 1);
   prepare("UPDATE neo_todos SET state='doing', started_at=2, report=? WHERE id=?").run(reportText, id);
   todos.askQuestion('stale-start', 'state-ask', { text: 'Ready for first?', kind: 'reply', todoId: id, options: null, multiple: false, noLabel: null, yesLabel: null }, 3);
   const mainQueries: string[] = [];
   db.prepare = ((sql: string) => {
-    if (recording && /neo_todos|neo_asks|neo_questions|neo_todo_sessions/.test(sql)) mainQueries.push(sql);
+    if (recording && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql)) mainQueries.push(sql);
     return prepare(sql);
   }) as typeof db.prepare;
   const calls: { roundTripMs: number; failed: boolean }[] = [];
@@ -70,9 +70,9 @@ try {
   const snapshot = () => rpc('operation.invoke', { name: 'neo.snapshot', input: {} });
   const card = (value: unknown) => (value as { todoAsks: { ask: { id: string }; doneCount: number; todos: { id: string; state: string }[] }[] }).todoAsks.find((entry) => entry.ask.id === 'state-ask');
   report.beforeSnapshot = await snapshot();
-  db.exec("CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END");
+  db.exec("CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END");
   await assert.rejects(apply(10), /synthetic ask stamp refusal/);
-  report.afterRefusal = { todoState: todos.getTodo(id)!.state, questionState: todos.getQuestion('stale-start')!.state, askUpdatedAt: todos.getAsk('state-ask')!.updatedAt };
+  report.afterRefusal = { todoState: todos.getTodo(id)!.state, questionState: todos.getQuestion('stale-start')!.state, askUpdatedAt: todos.getMatter('state-ask')!.updatedAt };
   assert.equal((report.afterRefusal as { todoState: string }).todoState, mode === 'before' ? 'done' : 'doing');
   assert.equal((report.afterRefusal as { questionState: string }).questionState, mode === 'before' ? 'retired' : 'open');
   report.refusedSnapshot = await snapshot();
@@ -104,14 +104,14 @@ try {
         todos.addTodo(gone, 'state-ask', { title: 'Deleted before admission', doneWhen: 'Observed', instruction: null, check: null, named: null }, 11);
         prepare('DELETE FROM neo_todos WHERE id=?').run(gone);
       }
-      const beforeMissing = { todos: todos.listTodos('state-ask'), questions: todos.listQuestions('state-ask'), ask: todos.getAsk('state-ask') };
+      const beforeMissing = { todos: todos.listTodos('state-ask'), questions: todos.listQuestions('state-ask'), ask: todos.getMatter('state-ask') };
       let result: unknown = null, error: string | null = null;
       try { result = await todos.write('commitState', gone, {}, 20, { state: 'done', evidence: 'Late completion' }); }
       catch (caught) { error = String(caught); }
       missingCases.push({ kind: gone, result, error });
       if (mode === 'missing-before') assert(error?.includes('askId'), 'baseline missing IDs reject with the opaque dereference error');
       else { assert.equal(error, null); assert.deepEqual(result, { todo: null, startNext: null }); }
-      assert.deepEqual({ todos: todos.listTodos('state-ask'), questions: todos.listQuestions('state-ask'), ask: todos.getAsk('state-ask') }, beforeMissing);
+      assert.deepEqual({ todos: todos.listTodos('state-ask'), questions: todos.listQuestions('state-ask'), ask: todos.getMatter('state-ask') }, beforeMissing);
     }
     report.missingCases = missingCases;
     report.missingSnapshot = await snapshot();

@@ -5,8 +5,6 @@ import { join, resolve } from 'node:path';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { NEO_WORKER_BLOCKER, neoDaemonCardDraft } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
-import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
@@ -66,7 +64,7 @@ const report: { passed?: boolean; error?: string; cases: Reply[] } = { cases: []
 async function blocked(kind: string) {
   const worker = `synthetic-${kind}`, id = `todo-${kind}`, at = Date.now();
   await seed(worker);
-  const ask = service.todos.openAsk({ id: kind, sessionId: root, projectId: null, originMessageId: null, title: kind, request: 'Replay a retired card', createdAt: at });
+  const ask = service.todos.openMatter({ id: kind, sessionId: root, projectId: null, originMessageId: null, title: kind, request: 'Replay a retired card', createdAt: at });
   const todo = service.todos.addTodo(id, ask.id, { title: kind, doneWhen: 'Synthetic evidence exists', check: { pack: 'core', kind: 'evidence', params: { path: join(run, `missing-${kind}`) } }, instruction: 'Synthetic assigned work', named: null }, at);
   const ref = { adapter: 'hyperneo', id: worker };
   service.todoSessions.create(id, { verb: 'send', ref });
@@ -164,28 +162,6 @@ try {
       assert.equal((receipt.question as { state: string }).state, answered ? 'open' : 'retired', JSON.stringify(receipt));
       assert.equal(service.todos.getTodo(id)?.state, answered ? 'blocked' : 'doing');
       report.cases.push({ case: answered ? 'A later unrelated card stays open' : 'The worker’s obsolete relay retires', receipt });
-    }
-
-    await blocked('refusal');
-    const refusalTodo = service.todos.getTodo('todo-refusal')!;
-    const refusalCard = service.todos.askQuestion('refusal-card', 'refusal', neoDaemonCardDraft(NEO_WORKER_BLOCKER, [refusalTodo]), Date.now());
-    const registry = app.sessionManager.getOperationRegistry();
-    const refusal = 'stop_failed: synthetic worker did not stop';
-    const refusingRegistry = createOperationRegistry(registry.entries.map((entry) => entry.name === 'neo.todo.remove'
-      ? { ...entry, execute: async () => ({ ok: false, reason: refusal }) }
-      : entry));
-    app.sessionManager.setOperationRegistryProvider(() => refusingRegistry);
-    try {
-      const accepted = await rpc('neo.question.answer', { questionId: refusalCard.id, answer: ['Remove'] });
-      assert.equal(accepted.ok, true, JSON.stringify(accepted));
-      assert.equal(service.todos.getTodo(refusalTodo.id)?.state, 'doing');
-      await service.deliverQuestionAnswers(refusalCard.id);
-      const notices = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': root });
-      const refused = notices.filter(({ payload }) => JSON.stringify(payload).includes(refusal));
-      assert.equal(refused.length, 1, 'Neo receives one refusal after the card wait ends');
-      report.cases.push({ case: 'A refused worker-card action tells Neo', reply: brief(accepted), notice: refused[0].payload });
-    } finally {
-      app.sessionManager.setOperationRegistryProvider(() => registry);
     }
 
     const cancelled = await cardFor('remove');

@@ -42,9 +42,9 @@ try {
   const schedules = () => db.prepare('SELECT source_kind AS kind, status FROM session_schedules WHERE source_id = ?').all(goalId);
   const schedulesAtStart = schedules();
   const asks = new NeoAskTodoRepository(db);
-  asks.openAsk({ id: 'goal-ask', projectId: null, sessionId, originMessageId: 'm-goal', title: 'Ten paying users', request: 'Ten paying users', createdAt: Date.now() });
+  asks.openMatter({ id: 'goal-ask', projectId: null, sessionId, originMessageId: 'm-goal', title: 'Ten paying users', request: 'Ten paying users', createdAt: Date.now() });
   asks.askQuestion(proposalQuestionId('goal-ask'), 'goal-ask', { text: 'Start it?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null }, Date.now());
-  assert(asks.linkAskGoal('goal-ask', goalId, Date.now()));
+  assert(asks.linkMatterGoal('goal-ask', goalId, Date.now()));
   const target = { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' };
   db.prepare('UPDATE neo_goals SET sink = ? WHERE id = ?').run(JSON.stringify({ id: 'neo.todo', settings: { target } }), goalId);
   let number = 0;
@@ -64,6 +64,12 @@ try {
   const { revision } = await brief(r1);
   const idle = await roundCall('goal.round.wait', { roundId: r1, revision, note: 'Nothing to wait on.', summary: 'Three users pay.', reason: 'none', measure: unknown });
   assert(!idle.accepted && idle.reason.startsWith('nothing_open'), JSON.stringify(idle));
+  const unconfirmed = await roundCall('goal.round.complete', {
+    roundId: r1, revision, note: 'Ten invoices paid.', summary: 'Ten invoices paid.',
+    measure: { observed: 'Ten invoices paid.', verdict: 'met', from: [1] },
+  });
+  evidence.unconfirmed = unconfirmed;
+  assert(!unconfirmed.accepted && unconfirmed.reason.startsWith('met_needs_confirm:'), JSON.stringify(unconfirmed));
   const handed = await roundCall('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', measure: unknown, steps: [draft('Price the paid plan')] });
   assert(handed.accepted, JSON.stringify(handed));
   const again = await roundCall('goal.round.ask', { roundId: r1, revision, note: 'x', summary: 'x', question: 'x', measure: unknown });

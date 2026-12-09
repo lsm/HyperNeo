@@ -4,14 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '@hyperneo/shared';
-import type { Database as DaemonDatabase } from '../../../../src/storage/database.ts';
-import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
-import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
-import { createNeoIntakeOperation } from '../../../../src/lib/neo/intake.ts';
-import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
-import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { expect, test } from 'bun:test';
 import {
   createNeoWorkerQuestionWriter,
@@ -37,7 +31,7 @@ async function fixture(path = ':memory:', title = 'Choose a destination') {
   createTables(db);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -160,6 +154,34 @@ test('a refused HyperNeo admission keeps its answer pending until a successful r
     await f.flush();
     expect(f.inputs.size).toBe(1);
     expect(f.store.getTodo('todo')?.state).toBe('doing');
+  } finally {
+    f.db.close();
+  }
+});
+
+test('a button answer queued before provenance notes is accepted without sending again', async () => {
+  const f = await deliveryFixture();
+  try {
+    const [route] = f.store.questionAnswers.pending(f.question.id);
+    const { adapter, id, daemon } = route.sourceSession;
+    const key = neoDerivedId(JSON.stringify([route.id, adapter, id, daemon]));
+    expect(f.store.questionAnswers.claim(route.id, key)).toBe(true);
+    const inputs = new WorkDeliveryInputRepository(f.db);
+    const ref = { adapter, id };
+    const inputId = await inputs.accept(
+      route.todoId,
+      'neo',
+      { verb: 'send', ref },
+      `The human answered "${f.question.text}": 1 (Staging).\n[worker-answer:${key}]`,
+      Date.now()
+    );
+    await f.flush();
+    expect(f.inputs.size).toBe(0);
+    expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'pending', receipt: key }] });
+    await inputs.recordOutcome(inputId, { ref, delivery: { delivered: true } }, Date.now());
+    await f.flush();
+    expect(f.inputs.size).toBe(0);
+    expect(await f.read()).toMatchObject({ answerDelivery: [{ state: 'accepted', receipt: key }] });
   } finally {
     f.db.close();
   }
@@ -571,8 +593,8 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
   const f = await fixture();
   const peer = { ...f.source, id: 'unavailable-peer', daemon: 'synthetic-remote' };
   const sessions = new NeoTodoSessionRepository(f.db);
-  const owner = f.store.getAsk('ask')!;
-  f.store.openAsk({ ...owner, id: 'other-ask', createdAt: 2 });
+  const owner = f.store.getMatter('ask')!;
+  f.store.openMatter({ ...owner, id: 'other-ask', createdAt: 2 });
   const other = f.store.addTodo(
     'other',
     'other-ask',
@@ -643,64 +665,6 @@ test('a button answer never waits for an unrelated unavailable HyperNeo session'
   } finally {
     release();
     await running;
-    f.db.close();
-  }
-});
-
-test('a quoted chat answer selects only its question for inline delivery', async () => {
-  const f = await fixture();
-  try {
-    const rootId = `neo:${crypto.randomUUID()}`;
-    f.db.prepare('UPDATE neo_asks SET session_id = ? WHERE id = ?').run(rootId, 'ask');
-    const sessions = new SessionRepository(f.db);
-    sessions.createSession({
-      id: rootId,
-      title: 'Synthetic Neo',
-      workspacePath: '/synthetic',
-      createdAt: new Date().toISOString(),
-      lastActiveAt: new Date().toISOString(),
-      status: 'active',
-      config: {},
-      metadata: {},
-    } as Session);
-    const repo = new NeoRepository(f.db);
-    repo.reserveBinding({ sessionId: rootId, projectId: null, kind: 'neo' });
-    const sdk = new SDKMessageRepository(f.db);
-    const jobs = new JobQueueRepository(f.db);
-    const facade = {
-      getDatabase: () => f.db,
-      getSDKMessageRepo: () => sdk,
-      getJobQueueRepo: () => jobs,
-      getSession: (id: string) => sessions.getSession(id),
-      getGlobalSettings: () => ({}),
-    } as unknown as DaemonDatabase;
-    const notified: string[] = [];
-    const operation = createNeoIntakeOperation(
-      facade,
-      repo,
-      (_session, questionId) => {
-        if (questionId) notified.push(questionId);
-      },
-      f.store
-    );
-    const result = await invokeOperation(
-      createOperationRegistry([operation]),
-      'neo.message.send',
-      {
-        sessionId: rootId,
-        requestId: crypto.randomUUID(),
-        content: 'Use staging',
-        replyTo: { kind: 'question', id: f.question.id },
-      },
-      { source: 'rpc', principal: 'local' }
-    );
-    expect(result).toMatchObject({ kind: 'completed', value: { ok: true } });
-    expect(notified).toEqual([f.question.id]);
-    expect(f.store.getQuestion(f.question.id)).toMatchObject({
-      answer: 'Use staging',
-      answeredBy: 'chat',
-    });
-  } finally {
     f.db.close();
   }
 });

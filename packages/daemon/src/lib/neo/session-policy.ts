@@ -1,5 +1,39 @@
-import type { Database } from '../../storage/database.ts';
+import { neoCompactPercentFor, type Session } from '@hyperneo/shared';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
+import type { Database } from '../../storage/database.ts';
+import { isMainNeoBinding } from './binding-roles.ts';
+
+export const NEO_CLONE_PREFIX = 'neo:clone:';
+export const NEO_NIGHTLY_PREFIX = 'neo:nightly:';
+
+export function neoNightlyParent(db: Pick<Database, 'getDatabase' | 'getSession'>, id: string) {
+  if (!id.startsWith(NEO_NIGHTLY_PREFIX)) return null;
+  const nightly = db.getSession(id);
+  if (!nightly || nightly.status === 'ended' || nightly.status === 'archived') return null;
+  const parent = nightly.parentSessionId;
+  if (!parent || !isMainNeoBinding(neoCoordinatorBinding(db, parent))) return null;
+  const root = db.getSession(parent);
+  return root && root.status !== 'ended' && root.status !== 'archived' ? parent : null;
+}
+
+export function neoCloneParent(
+  db: Pick<Database, 'getDatabase' | 'getSession'> | undefined,
+  sessionId: string
+): string | null {
+  if (!sessionId.startsWith(NEO_CLONE_PREFIX) || !db) return null;
+  const clone = db.getSession(sessionId);
+  if (!clone || clone.status === 'ended' || clone.status === 'archived') return null;
+  const parent = clone.parentSessionId;
+  return parent && neoCoordinatorBinding(db, parent) ? parent : null;
+}
+
+export function neoRuntimeBinding(
+  db: Pick<Database, 'getDatabase' | 'getSession'> | undefined,
+  sessionId: string
+): NeoBinding | null {
+  const parent = db && (neoCloneParent(db, sessionId) ?? neoNightlyParent(db, sessionId));
+  return neoCoordinatorBinding(db, parent ?? sessionId);
+}
 
 export function neoCoordinatorBinding(
   db: Pick<Database, 'getDatabase'> | undefined,
@@ -13,4 +47,18 @@ export function neoCoordinatorBinding(
     )
     .get(sessionId) as NeoBinding | null;
   return row ?? null;
+}
+
+export function neoSessionCompactPercent(
+  db: Database | undefined,
+  session: Session,
+  active: { model?: string; provider?: string } = session.config
+): number | undefined {
+  const preferences =
+    db && neoCoordinatorBinding(db, session.id)
+      ? db.getGlobalSettings().neo?.preferences
+      : undefined;
+  return preferences
+    ? neoCompactPercentFor(preferences, active)
+    : session.config.autoCompactPercent;
 }

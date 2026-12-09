@@ -135,6 +135,7 @@ export class OxapHubClient {
   private child: ChildProcessWithoutNullStreams | null = null;
   private exited: Promise<void> = Promise.resolve();
   private failure: Error | null = null;
+  private closed = false;
   private buffer = '';
   private stderrTail: Buffer = Buffer.alloc(0);
   private nextId = 0;
@@ -156,7 +157,12 @@ export class OxapHubClient {
         windowsHide: true,
       });
       this.child = child;
-      this.exited = new Promise((resolve) => child.once('close', () => resolve()));
+      this.exited = new Promise((resolve) =>
+        child.once('close', () => {
+          this.closed = true;
+          resolve();
+        })
+      );
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => this.receive(chunk));
       child.stderr.on('data', (chunk: Buffer) => {
@@ -306,11 +312,6 @@ export class OxapHubClient {
   private fail(error: Error, diagnostic = true): void {
     if (this.failure) return;
     this.failure = error;
-    if (diagnostic) {
-      const detail = planFailure(error.message, this.stderrTail);
-      Object.assign(error, detail);
-      log.error('OAP hub failed', detail.stderrTail.slice(-768), error);
-    }
     const child = this.child;
     this.child = null;
     if (child?.exitCode === null && child.signalCode === null) {
@@ -326,6 +327,28 @@ export class OxapHubClient {
         'Hub failure listener failed',
         cause instanceof Error ? cause.message : String(cause)
       );
+    }
+    if (!diagnostic || !child || this.closed) {
+      this.settle(error, diagnostic);
+      return;
+    }
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    void Promise.race([
+      this.exited,
+      new Promise<void>((resolve) => {
+        deadline = setTimeout(resolve, 1000);
+      }),
+    ]).then(() => {
+      clearTimeout(deadline);
+      this.settle(error, diagnostic);
+    });
+  }
+
+  private settle(error: Error, diagnostic: boolean): void {
+    if (diagnostic) {
+      const detail = planFailure(error.message, this.stderrTail);
+      Object.assign(error, detail);
+      log.error('OAP hub failed', detail.stderrTail.slice(-768), error);
     }
     for (const waiting of this.pending.values()) {
       clearTimeout(waiting.timer);

@@ -55,7 +55,7 @@ try {
         const now = new Date().toISOString();
         db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,'Delivery proof',?,?,?,'active','{\"queryMode\":\"manual\"}','{}')").run(root, join(run, 'workspace'), now, now);
         new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-        store.openAsk({ id: 'ask', sessionId: root, projectId: null, originMessageId: null, title: 'Deliver', request: 'Deliver', createdAt: 1 });
+        store.openMatter({ id: 'ask', sessionId: root, projectId: null, originMessageId: null, title: 'Deliver', request: 'Deliver', createdAt: 1 });
         store.addTodo('todo', 'ask', { title: 'Deliver', doneWhen: 'Gated merge and smoke', check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } }, instruction: null, named: null }, 1);
         await todos.write('record', 'todo', [{ url, head, state: 'OPEN', checks: 'passing', review: 'approved' }], Date.now());
         const assignments = new CodingAssignmentsRepository(db);

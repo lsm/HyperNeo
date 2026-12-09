@@ -22,7 +22,6 @@ import { createVisionGate, omittedImageText } from './vision.js';
 import { ConversationManager } from './conversation.js';
 import {
   createReasoningSupport,
-  fitReasoningEffort,
   reasoningEffortForLevel,
   type ReasoningEffort,
 } from './reasoning-effort.js';
@@ -377,12 +376,11 @@ async function handleMessages(
 
   const requestCwd = resolveRequestCwd(req, cwd);
   const sessionId = req.headers[SESSION_HEADER];
-  const wanted = reasoningEffortForLevel(
-    typeof sessionId === 'string' ? thinkingFor(sessionId) : undefined
-  );
-  const reasoningEffort = wanted
-    ? fitReasoningEffort(wanted, await reasoningSupport(body.model))
-    : undefined;
+  const level = typeof sessionId === 'string' ? thinkingFor(sessionId) : undefined;
+  const reasoningEffort =
+    level === undefined
+      ? undefined
+      : reasoningEffortForLevel(level, await reasoningSupport(body.model));
   if (hasTools) {
     await handleNewToolConversation(
       req,

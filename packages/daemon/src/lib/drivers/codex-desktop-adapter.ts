@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CODEX_WORKER_INSTRUCTIONS } from '@hyperneo/prompts';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
@@ -10,6 +10,7 @@ import {
   THREAD_COLUMNS,
   withCodexState,
 } from '../../storage/codex-desktop-read.ts';
+import type { CodexApprovalReview } from '../../storage/sdk-status-reader.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { Logger } from '../logger.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
@@ -43,16 +44,31 @@ import {
   requestCodexDesktopCompaction,
   steerCodexDesktopTurn,
 } from './codex-desktop-handoff.ts';
+import { codexInterruptFailure } from './codex-interrupt-failure.ts';
+import type { CodexLiveRequests, CodexThreadFacts } from './codex-live-requests.ts';
 import { selectCodexConfiguration } from './codex-start-configuration.ts';
+import {
+  admitCodexStatus,
+  type CodexRolloutTurn,
+  type CodexStatusDecision,
+  createCodexListing,
+  decideCodexStatus,
+  listedCodexStatus,
+} from './codex-work-status.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
 import { matchChatsBy } from './match-chats.ts';
 import { withChatEvidence } from './places.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
-import { readTailLines } from './transcript-tail.ts';
+import {
+  readOlderTranscriptInput,
+  readTailLines,
+  transcriptHumanInputSince,
+} from './transcript-tail.ts';
 import type {
   ArchiveAdmission,
+  ArchiveInputCheck,
   FindQuery,
   PlaceGroup,
   Rejected,
@@ -151,8 +167,10 @@ export interface CodexDesktopAdapterDeps {
     statePath: string,
     includeClosed: boolean,
     idPrefix?: string,
-    fullTitles?: boolean
+    fullTitles?: boolean,
+    reconcileIndexed?: boolean
   ) => Promise<CodexSnapshot>;
+  readApprovalReviews?: () => Promise<CodexApprovalReview[]>;
   desktopSocketPath?: string;
   desktopRunning?: () => Promise<boolean>;
   worktreesDir: string;
@@ -169,6 +187,7 @@ export interface CodexDesktopAdapterDeps {
   gitCheckout: (folder: string) => Promise<GitCheckout | null>;
   newId: () => string;
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
+  liveRequests?: Pick<CodexLiveRequests, 'facts' | 'reconcile'>;
 }
 
 export interface CodexThreadDetail {
@@ -191,6 +210,7 @@ export interface CodexTurnState {
   reply: string | null;
   replyAt?: number;
   inputs?: WorkInput[];
+  humanInputSince?: boolean;
   exchange?: WorkExchange;
 }
 
@@ -264,15 +284,20 @@ async function resolveCodexFolders(snapshot: CodexSnapshot, deps: CodexDesktopAd
   );
 }
 
+export type CodexListThread = (thread: CodexThreadRow) => {
+  status: WorkStatus;
+  lastActivityAt: number;
+};
+
 export function buildCodexGroups(
   snapshot: CodexSnapshot,
   query: FindQuery,
   deps: Omit<CodexDesktopAdapterDeps, 'statePath'>,
   matched: ReadonlyMap<string, WorkChatMatch>,
-  folders: ReadonlyMap<string, string>
+  folders: ReadonlyMap<string, string>,
+  list: CodexListThread
 ): PlaceGroup[] {
   const text = query.text?.toLowerCase();
-  const now = deps.now();
   return codexPlaces(snapshot, folders)
     .filter((place) => !query.folder || place.folder === query.folder)
     .filter((place) => query.includeClosed || place.openCount > 0 || place.known)
@@ -300,8 +325,7 @@ export function buildCodexGroups(
               title: thread.title,
               place: linked,
               ...workExecutionLocation(thread.folder, deps.machine),
-              status: codexStatus(thread, now),
-              lastActivityAt: thread.updatedAt,
+              ...list(thread),
               link: `codex://threads/${thread.id}`,
             },
             matched.get(thread.id)
@@ -326,17 +350,24 @@ export function buildCodexGroups(
 export async function loadCodexSnapshot(
   query: FindQuery,
   deps: CodexDesktopAdapterDeps,
-  fullTitles = false
+  fullTitles = false,
+  reconcileIndexed = false
 ): Promise<CodexSnapshot> {
   return runLagPhase('scanner:codex_desktop', () =>
     deps.readSnapshot
-      ? deps.readSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
+      ? deps.readSnapshot(
+          deps.statePath,
+          query.includeClosed,
+          query.idPrefix,
+          fullTitles,
+          reconcileIndexed
+        )
       : readCodexSnapshot(deps.statePath, query.includeClosed, query.idPrefix, fullTitles)
   );
 }
 
 const runCodexFind = (superpipe({})('codex-find-work') as PipelineAPI)
-  .input(['query', 'deps', 'chats'])
+  .input(['query', 'deps', 'chats', 'list'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
   .pipe(loadCodexSnapshot, ['query', 'deps'], 'snapshot')
   .pipe(matchCodexThreads, 'chats', 'matched')
@@ -347,18 +378,20 @@ const runCodexFind = (superpipe({})('codex-find-work') as PipelineAPI)
       query: FindQuery,
       deps: CodexDesktopAdapterDeps,
       matched: ReadonlyMap<string, WorkChatMatch>,
-      folders: ReadonlyMap<string, string>
+      folders: ReadonlyMap<string, string>,
+      list: CodexListThread
     ) =>
       runLagPhase('scanner:codex_desktop:groups', () =>
-        buildCodexGroups(snapshot, query, deps, matched, folders)
+        buildCodexGroups(snapshot, query, deps, matched, folders, list)
       ),
-    ['snapshot', 'query', 'deps', 'matched', 'folders'],
+    ['snapshot', 'query', 'deps', 'matched', 'folders', 'list'],
     'groups'
   )
   .endAsync('groups') as (
   query: FindQuery,
   deps: CodexDesktopAdapterDeps,
-  chats: readonly WorkChatMatch[]
+  chats: readonly WorkChatMatch[],
+  list: CodexListThread
 ) => Promise<PlaceGroup[]>;
 
 export function readCodexThread(statePath: string, id: string): CodexThreadDetail | null {
@@ -505,19 +538,47 @@ export function codexTurnState(lines: readonly string[]): CodexTurnState {
   return withReplyAt({ marker: null, ...end, reply: turnReply(said) }, replyAt);
 }
 
+function codexHumanInput(payload: Record<string, unknown>, text: string): boolean {
+  if (text.endsWith(WORK_AGENT_INPUT) || text.endsWith(CODEX_WORKER_INSTRUCTIONS.trim()))
+    return false;
+  const metadata = payload.internal_chat_message_metadata_passthrough as
+    | { content_item_metadata?: { provenance?: { type?: string } }[] }
+    | undefined;
+  const parts = metadata?.content_item_metadata;
+  if (Array.isArray(parts) && parts.length)
+    return parts.some(
+      ({ provenance }) => provenance?.type !== 'agents_md' && provenance?.type !== 'harness'
+    );
+  return (
+    !INJECTED_INPUT.test(text) &&
+    !text.includes('Neo routed this to you:') &&
+    !text.startsWith('# AGENTS.md instructions')
+  );
+}
+
+function codexHumanEntry(entry: NonNullable<ReturnType<typeof parseLine>>): boolean {
+  return (
+    entry.type === 'response_item' &&
+    entry.payload?.type === 'message' &&
+    entry.payload.role === 'user' &&
+    codexHumanInput(entry.payload, messageText(entry.payload, 'user') ?? '')
+  );
+}
+
 export function codexRecentInputs(lines: readonly string[], since?: number): WorkInput[] {
   return recentWorkInputs(
     lines.flatMap((line) => {
       const entry = parseLine(line);
       if (entry?.type !== 'response_item') return [];
-      const text = messageText(entry.payload ?? {}, 'user');
-      if (!text || INJECTED_INPUT.test(text)) return [];
+      const payload = entry.payload ?? {};
+      const text = messageText(payload, 'user');
+      if (!text) return [];
+      const human = codexHumanInput(payload, text);
+      if (!human && INJECTED_INPUT.test(text)) return [];
       const input = workInput(
         workEntryTime(entry.timestamp),
         text,
-        !text.includes(WORK_AGENT_INPUT) &&
-          !text.includes('Neo routed this to you:') &&
-          !text.startsWith('# AGENTS.md instructions'),
+        human,
         codexUserInput(entry)?.id
       );
       return input ? [input] : [];
@@ -562,27 +623,30 @@ export function codexExchange(
   return boundExchange(entries, truncated && (earliest === undefined || earliest > since));
 }
 
-export function activeCodexTurn(lines: readonly string[]): string | null | undefined {
+function latestCodexTurnMarker(lines: readonly string[]): Record<string, unknown> | undefined {
   for (const line of [...lines].reverse()) {
     const entry = parseLine(line);
     const payload = entry?.payload ?? {};
-    if (entry?.type === 'event_msg' && TURN_MARKERS.has(String(payload.type))) {
-      return payload.type === 'task_started' && typeof payload.turn_id === 'string'
-        ? payload.turn_id
-        : null;
-    }
+    if (entry?.type === 'event_msg' && TURN_MARKERS.has(String(payload.type))) return payload;
   }
-  return undefined;
+}
+
+export function activeCodexTurn(lines: readonly string[]): string | null | undefined {
+  const marker = latestCodexTurnMarker(lines);
+  if (!marker) return undefined;
+  return marker.type === 'task_started' && typeof marker.turn_id === 'string'
+    ? marker.turn_id
+    : null;
+}
+
+export async function readOpenCodexTurn(rolloutPath: string): Promise<string | null> {
+  const recent = activeCodexTurn(await readRolloutTail(rolloutPath));
+  if (recent !== undefined) return recent;
+  return activeCodexTurn(await readRolloutTail(rolloutPath, Number.MAX_SAFE_INTEGER)) ?? null;
 }
 
 async function readActiveCodexTurn(rolloutPath: string): Promise<string | null> {
-  try {
-    const recent = activeCodexTurn(await readRolloutTail(rolloutPath));
-    if (recent !== undefined) return recent;
-    return activeCodexTurn(await readRolloutTail(rolloutPath, Number.MAX_SAFE_INTEGER)) ?? null;
-  } catch {
-    return null;
-  }
+  return readOpenCodexTurn(rolloutPath).catch(() => null);
 }
 
 function turnStatus(thread: CodexThreadRow, state: CodexTurnState, now: number): WorkStatus {
@@ -714,10 +778,21 @@ function recordedCodexConfiguration(
   return {};
 }
 
+async function readRolloutTurn(
+  lines: readonly string[],
+  truncated: boolean,
+  rolloutPath: string
+): Promise<CodexRolloutTurn> {
+  const recent = activeCodexTurn(lines);
+  const turnId =
+    recent === undefined && truncated ? await readOpenCodexTurn(rolloutPath) : (recent ?? null);
+  return turnId ? { state: 'open', turnId } : { state: 'closed' };
+}
+
 export async function readCodexTurn(
   detail: CodexThreadDetail,
   since?: number
-): Promise<CodexTurnState> {
+): Promise<CodexTurnState & { rollout: CodexRolloutTurn }> {
   try {
     const { lines, truncated } = await readTailLines(detail.thread.rolloutPath, ROLLOUT_TAIL_BYTES);
     let startedAt: number | undefined;
@@ -750,15 +825,32 @@ export async function readCodexTurn(
           ]
         : [];
     });
+    let humanInputSince =
+      since === undefined
+        ? undefined
+        : transcriptHumanInputSince(lines, truncated, since, parseLine, codexHumanEntry);
+    if (since !== undefined && truncated && humanInputSince === undefined)
+      humanInputSince = await readOlderTranscriptInput(
+        detail.thread.rolloutPath,
+        since,
+        parseLine,
+        codexHumanEntry
+      );
     return {
       ...codexTurnState(lines),
       ...recordedCodexConfiguration(lines),
       ...(turnEnds.length ? { turnEnds } : {}),
       inputs: codexRecentInputs(lines, since),
-      ...(since !== undefined ? { exchange: codexExchange(lines, since, truncated) } : {}),
+      ...(since !== undefined
+        ? {
+            exchange: codexExchange(lines, since, truncated),
+            humanInputSince,
+          }
+        : {}),
+      rollout: await readRolloutTurn(lines, truncated, detail.thread.rolloutPath),
     };
   } catch {
-    return { marker: null, reply: null };
+    return { marker: null, reply: null, rollout: { state: 'unknown' } };
   }
 }
 
@@ -790,6 +882,7 @@ export async function describeCodexThread(
       ...(state.reply ? { lastReply: state.reply } : {}),
       ...(state.reply && state.replyAt !== undefined ? { lastReplyAt: state.replyAt } : {}),
       ...(state.inputs ? { recentInputs: state.inputs } : {}),
+      ...(state.humanInputSince !== undefined ? { humanInputSince: state.humanInputSince } : {}),
       ...withExchange(state.exchange),
       ...(detail.linkedPrs ? { linkedPrs: detail.linkedPrs.map((url) => ({ url })) } : {}),
       ...(thread.branch ? { branches: [thread.branch] } : {}),
@@ -1301,19 +1394,40 @@ export async function withdrawCodexMessage(
   });
 }
 
+const NO_CODEX_FACTS: CodexThreadFacts = { terminal: new Set(), prompts: [], reconciling: false };
+
+function reconcileBusyCodexThread(
+  decision: CodexStatusDecision,
+  detail: CodexThreadDetail,
+  deps: CodexDesktopAdapterDeps
+) {
+  if ('busy' in decision) deps.liveRequests?.reconcile(detail.thread.id, decision.busy.rolloutTurn);
+}
+
 const runCodexStatus = (superpipe({})('codex-work-status') as PipelineAPI)
-  .input(['ref', 'deps', 'since', 'receipt'])
+  .input(['ref', 'deps', 'since', 'receipt', 'compacting'])
   .pipe(requireCodexThread, ['ref', 'deps'], 'result:outcome')
   .pipe((detail: CodexThreadDetail) => detail, 'outcome', 'detail')
   .pipe(readCodexTurn, ['detail', 'since'], 'turn')
   .pipe(readCodexInputEvidence, ['detail', 'receipt'], 'evidence')
   .pipe(describeCodexThread, ['detail', 'turn', 'deps'], 'outcome')
   .pipe(withCodexInputEvidence, ['outcome', 'evidence'], 'outcome')
+  .pipe((turn: { rollout: CodexRolloutTurn }) => turn.rollout, 'turn', 'rolloutTurn')
+  .pipe(
+    (detail: CodexThreadDetail, deps: CodexDesktopAdapterDeps) =>
+      deps.liveRequests?.facts(detail.thread.id) ?? NO_CODEX_FACTS,
+    ['detail', 'deps'],
+    'facts'
+  )
+  .pipe(decideCodexStatus, ['outcome', 'rolloutTurn', 'facts', 'compacting'], 'decision')
+  .pipe(reconcileBusyCodexThread, ['decision', 'detail', 'deps'])
+  .pipe(admitCodexStatus, 'decision', 'result:outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
   deps: CodexDesktopAdapterDeps,
   since: number | undefined,
-  receipt: CodexReceipt | undefined
+  receipt: CodexReceipt | undefined,
+  compacting: boolean
 ) => Promise<Result<WorkDetail>>;
 
 const runCodexSend = (superpipe({})('codex-send-work') as PipelineAPI)
@@ -1508,6 +1622,45 @@ function codexDesktopApprovalsDetail(request: StartRequest) {
   return `Codex Desktop is not running, so nothing could answer approval requests in permission mode ${request.permissionMode}. Open Codex Desktop, or use bypassPermissions or auto.`;
 }
 
+export function checkCodexAppliedAccess(input: {
+  started: unknown;
+  access: (typeof CODEX_PERMISSION_MODES)[keyof typeof CODEX_PERMISSION_MODES];
+  sandbox: { permissions: string } | null;
+  permissionMode?: string;
+  threadId: string;
+}): null | { reason: 'not_delivered' | 'unsupported'; detail: string } {
+  const { started, access, sandbox, permissionMode, threadId } = input;
+  const applied = started as
+    | {
+        activePermissionProfile?: { id?: string };
+        approvalPolicy?: unknown;
+        approvalsReviewer?: unknown;
+        sandbox?: { type?: unknown };
+      }
+    | null
+    | undefined;
+  if (sandbox && applied?.activePermissionProfile?.id !== sandbox.permissions) {
+    return {
+      reason: 'not_delivered',
+      detail: 'Codex did not confirm the prepared worker permission profile.',
+    };
+  }
+  const reviewer = 'approvalsReviewer' in access ? access.approvalsReviewer : undefined;
+  if (
+    permissionMode &&
+    (applied?.approvalPolicy !== access.approvalPolicy ||
+      (reviewer && applied?.approvalsReviewer !== reviewer) ||
+      (!sandbox && applied?.sandbox?.type !== CODEX_SANDBOX_POLICY_TYPES[access.sandbox]))
+  ) {
+    const appliedSandbox = sandbox?.permissions ?? access.sandbox;
+    return {
+      reason: 'unsupported',
+      detail: `Codex applied approval ${String(applied?.approvalPolicy)} and sandbox ${String(applied?.sandbox?.type)}, not ${access.approvalPolicy} and ${appliedSandbox} for permission mode ${permissionMode}. Thread ${threadId} was created without its first turn.`,
+    };
+  }
+  return null;
+}
+
 export async function startCodexThread(
   folder: string,
   request: StartRequest,
@@ -1523,6 +1676,7 @@ export async function startCodexThread(
     let threadId: string | null = null;
     let releaseTitle: (() => void) | undefined;
     let workFolder: CodexWorkFolder | null = null;
+    let exposedWorkFolder = false;
     try {
       const configuration = await selectCodexConfiguration(
         { model: request.model, effort: request.effort },
@@ -1563,6 +1717,7 @@ export async function startCodexThread(
       );
       const access = CODEX_PERMISSION_MODES[request.permissionMode ?? 'bypassPermissions'];
       const reviewer = 'approvalsReviewer' in access ? access.approvalsReviewer : undefined;
+      const appliedSandbox = sandbox?.permissions ?? access.sandbox;
       const config = {
         shell_environment_policy: { set: workerWorkEnvironment(workFolder.cwd) },
         ...sandbox?.config,
@@ -1570,6 +1725,7 @@ export async function startCodexThread(
           ? { model_reasoning_effort: configuration.value.effort }
           : {}),
       };
+      exposedWorkFolder = true;
       const started = await server.call('thread/start', {
         projectId,
         developerInstructions: workerWorkLocationsBrief(workFolder.cwd),
@@ -1582,31 +1738,14 @@ export async function startCodexThread(
       });
       const createdThreadId = startedThreadId(started);
       if (!createdThreadId) return reject('not_delivered', 'thread/start returned no thread id.');
-      if (
-        sandbox &&
-        (started as { activePermissionProfile?: { id?: string } })?.activePermissionProfile?.id !==
-          sandbox.permissions
-      )
-        return reject(
-          'not_delivered',
-          'Codex did not confirm the prepared worker permission profile.'
-        );
-      const applied = started as {
-        approvalPolicy?: unknown;
-        approvalsReviewer?: unknown;
-        sandbox?: { type?: unknown };
-      };
-      const appliedSandbox = sandbox ? sandbox.permissions : access.sandbox;
-      if (
-        request.permissionMode &&
-        (applied.approvalPolicy !== access.approvalPolicy ||
-          (reviewer && applied.approvalsReviewer !== reviewer) ||
-          (!sandbox && applied.sandbox?.type !== CODEX_SANDBOX_POLICY_TYPES[access.sandbox]))
-      )
-        return reject(
-          'unsupported',
-          `Codex applied approval ${String(applied.approvalPolicy)} and sandbox ${String(applied.sandbox?.type)}, not ${access.approvalPolicy} and ${appliedSandbox} for permission mode ${request.permissionMode}. Thread ${createdThreadId} was created without its first turn.`
-        );
+      const accessRejection = checkCodexAppliedAccess({
+        started,
+        access,
+        sandbox,
+        permissionMode: request.permissionMode,
+        threadId: createdThreadId,
+      });
+      if (accessRejection) return reject(accessRejection.reason, accessRejection.detail);
       threadId = createdThreadId;
       const model = startedThreadModel(started);
       const reportedEffort = (started as { reasoningEffort?: unknown } | null)?.reasoningEffort;
@@ -1703,7 +1842,7 @@ export async function startCodexThread(
       );
     } finally {
       releaseTitle?.();
-      if (!threadId) {
+      if (!exposedWorkFolder) {
         await workFolder?.release();
         if (request.preparation) await releaseWorkerSandbox(workFolder?.cwd);
       }
@@ -1733,15 +1872,10 @@ export async function interruptCodexTurn(
       return { ok: true, value: { stopped: true } };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (message.includes('thread not found')) {
-        return reject(
-          'unsupported',
-          `Codex Desktop runs thread ${threadId} itself; stop it in the app.`
-        );
-      }
-      return (await readActiveCodexTurn(detail.thread.rolloutPath)) === turnId
-        ? reject('not_delivered', message)
-        : { ok: true, value: { stopped: false } };
+      const activeTurnAfter = message.includes('thread not found')
+        ? undefined
+        : await readActiveCodexTurn(detail.thread.rolloutPath);
+      return codexInterruptFailure({ threadId, turnId, message, activeTurnAfter });
     }
   });
 }
@@ -1773,7 +1907,7 @@ const runCodexTurns = (superpipe({})('codex-turns') as PipelineAPI)
   deps: CodexDesktopAdapterDeps
 ) => Promise<Result<{ turns: WorkTurnFact[] }>>;
 
-function completedDesktopCompaction(lines: readonly string[]): boolean {
+function completedDesktopCompaction(lines: readonly string[]): { turnId?: string } | null {
   let turn: { id?: string; persisted: boolean } | undefined;
   for (const line of lines) {
     const entry = parseLine(line);
@@ -1786,10 +1920,11 @@ function completedDesktopCompaction(lines: readonly string[]): boolean {
       continue;
     }
     if (!turn || (turn.id && id && turn.id !== id)) continue;
-    if (type === 'task_complete' && turn.persisted && !error) return true;
+    if (type === 'task_complete' && turn.persisted && !error)
+      return turn.id ? { turnId: turn.id } : {};
     if (type === 'task_complete' || type === 'turn_aborted') turn = undefined;
   }
-  return false;
+  return null;
 }
 
 const codexThreadBusy = () => reject('busy', 'The Codex thread still has a live turn.');
@@ -1809,7 +1944,7 @@ function admitCodexCompactionFailure(error: unknown, threadId: string): Rejected
 async function compactIdleCodexThread(
   detail: CodexThreadDetail,
   deps: CodexDesktopAdapterDeps
-): Promise<Result<{ compacted: boolean }>> {
+): Promise<Result<{ compacted: boolean; turnId?: string }>> {
   const { id, rolloutPath: path } = detail.thread;
   const idle = async () => !(await readActiveCodexTurn(path));
   try {
@@ -1818,16 +1953,18 @@ async function compactIdleCodexThread(
     if (route === 'busy') return codexThreadBusy();
     if (route === 'no_owner') {
       if (!(await idle())) return codexThreadBusy();
-      return await withCodexAppServer(deps, async (server) =>
-        (await compactCodexThread(server, id))
-          ? { ok: true, value: { compacted: true } }
-          : reject('not_delivered', 'The Codex app-server did not confirm compaction.')
-      );
+      return await withCodexAppServer(deps, async (server) => {
+        const turnId = await compactCodexThread(server, id);
+        return turnId
+          ? { ok: true, value: { compacted: true, turnId } }
+          : reject('not_delivered', 'The Codex app-server did not confirm compaction.');
+      });
     }
     const deadline = Date.now() + WORKER_COMPACTION_TIMEOUT_MS;
     do {
       const { lines } = await readTailLines(path, ROLLOUT_TAIL_BYTES, size);
-      if (completedDesktopCompaction(lines)) return { ok: true, value: { compacted: true } };
+      const compacted = completedDesktopCompaction(lines);
+      if (compacted) return { ok: true, value: { compacted: true, ...compacted } };
       await new Promise((resolve) => setTimeout(resolve, 250));
     } while (Date.now() < deadline);
     return reject('not_delivered', 'Codex Desktop did not confirm compaction.');
@@ -1869,33 +2006,98 @@ function admitCodexArchive(
   return refused ? { reason: refused } : { value: detail };
 }
 
+function codexApprovalReviewParent(line: string): unknown {
+  const entry = parseLine(line);
+  return entry?.type === 'session_meta' && entry.payload?.thread_source === 'guardian_review'
+    ? entry.payload.parent_thread_id
+    : undefined;
+}
+
+async function readCodexApprovalReviewParent(path: string): Promise<unknown> {
+  const file = await open(path, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  if (!file) return undefined;
+  const lines = file.readLines();
+  try {
+    for await (const line of lines) return codexApprovalReviewParent(line);
+  } finally {
+    lines.close();
+    await file.close();
+  }
+}
+
+type AdmitRelatedArchive = NonNullable<Parameters<NonNullable<WorkAdapter['archive']>>[3]>;
+
+async function requestCodexThreadArchive(
+  server: CodexAppServer,
+  threadId: string
+): Promise<Rejected | null> {
+  try {
+    await server.call('thread/archive', { threadId });
+    return null;
+  } catch (error) {
+    if (codexAppHoldsThread(error, threadId)) return reject('busy', CODEX_APP_HOLDS_THREAD);
+    throw error;
+  }
+}
+
+async function archiveCodexApprovalReviews(
+  server: CodexAppServer,
+  reviews: CodexApprovalReview[],
+  worker: string,
+  admit: AdmitRelatedArchive
+): Promise<Rejected | null> {
+  for (const { id, rolloutPath } of reviews) {
+    if ((await readCodexApprovalReviewParent(rolloutPath)) !== worker) continue;
+    const marker = latestCodexTurnMarker(await readRolloutTail(rolloutPath))?.type;
+    if (
+      (marker === 'task_complete' || marker === 'turn_aborted') &&
+      admit({ adapter: 'codex-desktop', id })
+    ) {
+      const refused = await requestCodexThreadArchive(server, id);
+      if (refused) return refused;
+    }
+  }
+  return null;
+}
+
 async function archiveCodexThread(
   detail: CodexThreadDetail,
   deps: CodexDesktopAdapterDeps,
-  protection?: WorktreeProtection
+  protection?: WorktreeProtection,
+  admitRelated?: AdmitRelatedArchive,
+  checkInput?: ArchiveInputCheck
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
-  if (archived) {
-    await releaseWorkerSandbox(folder);
-    const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
-    return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
+  const readReviews = admitRelated ? deps.readApprovalReviews : undefined;
+  if (!archived || readReviews) {
+    const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
+    const nativeArchive = await withCodexAppServer({ appServer }, async (server) => {
+      if (!archived) {
+        const refused = (await checkInput?.()) ?? (await requestCodexThreadArchive(server, id));
+        if (refused) return refused;
+      }
+      if (admitRelated && readReviews) {
+        const refused = await archiveCodexApprovalReviews(
+          server,
+          await readReviews(),
+          id,
+          admitRelated
+        );
+        if (refused) return refused;
+      }
+      return { ok: true, value: undefined };
+    });
+    if (!nativeArchive.ok) return nativeArchive;
   }
-  const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
-  return withCodexAppServer({ appServer }, async (server) => {
-    try {
-      await server.call('thread/archive', { threadId: id });
-    } catch (error) {
-      if (codexAppHoldsThread(error, id)) return reject('busy', CODEX_APP_HOLDS_THREAD);
-      throw error;
-    }
-    await releaseWorkerSandbox(folder);
-    const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
-    return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
-  });
+  const worktree = await cleanupOwnedWorktree(folder, [deps.worktreesDir], { protection });
+  return { ok: true, value: { archived: !archived, ...(worktree ? { worktree } : {}) } };
 }
 
 const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
-  .input(['ref', 'admit', 'deps', 'protection'])
+  .input(['ref', 'admit', 'deps', 'protection', 'admitRelated', 'checkInput'])
   .pipe(requireCodexThread, ['ref', 'deps'], 'result:archive')
   .pipe(requireCodexArchiveIdle, 'archive', 'result:archive')
   .pipe(admitCodexArchive, ['archive', 'admit'], 'result:archive')
@@ -1903,18 +2105,22 @@ const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
     async (
       detail: CodexThreadDetail,
       deps: CodexDesktopAdapterDeps,
-      protection?: WorktreeProtection
+      protection: WorktreeProtection | undefined,
+      admitRelated: AdmitRelatedArchive | undefined,
+      checkInput: ArchiveInputCheck | undefined
     ) => ({
-      value: await archiveCodexThread(detail, deps, protection),
+      value: await archiveCodexThread(detail, deps, protection, admitRelated, checkInput),
     }),
-    ['archive', 'deps', 'protection'],
+    ['archive', 'deps', 'protection', 'admitRelated', 'checkInput'],
     'result:archive'
   )
   .endAsync('archive') as (
   ref: WorkRef,
   admit: ArchiveAdmission,
   deps: CodexDesktopAdapterDeps,
-  protection?: WorktreeProtection
+  protection?: WorktreeProtection,
+  admitRelated?: AdmitRelatedArchive,
+  checkInput?: ArchiveInputCheck
 ) => Promise<Result<WorkArchived>>;
 
 async function restoreCodexThread(
@@ -1941,6 +2147,16 @@ const runCodexUnarchive = (superpipe({})('codex-unarchive-work') as PipelineAPI)
 export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAdapter {
   const compactions = new Map<string, Promise<Result<{ compacted: boolean }>>>();
   const admit = deps.admitWork ?? (<T>(send: () => Promise<T>) => send());
+  const listing = createCodexListing();
+  const list: CodexListThread = (thread) => {
+    const facts = deps.liveRequests?.facts(thread.id) ?? NO_CODEX_FACTS;
+    return listing.publish(
+      thread.id,
+      listedCodexStatus(codexStatus(thread, deps.now()), facts),
+      thread.updatedAt,
+      facts.waitBoundary?.wait
+    );
+  };
   const deliver = async (
     ref: WorkRef,
     message: string,
@@ -1980,16 +2196,18 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       runCodexFind(
         query,
         deps,
-        query.text && !query.spaceId && deps.searchChats ? await deps.searchChats(query.text) : []
+        query.text && !query.spaceId && deps.searchChats ? await deps.searchChats(query.text) : [],
+        list
       ),
     sessions: async () =>
-      (await loadCodexSnapshot({ includeClosed: true, limit: 0 }, deps)).threads.map((thread) => ({
-        id: thread.id,
-        name: thread.title,
-        status: codexStatus(thread, deps.now()),
-        ...(thread.archived ? { archived: true } : {}),
-        lastActivityAt: thread.updatedAt,
-      })),
+      (await loadCodexSnapshot({ includeClosed: true, limit: 0 }, deps, false, true)).threads.map(
+        (thread) => ({
+          id: thread.id,
+          name: thread.title,
+          ...list(thread),
+          ...(thread.archived ? { archived: true } : {}),
+        })
+      ),
     resolveStartConfiguration: (request) =>
       withCodexAppServer({ appServer: deps.bootstrapServer }, (server) =>
         selectCodexConfiguration({ model: request.model, effort: request.effort }, server)
@@ -2000,12 +2218,8 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
     steer: (ref, message, context) => deliver(ref, message, context.from, 'steer'),
     queue: (ref, message, context) => deliver(ref, message, context.from, 'queue'),
     withdraw: (ref, queuedSubmissionId) => runCodexWithdraw(ref, queuedSubmissionId, deps),
-    status: async (ref, since, receipt) => {
-      const result = await runCodexStatus(ref, deps, since, receipt);
-      if (result.ok && compactions.has(ref.id) && !result.value.archived)
-        return { ok: true, value: { ...result.value, status: 'running' } };
-      return result;
-    },
+    status: (ref, since, receipt) =>
+      runCodexStatus(ref, deps, since, receipt, compactions.has(ref.id)),
     turns: (ref, cursor, limit) => runCodexTurns(ref, cursor, limit, deps),
     stop: (ref) => runCodexStop(ref, deps),
     compact: async (ref) => {
@@ -2024,7 +2238,8 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       const at = 'reason' in found ? 0 : found.value.thread.updatedAt;
       return at ? at + CODEX_CACHE_MS : null;
     },
-    archive: (ref, admit, protection) => runCodexArchive(ref, admit, deps, protection),
+    archive: (ref, admit, protection, admitRelated, checkInput) =>
+      runCodexArchive(ref, admit, deps, protection, admitRelated, checkInput),
     unarchive: (ref) => runCodexUnarchive(ref, deps),
   };
 }

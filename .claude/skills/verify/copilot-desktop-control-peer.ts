@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
@@ -9,7 +9,7 @@ import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts'
 
 type StartupPolicy = 'permission-fallback' | 'mode-fallback' | 'permission-rejected' | 'mode-rejected' | 'managed-defaults';
 
-export async function startCopilotDesktopPeer(home: string, state: string, compaction: 'applied' | 'failed' | 'refused' = 'applied', legacy = false, startupPolicy?: StartupPolicy) {
+export async function startCopilotDesktopPeer(home: string, state: string, compaction: 'applied' | 'failed' | 'refused' = 'applied', legacy = false, startupPolicy?: StartupPolicy, cold = false) {
   const dir = join(home, '.copilot/run');
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const secret = randomUUID();
@@ -24,9 +24,13 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
   });
   const address = server.address();
   assert(address && typeof address !== 'string');
-  writeFileSync(join(dir, 'ws.port'), `${address.port}\n${process.pid}\n`, { mode: 0o600 });
-  writeFileSync(join(dir, 'ws.token'), `${secret}\n${process.pid}\n`, { mode: 0o600 });
+  function advertise() {
+    writeFileSync(join(dir, 'ws.port'), `${address.port}\n${process.pid}\n`, { mode: 0o600 });
+    writeFileSync(join(dir, 'ws.token'), `${secret}\n${process.pid}\n`, { mode: 0o600 });
+  }
+  if (!cold) advertise();
   const db = new Database(state);
+  assert.deepEqual(db.prepare('PRAGMA journal_mode = WAL').get(), { journal_mode: 'wal' });
   db.exec('ALTER TABLE sessions ADD COLUMN model TEXT; ALTER TABLE sessions ADD COLUMN reasoning_effort TEXT;');
   const ref = { adapter: 'copilot-cli', id: randomUUID() };
   const workspace = randomUUID();
@@ -177,6 +181,11 @@ export async function startCopilotDesktopPeer(home: string, state: string, compa
     startupPolicy,
     messages,
     ref,
+    advertise,
+    withdrawAdvertisement() {
+      unlinkSync(join(dir, 'ws.port'));
+      unlinkSync(join(dir, 'ws.token'));
+    },
     get kickoffSettings() { return kickoffSettings; },
     async close() {
       for (const client of server.clients) client.terminate();
@@ -192,7 +201,8 @@ export async function verifyCopilotDesktopControl(
   peer: Awaited<ReturnType<typeof startCopilotDesktopPeer>>,
   copilotClient: 'auto' | 'desktop',
   verifyCompaction: ((work: WorkStarted) => Promise<void>) | undefined,
-  permissionOverride?: 'default'
+  permissionOverride?: 'default',
+  beforeArchive?: () => void
 ) {
   const folder = join(run, 'desktop-workspace');
   mkdirSync(folder);
@@ -262,6 +272,7 @@ export async function verifyCopilotDesktopControl(
   assert(afterCompaction.ok && afterCompaction.value.lastReply === 'DESKTOP REPLY');
   const renamed = await rpc<Result<{ title: string }>>('work.rename', { ref, title: 'Renamed' });
   assert(renamed.ok && renamed.value.title === 'Renamed', JSON.stringify(renamed));
+  beforeArchive?.();
   const archived = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref });
   assert(archived.ok && archived.value.archived, JSON.stringify(archived));
   const after = await rpc<Result<WorkDetail>>('work.status', { ref });

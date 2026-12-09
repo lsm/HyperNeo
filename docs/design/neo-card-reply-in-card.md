@@ -63,8 +63,8 @@ Each `cardReply` publication resolves to its current question (following
   back through history the way message quotes already do. If that message is
   not loaded yet, the line reads `回复：你的消息` until it is.
 - **Question closed** (answered, retired, held, or no longer found): the
-  publication renders as one faint, non-bubble line at its own position:
-  `问：<question title> · 你选了：<answer>`. Held shows `已收起` and retired
+  publication renders as a faint, non-bubble recap at its own position:
+  `问：<question title>`, then `你选了：<answer>` on its own line. Held shows `已收起` and retired
   without an answer shows `已收回` in place of the answer. While `neo.ask.read`
   is loading, the line shows only the title stored in the publication text. If
   the read fails or the question is not in the entry, it stays title-only. The
@@ -73,7 +73,7 @@ Each `cardReply` publication resolves to its current question (following
   newest one renders the line; the older ones render nothing.
 
 English strings: `Re: <words>`, `Re: your message`,
-`Asked: <title> · You chose: <answer>`, `Set aside`, `Withdrawn`. The old
+`Asked: <title>` over `You chose: <answer>`, `Set aside`, `Withdrawn`. The old
 `chat.cardReply` string is removed.
 
 ## Mockups
@@ -98,7 +98,8 @@ Web, after the human picks 1:
                          ┌──────────────────────────────┐
                          │ 发布前要不要先跑一遍冒烟？       │
                          └──────────────────────────────┘
-  问：要先跑冒烟再发吗？ · 你选了：1（先跑）              (faint text, no bubble)
+  问：要先跑冒烟再发吗？                                  (faint text, no bubble)
+  你选了：先跑
 ┌───────────────────────────────────────────┐
 │ 好，先跑冒烟。                              │   (Neo's next message)
 └───────────────────────────────────────────┘

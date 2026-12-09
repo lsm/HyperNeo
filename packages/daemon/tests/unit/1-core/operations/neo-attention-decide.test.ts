@@ -4,8 +4,6 @@ import {
   type NeoAttentionKnown,
   decideNeoAttention,
   NEO_ATTENTION_KINDS,
-  neoAttentionUuid,
-  neoAttentionUuids,
   renderNeoAttention,
 } from '../../../../src/lib/neo/attention/decide.ts';
 
@@ -20,61 +18,61 @@ const event = (
   facts: Record<string, unknown> = {},
   since = 1_000
 ): NeoAttentionEvent => ({ kind, subject: { type: 'todo', id: 'todo-1' }, since, facts });
-const step = event('todo.follow_up_missing', { title: 'Ship it', todoId: 'todo-1' });
+const step = event('todo.stalled', { text: 'Ship it' });
 const decide = (item: NeoAttentionEvent, facts = known(), now = item.since) =>
   decideNeoAttention(item, facts, now, NEO_ATTENTION_KINDS);
 
 describe('the attention decision', () => {
   test.each<[string, NeoAttentionEvent, ReturnType<typeof decide>]>([
     [
-      'a done or running report is a digest item',
+      'a done or running report is progress',
       event('turn.report', { status: 'done' }),
-      { value: { action: 'digest', step: 0 } },
+      { value: { level: 2, step: 0 } },
     ],
     [
       'a report with a question wakes',
       event('turn.report', { status: 'done', question: true }),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 1, step: 0 } },
     ],
     [
       'a report with a Blocked line wakes',
       event('turn.report', { status: 'done', blocked: true }),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 1, step: 0 } },
     ],
     [
       'a report on a blocked todo wakes',
       event('turn.report', { status: 'running', todoState: 'blocked' }),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 1, step: 0 } },
     ],
     [
-      'a report on a todo waiting out a usage limit is a digest item',
+      'a report on a todo waiting out a usage limit is progress',
       event('turn.report', { status: 'done', todoState: 'blocked', limitWait: true }),
-      { value: { action: 'digest', step: 0 } },
+      { value: { level: 2, step: 0 } },
     ],
     [
       'a failed report wakes',
       event('turn.report', { status: 'failed' }),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 1, step: 0 } },
     ],
     [
       'a needs_you report wakes',
       event('turn.report', { status: 'needs_you' }),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 1, step: 0 } },
     ],
     [
       'a focused report with a question wakes',
       event('turn.report', { status: 'done', focused: true, question: true }),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 1, step: 0 } },
     ],
     [
       'a focused report with a Blocked line wakes',
       event('turn.report', { status: 'running', focused: true, blocked: true }),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 1, step: 0 } },
     ],
     [
       'a focused report on a blocked todo wakes',
       event('turn.report', { status: 'running', focused: true, todoState: 'blocked' }),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 1, step: 0 } },
     ],
     [
       'a focused status report is dropped',
@@ -94,30 +92,20 @@ describe('the attention decision', () => {
     [
       'an unapproved todo is a digest item',
       event('todo.unworked', { reason: 'not_approved' }),
-      { value: { action: 'digest', step: 0 } },
+      { value: { level: 3, step: 0 } },
     ],
-    [
-      'a blocked todo is a digest item',
-      event('todo.blocked'),
-      { value: { action: 'digest', step: 0 } },
-    ],
+    ['a blocked todo is a digest item', event('todo.blocked'), { value: { level: 3, step: 0 } }],
     [
       'a health incident is a digest item',
       event('driver.health'),
-      { value: { action: 'digest', step: 0 } },
-    ],
-    ['a finished ask wakes', event('ask.finished'), { value: { action: 'wake', step: 0 } }],
-    [
-      'a missing follow-up wakes',
-      event('todo.follow_up_missing'),
-      { value: { action: 'wake', step: 0 } },
+      { value: { level: 3, step: 0 } },
     ],
     ['an unknown kind is dropped', event('made.up'), { reason: 'unknown kind made.up' }],
   ])('%s', (_name, item, decision) => {
     expect(decide(item)).toEqual(decision);
   });
 
-  test.each(['todo.follow_up_missing', 'todo.blocked', 'turn.report', 'todo.stalled'])(
+  test.each(['todo.blocked', 'turn.report', 'todo.stalled'])(
     'a %s whose subject an open card covers is dropped',
     (kind) => {
       expect(decide(event(kind, { status: 'failed' }), known({ covered: true }))).toEqual({
@@ -132,39 +120,25 @@ describe('the attention decision', () => {
       reason: 'superseded by a newer report',
     });
     expect(decide(report, known({ latestReportAt: 5_000 }))).toEqual({
-      value: { action: 'wake', step: 0 },
+      value: { level: 1, step: 0 },
     });
     expect(decide({ ...step, since: 5_000 }, known({ latestReportAt: 5_001 }))).toEqual({
-      value: { action: 'wake', step: 0 },
-    });
-  });
-
-  test.each([
-    [0, 0],
-    [HOUR - 1, 0],
-    [HOUR, 1],
-    [4 * HOUR, 2],
-    [24 * HOUR - 1, 2],
-    [24 * HOUR, 3],
-    [72 * HOUR, 3],
-  ])('a missing follow-up %i ms old is on step %i', (age, expected) => {
-    expect(decide(step, known(), step.since + age)).toEqual({
-      value: { action: 'wake', step: expected },
+      value: { level: 3, step: 0 },
     });
   });
 
   test('a kind without daily repeats stops at its last rung', () => {
     const blocked = event('todo.blocked');
     const at = (age: number) => decide(blocked, known(), blocked.since + age);
-    expect(at(4 * HOUR)).toEqual({ value: { action: 'digest', step: 1 } });
-    expect(at(24 * HOUR)).toEqual({ value: { action: 'digest', step: 2 } });
-    expect(at(240 * HOUR)).toEqual({ value: { action: 'digest', step: 2 } });
+    expect(at(4 * HOUR)).toEqual({ value: { level: 3, step: 1 } });
+    expect(at(24 * HOUR)).toEqual({ value: { level: 3, step: 2 } });
+    expect(at(240 * HOUR)).toEqual({ value: { level: 3, step: 2 } });
   });
 
   test('a one-shot kind never leaves step 0', () => {
     const report = event('turn.report', { status: 'done' });
     expect(decide(report, known(), report.since + 240 * HOUR)).toEqual({
-      value: { action: 'digest', step: 0 },
+      value: { level: 2, step: 0 },
     });
   });
 });
@@ -184,21 +158,5 @@ describe('renderNeoAttention', () => {
         NEO_ATTENTION_KINDS
       )
     ).toBe('Opened #12');
-  });
-});
-
-describe('neoAttentionUuids', () => {
-  test('a ladder kind has one id per rung it can reach, each the id its tell uses', () => {
-    const finished = event('ask.finished', { text: 'All todos are finished' });
-    expect(neoAttentionUuids(finished, NEO_ATTENTION_KINDS)).toEqual(
-      [0, 1].map((rung) => neoAttentionUuid(finished, rung, 'All todos are finished'))
-    );
-  });
-
-  test('a one-shot kind has one id', () => {
-    const report = event('turn.report', { text: 'Opened #12' });
-    expect(neoAttentionUuids(report, NEO_ATTENTION_KINDS)).toEqual([
-      neoAttentionUuid(report, 0, 'Opened #12'),
-    ]);
   });
 });

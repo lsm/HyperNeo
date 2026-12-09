@@ -117,7 +117,7 @@ try {
     },
   });
   const work = new NeoAskTodoRepository(db);
-  work.openAsk({
+  work.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -149,10 +149,13 @@ try {
   const mov = await capture(movie('qt  '), 'clip.mov');
   assert(mov.accepted);
   assert.equal(mov.artifact.kind, 'video');
+  const named = await capture(movie('qt  '), 'quicktime.mp4');
+  assert(named.accepted, JSON.stringify(named));
+  assert.equal(named.artifact.kind, 'video');
   const id = { artifactId: first.artifact.artifactId };
   const metadata = await rpc('artifact.file.get', id);
   assert.equal(metadata.metadata.artifact.kind, 'video');
-  assert.equal((await rpc('artifact.file.list', { context })).artifacts.length, 2);
+  assert.equal((await rpc('artifact.file.list', { context })).artifacts.length, 3);
   const chunks: Buffer[] = [];
   for (let offset = 0; ; ) {
     const chunk = await rpc('artifact.file.read', { ...id, offset, maxBytes: 262144 });

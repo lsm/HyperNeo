@@ -1,3 +1,4 @@
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { homedir } from 'node:os';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -58,18 +59,12 @@ export function createDriverHealthRuntime(
   const queue = 'work.driver.health';
   const scheduleNext = async () => {
     const runAt = Math.max(Date.now() + 1_000, await monitor.nextCheckAt());
-    const pending = jobQueue
-      .listActiveByPayload(queue, { scope: 'local' })
-      .find((job) => job.status === 'pending');
-    if (pending) jobQueue.reschedulePending(pending.id, Math.min(pending.runAt, runAt));
-    else
-      jobQueue.enqueueUniquePending({
-        queue,
-        payload: { scope: 'local' },
-        matchPayload: { scope: 'local' },
-        activeStatuses: ['pending'],
-        runAt,
-      });
+    await db.gateway.call(jobEnqueueWrites, 'enqueueOrAdvancePending', {
+      queue,
+      payload: { scope: 'local' },
+      matchPayload: { scope: 'local' },
+      runAt,
+    });
   };
   jobProcessor.register(queue, async (job) => {
     try {

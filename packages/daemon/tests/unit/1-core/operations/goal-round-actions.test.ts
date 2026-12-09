@@ -24,6 +24,7 @@ import { SessionGoalRepository } from '../../../../src/storage/repositories/sess
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
+const cardJob: OperationCaller = { source: 'internal', role: 'neo' };
 const planner: OperationCaller = { source: 'mcp', sessionId: 'round-session', role: 'neo' };
 
 function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref: 'todo-1' })) {
@@ -55,9 +56,9 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
       },
     }),
   ];
-  const call = (name: string, input: Record<string, unknown>) => {
+  const call = (name: string, input: Record<string, unknown>, caller = planner) => {
     const op = ops.find((item) => item.name === name)!;
-    return op.execute(op.inputSchema.parse(input), planner) as Promise<Record<string, any>>;
+    return op.execute(op.inputSchema.parse(input), caller) as Promise<Record<string, any>>;
   };
   let number = 0;
   const round = (cursor = 0) => {
@@ -461,9 +462,13 @@ describe('goal.round.ask', () => {
         purpose: string | null;
         roundId: string | null;
       };
-      expect(question).toMatchObject({ purpose: null, roundId: null });
+      expect(question).toMatchObject({ purpose: 'confirm', roundId: id });
       expect(
-        await call('goal.answer', { goalId: goal.id, questionId: question.id, answer: 'yes' })
+        await call(
+          'goal.answer',
+          { goalId: goal.id, questionId: question.id, answer: 'yes', answeredBy: 'button' },
+          cardJob
+        )
       ).toMatchObject({ accepted: true });
       const next = round(3);
       const brief = await call('goal.round.brief', { roundId: next });
@@ -495,11 +500,51 @@ describe('goal.round.complete', () => {
     }
   });
 
-  test('completes once with a met reading while confirmation cards are staged', async () => {
-    const { db, goal, goals, round, act, rounds, changes } = setup();
+  test('completes once with a cited button yes to the same reading', async () => {
+    const { db, goal, goals, round, act, rounds, changes, call, draft } = setup();
     try {
-      const measure = measured([1]);
-      const id = round(1);
+      const first = round(1);
+      const reading = measured([1]);
+      expect(await act('goal.round.complete', first, { measure: reading })).toEqual(
+        refused('met_needs_confirm')
+      );
+      expect(
+        await act('goal.round.step', first, { steps: [draft('Invoice')], measure: reading })
+      ).toEqual(refused('met_needs_confirm'));
+      expect(await act('goal.round.wait', first, { reason: 'Idle.', measure: reading })).toEqual(
+        refused('met_needs_confirm')
+      );
+      expect(
+        await act('goal.round.ask', first, { ...confirmation, measure: reading })
+      ).toMatchObject({
+        accepted: true,
+      });
+      const {
+        questions: [question],
+      } = await call('goal.state.get', { goalId: goal.id });
+      const answer = { goalId: goal.id, questionId: question.id, answer: 'yes' };
+      for (const caller of [
+        { source: 'rpc' },
+        { source: 'mcp', role: 'neo', sessionId: 'neo' },
+        { source: 'mcp', role: 'long_term_agent', sessionId: 'plain' },
+      ] satisfies OperationCaller[]) {
+        expect(await call('goal.answer', { ...answer, answeredBy: 'button' }, caller)).toEqual(
+          refused('card_only')
+        );
+      }
+      expect(await call('goal.answer', { ...answer, answeredBy: 'chat' }, cardJob)).toEqual(
+        refused('button_only')
+      );
+      expect(await call('goal.answer', { ...answer, answeredBy: 'button' }, cardJob)).toMatchObject(
+        {
+          accepted: true,
+        }
+      );
+      const id = round(2);
+      const measure = measured([2]);
+      expect(
+        await act('goal.round.complete', id, { measure: { ...measure, observed: 'Other' } })
+      ).toEqual(refused('met_needs_confirm'));
       const done = await act('goal.round.complete', id, { measure });
       expect(done.accepted).toBe(true);
       expect(await act('goal.round.complete', id, { measure })).toEqual(refused('round_closed'));
@@ -524,9 +569,63 @@ describe('goal.round.complete', () => {
       expect(await act('goal.round.complete', id, { measure: measured([1]) })).toEqual(
         refused('unmeasured_settle')
       );
-      expect(await act('goal.round.complete', id, { measure: measured([1, 2]) })).toMatchObject({
-        accepted: true,
+      expect(await act('goal.round.complete', id, { measure: measured([1, 2]) })).toEqual(
+        refused('met_needs_confirm')
+      );
+    } finally {
+      db.close();
+    }
+  });
+
+  test.each([
+    'decline',
+    'newer decline',
+    'standard edit',
+    'unchanged standard',
+    'new settle',
+    'status edits',
+  ])('checks confirmation after %s', async (change) => {
+    const { db, goal, goals, round, act, call, rounds } = setup();
+    const confirm = async (from: number[]) => {
+      const id = round(from.at(-1));
+      expect(
+        await act('goal.round.ask', id, { ...confirmation, measure: measured(from) })
+      ).toMatchObject({ accepted: true });
+      const state = await call('goal.state.get', { goalId: goal.id });
+      return state.questions.find((question: { roundId: string }) => question.roundId === id).id;
+    };
+    const answer = (questionId: string, words: string) =>
+      call(
+        'goal.answer',
+        { goalId: goal.id, questionId, answer: words, answeredBy: 'button' },
+        cardJob
+      );
+    try {
+      const first = await confirm([1]);
+      if (change === 'new settle') settleEvent(db, goal.id);
+      const words = change === 'decline' ? 'No, one payment was refunded.' : 'yes';
+      expect(await answer(first, words)).toMatchObject({ accepted: true });
+      const events = await rounds.eventsAfter(goal.id, 0);
+      const event = events.at(-1)!;
+      expect(event.detail).toMatchObject({ answer: words, answeredBy: 'button' });
+      if (change === 'newer decline') await answer(await confirm([event.seq]), 'no');
+      if (change === 'standard edit')
+        goals.update(goals.get(goal.id)!, { doneTest: 'Eleven paid invoices' }, 6);
+      if (change === 'unchanged standard')
+        goals.update(goals.get(goal.id)!, { doneTest: goal.doneTest }, 6);
+      if (change === 'status edits') {
+        goals.update(goals.get(goal.id)!, { status: 'paused' }, 6);
+        goals.update(goals.get(goal.id)!, { status: 'active' }, 7);
+      }
+      const current = (await rounds.eventsAfter(goal.id, 0)).at(-1)!.seq;
+      const done = await act('goal.round.complete', round(current), {
+        measure: measured([event.seq]),
       });
+      expect(done).toMatchObject(
+        change === 'status edits' || change === 'unchanged standard'
+          ? { accepted: true }
+          : refused('met_needs_confirm')
+      );
     } finally {
       db.close();
     }

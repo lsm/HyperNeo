@@ -49,7 +49,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
     );
   try {
     if (process.argv.includes('--seed')) {
-      store.openAsk({
+      store.openMatter({
         id: 'ask',
         projectId: null,
         sessionId: 'synthetic',
@@ -73,12 +73,12 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
           )
           .run(repo);
       const db = app.db.getDatabase();
-      const owner = { kind: 'ask' as const, ask: store.getAsk('ask')! };
+      const owner = { kind: 'ask' as const, ask: store.getMatter('ask')! };
       const tracker = neo.pack('coding')!.tracker!;
       const prepare = db.prepare;
       const repositorySql: string[] = [];
       db.prepare = (...args: Parameters<typeof prepare>) => {
-        if (/pack_coding_todos|SELECT repo FROM neo_asks/.test(args[0])) repositorySql.push(args[0]);
+        if (/pack_coding_todos|SELECT repo FROM neo_matters/.test(args[0])) repositorySql.push(args[0]);
         return Reflect.apply(prepare, db, args);
       };
       try {
@@ -117,14 +117,14 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       assert(external().issues.every((issue) => !issue.body.includes('Private details')));
       app.db.getDatabase().prepare("UPDATE neo_todos SET state = 'done'").run();
       await neo.sweepPacks();
-      app.db.getDatabase().prepare("UPDATE neo_asks SET status = 'done'").run();
+      app.db.getDatabase().prepare("UPDATE neo_matters SET status = 'done'").run();
       await neo.sweepPacks();
       assert(
         external().issues.every(
           (issue) => issue.state === 'closed' && issue.state_reason === 'completed'
         )
       );
-      store.openAsk({
+      store.openMatter({
         id: 'timeout',
         projectId: null,
         sessionId: 'synthetic',
@@ -161,7 +161,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
         1
       );
       const privateIssueCount = external().issues.length;
-      store.openAsk({
+      store.openMatter({
         id: 'public',
         projectId: null,
         sessionId: 'synthetic',
@@ -218,7 +218,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
         );
         sessions.create(id, { verb: 'send', ref: { adapter: 'hyperneo', id: `worker-${id}` } });
       };
-      store.openAsk({
+      store.openMatter({
         id: 'hold',
         projectId: null,
         sessionId: 'synthetic',
@@ -244,7 +244,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       const originalHome = adapter.home;
       const beforeNoHome = external().issues.length;
       adapter.home = () => null;
-      store.openAsk({
+      store.openMatter({
         id: 'no-home-ask',
         projectId: null,
         sessionId: 'synthetic',
@@ -269,7 +269,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       assert.equal(external().issues.length, beforeNoHome);
       adapter.home = originalHome;
       adapter.home = () => null;
-      store.openAsk({
+      store.openMatter({
         id: 'retired',
         projectId: null,
         sessionId: 'synthetic',
@@ -281,7 +281,7 @@ if (process.argv.includes('--seed') || process.argv.includes('--recover')) {
       add('retired-child', 'example/one', 'retired');
       await neo.sweepPacks();
       store.updateTodo(store.getTodo('retired-child')!, { state: 'removed' }, Date.now());
-      app.db.getDatabase().prepare("UPDATE neo_asks SET status='dropped' WHERE id='retired'").run();
+      app.db.getDatabase().prepare("UPDATE neo_matters SET status='dropped' WHERE id='retired'").run();
       adapter.home = originalHome;
       const beforeRetire = external().issues.length;
       await neo.sweepPacks();

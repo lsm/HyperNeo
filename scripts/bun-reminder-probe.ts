@@ -59,10 +59,10 @@ try {
   const ref = { adapter: 'hyperneo', id: 'bun-reminder-worker' };
   const live = { status: 'stopped' as const, lastActivityAt: 1 };
   db.prepare(
-    'INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
+    'INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
   ).run(askId, 'bun-root', 'Synthetic reminder', 'Observe');
   db.prepare(
-    'INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,instruction,created_at,updated_at) VALUES(?,?,0,?,?,?,?,1,1)'
+    'INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,instruction,created_at,updated_at) VALUES(?,?,0,?,?,?,?,1,1)'
   ).run(id, askId, 'Synthetic step', 'Observed', 'doing', 'Continue synthetic work');
   db.prepare('INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES(?,?,?)').run(
     id,

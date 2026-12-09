@@ -1,10 +1,17 @@
+import type { NeoHomeConflictSubject } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoDerivedId } from '../derived-id.ts';
 import { openHumanCard } from '../human-card.ts';
-import { readNeoQuestion } from '../question-operations.ts';
+import {
+  HOME_CONFLICT_OPTIONS,
+  NEO_HOME_CONFLICT,
+  homeConflictBinding,
+  homeConflictText,
+  recordedHomeChoice,
+} from './conflict-binding.ts';
 import type { HomeSavePlan } from './save.ts';
 
-export type HomeConflict = { id: string; text: string; document: string };
+export type HomeConflict = { id: string; subject: NeoHomeConflictSubject; document: string };
 export type HomeFailure = {
   ok: false;
   reason: string;
@@ -20,27 +27,27 @@ export function reportHomeConflict<T extends { ok: boolean }>(
   const { conflict, ...receipt } = result;
   if (!conflict || !sessionId) return receipt as T;
   const questionId = neoDerivedId(`home-conflict-question:${conflict.id}`);
-  if (!store.getQuestion(questionId)) {
-    const askId = neoDerivedId(`home-conflict-ask:${conflict.id}`);
-    if (!store.getAsk(askId))
-      store.openAsk({
-        id: askId,
-        projectId: null,
-        sessionId,
-        originMessageId: null,
-        title: 'Resolve Neo home sync conflict',
-        request: 'Review both preserved versions before proposing a resolution.',
-        createdAt: Date.now(),
-      });
+  const existing = store.getQuestion(questionId);
+  if (existing) {
+    const choice = recordedHomeChoice(existing);
+    if (
+      existing.answeredBy === 'chat' &&
+      existing.options &&
+      store.questionOwner(existing) === sessionId
+    )
+      store.reopenChatApproval(existing, choice ? [choice] : existing.options, Date.now());
+  } else {
     openHumanCard(
       store,
       questionId,
-      askId,
+      { sessionId },
       {
-        text: conflict.text,
+        text: homeConflictText(conflict.subject),
         document: conflict.document,
+        subject: conflict.subject,
+        cause: NEO_HOME_CONFLICT,
         kind: 'choice',
-        options: ['Keep local', 'Use remote', 'Review together'],
+        options: HOME_CONFLICT_OPTIONS,
         multiple: false,
         noLabel: null,
         yesLabel: null,
@@ -51,12 +58,6 @@ export function reportHomeConflict<T extends { ok: boolean }>(
   return { ...receipt, questionId } as T & { questionId: string };
 }
 
-export function homeConflictQuestionId(root: string, local: string, remote: string): string {
-  return neoDerivedId(
-    `home-conflict-question:${neoDerivedId(JSON.stringify([root, local, remote]))}`
-  );
-}
-
 export function requireHomeChoice(
   input: HomeSavePlan,
   store: NeoAskTodoRepository,
@@ -65,19 +66,15 @@ export function requireHomeChoice(
 ): { value: HomeSavePlan } | { reason: HomeFailure } {
   if (!input.conflictQuestionId) return { value: input };
   const question = store.getQuestion(input.conflictQuestionId);
-  const read = readNeoQuestion(question);
-  const choice = [question?.answer ?? []].flat();
+  const choice = question && recordedHomeChoice(question);
   if (
     !question ||
-    !read.ok ||
-    !read.answeredByHuman ||
+    question.state !== 'answered' ||
     question.kind !== 'choice' ||
     question.answeredAt === null ||
-    !question.answeredBy ||
     !sessionId ||
-    store.getAsk(question.askId)?.sessionId !== sessionId ||
-    choice.length !== 1 ||
-    !['Keep local', 'Use remote'].includes(choice[0])
+    store.questionOwner(question) !== sessionId ||
+    !choice
   )
     return {
       reason: {
@@ -86,27 +83,30 @@ export function requireHomeChoice(
           'human_choice_required: record the root-Neo question’s human Keep local or Use remote answer first; Review together needs further review.',
       },
     };
-  const revisions = [
-    ...(question.document ?? '').matchAll(/^(?:Local|Remote) \(([a-f0-9]{40,64})\)$/gm),
-  ].map((match) => match[1]);
-  const bound = revisions.flatMap((local) =>
-    revisions
-      .filter((remote) => homeConflictQuestionId(root, local, remote) === question.id)
-      .map((remote) => ({ local, remote }))
-  )[0];
-  if (!bound || !question.document?.includes(`File: ${JSON.stringify(input.path)}\n`))
+  const bound = homeConflictBinding(question, root);
+  if (!bound || !bound.paths.includes(input.path))
     return {
       reason: {
         ok: false,
         reason: 'human_choice_required: question does not bind this home conflict.',
       },
     };
+  if (question.answeredBy !== 'button') {
+    if (question.answeredBy === 'chat') store.reopenChatApproval(question, [choice], Date.now());
+    return {
+      reason: {
+        ok: false,
+        reason: 'human_choice_required: use the button to confirm the recorded version choice.',
+        questionId: question.id,
+      },
+    };
+  }
   return {
     value: {
       ...input,
       resolution: {
         questionId: question.id,
-        revision: choice[0] === 'Keep local' ? bound.local : bound.remote,
+        revision: choice === 'Keep local' ? bound.local : bound.remote,
       },
     },
   };

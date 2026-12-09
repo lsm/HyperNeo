@@ -90,7 +90,7 @@ describe('session operation MCP attachment', () => {
       session.setOperationRegistryProvider(() => registry);
       session.setCallerScopeResolver(() => ({ role }));
       for (const origin of [undefined, () => ({ messageId: 'input' })]) {
-        const server = session.getOperationMcpServer(origin);
+        const server = await session.getOperationMcpServer(origin);
         const description = operationInvokeTool(server).description;
         if (role === 'neo') {
           expect(residentToolNames(server)).toContain('neo_todo');
@@ -104,6 +104,19 @@ describe('session operation MCP attachment', () => {
         }
       }
     }
+  });
+
+  test('a worker sees direct reporting and discovery alongside invoke', async () => {
+    const record = createTestSession('todo-worker');
+    record.config.toolProfile = 'worker';
+    await db.createSession(record);
+    const session = await restore(record.id);
+    expect(residentToolNames(await session.getOperationMcpServer()).sort()).toEqual([
+      'invoke',
+      'operations_describe',
+      'operations_list',
+      'report',
+    ]);
   });
 
   test('refreshes cached resident tools when the resolved caller role changes', async () => {
@@ -121,17 +134,17 @@ describe('session operation MCP attachment', () => {
         }),
       ])
     );
-    const initial = operationInvokeTool(session.getOperationMcpServer()).description;
-    expect(residentToolNames(session.getOperationMcpServer())).toEqual(['invoke']);
+    const initial = operationInvokeTool(await session.getOperationMcpServer()).description;
+    expect(residentToolNames(await session.getOperationMcpServer())).toEqual(['invoke']);
     session.setCallerScopeResolver(() => ({ role: 'neo' }));
-    expect(residentToolNames(session.getOperationMcpServer())).toContain('neo_todo');
+    expect(residentToolNames(await session.getOperationMcpServer())).toContain('neo_todo');
     let role: 'neo' | undefined;
     session.setCallerScopeResolver(() => ({ role }));
-    expect(operationInvokeTool(session.getOperationMcpServer()).description).toBe(initial);
+    expect(operationInvokeTool(await session.getOperationMcpServer()).description).toBe(initial);
     role = 'neo';
-    expect(residentToolNames(session.getOperationMcpServer())).toContain('neo_todo');
+    expect(residentToolNames(await session.getOperationMcpServer())).toContain('neo_todo');
     role = undefined;
-    expect(operationInvokeTool(session.getOperationMcpServer()).description).toBe(initial);
+    expect(operationInvokeTool(await session.getOperationMcpServer()).description).toBe(initial);
   });
 
   test('manager provider adoption reaches cached, restored, new and registered session servers', async () => {
@@ -158,7 +171,7 @@ describe('session operation MCP attachment', () => {
     try {
       await db.createSession(createTestSession('existing'));
       const existing = await restore('existing');
-      const cachedServer = existing.getOperationMcpServer();
+      const cachedServer = await existing.getOperationMcpServer();
       manager.registerSession(existing);
       const defaultRegistry = manager.getOperationRegistry();
       expect(manager.getOperationRegistry()).toBe(defaultRegistry);
@@ -191,10 +204,14 @@ describe('session operation MCP attachment', () => {
       manager.setOperationRegistryProvider(() => catalog('first'));
       const initiallyLoaded = (await initialLoad)!;
       expect(
-        (await operationInvoke(initiallyLoaded.getOperationMcpServer())({ name: 'first' }, {}))
-          .isError
+        (
+          await operationInvoke(await initiallyLoaded.getOperationMcpServer())(
+            { name: 'first' },
+            {}
+          )
+        ).isError
       ).not.toBe(true);
-      expect(existing.getOperationMcpServer()).toBe(cachedServer);
+      expect(await existing.getOperationMcpServer()).toBe(cachedServer);
       expect(await operationInvoke(cachedServer)({ name: 'first' }, {})).toMatchObject({
         content: [
           {
@@ -208,11 +225,12 @@ describe('session operation MCP attachment', () => {
       const created = manager.getSession(createdId)!;
       await db.createSession({ ...createTestSession('workflow'), type: 'worker' });
       const workflow = await restore('workflow');
-      const workflowServer = workflow.getOperationMcpServer();
+      const workflowServer = await workflow.getOperationMcpServer();
       manager.registerSession(workflow);
       for (const session of [resumed, created, workflow]) {
         expect(
-          (await operationInvoke(session.getOperationMcpServer())({ name: 'first' }, {})).isError
+          (await operationInvoke(await session.getOperationMcpServer())({ name: 'first' }, {}))
+            .isError
         ).not.toBe(true);
       }
       await db.createSession(createTestSession('replacement-load'));
@@ -228,11 +246,11 @@ describe('session operation MCP attachment', () => {
         initiallyLoaded,
         replacedWhileLoading,
       ]) {
-        const handler = operationInvoke(session.getOperationMcpServer());
+        const handler = operationInvoke(await session.getOperationMcpServer());
         expect((await handler({ name: 'second' }, {})).isError).not.toBe(true);
         expect((await handler({ name: 'first' }, {})).isError).toBe(true);
       }
-      expect(workflow.getOperationMcpServer()).toBe(workflowServer);
+      expect(await workflow.getOperationMcpServer()).toBe(workflowServer);
     } finally {
       await manager.cleanup();
       sessions = [];
@@ -242,7 +260,7 @@ describe('session operation MCP attachment', () => {
   test('ordinary chat sessions create independent tasks through the shared MCP operation', async () => {
     await db.createSession(createTestSession('creator'));
     const session = await restore('creator');
-    const result = await operationInvoke(session.getOperationMcpServer())(
+    const result = await operationInvoke(await session.getOperationMcpServer())(
       { name: 'task.create', input: { title: 'Work' } },
       {}
     );
@@ -252,7 +270,7 @@ describe('session operation MCP attachment', () => {
     const task = JSON.parse(content.text);
     expect(task).toMatchObject({ title: 'Work', status: 'open' });
     expect(readTaskCore(db.getDatabase(), task.id)).toEqual(task);
-    const listed = await operationInvoke(session.getOperationMcpServer())(
+    const listed = await operationInvoke(await session.getOperationMcpServer())(
       { name: 'task.list' },
       {}
     );
@@ -265,7 +283,7 @@ describe('session operation MCP attachment', () => {
       nextCursor: null,
       scope: { standalone: true },
     });
-    const updated = await operationInvoke(session.getOperationMcpServer())(
+    const updated = await operationInvoke(await session.getOperationMcpServer())(
       {
         name: 'task.update',
         input: { taskId: task.id, description: 'Next steps', priority: 'high' },
@@ -282,14 +300,14 @@ describe('session operation MCP attachment', () => {
       updatedAt: expect.any(Number),
     });
     expect(readTaskCore(db.getDatabase(), task.id)).toEqual(JSON.parse(edited.text));
-    const dependency = await operationInvoke(session.getOperationMcpServer())(
+    const dependency = await operationInvoke(await session.getOperationMcpServer())(
       { name: 'task.create', input: { title: 'Prerequisite' } },
       {}
     );
     const dependencyContent = dependency.content[0];
     if (dependencyContent.type !== 'text') throw new Error('Expected dependency task JSON');
     const prerequisite = JSON.parse(dependencyContent.text);
-    const linked = await operationInvoke(session.getOperationMcpServer())(
+    const linked = await operationInvoke(await session.getOperationMcpServer())(
       { name: 'task.update', input: { taskId: task.id, dependsOn: [prerequisite.id] } },
       {}
     );
@@ -301,7 +319,7 @@ describe('session operation MCP attachment', () => {
       dependsOn: [prerequisite.id],
     });
     expect(readTaskCore(db.getDatabase(), task.id)?.dependsOn).toEqual([prerequisite.id]);
-    const transitioned = await operationInvoke(session.getOperationMcpServer())(
+    const transitioned = await operationInvoke(await session.getOperationMcpServer())(
       { name: 'task.transition', input: { taskId: task.id, status: 'done', result: 'Finished' } },
       {}
     );
@@ -314,7 +332,7 @@ describe('session operation MCP attachment', () => {
       result: 'Finished',
     });
     expect(readTaskCore(db.getDatabase(), task.id)).toEqual(JSON.parse(completed.text));
-    const reopened = await operationInvoke(session.getOperationMcpServer())(
+    const reopened = await operationInvoke(await session.getOperationMcpServer())(
       { name: 'task.transition', input: { taskId: task.id, status: 'open' } },
       {}
     );
@@ -345,7 +363,7 @@ describe('session operation MCP attachment', () => {
     });
     const tasks = new SpaceTaskRepository(db.getDatabase());
     const stored = tasks.createTask({ spaceId: space.id, title: 'Read me', description: '' });
-    const invoke = operationInvoke(session.getOperationMcpServer());
+    const invoke = operationInvoke(await session.getOperationMcpServer());
     const result = await invoke({ name: 'task.get', input: { taskId: stored.id } });
     expect(result.isError).not.toBe(true);
     const content = result.content[0];
@@ -385,7 +403,7 @@ describe('session operation MCP attachment', () => {
         ...createDiscoveryOperations(() => registry),
       ]);
       session.setOperationRegistryProvider(() => registry);
-      const invoke = operationInvoke(session.getOperationMcpServer());
+      const invoke = operationInvoke(await session.getOperationMcpServer());
       const discovery = await invoke({ name: 'operations.list' });
       const content = discovery.content[0];
       if (content.type !== 'text') throw new Error('Expected catalog JSON');
@@ -416,7 +434,7 @@ describe('session operation MCP attachment', () => {
       await db.createSession(source);
       await db.createSession(createTestSession('destination'));
       const session = await restore(source.id);
-      const operationServer = session.getOperationMcpServer();
+      const operationServer = await session.getOperationMcpServer();
       expect(await session.optionsBuilder.getEffectiveMcpServers()).toHaveProperty(
         'hyperneo-operations',
         operationServer
@@ -446,7 +464,7 @@ describe('session operation MCP attachment', () => {
   test('rejects MCP attempts to claim human input provenance before persistence', async () => {
     await db.createSession(createTestSession('sender'));
     const session = await restore('sender');
-    const result = await operationInvoke(session.getOperationMcpServer())(
+    const result = await operationInvoke(await session.getOperationMcpServer())(
       {
         name: 'message.send',
         input: {
@@ -468,7 +486,7 @@ describe('session operation MCP attachment', () => {
   test('retains the operation server across runtime MCP changes without persisting it', async () => {
     await db.createSession(createTestSession('sender'));
     const session = await restore('sender');
-    const operationServer = session.getOperationMcpServer();
+    const operationServer = await session.getOperationMcpServer();
     const peer = { command: 'peer-server' };
     session.mergeRuntimeMcpServers({ peer });
     expect(await session.optionsBuilder.getEffectiveMcpServers()).toMatchObject({
@@ -482,6 +500,6 @@ describe('session operation MCP attachment', () => {
     expect(session.getSessionData().config.mcpServers).toEqual({});
     expect(db.getSession('sender')?.config.mcpServers).toBeUndefined();
     const restored = await restore('sender');
-    expect(restored.getOperationMcpServer()).not.toBe(operationServer);
+    expect(await restored.getOperationMcpServer()).not.toBe(operationServer);
   });
 });

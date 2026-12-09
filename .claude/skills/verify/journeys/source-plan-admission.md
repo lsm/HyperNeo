@@ -9,7 +9,7 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh /absolute/fresh/evid
 
 The helper starts an isolated daemon and calls Neo's real operations over the MCP handler:
 
-- `neo.ask.propose` without `sourcePlan` is refused by the schema; with a link the card
+- `neo.matter.propose` without `sourcePlan` is refused by the schema; with a link the card
   text ends with `Source plan: <link>`, and with `null` it ends with `No source plan.`;
 - on an ask that states a source plan, `neo.todo.add` without `plan` is refused by the
   schema, and a first todo that is not a plan is refused with `plan_todo_missing`;

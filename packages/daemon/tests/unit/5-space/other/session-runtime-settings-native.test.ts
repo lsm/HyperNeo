@@ -142,11 +142,7 @@ describe('session.runtimeSettings.update native boundary', () => {
     };
   }
 
-  const PATCHES = [
-    { model: 'new-model' },
-    { provider: 'openrouter' },
-    { thinkingLevel: 'think16k' },
-  ];
+  const PATCHES = [{ model: 'new-model' }, { provider: 'openrouter' }, { thinkingLevel: 'medium' }];
   for (const patch of PATCHES) {
     test.each(
       [
@@ -182,8 +178,8 @@ describe('session.runtimeSettings.update native boundary', () => {
     const f = fixture();
     f.state.query = {};
 
-    expect(await f.invoke({ thinkingLevel: 'think16k' })).toMatchObject({ ok: true });
-    expect(f.session.config.thinkingLevel).toBe('think16k');
+    expect(await f.invoke({ thinkingLevel: 'medium' })).toMatchObject({ ok: true });
+    expect(f.session.config.thinkingLevel).toBe('medium');
     expect(f.applyThinkingLevel).toHaveBeenCalledTimes(1);
     expect(f.restart).not.toHaveBeenCalled();
     expect(await f.invoke({ model: 'new-model' })).toMatchObject({
@@ -198,7 +194,7 @@ describe('session.runtimeSettings.update native boundary', () => {
       const f = fixture();
       const validation = Promise.withResolvers<boolean>();
       models.valid.mockReturnValueOnce(validation.promise);
-      const pending = f.invoke({ model: 'new-model', thinkingLevel: 'think16k' });
+      const pending = f.invoke({ model: 'new-model', thinkingLevel: 'medium' });
       await vi.waitFor(() => expect(models.valid).toHaveBeenCalledTimes(1));
       if (change === 'query') f.state.query = {};
       if (change === 'pending' || change === 'preparing') f.state[change] = true;
@@ -221,7 +217,7 @@ describe('session.runtimeSettings.update native boundary', () => {
 
   test('commits the exact original snapshot once through the real native switch', async () => {
     const f = fixture();
-    expect(await f.invoke({ model: 'new-model', thinkingLevel: 'think16k' })).toMatchObject({
+    expect(await f.invoke({ model: 'new-model', thinkingLevel: 'medium' })).toMatchObject({
       ok: true,
       appliesFrom: 'next-turn',
     });
@@ -229,20 +225,20 @@ describe('session.runtimeSettings.update native boundary', () => {
     expect(f.cas.mock.calls[0][0]).toBe(f.capture.mock.results[0].value);
     expect(repo.getSession(f.session.id)?.config).toMatchObject({
       model: 'new-model',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
-    expect(f.session.config).toMatchObject({ model: 'new-model', thinkingLevel: 'think16k' });
+    expect(f.session.config).toMatchObject({ model: 'new-model', thinkingLevel: 'medium' });
     expect(f.restart).not.toHaveBeenCalled();
     expect(f.blindWrite).not.toHaveBeenCalled();
   });
 
   test('thinking-only uses one CAS and no provider validation or blind native write', async () => {
     const f = fixture();
-    expect(await f.invoke({ thinkingLevel: 'think32k' })).toMatchObject({ ok: true });
+    expect(await f.invoke({ thinkingLevel: 'xhigh' })).toMatchObject({ ok: true });
     expect(f.cas).toHaveBeenCalledTimes(1);
     expect(models.valid).not.toHaveBeenCalled();
-    expect(f.session.config.thinkingLevel).toBe('think32k');
-    expect(repo.getSession(f.session.id)?.config.thinkingLevel).toBe('think32k');
+    expect(f.session.config.thinkingLevel).toBe('xhigh');
+    expect(repo.getSession(f.session.id)?.config.thinkingLevel).toBe('xhigh');
     expect(f.blindWrite).not.toHaveBeenCalled();
   });
 
@@ -253,7 +249,7 @@ describe('session.runtimeSettings.update native boundary', () => {
       sdkOriginPath: '/fictional/origin',
     });
     f.cold();
-    expect(await f.invoke({ provider: 'openrouter', thinkingLevel: 'think8k' })).toMatchObject({
+    expect(await f.invoke({ provider: 'openrouter', thinkingLevel: 'low' })).toMatchObject({
       ok: true,
     });
     const stored = repo.getSession(f.session.id)!;
@@ -262,7 +258,7 @@ describe('session.runtimeSettings.update native boundary', () => {
     expect(stored.config).toMatchObject({
       model: 'old-model',
       provider: 'openrouter',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
       maxTokens: f.session.config.maxTokens,
     });
     expect(f.cas).toHaveBeenCalledTimes(1);
@@ -297,8 +293,8 @@ describe('session.runtimeSettings.update native boundary', () => {
   test('a post-commit notification failure does not invent a rollback or rejection', async () => {
     const f = fixture();
     f.publish.mockRejectedValueOnce(new Error('fictional listener fault'));
-    expect(await f.invoke({ thinkingLevel: 'think8k' })).toMatchObject({ ok: true });
-    expect(repo.getSession(f.session.id)?.config.thinkingLevel).toBe('think8k');
+    expect(await f.invoke({ thinkingLevel: 'low' })).toMatchObject({ ok: true });
+    expect(repo.getSession(f.session.id)?.config.thinkingLevel).toBe('low');
     expect(f.cas).toHaveBeenCalledTimes(1);
   });
 });

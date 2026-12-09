@@ -1,3 +1,5 @@
+import { NEO_BUTTON_ONLY, NEO_GOAL_CONFIRM } from '../../../../src/lib/neo/button-only-card.ts';
+import { NEO_PLAN_DESIGN_SCOPE } from '../../../../src/lib/neo/plan-design-scope.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { createTodoCheckPacks } from '../../helpers/todo-check-packs.ts';
 import { expect, test } from 'bun:test';
@@ -28,7 +30,7 @@ test('20707c94: an unlinked stale facts card retires and releases the todo it bl
   service.packs = () => [];
   try {
     const store = service.todos;
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       sessionId: 'neo',
       projectId: null,
@@ -102,6 +104,9 @@ import {
   passedQuestionCheck,
 } from '../../../../src/lib/neo/question-retirement.ts';
 import type { NeoTodoCheckResult } from '../../../../src/lib/neo/pack-contract.ts';
+import { codingMergeCardPolicy } from '../../../../src/lib/neo/packs/coding/merge-card.ts';
+import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
+import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createCodingTodoPack,
   CodingTodoPrRepository,
@@ -118,7 +123,7 @@ function fixture(path = ':memory:') {
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -193,6 +198,59 @@ function fixture(path = ':memory:') {
     },
   };
 }
+
+test('neo.question.retire-when keeps a goal confirmation open even when its check passes', async () => {
+  const f = fixture();
+  try {
+    const card = f.store.askQuestion(
+      'goal',
+      'ask',
+      {
+        text: 'Confirm the reading?',
+        kind: 'yesno',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        cause: NEO_GOAL_CONFIRM,
+        retireWhen: f.check,
+      },
+      2
+    );
+    expect(await f.retire(card, null, 3)).toBeNull();
+    expect(f.store.getQuestion(card.id)?.state).toBe('open');
+    expect(f.notes).toEqual([]);
+  } finally {
+    f.db.close();
+  }
+});
+
+test('neo.question.retire-when keeps a design-scope card open while its plan check passes', async () => {
+  const f = fixture();
+  try {
+    const card = f.store.askQuestion(
+      'scope',
+      'ask',
+      {
+        text: 'Stop plan "Work" at its design?',
+        kind: 'choice',
+        options: ['Stop at the design'],
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todoId: 'todo',
+        cause: NEO_PLAN_DESIGN_SCOPE,
+        retireWhen: f.check,
+      },
+      2
+    );
+    expect(await f.retire(card, null, 3)).toBeNull();
+    expect(f.store.getQuestion(card.id)?.state).toBe('open');
+    expect(f.notes).toEqual([]);
+  } finally {
+    f.db.close();
+  }
+});
 
 test('the schema explains that unlinked cards need retireWhen', async () => {
   const f = fixture();
@@ -290,7 +348,7 @@ test.each(['answered', 'replaced-check', 'settled-ask'] as const)(
             .prepare('UPDATE neo_questions SET retire_when_json = ? WHERE id = ?')
             .run(JSON.stringify({ ...f.check, params: { id: 'new' } }), card.question.id);
         if (changed === 'settled-ask')
-          f.db.prepare("UPDATE neo_asks SET status = 'done' WHERE id = 'ask'").run();
+          f.db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'ask'").run();
       });
       expect(await f.retire(card.question, null, 4)).toBeNull();
       expect(f.store.getQuestion(card.question.id)?.state).toBe(
@@ -307,9 +365,11 @@ test('two simultaneous sweeps retire and notify once, while another open card ke
   const f = fixture();
   try {
     const card = await f.ask({ retireWhen: f.check });
+    const { askId } = card.question;
+    if (askId === undefined) throw new Error('Expected an attached question');
     f.store.askQuestion(
       'other-card',
-      card.question.askId,
+      askId,
       {
         text: 'Other human choice',
         todos: [f.todo.id],
@@ -612,3 +672,223 @@ test.each(['linked', 'standalone'] as const)(
     }
   }
 );
+
+test('merge approval operations enforce the tracked head and retire without consent', async () => {
+  const { db, store, todo } = fixture();
+  const neo = { source: 'mcp', sessionId: 'neo', role: 'neo' } as const;
+  const human = { source: 'rpc', principal: 'local' } as const;
+  const url = 'https://github.com/example/project/pull/78';
+  const head = 'a'.repeat(40);
+  const check = { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } };
+  const tracking = new CodingTodoPrRepository(db);
+  const packs = createTodoCheckPacks(db).map((pack) => ({
+    ...pack,
+    ...(pack.id === 'coding' && {
+      cardPolicy: (request: Parameters<typeof codingMergeCardPolicy>[1]) =>
+        codingMergeCardPolicy(tracking, request),
+    }),
+  }));
+  const registry = createOperationRegistry(
+    createNeoQuestionOperations(
+      store,
+      async () => {},
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => packs
+    )
+  );
+  const call = (name: string, input: unknown, caller: typeof neo | typeof human = neo) =>
+    invokeOperation(registry, name, input, caller);
+  const localizedMerge = '\u5408\u5e76';
+  const approval = {
+    askId: 'ask',
+    kind: 'choice',
+    text: 'Merge the project change?',
+    options: ['Merge'],
+    buttonOnly: true,
+    intent: { pack: 'coding', kind: 'merge_approval' },
+    retireWhen: check,
+  };
+  try {
+    store.openMatter({
+      id: 'pr-matter',
+      sessionId: 'neo',
+      projectId: null,
+      originMessageId: null,
+      title: 'Project change',
+      request: 'Track the pull request',
+      createdAt: 1,
+    });
+    const tracked = store.addTodo(
+      'track',
+      'pr-matter',
+      {
+        title: 'Track the change',
+        doneWhen: 'Merged',
+        check,
+        instruction: null,
+        named: null,
+      },
+      2
+    );
+    const pr = {
+      url,
+      head,
+      state: 'OPEN',
+      checks: 'passing',
+      review: 'approved',
+      title: 'Change',
+      blockers: [],
+    } as const;
+    tracking.record(tracked.id, [{ ...pr, blockers: [] }], 3);
+    for (const scope of [{}, { todoId: todo.id }]) {
+      expect(await call('neo.question.ask', { ...approval, ...scope })).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { askId: 'pr-matter', todoId: tracked.id } },
+      });
+    }
+
+    const legacy = store.askQuestion(
+      'legacy',
+      'ask',
+      {
+        text: approval.text,
+        kind: 'choice',
+        options: [localizedMerge],
+        multiple: false,
+        yesLabel: null,
+        noLabel: null,
+        cause: NEO_BUTTON_ONLY,
+        retireWhen: { ...check, params: { urls: [url] } },
+      },
+      4
+    );
+    expect(await call('neo.question.get', { questionId: legacy.id })).toMatchObject({
+      kind: 'completed',
+      value: { question: { discardAction: true } },
+    });
+    expect(
+      await call('neo.question.answer', { questionId: legacy.id, answer: localizedMerge }, human)
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_identity') },
+    });
+    expect(
+      await call('neo.question.ask', {
+        ...approval,
+        options: [localizedMerge],
+        retireWhen: { ...check, params: { urls: [url] } },
+      })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_identity') },
+    });
+    expect(
+      await call('neo.question.ask', {
+        ...approval,
+        options: [localizedMerge],
+        intent: undefined,
+      })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_intent') },
+    });
+    const discard = { questionId: legacy.id, reason: 'Wrong matter' };
+    expect(await call('neo.question.retire', discard)).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('human_decision_required') },
+    });
+    expect(await call('neo.question.discard', discard)).toMatchObject({
+      kind: 'failed',
+      code: 'forbidden',
+    });
+    expect(await call('neo.question.discard', discard, human)).toMatchObject({
+      kind: 'completed',
+      value: { ok: true },
+    });
+    expect(await call('neo.question.get', { questionId: legacy.id })).toMatchObject({
+      kind: 'completed',
+      value: {
+        ok: true,
+        answeredByHuman: false,
+        question: {
+          state: 'retired',
+          answer: null,
+          answeredAt: null,
+          retiredReason: 'Discarded by the human: Wrong matter',
+        },
+      },
+    });
+    expect(retiredNotices(db)).toEqual([expect.stringContaining('Reissue question legacy')]);
+
+    tracking.record(todo.id, [{ ...pr, blockers: [] }], 5);
+    expect(await call('neo.question.ask', approval)).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('merge_card_ambiguous') },
+    });
+    expect(store.listQuestions('ask').map(({ id }) => id)).toEqual([legacy.id]);
+
+    const [old, current] = store.listQuestions('pr-matter');
+    const nextHead = 'b'.repeat(40);
+    tracking.record(tracked.id, [{ ...pr, head: nextHead, blockers: [] }], 6);
+    expect(
+      await call('neo.question.answer', { questionId: old.id, answer: 'Merge' }, human)
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('question_superseded') },
+    });
+    expect(await call('neo.question.get', { questionId: old.id })).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, answeredByHuman: false, question: { state: 'retired', answer: null } },
+    });
+    const sweep = createQuestionRetirement(store, () => packs);
+    expect(await sweep(current, tracked, 7)).toMatchObject({ state: 'retired', answer: null });
+    expect(
+      await call('neo.question.ask', {
+        ...approval,
+        replaces: old.id,
+        retireWhen: {
+          ...check,
+          params: { urls: [url], head: nextHead },
+        },
+      })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, question: { askId: 'pr-matter', state: 'open', answer: null } },
+    });
+    const ordinary = {
+      askId: 'pr-matter',
+      kind: 'choice',
+      text: 'Keep the existing note?',
+      options: ['Keep note'],
+    };
+    for (const input of [
+      { ...ordinary, retireWhen: { ...check, params: { urls: [url] } } },
+      { ...ordinary, retireWhen: { ...check, params: { urls: [url] } }, buttonOnly: true },
+      { ...ordinary, todoId: tracked.id, buttonOnly: true },
+    ]) {
+      expect(await call('neo.question.ask', input)).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { askId: 'pr-matter', state: 'open' } },
+      });
+      const question = store.listQuestions('pr-matter').at(-1)!;
+      expect(await call('neo.question.get', { questionId: question.id })).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: expect.not.objectContaining({ discardAction: true }) },
+      });
+      expect(
+        await call('neo.question.answer', { questionId: question.id, answer: 'Keep note' }, human)
+      ).toMatchObject({
+        kind: 'completed',
+        value: { ok: true, question: { answer: ['Keep note'] } },
+      });
+    }
+  } finally {
+    db.close();
+  }
+});

@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import type { SessionTurnSummary } from '@hyperneo/shared';
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../lib/i18n/index.ts';
 import { NeoIcon } from './NeoIcon.tsx';
@@ -209,8 +210,8 @@ function currentLine(item: SessionItem | undefined): string {
   return item?.kind.type === 'thinking' ? t('session.thinkingNow') : '';
 }
 
-export function sessionStepCountsLabel(steps: SessionSteps): string {
-  const { tools, thinking } = sessionStepCounts(steps);
+export function sessionStepCountsLabel(steps: SessionSteps, summary?: SessionTurnSummary): string {
+  const { tools, thinking } = summary ?? sessionStepCounts(steps);
   return [
     tools ? t(tools === 1 ? 'session.toolCall' : 'session.toolCalls', { count: tools }) : null,
     thinking ? t('session.thinkingCount', { count: thinking }) : null,
@@ -222,22 +223,36 @@ export function sessionStepCountsLabel(steps: SessionSteps): string {
 export function NeoSessionStepsLine({
   steps,
   renderStep,
+  summary,
+  details,
+  onToggle,
 }: {
   steps: SessionSteps;
-  renderStep: (item: SessionItem) => ComponentChildren;
+  renderStep?: (item: SessionItem) => ComponentChildren;
+  summary?: SessionTurnSummary;
+  details?: ComponentChildren;
+  onToggle?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const now = useNow(steps.running);
-  const counts = sessionStepCountsLabel(steps);
+  const counts = sessionStepCountsLabel(steps, summary);
   const currentItem = steps.items[steps.items.length - 1];
-  const current = currentLine(currentItem);
+  const tool = summary?.current;
+  const current = tool
+    ? `${tool.name}${tool.summary ? `  ${tool.summary}` : ''}`
+    : summary?.thinking
+      ? t('session.thinkingNow')
+      : currentLine(currentItem);
   return (
     <div class="flex flex-col gap-2">
       <button
         type="button"
         aria-expanded={open}
         title={open ? t('session.hideSteps') : t('session.showSteps')}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          onToggle?.();
+          setOpen(!open);
+        }}
         class="flex w-full min-w-0 items-center gap-2.5 rounded-md px-1 py-1 text-left hover:bg-[var(--neo-action-hover)]"
       >
         {steps.running ? (
@@ -262,10 +277,23 @@ export function NeoSessionStepsLine({
             )}
             {counts && <span class="text-fg-muted">{` · ${counts}`}</span>}
           </span>
-          {steps.running && current && currentItem && (
+          {steps.running && current && (
             <span class="flex min-w-0 items-center gap-1.5">
-              <CurrentIcon item={currentItem} />
+              {tool ? (
+                <ToolIcon
+                  name={tool.name}
+                  running={tool.status === 'running'}
+                  isError={tool.status === 'failed'}
+                />
+              ) : (
+                currentItem && <CurrentIcon item={currentItem} />
+              )}
               <span class="truncate whitespace-pre font-mono text-xs text-fg-muted">{current}</span>
+              {tool && (
+                <span class="shrink-0 text-xs text-fg-muted">
+                  {t(`session.toolStatus.${tool.status}`)}
+                </span>
+              )}
             </span>
           )}
         </span>
@@ -273,9 +301,7 @@ export function NeoSessionStepsLine({
       </button>
       {open && (
         <div class="flex flex-col gap-0.5 pl-5">
-          {steps.items.map((item) => (
-            <div key={item.id}>{renderStep(item)}</div>
-          ))}
+          {details ?? steps.items.map((item) => <div key={item.id}>{renderStep?.(item)}</div>)}
         </div>
       )}
     </div>

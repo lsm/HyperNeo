@@ -134,7 +134,7 @@ describe('session runtime settings capture and conditional write', () => {
   test('a model or provider choice drops limit records saved before it; thinking alone keeps them', () => {
     const modelLimits = { 'anthropic/haiku': { until: 1, fallback: 'fictional-model' } };
     repo.createSession({ ...session(), metadata: { ...METADATA, modelLimits } });
-    expect(cas({ thinkingLevel: 'think16k' })).toBe('won');
+    expect(cas({ thinkingLevel: 'medium' })).toBe('won');
     expect(storedMetadata().modelLimits).toEqual(modelLimits);
     expect(cas({ model: 'fictional-model' })).toBe('won');
     expect(storedMetadata().modelLimits).toBeUndefined();
@@ -146,11 +146,11 @@ describe('session runtime settings capture and conditional write', () => {
 
   test('a provider and thinking patch is one statement and preserves unrelated config values', () => {
     repo.createSession(session());
-    expect(cas({ provider: 'glm', thinkingLevel: 'think16k' })).toBe('won');
+    expect(cas({ provider: 'glm', thinkingLevel: 'medium' })).toBe('won');
     expect(storedConfig()).toEqual({
       ...CONFIG,
       provider: 'glm',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
     expect(row().sdk_session_id).toBe('fictional-sdk');
   });
@@ -310,9 +310,9 @@ describe('runtime settings patch plan', () => {
     planRuntimeSettingsPatch(patch).configEntries;
 
   test('plans only the requested config paths in declaration order', () => {
-    expect(entries({ thinkingLevel: 'think8k', model: 'm' })).toEqual([
+    expect(entries({ thinkingLevel: 'low', model: 'm' })).toEqual([
       ['$.model', 'm'],
-      ['$.thinkingLevel', 'think8k'],
+      ['$.thinkingLevel', 'low'],
     ]);
     expect(entries({ provider: 'glm' })).toEqual([['$.provider', 'glm']]);
   });

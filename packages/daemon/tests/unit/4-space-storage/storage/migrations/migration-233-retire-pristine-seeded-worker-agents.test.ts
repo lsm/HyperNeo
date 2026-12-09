@@ -184,7 +184,7 @@ describe('migration 233: retire pristine seeded worker agents', () => {
     repo.update(idsByName.get('Coder')!, { model: 'claude-sonnet-5' });
     repo.update(idsByName.get('General')!, { handle: 'my-renamed-general' });
     repo.update(idsByName.get('Planner')!, { sessionId: 'session-1' });
-    repo.update(idsByName.get('Research')!, { thinkingLevel: 'think16k' });
+    repo.update(idsByName.get('Research')!, { thinkingLevel: 'medium' });
     repo.update(idsByName.get('Reviewer')!, { displayName: 'REVIEWER' });
     repo.update(idsByName.get('QA')!, {
       toolPermissions: { mode: 'restricted', tools: [...(qaPreset?.tools ?? [])] },

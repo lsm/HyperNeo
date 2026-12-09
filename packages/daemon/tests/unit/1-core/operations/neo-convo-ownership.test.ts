@@ -99,7 +99,7 @@ test('a card reply on an input the front owns is accepted with its card', async 
   raw.exec('PRAGMA foreign_keys = OFF');
   raw
     .prepare(
-      "INSERT INTO neo_questions (id, ask_id, text, kind, created_at) VALUES ('q', 'ask', 'Ship?', 'yesno', 0)"
+      "INSERT INTO neo_questions (id, matter_id, text, kind, created_at) VALUES ('q', 'ask', 'Ship?', 'yesno', 0)"
     )
     .run();
   expect(

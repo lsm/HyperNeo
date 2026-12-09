@@ -25,7 +25,7 @@ beforeEach(() => {
     insert: (commit, [id, askId, draft, now]) => commit(id, askId, draft, now),
   };
   core = new NeoAskTodoRepository(db, undefined, undefined, undefined, undefined, legacy);
-  core.openAsk({
+  core.openMatter({
     id: 'ask',
     title: 'Legacy',
     request: 'Keep history',
@@ -34,7 +34,7 @@ beforeEach(() => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo=? WHERE id=?').run('github.com/synthetic/legacy', 'ask');
+  db.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/legacy', 'ask');
 });
 afterEach(async () => {
   await gateway.close();
@@ -45,7 +45,7 @@ const invoke = (mode: 'Writes', method: string, args: unknown[] = []) => {
   expect(op, 'registered data-only storage command').toBeDefined();
   return gateway.run(op!, { method, args });
 };
-const askRepo = () => db.prepare('SELECT repo FROM neo_asks WHERE id=?').get('ask');
+const askRepo = () => db.prepare('SELECT repo FROM neo_matters WHERE id=?').get('ask');
 const rows = () => db.prepare('SELECT todo_id,repo FROM pack_coding_todos ORDER BY todo_id').all();
 const create = (id: string, repo: string | null) =>
   invoke('Writes', 'create', [{ id, askId: 'ask', draft, now: 10, repo }]);
@@ -84,13 +84,13 @@ test('creation writes one pack fact and leaves the ask association alone', async
 
 test('a late pack write failure rolls back core creation and ask timestamps', async () => {
   await invoke('Writes', 'prepare');
-  const before = core.getAsk('ask');
+  const before = core.getMatter('ask');
   db.exec(
     "CREATE TRIGGER reject_pack BEFORE INSERT ON pack_coding_todos BEGIN SELECT RAISE(ABORT,'late pack failure'); END"
   );
   await expect(create('failed', 'github.com/synthetic/new')).rejects.toThrow('late pack failure');
   expect(core.getTodo('failed')).toBeNull();
-  expect(core.getAsk('ask')).toEqual(before);
+  expect(core.getMatter('ask')).toEqual(before);
   expect(rows()).toEqual([]);
 });
 

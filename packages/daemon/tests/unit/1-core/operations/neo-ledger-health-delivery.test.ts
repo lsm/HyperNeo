@@ -71,8 +71,8 @@ async function using(
         complete = done;
         await pack.sweep!(at);
       },
-      digests: () => notes.digests().map((text) => text.split('\n\n')[0]),
-      wakes: notes.wakes,
+      digests: () => notes.stuck().map((text) => text.split('\n\n')[0]),
+      wakes: notes.urgent,
     });
   } finally {
     db.close();

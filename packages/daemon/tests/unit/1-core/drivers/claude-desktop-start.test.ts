@@ -136,6 +136,7 @@ describe('claude-desktop start', () => {
         const cwd = args.includes('--worktree')
           ? join(spawnOptions?.cwd ?? '', '.claude', 'worktrees', worktree)
           : (spawnOptions?.cwd ?? '');
+        if (args.includes('--worktree') && code === 0) mkdirSync(cwd, { recursive: true });
         const transcripts = join(dir, 'projects', cwd.replace(/[/.]/g, '-'));
         mkdirSync(transcripts, { recursive: true });
         const desktop = options.desktop ?? 'imported';
@@ -636,7 +637,7 @@ describe('claude-desktop start', () => {
   });
 
   test.each([{ exit: 1 }, { silent: true }])(
-    'an unconfirmed Claude start releases its prepared clone: %j',
+    'an unconfirmed Claude start keeps its prepared clone: %j',
     async (failure) => {
       let released = 0;
       const driver = adapter({
@@ -656,7 +657,7 @@ describe('claude-desktop start', () => {
         user
       );
       expect(result.ok).toBe(false);
-      expect(released).toBe(1);
+      expect(released).toBe(0);
     }
   );
 

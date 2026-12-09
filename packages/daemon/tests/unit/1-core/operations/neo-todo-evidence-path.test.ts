@@ -1,9 +1,10 @@
+import { todoWork, withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { getDataDir } from '../../../../src/lib/data-dir.ts';
 import { workerWritableRoots } from '../../../../src/lib/drivers/worker-sandbox.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { neoEvidencePathRefusal } from '../../../../src/lib/neo/core-todo-checks.ts';
 import { todoEvidenceFile } from '../../../../src/lib/work-locations.ts';
 import {
@@ -30,7 +31,7 @@ function setup(repository: string | null, seedPeer = true) {
   createCodingPackTables(db);
   const packs = createTodoCheckPacks(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo-a',
@@ -40,7 +41,7 @@ function setup(repository: string | null, seedPeer = true) {
     request: 'Ship it',
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run(repository, 'ask');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run(repository, 'ask');
   if (repository && seedPeer)
     store.addTodo(
       'repo-context',
@@ -88,7 +89,7 @@ function setup(repository: string | null, seedPeer = true) {
   );
   const add = operations.find((op) => op.name === 'neo.todo.add')!;
   const edit = operations.find((op) => op.name === 'neo.todo.edit')!;
-  const open = createNeoAskRecordOperations(
+  const open = createNeoMatterRecordOperations(
     store,
     new NeoTodoSessionRepository(db),
     controls,
@@ -99,7 +100,7 @@ function setup(repository: string | null, seedPeer = true) {
     () => null,
     async (todos) => [...todos],
     { gateway: gatewayFor(db), changed: () => {} }
-  ).find((op) => op.name === 'neo.ask.propose')!;
+  ).find((op) => op.name === 'neo.matter.propose')!;
   return {
     db,
     store,
@@ -109,10 +110,14 @@ function setup(repository: string | null, seedPeer = true) {
         reason?: string;
       },
     open: async (input: unknown) =>
-      (await open.execute(open.inputSchema.parse(input), owner)) as { ok: boolean },
+      (await open.execute(
+        open.inputSchema.parse(withTodoOperationWork('neo.matter.propose', input)),
+        owner
+      )) as { ok: boolean },
     add: async (params: Record<string, unknown>) =>
       (await add.execute(
         add.inputSchema.parse({
+          ...todoWork,
           plan: false,
           after: [],
           askId: 'ask',
@@ -176,7 +181,7 @@ describe('neo.todo.add evidence paths', () => {
     expect((await add({ path: join(getDataDir(), 'work', 'proof.md') })).ok).toBe(false);
   });
 
-  test('neo.ask.propose refuses a misplaced path before recording anything', async () => {
+  test('neo.matter.propose refuses a misplaced path before recording anything', async () => {
     const { db, open } = setup(null);
     const evidence = (params: Record<string, unknown>) => ({
       pack: 'core',
@@ -217,7 +222,7 @@ describe('neo.todo.add evidence paths', () => {
     const count = (table: string) =>
       (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
     expect(result.ok).toBe(false);
-    expect(count('neo_asks')).toBe(1);
+    expect(count('neo_matters')).toBe(1);
     expect(count('neo_todos')).toBe(0);
   });
 

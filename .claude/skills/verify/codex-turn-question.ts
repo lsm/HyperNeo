@@ -5,6 +5,8 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
+import { sessionEventSubmission } from '../../../packages/daemon/src/lib/external-events/session-event-delivery.ts';
+import { neoSessionQuestionNote } from '../../../packages/daemon/src/lib/neo/session-watch.ts';
 import {
   createNeoOperations,
   createNeoService,
@@ -124,7 +126,7 @@ try {
   };
   const onTodo = (ref: { adapter: string; id: string }, title: string) => {
     const askId = crypto.randomUUID();
-    store.openAsk({
+    store.openMatter({
       id: askId,
       sessionId: 'synthetic-neo',
       projectId: null,
@@ -144,6 +146,53 @@ try {
     store.updateTodo(todo, { state: 'doing', startedAt: Date.now() - 1 }, Date.now());
     return todo.id;
   };
+
+  const live = thread('codex-live');
+  const unlinked = thread('codex-unlinked');
+  await refresh();
+  const unlinkedQuestion = 'Where should the draft go?';
+  const progress = 'The draft is ready.';
+  await service.attention(
+    { kind: 'worker.report', subject: { type: 'session', id: 'synthetic-worker' }, since: Date.now(),
+      facts: { kind: 'done', text: progress } },
+    Date.now()
+  );
+  assert(!told().some((text) => text.includes(progress)), 'progress waits for a round');
+  await new Promise((done) => setTimeout(done, 10));
+  write(
+    unlinked.id,
+    started('unlinked') +
+      ask('pick_draft', unlinkedQuestion, ['Inbox', 'Archive']) +
+      completed('unlinked', 'Asked.')
+  );
+  assert.equal((await status(unlinked)).status, 'needs_you');
+  await refresh();
+  await refresh();
+  const notice = service.sessionNotices.find(({ ref }) => ref.id === unlinked.id);
+  assert(notice?.question);
+  const messageUuid = `neo-session-question:${notice.key}:${notice.at}`;
+  const { key, fingerprint } = sessionEventSubmission({
+    sessionId: 'synthetic-neo',
+    messageUuid,
+    text: neoSessionQuestionNote(notice),
+    mode: 'immediate',
+  });
+  const questionMessages = told().filter((text) => text.includes(unlinkedQuestion));
+  results.unlinked = { questionMessages, messageUuid, daemonPort: app.server.port };
+  assert.equal(questionMessages.length, 1, 'Neo is woken once for the session question');
+  assert(questionMessages[0].startsWith('# Neo attention round'));
+  assert(questionMessages[0].includes(progress), 'the question wakes Neo with held progress');
+  assert.match(questionMessages[0], /Options: Inbox; Archive/);
+  assert.match(questionMessages[0], /neo\.question\.ask \{kind:relay,session:/);
+  const jobs = app.db.getJobQueueRepo();
+  const round = jobs.listActiveByPayload('mailbox', { 'to.sessionId': 'synthetic-neo' })
+    .find((job) => String(job.payload.message.message.content).includes(unlinkedQuestion));
+  assert(round);
+  assert.deepEqual(
+    jobs.submissionReceipt(key, fingerprint),
+    { kind: 'enqueued', id: round.payload.id },
+    'the original notice identity resolves to the committed round'
+  );
 
   const ref = thread('codex-asks');
   const todoId = onTodo(ref, 'Codex asks');
@@ -187,14 +236,13 @@ try {
   assert.notEqual(retired.state, 'open', 'the card retires once Codex records the answer');
   results.retired = { status: after.status, card: retired.state, todo: store.getTodo(todoId)?.state };
 
-  const live = thread('codex-live');
   write(live.id, started('t3') + ask('call_live', 'Pick one', ['A', 'B']));
-  const running = await status(live);
-  results.midTurn = { status: running.status, turnQuestion: running.turnQuestion ?? null };
-  assert.equal(running.status, 'running', 'an async ask does not stop a running turn');
+  const running = await op('work.status', { ref: live });
+  results.midTurn = running;
+  assert.equal(running.reason, 'busy', 'without a live peer the open turn stays unconfirmed');
 
   results.verified = true;
-  console.log('PASS: Codex async question reaches Neo with text, options and id; card retires on the answer');
+  console.log('PASS: session question wakes one attention round with held progress and a receipt; linked question card retires on answer');
 } finally {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(results, null, 2));
   codex.close();

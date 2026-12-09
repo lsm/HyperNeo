@@ -9,7 +9,7 @@ import type { WorkRef } from '../drivers/types.ts';
 import { neoDerivedId } from './derived-id.ts';
 import type { NeoPack } from './pack-contract.ts';
 import { admitNeoTodoWait, planNeoTodoEdit, requireNeoHoldCardClear } from './todo-operations.ts';
-import { isNeoCardWait, isNeoFocusedWorker, isNeoTodoStalledCard } from './todo-state.ts';
+import { isNeoCardWait, isNeoFocusedWorker } from './todo-state.ts';
 
 type Turn = { id: string; at: number; message: string };
 export type NeoWorkerBlocker =
@@ -42,7 +42,7 @@ function readWorkerBlockerFacts(
   const todo = store.getTodo(id);
   return {
     todo,
-    ask: todo && store.getAsk(todo.askId),
+    ask: todo && store.getMatter(todo.askId),
     current: sessions.readRef(id),
     input: sessions.inputs.list(id).at(-1),
     nudge: sessions.readNudge(id),
@@ -118,26 +118,12 @@ export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as
       store: NeoAskTodoRepository,
       sessions: NeoTodoSessionRepository,
       { todo, key, patch }: { todo: NeoTodo; key: string; patch: NeoTodoPatch },
-      { cards, nudge }: BlockerFacts,
+      { nudge }: BlockerFacts,
       blocker: NeoWorkerBlocker,
       dispatchId: string,
       turn: Turn,
       now: number
     ) => {
-      if (blocker.kind === 'needs-human') {
-        for (const question of cards)
-          if (
-            question.todoId === todo.id &&
-            question.state === 'open' &&
-            isNeoTodoStalledCard(question.text)
-          )
-            store.retireQuestion(
-              question,
-              'its worker reported a blocker for Neo to triage',
-              null,
-              now
-            );
-      }
       const result = store.updateTodo(
         todo,
         {

@@ -21,6 +21,8 @@ Screenshots: `evidence/schedules-{neo,session}-{1280,390}.png` and
 `evidence/schedules-space.png`; assertions and
 observed text: `evidence/schedule-web.json`. Inspect screenshots as well.
 
-The strip refreshes every 30s while visible, on window focus and explicit refresh,
-and after controls. No GUI, model,
+The strip refreshes on window focus, explicit refresh and after controls. It uses
+a 30s timer while visible when the daemon does not advertise schedule marks.
+See [Web schedules update on activity marks](web-schedule-activity.md) for the
+current Neo Work tab and session panel. No GUI, model,
 provider, real data or GitHub is used. Stop the daemon/mock with `stop.sh`.

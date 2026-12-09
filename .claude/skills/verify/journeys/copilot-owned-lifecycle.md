@@ -34,9 +34,15 @@ preparation refusal. Run it serially with the worker and discovery tests using t
 daemon Vitest runner. No real Copilot, account session, credentials, provider or
 unattended GUI is used. This is protocol/operation proof with synthetic data.
 
-The accepted runtime is exactly CLI 1.0.105, matching installed SDK 1.0.28 package
-metadata; the fixture impersonates that version. A real pair has not been run in
-this slice. Other versions fail before creating a session. Models require an exact
+The bundled runtime is CLI 1.0.112, matching SDK 1.0.34 package metadata. The
+default fixture reads and impersonates that version. The `protocol-four` mode
+refuses an unsupported version before startup and returns a version diagnostic
+when the probe fails or exceeds its share of the startup budget. It then starts
+a CLI 1.0.114 peer, resumes its completed session with the original effort
+for a follow-up, and stops it. A plain reply command completes only after the
+permission callback approves it once. A chained command remains pending.
+Use the attended Copilot CLI questions journey
+to check a real installed runtime. Models require an exact
 runtime catalog ID; no default/effort is inferred. Preparation packs, strict steering, history and owned find overlay remain unwired.
 Terminal resume and send/queue are covered by copilot-owned-input-delivery.md.
 The runtime exposes the shell and ask-user tools. Shell permissions stay pending

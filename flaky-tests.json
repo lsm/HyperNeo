@@ -55,6 +55,14 @@
       "namePattern": "worker compaction keeps queued inputs",
       "reason": "The worker intermittently misses the 40s idle wait after its first turn on CI; it passes repeatedly on rerun.",
       "addedAt": "2026-11-29"
+    },
+    {
+      "id": "daemon-online-daemon-compaction-idle",
+      "suite": "daemon-online",
+      "path": "packages/daemon/tests/online/convo/sdk-auto-compaction.test.ts",
+      "namePattern": "daemon compaction keeps queued inputs",
+      "reason": "Same idle-wait timing as the worker case: CI run 47823480595 failed with \"Missing manual boundary or queued input\" after ~43s and passed on rerun of the same head.",
+      "addedAt": "2026-12-07"
     }
   ]
 }

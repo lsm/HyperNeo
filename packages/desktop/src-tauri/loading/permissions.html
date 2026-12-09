@@ -3,21 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Desktop permissions</title>
+  <title>Set up desktop control</title>
   <style>
     body { margin: 0; background: #fff; color: #111; font: 15px -apple-system, sans-serif; }
-    main { max-width: 480px; margin: 60px auto; padding: 0 28px; }
+    main { max-width: 500px; margin: 28px auto; padding: 0 28px; }
     h1 { font-size: 25px; margin-bottom: 12px; }
     p { color: #555; line-height: 1.5; }
-    section { border-top: 1px solid #ddd; padding: 18px 0; }
-    h2 { font-size: 16px; margin: 0 0 6px; }
-    section p { margin: 0 0 12px; }
+    ol { padding-left: 25px; }
+    li { border-top: 1px solid #ddd; padding: 10px 0; }
+    li strong { display: block; margin-bottom: 5px; }
+    li span { font-weight: 600; }
     button { border: 1px solid #555; border-radius: 7px; padding: 8px 12px; background: #eee; color: #111; cursor: pointer; }
     button:hover { background: #ddd; }
+    button:disabled { opacity: .65; cursor: default; }
     @media (prefers-color-scheme: dark) {
       body { background: #111; color: #f5f5f5; }
       p { color: #bbb; }
-      section { border-color: #333; }
+      li { border-color: #333; }
       button { background: #292929; color: white; }
       button:hover { background: #393939; }
     }
@@ -28,17 +30,36 @@
 <body>
   <main>
     <h1>Set up desktop control</h1>
-    <p>Allow these permissions in System Settings so workers can see and control your screen when you enable desktop control.</p>
-    <section id="accessibility-step" hidden>
-      <h2>Step 1 of 2 · Accessibility</h2>
-      <p>Turn on HyperNeo in Accessibility.</p>
-      <button id="open-accessibility" type="button">Open Accessibility settings</button>
-    </section>
-    <section id="screen-recording-step" hidden>
-      <h2>Step 2 of 2 · Screen Recording</h2>
-      <p>Turn on HyperNeo in Screen Recording. If macOS asks you to quit and reopen, follow its instructions.</p>
-      <button id="open-screen-recording" type="button">Open Screen Recording settings</button>
-    </section>
+    <p>Allow HyperNeo to see and control your screen when you enable desktop control. Locked Use is optional and lets workers continue while your Mac is locked.</p>
+    <ol>
+      <li data-permission="accessibility">
+        <strong>Accessibility for HyperNeo</strong>
+        <span role="status" hidden>✓ Complete</span>
+        <button id="open-accessibility" type="button" disabled>Open Accessibility settings</button>
+      </li>
+      <li data-permission="screenRecording">
+        <strong>Screen Recording for HyperNeo</strong>
+        <span role="status" hidden>✓ Complete</span>
+        <button id="open-screen-recording" type="button" disabled>Open Screen Recording settings</button>
+        <small hidden>If macOS asks you to quit and reopen, follow its instructions.</small>
+      </li>
+      <li data-permission="installed">
+        <strong>Install the Locked Use unlock plugin</strong>
+        <span role="status" hidden>✓ Complete</span>
+        <button id="install-locked-use" type="button" disabled>Install with admin password</button>
+      </li>
+      <li data-permission="guardianAccessibility">
+        <strong>Accessibility for HyperNeo Locked Use</strong>
+        <span role="status" hidden>✓ Complete</span>
+        <button id="open-guardian-accessibility" type="button" disabled>Open Accessibility settings</button>
+      </li>
+      <li data-permission="guardianInputMonitoring">
+        <strong>Input Monitoring for HyperNeo Locked Use</strong>
+        <span role="status" hidden>✓ Complete</span>
+        <button id="open-guardian-input-monitoring" type="button" disabled>Open Input Monitoring settings</button>
+      </li>
+    </ol>
+    <button id="finish-setup" type="button" disabled>Skip Locked Use</button>
     <p id="message" role="status">Checking permissions…</p>
   </main>
 </body>

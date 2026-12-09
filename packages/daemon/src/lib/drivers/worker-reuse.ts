@@ -3,7 +3,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { WorkRef, WorkSummary } from './types.ts';
 
 export interface WorkerReuseFacts {
-  sameAskAt: number | null;
+  sameMatterAt: number | null;
   settledAt: number | null;
 }
 
@@ -46,24 +46,24 @@ export function chooseReusableWorker(
     )
     .toSorted(
       (a, b) =>
-        (b.sameAskAt ?? Number.MIN_SAFE_INTEGER) - (a.sameAskAt ?? Number.MIN_SAFE_INTEGER) ||
+        (b.sameMatterAt ?? Number.MIN_SAFE_INTEGER) - (a.sameMatterAt ?? Number.MIN_SAFE_INTEGER) ||
         (a.settledAt ?? Number.MAX_SAFE_INTEGER) - (b.settledAt ?? Number.MAX_SAFE_INTEGER)
     )[0];
 }
 
 function decideReuse(
   candidates: readonly WorkerReuseCandidate[],
-  sameAskCandidates: readonly WorkerReuseCandidate[],
+  sameMatterCandidates: readonly WorkerReuseCandidate[],
   request: ReuseRequest,
-  sameAsk: readonly string[],
+  sameMatter: readonly string[],
   busyRole: WorkerReuseCandidate | null
 ): ReuseDecision {
   if (busyRole) return { action: 'wait', candidate: busyRole, role: true };
   const candidate = chooseReusableWorker(candidates, request);
   if (candidate) return { action: 'send', candidate };
-  const busy = sameAskCandidates.find(
+  const busy = sameMatterCandidates.find(
     ({ work, free }) =>
-      sameAsk.includes(work.ref.id) &&
+      sameMatter.includes(work.ref.id) &&
       work.ref.adapter === request.adapter &&
       !work.ref.daemon &&
       work.place.folder === request.folder &&
@@ -79,17 +79,17 @@ function decideReuse(
 }
 
 export const reuseWorkerDecision = (superpipe({})('work-start-reuse-decision') as PipelineAPI)
-  .input(['candidates', 'sameAskCandidates', 'request', 'sameAsk', 'busyRole'])
+  .input(['candidates', 'sameMatterCandidates', 'request', 'sameMatter', 'busyRole'])
   .pipe(
     decideReuse,
-    ['candidates', 'sameAskCandidates', 'request', 'sameAsk', 'busyRole'],
+    ['candidates', 'sameMatterCandidates', 'request', 'sameMatter', 'busyRole'],
     'decision'
   )
   .end('decision') as (
   candidates: readonly WorkerReuseCandidate[],
-  sameAskCandidates: readonly WorkerReuseCandidate[],
+  sameMatterCandidates: readonly WorkerReuseCandidate[],
   request: ReuseRequest,
-  sameAsk: readonly string[],
+  sameMatter: readonly string[],
   busyRole: WorkerReuseCandidate | null
 ) => ReuseDecision;
 export function matchingPreparation(

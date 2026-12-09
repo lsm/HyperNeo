@@ -60,7 +60,7 @@ try {
   assert.deepEqual(coding, [{ scope: 'global', value: '\"per_task\"' }, { scope: 'repo', value: '\"per_pr\"' }]);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({ id: 'synthetic-ask', projectId: 'synthetic-project', sessionId: 'synthetic-neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+  store.openMatter({ id: 'synthetic-ask', projectId: 'synthetic-project', sessionId: 'synthetic-neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
   const todo = store.addTodo('synthetic-todo', 'synthetic-ask', { title: 'Work', instruction: 'Synthetic', named: null, check: { pack: 'coding', kind: 'pr_merged', params: {} }, doneWhen: 'Done' }, 2, 'github.com/synthetic/sessions');
   const target = { verb: 'start' as const, adapter: 'hyperneo', name: 'backend' };
   sessions.create(todo.id, target);

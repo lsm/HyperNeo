@@ -35,6 +35,8 @@ async function persist(input: Input, deps: Dependencies) {
   return result.ok ? { value: result } : { reason: result };
 }
 async function apply(input: Input, saved: Saved, deps: Dependencies): Promise<Result> {
+  if (saved.application)
+    return { ok: true, changed: saved.changed, application: saved.application };
   const application = (await deps.getLiveSession(input.sessionId)?.applyToolChoice(input.key)) ?? {
     application: 'next_query' as const,
   };

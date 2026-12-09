@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import type { SimpleGit } from 'simple-git';
 import { z } from 'zod';
+import { workerWorkEnvironment } from '../work-locations.ts';
 
 const TS_CONFIG = 'trader/web/tsconfig.node.json';
 const TS_PACKAGE = 'trader/web/package.json';
@@ -36,7 +37,13 @@ export async function fetchVerificationTips(git: SimpleGit, remote: string, tips
   ]);
 }
 
-export function generatedWorktreePaths(status: string, hasTsProject: boolean): string[] | null {
+const CLAUDE_SETTINGS = '.claude/settings.local.json';
+
+export function generatedWorktreePaths(
+  status: string,
+  hasTsProject: boolean,
+  exclusive = false
+): string[] | null {
   const paths: string[] = [];
   for (const entry of status.split('\0').filter(Boolean)) {
     const path = entry.slice(3);
@@ -47,7 +54,9 @@ export function generatedWorktreePaths(status: string, hasTsProject: boolean): s
       parts.some(
         (part) => !part || part === '.' || part === '..' || part.toLowerCase() === '.git'
       ) ||
-      (parts.at(-1) !== '.DS_Store' && !(path === TS_BUILD_INFO && hasTsProject))
+      (parts.at(-1) !== '.DS_Store' &&
+        !(path === TS_BUILD_INFO && hasTsProject) &&
+        !(exclusive && path === CLAUDE_SETTINGS))
     )
       return null;
     paths.push(path);
@@ -67,8 +76,45 @@ export function hasExactSquashContent(
   );
 }
 
-export async function readGeneratedPaths(git: SimpleGit, directory: string, status: string) {
-  const paths = generatedWorktreePaths(status, true);
+function isFinderMetadata(bytes: Buffer): boolean {
+  if (bytes.length < 36 || bytes.readUInt32BE(0) !== 1 || bytes.toString('latin1', 4, 8) !== 'Bud1')
+    return false;
+  const offset = bytes.readUInt32BE(8);
+  const end = offset + 4 + bytes.readUInt32BE(12);
+  if (
+    offset < 32 ||
+    offset % 32 ||
+    offset !== bytes.readUInt32BE(16) ||
+    end > bytes.length ||
+    end < offset + 16
+  )
+    return false;
+  const count = bytes.readUInt32BE(offset + 4);
+  const table = offset + 12 + Math.ceil(count / 256) * 1024;
+  if (!count || table + 4 > end) return false;
+  const entries = bytes.readUInt32BE(table);
+  for (let cursor = table + 4, index = 0; index < entries && cursor < end; index++) {
+    const length = bytes[cursor++];
+    if (cursor + length + 4 > end) return false;
+    if (bytes.toString('latin1', cursor, cursor + length) === 'DSDB') {
+      const id = bytes.readUInt32BE(cursor + length);
+      if (!id || id >= count) return false;
+      const address = bytes.readUInt32BE(offset + 12 + id * 4);
+      const block = (address & 0xffffffe0) >>> 0;
+      return block >= 32 && (address & 31) >= 5 && block + 4 + 2 ** (address & 31) <= bytes.length;
+    }
+    cursor += length + 4;
+  }
+  return false;
+}
+
+export async function readGeneratedPaths(
+  git: SimpleGit,
+  directory: string,
+  status: string,
+  exclusive = false
+) {
+  const paths = generatedWorktreePaths(status, !exclusive, exclusive);
   if (!paths?.length) return paths;
   if (paths.includes(TS_BUILD_INFO)) {
     const files = await git.raw(['ls-tree', 'HEAD', '--', TS_CONFIG, TS_PACKAGE]);
@@ -90,15 +136,27 @@ export async function readGeneratedPaths(git: SimpleGit, directory: string, stat
       )
         return null;
     }
+    if (exclusive) {
+      if (lstatSync(absolute).size > 2 * 1024 * 1024) return null;
+      const bytes = readFileSync(absolute);
+      const generated =
+        path === CLAUDE_SETTINGS
+          ? isDeepStrictEqual(JSON.parse(bytes.toString('utf8')), {
+              env: workerWorkEnvironment(directory),
+            })
+          : isFinderMetadata(bytes);
+      if (!generated) return null;
+    }
   }
   return paths;
 }
 
-export async function canRemoveExpandedWorktree(
+export async function readExpandedWorktreeHistory(
   git: SimpleGit,
   directory: string,
   own: string,
-  head: string
+  head: string,
+  includeRefs = false
 ) {
   const files = ['HEAD', 'ORIG_HEAD', 'COMMIT_EDITMSG', 'commondir', 'gitdir', 'index'];
   if (
@@ -108,7 +166,7 @@ export async function canRemoveExpandedWorktree(
         : !['logs', 'refs'].includes(entry.name) || !entry.isDirectory()
     )
   )
-    return false;
+    return null;
   const editMessage = join(own, 'COMMIT_EDITMSG');
   if (existsSync(editMessage)) {
     const commit = await git.raw(['cat-file', 'commit', head]);
@@ -117,56 +175,108 @@ export async function canRemoveExpandedWorktree(
       messageAt < 0 ||
       !readFileSync(editMessage).equals(Buffer.from(commit.slice(messageAt + 2)))
     )
-      return false;
+      return null;
   }
-  const refs = join(own, 'refs');
-  if (
-    existsSync(refs) &&
-    readdirSync(refs, { recursive: true, withFileTypes: true }).some(
-      (entry) => !entry.isDirectory()
-    )
-  )
-    return false;
-  const logs = join(own, 'logs');
-  if (
-    existsSync(logs) &&
-    readdirSync(logs, { withFileTypes: true }).some(
-      (entry) => entry.name !== 'HEAD' || !entry.isFile()
-    )
-  )
-    return false;
   const device = lstatSync(directory).dev;
   for (const pending = [directory]; pending.length; ) {
     const parent = pending.pop()!;
     for (const entry of readdirSync(parent, { withFileTypes: true })) {
       const path = join(parent, entry.name);
-      if (entry.name.toLowerCase() === '.git' && parent !== directory) return false;
+      if (entry.name.toLowerCase() === '.git' && parent !== directory) return null;
       if (entry.isDirectory()) {
-        if (lstatSync(path).dev !== device) return false;
+        if (lstatSync(path).dev !== device || (includeRefs && !readdirSync(path).length))
+          return null;
         pending.push(path);
-      } else if (!entry.isFile() && !entry.isSymbolicLink()) return false;
+      } else if (!entry.isFile() && !entry.isSymbolicLink()) return null;
     }
   }
   const paths = await git.raw(['ls-files', '-v', '-z']);
-  if (paths.split('\0').some((entry) => entry && !entry.startsWith('H '))) return false;
-  const reflog = join(own, 'logs', 'HEAD');
-  const original = join(own, 'ORIG_HEAD');
+  if (paths.split('\0').some((entry) => entry && !entry.startsWith('H '))) return null;
   const history = new Set([head]);
-  if (existsSync(reflog))
-    for (const entry of readFileSync(reflog, 'utf8').trimEnd().split('\n')) {
-      const [before, after] = entry.split(' ');
-      if (!oid.safeParse(before).success || !oid.safeParse(after).success) return false;
-      if (before !== '0'.repeat(40)) history.add(before);
-      history.add(after);
+  for (const area of ['refs', 'logs'] as const) {
+    const root = join(own, area);
+    if (!existsSync(root)) continue;
+    const files = readdirSync(root, {
+      recursive: includeRefs || area === 'refs',
+      withFileTypes: true,
+    });
+    for (const entry of files) {
+      if (entry.isDirectory() && (includeRefs || area === 'refs')) continue;
+      if (
+        !entry.isFile() ||
+        entry.name.endsWith('.lock') ||
+        (!includeRefs && (area === 'refs' || entry.name !== 'HEAD'))
+      )
+        return null;
+      const text = readFileSync(join(entry.parentPath, entry.name), 'utf8').trimEnd();
+      const commits =
+        area === 'refs' ? (oid.safeParse(text).success ? [text] : null) : reflogCommits(text);
+      if (!commits) return null;
+      for (const commit of commits) history.add(commit);
     }
+  }
+  const original = join(own, 'ORIG_HEAD');
   if (existsSync(original)) {
     const commit = readFileSync(original, 'utf8').trim();
-    if (!oid.safeParse(commit).success) return false;
+    if (!oid.safeParse(commit).success) return null;
     history.add(commit);
   }
-  return !(
-    await git.raw(['rev-list', '--max-count=1', ...history, '--not', '--branches', '--tags'])
-  ).trim();
+  return history;
+}
+
+function reflogCommits(text: string): string[] | null {
+  if (!text) return [];
+  const entries = text.split('\n').map((line) => line.split(' ', 2));
+  if (
+    entries.some(
+      (entry) => entry.length !== 2 || entry.some((commit) => !oid.safeParse(commit).success)
+    )
+  )
+    return null;
+  return entries.flat().filter((commit) => commit !== '0'.repeat(40));
+}
+
+export async function readWorkerBranchHistory(
+  git: SimpleGit,
+  common: string,
+  branch: string,
+  checkout?: string
+) {
+  const [ref, tip, worktree, symbolic] = (
+    await git.raw([
+      'for-each-ref',
+      '--format=%(refname)%09%(objectname)%09%(worktreepath)%09%(symref)',
+      branch,
+    ])
+  )
+    .trimEnd()
+    .split('\t');
+  if (ref !== branch || symbolic || (worktree && worktree !== checkout)) return undefined;
+  const logPath = join(common, 'logs', branch);
+  const log = lstatSync(logPath, { throwIfNoEntry: false });
+  const commits = !log
+    ? []
+    : log.isFile() && realpathSync(logPath) === logPath
+      ? reflogCommits(readFileSync(logPath, 'utf8').trimEnd())
+      : null;
+  if (!commits || !oid.safeParse(tip).success)
+    throw new Error('Could not read the worker branch history.');
+  return { tip, commits: new Set([tip, ...commits]) };
+}
+
+export async function canRemoveExpandedWorktree(
+  git: SimpleGit,
+  directory: string,
+  own: string,
+  head: string
+) {
+  const history = await readExpandedWorktreeHistory(git, directory, own, head);
+  return (
+    history !== null &&
+    !(
+      await git.raw(['rev-list', '--max-count=1', ...history, '--not', '--branches', '--tags'])
+    ).trim()
+  );
 }
 
 export async function headMatchesLandedSquash(git: SimpleGit, directory: string, head: string) {

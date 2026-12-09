@@ -136,7 +136,10 @@ Today `readActiveCodexTurn` returns `null` both for no open turn and for a
 failed read. That becomes the explicit `unknown`, which never falls back to
 raw recency. For a thread whose rollout is not `closed`, the first match wins:
 
-1. Rollout `unknown`: `busy`.
+1. Rollout `unknown`: a fresh live fact settled by a resume with no
+   reconciliation pending decides (`needs_you` if waiting, `running` if
+   active, `done` if idle). Otherwise `busy`. A missing or unreadable rollout
+   then cannot hold a thread at `busy` once the observer settles it.
 2. `T` is a fresh terminal turn: `done`.
 3. Fresh live fact for `T`, waiting, settled by a resume with no
    reconciliation pending: `needs_you`.
@@ -191,7 +194,8 @@ guaranteed notice. The direct read decides.
 On a `needs_you` read, `waitingFor` is the newest recorded prompt for `T`, or
 "Codex is waiting for you in the app.", cut to 200 characters after it is
 built. Prompts are recorded only for the thread's current attach generation,
-after its resume response and while no detach is pending.
+from the moment its resume is sent (a replay can share a socket read with the
+response) and while no detach is pending.
 `serverRequest/resolved` removes the matching request id. A detach, a new
 attach or a socket drop clears them all. The generic text shows until replay
 refills them. Prompts without a turn id never count.

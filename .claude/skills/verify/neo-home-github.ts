@@ -56,7 +56,8 @@ await writeFile(`${run}/home/.gitconfig`, '[user]\n name = Verify Neo\n email = 
 const sessionId = (await rpc('neo.open')).sessionId;
 const askId = crypto.randomUUID();
 const db = new Database(`${run}/data/daemon.db`);
-db.query("INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic GitHub home','Review a private home remote','open',?,?)").run(askId, sessionId, Date.now(), Date.now());
+db.exec('PRAGMA busy_timeout = 10000');
+db.query("INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic GitHub home','Review a private home remote','open',?,?)").run(askId, sessionId, Date.now(), Date.now());
 db.close();
 await rpc('neo.home.init');
 await git('config', 'core.hooksPath', '.git/hooks');
@@ -82,6 +83,10 @@ assert.equal(proposed.status, 'proposed');
 const questionId = proposed.questionId;
 evidence.question = await rpc('neo.question.get', { questionId });
 assert.deepEqual((await rpc('neo.snapshot')).todoAsks.flatMap((ask: { questions: { id: string; options: string[] }[] }) => ask.questions).find((q: { id: string }) => q.id === questionId)?.options, ['Create private repo', 'Keep local']);
+if (phase === 'web') {
+  console.log('READY: run neo-home-github-web.mjs for the open card.');
+  process.exit(0);
+}
 evidence.missing = await rpc('neo.home.github', { questionId: 'unknown' });
 evidence.open = await rpc('neo.home.github', { questionId });
 assert.equal((evidence.missing as {ok:boolean}).ok, false);
@@ -100,7 +105,15 @@ if (phase === 'decline') {
   console.log('PASS: Keep local stays local and the once-only proposal is not re-asked.');
   process.exit(0);
 }
-if (phase === 'chat') await rpc('neo.message.send', { sessionId, requestId: crypto.randomUUID(), content: 'A', replyTo: { kind: 'question', id: questionId } });
+if (phase === 'chat') {
+  evidence.chat = await rpc('neo.message.send', { sessionId, requestId: crypto.randomUUID(), content: 'Create private repo', replyTo: { kind: 'question', id: questionId } });
+  const read = await rpc('neo.question.get', { questionId });
+  assert.equal(read.question.state, 'open');
+  assert.equal((await rpc('neo.home.github', { questionId })).ok, false);
+  assert(!(await calls()).includes('repo create'));
+  evidence.afterChat = read;
+  await rpc('neo.question.answer', { questionId, answer: 'Create private repo' });
+}
 else if (phase === 'legacy') {
   const legacy = new Database(`${run}/data/daemon.db`);
   legacy.query("UPDATE neo_questions SET kind='yesno', options=NULL, no_label='Keep local', yes_label='Create private repo' WHERE id=?").run(questionId);
@@ -135,4 +148,4 @@ assert.equal(evidence.origin, `${run}/bin/../remote.git`);
 assert.equal(evidence.upstream, evidence.head);
 assert.equal(evidence.status, '');
 assert.equal(String(evidence.calls).split('\n').filter((s) => s.startsWith('repo create ')).length, 1);
-console.log(`PASS: real RPC refuses missing/open consent, accepts the human's ${phase === 'chat' ? 'chat letter A' : 'Create private repo button'}, calls private creation once and pushes only to the synthetic bare remote.`);
+console.log('PASS: real RPC requires the Create private repo button, calls private creation once and pushes only to the synthetic bare remote.');

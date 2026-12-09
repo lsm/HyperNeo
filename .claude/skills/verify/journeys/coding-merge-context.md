@@ -21,8 +21,8 @@ not provider consumption or native UI rendering.
 
 The event mode seeds the same preferences in the isolated database, records a
 real durable changes-requested transition, restarts the daemon, and runs the
-production coding-pack sweep. Exactly one owner mailbox input must contain the
-facts. Repeated sweeps must preserve existing acknowledgement/deduplication.
+production coding-pack sweep. Exactly one durable input to the PR owner must
+contain the facts. Repeated sweeps must preserve the same input.
 An aged owned PR then escalates to Neo; its real mailbox input must contain the
 same data. Keep pr-event-restart.json and run-status.json. No model, provider,
 live database, port 8399 or external service is used. Both helpers remove their

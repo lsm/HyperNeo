@@ -146,7 +146,7 @@ test('direct and queue-driven starts share one naming lane for a default place',
   try {
     historicalAsk(world.store, 'fixture-neo', 'Synthetic matter');
     await world.open();
-    const askId = world.store.listOpenAsks()[0]!.id;
+    const askId = world.store.listOpenMatters()[0]!.id;
     const add = (id: string, title: string) => {
       const todo = world.store.addTodo(
         id,
@@ -248,7 +248,7 @@ test.each([undefined, 'Codex remote 7'])(
     try {
       historicalAsk(world.store, 'fixture-neo', 'Synthetic matter');
       await world.open();
-      const askId = world.store.listOpenAsks()[0]!.id;
+      const askId = world.store.listOpenMatters()[0]!.id;
       const result = await world.invoke('neo.todo.add', {
         askId,
         ...world.draft('Forwarded task'),

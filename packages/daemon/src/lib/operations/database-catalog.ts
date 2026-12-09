@@ -11,7 +11,9 @@ import { createArtifactReferenceResolve } from '../artifacts/resolve-operation.t
 import { createBuildOperation } from '../system/build-operation.ts';
 import { daemonPairingLimiter } from '../pairing/pairing-limiter.ts';
 import { daemonPairWaits } from '../pairing/pair-waits.ts';
+import { createBrowserJoinOperations } from '../pairing/browser-join-operations.ts';
 import { createDevicePairingOperations } from '../pairing/pairing-operations.ts';
+import { createDeviceRenameOperation } from '../pairing/device-rename.ts';
 import { createHumanDeviceResetOperation } from '../pairing/human-device-reset.ts';
 import { announceDeviceRevoked } from '../pairing/upgrade-auth.ts';
 import { DevicePairingRepository } from '../../storage/repositories/device-pairing-repository.ts';
@@ -31,6 +33,7 @@ import { listSessionMessages } from '../session/space-session-reads.ts';
 import { createMessageStatusOperation } from '../messaging/message-status.ts';
 import { MAILBOX_LANE } from '../mailbox/enqueue.ts';
 import { MESSAGE_DELIVERY } from '../job-queue-constants.ts';
+import { desktopClipboardReads } from '../../storage/repositories/desktop-clipboard-worker.ts';
 
 type DefaultOperations = (db: Database) => readonly OperationDefinition[];
 
@@ -58,6 +61,7 @@ export function createDatabaseOperationCatalog(
   overrides: Partial<MessagingOperationDependencies> = {},
   extra: readonly OperationDefinition[] = []
 ) {
+  const pairingDb = () => db.getDatabase();
   const explicit = new Set(extra.map((operation) => operation.name));
   const contributed = [...defaultOperations.values()]
     .flatMap((build) => build(db))
@@ -66,6 +70,8 @@ export function createDatabaseOperationCatalog(
     jobQueue,
     {
       sessionStatus: (sessionId) => readSessionField(db, 'status', sessionId),
+      clipboardEvidence: (worker, recipient) =>
+        db.gateway.call(desktopClipboardReads, 'evidence', worker, recipient),
       isNeo: (sessionId) =>
         new NeoRepository(db.getDatabase()).getBindingBySession(sessionId)?.kind === 'neo',
       inNeoProject: (sessionId) =>
@@ -100,13 +106,15 @@ export function createDatabaseOperationCatalog(
       createLiveFileRead(() => db.getDatabase()),
       createArtifactReferenceResolve(() => db.getDatabase()),
       createBuildOperation(() => db.getDatabase().prepare('SELECT 1').get()),
+      ...createBrowserJoinOperations(db.gateway),
       ...createDevicePairingOperations({
-        repo: () => new DevicePairingRepository(db.getDatabase()),
+        repo: () => new DevicePairingRepository(pairingDb()),
         limiter: daemonPairingLimiter,
         now: Date.now,
         revoked: announceDeviceRevoked,
         waits: daemonPairWaits,
       }),
+      createDeviceRenameOperation(pairingDb),
       createHumanDeviceResetOperation(() => db.getDatabase()),
       createConnectionList(() => db.getDatabase()),
       ...[createGoogleConnectionOperations, createMicrosoftConnectionOperations].flatMap((create) =>

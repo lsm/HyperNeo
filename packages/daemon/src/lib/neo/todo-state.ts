@@ -16,18 +16,13 @@ export const NEO_TODO_FAILURE_NEXT = 'Ask the human how to go on, or take anothe
 export interface TodoStateFacts {
   todo: NeoTodo;
   order: readonly Pick<NeoTodo, 'id' | 'state' | 'startedAt'>[];
-  askOpen: boolean;
+  matterOpen: boolean;
   cardOpen: boolean;
   dispatched: boolean;
   live: string | null;
   change: NeoTodoPatch;
   judgement: NeoTodoJudgement;
 }
-
-export const NEO_TODO_STALLED_CARD_TAIL =
-  ' has nobody working on it, and HyperNeo cannot restart it on its own. Where should it continue, or should it close?';
-
-export const isNeoTodoStalledCard = (text: string) => text.endsWith(NEO_TODO_STALLED_CARD_TAIL);
 
 export function isNeoFocusedWorker(ask: Pick<NeoAsk, 'focusedSession'>, ref: WorkRef): boolean {
   const focused = ask.focusedSession;
@@ -108,7 +103,7 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
   const { todo, judgement, change } = facts;
   if (todo.state === 'removed') return { patch: {}, startNext: null };
   let patch = { ...change };
-  if (!facts.askOpen && ['todo', 'doing', 'blocked'].includes(todo.state))
+  if (!facts.matterOpen && ['todo', 'doing', 'blocked'].includes(todo.state))
     patch = { ...patch, state: 'removed', finishedAt: now };
   const held =
     (todo.blockedBy === 'held' || (todo.blockedBy === 'waiting' && !isNeoCardWait(todo))) &&
@@ -169,7 +164,7 @@ export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDe
       Object.entries(patch).filter(([key, value]) => value !== todo[key as keyof NeoTodo])
     ) as NeoTodoPatch;
   const next =
-    facts.askOpen && state === 'done'
+    facts.matterOpen && state === 'done'
       ? facts.order.find((row) => row.id !== todo.id && !['done', 'removed'].includes(row.state))
       : null;
   return {

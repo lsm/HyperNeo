@@ -51,7 +51,9 @@ function setup() {
   const audited: string[] = [];
   const auditLog = new McpAuditLogRepository(db);
   const goals = new SessionGoalRepository(db);
-  const scheduler = new SessionScheduler(db, new JobQueueRepository(db));
+  const jobs = new JobQueueRepository(db);
+  const store = new NeoAskTodoRepository(db);
+  const scheduler = new SessionScheduler(db, jobs);
   const canReturn = (sessionId: string) => sessionId.startsWith('goal-session-');
   const parentProblem = async (sessionId: string) =>
     canReturn(sessionId) || sessionId === 'moved'
@@ -65,8 +67,8 @@ function setup() {
   const statusChanges: string[] = [];
   const ops = createSessionGoalOperations({
     goals,
-    askLink: new NeoGoalAskLink(new NeoAskTodoRepository(db)),
-    statusChanged: (goal) => statusChanges.push(goal.status),
+    cardSync: { store, jobs, db, changed: (goal) => statusChanges.push(goal.status) },
+    askLink: new NeoGoalAskLink(store),
     sessionExists: (sessionId) => sessions.includes(sessionId),
     parentProblem,
     canReturn,
@@ -111,8 +113,8 @@ function setup() {
 }
 
 describe('goal creation from an ask', () => {
-  const openAsk = (db: Database, id: string, sessionId = 'neo:root') =>
-    new NeoAskTodoRepository(db).openAsk({
+  const openMatter = (db: Database, id: string, sessionId = 'neo:root') =>
+    new NeoAskTodoRepository(db).openMatter({
       id,
       projectId: null,
       sessionId,
@@ -126,10 +128,10 @@ describe('goal creation from an ask', () => {
   test.each([false, true])('links the ask to the goal (own session: %s)', async (ownSession) => {
     const { db, call } = setup();
     try {
-      openAsk(db, 'ask');
+      openMatter(db, 'ask');
       const created = await call('goal.session.create', { ...draft, askId: 'ask', ownSession });
       expect(created.accepted).toBe(true);
-      expect(new NeoAskTodoRepository(db).getAsk('ask')?.goalId).toBe(created.goal.id);
+      expect(new NeoAskTodoRepository(db).getMatter('ask')?.goalId).toBe(created.goal.id);
     } finally {
       db.close();
     }
@@ -144,17 +146,17 @@ describe('goal creation from an ask', () => {
     const { db, call } = setup();
     try {
       const asks = new NeoAskTodoRepository(db);
-      if (kind !== 'missing') openAsk(db, 'ask', kind === 'foreign' ? 'neo:other' : 'neo:root');
-      if (kind === 'settled') asks.settleAsk(asks.getAsk('ask')!, 'done', 'Closed', 2);
+      if (kind !== 'missing') openMatter(db, 'ask', kind === 'foreign' ? 'neo:other' : 'neo:root');
+      if (kind === 'settled') asks.settleMatter(asks.getMatter('ask')!, 'done', 'Closed', 2);
       if (kind === 'taken') await call('goal.session.create', { ...draft, askId: 'ask' });
       const before = (await call('goal.session.list', {})).goals.length;
-      const linked = asks.getAsk('ask')?.goalId;
+      const linked = asks.getMatter('ask')?.goalId;
       expect(await call('goal.session.create', { ...draft, askId: 'ask' })).toEqual({
         accepted: false,
         reason: expect.stringContaining(reason),
       });
       expect((await call('goal.session.list', {})).goals).toHaveLength(before);
-      expect(asks.getAsk('ask')?.goalId).toBe(linked);
+      expect(asks.getMatter('ask')?.goalId).toBe(linked);
     } finally {
       db.close();
     }
@@ -164,9 +166,9 @@ describe('goal creation from an ask', () => {
     const f = setup();
     try {
       const asks = new NeoAskTodoRepository(f.db);
-      openAsk(f.db, 'ask');
+      openMatter(f.db, 'ask');
       f.started.push = (...args) => {
-        asks.settleAsk(asks.getAsk('ask')!, 'done', 'Closed', 2);
+        asks.settleMatter(asks.getMatter('ask')!, 'done', 'Closed', 2);
         return Array.prototype.push.apply(f.started, args);
       };
       expect(

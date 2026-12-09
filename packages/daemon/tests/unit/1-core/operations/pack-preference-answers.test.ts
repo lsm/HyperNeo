@@ -13,6 +13,7 @@ import {
 } from '../../../../src/lib/internal-event-bus.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
+import { attachLegacyApproval } from '../../../helpers/legacy-approval-card.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
@@ -64,7 +65,7 @@ beforeEach(async () => {
     kind: 'neo',
     projectId: null,
   });
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo:10000000-0000-4000-8000-000000000003',
@@ -236,16 +237,16 @@ describe('immutable human settings proposals', () => {
   });
 
   test.each([undefined, false])(
-    'a settings card has its own ask and holds no other work (hold=%s)',
+    'a settings card stands alone and holds no other work (hold=%s)',
     async (hold) => {
-      service.todos.setAskTopic('ask', '研究', 2);
+      service.todos.setMatterTopic('ask', '研究', 2);
       service.todos.addTodo(
         'work',
         'ask',
         { title: 'Work', doneWhen: 'Done', check: null, instruction: 'Do it', named: null },
         1
       );
-      const before = service.todos.getAsk('ask');
+      const before = service.todos.getMatter('ask');
       const reply = await invoke('pack.preferences.ask', {
         askId: 'ask',
         requestId: 'own-ask',
@@ -253,33 +254,31 @@ describe('immutable human settings proposals', () => {
         hold,
       });
       const { questionId } = (reply as { value: { questionId: string } }).value;
-      const cardAsk = () => service.todos.getAsk(service.todos.getQuestion(questionId)!.askId)!;
-      expect(cardAsk()).toMatchObject({
-        status: 'open',
-        topic: '设置',
-        projectId: null,
-        sessionId: agent.sessionId,
-      });
-      expect(service.todos.getQuestion(questionId)?.todos).toEqual([]);
-      expect(service.todos.getAsk('ask')).toEqual(before);
+      const question = service.todos.getQuestion(questionId);
+      expect(question).toMatchObject({ state: 'open', sessionId: agent.sessionId, todos: [] });
+      expect(question).not.toHaveProperty('askId');
+      expect(service.todos.getMatter('ask')).toEqual(before);
       expect(service.todos.listQuestions('ask')).toEqual([]);
       const retry = { requestId: 'own-ask', values, hold };
       expect(await invoke('pack.preferences.ask', retry)).toEqual(reply);
-      expect(service.todos.listStalledAsks(Date.now() + 1).map(({ id }) => id)).not.toContain(
-        cardAsk().id
-      );
     }
   );
 
   test.each([
     [0, 'done'],
     [1, 'dropped'],
-  ] as const)('answering option %s settles the card ask %s', async (index, status) => {
+  ] as const)('answering option %s settles the legacy card ask %s', async (index, status) => {
     const questionId = await propose();
+    const askId = attachLegacyApproval(
+      db.getDatabase(),
+      service.todos,
+      questionId,
+      agent.sessionId!
+    );
+    expect(await propose()).toBe(questionId);
     await invoke('neo.question.answer', { questionId, answer: option(questionId, index) }, human);
-    const { askId } = service.todos.getQuestion(questionId)!;
-    expect(service.todos.getAsk(askId)?.status).toBe(status);
-    expect(service.todos.getAsk('ask')?.status).toBe('open');
+    expect(service.todos.getMatter(askId)?.status).toBe(status);
+    expect(service.todos.getMatter('ask')?.status).toBe('open');
   });
 
   test('renders global and project settings without losing false, zero or literal paths', async () => {
@@ -517,15 +516,15 @@ describe('immutable human settings proposals', () => {
     }
   );
   test.each(['1', 'the apply option'])(
-    'a human chat %s applies the same immutable proposal',
+    'a human chat %s leaves the proposal open without applying it',
     async (words) => {
       const questionId = await propose();
       await chat(questionId, words === '1' ? words : option(questionId, 0));
       expect(await invoke('neo.question.get', { questionId })).toMatchObject({
-        value: { answeredByHuman: true },
+        value: { answeredByHuman: false, question: { state: 'open' } },
       });
       expect(await saved()).toMatchObject({
-        value: { preferences: values.map((value) => ({ ...value, setBy: 'human' })) },
+        value: { preferences: [] },
       });
     }
   );
@@ -593,14 +592,16 @@ describe('immutable human settings proposals', () => {
     expect(
       await invoke('pack.preferences.ask', {
         askId: 'ask',
-        requestId: 'bad',
+        requestId: 'synthetic-request',
         values: [{ ...values[0], value: 'invalid' }],
       })
     ).toMatchObject({ value: { ok: false } });
-    expect(service.todos.listOpenAsks().map(({ id }) => id)).toEqual(['ask']);
+    expect(service.todos.standaloneQuestions()).toEqual([]);
+    expect(service.todos.listOpenMatters().map(({ id }) => id)).toEqual(['ask']);
     const id = await propose();
     expect(await propose()).toBe(id);
-    expect(service.todos.listOpenAsks()).toHaveLength(2);
+    expect(service.todos.standaloneQuestions().map((question) => question.id)).toEqual([id]);
+    expect(service.todos.listOpenMatters().map((ask) => ask.id)).toEqual(['ask']);
   });
   test.each([1, 0, 'retired'] as const)(
     'retry after %s reports a closed question and a new request reaches the human',
@@ -639,7 +640,7 @@ describe('immutable human settings proposals', () => {
     expect(
       await invoke('pack.preferences.ask', { askId: 'ask', requestId: 'fail', values })
     ).toMatchObject({ kind: 'failed' });
-    expect(service.todos.listOpenAsks().map(({ id }) => id)).toEqual(['ask']);
+    expect(service.todos.listOpenMatters().map(({ id }) => id)).toEqual(['ask']);
     db.getDatabase().exec('DROP TRIGGER synthetic_proposal_failure');
     const questionId = await propose();
     db.getDatabase()
@@ -731,7 +732,7 @@ describe('immutable human settings proposals', () => {
     });
   });
 
-  test('a choice keeps every option, including keep, within chat number replies', async () => {
+  test('a six-option choice keeps the final button available after a chat reply', async () => {
     const choice = (count: number) =>
       invoke('pack.preferences.ask', {
         askId: 'ask',
@@ -748,6 +749,8 @@ describe('immutable human settings proposals', () => {
     expect(service.todos.getQuestion(questionId)!.text).toContain('Choose one of these settings?');
     expect(service.todos.getQuestion(questionId)!.text).not.toContain('| --- |');
     await chat(questionId, '6');
+    expect(service.todos.getQuestion(questionId)).toMatchObject({ state: 'open', answer: null });
+    await invoke('neo.question.answer', { questionId, answer: option(questionId, 5) }, human);
     expect(service.todos.getQuestion(questionId)).toMatchObject({
       state: 'answered',
       answer: ['Use the default for now'],

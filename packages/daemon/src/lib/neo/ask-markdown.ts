@@ -6,12 +6,16 @@ import { resolveOperationRegistry, type OperationRegistrySource } from '../opera
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 import { AGENT_READ_HINT } from '../pairing/agent-read.ts';
 
+type MatterMarkdownEntry = Pick<NeoAskEntry, 'state' | 'todos' | 'questions'> & {
+  matter: NeoAskEntry['ask'];
+};
+
 function inline(text: string): string {
   return text.replace(/\s+/g, ' ').replace(/[\\`*_[\]<>#]/g, '\\$&');
 }
 
-export function renderAskMarkdown(entry: NeoAskEntry): string {
-  const sections = [`# ${inline(entry.ask.title)}`, `Status: ${entry.state}`];
+export function renderAskMarkdown(entry: MatterMarkdownEntry): string {
+  const sections = [`# ${inline(entry.matter.title)}`, `Status: ${entry.state}`];
   if (entry.todos.length) {
     sections.push('## Todos');
     sections.push(
@@ -30,7 +34,7 @@ export function renderAskMarkdown(entry: NeoAskEntry): string {
       if (options.length) sections.push(options.map((option) => `- ${inline(option)}`).join('\n'));
     }
   }
-  if (entry.ask.outcome) sections.push('## Outcome', entry.ask.outcome);
+  if (entry.matter.outcome) sections.push('## Outcome', entry.matter.outcome);
   return `${sections.join('\n\n')}\n`;
 }
 
@@ -49,7 +53,9 @@ function markdownResponse(outcome: OperationOutcome): Response {
     }[outcome.code];
     return errorResponse('Unable to read card', status);
   }
-  const result = outcome.value as { ok: true; entry: NeoAskEntry } | { ok: false; reason: string };
+  const result = outcome.value as
+    | { ok: true; entry: MatterMarkdownEntry }
+    | { ok: false; reason: string };
   if (!result.ok) {
     return result.reason.startsWith('not_found:')
       ? errorResponse('Not found', 404)
@@ -94,8 +100,8 @@ export function createAskMarkdownHandler(
       (askId: string, device: UpgradeIdentity) =>
         invokeOperation(
           resolveOperationRegistry(registry),
-          'neo.ask.read',
-          { askId },
+          'neo.matter.read',
+          { matterId: askId },
           {
             source: 'rpc',
             principal: LOCAL_RPC_PRINCIPAL,

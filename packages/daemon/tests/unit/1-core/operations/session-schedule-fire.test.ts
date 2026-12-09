@@ -93,7 +93,7 @@ describe('session schedule firing', () => {
         );
       if (history === 'ask' || history === 'todo') {
         const asks = new NeoAskTodoRepository(db);
-        const ask = asks.openAsk({
+        const ask = asks.openMatter({
           id: 'old-ask',
           sessionId: 'recipient',
           originMessageId: null,
@@ -244,7 +244,7 @@ describe('session schedule firing', () => {
       await reset();
     }
     await quiet();
-    const ask = asks.openAsk({
+    const ask = asks.openMatter({
       id: 'new-ask',
       sessionId: 'recipient',
       originMessageId: null,

@@ -10,7 +10,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/todo-r
 Before the build, this same proof fails because the registered runner command
 is absent. The fixed proof executes only the internal writer command against a
 synthetic database. It observes complete Work cards through the real
-`neo.ask.read` RPC. Runtime callers stay unchanged until 2b.
+`neo.matter.read` RPC. Runtime callers stay unchanged until 2b.
 
 Recomputation must reuse commitState inside one transaction. An injected late
 ask-stamp failure must leave the public card and its question unchanged,

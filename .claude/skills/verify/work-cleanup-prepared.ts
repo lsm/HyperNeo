@@ -64,19 +64,20 @@ try {
     .run(root, 'Synthetic Neo', 'general', join(run, 'home'), now, now, 'active', '{}', '{}');
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(raw);
-  const ask = todos.openAsk({ id: 'prepared-ask', sessionId: root, projectId: null, originMessageId: null,
+  const ask = todos.openMatter({ id: 'prepared-ask', sessionId: root, projectId: null, originMessageId: null,
     title: 'Prepared cleanup', request: 'Remove the finished clone', createdAt: Date.now() });
   const todo = todos.addTodo('prepared-todo', ask.id, { title: 'Finished prepared worker', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
   new NeoTodoSessionRepository(raw).create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify(ref), todo.id);
   todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
   evidence.sweep = await rpc('work.cleanup.sweep', {});
-  const reply = evidence.sweep as { removed: { directory: string; reason: string }[] };
-  assert.deepEqual(reply.removed, [{ directory: clone, reason: 'todo done' }], JSON.stringify(reply));
-  assert.equal(existsSync(clone), false, 'the finished prepared clone is removed');
-  assert(raw.prepare("SELECT 1 FROM pack_facts WHERE todo_id = ? AND pack = 'core' AND key = 'released'").get(todo.id));
+  const reply = evidence.sweep as { removed: unknown[]; kept: Record<string, string[]> };
+  assert.deepEqual(reply.removed, [], JSON.stringify(reply));
+  assert(Object.values(reply.kept).some((folders) => folders.includes(clone)), JSON.stringify(reply));
+  assert(existsSync(join(clone, '.git', 'hyperneo-source-checkout')), 'the finished legacy clone is kept');
+  assert.equal(app.db.getSession(ref.id)?.status, 'archived');
   assert(existsSync(join(source, 'code.txt')), 'the source checkout stays');
-  console.log('PASS: the sweep removed a real finished prepared HyperNeo clone through the archive path and kept its source checkout.');
+  console.log('PASS: the sweep archived a finished HyperNeo worker and preserved its legacy clone and source checkout.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/work-cleanup-prepared.json'), JSON.stringify(evidence, null, 2));

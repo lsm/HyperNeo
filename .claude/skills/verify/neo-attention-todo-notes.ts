@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv[2]);
@@ -58,7 +59,7 @@ try {
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
   const { todos, todoSessions } = service;
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: root,
     projectId: null,
@@ -106,7 +107,7 @@ try {
   };
 
   add('unapproved-step', { approvedAt: null });
-  todos.openAsk({
+  todos.openMatter({
     id: 'finished-ask',
     sessionId: root,
     projectId: null,
@@ -159,31 +160,56 @@ try {
   );
   assert.deepEqual(runner, { wakes: [], digest: [] }, 'the runner itself sends Neo nothing');
 
-  const finished =
-    'Ask: Finished ask (finished-ask)\nAll todos are finished: write the outcome with neo.ask.settle, or add the next todo.';
+  const finished = '- Ask "Finished ask" (finished-ask): all todos are finished';
   const driver = await pass('two driver refreshes after the last todo finished', 0, () =>
     service!.refreshDriverWork()
   );
-  assert.deepEqual(driver, { wakes: [finished], digest: [] }, 'the finished ask is one wake');
+  assert.deepEqual(driver, { wakes: [], digest: [] }, 'driver refresh sends no standalone wake');
 
   const unapproved =
     'Todo "unapproved-step" (unapproved-step) cannot start: it was not approved. Review it with neo.todo.read.';
   const first = await pass('two sweeps at the start', 0, () => service!.sweepPacks());
-  const steps = first.wakes.filter((text) => text !== finished);
-  assert.equal(steps.length, 1, 'the failed start is on one list');
-  assert.equal(first.wakes.length, 2, 'the finished ask is not told again');
-  assert(steps[0]!.includes('- Todo "interrupted-step" (interrupted-step): it failed;'));
-  assert.deepEqual(first.digest, [unapproved], 'the unapproved todo is one digest line');
+  assert.equal(first.wakes.length, 1, 'the finished ask and the failed start share one list');
+  assert(first.wakes[0]!.startsWith('# Neo attention round'));
+  assert(first.wakes[0]!.includes(finished));
+  assert(first.wakes[0]!.includes('- Todo "interrupted-step" (interrupted-step): it failed ('));
+  assert.equal(first.wakes[0]!.split(unapproved).length - 1, 1, 'the unapproved todo is one P3 line');
   assert(![...first.wakes, ...first.digest].some((text) => text.includes('confirmed-step')));
 
   todos.updateTodo(todos.getTodo('interrupted-step')!, { state: 'removed', reason: 'Synthetic' }, at);
   const later = await pass('two sweeps a day later', 24, () => service!.sweepPacks());
-  assert.deepEqual(
-    later.digest.filter((text) => text === unapproved),
-    [unapproved, unapproved],
-    'and one more line a day later'
+  assert.equal(later.wakes.length, 2, 'the finished ask returns on the next list');
+  assert(later.wakes[1]!.includes(finished));
+  assert.equal(later.wakes[1]!.split(unapproved).length - 1, 1, 'one more P3 line a day later');
+  assert(!later.wakes[1]!.includes('interrupted-step'));
+
+  const release = add('finished-worker-release');
+  todos.updateTodo(release, { state: 'done', finishedAt: clock }, clock);
+  const ref = { adapter: 'synthetic-unavailable', id: 'finished-worker' };
+  todoSessions.create(release.id, { verb: 'adopt', ref });
+  todoSessions.recordRef(release.id, ref, clock);
+  recordWorkerStarted(db, ref);
+  todoSessions.recordReleasePending(release.id, {
+    code: 'archive_refused',
+    reason: 'The synthetic adapter is unavailable.',
+    since: at,
+    at: clock,
+    notified: false,
+  });
+  const releaseText = 'has been pending release for 24 hours';
+  const heldRelease = await pass('finished worker release warning waits for a round', 24, () =>
+    service!.todoRunner.refresh(warn)
   );
-  assert.equal(later.wakes.length, 2, 'a removed todo is no longer told');
+  assert.equal(heldRelease.wakes.length, 2, 'refresh does not send a standalone wake');
+  assert.equal(heldRelease.digest.filter((text) => text.includes(releaseText)).length, 1);
+  const round = await pass('the sweep sends the release warning once', 24, () => service!.sweepPacks());
+  assert.equal(round.wakes.length, 3);
+  assert.match(round.wakes[2]!, /# Neo attention round[\s\S]*## P2[\s\S]*has been pending release for 24 hours/);
+  const replay = await pass('refresh and sweep do not resend the warning', 24, async () => {
+    await service!.todoRunner.refresh(warn);
+    await service!.sweepPacks();
+  });
+  assert.equal(replay.wakes.filter((text) => text.includes(releaseText)).length, 1);
   evidence.passed = true;
   console.log('PASS');
 } catch (error) {

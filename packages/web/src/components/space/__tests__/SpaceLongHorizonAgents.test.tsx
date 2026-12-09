@@ -503,7 +503,7 @@ describe('SpaceLongHorizonAgents', () => {
     mockAgents.value = [
       makeLongHorizonAgent({
         model: null,
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
         modelPool: [
           { model: 'claude-haiku-4-5', provider: 'anthropic', maxConcurrent: 2, weight: 40 },
           { model: 'claude-sonnet-4-6', provider: 'anthropic', maxConcurrent: 2, weight: 60 },
@@ -517,13 +517,13 @@ describe('SpaceLongHorizonAgents', () => {
 
     await waitFor(() => expect(mockUpdateAgent).toHaveBeenCalledTimes(1));
     const params = mockUpdateAgent.mock.calls[0][1];
-    expect(params.thinkingLevel).toBe('think16k');
+    expect(params.thinkingLevel).toBe('medium');
     expect(params.modelPool).toHaveLength(2);
   });
 
   it('preserves the agent thinking level when no model is pinned at all', async () => {
     mockAgents.value = [
-      makeLongHorizonAgent({ model: null, modelPool: null, thinkingLevel: 'think32k' }),
+      makeLongHorizonAgent({ model: null, modelPool: null, thinkingLevel: 'xhigh' }),
     ];
     const { getByRole } = render(<SpaceLongHorizonAgents spaceId="space-1" />);
 
@@ -532,7 +532,7 @@ describe('SpaceLongHorizonAgents', () => {
 
     await waitFor(() => expect(mockUpdateAgent).toHaveBeenCalledTimes(1));
     const params = mockUpdateAgent.mock.calls[0][1];
-    expect(params.thinkingLevel).toBe('think32k');
+    expect(params.thinkingLevel).toBe('xhigh');
     expect(params.model).toBeNull();
     expect(params.modelPool).toBeNull();
   });
@@ -582,19 +582,19 @@ describe('SpaceLongHorizonAgents', () => {
       makeLongHorizonAgent({
         model: 'claude-sonnet-4-6',
         provider: 'anthropic',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
       }),
     ];
     const { getByRole, getByTestId } = render(<SpaceLongHorizonAgents spaceId="space-1" />);
 
     fireEvent.click(getByRole('button', { name: 'Edit Research Long Horizon' }));
-    expect((getByTestId('pool-entry-thinking-select') as HTMLSelectElement).value).toBe('think16k');
+    expect((getByTestId('pool-entry-thinking-select') as HTMLSelectElement).value).toBe('medium');
     fireEvent.click(getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(mockUpdateAgent).toHaveBeenCalledTimes(1));
     const params = mockUpdateAgent.mock.calls[0][1];
     expect(params.model).toBe('claude-sonnet-4-6');
-    expect(params.thinkingLevel).toBe('think16k');
+    expect(params.thinkingLevel).toBe('medium');
     expect(params.modelPool).toBeNull();
   });
 
@@ -853,7 +853,7 @@ describe('SpaceLongHorizonAgents', () => {
       makeTemplate({
         model: 'claude-sonnet-4-6',
         provider: 'anthropic',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
       }),
     ];
     const { getByText, getByRole } = render(<SpaceLongHorizonAgents spaceId="space-1" />);
@@ -867,7 +867,7 @@ describe('SpaceLongHorizonAgents', () => {
         templateKey: 'qa',
         model: 'claude-sonnet-4-6',
         provider: 'anthropic',
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
       })
     );
   });

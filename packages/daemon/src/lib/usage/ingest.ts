@@ -1,3 +1,4 @@
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { open, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -16,15 +17,16 @@ import { callKey, type UsageEvent, type UsageSourceId } from './calls.ts';
 import { type CodexParseState, parseClaudeUsage, parseCodexUsage } from './parse.ts';
 
 export const USAGE_INGEST = 'usage.ingest';
-export type UsageRoots = Record<UsageSourceId, string>;
+export type UsageRoots = Record<UsageSourceId, string[]>;
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
 const log = new Logger('usage-ingest');
 
 export function usageRoots(env = process.env, home = homedir()): UsageRoots {
+  const codex = env.CODEX_HOME || join(home, '.codex');
   return {
-    claude: join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects'),
-    codex: join(env.CODEX_HOME || join(home, '.codex'), 'sessions'),
+    claude: [join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects')],
+    codex: [join(codex, 'sessions'), join(codex, 'archived_sessions')],
   };
 }
 
@@ -111,12 +113,16 @@ export async function ingestUsage(
 ): Promise<Record<UsageSourceId, number>> {
   const read = { claude: 0, codex: 0 };
   for (const source of Object.keys(roots) as UsageSourceId[]) {
-    const root = roots[source];
     const cursors = await gatewayFor(db).run(readUsageCursors, { source });
-    const entries = await readdir(root, { recursive: true }).catch(() => [] as string[]);
-    for (const entry of entries.filter((name) => name.endsWith('.jsonl')).sort()) {
+    const paths: string[] = [];
+    for (const root of roots[source]) {
+      const entries = await readdir(root, { recursive: true }).catch(() => [] as string[]);
+      paths.push(
+        ...entries.filter((name) => name.endsWith('.jsonl')).map((name) => join(root, name))
+      );
+    }
+    for (const path of paths.sort()) {
       if (signal.aborted) break;
-      const path = join(root, entry);
       try {
         read[source] += await ingestFile(
           db,
@@ -133,8 +139,8 @@ export async function ingestUsage(
   return read;
 }
 
-export function scheduleUsageIngest(queue: JobQueueRepository, runAt = Date.now() + 60_000) {
-  queue.enqueueUniquePending({
+export async function scheduleUsageIngest(queue: JobQueueRepository, runAt = Date.now() + 60_000) {
+  await gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
     queue: USAGE_INGEST,
     payload: {},
     matchPayload: {},
@@ -150,7 +156,7 @@ export const runUsageIngest = (superpipe({})('usage-ingest') as PipelineAPI)
       try {
         return await ingestUsage(queue.db, roots, signal);
       } finally {
-        scheduleUsageIngest(queue);
+        await scheduleUsageIngest(queue);
       }
     },
     ['queue', 'roots', 'signal'],

@@ -1,3 +1,4 @@
+import { runMigration360 } from '../../../../src/storage/schema/m360-workspace-projects';
 import { readHyperneoTurnEnds } from '../../../../src/storage/hyperneo-turn-ends-read.ts';
 import { createClaudeCodeAdapter } from '../../../../src/lib/drivers/claude-code-adapter';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -330,7 +331,8 @@ describe('hyperneo adapter against the sessions table', () => {
     db = new Database(':memory:');
     db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, workspace_path TEXT, main_repo_path TEXT, metadata TEXT,
       status TEXT, last_active_at TEXT, processing_state TEXT, type TEXT, space_id TEXT, room_id TEXT)`);
-    db.exec(`CREATE TABLE workspace_history (path TEXT, last_used_at INTEGER)`);
+    db.exec(`CREATE TABLE workspace_history (path TEXT PRIMARY KEY, last_used_at INTEGER)`);
+    runMigration360(db);
     const insert =
       db.prepare(`INSERT INTO sessions (id, title, workspace_path, main_repo_path, status,
       last_active_at, processing_state, type, space_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);

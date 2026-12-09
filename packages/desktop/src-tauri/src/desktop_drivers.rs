@@ -1,5 +1,9 @@
+#[path = "desktop_action_guard.rs"]
+mod action_guard;
 #[path = "desktop_aim.rs"]
 mod aim;
+#[path = "desktop_clipboard.rs"]
+mod clipboard;
 #[path = "desktop_daemon_peer.rs"]
 mod peer;
 pub(crate) use peer::wait_unreaped;
@@ -118,8 +122,16 @@ const QUEUE_WAITS: u32 = 2;
 struct Worker {
     channel: channel::Channel,
     _directory: TempDir,
-    /// The screenshot frame of the worker's last read of each window.
-    frames: BTreeMap<u64, aim::Frame>,
+    /// The last screenshot frame for each driver session and window.
+    frames: BTreeMap<(String, u64), aim::Frame>,
+}
+
+impl Worker {
+    fn frame(&self, args: &Value) -> Option<aim::Frame> {
+        let window = args["window_id"].as_u64()?;
+        let session = args["session"].as_str().unwrap_or_default();
+        self.frames.get(&(session.to_owned(), window)).copied()
+    }
 }
 struct Drivers {
     workers: Mutex<BTreeMap<String, Arc<Mutex<Option<Worker>>>>>,
@@ -130,6 +142,7 @@ struct Drivers {
     descriptor: PathBuf,
     sidecar: peer::ChildSlot,
     desktop_ready: Arc<dyn Fn() -> bool + Send + Sync>,
+    show_setup: Arc<dyn Fn() + Send + Sync>,
     leases: StdMutex<leases::Leases>,
     desk: StdMutex<desk::Desk>,
     foreground: Arc<Mutex<()>>,
@@ -186,6 +199,7 @@ struct Request {
     arguments: Option<Value>,
     instance: Option<Value>,
     call_id: Option<String>,
+    approved_card: Option<String>,
     /// Bundle ids the daemon's human approved for this worker's todo. A dispatch may act only on these.
     apps: Option<Vec<String>>,
     /// The todo this call works for, and every todo that may still use the desktop.
@@ -197,7 +211,7 @@ pub(crate) struct Control {
     drivers: Arc<Drivers>,
     task: StdMutex<Option<JoinHandle<()>>>,
     socket: PathBuf,
-    _lock: File,
+    lock: File,
 }
 
 #[derive(serde::Deserialize)]
@@ -208,7 +222,7 @@ struct Advert {
 }
 
 /// The guardian ships as its own helper app so privacy settings show its name and icon.
-fn locked_use_guardian(driver: &Path) -> PathBuf {
+pub(crate) fn locked_use_guardian(driver: &Path) -> PathBuf {
     driver
         .parent()
         .and_then(Path::parent)
@@ -223,12 +237,22 @@ impl Control {
         verification_path: String,
         sidecar: peer::ChildSlot,
         desktop_ready: Arc<dyn Fn() -> bool + Send + Sync>,
+        show_setup: Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Self> {
         let (Some(base), Ok(binary)) = (base, binary) else {
             log::warn!("Desktop control unavailable: startup paths unavailable");
             return None;
         };
-        match Self::bind(base, binary, verification_path, sidecar, desktop_ready).await {
+        match Self::bind(
+            base,
+            binary,
+            verification_path,
+            sidecar,
+            desktop_ready,
+            show_setup,
+        )
+        .await
+        {
             Ok(control) => control,
             Err(error) => {
                 log::warn!("Desktop control unavailable: {error}");
@@ -242,6 +266,7 @@ impl Control {
         verification_path: String,
         sidecar: peer::ChildSlot,
         desktop_ready: Arc<dyn Fn() -> bool + Send + Sync>,
+        show_setup: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<Option<Self>> {
         let directory = base.join("desktop");
         std::fs::DirBuilder::new()
@@ -277,11 +302,16 @@ impl Control {
             }
             return Err(error.into());
         }
+        // A nonempty control lock records a crash or an instance whose exit is still unknown.
+        let mut previous_unclean = lock.metadata()?.len() != 0;
+        lock.set_len(1)?;
+        lock.sync_data()?;
         let socket = directory.join("control.sock");
         if let Ok(metadata) = socket.symlink_metadata() {
             if !metadata.file_type().is_socket() {
                 return Err("Invalid Desktop control endpoint".into());
             }
+            previous_unclean = true;
             std::fs::remove_file(&socket)?;
         }
         record::retire_leftovers(&directory).await?;
@@ -298,6 +328,7 @@ impl Control {
             locked_use_guardian(&binary),
             move |worker| record::ensure_enabled(&workers.join(worker)).is_ok(),
             probes,
+            previous_unclean,
         );
         tokio::spawn(gatekeeper);
         let drivers = Arc::new(Drivers {
@@ -309,6 +340,7 @@ impl Control {
             records: directory,
             sidecar,
             desktop_ready,
+            show_setup,
             leases: StdMutex::default(),
             desk: StdMutex::default(),
             foreground: Arc::default(),
@@ -405,7 +437,7 @@ impl Control {
             drivers,
             task: StdMutex::new(Some(task)),
             socket,
-            _lock: lock,
+            lock,
         }))
     }
     pub(crate) async fn shutdown(&self) {
@@ -431,12 +463,22 @@ impl Control {
             .iter()
             .map(|(id, slot)| (id.clone(), slot.clone()))
             .collect();
+        let mut clean = true;
         for (id, slot) in slots {
             if let Err(error) = self.drivers.retire(&id, &mut *slot.lock().await).await {
                 log::error!("Driver shutdown failed: {error}");
+                clean = false;
             }
         }
-        let _ = std::fs::remove_file(&self.socket);
+        let socket_removed = match std::fs::remove_file(&self.socket) {
+            Ok(()) => true,
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+        };
+        if clean && socket_removed && !self.drivers.locked.manual_unlock_required() {
+            if let Err(error) = self.lock.set_len(0).and_then(|()| self.lock.sync_data()) {
+                log::error!("Could not record clean Desktop shutdown: {error}");
+            }
+        }
     }
 }
 impl Drop for Control {
@@ -511,6 +553,12 @@ impl Drivers {
             && self.closing.load(std::sync::atomic::Ordering::SeqCst)
         {
             return Err("Desktop host is shutting down".into());
+        }
+        if request.action == "build" {
+            return Ok(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "commit": option_env!("HYPERNEO_BUILD_COMMIT"),
+            }));
         }
         if request.action == "closeEnded" {
             return self
@@ -733,11 +781,12 @@ impl Drivers {
         #[cfg(not(test))]
         let screen_locked = target::screen_locked;
         #[cfg(test)]
-        let screen_locked = || {
-            request
+        let screen_locked = {
+            let locked = request
                 .arguments
                 .as_ref()
-                .is_some_and(|args| args["fixture_screen_locked"] == true)
+                .is_some_and(|args| args["fixture_screen_locked"] == true);
+            move || locked
         };
         if request.action == "dispatch" {
             let todo = request.todo.as_deref().unwrap_or_default();
@@ -794,24 +843,23 @@ impl Drivers {
             }
         }
         let deadline = deadline.max(Instant::now() + call_budget);
-        if request.action == "dispatch"
-            && !self
+        if request.action == "dispatch" {
+            if let Err(reason) = self
                 .locked
                 .gate(&request.worker, screen_locked(), call.clone())
                 .await
-        {
-            if Call::stopped(&call) {
-                return Ok(stopped());
+            {
+                if Call::stopped(&call) {
+                    return Ok(stopped());
+                }
+                if locked_use::opens_setup(reason) {
+                    (self.show_setup)();
+                }
+                return Ok(finish(bundle, class, "refused", json!(reason), false));
             }
-            return Ok(finish(
-                bundle,
-                class,
-                "refused",
-                json!("screen_locked"),
-                false,
-            ));
         }
         if request.action == "dispatch" && !(self.desktop_ready)() {
+            (self.show_setup)();
             return Ok(finish(
                 Value::Null,
                 Value::Null,
@@ -1014,7 +1062,10 @@ impl Drivers {
                             }
                         }
                     }
-                    if worker.is_none() {
+                    let tool = request.tool.as_deref().unwrap_or_default();
+                    if worker.is_none()
+                        && !matches!(tool, "clipboard_status" | "clipboard_clear" | "clipboard_save")
+                    {
                         self.start_driver(
                             &worker_id,
                             &directory,
@@ -1035,7 +1086,6 @@ impl Drivers {
                             false,
                         )));
                     }
-                    let tool = request.tool.as_deref().unwrap_or_default();
                     let current = target::resolve(
                         request.tool.as_deref().unwrap_or_default(),
                         request.arguments.as_ref().unwrap_or(&Value::Null),
@@ -1062,7 +1112,9 @@ impl Drivers {
                     #[cfg(not(test))]
                     let limit = Duration::from_secs(30);
                     #[cfg(test)]
-                    let limit = if request
+                    let limit = if delivery::live_proof() {
+                        Duration::from_secs(30)
+                    } else if request
                         .arguments
                         .as_ref()
                         .is_some_and(|args| args["fixture_timeline"].is_string())
@@ -1099,8 +1151,114 @@ impl Drivers {
                             false,
                         )));
                     };
+                    if matches!(tool, "clipboard_clear" | "clipboard_save") {
+                        let arguments = request.arguments.as_ref().unwrap_or(&Value::Null);
+                        acting.settled = true;
+                        let destination = if tool == "clipboard_save" {
+                            match clipboard::save_destination(request.work_dir.as_deref(), arguments["filename"].as_str()) {
+                                Ok(path) => Some(path),
+                                Err(reason) => return Ok(Some(finish(bundle, class, "refused", json!(reason), false))),
+                            }
+                        } else {
+                            None
+                        };
+                        let before = clipboard::change_count();
+                        let approval = if destination.is_some()
+                            || (arguments["secret_copy"] == true && !delivery::person_away(arguments))
+                        {
+                            let approved_path = destination.clone();
+                            Some(owner_answer(deadline, async {
+                                match tokio::task::spawn_blocking(move || grants::approve_clipboard_save_or_clear(approved_path.as_deref())).await {
+                                    Ok(true) => "allowed",
+                                    Ok(false) => "owner_declined",
+                                    Err(_) => "guards_unavailable",
+                                }
+                            })
+                            .await)
+                        } else {
+                            None
+                        };
+                        if Call::stopped(&call) {
+                            return Ok(Some(stopped()));
+                        }
+                        if screen_locked() {
+                            return Ok(Some(finish(bundle, class, "refused", json!("screen_locked"), false)));
+                        }
+                        if let Some(reason) = clipboard::clear_refusal(
+                            delivery::person_away(arguments),
+                            approval,
+                        ) {
+                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                        }
+                        if self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                            || Instant::now() >= deadline
+                        {
+                            return Ok(Some(finish(bundle, class, "refused", json!("unverifiable"), false)));
+                        }
+                        if approval.is_some()
+                            && target::resolve(tool, arguments, observed.get("instance"))["value"] != observed
+                        {
+                            return Ok(Some(finish(bundle, class, "refused", json!("target_mismatch"), false)));
+                        }
+                        if let Some(path) = destination {
+                            let call = call.clone();
+                            let saved = tokio::task::spawn_blocking(move || clipboard::save(&path, before, || {
+                                if Call::stopped(&call) { return Err("turn_stopped"); }
+                                if screen_locked() { return Err("screen_locked"); }
+                                if Instant::now() >= deadline { return Err("desktop_timeout"); }
+                                Ok(())
+                            })).await.unwrap_or(Err("guards_unavailable"));
+                            return Ok(Some(match saved {
+                                Ok(byte_length) => {
+                                    let mut reply = finish(bundle, class, "allowed", Value::Null, true);
+                                    reply["structuredContent"] = json!({"byte_length": byte_length});
+                                    reply
+                                }
+                                Err("clipboard_saved_not_cleared") => finish(bundle, class, "allowed", json!("clipboard_saved_not_cleared"), true),
+                                Err(reason) => finish(bundle, class, "refused", json!(reason), false),
+                            }));
+                        }
+                        let (sent, status) = clipboard::clear(before);
+                        let reason = if status.is_some() { Value::Null } else { json!("unverifiable") };
+                        let mut reply = finish(bundle, class, "allowed", reason, sent);
+                        if let Some(status) = status {
+                            reply["structuredContent"] = status;
+                        }
+                        return Ok(Some(reply));
+                    }
+                    if tool == "clipboard_status" {
+                        let status = timeout_at(
+                            deadline.min(Instant::now() + limit),
+                            tokio::task::spawn_blocking(clipboard::status),
+                        )
+                        .await
+                        .ok()
+                        .and_then(|result| result.ok())
+                        .flatten();
+                        acting.settled = true;
+                        let reason = if status.is_some() {
+                            Value::Null
+                        } else {
+                            json!("clipboard_unavailable")
+                        };
+                        let mut reply = finish(bundle, class, "allowed", reason, false);
+                        if let Some(status) = status {
+                            reply["structuredContent"] = status;
+                        }
+                        return Ok(Some(reply));
+                    }
                     let active = worker.as_mut().unwrap();
                     let mut arguments = request.arguments.clone();
+                    let repeatable = arguments
+                        .as_mut()
+                        .and_then(Value::as_object_mut)
+                        .and_then(|fields| fields.remove("repeatable"))
+                        .is_some_and(|value| value == true);
+                    let copy_step = arguments
+                        .as_mut()
+                        .and_then(Value::as_object_mut)
+                        .and_then(|fields| fields.remove("copy_step"))
+                        .is_some_and(|value| value.is_string());
                     let mut raises = false;
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
@@ -1111,32 +1269,20 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
-                    if let Some((window, x, y)) = arguments
-                        .as_ref()
-                        .filter(|_| tool == "click")
-                        .and_then(aim::target)
-                    {
-                        if let (Some(frame), Some(click)) =
-                            (active.frames.get(&window).copied(), arguments.clone())
-                        {
-                            let read = timeout_at(
-                                deadline.min(Instant::now() + limit),
-                                active
-                                    .channel
-                                    .call("get_window_state", Some(aim::read(&click))),
-                            )
-                            .await;
-                            if let Some(aim) = read
-                                .ok()
-                                .and_then(|read| read.ok())
-                                .and_then(|read| aim::choose(&read, frame, (x, y)))
-                            {
-                                raises = aim == aim::Aim::Raises;
-                                arguments = Some(aim::aimed(&click, aim));
+                    if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none()) {
+                        let frame = active.frame(args);
+                        match action_guard::preflight(
+                            &mut active.channel, tool, args, frame, deadline.min(Instant::now() + limit), true,
+                        ).await {
+                            Ok(bring_forward) => raises = bring_forward,
+                            Err(reason) => {
+                                acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                    || self.retire(&worker_id, &mut worker).await.is_ok();
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
                     }
-                    // The aim read can end after a stop or shutdown began: check again before input.
+                    // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
                         acting.settled = true;
                         return Ok(Some(stopped()));
@@ -1190,6 +1336,8 @@ impl Drivers {
                             .await;
                         }
                     }
+                    let track_clipboard = clipboard::tracks(tool) && !raises;
+                    let before_copy = track_clipboard.then(clipboard::baseline).flatten();
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
@@ -1203,21 +1351,32 @@ impl Drivers {
                         )
                         .await
                     };
+                    let mut sent = !raises && active.channel.sent;
+                    let mut clipboard = clipboard::observe(
+                        before_copy,
+                        outcome
+                            .as_ref()
+                            .ok()
+                            .and_then(|result| result.as_ref().ok()),
+                    );
                     let point = arguments
                         .as_ref()
-                        .and_then(|arguments| aim::landing(tool, arguments))
-                        .map(|(window, pixels)| {
-                            let frame =
-                                window.and_then(|window| active.frames.get(&window).copied());
-                            (window, frame, pixels)
+                        .and_then(|args| {
+                            aim::landing(tool, args)
+                                .map(|(window, pixels)| (window, active.frame(args), pixels))
                         });
                     if let (true, Ok(Ok(body)), Some(arguments)) =
                         (delivery::chosen(tool), &outcome, arguments.as_mut())
                     {
-                        // Only a refused action goes foreground, while nobody is at the Mac,
-                        // also after waiting for another worker's foreground action. A stop or
-                        // shutdown during the wait keeps the background result.
-                        if delivery::wants_foreground(body)
+                        let copy_target = before_copy.filter(|_| copy_step).and(bundle.as_str());
+                        #[cfg(test)]
+                        let copy_target = copy_target.map(|bundle| {
+                            arguments["fixture_copy_bundle"].as_str().unwrap_or(bundle)
+                        });
+                        // Recheck for the person, stop and shutdown after the foreground wait.
+                        if request.approved_card.is_none()
+                            && clipboard["changed"] != true
+                            && delivery::wants_foreground(tool, arguments, body, repeatable, copy_target)
                             && delivery::person_away(arguments)
                             && !Call::stopped(&call)
                             && tokio::select! {
@@ -1244,16 +1403,36 @@ impl Drivers {
                             && !self.unconfirmed.lock().unwrap().contains(&worker_id)
                             && delivery::person_away(arguments)
                             && Instant::now() < deadline
+                            // A write between attempts can prevent a replay, but cannot verify a copy.
+                            && before_copy.is_none_or(|before| clipboard::change_count() == Some(before.count))
                         {
-                            arguments["delivery_mode"] = json!("foreground");
-                            outcome = timeout_at(
-                                deadline.min(Instant::now() + limit),
-                                active.channel.call(tool, Some(arguments.clone())),
-                            )
-                            .await;
+                            let frame = active.frame(arguments);
+                            let by = deadline.min(Instant::now() + limit);
+                            match action_guard::preflight(&mut active.channel, tool, arguments, frame, by, false).await {
+                                Err(reason) if !sent || matches!(reason, "desktop_timeout" | "driver_error") => {
+                                    acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                        || self.retire(&worker_id, &mut worker).await.is_ok();
+                                    return Ok(Some(finish(bundle, class, "refused", json!(reason), sent)));
+                                }
+                                Ok(_) if !Call::stopped(&call)
+                                    && !self.closing.load(std::sync::atomic::Ordering::SeqCst)
+                                    && !self.unconfirmed.lock().unwrap().contains(&worker_id)
+                                    && delivery::person_away(arguments)
+                                    && before_copy.is_none_or(|before| clipboard::change_count() == Some(before.count))
+                                    && Instant::now() < by =>
+                                {
+                                    arguments["delivery_mode"] = json!("foreground");
+                                    outcome = timeout_at(by, active.channel.call(tool, Some(arguments.clone()))).await;
+                                    sent |= active.channel.sent;
+                                    clipboard = clipboard::observe(
+                                        before_copy,
+                                        outcome.as_ref().ok().and_then(|result| result.as_ref().ok()),
+                                    );
+                                }
+                                _ => {}
+                            }
                         }
                     }
-                    let sent = active.channel.sent;
                     let mut body = Value::Null;
                     let mut reason = match outcome {
                         Ok(Ok(result)) => {
@@ -1281,7 +1460,8 @@ impl Drivers {
                     drop(acting);
                     if let (Some(active), true) = (worker.as_mut(), tool == "get_window_state") {
                         if let Some((window, frame)) = aim::frame(&body) {
-                            active.frames.insert(window, frame);
+                            let session = arguments.as_ref().and_then(|args| args["session"].as_str());
+                            active.frames.insert((session.unwrap_or_default().to_owned(), window), frame);
                         }
                     }
                     // The driver reports tool failures in its result, not on the channel.
@@ -1305,6 +1485,15 @@ impl Drivers {
                     delivery::reword(tool, &mut body);
                     delivery::drop_hidden_tools(tool, &mut body);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
+                    if clipboard::tracks(tool) {
+                        if !sent || !reply["reason"].is_null() || Call::stopped(&call) {
+                            clipboard = json!("unverifiable");
+                        }
+                        if copy_step {
+                            reply["clipboard_changed"] = json!(clipboard::proves_copy(&clipboard));
+                        }
+                        reply["clipboard"] = clipboard;
+                    }
                     log::info!(
                         "Desktop dispatch {worker}: {reply}",
                         worker = request.worker
@@ -1487,7 +1676,7 @@ impl Drivers {
 
     #[cfg(test)]
     async fn locked_use(&self, worker: &str, locked: bool) -> bool {
-        self.locked.gate(worker, locked, None).await
+        self.locked.gate(worker, locked, None).await.is_ok()
     }
 
     /// A held worker gets no input; finishing its stop keeps it from holding a locked Mac
@@ -1654,6 +1843,7 @@ mod peer_tests {
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(Some(child))),
             desktop_ready: Arc::new(|| true),
+            show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
             foreground: Arc::default(),
@@ -1672,7 +1862,8 @@ mod peer_tests {
     }
 
     fn idle_gatekeeper() -> locked_use::Gatekeeper {
-        let (locked, gatekeeper) = locked_use::Gatekeeper::new(PathBuf::new(), |_| true, None);
+        let (locked, gatekeeper) =
+            locked_use::Gatekeeper::new(PathBuf::new(), |_| true, None, false);
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             runtime.spawn(gatekeeper);
         }
@@ -1686,6 +1877,7 @@ mod peer_tests {
             path.clone(),
             move |worker| record::ensure_enabled(&workers.join(worker)).is_ok(),
             None,
+            false,
         );
         tokio::spawn(gatekeeper);
         if let Some(script) = guardian {
@@ -1701,6 +1893,7 @@ mod peer_tests {
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(None)),
             desktop_ready: Arc::new(|| true),
+            show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
             foreground: Arc::default(),
@@ -1721,6 +1914,21 @@ mod peer_tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         false
+    }
+
+    #[tokio::test]
+    async fn build_reports_the_app_version_and_commit() {
+        let directory = tempfile::tempdir().unwrap();
+        let drivers = locked_use_drivers(&directory, None);
+        let request = serde_json::from_str(r#"{"action":"build"}"#).unwrap();
+        let build = drivers
+            .request(request, Instant::now() + Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
+        let commit = build["commit"].as_str().unwrap();
+        assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
+        assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
     }
 
     #[tokio::test]
@@ -2013,6 +2221,7 @@ mod peer_tests {
             descriptor: directory.path().join("missing-runtime.json"),
             sidecar: Arc::new(StdMutex::new(None)),
             desktop_ready: Arc::new(|| true),
+            show_setup: Arc::new(|| {}),
             leases: StdMutex::default(),
             desk: StdMutex::default(),
             foreground: Arc::default(),

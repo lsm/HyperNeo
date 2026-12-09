@@ -49,7 +49,7 @@ try {
   await app.db.createSession({ id: root, title: 'Synthetic card replies', workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ language: 'en' });
-  new NeoAskTodoRepository(app.db.getDatabase()).openAsk({ id: 'sign-off-8442', title: '#8442 sign-off', request: 'Synthetic', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
+  new NeoAskTodoRepository(app.db.getDatabase()).openMatter({ id: 'sign-off-8442', title: '#8442 sign-off', request: 'Synthetic', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
   for (const requestId of [human1, human2]) {
     const sent = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.message.send', { sessionId: root, requestId, content: 'Please revise this card', replyTo: { kind: 'ask', id: 'sign-off-8442' } }, { source: 'rpc', principal: 'local' });
     assert.equal(sent.kind, 'completed'); assert((sent as { value: { ok: boolean } }).value.ok);

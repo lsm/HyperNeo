@@ -26,7 +26,8 @@ const view = (number: number, state: 'OPEN' | 'MERGED') =>
   }));
 view(1, 'OPEN');
 view(2, 'MERGED');
-view(3, 'MERGED');
+view(3, 'OPEN');
+view(4, 'MERGED');
 
 writeFileSync(join(run, 'bin', 'gh'), `#!/bin/bash
 printf '%s\\n' "$*" >> "${evidence}/gh.log"
@@ -71,7 +72,7 @@ try {
   };
   const complete = async (number: number, plan: boolean) => {
     const askId = `ask-${number}`;
-    store.openAsk({
+    store.openMatter({
       id: askId, projectId: null, sessionId: owner, originMessageId: null,
       title: 'Synthetic work', request: 'Record the PR', createdAt: 1,
     });
@@ -85,9 +86,10 @@ try {
     return reply;
   };
 
-  const overridden = await complete(1, false);
-  assert.equal(overridden.ok, true, JSON.stringify(overridden));
-  store.openAsk({
+  const open = await complete(1, false);
+  assert.equal(open.ok, false, JSON.stringify(open));
+  assert.match(open.reason ?? '', /^check_unmet:/);
+  store.openMatter({
     id: 'ask-2', projectId: null, sessionId: owner, originMessageId: null,
     title: 'Synthetic work', request: 'Record the PR', createdAt: 1,
   });
@@ -100,6 +102,8 @@ try {
   observed[2] = met.value;
   assert.equal((met.value as { ok: boolean }).ok, true, JSON.stringify(met.value));
   assert.equal(store.getTodo('todo-2')?.state, 'done');
+  const verified = await complete(4, false);
+  assert.equal(verified.ok, true, JSON.stringify(verified));
   const declared = await complete(3, true);
   assert.equal(declared.ok, false, JSON.stringify(declared));
   assert.match(declared.reason ?? '', /^plan_steps_missing:/);
@@ -108,7 +112,7 @@ try {
   assert.ok(calls.some((call) => call.startsWith('pr view') && call.includes('/pull/2')));
   assert.equal(calls.filter((call) => call.includes('graphql')).length, 0);
   assert.equal(calls.filter((call) => /changedFiles|,files/.test(call)).length, 0);
-  console.log('PASS: design PRs on plan:false todos finish; a declared plan still needs steps; no PR file reads');
+  console.log('PASS: open design PR refused, merged plan:false design PRs finish; a declared plan still needs steps; no PR file reads');
 } finally {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
   await app.cleanup();

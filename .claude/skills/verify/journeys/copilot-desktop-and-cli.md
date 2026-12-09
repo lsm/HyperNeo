@@ -11,6 +11,8 @@ bash .claude/skills/verify/proof-run.sh /absolute/new-evidence \
 Repeat for `desktop` and `cli`. Each run starts the real daemon and invokes
 its public operations. The standalone Desktop state and transcripts are
 synthetic. The CLI uses the pinned SDK with the framed-protocol fixture.
+Keep only the pinned Bun and system directories on PATH in modes without
+the CLI fixture so the daemon does not discover an installed Copilot CLI.
 
 A single adapter named Copilot should appear in each mode with the available
 start clients. An explicit Desktop selection must report disconnection without
@@ -46,7 +48,10 @@ read window and confirm the next completed turn is still returned. In `both`
 mode, search for a Desktop session whose title and workspace name are missing.
 
 Use `control` and `both-control` with the same command to attach a synthetic
-authenticated Desktop peer. `control` uses the App 1.5 repository protocol.
+authenticated Desktop peer. Its synthetic database uses WAL so background
+discovery reads can overlap the peer's session insert during `create_session`.
+A lock on that insert prevents the peer from acknowledging startup.
+`control` uses the App 1.5 repository protocol.
 `both-control` closes the repository probe and confirms the legacy App 1.4
 protocol with a project-list reply. Check the probe happens before either creation command.
 Start work through HyperNeo with a model and effort.
@@ -80,9 +85,19 @@ to belong to the advertised PID before authenticating. The focused daemon
 tests cover stale advertisements, uncorrelated errors, uncertain sends and
 the pre-dispatch-only CLI fallback.
 
-Repeat with `compact-failure` and `compact-refused`. A failed completion or a
-refusal to queue must each still send the next todo. The peer must receive one
-compaction command.
+The `compact-failure` and `compact-refused` modes use a single-session peer.
+Neo now tries a fresh session after either outcome. The peer cannot create
+that replacement, so these modes currently fail at the second creation and
+leave replacement delivery unverified.
+
+On macOS, repeat with `cold-control`. The isolated launcher checks that the
+daemon opens the correct app in the background. The peer advertises its
+listener only after the launcher runs. The same RPC completes through that
+listener. Withdraw the advertisement before archive and check that archive
+also launches the app exactly once and reports the archived session.
+Use `both-cold-control` to repeat with the CLI installed. Choosing the CLI
+must leave the Desktop peer uncontacted. Choosing Desktop must still start it,
+and archiving that Desktop-owned session must go through the App.
 
 The peer proves routing and receipt handling in an isolated daemon. With
 separate approval to use the signed-in macOS App's local connection credential
@@ -136,3 +151,7 @@ Retain `observed.json`, `proof.log` and the wrapper exit code.
 The journal proof also exercises explicit ask-user and elicitation events.
 An unrelated completion leaves both prompts available. Matching completions
 clear each request, including an older ask-user tool record for the same prompt.
+
+Use `todo-release` to verify that the real todo release sweep still archives a
+finished Copilot worker through the synthetic Desktop peer. Expect one archive
+request and an archived status in `copilot-release.json`.

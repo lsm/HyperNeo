@@ -8,6 +8,7 @@ import { releaseWorkerSandbox, workerSandboxOn } from './worker-sandbox.ts';
 import { createHash } from 'node:crypto';
 import { getDataDir } from '../data-dir.ts';
 import {
+  ClaudeSettingsPolicyError,
   installClaudeNativeWrites,
   prepareClaudeWorkEnvironment,
   readClaudeWorkerSandbox,
@@ -60,6 +61,7 @@ import type {
   WorkSummary,
   WorkWithdrawal,
   ArchiveAdmission,
+  ArchiveInputCheck,
 } from './types.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
 import { workExecutionLocation } from './execution-location.ts';
@@ -83,7 +85,11 @@ import {
   type ClaudeRuntimeIdentity,
 } from './claude-runtime-identity.ts';
 import { readClaudeTurnFacts } from './claude-turn-facts.ts';
-import { readTailLines } from './transcript-tail.ts';
+import {
+  readOlderTranscriptInput,
+  readTailLines,
+  transcriptHumanInputSince,
+} from './transcript-tail.ts';
 import { claudeTurnQuestion } from './claude-turn-question.ts';
 import { claudeInboxText, type ClaudeInboxSubmission } from './claude-inbox.ts';
 import { planWorkPlacement, type GitCheckout } from './work-placement.ts';
@@ -164,11 +170,16 @@ export interface ClaudeDesktopAdapterDeps {
   now: () => number;
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
   permissionMode?: () => string;
-  archiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
+  archiveInApp?: (
+    target: { sessionId: string; title: string },
+    checkInput?: ArchiveInputCheck
+  ) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
   processCap?: number;
   slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
+  helperBlocked?: (id: string, detail: string, since: number) => Promise<void>;
+  remoteControlChanged?: (id: string, state: RemoteControlState) => void;
   usageLimited?: DriverLimitRecorder;
 }
 
@@ -516,10 +527,12 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
   reply: string | null;
   replyAt?: number;
   inputs: WorkInput[];
+  humanInputSince?: boolean;
   lastAt: number;
   exchange?: WorkExchange;
   question?: WorkTurnQuestion;
   limit?: DriverLimitText;
+  unfinishedAt?: number;
 }
 
 export interface ClaudeTranscriptEntry {
@@ -531,12 +544,13 @@ export interface ClaudeTranscriptEntry {
   isCompactSummary?: unknown;
   timestamp?: unknown;
   isMeta?: unknown;
+  entrypoint?: unknown;
   turnOrigin?: unknown;
   origin?: unknown;
   attachment?: unknown;
   effort?: unknown;
   perTurnEffort?: unknown;
-  message?: { content?: unknown; model?: unknown };
+  message?: { content?: unknown; model?: unknown; stop_reason?: unknown };
   isApiErrorMessage?: unknown;
   error?: unknown;
 }
@@ -567,6 +581,38 @@ export function claudeInputText(entry: ClaudeTranscriptEntry): string | null {
     .join('\n');
 }
 
+function claudeHumanInput(entry: ClaudeTranscriptEntry): boolean {
+  if (entry.type !== 'user' || entry.isSidechain || entry.isCompactSummary) return false;
+  const origin = (entry.origin as { kind?: unknown } | undefined)?.kind;
+  if (entry.turnOrigin && entry.turnOrigin !== 'human' && entry.turnOrigin !== 'user') return false;
+  if (entry.origin) return origin === 'human';
+  const content = entry.message?.content;
+  return (
+    !entry.isMeta &&
+    entry.entrypoint !== 'sdk-cli' &&
+    (typeof content === 'string'
+      ? !content.startsWith('<cross-session-message ')
+      : Array.isArray(content) && !content.some((part) => part?.type === 'tool_result'))
+  );
+}
+
+export const CLAUDE_INTERRUPTED = '[Request interrupted by user';
+
+function claudeUnfinishedAt(
+  open: number | undefined,
+  entry: ClaudeTranscriptEntry,
+  at: number | undefined
+): number | undefined {
+  if (entry.isSidechain === true || entry.isCompactSummary === true) return open;
+  const headless = entry.entrypoint === 'sdk-cli' ? at : undefined;
+  if (entry.type === 'assistant') return claudeTurnEnded(entry) ? undefined : headless;
+  if (entry.type !== 'user') return open;
+  const text = claudeInputText(entry);
+  if (text === null) return open && headless;
+  if (text.startsWith(CLAUDE_INTERRUPTED)) return undefined;
+  return /^<(local-)?command-/.test(text) ? open : headless;
+}
+
 export function claudeTranscriptState(
   lines: readonly string[],
   since?: number,
@@ -584,6 +630,7 @@ export function claudeTranscriptState(
   let startedAt: number | undefined;
   let identity: ClaudeRuntimeIdentity = {};
   let limit: DriverLimitText | undefined;
+  let unfinishedAt: number | undefined;
   for (const line of lines) {
     let entry: ClaudeTranscriptEntry | null;
     try {
@@ -596,6 +643,7 @@ export function claudeTranscriptState(
     identity = observeClaudeIdentity(entry, at) ?? identity;
     if (at !== undefined) lastAt = Math.max(lastAt, at);
     earliest ??= at;
+    unfinishedAt = claudeUnfinishedAt(unfinishedAt, entry, at);
     if (entry.type === 'user' && entry.isSidechain !== true && ended) startedAt = at;
     const said = assistantText(line);
     if (said && entry.isSidechain !== true) {
@@ -639,10 +687,7 @@ export function claudeTranscriptState(
         : workInput(
             at,
             text,
-            entry.type === 'user' &&
-              !entry.isMeta &&
-              !entry.origin &&
-              (!entry.turnOrigin || entry.turnOrigin === 'human' || entry.turnOrigin === 'user'),
+            claudeHumanInput(entry),
             typeof entry.uuid === 'string' ? entry.uuid : undefined
           );
     if (input) inputs.push(input);
@@ -663,9 +708,21 @@ export function claudeTranscriptState(
     ...(turnEnds.length ? { turnEnds } : {}),
     ...(question ? { question } : {}),
     ...(limit ? { limit } : {}),
+    ...(unfinishedAt !== undefined ? { unfinishedAt } : {}),
     reply,
     ...(reply !== null && replyAt !== undefined ? { replyAt } : {}),
     inputs: recentWorkInputs(inputs, since),
+    ...(since !== undefined
+      ? {
+          humanInputSince: transcriptHumanInputSince(
+            lines,
+            truncated,
+            since,
+            parseClaudeEntry,
+            claudeHumanInput
+          ),
+        }
+      : {}),
     lastAt,
     ...(since !== undefined
       ? {
@@ -697,7 +754,15 @@ export async function readClaudeTranscript(
   if (!path) return null;
   try {
     const { lines, truncated } = await readTailLines(path, TRANSCRIPT_TAIL_BYTES);
-    return claudeTranscriptState(lines, since, truncated);
+    const state = claudeTranscriptState(lines, since, truncated);
+    if (since !== undefined && truncated && state.humanInputSince === undefined)
+      state.humanInputSince = await readOlderTranscriptInput(
+        path,
+        since,
+        parseClaudeEntry,
+        claudeHumanInput
+      );
+    return state;
   } catch {
     return null;
   }
@@ -739,6 +804,9 @@ export function describeClaudeSession(
         ? { lastReplyAt: transcript.replyAt }
         : {}),
       recentInputs: transcript.inputs,
+      ...(transcript.humanInputSince !== undefined
+        ? { humanInputSince: transcript.humanInputSince }
+        : {}),
       ...withExchange(transcript.exchange),
       ...claudeSessionLinks(record),
     },
@@ -782,17 +850,35 @@ export async function recordTranscriptLimit(
   return true;
 }
 
+export function withClaudeTurnCut(
+  outcome: Result<WorkDetail>,
+  transcript: ClaudeTranscriptState | null,
+  probe: Gate<readonly ClaudeLiveSession[]>,
+  daemonStartedAt = performance.timeOrigin
+): Result<WorkDetail> {
+  const at = transcript?.unfinishedAt;
+  if (!outcome.ok || outcome.value.status !== 'done' || !at || at >= daemonStartedAt)
+    return outcome;
+  return { ok: true, value: { ...outcome.value, turnCutAt: 'value' in probe ? at : null } };
+}
+
 const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as PipelineAPI)
   .input(['ref', 'deps', 'cache', 'since', 'receipt'])
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
   .pipe(requireClaudeRecord, ['ref', 'records'], 'result:outcome')
   .pipe((record: ClaudeDesktopRecord) => record, 'outcome', 'record')
-  .pipe(loadLiveClaudeSessions, ['deps', 'records'], 'liveSessions')
+  .pipe(probeLiveClaudeSessions, 'deps', 'probe')
+  .pipe(
+    (probe: Gate<readonly ClaudeLiveSession[]>) => ('value' in probe ? probe.value : []),
+    'probe',
+    'liveSessions'
+  )
   .pipe(readClaudeTranscript, ['record', 'deps', 'since'], 'transcript')
   .pipe(recordTranscriptLimit, ['transcript', 'deps'], 'limitRecorded')
   .pipe(readClaudeInputEvidence, ['record', 'deps', 'receipt'], 'evidence')
   .pipe(describeClaudeSession, ['record', 'liveSessions', 'transcript', 'deps'], 'outcome')
   .pipe(withClaudeInputEvidence, ['outcome', 'evidence'], 'outcome')
+  .pipe(withClaudeTurnCut, ['outcome', 'transcript', 'probe'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
   deps: ClaudeDesktopAdapterDeps,
@@ -879,8 +965,53 @@ export function claudeRelayedInput(
 }
 
 export function claudeTurnEnded(entry: ClaudeTranscriptEntry): boolean {
-  const stop = (entry.message as { stop_reason?: unknown } | undefined)?.stop_reason;
+  const stop = entry.message?.stop_reason;
   return typeof stop === 'string' && stop !== 'tool_use';
+}
+
+export function claudeReceiptTurn(
+  lines: readonly string[],
+  receipt: ClaudeReceipt | undefined,
+  cliSessionId: string
+): ClaudeTranscriptEntry[] | undefined {
+  if (!receipt || receipt.executionId !== cliSessionId) return [];
+  const start = lines.findIndex((line) => {
+    const entry = parseClaudeEntry(line);
+    const origin = (
+      entry?.type === 'attachment'
+        ? (entry.attachment as { origin?: unknown } | undefined)?.origin
+        : entry?.origin
+    ) as { kind?: unknown; msg_id?: unknown } | undefined;
+    return (
+      entry?.uuid === receipt.inputId ||
+      (!!entry &&
+        claudeInputText(entry) !== null &&
+        origin?.kind === 'peer' &&
+        origin.msg_id === receipt.inputId)
+    );
+  });
+  if (start < 0) return undefined;
+  const input = parseClaudeEntry(lines[start]);
+  if (!input || input.isSidechain || claudeInputText(input) === null) return [];
+  const rows: ClaudeTranscriptEntry[] = [];
+  const window = lines.slice(start + 1).filter((line) => line.trim());
+  for (const [index, line] of window.entries()) {
+    const entry = parseClaudeEntry(line);
+    if (!entry) return index === window.length - 1 ? undefined : [];
+    if (entry.isSidechain === true || entry.type === 'attachment') continue;
+    if (claudeInputText(entry) !== null) return rows;
+    const content = entry.message?.content;
+    if (
+      entry.type === 'assistant' &&
+      Array.isArray(content) &&
+      content.length > 0 &&
+      content.every((block) => block?.type === 'thinking' || block?.type === 'redacted_thinking')
+    )
+      continue;
+    rows.push(entry);
+    if (entry.type === 'assistant' && claudeTurnEnded(entry)) return rows;
+  }
+  return undefined;
 }
 
 export function claudeInputEvidence(
@@ -1049,6 +1180,22 @@ async function awaitClaudeInput<T>(
     if (found !== undefined || poll >= DELIVERY_POLLS) return found;
     await deps.sleep(DELIVERY_POLL_MS);
   }
+}
+
+export async function awaitClaudeReceiptTurn(
+  record: ClaudeTranscriptLocation & { cliSessionId: string },
+  receipt: ClaudeReceipt | undefined,
+  deps: Pick<ClaudeDesktopAdapterDeps, 'projectsDir' | 'sleep'>
+): Promise<ClaudeTranscriptEntry[]> {
+  if (!receipt || receipt.executionId !== record.cliSessionId) return [];
+  const path = await locateClaudeTranscript(deps.projectsDir, record);
+  if (!path) return [];
+  const rows = await awaitClaudeInput(
+    async () => (await readTailLines(path, TRANSCRIPT_TAIL_BYTES)).lines,
+    (lines) => claudeReceiptTurn(lines, receipt, record.cliSessionId),
+    deps
+  );
+  return rows ?? [];
 }
 
 async function relayClaudeMessage(
@@ -1355,7 +1502,11 @@ export async function resumeIdleClaudeSession(
   const running = (sessions: readonly ClaudeLiveSession[]) =>
     sessions.some((session) => session.sessionId === record.cliSessionId && session.pid);
   const folder = record.cwd ?? record.originCwd ?? deps.homeDir;
-  const sandbox = await readClaudeWorkerSandbox(folder);
+  const policy = await readClaudeWorkerSandbox(folder).then(
+    (value) => ({ value }),
+    settingsPolicyRefusal
+  );
+  if ('reason' in policy) return policy;
   if (running(liveSessions)) return { value: liveSessions };
   if (!deps.folderExists(folder))
     return {
@@ -1379,6 +1530,16 @@ export async function resumeIdleClaudeSession(
     };
   const recheck = await deps.liveSessions().catch(() => liveSessions);
   if (running(recheck)) return { value: recheck };
+  const settings = policy.value
+    ? [
+        '--settings',
+        join(folder, '.claude/settings.local.json'),
+        '--append-system-prompt',
+        workerWorkLocationsBrief(folder),
+      ]
+    : (await deps.trustedWorker?.(record.sessionId))
+      ? ['--settings', JSON.stringify({ env: workerWorkEnvironment(folder) })]
+      : [];
   const turn = await runClaudeTurn(
     [
       'claude',
@@ -1387,14 +1548,7 @@ export async function resumeIdleClaudeSession(
       record.cliSessionId,
       '--permission-mode',
       mode,
-      ...(sandbox
-        ? [
-            '--settings',
-            join(folder, '.claude/settings.local.json'),
-            '--append-system-prompt',
-            workerWorkLocationsBrief(folder),
-          ]
-        : []),
+      ...settings,
       '--',
       message,
     ],
@@ -1607,7 +1761,12 @@ export async function importClaudeDesktopSession(
   cwd: string,
   deps: ClaudeDesktopAdapterDeps
 ): Promise<Result<ClaudeDesktopRecord & { cliSessionId: string }>> {
-  if ((await launchInClaudeDesktop(cliSessionId, cwd, deps)) !== 0)
+  const launched = await launchInClaudeDesktop(cliSessionId, cwd, deps).then(
+    (value) => ({ value }),
+    settingsPolicyRefusal
+  );
+  if ('reason' in launched) return launched.reason;
+  if (launched.value !== 0)
     return reject('not_delivered', `Desktop handoff failed for local_${cliSessionId}.`);
   for (let poll = 0; poll < OPEN_WAIT_MS / OPEN_POLL_MS; poll++) {
     const record = (await readClaudeDesktopRecords(deps.sessionsDir, new Map())).find(
@@ -1620,6 +1779,12 @@ export async function importClaudeDesktopSession(
     'not_delivered',
     `Desktop did not register local_${cliSessionId}; no task was dispatched.`
   );
+}
+
+function settingsPolicyRefusal(error: unknown): { reason: Rejected } {
+  if (error instanceof ClaudeSettingsPolicyError)
+    return { reason: reject('preparation_failed', error.message) };
+  throw error;
 }
 
 export async function waitUntilLive(
@@ -1784,11 +1949,7 @@ export async function startClaudeSession(
           )
         ? { ok: true as const }
         : reject('not_delivered', 'the message did not appear in the session transcript');
-  if (!started.ok) {
-    await prepared?.value.release();
-    if (prepared) await releaseWorkerSandbox(prepared.value.directory);
-    return started;
-  }
+  if (!started.ok) return started;
   const record: ClaudeDesktopRecord = {
     sessionId,
     cliSessionId,
@@ -1952,7 +2113,8 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         ? { ok: true, value: { turns: await readClaudeTurnFacts(path, cursor, limit) } }
         : reject('not_found', `No transcript for Claude Desktop session ${ref.id}.`);
     },
-    archive: (ref, admit, protection) => archiveClaudeSession(ref, admit, deps, protection),
+    archive: (ref, admit, protection, _admitRelated, checkInput) =>
+      archiveClaudeSession(ref, admit, deps, protection, checkInput),
     unarchive: (ref) => unarchiveClaudeSession(ref, deps),
   };
 }
@@ -1971,7 +2133,7 @@ async function unarchiveClaudeSession(
   const [record] = matches;
   if (!record.isArchived) return { ok: true, value: { unarchived: false } };
   if (!deps.unarchiveInApp)
-    return reject('unsupported', 'Unarchiving in Claude Desktop needs the neo-helper session.');
+    return reject('unsupported', 'Unarchiving in Claude Desktop needs the Claude Desktop helper.');
   const restored = await deps.unarchiveInApp({ sessionId: record.sessionId, title: record.title });
   return restored.ok ? { ok: true, value: { unarchived: true } } : restored;
 }
@@ -1980,7 +2142,8 @@ async function archiveClaudeSession(
   ref: WorkRef,
   admit: ArchiveAdmission,
   deps: ClaudeDesktopAdapterDeps,
-  protection?: WorktreeProtection
+  protection?: WorktreeProtection,
+  checkInput?: ArchiveInputCheck
 ): Promise<Result<WorkArchived>> {
   const records: ClaudeRecordCache = new Map();
   await readClaudeDesktopRecords(deps.sessionsDir, records);
@@ -2002,7 +2165,6 @@ async function archiveClaudeSession(
     return reject('busy', 'The Claude session still has a live turn.');
   const refused = admit();
   if (refused) return refused;
-  await releaseWorkerSandbox(record.cwd);
   const cwd = record.cwd;
   const cleanup = () =>
     cwd
@@ -2019,9 +2181,13 @@ async function archiveClaudeSession(
     return { ok: true, value: { archived: false, ...(worktree ? { worktree } : {}) } };
   }
   if (!deps.archiveInApp)
-    return reject('unsupported', 'Archiving in Claude Desktop needs the neo-helper session.');
-  const archived = await deps.archiveInApp({ sessionId: record.sessionId, title: record.title });
+    return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
+  const archived = await deps.archiveInApp(
+    { sessionId: record.sessionId, title: record.title },
+    checkInput
+  );
   if (!archived.ok) return archived;
   const worktree = await cleanup();
   return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
 }
+import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';

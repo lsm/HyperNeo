@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { fillPrompt, NEO_RESIDENT_TOOL } from '@hyperneo/prompts';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
+import { operationSignature } from './discovery.ts';
 import type { OperationRegistry } from './registry.ts';
 
 export const NEO_RESIDENT_FAMILIES = [
@@ -20,14 +21,14 @@ export const NEO_RESIDENT_FAMILIES = [
     actions: ['publish'],
   },
   {
-    name: 'neo_ask',
-    prefix: 'neo.ask',
+    name: 'neo_matter',
+    prefix: 'neo.matter',
     actions: ['read', 'settle', 'propose', 'topic', 'search', 'outcome'],
   },
   {
     name: 'neo_question',
     prefix: 'neo.question',
-    actions: ['ask', 'get', 'retire'],
+    actions: ['ask', 'get', 'retire', 'recordReply'],
   },
   {
     name: 'neo_session',
@@ -55,19 +56,22 @@ export const residentToolDescription = (superpipe({})('neo.resident.description'
   .pipe(
     (family: ResidentFamily, registry: Pick<OperationRegistry, 'get'>) =>
       family.actions.flatMap((action) => {
-        const description = registry.get(residentOperation(family, action))?.description;
-        return description ? [{ action, description }] : [];
+        const operation = registry.get(residentOperation(family, action));
+        if (!operation?.description) return [];
+        const name = family.actions.length === 1 ? 'input' : action;
+        const heading = operationSignature({ name, inputSchema: operation.inputSchema });
+        return [{ heading, description: operation.description }];
       }),
     ['family', 'registry'],
     'actions'
   )
   .pipe(
-    (family: ResidentFamily, actions: { action: string; description: string }[]) =>
+    (family: ResidentFamily, actions: { heading: string; description: string }[]) =>
       family.actions.length === 1
-        ? (actions[0]?.description ?? '')
+        ? actions.map(({ heading, description }) => `${heading}\n${description}`).join('')
         : fillPrompt(NEO_RESIDENT_TOOL, {
             ACTIONS: actions
-              .map(({ action, description }) => `### ${action}\n${description}`)
+              .map(({ heading, description }) => `### ${heading}\n${description}`)
               .join('\n\n'),
           }),
     ['family', 'actions'],

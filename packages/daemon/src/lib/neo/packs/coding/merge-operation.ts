@@ -11,7 +11,11 @@ import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { githubUrlKey, parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { spawnProcess } from '../../../runtime-spawn/index.ts';
 import { defineOperation } from '../../../operations/registry.ts';
-import { codingCrossModelReviewed, codingReviewerPolicy } from './stage-facts.ts';
+import {
+  codingCrossModelReason,
+  codingCrossModelReviewed,
+  codingReviewerPolicy,
+} from './stage-facts.ts';
 import { codingReviewerProvenance } from './pr-ledger.ts';
 import { createCodingReviewThreadReader } from './connector-review-thread-reader.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
@@ -162,7 +166,7 @@ export function createCodingMergeOperation(deps: Deps) {
           state.policy.crossModelReview &&
           !codingCrossModelReviewed(pr.body, pr.headRefOid, state.facts)
         )
-          return { accepted: false, reason: 'cross_model_review_required' };
+          return { accepted: false, reason: codingCrossModelReason(pr.body) };
         const route = await deps.review(
           {
             head: pr.headRefOid,

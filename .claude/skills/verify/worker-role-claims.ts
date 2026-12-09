@@ -25,7 +25,7 @@ try {
   const registry = app.sessionManager.getOperationRegistry();
   const caller = { source: 'internal' as const, role: 'neo' as const, sessionId: 'synthetic-neo' };
   const place = { machine: hostname(), folder, name: 'Synthetic' };
-  store.openAsk({ id: 'ask', projectId: null, sessionId: caller.sessionId, originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+  store.openMatter({ id: 'ask', projectId: null, sessionId: caller.sessionId, originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
   const todo = (id: string) => store.addTodo(id, 'ask', { title: id, doneWhen: 'Observed', check: null, instruction: 'Synthetic', named: null }, 1);
   db.prepare(`INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
     VALUES ('core', 'global', '', 'sessionReuse', '"per_todo"', 'human', 1)`).run();

@@ -5,7 +5,7 @@ import type { OperationCaller } from '../operations/registry.ts';
 import { secretName } from '../secret-file-name.ts';
 
 export interface ArtifactContext {
-  readonly kind: 'todo' | 'ask';
+  readonly kind: 'todo' | 'ask' | 'message';
   readonly id: string;
 }
 

@@ -14,6 +14,7 @@ function setup() {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
+  db.exec('CREATE TEMP VIEW neo_asks AS SELECT * FROM neo_matters');
   const goals = new SessionGoalRepository(db);
   const asks = new NeoAskTodoRepository(db);
   const jobs = new JobQueueRepository(db);
@@ -25,7 +26,7 @@ function setup() {
       )
       .run(id, id, JSON.stringify(config));
   const ask = (goalId: string, status: 'open' | 'done' = 'open') => {
-    const opened = asks.openAsk({
+    const opened = asks.openMatter({
       id: crypto.randomUUID(),
       goalId,
       sessionId: 'neo:root',
@@ -36,7 +37,7 @@ function setup() {
       createdAt: 1,
     });
     if (status !== 'open')
-      db.prepare("UPDATE neo_asks SET status = 'done' WHERE id = ?").run(opened.id);
+      db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = ?").run(opened.id);
     return opened;
   };
   const row = (id: string) =>

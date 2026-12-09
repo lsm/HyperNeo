@@ -1,4 +1,5 @@
 import { PackageDownloadError } from './npm-package-download.ts';
+import { ClaudeSettingsPolicyError } from '../drivers/claude-native-writes.ts';
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
 import { hasExplicitAutoCompactChoice } from '../session/create-session-config.ts';
 import type {
@@ -42,13 +43,16 @@ import type { AgentSession } from './agent-session.ts';
 import type { AskUserQuestionHandler } from './ask-user-question-handler.ts';
 import { createFlagSettingsFileWriter } from './flag-settings-file.ts';
 import { assessLimitError, type LimitRetryHint } from './limit-error-classifier.ts';
-import { drainDeliveryWaitersOnTerminalSDKMessage } from './message-delivery.ts';
-import { isCompactCommand, type MessageQueue } from './message-queue.ts';
+import {
+  drainDeliveryWaitersOnTerminalSDKMessage,
+  MessageDeliveryTerminalTurnError,
+} from './message-delivery.ts';
+import { DESKTOP_CONTEXT_NOTICE, isCompactCommand, type MessageQueue } from './message-queue.ts';
 import { isNetworkUnreachableError } from './network-outage-pause.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
 import { QueryAttemptRegistry, type QueryAttemptToken } from './query-attempt-token.ts';
 import { ObservedToolInventory } from './observed-tool-inventory.ts';
-import type { QueryLike } from './query-like.ts';
+import { queryCompactionSettings, type QueryLike } from './query-like.ts';
 import { createOxapQuery, type OxapQueryHub } from '../oxap/oxap-query.ts';
 import { OxapReopenDeliveryError, oxapReopenDeliveryFailure } from '../oxap/oxap-reopen.ts';
 import { OxapCodexLaunchError } from '../oxap/oxap-codex-login.ts';
@@ -1080,6 +1084,7 @@ export class QueryRunner {
       }
 
       let desktopTurn = new DesktopTurn();
+      let autoCompactPercent: number | undefined;
       const deadline = Date.now() + Math.min(inactivityBackstopMs, 60_000);
       const pendingOptions = runLagPhase('sdk:options_build', () =>
         optionsBuilder.build({
@@ -1088,6 +1093,9 @@ export class QueryRunner {
           operationInputOrigin: () => humanInputs.origin(),
           desktopTurn: () => (live() ? desktopTurn : null),
           session: providerSession,
+          onCompactionConfigured: (percent) => {
+            autoCompactPercent = percent;
+          },
         })
       );
 
@@ -1260,7 +1268,22 @@ export class QueryRunner {
           options: queryOptions,
         })
       );
+      queryCompactionSettings.set(queryObject, { autoCompactPercent });
       this.ctx.queryObject = queryObject;
+
+      if (neoCoordinatorBinding(this.ctx.db, session.id)) {
+        void queryObject
+          .getContextUsage?.()
+          .then((context) => {
+            if (this.ctx.queryObject !== queryObject) return;
+            logger.info(
+              `Neo SDK startup auto-compact: model=${context.model} ` +
+                `threshold=${context.autoCompactThreshold ?? 'unreported'} ` +
+                `enabled=${context.isAutoCompactEnabled ?? 'unreported'}`
+            );
+          })
+          .catch((error) => logger.warn('Neo SDK startup auto-compact read failed:', error));
+      }
 
       this.ctx.onModelsFetched(queryGeneration, attemptToken).catch((e) => {
         logger.warn('Background fetch of models failed:', e);
@@ -1719,17 +1742,22 @@ export class QueryRunner {
         return;
       }
       this.ctx.attemptTokens.invalidate(attemptToken);
-      if (error instanceof PackageDownloadError && !cancelled && owns()) {
-        messageQueue.clear(error);
+      const policyRefused = error instanceof ClaudeSettingsPolicyError;
+      if ((policyRefused || error instanceof PackageDownloadError) && !cancelled && owns()) {
+        const category = policyRefused ? ErrorCategory.VALIDATION : ErrorCategory.SESSION;
+        const failure = policyRefused
+          ? new MessageDeliveryTerminalTurnError(error.message, category)
+          : error;
+        messageQueue.clear(failure);
         const owner = stateManager.idleOwnerForQuery(queryGeneration);
         stateManager.beginTerminalIdle(owner);
         await errorManager.handleError(
           session.id,
-          error,
-          ErrorCategory.SESSION,
-          error.message,
+          failure,
+          category,
+          failure.message,
           stateManager.getState(),
-          { kind: 'package_download_failure' },
+          { kind: policyRefused ? 'worker_settings_policy_refused' : 'package_download_failure' },
           owns
         );
         await stateManager.setIdle({ owner });
@@ -2607,7 +2635,9 @@ export class QueryRunner {
       const startsDaemonTurn =
         isInternal &&
         promptText !== undefined &&
-        (isCompactCommand(promptText) || promptText === TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE);
+        (isCompactCommand(promptText) ||
+          promptText === DESKTOP_CONTEXT_NOTICE ||
+          promptText === TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE);
 
       if (startsDaemonTurn && stateManager.getState().status !== 'processing') {
         await stateManager.setProcessing(queuedMessage.uuid ?? 'unknown', 'initializing');

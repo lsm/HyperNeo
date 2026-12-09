@@ -41,6 +41,7 @@ describe('SessionManager', () => {
     eventHandlers = new Map();
 
     mockDb = {
+      gateway: { call: mock(async () => undefined) },
       writeSDKMessage: writeThroughRepo,
       getDataMigrationStatus: mock(() => ({ state: 'complete' })),
       waitForSdkMessageColumns: mock(async () => {}),

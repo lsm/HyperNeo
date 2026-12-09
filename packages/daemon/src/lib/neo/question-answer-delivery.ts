@@ -3,17 +3,15 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
+import {
+  readAnswerDelivery,
+  type AnswerDeliveryReads,
+} from '../../storage/repositories/neo-refresh-reads.ts';
 import { WorkDeliverySchema } from '../drivers/types.ts';
 import { driverWorkCaller } from './driver-work.ts';
 import { WorkStatusResultSchema } from '../drivers/work-operations.ts';
 import { ReadWorkInputSchema, ReadWorkResultSchema } from '../drivers/read-operation.ts';
 import { neoDerivedId } from './derived-id.ts';
-import {
-  NEO_DAEMON_CAUSES,
-  neoDaemonCardChoice,
-  neoDaemonCardActionRelevant,
-  planNeoDaemonCardActions,
-} from './daemon-cards.ts';
 import { neoQuestionAnsweredNote } from './question-operations.ts';
 import type { NeoService } from './service.ts';
 import { neoTodoCovered } from './todo-state.ts';
@@ -39,6 +37,19 @@ const NotSent = z.union([
 ]);
 
 const applyingCards = new Set<string>();
+const applyingWorkerCards = new Map<string, Promise<void>>();
+
+function workerAnswerNote(question: NeoQuestion, note: string): string {
+  if (question.answeredBy !== 'button') return note;
+  if (question.kind === 'reply') return `${note}\nThe human submitted the reply on the card.`;
+  const label =
+    question.kind === 'yesno'
+      ? ((question.answer === 'yes' ? question.yesLabel : question.noLabel) ?? question.answer)
+      : [question.answer].flat().join(', ');
+  return label
+    ? `${note}\nThe human pressed ${label} on the card.`
+    : `${note}\nThe human submitted the card without selecting an option.`;
+}
 
 export function planNeoArchiveCardActions(card: NeoQuestion) {
   return card.state === 'answered' &&
@@ -50,16 +61,28 @@ export function planNeoArchiveCardActions(card: NeoQuestion) {
     : [];
 }
 
+const unappliedArchiveCards = (cards: AnswerDeliveryReads['cards']) =>
+  cards.flatMap((card) =>
+    card?.state === 'answered' && !card.actionsAppliedAt && card.archive ? [card.id] : []
+  );
+
+const routeStep = (card: NeoQuestion | null, questionId?: string) =>
+  card?.action ? (questionId ? ('skip' as const) : ('worker' as const)) : ('deliver' as const);
+
 export function createNeoQuestionAnswerDelivery(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   invoke: NeoTodoRunnerDeps['invoke'],
   tell: NeoService['deliverForward'],
-  warn: (error: unknown) => void
+  warn: (error: unknown) => void,
+  applyWorkerAction?: (card: NeoQuestion) => Promise<void>,
+  read: (questionId?: string) => AnswerDeliveryReads | Promise<AnswerDeliveryReads> = (
+    questionId
+  ) => readAnswerDelivery(store, questionId)
 ) {
   const scope = (route: Route) => {
     const todo = store.getTodo(route.todoId);
-    const ask = todo && store.getAsk(todo.askId);
+    const ask = todo && store.getMatter(todo.askId);
     const assigned = sessions.readRef(route.todoId);
     const ref = route.sourceSession;
     return todo &&
@@ -85,8 +108,15 @@ export function createNeoQuestionAnswerDelivery(
         const question = store.getQuestion(plan.route.questionId)!;
         const note = neoQuestionAnsweredNote(question);
         const marker = `[worker-answer:${key}]`;
-        const text = plan.ref.adapter === 'hyperneo' ? `${note}\n${marker}` : `${marker}\n${note}`;
-        return { ...plan, key, note, text };
+        const marked = (body: string) =>
+          plan.ref.adapter === 'hyperneo' ? `${body}\n${marker}` : `${marker}\n${body}`;
+        return {
+          ...plan,
+          key,
+          note,
+          text: marked(workerAnswerNote(question, note)),
+          legacyText: marked(note),
+        };
       },
       'outcome',
       'delivery'
@@ -99,8 +129,9 @@ export function createNeoQuestionAnswerDelivery(
         key: string;
         note: string;
         text: string;
+        legacyText: string;
       }) => {
-        const { route, ask, ref, key, note, text } = delivery;
+        const { route, ask, ref, key, note, text, legacyText } = delivery;
         const caller = driverWorkCaller({ originSessionId: ask.sessionId });
         if (route.answeredBy !== 'chat')
           await tell(
@@ -111,7 +142,7 @@ export function createNeoQuestionAnswerDelivery(
             'event'
           );
         const queued = route.receipt
-          ? await sessions.inputs.queuedFor(route.todoId, text, ref)
+          ? await sessions.inputs.queuedFor(route.todoId, [text, legacyText], ref)
           : null;
         if (queued) {
           if (!queued.outcome) return false;
@@ -140,6 +171,7 @@ export function createNeoQuestionAnswerDelivery(
             receipt = key;
           else if (NotSent.safeParse(value).success) store.questionAnswers.retry(route.id, key);
         } else if (
+          ref.adapter === 'hyperneo' ||
           !ReadWorkInputSchema.safeParse({
             sessionId: ref.id,
             input: { adapter: ref.adapter, marker: `[worker-answer:${key}]` },
@@ -195,43 +227,8 @@ export function createNeoQuestionAnswerDelivery(
       'outcome'
     )
     .endAsync('outcome') as (route: Route) => Promise<boolean>;
-  const apply = async (card: NeoQuestion) => {
-    const [picked] = [card.answer].flat();
-    for (const action of planNeoDaemonCardActions(card, store.listFamilyTodos(card.askId))) {
-      const todo = store.getTodo(action.todoId);
-      const ask = todo && store.getAsk(todo.askId);
-      if (!ask) continue;
-      const outcome = await invoke(
-        driverWorkCaller({ originSessionId: ask.sessionId }),
-        action.name,
-        action.input
-      ).catch((error: unknown) => ({ kind: 'failed' as const, message: String(error) }));
-      const refused = Refused.safeParse(outcome.kind === 'completed' ? outcome.value : null);
-      const reason = refused.success
-        ? refused.data.reason
-        : outcome.kind === 'failed'
-          ? outcome.message
-          : null;
-      if (
-        reason &&
-        neoDaemonCardActionRelevant(
-          card.cause,
-          store.getTodo(todo.id) ?? todo,
-          store.listFamilyTodos(todo.askId)
-        )
-      )
-        await tell(
-          ask.sessionId,
-          `neo-card-refused:${card.id}:${action.todoId}`,
-          `The human answered "${picked}" on the card for "${todo.title}", but ${action.name} was refused: ${reason}. Settle the todo or ask the human again.`,
-          ask.sessionId,
-          'event'
-        );
-    }
-    store.markCardActionsApplied(card.id, Date.now());
-  };
   const applyArchive = async (card: NeoQuestion) => {
-    const ask = store.getAsk(card.askId);
+    const ask = store.getMatter(card.askId);
     if (!ask) return;
     const lines: string[] = [];
     for (const ref of planNeoArchiveCardActions(card)) {
@@ -259,38 +256,33 @@ export function createNeoQuestionAnswerDelivery(
       );
     store.markCardActionsApplied(card.id, Date.now());
   };
+  const applyWorker = (card: NeoQuestion) => {
+    if (!applyWorkerAction) return;
+    const applying = applyingWorkerCards.get(card.id);
+    if (applying) return applying;
+    const pending = applyWorkerAction(card)
+      .catch(warn)
+      .finally(() => applyingWorkerCards.delete(card.id));
+    applyingWorkerCards.set(card.id, pending);
+    return pending;
+  };
   return async (questionId?: string) => {
-    const cards = questionId
-      ? [store.getQuestion(questionId)]
-      : [
-          ...store.listCheckable().flatMap((todo) => store.todoCards(todo)),
-          ...store.unappliedArchiveCards(),
-        ];
-    const unapplied = new Map(
-      cards.flatMap((card) =>
-        card?.state === 'answered' &&
-        !card.actionsAppliedAt &&
-        (NEO_DAEMON_CAUSES.includes(card.cause ?? '') || card.archive)
-          ? [[card.id, card] as const]
-          : []
-      )
-    );
-    for (const { id } of unapplied.values()) {
+    const { cards, pending } = await read(questionId);
+    if (questionId && cards[0]?.action) await applyWorker(cards[0]);
+    for (const id of new Set(unappliedArchiveCards(cards))) {
       if (applyingCards.has(id)) continue;
       applyingCards.add(id);
       try {
         const card = store.getQuestion(id);
-        if (card && !card.actionsAppliedAt)
-          await (card.archive ? applyArchive(card) : apply(card)).catch(warn);
+        if (card && !card.actionsAppliedAt) await applyArchive(card).catch(warn);
       } finally {
         applyingCards.delete(id);
       }
     }
-    for (const route of store.questionAnswers.pending(questionId)) {
-      const card = store.getQuestion(route.questionId);
-      if (!card || !neoDaemonCardChoice(card)) await deliver(route).catch(warn);
-      else if (store.getTodo(route.todoId)?.state !== 'blocked')
-        store.questionAnswers.accept(route.id, 'card-action', Date.now());
+    for (const { route, card } of pending) {
+      const step = routeStep(card, questionId);
+      if (step === 'worker') await applyWorker(card!);
+      else if (step === 'deliver') await deliver(route).catch(warn);
     }
   };
 }

@@ -1,9 +1,11 @@
 import { parseJson, type SessionConfig } from '@hyperneo/shared';
 import type {
   ResolvedSessionToolChoice,
+  SessionToolApplication,
   SessionToolChoiceKey,
   SessionToolSelection,
 } from '@hyperneo/shared/types/session-tool-choice';
+import type { OxapChoiceCatalog } from '@hyperneo/shared/types/oxap-harnesses';
 import { isDeepStrictEqual } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type {
@@ -30,7 +32,9 @@ export interface SessionToolChoiceChangeDependencies {
     snapshot: SessionRuntimeSettingsSnapshot,
     patch: RuntimeSettingsPatch
   ) => Promise<'won' | 'superseded'>;
-  catalog: (snapshot: SessionRuntimeSettingsSnapshot) => Omit<SessionToolChoiceInput, 'session'>;
+  catalog: (
+    snapshot: SessionRuntimeSettingsSnapshot
+  ) => Omit<SessionToolChoiceInput, 'session'> | { oxap: OxapChoiceCatalog };
   pinnedSlotVetoes: (snapshot: SessionRuntimeSettingsSnapshot) => readonly string[];
 }
 type Refusal =
@@ -44,11 +48,43 @@ type Failure = { ok: false; reason: Refusal };
 type Gate<T> = { value: T } | { reason: Failure };
 export type SessionToolChoiceChangeResult =
   | Failure
-  | { ok: true; changed: boolean; selection: SessionToolSelection };
+  | {
+      ok: true;
+      changed: boolean;
+      selection: SessionToolSelection;
+      application?: SessionToolApplication['application'];
+    };
 interface PreparedChoice {
   snapshot: SessionRuntimeSettingsSnapshot;
   selection: SessionToolSelection;
   changed: boolean;
+  application?: SessionToolApplication['application'];
+}
+
+function prepareOxapChoice(
+  snapshot: SessionRuntimeSettingsSnapshot,
+  changes: readonly ChoiceEdit[],
+  current: SessionToolSelection | undefined,
+  catalog: OxapChoiceCatalog
+): Gate<PreparedChoice> {
+  const [edit] = changes;
+  const group = edit?.key.startsWith('mcp:') ? catalog.tool : catalog.skill;
+  if (!group) return { reason: { ok: false, reason: 'harness_unsupported' } };
+  if (changes.length !== 1 || !group.entries.some(({ key }) => key === edit?.key))
+    return { reason: { ok: false, reason: 'missing-definition' } };
+  const before = current?.choices[edit.key]?.selected ?? true;
+  const selection: SessionToolSelection = {
+    version: 1,
+    choices: { ...current?.choices, [edit.key]: { selected: edit.selected } },
+  };
+  return {
+    value: {
+      snapshot,
+      selection,
+      changed: before !== edit.selected,
+      application: group.scope === 'session' ? 'restart_required' : 'next_query',
+    },
+  };
 }
 
 function captureChoice(
@@ -74,8 +110,11 @@ function prepareChoice(
   const current = config.toolSelection;
   if (current && current.version !== 1)
     return { reason: { ok: false, reason: 'selection_version_unsupported' } };
+  const changes = 'changes' in input ? input.changes : [input];
+  const source = deps.catalog(snapshot);
+  if ('oxap' in source) return prepareOxapChoice(snapshot, changes, current, source.oxap);
   const catalog: SessionToolChoiceInput = {
-    ...deps.catalog(snapshot),
+    ...source,
     session: { id: snapshot.id, context: parseJson(snapshot.sessionContext, {}) },
   };
   catalog.disabledSkillIds = [
@@ -84,7 +123,6 @@ function prepareChoice(
     ...(!current ? deps.pinnedSlotVetoes(snapshot) : []),
   ];
   const original = current ?? projectLegacySessionToolSelection(catalog);
-  const changes = 'changes' in input ? input.changes : [input];
   if (new Set(changes.map((edit) => edit.key)).size !== changes.length)
     return { reason: { ok: false, reason: 'ambiguous-alias' } };
   const selection: SessionToolSelection = {
@@ -117,7 +155,12 @@ async function commitChoice(
   deps: SessionToolChoiceChangeDependencies
 ): Promise<SessionToolChoiceChangeResult> {
   return (await deps.commit(prepared.snapshot, { toolSelection: prepared.selection })) === 'won'
-    ? { ok: true, selection: prepared.selection, changed: prepared.changed }
+    ? {
+        ok: true,
+        selection: prepared.selection,
+        changed: prepared.changed,
+        ...(prepared.application && { application: prepared.application }),
+      }
     : { ok: false, reason: 'superseded' };
 }
 

@@ -37,9 +37,9 @@ try {
     db.prepare(
       `INSERT INTO neo_pack_preferences VALUES ('coding', 'repo', ?, ?, ?, 'human', 1)`
     ).run(repo, key, JSON.stringify(value));
-  db.exec(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+  db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
     VALUES ('ask', 'neo', 'A', 'R', 'open', 1, 1);
-    INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, started_at, created_at, updated_at)
+    INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, started_at, created_at, updated_at)
     VALUES ('author-todo', 'ask', 0, 'Fix it', 'Merged', 'doing', 1, 1, 1)`);
   db.prepare("INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES ('author-todo', '{}', ?)").run(
     JSON.stringify(author)

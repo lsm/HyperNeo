@@ -1,8 +1,9 @@
 import type { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import type { ACTIVITY_MARK_KINDS } from './activity-marks-worker.ts';
 
-export type ActivitySource = 'deliveries' | 'messages' | 'sessions';
+export type ActivitySource = 'deliveries' | 'marks' | 'messages' | 'sessions';
 export type ActivityPositions = Record<ActivitySource, number>;
 export type ActivityPosition = ActivityPositions & { after?: [string, string] };
 
@@ -35,11 +36,19 @@ export type DeliveryRow = {
   observedAt: number;
   toName: string | null;
 };
+export type MarkRow = {
+  seq: number;
+  kind: (typeof ACTIVITY_MARK_KINDS)[number];
+  key: string;
+  owner: string | null;
+  at: number;
+};
 export type ActivityRows = {
   baseline?: ActivityPositions;
   sessions: StateRow[];
   messages: MessageRow[];
   deliveries: DeliveryRow[];
+  marks?: MarkRow[];
 };
 
 const STATE_COLUMNS = `change_seq AS seq, adapter, id, name, status, archived,
@@ -50,7 +59,11 @@ export const readWorkActivityRows = defineDbOp({
   mode: 'read',
   run: (
     db: Database,
-    { position, limit }: { position: ActivityPosition | null; limit: number }
+    {
+      position,
+      limit,
+      marks,
+    }: { position: ActivityPosition | null; limit: number; marks?: boolean }
   ) => {
     if (!position || position.after) {
       const baseline =
@@ -59,8 +72,10 @@ export const readWorkActivityRows = defineDbOp({
           .prepare(`SELECT
             (SELECT COALESCE(MAX(change_seq), 0) FROM work_delivery_inputs) AS deliveries,
             (SELECT COALESCE(MAX(sequence), 0) FROM neo_session_messages) AS messages,
-            (SELECT COALESCE(MAX(change_seq), 0) FROM work_sessions) AS sessions`)
-          .get() as ActivityPositions);
+            (SELECT COALESCE(MAX(change_seq), 0) FROM work_sessions) AS sessions,
+            CASE WHEN ? THEN (SELECT COALESCE(MAX(change_seq), 0) FROM activity_marks)
+              ELSE 0 END AS marks`)
+          .get(marks ? 1 : 0) as ActivityPositions);
       const [adapter, id] = position?.after ?? ['', ''];
       const sessions = db
         .prepare(
@@ -72,16 +87,19 @@ export const readWorkActivityRows = defineDbOp({
           deliveries: baseline.deliveries,
           messages: baseline.messages,
           sessions: baseline.sessions,
+          marks: baseline.marks,
         },
         sessions,
         messages: [],
         deliveries: [],
+        ...(marks ? { marks: [] } : {}),
       } satisfies ActivityRows;
     }
+    const fetchLimit = limit + Number(Boolean(marks));
     return {
       sessions: db
         .prepare(`SELECT ${STATE_COLUMNS} WHERE change_seq > ? ORDER BY change_seq LIMIT ?`)
-        .all(position.sessions, limit) as StateRow[],
+        .all(position.sessions, fetchLimit) as StateRow[],
       messages: db
         .prepare(`SELECT sequence AS seq, from_session AS fromSession, from_name AS fromName,
             to_session AS toSession, to_name AS toName, text, created_at AS createdAt,
@@ -90,7 +108,7 @@ export const readWorkActivityRows = defineDbOp({
               THEN to_session ELSE from_session END AS peer
           FROM neo_session_messages WHERE sequence > ? AND kind = 'session'
           ORDER BY sequence LIMIT ?`)
-        .all(position.messages, limit) as MessageRow[],
+        .all(position.messages, fetchLimit) as MessageRow[],
       deliveries: db
         .prepare(`SELECT d.change_seq AS seq, d.origin_session_id AS originSessionId, d.message,
             d.outcome, d.observed_at AS observedAt, w.name AS toName
@@ -98,7 +116,15 @@ export const readWorkActivityRows = defineDbOp({
             ON w.adapter = json_extract(d.outcome, '$.ref.adapter')
             AND w.id = json_extract(d.outcome, '$.ref.id')
           WHERE d.change_seq > ? ORDER BY d.change_seq LIMIT ?`)
-        .all(position.deliveries, limit) as DeliveryRow[],
+        .all(position.deliveries, fetchLimit) as DeliveryRow[],
+      ...(marks
+        ? {
+            marks: db
+              .prepare(`SELECT change_seq AS seq, kind, key, owner, at FROM activity_marks
+              WHERE change_seq > ? ORDER BY change_seq LIMIT ?`)
+              .all(position.marks, fetchLimit) as MarkRow[],
+          }
+        : {}),
     } satisfies ActivityRows;
   },
 });

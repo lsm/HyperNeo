@@ -5,14 +5,16 @@ import type { NeoPackBrief } from './pack-contract.ts';
 import { NEO_RESIDENT_FAMILIES } from '../operations/resident-tools.ts';
 import { neoPrompt } from './prompt.ts';
 
-export function neoReadTools() {
+export function neoReadTools(clone = false) {
   const tools = ['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Bash', 'Skill'];
   return {
     sdkToolsPreset: tools,
     allowedTools: [
       ...tools,
       `mcp__${OPERATIONS_MCP_SERVER_NAME}__invoke`,
-      ...NEO_RESIDENT_FAMILIES.map(({ name }) => `mcp__${OPERATIONS_MCP_SERVER_NAME}__${name}`),
+      ...NEO_RESIDENT_FAMILIES.filter(({ name }) => !clone || name !== 'neo_publish').map(
+        ({ name }) => `mcp__${OPERATIONS_MCP_SERVER_NAME}__${name}`
+      ),
       'mcp__fetch-mcp',
       'mcp__exa',
     ],

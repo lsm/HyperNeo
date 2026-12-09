@@ -41,7 +41,7 @@ if (missing.length > 0) {
 }
 if (stale.length > 0) {
   console.error(
-    'Names declared in OPERATION_NAMES with no defineOperation call — ' +
+    'Names declared in OPERATION_NAMES with no operation or alias definition — ' +
       'remove them so call sites stop type-checking:'
   );
   for (const name of stale) console.error(`  ${name}`);

@@ -53,7 +53,7 @@ beforeEach(() => {
   runMigrations(db, () => {});
   createTables(db);
   store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask-proof',
     projectId: null,
     sessionId: 'neo-proof',
@@ -162,12 +162,8 @@ describe('Neo question confirmation binding', () => {
       expect(store.listQuestions('ask-proof')).toHaveLength(0);
     }
   );
-  test('replaces a proposal atomically and preserves the old binding', async () => {
+  test('refuses to replace a pending home proposal and preserves its button', async () => {
     const old = await ask();
-    expect(await ask({ text: 'Missing hash', replaces: old.question.id })).toMatchObject({
-      ok: false,
-    });
-    expect(store.getQuestion(old.question.id)?.state).toBe('open');
     const next = {
       ...confirm,
       sha256: createHash('sha256').update('Different mandate.').digest('hex'),
@@ -177,12 +173,19 @@ describe('Neo question confirmation binding', () => {
       confirm: next,
       replaces: old.question.id,
     });
-    expect(replacement).toMatchObject({ ok: true, question: { confirm: next, state: 'open' } });
+    expect(replacement).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('human_decision_required:'),
+    });
+    expect(store.listQuestions('ask-proof')).toHaveLength(1);
     expect(await call('neo.question.get', { questionId: old.question.id })).toMatchObject({
-      question: { confirm, state: 'retired' },
+      question: { confirm, state: 'open', answer: null },
       answeredByHuman: false,
     });
-    expect(store.getQuestion(old.question.id)?.replacedBy).toBe(replacement.question.id);
+    const answer = ['Replace the mandate'];
+    expect(
+      await call('neo.question.answer', { questionId: old.question.id, answer }, human)
+    ).toMatchObject({ ok: true, question: { confirm, state: 'answered', answer } });
   });
   test('ordinary questions stay unbound', async () => {
     const ordinary = await ask({ confirm: undefined, text: 'Keep the ordinary question?' });

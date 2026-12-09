@@ -94,7 +94,7 @@ try {
   app.db.updateGlobalSettings({ language: 'system' });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
   const askId = '10000000-0000-4000-8000-000000000002';
-  store.openAsk({
+  store.openMatter({
     id: askId,
     sessionId,
     projectId: null,

@@ -9,6 +9,7 @@ import {
   OxapHubClient,
   OxapHubRequestError,
 } from '../../../packages/daemon/src/lib/oxap/oxap-hub-client.ts';
+import { OXAP_ENVELOPE } from '../../../packages/daemon/src/lib/oxap/oxap-hub-codec.ts';
 import { OXAP_VERSION, releaseName } from '../../../packages/daemon/src/lib/oxap/oxap-install.ts';
 import { readHubOptions } from '../../../packages/daemon/src/lib/oxap/oxap-settings.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -325,9 +326,7 @@ function openParameters(sessionId: string, reference?: string) {
     adapter: 'anthropic-codex',
     directory: run,
     request: {
-      protocol: 'open-agent-protocol',
-      version: '0.1',
-      profile: 'open-agent-protocol.agent-control-core',
+      ...OXAP_ENVELOPE,
       type: 'session.open.request',
       id: 'verify-open',
       payload: {
@@ -373,16 +372,16 @@ try {
   assert(pin && `${pin.version}.tar.gz` === release);
   const options = await readHubOptions(app.oxapSettings);
   await app.oxapEngine.getHub(async () => options);
+  const served = JSON.parse(await readFile(join(state, 'oap-serve.json'), 'utf8'));
+  const otherConfig = join(state, 'other-serve.json');
+  await writeFile(
+    otherConfig,
+    JSON.stringify({ agent: { ...served.agent, session_history: undefined } }),
+    { mode: 0o600 }
+  );
   otherHub = new OxapHubClient({
     command: pin.path,
-    args: [
-      'serve',
-      '--stdio',
-      '--config',
-      join(state, 'oap-serve.json'),
-      '--session-tool-sources',
-      capabilityDirectory,
-    ],
+    args: ['serve', '--config', otherConfig],
     cwd: state,
     env: options.hub.environment,
   });

@@ -24,6 +24,7 @@ import type { SQLiteQueryObservabilityOptions } from './sqlite-query-observabili
 import { ShortIdAllocator } from '../lib/short-id-allocator.ts';
 export { ShortIdAllocator } from '../lib/short-id-allocator.ts';
 import {
+  ExclusiveWorkspaceCreationRejected,
   sessionConfigReplacer,
   type SessionCreationOptions,
   SessionRepository,
@@ -221,13 +222,14 @@ export class Database {
   }
 
   async createSession(session: Session, options?: SessionCreationOptions): Promise<void> {
-    const selection = await this.gateway.call(
+    const result = await this.gateway.call(
       sessionWrites,
       'createSessionWithToolDefaults',
       structuredClone(postable(session)),
       options ? structuredClone(options) : undefined
     );
-    session.config.toolSelection = selection;
+    if ('rejected' in result) throw new ExclusiveWorkspaceCreationRejected(result.rejected);
+    session.config.toolSelection = result.selection;
     this.reactiveDb?.forgetSessionTask(session.id);
   }
 
@@ -490,7 +492,9 @@ export class Database {
         )
       );
     }
-    return this.getSDKReader().readNeoCardSearch({ cardQuery: { query, cursor, limit } });
+    return this.getSDKReader().readNeoCardSearch({
+      cardQuery: { query, cursor, limit },
+    });
   }
 
   async searchWorkChatsAsync(
@@ -559,13 +563,24 @@ export class Database {
     return this.getSDKReader().readClaudeRecords(sessionsDir);
   }
 
+  readCodexApprovalReviewsAsync(statePath: string) {
+    return this.getSDKReader().readCodexApprovalReviews(statePath);
+  }
+
   readCodexSnapshotAsync(
     statePath: string,
     includeClosed: boolean,
     idPrefix?: string,
-    fullTitles?: boolean
+    fullTitles?: boolean,
+    reconcileIndexed?: boolean
   ) {
-    return this.getSDKReader().readCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles);
+    return this.getSDKReader().readCodexSnapshot(
+      statePath,
+      includeClosed,
+      idPrefix,
+      fullTitles,
+      reconcileIndexed
+    );
   }
 
   get gateway(): DbGateway {
