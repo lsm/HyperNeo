@@ -47,7 +47,7 @@ host_pid=$!
 for _ in $(seq 100); do grep -q ready "$evidence/host.log" && break; sleep 0.1; done
 
 python3 - "$root" "$evidence" "$app_name" "$(dirname "$0")/desktop-spaces.swift" "$window_id" <<'PY'
-import base64, json, os, subprocess, socket, sys, time
+import base64, ctypes, json, os, subprocess, socket, sys, time
 root, evidence, app_name, spaces, window_id = sys.argv[1:]
 json.dump({'pid': os.getpid(), 'host': '127.0.0.1', 'port': 9283, 'url': 'http://127.0.0.1:9283',
            'version': 'verify', 'startedAt': int(time.time() * 1000)},
@@ -97,9 +97,15 @@ report['visible_sibling_window_ids'] = visible
 if require_sibling:
     assert visible, f'no visible {app_name} sibling on the target display'
 report['space_before'] = active_space()
+graphics = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+idle_seconds = graphics.CGEventSourceSecondsSinceLastEventType
+idle_seconds.argtypes = [ctypes.c_int32, ctypes.c_uint32]
+idle_seconds.restype = ctypes.c_double
+report['idle_before_read_ms'] = round(idle_seconds(1, 0xffffffff) * 1000)
 started = time.monotonic()
 read = dispatch('get_window_state', {'pid': pid, 'window_id': target['window_id']})
 report['read_ms'] = round((time.monotonic() - started) * 1000)
+report['idle_after_read_ms'] = round(idle_seconds(1, 0xffffffff) * 1000)
 report['space_after'] = active_space()
 after = dispatch('list_windows', {'pid': pid}).get('structuredContent', {}).get('windows', [])
 report['target_on_current_space_after'] = next(
@@ -111,6 +117,7 @@ state = read.get('structuredContent', {})
 report['image_saved'] = bool(images)
 report['screenshot_error'] = state.get('screenshot_error')
 report['element_count'] = state.get('element_count', 0)
+report['degraded_reason'] = state.get('degraded_reason')
 report['read_reason'] = read.get('reason')
 report['stop'] = call('stop')
 json.dump(report, open(os.path.join(evidence, 'desktop-off-space.json'), 'w'), indent=2)
