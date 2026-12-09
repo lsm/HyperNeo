@@ -312,4 +312,18 @@ describe('readNeoSessionSource with checked Desktop links', () => {
     const outcome = await readNeoSessionSource(ref, () => null, read, true, undefined, true);
     expect(outcome.source).toMatchObject({ remoteControl: 'connecting', link: null });
   });
+
+  test('keeps a link retry after an internal Remote Control execution failure', async () => {
+    const read: Parameters<typeof readNeoSessionSource>[2] = async (name) =>
+      name === 'work.remoteControl'
+        ? { kind: 'failed', code: 'execution_failed', message: 'Internal driver details' }
+        : { kind: 'completed', value: { ok: true, value: summary } };
+    const outcome = await readNeoSessionSource(ref, () => null, read, true, undefined, true);
+    expect(outcome).toEqual({
+      status: 'unavailable',
+      source: null,
+      detail: 'Could not check Remote Control for this session.',
+      retryRef: ref,
+    });
+  });
 });
