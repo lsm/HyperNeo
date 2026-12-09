@@ -3004,7 +3004,7 @@ describe('QueryOptionsBuilder', () => {
       }
     );
 
-    it('gives a live Neo clone the Neo runtime rules of its parent', async () => {
+    it('gives a live Neo clone the Neo runtime rules of its parent, minus chat publish', async () => {
       const sqlite = new BunDatabase(':memory:');
       try {
         createNeoTables(sqlite);
@@ -3026,6 +3026,8 @@ describe('QueryOptionsBuilder', () => {
           }).build();
         const live = await build('active');
         expect(live.disallowedTools).toEqual(neoSecretReadRules());
+        expect(live.allowedTools).toContain('mcp__hyperneo-operations__neo_todo');
+        expect(live.allowedTools).not.toContain('mcp__hyperneo-operations__neo_publish');
         expect(live.env?.TMPDIR).toBe(join(tmpdir(), 'hyperneo-neo', clone.id));
         expect((await build('ended')).disallowedTools).toBeUndefined();
       } finally {

@@ -28,7 +28,8 @@ export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
 type Trigger = { busy: boolean; settled: boolean; p1?: boolean };
 type CloneState = { running: boolean; held: ReadonlySet<string> };
-export type NeoCloneBatch = { text: string; keys: string[]; told: NeoRoundTold[] };
+export type NeoCloneRecord = { told: NeoRoundTold[]; consume: HeldVersion[] };
+export type NeoCloneBatch = NeoCloneRecord & { text: string; keys: string[] };
 type RoundLine = Condition & {
   level: Level;
   text: string;
@@ -222,9 +223,13 @@ function planRound(
   const handed = [...rendered.shown].flatMap((line) => noted.get(line) ?? []);
   const delivered = heldLines.filter(({ line }) => shown.has(line));
   const consumed = new Set([...dropped, ...delivered.map(({ row }) => row)]);
-  const consume = ordered
-    .filter((row) => consumed.has(row))
-    .map(({ id, version }) => ({ id, version }));
+  const toClone = new Set(
+    delivered.filter(({ line }) => handed.includes(line)).map(({ row }) => row)
+  );
+  const versions = (keep: (row: HeldNeoAttention) => boolean) =>
+    ordered.filter(keep).map(({ id, version }) => ({ id, version }));
+  const consume = versions((row) => consumed.has(row) && !toClone.has(row));
+  const cloneConsume = versions((row) => toClone.has(row));
   const tell = (counted: ({ line: RoundLine } | { row: HeldNeoAttention; line: RoundLine })[]) => {
     const updates = new Map<string, NeoRoundTold>();
     for (const item of counted) {
@@ -248,7 +253,7 @@ function planRound(
   const uuid = neoDerivedId(
     JSON.stringify([
       'neo-attention-round',
-      consume.map(heldIdentity),
+      [...consume, ...cloneConsume].map(heldIdentity),
       [...bumps, ...cloneTold].map(toldIdentity),
     ])
   );
@@ -261,6 +266,7 @@ function planRound(
         text: renderNeoRound(handed).text,
         keys: handed.map(conditionKey),
         told: cloneTold,
+        consume: cloneConsume,
       },
     }),
     message: {

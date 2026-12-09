@@ -40,7 +40,9 @@ const batch = {
   text: '# Neo attention round\n- Todo "Release" is still stalled',
   keys: ['k1'],
   told,
+  consume: [{ id: 'note-1', version: { jobId: 'job-1', payloadHash: 'h1' } }],
 };
+const done = { told, consume: batch.consume };
 
 describe('createNeoAttentionClone', () => {
   let created: CreateSessionParams[];
@@ -58,7 +60,8 @@ describe('createNeoAttentionClone', () => {
         )
         .all() as { sessionId: string; origin: string; text: string }[]
     ).map((row) => ({ ...row }));
-  let recorded: unknown[][];
+  let recorded: unknown[];
+  let succeeded: boolean;
   let closed: string[];
   let leftovers: Session[];
   const deps = {
@@ -66,9 +69,10 @@ describe('createNeoAttentionClone', () => {
     close: async (sessionId: string) => {
       closed.push(sessionId);
     },
-    record: async (rows: unknown[]) => {
-      recorded.push(rows);
+    record: async (record: unknown) => {
+      recorded.push(record);
     },
+    succeeded: () => succeeded,
     neo: () => neo,
     create: async (params: CreateSessionParams) => {
       admitCreateSessionConfig(params.config);
@@ -93,6 +97,7 @@ describe('createNeoAttentionClone', () => {
     created = [];
     stopped = [];
     recorded = [];
+    succeeded = true;
     closed = [];
     leftovers = [];
     db = new Database(':memory:');
@@ -111,16 +116,16 @@ describe('createNeoAttentionClone', () => {
     db.close();
   });
 
-  test('starts one fresh clone of Neo with its model and tools minus chat publish', async () => {
+  test('starts one fresh clone of Neo with its model and tools', async () => {
     const clone = createNeoAttentionClone(deps);
     await clone.start(batch);
-    await clone.start({ text: 'another batch', keys: ['k2'], told: [] });
+    await clone.start({ text: 'another batch', keys: ['k2'], told: [], consume: [] });
     expect(created).toHaveLength(1);
     const [params] = created;
     expect(params.sessionId).toMatch(/^neo:clone:/);
     expect(params).toMatchObject({ parentSessionId: neo.id, workspacePath: '/neo' });
     expect(params.config).toMatchObject({ model: 'claude-opus-5-5', systemPrompt: 'You are Neo' });
-    expect(params.config?.allowedTools).toEqual(['Read', 'mcp__hyperneo-operations__invoke']);
+    expect(params.config?.allowedTools).toEqual(neo.config.allowedTools);
     expect(params.config).not.toHaveProperty('toolSelection');
     expect(briefs()).toEqual([
       {
@@ -145,7 +150,7 @@ describe('createNeoAttentionClone', () => {
     clone.observe(id, 'idle');
     await vi.advanceTimersByTimeAsync(0);
     expect(clone.state()).toEqual({ running: false, held: new Set() });
-    expect(recorded).toEqual([told]);
+    expect(recorded).toEqual([done]);
     await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
     expect(stopped).toEqual([]);
     expect(briefs().filter((row) => row.sessionId === neo.id)).toEqual([]);
@@ -160,7 +165,7 @@ describe('createNeoAttentionClone', () => {
     expect(recorded).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(stopped).toEqual([created[0].sessionId]);
-    expect(recorded).toEqual([told]);
+    expect(recorded).toEqual([done]);
     expect(clone.state().running).toBe(false);
     expect(briefs().filter((row) => row.sessionId === neo.id)).toEqual([
       {
@@ -186,7 +191,7 @@ describe('createNeoAttentionClone', () => {
     await clone.start(batch);
     expect(failures).toHaveLength(1);
     expect(stopped).toEqual([created[0].sessionId]);
-    expect(recorded).toEqual([told]);
+    expect(recorded).toEqual([done]);
     expect(clone.state()).toEqual({ running: false, held: new Set() });
     expect(briefs()).toEqual([
       {
@@ -196,6 +201,25 @@ describe('createNeoAttentionClone', () => {
       },
     ]);
   });
+
+  test.each(['idle', 'interrupted'] as const)(
+    'a clone turn that ends %s without a successful result returns its items',
+    async (status) => {
+      succeeded = status === 'interrupted';
+      const clone = createNeoAttentionClone(deps);
+      await clone.start(batch);
+      const id = created[0].sessionId!;
+      clone.observe(id, 'processing');
+      clone.observe(id, status);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stopped).toEqual([id]);
+      expect(recorded).toEqual([done]);
+      expect(clone.state().running).toBe(false);
+      expect(briefs().filter((row) => row.sessionId === neo.id)).toEqual([
+        expect.objectContaining({ text: expect.stringMatching(/did not finish/) }),
+      ]);
+    }
+  );
 
   test('stops a running clone when the daemon shuts down', async () => {
     const clone = createNeoAttentionClone(deps);
@@ -220,7 +244,7 @@ describe('createNeoAttentionClone', () => {
     clone.observe(id, 'processing');
     await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
     expect(stopped).toEqual([id]);
-    expect(recorded).toEqual([told]);
+    expect(recorded).toEqual([done]);
     expect(briefs().filter((row) => row.sessionId === neo.id)).toHaveLength(1);
   });
 
@@ -228,9 +252,9 @@ describe('createNeoAttentionClone', () => {
     let finishRecord = () => {};
     const clone = createNeoAttentionClone({
       ...deps,
-      record: (rows: unknown[]) =>
+      record: (record: unknown) =>
         new Promise<void>((resolve) => {
-          recorded.push(rows);
+          recorded.push(record);
           finishRecord = resolve;
         }),
     });
@@ -240,7 +264,7 @@ describe('createNeoAttentionClone', () => {
     clone.observe(id, 'idle');
     clone.observe(id, 'idle');
     await vi.advanceTimersByTimeAsync(0);
-    expect(recorded).toEqual([told]);
+    expect(recorded).toEqual([done]);
     expect(clone.state()).toEqual({ running: true, held: new Set(['k1']) });
     finishRecord();
     await vi.advanceTimersByTimeAsync(0);
@@ -258,7 +282,7 @@ describe('createNeoAttentionClone', () => {
     expect(recorded).toEqual([]);
     await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
     expect(stopped).toEqual([id]);
-    expect(recorded).toEqual([told]);
+    expect(recorded).toEqual([done]);
     expect(briefs().filter((row) => row.sessionId === neo.id)).toHaveLength(1);
   });
 

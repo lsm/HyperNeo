@@ -176,7 +176,7 @@ import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
-import { neoAttentionRecordTold } from '../../storage/repositories/neo-attention-round-write.ts';
+import { neoAttentionRecordClone } from '../../storage/repositories/neo-attention-round-write.ts';
 import { createNeoAttentionClone } from './attention/clone.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
@@ -520,8 +520,13 @@ export class NeoService {
         await this.db.updateSession(id, { status: 'ended' });
         await this.sessions.interruptInMemorySession(id);
       },
-      record: async (told) => {
-        if (told.length) await this.runDbOp(neoAttentionRecordTold, told);
+      record: async (done) => {
+        if (done.told.length || done.consume.length)
+          await this.runDbOp(neoAttentionRecordClone, { ...done, now: Date.now() });
+      },
+      succeeded: (id) => {
+        const last = this.db.getSDKMessageRepo().getLastSDKMessage(id);
+        return last?.type === 'result' && last.subtype === 'success' && !last.is_error;
       },
       stop: async (id) => {
         this.log.warn(`Stopping Neo clone ${id} and returning its items to Neo`);

@@ -13,6 +13,7 @@ import { sdkDeliveryTeardown } from '../../../packages/daemon/src/storage/reposi
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { neoReadTools } from '../../../packages/daemon/src/lib/neo/session-config.ts';
+import { neoCloneParent } from '../../../packages/daemon/src/lib/neo/session-policy.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -177,6 +178,11 @@ try {
   const finishClones = async () => {
     for (const { id } of clones()) {
       await events.publish('session.updated', { sessionId: id, processingState: { status: 'processing' } });
+      await app.db.saveSDKMessage(id, {
+        type: 'result', subtype: 'success', is_error: false, uuid: crypto.randomUUID(), session_id: id,
+        duration_ms: 1, duration_api_ms: 1, num_turns: 1, result: 'done', total_cost_usd: 0,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      } as never);
       await events.publish('session.updated', { sessionId: id, processingState: { status: 'idle' } });
     }
   };
@@ -188,9 +194,10 @@ try {
     assert.match(brief[0]!, /You are a clone of Neo/);
     assert(brief[0]!.includes(`(${todo})`), 'the brief carries the stuck item');
     assert.match(brief[0]!, /told 1 time before this round/);
-    const config = JSON.parse((db.prepare('SELECT config FROM sessions WHERE id = ?').get(clone.id) as { config: string }).config);
-    assert(!config.allowedTools.some((tool: string) => tool.endsWith('__neo_publish')), 'no chat publish tool');
-    assert(config.allowedTools.some((tool: string) => tool.endsWith('__neo_question')), 'cards stay available');
+    assert.equal(neoCloneParent(app.db, clone.id), root, 'the clone runs as Neo');
+    const tools = neoReadTools(true).allowedTools;
+    assert(!tools.some((tool: string) => tool.endsWith('__neo_publish')), 'no chat publish tool');
+    assert(tools.some((tool: string) => tool.endsWith('__neo_question')), 'cards stay available');
     (evidence.checks as unknown[]).push({ name: `clone for ${todo}`, clone, brief: brief[0] });
     await finishClones();
     return clone.id;

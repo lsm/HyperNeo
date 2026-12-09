@@ -60,7 +60,11 @@ import {
 import { neoReadAccess } from '../neo/read-access.ts';
 import { neoSecretReadRules } from '../neo/secret-read-rules.ts';
 import { neoReadTools } from '../neo/session-config.ts';
-import { neoRuntimeBinding, neoSessionCompactPercent } from '../neo/session-policy.ts';
+import {
+  neoCloneParent,
+  neoRuntimeBinding,
+  neoSessionCompactPercent,
+} from '../neo/session-policy.ts';
 import { NON_ANTHROPIC_PREFIX_PROVIDER_VARS } from '../provider-service.ts';
 import {
   getProviderContextManager,
@@ -1366,7 +1370,8 @@ export class QueryOptionsBuilder {
 
   private admittedConfig(session: Session = this.ctx.session): Session['config'] {
     const config = stripRejectedSessionConfig(session.config);
-    return neoRuntimeBinding(this.ctx.db, session.id) ? { ...config, ...neoReadTools() } : config;
+    if (!neoRuntimeBinding(this.ctx.db, session.id)) return config;
+    return { ...config, ...neoReadTools(!!neoCloneParent(this.ctx.db, session.id)) };
   }
 
   private async getSDKCliPath(): Promise<string | undefined> {

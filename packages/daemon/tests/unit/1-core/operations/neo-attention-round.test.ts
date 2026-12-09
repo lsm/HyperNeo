@@ -255,7 +255,7 @@ describe('planNeoRound', () => {
     expect(otherSecond.message?.uuid).not.toBe(second.message?.uuid);
   });
 
-  test('items a clone holds are skipped, and new second reminders wait while it runs', () => {
+  test('a handed held note stays pending for the clone, its items are skipped, and new second reminders wait', () => {
     const changes = { kind: 'todo.blocked', repeats: true };
     const history = [told(scanned('todo.blocked'), 1)];
     const free = { running: false, held: new Set<string>() };
@@ -267,7 +267,8 @@ describe('planNeoRound', () => {
       since,
       free
     );
-    expect(handed.consume.map(({ id }) => id)).toEqual(['still blocked']);
+    expect(handed.consume).toEqual([]);
+    expect(handed.clone?.consume.map(({ id }) => id)).toEqual(['still blocked']);
     const keys = new Set(handed.clone?.keys);
     expect(keys.size).toBe(1);
 

@@ -6,7 +6,11 @@ import {
   type MailboxDeliveryMode,
   type MailboxEntry,
 } from '../../lib/mailbox/entry.ts';
-import type { NeoRoundTold, planNeoRound } from '../../lib/neo/attention/round-plan.ts';
+import type {
+  NeoCloneRecord,
+  NeoRoundTold,
+  planNeoRound,
+} from '../../lib/neo/attention/round-plan.ts';
 import { SCHEDULED_WAKE_ATTENTION } from '../../lib/neo/attention/decide.ts';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
@@ -87,8 +91,35 @@ function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows
         AND id IN (SELECT value FROM json_each(?))`)
       .run(JSON.stringify(inactiveSteps));
   if (!plan.message && !rows.length) return receipt;
-  const uuid = plan.message?.uuid ?? null;
+  completeRows(jobs, rows, {
+    now,
+    uuid: plan.message?.uuid ?? null,
+    workerReports: new Set(plan.message?.workerReports),
+    sessionId: input.sessionId,
+    receipt,
+  });
+  writeTold(jobs.db, plan.told);
+  jobs.recordSubmissionReceipt(key, 'v1', receipt);
+  return receipt;
+}
 
+function completeRows(
+  jobs: JobQueueRepository,
+  rows: Job[],
+  {
+    now,
+    uuid,
+    workerReports,
+    sessionId,
+    receipt,
+  }: {
+    now: number;
+    uuid: string | null;
+    workerReports: ReadonlySet<string>;
+    sessionId: string;
+    receipt: Receipt;
+  }
+) {
   const complete = jobs.db.prepare(
     `UPDATE job_queue SET status='completed', completed_at=?,
       payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload, '$.neoBatchUuid', ?) END
@@ -101,7 +132,6 @@ function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows
   const workerReceipt = jobs.db.prepare(
     "UPDATE message_send_receipts SET receipt=json_set(receipt, '$.roundMessageId', ?) WHERE key=? AND fingerprint=?"
   );
-  const workerReports = new Set(plan.message?.workerReports);
   const scheduleReceipt = jobs.db.prepare(
     `UPDATE session_schedule_wakes SET metadata_json=json_set(metadata_json, '$.roundMessageId', ?)
      WHERE session_id=? AND message_id=?`
@@ -113,16 +143,12 @@ function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows
     const batch = !producer?.workerReport || workerReports.has(messageId) ? uuid : null;
     complete.run(now, batch, batch, row.id);
     if (batch && (neoAttention as { kind: string } | undefined)?.kind === SCHEDULED_WAKE_ATTENTION)
-      scheduleReceipt.run(batch, input.sessionId, messageId);
+      scheduleReceipt.run(batch, sessionId, messageId);
     if (batch && typeof neoReceipt === 'string') delivered.run(JSON.stringify(batch), neoReceipt);
     if (producer?.workerReport) workerReceipt.run(batch, producer.key, producer.fingerprint);
     else if (producer)
       producerReceipt.run(producer.key, producer.fingerprint, JSON.stringify(receipt));
   }
-
-  writeTold(jobs.db, plan.told);
-  jobs.recordSubmissionReceipt(key, 'v1', receipt);
-  return receipt;
 }
 
 const commitRound = (superpipe({})('neo.attention.commitRound') as PipelineAPI)
@@ -143,10 +169,41 @@ function writeTold(db: Database, told: readonly NeoRoundTold[]) {
     bump.run(kind, subject.type, subject.id, since, times, toldAt);
 }
 
-export const neoAttentionRecordTold = defineDbOp({
-  name: 'neo.attention.recordTold',
+type CloneRecord = NeoCloneRecord & { now: number };
+
+const readCloneRows = (jobs: JobQueueRepository, { consume }: CloneRecord) =>
+  consume.flatMap(({ version }) => {
+    const job = jobs.getJob(version.jobId);
+    return job?.queue === 'neo_notes' &&
+      job.status === 'pending' &&
+      heldNeoVersion(job.payload) === version.payloadHash
+      ? [job]
+      : [];
+  });
+
+function persistClone(jobs: JobQueueRepository, { told, now }: CloneRecord, rows: Job[]) {
+  completeRows(jobs, rows, {
+    now,
+    uuid: null,
+    workerReports: new Set(),
+    sessionId: '',
+    receipt: { kind: 'consumed' },
+  });
+  writeTold(jobs.db, told);
+  return null;
+}
+
+const recordClone = (superpipe({})('neo.attention.recordClone') as PipelineAPI)
+  .input(['db', 'record'])
+  .pipe((db: Database) => new JobQueueRepository(db), 'db', 'jobs')
+  .pipe(readCloneRows, ['jobs', 'record'], 'rows')
+  .pipe(persistClone, ['jobs', 'record', 'rows'], 'done')
+  .end('done') as (db: Database, record: CloneRecord) => null;
+
+export const neoAttentionRecordClone = defineDbOp({
+  name: 'neo.attention.recordClone',
   mode: 'write',
-  run: writeTold,
+  run: recordClone,
 });
 
 export const neoAttentionTold = defineDbOp({
