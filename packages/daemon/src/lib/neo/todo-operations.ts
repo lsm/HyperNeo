@@ -422,6 +422,10 @@ type EditPlan = Omit<z.infer<typeof Edit>, 'hold' | 'wait'> & {
 const Hold = z.object({
   todoId: Text,
   reason: Text.nullable().describe('Why the human sets this step aside; null releases it.'),
+  humanMessage: z
+    .uuid()
+    .optional()
+    .describe('Id of the human message that asked to pause or resume this step.'),
   decision: z.boolean().optional().describe('Ask the human to start, resume or remove this step.'),
 });
 
@@ -483,6 +487,31 @@ export function admitNeoTodoWait(
       ...(input.probe ? { probe: input.probe } : {}),
     },
   };
+}
+
+const NEO_TODO_RESUMED = 'The human resumed this step. Carry on where you stopped.';
+
+export const neoTodoResumesWorker = (
+  request: { hold?: string | null },
+  receipt: TodoReceipt | Rejection,
+  answered: (todo: NeoTodo) => boolean
+) =>
+  request.hold === null &&
+  receipt.ok &&
+  receipt.todo?.blockedReason === NEO_TODO_HOLD_RELEASED &&
+  !answered(receipt.todo);
+
+export function admitNeoTodoHold(
+  input: Pick<z.infer<typeof Hold>, 'decision' | 'humanMessage' | 'reason'>,
+  holder: NeoTodoHolder,
+  cited: boolean
+): string | null {
+  if ((input.decision === true && input.reason !== null) || holder === 'human') return null;
+  if (input.humanMessage === undefined)
+    return 'hold_is_human: only the human pauses or resumes a step. Pass humanMessage, the id of their message that asked for it. To wait for a condition or a time, use neo.todo.wait.';
+  return cited
+    ? null
+    : 'hold_not_human_message: humanMessage must be a message the human sent you.';
 }
 
 function neoTodoHolder(caller: OperationCaller): NeoTodoHolder {
@@ -1026,6 +1055,14 @@ export function createNeoTodoOperations(
   const proceed = owned(superpipe({})('neo.todo.continue') as PipelineAPI)
     .pipe(
       (todo: NeoTodo): Gate<NeoTodo> =>
+        todo.blockedBy === 'held'
+          ? fail('todo_held: the human paused this step; resume it with neo.todo.hold first.')
+          : { value: todo },
+      'outcome',
+      'result:outcome'
+    )
+    .pipe(
+      (todo: NeoTodo): Gate<NeoTodo> =>
         hasPendingTodoDecision(todos.listQuestions(todo.askId), todo.id)
           ? fail('human_decision_required: the human must answer this work decision.')
           : { value: todo },
@@ -1080,10 +1117,12 @@ export function createNeoTodoOperations(
     .input(['input', 'caller'])
     .pipe(
       async (input: z.infer<typeof Hold>, caller: OperationCaller) => {
-        if (input.reason !== null && input.decision !== true && neoTodoHolder(caller) === 'agent')
-          return fail(
-            'hold_is_human: only the human sets a todo aside. To wait for a condition or a time, use neo.todo.wait; to ask the human, pass decision true.'
-          );
+        const refused = admitNeoTodoHold(
+          input,
+          neoTodoHolder(caller),
+          input.humanMessage !== undefined && inputs.input(caller, input.humanMessage) !== null
+        );
+        if (refused) return fail(refused);
         if (input.reason === null || input.decision !== true)
           return {
             value: {
@@ -1110,7 +1149,33 @@ export function createNeoTodoOperations(
           | { kind: 'card'; todo: NeoTodo; draft: NeoQuestionDraft },
         caller: OperationCaller
       ) => {
-        if (plan.kind === 'edit') return pause(plan.request, caller);
+        if (plan.kind === 'edit') {
+          const released = await pause(plan.request, caller);
+          if (
+            !released.ok ||
+            !neoTodoResumesWorker(
+              plan.request,
+              released,
+              (todo) =>
+                neoTodoCovered(todo, todos.todoCards(todo)) ||
+                todos.questionAnswers.pending().some((route) => route.todoId === todo.id)
+            )
+          )
+            return released;
+          const resumed = await proceed(
+            { todoId: plan.request.todoId, message: NEO_TODO_RESUMED },
+            caller
+          );
+          return resumed.ok
+            ? resumed
+            : {
+                ...released,
+                records: [
+                  ...(released.records ?? []),
+                  `resume_not_sent: the hold is released, the worker was not sent on: ${resumed.reason}`,
+                ],
+              };
+        }
         const { todo, draft } = plan;
         const failed = todo.startedAt === null ? null : await controls.stop(todo);
         if (failed)

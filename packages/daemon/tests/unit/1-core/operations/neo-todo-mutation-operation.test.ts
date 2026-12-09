@@ -508,9 +508,15 @@ describe('Writer-backed todo operation activation', () => {
       { state: 'blocked', blockedBy: 'held', blockedReason: 'Not ticked.' },
       2
     );
-    expect(await call('neo.todo.hold', { todoId: 'peer', reason: null })).toMatchObject({
-      ok: true,
-      todo: { id: 'peer', state: 'todo', blockedBy: null },
+    const released = await invokeOperation(
+      registry,
+      'neo.todo.hold',
+      { todoId: 'peer', reason: null },
+      { source: 'rpc', principal: 'local' }
+    );
+    expect(released).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, todo: { id: 'peer', state: 'todo', blockedBy: null } },
     });
     expect(order).toEqual(['commit', 'announce']);
   });

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import {
@@ -21,6 +22,8 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
+const HUMAN_MESSAGE = '0b6f5d2e-4c1a-4f8e-9a3b-7d2c1e5f6a80';
+
 const completed = (value: unknown): OperationOutcome =>
   ({ kind: 'completed', value }) as OperationOutcome;
 
@@ -36,6 +39,7 @@ function world(readPrs?: NeoWorkPrReader) {
   const sessions = new NeoTodoSessionRepository(db);
   const started: string[] = [];
   const events: string[] = [];
+  const invoked: string[] = [];
   const packs = readPrs
     ? [
         {
@@ -54,6 +58,7 @@ function world(readPrs?: NeoWorkPrReader) {
     store,
     sessions,
     invoke: async (_caller, name, input) => {
+      invoked.push(name);
       if (name === 'work.start') {
         started.push(String(input.todoId));
         return completed({
@@ -117,7 +122,10 @@ function world(readPrs?: NeoWorkPrReader) {
           () => packs,
           () => null,
           undefined,
-          undefined,
+          {
+            input: (_caller, id) => (id === HUMAN_MESSAGE ? ({} as NeoConversationAsk) : null),
+            publication: () => null,
+          },
           writeHold
         ),
       {
@@ -154,7 +162,7 @@ function world(readPrs?: NeoWorkPrReader) {
         ? { source: 'rpc', principal: 'local' }
         : { source: 'mcp', role: 'neo', sessionId: 'neo' }
     );
-  return { db, store, runner, started, add, todo, edit, hold, holdWith, events };
+  return { db, store, runner, started, add, todo, edit, hold, holdWith, events, invoked };
 }
 
 let current: ReturnType<typeof world> | null = null;
@@ -264,6 +272,33 @@ describe('a held todo', () => {
     expect(w.todo(id).state).toBe('todo');
   });
 
+  test('Neo pauses and resumes a step only by citing the human message that asked', async () => {
+    const w = (current = world());
+    const id = w.add('cited');
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Not now.', humanMessage: crypto.randomUUID() })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_not_human_message') },
+    });
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Not now.', humanMessage: HUMAN_MESSAGE })
+    ).toMatchObject({ kind: 'completed', value: { ok: true, todo: { blockedBy: 'held' } } });
+    expect(await w.holdWith({ todoId: id, reason: null })).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_is_human') },
+    });
+    expect(w.todo(id).blockedBy).toBe('held');
+    expect(await w.holdWith({ todoId: id, reason: null, decision: true })).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_is_human') },
+    });
+    expect(w.todo(id).blockedBy).toBe('held');
+    expect(
+      await w.holdWith({ todoId: id, reason: null, humanMessage: HUMAN_MESSAGE })
+    ).toMatchObject({ kind: 'completed', value: { ok: true, todo: { state: 'todo' } } });
+  });
+
   test("a time hold resumes its todo when the time passes; the human's hold stays", async () => {
     const w = (current = world());
     const timed = w.add('timed');
@@ -348,6 +383,24 @@ describe('a held todo', () => {
     await w.runner.start(id);
     await w.edit(id, 'Wait.');
     expect(w.todo(id)).toMatchObject({ state: 'blocked', blockedBy: 'held' });
+  });
+
+  test('a paused running step refuses continue, and Resume sends its worker on', async () => {
+    const w = (current = world());
+    const id = w.add('first');
+    await w.runner.start(id);
+    await w.holdWith({ todoId: id, reason: 'You paused this step.' }, true);
+    expect(w.todo(id)).toMatchObject({ state: 'blocked', blockedBy: 'held' });
+    expect(
+      await w.holdWith({ todoId: id, message: 'Go on.' }, false, 'neo.todo.continue')
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('todo_held') },
+    });
+    w.invoked.length = 0;
+    await w.holdWith({ todoId: id, reason: null }, true);
+    expect(w.todo(id).blockedBy).not.toBe('held');
+    expect(w.invoked).toContain('work.send');
   });
 
   test('can wait again after its hold is released while its worker is stopped', async () => {
