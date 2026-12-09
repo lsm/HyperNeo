@@ -472,6 +472,9 @@ export const en = {
   'question.planSignoffManualDesign':
     'Sign, then merge the design pull request. No implementation follows.{steps}',
   'question.planSign': 'Sign',
+  'question.ruleChange': 'Change your standing rules?{changes}',
+  'question.ruleApply': 'Apply these rule changes',
+  'question.ruleKeep': 'Keep current rules',
   'question.daemonRemove': 'Remove',
   'question.held': '{steps} is on hold: {reason}. Start it, or remove it?',
   'question.paused': '{steps} is paused: {reason}. Resume it, or remove it?',

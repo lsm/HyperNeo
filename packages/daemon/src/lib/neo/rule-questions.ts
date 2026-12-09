@@ -7,6 +7,7 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import { requireCardAskSession } from './card-ask.ts';
 import { applyOrKeepCard, openHumanCard } from './human-card.ts';
 import { planNeoRuleEdit } from './saved-rules.ts';
+import { NEO_RULE_PROPOSAL, neoRuleProposalCard } from './rule-proposal-text.ts';
 import type { NeoService } from './service.ts';
 
 const Rule = z.string().trim().min(1).max(NEO_STANDING_RULE_MAX_CHARS);
@@ -58,12 +59,12 @@ export function createNeoRuleQuestions(service: NeoService) {
           const valid = planNeoRuleEdit(neoStandingRules(service.db.getGlobalSettings().neo), edit);
           if ('reason' in valid) return valid.reason;
           const questionId = crypto.randomUUID();
-          const text = `Apply these standing-rule changes?\n\n${JSON.stringify(edit)}`;
+          const { text, apply, keep } = neoRuleProposalCard(edit);
           openHumanCard(
             store,
             questionId,
             { sessionId },
-            applyOrKeepCard(text, 'Apply these rule changes', 'Keep current rules'),
+            { ...applyOrKeepCard(text, apply, keep), cause: NEO_RULE_PROPOSAL },
             Date.now()
           );
           db.prepare(`INSERT INTO neo_rule_proposals (question_id, request_id, edit_json, question_text)

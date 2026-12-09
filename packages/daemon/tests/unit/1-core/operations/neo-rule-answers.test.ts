@@ -16,6 +16,7 @@ import type { SessionManager } from '../../../../src/lib/session/session-manager
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 import { attachLegacyApproval } from '../../../helpers/legacy-approval-card.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
 let published: GlobalSettings[];
@@ -69,6 +70,27 @@ async function propose(requestId = 'request', change = edit) {
   return (result as { value: { questionId: string } }).value.questionId;
 }
 describe('human-approved standing rules', () => {
+  test('the card lists each change on its own line and translates through the card table', async () => {
+    const question = service.todos.getQuestion(await propose('plain-text'))!;
+    expect(question.text).toBe(
+      'Change your standing rules?\n+ Ask before publishing.\n− Old synthetic rule.'
+    );
+    expect(neoSystemCardCodes(question, [])).toEqual({
+      textCodes: [
+        {
+          code: 'question.ruleChange',
+          params: { changes: '\n+ Ask before publishing.\n− Old synthetic rule.' },
+        },
+      ],
+      optionCodes: [
+        { code: 'question.ruleApply', params: {} },
+        { code: 'question.ruleKeep', params: {} },
+      ],
+    });
+    expect(neoSystemCardCodes({ ...question, text: 'Change your standing rules?' }, [])).toEqual({
+      optionCodes: expect.any(Array),
+    });
+  });
   test('a warmed settings cache exposes the human-approved rule answer', async () => {
     const questionId = await propose('cache-rule-answer');
     expect(saved()).toContain('Old synthetic rule.');
@@ -135,7 +157,7 @@ describe('human-approved standing rules', () => {
     });
     const id = await propose();
     const text = service.todos.getQuestion(id)!.text;
-    for (const rule of [...edit.add, ...edit.remove]) expect(text).toContain(JSON.stringify(rule));
+    for (const rule of [...edit.add, ...edit.remove]) expect(text).toContain(rule);
     expect(saved()).toEqual(['Old synthetic rule.', 'Keep this rule.']);
     expect(await invoke('neo.rule.applyAnswer', { questionId: id })).toMatchObject({
       value: { ok: false },
