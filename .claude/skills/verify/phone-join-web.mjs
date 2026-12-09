@@ -52,7 +52,7 @@ try {
   assert.ok(cookie);
   const settings = JSON.parse(execFileSync('bun', ['.claude/skills/verify/rpc.ts', 'rpc:settings.global.update', JSON.stringify({ updates: { allowedHosts: [hostname] } })], { encoding: 'utf8', env: { ...process.env, VERIFY_PORT: port, VERIFY_ORIGIN: base, VERIFY_CREDENTIAL: cookie.value } }));
   assert.equal(settings.reply.success, true);
-  for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
+  for (const [name, width, height] of [['desktop', 1280, 800], ['phone', 390, 844], ['dark', 390, 844], ['chinese', 390, 844]]) {
     const context = await browser.newContext({ viewport: { width, height }, ignoreHTTPSErrors: true, reducedMotion: 'reduce' });
     await context.addCookies([{ name: cookie.name, value: cookie.value, url: origin, httpOnly: true, secure: true, sameSite: 'Strict' }]);
     const remote = await context.newPage();
@@ -60,6 +60,14 @@ try {
     await remote.getByRole('textbox', { name: 'Message Neo', exact: true }).waitFor();
     await remote.getByRole('button', { name: 'Settings', exact: true }).click();
     await remote.getByRole('button', { name: 'Add a phone' }).click();
+    if (name === 'dark') {
+      await remote.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
+      await remote.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    }
+    if (name === 'chinese') {
+      await remote.getByRole('combobox', { name: 'Language' }).selectOption('zh-Hans');
+      await remote.getByRole('combobox', { name: '语言' }).waitFor();
+    }
     const image = remote.getByRole('img', { name: 'Scan to join HyperNeo' });
     await image.waitFor();
     const expected = qrcode(0, 'M');
@@ -68,12 +76,19 @@ try {
     assert.equal(await image.getAttribute('src'), expected.createDataURL(5));
     const bounds = await remote.locator('.neo-drawer').boundingBox();
     assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
+    const buttonBounds = await remote.getByRole('button', { name: 'Add a phone' }).boundingBox();
+    const imageBounds = await image.boundingBox();
+    const connectionBounds = await remote.locator('.neo-drawer-row h3').first().boundingBox();
+    assert(buttonBounds && imageBounds && connectionBounds);
+    assert.equal(buttonBounds.x, connectionBounds.x);
+    assert.equal(imageBounds.x, connectionBounds.x);
     await remote.screenshot({ path: `${shots}/${name}.png`, animations: 'disabled' });
     observed[name] = { path: '/', qrMatchesJoinOrigin: true, drawerFits: true };
     await context.close();
   }
+  observed.origin = origin;
   observed.passed = true;
-  console.log('PASS 3: loopback guidance, HTTPS desktop QR, HTTPS phone QR');
+  console.log('PASS 5: loopback guidance, HTTPS desktop, phone, dark and Chinese drawer');
 } finally {
   writeFileSync(`${shots}/observed.json`, JSON.stringify(observed, null, 2));
   await browser.close();

@@ -134,7 +134,7 @@ export function NeoDrawer({
             </p>
           </div>
         </section>
-        <div class="neo-drawer-section">
+        <div class="neo-drawer-section px-2 pb-3">
           <button type="button" class="neo-drawer-action" onClick={() => setPhoneOpen(!phoneOpen)}>
             Add a phone
           </button>
@@ -236,15 +236,21 @@ function PhoneJoin() {
     hostname === '[::1]' ||
     hostname.startsWith('127.');
   if (protocol !== 'https:' || loopback) {
-    return <p class="neo-drawer-hint">Open HyperNeo on its HTTPS address to add a phone.</p>;
+    return (
+      <p class="mt-3 text-xs text-fg-muted">Open HyperNeo on its HTTPS address to add a phone.</p>
+    );
   }
   const qr = qrcode(0, 'M');
   qr.addData(`hyperneo://join?a=${encodeURIComponent(origin)}`);
   qr.make();
   return (
     <div class="mt-3">
-      <p class="neo-drawer-hint">Scan this code with your phone to join.</p>
-      <img class="mt-2 max-w-full" src={qr.createDataURL(5)} alt="Scan to join HyperNeo" />
+      <p class="text-xs text-fg-muted">Scan this code with your phone to join.</p>
+      <img
+        class="mt-2 max-w-full rounded-lg"
+        src={qr.createDataURL(5)}
+        alt="Scan to join HyperNeo"
+      />
     </div>
   );
 }
