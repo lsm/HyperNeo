@@ -152,7 +152,9 @@ if (process.argv.includes('--bg')) {
     ? JSON.parse(readFileSync(blockedPath, 'utf8'))
     : [];
   const staysDead =
-    blocked.includes(s.id) || (fault() === 'dead-helpers' && s.title === 'desktop-wake');
+    blocked.includes(s.id) ||
+    (fault() === 'dead-helpers' && s.title === 'desktop-wake') ||
+    (fault() === 'compacted-replacement-stopped' && s.title.startsWith('desktop-helper-'));
   if (!staysDead) s.pid ||= 9000 + sessions.indexOf(s);
   mkdirSync(scope, { recursive: true });
   writeFileSync(
@@ -242,9 +244,21 @@ if (process.argv.includes('--bg')) {
   if (unified) {
     const compacted = readFileSync(transcript(helper), 'utf8').split('"isCompactSummary":true');
     if (compacted.length > 1 && text.endsWith('On this preparation turn reply only: ready.')) {
+      const split = fault() === 'compacted-split-reply';
+      if (split)
+        append(helper, {
+          type: 'assistant',
+          message: {
+            content: [{ type: 'thinking', thinking: 'Reviewed.' }],
+            stop_reason: 'end_turn',
+          },
+        });
       append(helper, {
         type: 'assistant',
-        message: { content: [{ type: 'text', text: 'ready' }], stop_reason: 'end_turn' },
+        message: {
+          content: [{ type: 'text', text: split ? 'ready.' : 'ready' }],
+          stop_reason: 'end_turn',
+        },
       });
       log({ kind: 'rebriefed', helper: helper.id });
       process.exit(0);
