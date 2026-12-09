@@ -117,7 +117,9 @@ So:
 - only an outcome with a `ref` is a `work.message`, carrying that `ref` and
   `queued: true` when the worker queued it;
 - a failed or never-answered send is never published. Its row keeps a null
-  position.
+  position;
+- a queued message that is later dropped is the one outcome written twice. Its
+  row gets a new position and is published again with `undelivered: true`.
 
 Worker → Neo messages are recorded only after the mailbox accepted them
 (`reportSessionSend` runs on `receipt.kind === 'accepted'`,

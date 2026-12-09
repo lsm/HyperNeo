@@ -1026,6 +1026,11 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "undelivered": {
+                    "const": true,
+                    "description": "An earlier event reported this message as queued, but it was not delivered.",
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -70424,6 +70429,11 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "undelivered": {
+                      "const": true,
+                      "description": "An earlier event reported this message as queued, but it was not delivered.",
+                      "type": "boolean"
                     }
                   },
                   "required": [
