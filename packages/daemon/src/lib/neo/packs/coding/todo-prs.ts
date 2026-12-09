@@ -3,7 +3,7 @@ import {
   NEO_PLAN_SIGNOFF_ROLLOUT,
 } from '../../../../storage/schema/migration-marker-time.ts';
 import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
-import { codingMergeSignoffId } from './merge-signoff.ts';
+import { codingMergeSignoffId, codingMergeSignoffWaiting } from './merge-signoff.ts';
 import { NeoTrackerMirrorRepository } from '../../../../storage/repositories/neo-tracker-mirror.ts';
 import { NEO_TRACKER_FAILURE_LIMIT } from '../../tracker-mirror-plan.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
@@ -169,7 +169,8 @@ export class CodingTodoPrRepository {
   }
 
   hasMergeSignoffCard(url: string, head: string) {
-    return !!new NeoAskTodoRepository(this.db).getQuestion(codingMergeSignoffId(url, head));
+    const card = new NeoAskTodoRepository(this.db).getQuestion(codingMergeSignoffId(url, head));
+    return !!card && codingMergeSignoffWaiting(card);
   }
 
   hasMergeCardTracking(url: string) {

@@ -37,6 +37,7 @@ import type { NeoPack, NeoPackBrief, NeoPlanReadiness } from '../../pack-contrac
 import { prepareCodingExecution } from './prepare-execution.ts';
 import {
   type CodingLedgerRead,
+  type CodingMergePolicy,
   type CodingPrLedgerRepository,
   readCodingLedgerRepo,
   reconcileCodingPrLedger,
@@ -127,7 +128,11 @@ export function createCodingPack(deps: {
       ...event,
       facts: { text: await notificationContext(String(event.facts.text)) },
     });
-  const signMerge = (url: string, facts: Extract<CodingDaemonMergeFacts, { ok: true }>) => {
+  const signMerge = (
+    url: string,
+    facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
+    policy: CodingMergePolicy
+  ) => {
     const key = codingPrKey(url) ?? url;
     const scopes = deps.todoPrs.mergeCardReceipts(key, facts.head);
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
@@ -139,7 +144,7 @@ export function createCodingPack(deps: {
       store,
       id,
       scopes[0].askId,
-      codingMergeSignoffCard(key, facts, scopes[0]),
+      codingMergeSignoffCard(key, facts, scopes[0], policy),
       Date.now()
     );
     return true;

@@ -22,14 +22,17 @@ export const codingMergeNeedsOnlySignoff = (
 export function codingMergeSignoffCard(
   url: string,
   facts: Extract<CodingDaemonMergeFacts, { ok: true }>,
-  scope: { todoId: string }
+  scope: { todoId: string },
+  policy: Pick<CodingMergePolicy, 'mergePolicy'>
 ) {
   return {
     ...choiceCard(
       [
         `Merge ${url}?`,
         `- Required checks pass on head ${facts.head.slice(0, 12)} (${facts.requiredCi.count}).`,
-        '- Review approved and every thread resolved.',
+        ...(policy.mergePolicy === 'review_bot'
+          ? ['- Review approved and every thread resolved.']
+          : []),
         `- Press ${MERGE} and the daemon merges this head. A new push replaces this card.`,
       ].join('\n'),
       [MERGE]

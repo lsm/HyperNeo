@@ -47,13 +47,18 @@ describe('the coding merge sign-off card', () => {
   });
 
   test('is a one-button card bound to the pull request head', () => {
-    expect(codingMergeSignoffCard(url, facts, { todoId: 't1' })).toMatchObject({
+    const card = codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy);
+    expect(card).toMatchObject({
       kind: 'choice',
       options: ['Merge'],
       cause: CODING_MERGE_SIGNOFF,
       todoId: 't1',
       retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url], head } },
     });
+    expect(card.text).toContain('Review approved');
+    expect(
+      codingMergeSignoffCard(url, facts, { todoId: 't1' }, { mergePolicy: 'ci_only' }).text
+    ).not.toContain('Review');
   });
 
   test('counts as signed only when the human pressed Merge', () => {
@@ -117,7 +122,7 @@ describe('the coding merge sign-off card', () => {
 
   test('a new head retires the card', () => {
     const question = {
-      ...codingMergeSignoffCard(url, facts, { todoId: 't1' }),
+      ...codingMergeSignoffCard(url, facts, { todoId: 't1' }, policy),
       id: 'q',
       askId: 'a1',
       state: 'open',
