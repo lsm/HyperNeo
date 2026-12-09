@@ -33,6 +33,11 @@ still passes `requireAcceptedAsk`, and one of these is recorded:
 - a proposal for it was answered yes by button: the attached proposal card from before the
   upgrade (`proposalQuestionId`), or the `neo_matter_proposals` row whose `matter_id` is this
   matter;
+- the human tapped Track on a session (`neo.session.track`, `human_only`): its origin starts
+  `neo-track:`, does not end `:relay-pending`, and none of its questions has cause
+  `relay-session-proposal`. A relay shares the prefix but always has that question once its
+  suffix is gone (`touchMatter` strips it when the question is written,
+  `storage/repositories/neo-matter-repository.ts`), and is dropped if the question fails;
 - placement opened it (`origin_message_id` `todo:<id>`, which only placement writes, and only
   from a step of an agreed matter).
 
@@ -166,7 +171,8 @@ Each is off fresh `dev` and runs `bun run system-map impact --diff`.
    the 24-hour boundary; a dropped matter; a legacy matter with an unanswered proposal; a
    relay-tracked matter whose question was accepted and one where it was declined, both for
    opening and for joining while its tracked step is live; a matter linked to a goal Neo
-   created, with no other agreement; a
+   created, with no other agreement; a matter the human tracked, both joining its live step
+   and opening after it; a
    research todo with and without a successor; a done implementation plan with no step,
    three days later; two followers listing the same steps in
    different orders. Nothing calls it.
@@ -200,6 +206,8 @@ Each is off fresh `dev` and runs `bun run system-map impact --diff`.
 - While the tracked step of a relay-tracked matter is live, a todo naming it in `after`, or
   passing that matter's `askId`, is refused `not_authorized`; so is a todo whose only agreement
   would be a goal link.
+- After the human taps Track on a session, a follow-up fix joins that matter while its step is
+  live and opens its own matter after it.
 - A follower of an approved docs step that is unrelated work still opens a matter: scope is
   not checked. It shows as its own card, and "Drop this matter" stops it.
 - A step with a target that never started cannot open a matter; a done step with no target
