@@ -153,7 +153,9 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
     async (plan: Plan, read: Read) => {
       if (!plan.bare) return { value: plan };
       const result = await read('work.find', {
-        idPrefix: plan.ref.id,
+        ...(plan.ref.id.startsWith('local_')
+          ? { id: plan.ref.id, adapters: ['hyperneo', 'codex-desktop', 'claude-desktop'] }
+          : { idPrefix: plan.ref.id }),
         includeClosed: true,
         localOnly: true,
         limit: 50,
