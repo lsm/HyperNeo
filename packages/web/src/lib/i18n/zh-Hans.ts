@@ -470,6 +470,13 @@ export const zhHans: Record<keyof typeof en, string> = {
     'HyperNeo 可以共用 Codex 的应用服务器。设置会重启 Codex Desktop，也可能重启它托管的服务器。重启 Desktop 会打断它私有服务器里正在做的事。HyperNeo 会等托管的轮次做完，但切换期间从 Desktop 或手机开始的轮次仍可能被打断。要设置共用服务器吗？',
   'question.codexSetupApprove': '设置 Codex',
   'question.codexSetupKeep': '保持现有设置',
+  'question.homeConflict':
+    '主目录同步冲突：{paths}\n\n本地 → 远端（节选）：\n\n````````diff\n{excerpt}\n````````\n\n要用哪个版本？选择前请先看完整报告。你的回答只记录选择，不会自行改动文件。请让 Neo 保存选中的版本；受保护的文档还需要另外确认。',
+  'question.homeHistoryConflict':
+    '主目录同步历史冲突：{paths}\n\n本地 → 远端（节选）：\n\n````````diff\n{excerpt}\n````````\n\n要用哪个版本？选择前请先看完整报告。你的回答只记录选择，不会自行改动文件。请让 Neo 保存选中的版本；受保护的文档还需要另外确认。',
+  'question.homeKeepLocal': '保留本地',
+  'question.homeUseRemote': '用远端',
+  'question.homeReviewTogether': '一起看看',
   'question.daemonRemove': '移除',
   'session.back': '回到 Neo',
   'session.chat': '{title} 会话',

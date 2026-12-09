@@ -89,8 +89,12 @@ export function neoPlanSubject(todo: NeoTodo, steps: readonly NeoTodo[], revisio
     : { revision, scope, fingerprint: neoPlanFingerprint(steps, scope) };
 }
 
-export function matchesPlanSubject(subject: NeoPlanSubject, current?: NeoPlanSubject | null) {
+export function matchesPlanSubject(
+  subject: NonNullable<NeoQuestion['subject']>,
+  current?: NeoPlanSubject | null
+) {
   return (
+    'revision' in subject &&
     subject.revision === current?.revision &&
     subject.scope === current.scope &&
     subject.fingerprint === current.fingerprint
