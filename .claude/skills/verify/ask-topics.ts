@@ -1,3 +1,4 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -56,14 +57,18 @@ try {
         assert.equal(columns.length, 1);
         db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', '/tmp', '2026-11-07T00:00:00Z', '2026-11-07T00:00:00Z', 'active', '{\"queryMode\":\"manual\"}', '{}')").run(sender);
         new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
-        const labelled = await call('neo.matter.propose', { title: 'Synthetic screen time', sourcePlan: null, request: 'Synthetic request', topic: ' 家长控制 ' });
+        const approve = (receipt: Parameters<typeof approveStandaloneProposal>[1]) =>
+          approveStandaloneProposal(new NeoAskTodoRepository(db), receipt,
+            (questionId) => rpc<{ ok: boolean }>('neo.question.answer', { questionId, answer: 'yes' }));
+        const labelled = await approve(await call('neo.matter.propose', { title: 'Synthetic screen time', sourcePlan: null, request: 'Synthetic request', topic: ' 家长控制 ' }));
         const draft = { title: 'Synthetic inbox', sourcePlan: null, request: 'Synthetic request' };
-        const plain = await call('neo.matter.propose', withTodoOperationWork('neo.matter.propose', draft));
-        assert.equal(labelled.matter.topic, '家长控制');
-        assert.equal(plain.matter.topic, null);
-        const repeated = await call('neo.matter.propose', withTodoOperationWork('neo.matter.propose', draft));
-        assert.deepEqual(repeated, plain);
-        new NeoAskTodoRepository(db).focusMatter(plain.matter.id, {
+        const plain = await approve(await call('neo.matter.propose', draft));
+        assert.equal(labelled.topic, '家长控制');
+        assert.equal(plain.topic, null);
+        const repeated = await call('neo.matter.propose', draft);
+        assert.equal(repeated.matter.id, plain.id);
+        assert.equal(repeated.matter.topic, plain.topic);
+        new NeoAskTodoRepository(db).focusMatter(plain.id, {
           adapter: 'hyperneo',
           id: 'synthetic-discussion',
           name: 'Discussion',
@@ -71,7 +76,7 @@ try {
           provider: 'Anthropic',
           link: '/session/synthetic-discussion',
         }, Date.now());
-        const discussion = await call('neo.matter.outcome', { matterId: plain.matter.id, outcome: discussionOutcome });
+        const discussion = await call('neo.matter.outcome', { matterId: plain.id, outcome: discussionOutcome });
         assert.equal(discussion.matter.outcome, discussionOutcome);
         assert.equal(discussion.matter.status, 'open');
         const tooLong = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic long', sourcePlan: null, request: 'Synthetic request', topic: 'Thirteen char' } });
@@ -96,8 +101,8 @@ try {
         };
         for (const topic of ['HyperNeo', 'neo-ios', '支付', 'Twelve cells', '甲乙丙丁戊👨‍👩‍👧‍👦']) {
           const offered = await call('neo.matter.propose', { title: `Synthetic ${topic}`, sourcePlan: null, request: 'Synthetic request', topic });
-          assert.equal(offered.matter.topic, topic);
-          assert.equal((await call('neo.matter.topic', { matterId: plain.matter.id, topic })).matter.topic, topic);
+          assert.equal((await approve(offered)).topic, topic);
+          assert.equal((await call('neo.matter.topic', { matterId: plain.id, topic })).matter.topic, topic);
           const added = await addFromHuman(topic);
           assert(!added.isError, added.content[0].text);
           const { todo } = JSON.parse(added.content[0].text);
@@ -108,17 +113,17 @@ try {
         }
         db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = ?").run(ids.todo);
         const before = db.prepare('SELECT id, topic FROM neo_matters ORDER BY id').all();
-        const refusedEdit = await handler({ name: 'neo.matter.topic', input: { matterId: plain.matter.id, topic: '甲乙丙丁戊己A' } });
+        const refusedEdit = await handler({ name: 'neo.matter.topic', input: { matterId: plain.id, topic: '甲乙丙丁戊己A' } });
         const refusedAdd = await addFromHuman('甲乙丙丁戊己A');
         assert.equal(refusedEdit.isError, true);
         assert.equal(refusedAdd.isError, true);
         assert.deepEqual(db.prepare('SELECT id, topic FROM neo_matters ORDER BY id').all(), before);
-        assert.equal((await call('neo.matter.topic', { matterId: plain.matter.id, topic: '邮件' })).matter.topic, '邮件');
-        await call('neo.matter.settle', { matterId: labelled.matter.id, status: 'dropped', outcome: 'Synthetic drop' });
-        const settled = await call('neo.matter.topic', { matterId: labelled.matter.id, topic: 'OAP' });
+        assert.equal((await call('neo.matter.topic', { matterId: plain.id, topic: '邮件' })).matter.topic, '邮件');
+        await call('neo.matter.settle', { matterId: labelled.id, status: 'dropped', outcome: 'Synthetic drop' });
+        const settled = await call('neo.matter.topic', { matterId: labelled.id, topic: 'OAP' });
         assert.deepEqual(settled, { ok: false, reason: 'ask_settled: this ask is dropped.' });
-        ids.labelled = labelled.matter.id;
-        ids.plain = plain.matter.id;
+        ids.labelled = labelled.id;
+        ids.plain = plain.id;
       }
       const topics = await rpcTopics();
       assert.equal(topics[ids.labelled], '家长控制');

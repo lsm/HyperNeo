@@ -3,6 +3,7 @@ import { coreTodoPolicy } from './core-todo-checks.ts';
 import { planNeoTodoDraft, type NeoTodoPolicy } from './todo-operations.ts';
 import { openHumanCard, replaceHumanCard, requireHumanCard } from './human-card.ts';
 import { neoDerivedId } from './derived-id.ts';
+import { neoMatterKey } from './proposal.ts';
 import { NeoStatusCodesSchema } from './status-codes.ts';
 import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
@@ -37,11 +38,7 @@ import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { StagedWorkerQuestion, TurnQuestionStage } from '../work-queue/follow-through.ts';
-import {
-  isNeoButtonOnlyAnswer,
-  isNeoButtonOnlyCard,
-  NEO_CARD_BUTTON_ONLY,
-} from './button-only-card.ts';
+import { isNeoButtonOnlyCard, NEO_CARD_BUTTON_ONLY } from './button-only-card.ts';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { neoAskText } from './intake.ts';
 import type { NeoCardPolicyDecision, NeoPack } from './pack-contract.ts';
@@ -491,7 +488,6 @@ function planRecordedReply(
   const words = neoAskText(message.content, '\n');
   const useWords = question.kind === 'reply' || (question.kind === 'choice' && routed);
   const answer = useWords ? words : input.answer;
-  if (useWords && isNeoButtonOnlyAnswer(question, words)) return buttonRequired();
   if (
     !words.trim() ||
     answer === undefined ||
@@ -981,7 +977,7 @@ export function requireNeoQuestionAnswered(written: {
     : fail('question_closed: this question was answered already.');
 }
 
-export function neoQuestionAnsweredNote(question: NeoQuestion): string {
+export function neoQuestionAnsweredNote(question: NeoQuestion, matterId?: string | null): string {
   if (question.action)
     return `The human pressed ${[question.answer].flat().join(', ')} for "${question.action.summary}". Read the card for the action outcome.`;
   const answer = question.answer ?? '';
@@ -1000,7 +996,7 @@ export function neoQuestionAnsweredNote(question: NeoQuestion): string {
   }
   return isAgentResolvedQuestion(question)
     ? `Neo resolved "${question.text}": ${said}. ${question.retiredReason}`
-    : `The human answered "${question.text}": ${said}.`;
+    : `The human answered "${question.text}": ${said}.${matterId ? ` Matter ${matterId} is open. Add its todos with neo.todo.add using that id as askId.` : ''}`;
 }
 
 export function createNeoQuestionOperations(
@@ -1017,7 +1013,8 @@ export function createNeoQuestionOperations(
   publicationChanged: (conversationId: string) => void = () => {},
   deliverAnswers: (questionId: string) => Promise<void> = async () => {},
   inputs: NeoInputReads = noNeoInputReads,
-  policies: () => readonly (NeoTodoPolicy & Pick<NeoPack, 'cardPolicy'>)[] = questionPolicies,
+  policies: () => readonly (NeoTodoPolicy &
+    Pick<NeoPack, 'cardPolicy' | 'matterKey'>)[] = questionPolicies,
   relay: (input: Relay, caller: OperationCaller) => Promise<unknown> = async () => ({
     ok: false,
     reason: 'no_worker_question: this todo has no worker question to relay.',
@@ -1452,7 +1449,15 @@ export function createNeoQuestionOperations(
               );
             return fail(refusal.reason);
           }
-          const written = store.answerQuestionWithPlanGuard(question, answer, 'button', now);
+          const written = store.answerQuestionWithPlanGuard(
+            question,
+            answer,
+            'button',
+            now,
+            undefined,
+            false,
+            neoMatterKey(policies())
+          );
           return typeof written === 'string'
             ? fail(written)
             : requireNeoQuestionAnswered({
@@ -1469,7 +1474,9 @@ export function createNeoQuestionOperations(
         const { question, owner } = answered;
         if (question.action) await deliverAnswers(question.id);
         const current = question.action ? (store.getQuestion(question.id) ?? question) : question;
-        await told(owner, current, neoQuestionAnsweredNote(current));
+        const matterId =
+          current.sessionId && store.matterProposals.getMatterProposal(current.id)?.matterId;
+        await told(owner, current, neoQuestionAnsweredNote(current, matterId));
         if (!question.action) await deliverAnswers(question.id);
         return { ok: true, question: current };
       },
@@ -1502,11 +1509,9 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (question: NeoQuestion, input: RecordReply) =>
-        buttonOnlyCard(question) || isNeoButtonOnlyAnswer(question, input.answer)
-          ? buttonRequired()
-          : { value: question },
-      ['outcome', 'input'],
+      (question: NeoQuestion) =>
+        buttonOnlyCard(question) ? buttonRequired() : { value: question },
+      'outcome',
       'result:outcome'
     )
     .pipe(

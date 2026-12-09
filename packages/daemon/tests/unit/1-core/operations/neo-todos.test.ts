@@ -9,7 +9,7 @@ import {
 } from '../../../../src/lib/neo/todo-operations.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
-import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
+import { stepCardDraft } from '../../helpers/step-card.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
@@ -339,7 +339,7 @@ describe('neo.todo operations', () => {
       repo,
       'legacy-step',
       'ask',
-      { ...neoDaemonCardDraft(NEO_HOLD, [added.todo]), todoId: added.todo.id },
+      { ...stepCardDraft([added.todo]), todoId: added.todo.id },
       Date.now()
     );
     expect(card.state).toBe('open');

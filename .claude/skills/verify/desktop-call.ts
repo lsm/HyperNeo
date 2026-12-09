@@ -1,3 +1,4 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -210,12 +211,12 @@ try {
   const ordinary = await fromNeo('neo.matter.propose', { title: 'Ordinary task', sourcePlan: null, request: ordinaryInstruction });
   assert(ordinary.ok, JSON.stringify(ordinary));
   const ask = new NeoAskTodoRepository(sql);
-  const ordinaryAnswer = await hub.request<{ ok: boolean }>('operation.invoke', {
-    name: 'neo.question.answer', input: { questionId: ask.listQuestions(ordinary.matter.id)[0]!.id, answer: 'yes' },
+  const pressYes = (questionId: string) => hub.request<{ ok: boolean }>('operation.invoke', {
+    name: 'neo.question.answer', input: { questionId, answer: 'yes' },
   });
-  assert(ordinaryAnswer.ok, JSON.stringify(ordinaryAnswer));
+  const ordinaryMatter = await approveStandaloneProposal(ask, ordinary, pressYes);
   const ordinaryTodo = await fromNeo('neo.todo.add', {
-    askId: ordinary.matter.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
+    askId: ordinaryMatter.id, title: 'Ordinary task', instruction: ordinaryInstruction, plan: false, after: [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'ordinary') } },
     target: { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } },
   });
@@ -254,12 +255,9 @@ try {
   await hub.request('settings.global.update', { updates: { coordinatorMode: true } });
   const opened = await fromNeo('neo.matter.propose', { title: 'Inspect Calculator', sourcePlan: null, request: 'Inspect the Calculator window?', desktopApps: [bundleId] });
   assert(opened.ok, JSON.stringify(opened));
-  const card = ask.listQuestions(opened.matter.id)[0]!;
+  const card = ask.getQuestion(opened.proposal.questionId)!;
   assert(card.text.includes('The worker and its model will see everything these apps show, on every page.'));
-  const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
-    name: 'neo.question.answer', input: { questionId: card.id, answer: 'yes' },
-  });
-  assert(answered.ok, JSON.stringify(answered));
+  const matter = await approveStandaloneProposal(ask, opened, pressYes);
   if (longBrief) {
     const updated = await hub.request<{ ok: boolean }>('operation.invoke', {
       name: 'pack.preferences.set',
@@ -271,13 +269,13 @@ try {
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
   const preparedPath = join(run, 'evidence', 'prepared');
   const preparation = longBrief ? await fromNeo('neo.todo.add', {
-    askId: opened.matter.id, title: 'Prepare the inspection', plan: false, after: [],
+    askId: matter.id, title: 'Prepare the inspection', plan: false, after: [],
     instruction: 'Prepare the Calculator inspection.',
     check: { pack: 'core', kind: 'evidence', params: { path: preparedPath } },
   }) : null;
   if (preparation) assert(preparation.ok && preparation.todo, JSON.stringify(preparation));
   const added = await fromNeo('neo.todo.add', {
-    askId: opened.matter.id, title: 'Identify the Calculator window', plan: false,
+    askId: matter.id, title: 'Identify the Calculator window', plan: false,
     after: preparation ? [preparation.todo.id] : [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'complete') } },
     instruction: longBrief ? instruction + '\n\n' + 'Check the displayed value. '.repeat(1_000) : instruction,
@@ -441,7 +439,7 @@ try {
   assert.match(JSON.stringify(redacted.content[1]), /redacted/);
   assert(!JSON.stringify(redacted).includes(token));
   const setScope = (apps: { bundleId: string; name: string; seen?: 'all' }[]) =>
-    sql.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify(apps), opened.matter.id);
+    sql.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify(apps), matter.id);
   const reasonForCapture = async () => JSON.parse((await templateCall(observation)).content[0].text).reason;
   setScope([{ bundleId: 'com.apple.TextEdit', name: 'TextEdit', seen: 'all' }]);
   assert.equal(await reasonForCapture(), 'desktop_not_enabled');

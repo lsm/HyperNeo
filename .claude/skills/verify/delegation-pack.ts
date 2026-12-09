@@ -1,3 +1,4 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import assert from 'node:assert/strict';
@@ -137,17 +138,17 @@ try {
     request: 'Prove shared worker preferences',
     todos: [],
   });
-  const question = new NeoAskTodoRepository(app.db.getDatabase()).listQuestions(ask.matter.id)[0];
-  assert(question);
-  assert.equal((await human('neo.question.answer', { questionId: question.id, answer: 'yes' })).ok, true);
-  const start = (title: string, instruction = 'Report the synthetic task result.', askId = ask.matter.id) =>
+  const store = new NeoAskTodoRepository(app.db.getDatabase());
+  const pressYes = (questionId: string) => human('neo.question.answer', { questionId, answer: 'yes' });
+  const matter = await approveStandaloneProposal(store, ask, pressYes);
+  const start = (title: string, instruction = 'Report the synthetic task result.', askId = matter.id) =>
     mcp('neo.todo.add', {
       askId,
       title,
       check: {
         pack: 'coding',
         kind: 'pr_merged',
-        params: { urls: [`https://github.com/example/${askId === ask.matter.id ? 'project' : 'other'}/pull/1`] },
+        params: { urls: [`https://github.com/example/${askId === matter.id ? 'project' : 'other'}/pull/1`] },
       },
       instruction,
       target: {
@@ -182,10 +183,8 @@ try {
   observed.push({ agentWriteRefusal: denied });
   assert.equal(denied.isError, true);
   const secondAsk = await mcp('neo.matter.propose', { title: 'Delegation follow-up', sourcePlan: null, request: 'Check updated preferences' });
-  const secondQuestion = new NeoAskTodoRepository(raw).listQuestions(secondAsk.matter.id)[0];
-  assert(secondQuestion);
-  assert.equal((await human('neo.question.answer', { questionId: secondQuestion.id, answer: 'yes' })).ok, true);
-  const second = await start('After preference change', undefined, secondAsk.matter.id);
+  const secondMatter = await approveStandaloneProposal(store, secondAsk, pressYes);
+  const second = await start('After preference change', undefined, secondMatter.id);
   assert.equal(second.todo.state, 'doing');
   assert.equal(deliveries.length, 2);
   assert.match(String(deliveries[1].message), /"payment":\{"value":"fillStop","configured":true\}/);

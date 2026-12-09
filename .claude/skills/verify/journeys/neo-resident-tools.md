@@ -8,7 +8,8 @@ stubbed GitHub. It cleans up the SDK transport and daemon before returning.
 The real SDK client lists eight tools, calls every resident route and compares
 replies against invoke. It fetches full schemas through operations.describe,
 checks malformed inputs and invalid actions (including supplied actions on single-action tools),
-and opens a matter through `neo_matter` before reading it through `neo.matter.read`.
+and opens a standalone proposal through `neo_matter`. After human RPC approval,
+it reads the new matter through `neo.matter.read`.
 All eight `neo.ask.*` names must be absent from Neo's MCP discovery and return unknown operation on invoke.
 A non-Neo SDK client still lists one tool and cannot invoke the old proposal name.
 Each resident tool's description carries the full registered description

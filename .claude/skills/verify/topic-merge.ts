@@ -1,3 +1,4 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -5,6 +6,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { NEO_TOPICS_REORGANIZE_NIGHTLY } from '../../../packages/daemon/src/lib/neo/reorganize-nightly.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 
 const run = resolve(process.argv[2]);
@@ -55,7 +57,7 @@ try {
     ]) {
       const opened = await call('neo.matter.propose', { title, sourcePlan: null, request: 'Synthetic request', topic });
       assert.equal(opened.ok, true);
-      ids[title] = opened.matter.id;
+      ids[title] = (await approveStandaloneProposal(new NeoAskTodoRepository(db), opened)).id;
     }
     await call('neo.matter.settle', { matterId: ids['b-camp'], status: 'done', outcome: 'Synthetic' });
 

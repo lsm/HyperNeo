@@ -1,6 +1,5 @@
-import type { NeoQuestion, NeoQuestionAnswer } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
-import { NEO_DAEMON_CAUSES } from './daemon-cards.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import { NEO_CODEX_SETUP } from '../drivers/codex-setup-question.ts';
@@ -21,7 +20,6 @@ const hasButtonOnlyBinding = (question: NeoQuestion, homeRoot: string) =>
   question.cause === NEO_GOAL_CONFIRM ||
   question.cause === NEO_PLAN_DESIGN_SCOPE ||
   (question.cause === NEO_PLAN_SIGNOFF && !!question.subject) ||
-  isHumanWorkDecision(question) ||
   !!question.archive ||
   !!question.action ||
   !!question.confirm ||
@@ -35,16 +33,11 @@ export function isNeoButtonOnlyCard(
 ): boolean {
   return (
     hasButtonOnlyBinding(question, neoFolderPath()) ||
+    isHumanWorkDecision(
+      question,
+      !!question.sessionId && !!store.matterProposals.getMatterProposal(question.id)
+    ) ||
     store.hasCardApprovalProposal(question.id) ||
     packs.some((pack) => pack.buttonOnlyCard?.(question))
   );
-}
-
-export function isNeoButtonOnlyAnswer(
-  question: NeoQuestion,
-  answer: NeoQuestionAnswer | undefined
-) {
-  return [answer]
-    .flat()
-    .some((option) => option === 'Remove' && NEO_DAEMON_CAUSES.includes(question.cause ?? ''));
 }

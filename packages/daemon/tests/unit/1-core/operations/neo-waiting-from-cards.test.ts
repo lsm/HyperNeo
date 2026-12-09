@@ -1,4 +1,3 @@
-import { NEO_HOLD, NEO_PAUSE, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import type { MessageHub } from '@hyperneo/shared';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { z } from 'zod';
@@ -471,68 +470,6 @@ test('neo.todo.continue sends the worker on and retires its unanswered card', as
   });
   expect(await readTodo()).toMatchObject({ value: { todo: { state: 'doing' } } });
 });
-
-test.each([
-  { cause: 'hold', choice: 'Start', started: false, message: 'Deploy the release.', chat: false },
-  { cause: 'hold', choice: 'Start', started: false, message: 'Deploy the release.', chat: true },
-  {
-    cause: 'pause',
-    choice: 'Resume',
-    started: true,
-    message: 'The human resumed this step.',
-    chat: false,
-  },
-])(
-  '$choice on a $cause card dispatches the step (chat=$chat)',
-  async ({ cause, choice, started, message, chat }) => {
-    addStep(started);
-    const held = service.todos.getTodo(todoId)!;
-    service.todos.askQuestion(
-      crypto.randomUUID(),
-      'ask',
-      {
-        ...neoDaemonCardDraft(cause === 'hold' ? NEO_HOLD : NEO_PAUSE, [held]),
-        text: 'Wait for the release window.',
-        todoId,
-      },
-      2
-    );
-    const card = service.todos.listQuestions('ask').find((question) => question.state === 'open');
-    expect(card).toMatchObject({ cause, options: [choice, 'Remove'] });
-    expect(received).toEqual([]);
-
-    if (chat) {
-      const messageId = crypto.randomUUID();
-      const words = 'Start it now';
-      await invoke(
-        'neo.message.send',
-        {
-          sessionId,
-          requestId: messageId,
-          content: words,
-          replyTo: { kind: 'question', id: card!.id },
-        },
-        human
-      );
-      expect(
-        await invoke('neo.question.recordReply', {
-          questionId: card!.id,
-          messageId,
-          answer: choice,
-        })
-      ).toMatchObject({ value: { ok: true, answer: [choice], words } });
-    } else {
-      expect(await answerCard(card!.id, [choice])).toMatchObject({
-        value: { ok: true, question: { state: 'answered' } },
-      });
-    }
-
-    expect(received).toEqual([{ ref: worker, message: expect.stringContaining(message) }]);
-    expect(await readTodo()).toMatchObject({
-      value: { todo: { state: 'doing', startedAt: expect.any(Number) } },
-    });
-  }
-);
 
 test('an unstarted step waits for its covering card and starts after the answer', async () => {
   addStep();

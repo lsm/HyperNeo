@@ -1,5 +1,5 @@
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
-import { acceptProposalFixture } from './accepted-ask-fixtures.ts';
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -47,9 +47,9 @@ try {
     const chain = async (name: string) => {
       const ask = await invoke(`${name}: open the ask`, 'neo.matter.propose', { title: `Synthetic ${name}`, sourcePlan: null, request: `Synthetic request for ${name}` });
       assert.equal(ask.ok, true, JSON.stringify(ask));
-      acceptProposalFixture(new NeoAskTodoRepository(db), ask.matter.id);
+      const matter = await approveStandaloneProposal(new NeoAskTodoRepository(db), ask);
       const add = async (title: string, after: string[]) => {
-        const added = await invoke(`${name}: add ${title}`, 'neo.todo.add', { askId: ask.matter.id, title, check, plan: false, after });
+        const added = await invoke(`${name}: add ${title}`, 'neo.todo.add', { askId: matter.id, title, check, plan: false, after });
         assert.equal(added.ok, true, JSON.stringify(added));
         return added.todo.id as string;
       };
@@ -57,7 +57,7 @@ try {
       const b = await add('B', [a]);
       const c = await add('C', [a]);
       const d = await add('D', [b]);
-      return { askId: ask.matter.id as string, a, b, c, d };
+      return { askId: matter.id, a, b, c, d };
     };
     const human = async (step: string, questionId: string, answer: string[]) => {
       const outcome = await invokeOperation(registry(), 'neo.question.answer', { questionId, answer }, { source: 'rpc', principal: 'local' });

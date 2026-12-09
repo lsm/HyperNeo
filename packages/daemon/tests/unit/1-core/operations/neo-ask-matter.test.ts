@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
   createNeoMatterRecordOperations,
   neoMatterKeyRefusal,
@@ -13,7 +12,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTodoCheckPacks, existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 
-type Receipt = { ok: true; matter: NeoAsk; todos: NeoTodo[] } | { ok: false; reason: string };
+type Receipt = { ok: true; proposal: { questionId: string } } | { ok: false; reason: string };
 
 const as = (sessionId: string): OperationCaller => ({ source: 'mcp', sessionId, role: 'neo' });
 const pull = 'https://github.com/synthetic/proof/pull/7';
@@ -156,9 +155,12 @@ describe('neo.matter.propose', () => {
     const second = await open('Deploy the fix', 'Deploy synthetic/proof#7 once it is merged');
     expect(second).toEqual({
       ok: false,
-      reason: `ask_open: "Review the fix" (${first.matter.id}) is already open for synthetic/proof#7. Add the todos to that ask with neo.todo.add; open another only after it is settled.`,
+      reason: `ask_open: "Review the fix" (${first.proposal.questionId}) is already open for synthetic/proof#7. Wait for the proposal button or replace that card.`,
     });
-    expect(store.listOpenMatters().map((ask) => ask.id)).toEqual([first.matter.id]);
+    expect(store.standaloneQuestions().map((question) => question.id)).toEqual([
+      first.proposal.questionId,
+    ]);
+    expect(store.listOpenMatters()).toEqual([]);
   });
 
   test('two asks for the same pull request opened at once leave one open ask', async () => {
@@ -168,8 +170,9 @@ describe('neo.matter.propose', () => {
         call('neo.matter.propose', { title, sourcePlan: null, request: `Handle ${pull}` })
       )
     );
-    const [opened] = store.listOpenMatters();
-    expect(store.listOpenMatters()).toHaveLength(1);
+    const [opened] = store.standaloneQuestions();
+    expect(store.standaloneQuestions()).toHaveLength(1);
+    expect(store.listOpenMatters()).toEqual([]);
     expect(both.map((result) => result.ok).sort()).toEqual([false, true]);
     expect(both.find((result) => !result.ok)).toEqual({
       ok: false,
@@ -182,7 +185,7 @@ describe('neo.matter.propose', () => {
     const first = await open('Review the fix', `Review ${pull}`);
     const retry = await open('Review the fix', `Review ${pull}`);
     if (!first.ok || !retry.ok) throw new Error('refused');
-    expect(retry.matter.id).toBe(first.matter.id);
+    expect(retry.proposal.questionId).toBe(first.proposal.questionId);
   });
 
   test('another pull request, an ask that names none, and another session all open', async () => {
@@ -191,22 +194,24 @@ describe('neo.matter.propose', () => {
     expect((await open('Review the next', 'Review synthetic/proof#8')).ok).toBe(true);
     expect((await open('Tidy the notes', 'No reference here')).ok).toBe(true);
     expect((await open('Their review', `Review ${pull}`, as('neo-b'))).ok).toBe(true);
-    expect(store.listOpenMatters()).toHaveLength(4);
+    expect(store.standaloneQuestions()).toHaveLength(4);
   });
 
   test('the pull request can be asked about again once the first ask is settled', async () => {
-    const { call, open } = setup();
+    const { call, open, store } = setup();
     const first = await open('Review the fix', `Review ${pull}`);
     if (!first.ok) throw new Error(first.reason);
     expect((await open('Deploy the fix', `Deploy ${pull}`)).ok).toBe(false);
+    const card = store.getQuestion(first.proposal.questionId)!;
+    store.answerQuestion(card, 'yes', 'button', 2);
     const settled = await call('neo.matter.settle', {
-      matterId: first.matter.id,
+      matterId: store.matterProposals.getMatterProposal(card.id)!.matterId,
       status: 'dropped',
       outcome: 'Not needed',
     });
     expect(settled.ok).toBe(true);
     const again = await open('Deploy the fix', `Deploy ${pull}`);
     if (!again.ok) throw new Error(again.reason);
-    expect(again.matter.id).not.toBe(first.matter.id);
+    expect(again.proposal.questionId).not.toBe(first.proposal.questionId);
   });
 });

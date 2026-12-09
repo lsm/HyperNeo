@@ -31246,6 +31246,11 @@
               }
             ]
           },
+          "replaces": {
+            "description": "An open proposal card from this session to replace.",
+            "minLength": 1,
+            "type": "string"
+          },
           "request": {
             "maxLength": 4000,
             "minLength": 1,
@@ -32315,6 +32320,40 @@
               "ok",
               "matter",
               "todos"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "proposal": {
+                "additionalProperties": false,
+                "properties": {
+                  "questionId": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "questionId"
+                ],
+                "type": "object"
+              },
+              "records": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "proposal",
+              "records"
             ],
             "type": "object"
           }
