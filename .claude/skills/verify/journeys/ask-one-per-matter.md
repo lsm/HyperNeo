@@ -11,15 +11,15 @@ bash .claude/skills/verify/proof-run.sh \
 
 Through the real agent MCP door, as a Neo session, on the daemon's own packs:
 
-- The first `neo.ask.propose` names a synthetic pull request by URL and opens.
+- The first `neo.matter.propose` names a synthetic pull request by URL and opens.
 - A second one with another title names the same pull request as `owner/repo#n`.
   It is refused with `ask_open`, the first ask's title and id, and no ask is added.
 - A retry with the first title returns the first ask.
 - An ask for another pull request and an ask that names none both open.
-- After `neo.ask.settle` on the first ask, the refused ask opens.
+- After `neo.matter.settle` on the first matter, the refused proposal opens.
 - In a project bound to the synthetic repository, asks that write the same pull
   request as `PR #n`, `repo#n`, `Repo#n`, `#00n` or `repo#00n` are refused with the first ask's id.
   `#n` in an ask with no project, and another number in the project, both open.
 
-Evidence is `observed.json` and `proof.log`. This proves the refusal at the
-operation, not how Neo words its next turn.
+Evidence is `observed.json` and `proof.log`. The helper records that its
+ephemeral daemon port closed and verifies the operation's refusal.

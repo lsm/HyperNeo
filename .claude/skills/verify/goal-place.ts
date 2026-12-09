@@ -69,7 +69,7 @@ try {
   const brief = await asRound(roundSession, scope, 'goal.round.brief', { roundId: first.id });
   assert.equal(brief.kind, 'completed', JSON.stringify(brief));
   const revision = (brief as { value: { revision: number } }).value.revision;
-  const ask = { roundId: first.id, revision, note: 'Need a city.', summary: 'Four users pay.', question: 'Which city first?' };
+  const ask = { roundId: first.id, revision, note: 'Need a city.', summary: 'Four users pay.', question: 'Which city first?', measure: { observed: 'No current reading.', verdict: 'unknown', from: [] } };
   const denied = await asRound(stranger, strangerScope, 'goal.round.ask', ask);
   assert(denied.kind !== 'completed' || (denied as { value: { accepted: boolean; reason: string } }).value.reason.startsWith('not_round_session'), JSON.stringify(denied));
   const edit = await asRound(roundSession, scope, 'goal.session.update', { ownerSessionId, goalId, summary: 'x' });

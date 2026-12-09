@@ -28,7 +28,7 @@ try {
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { workspacePath: join(run, 'workspace'), title: 'Synthetic Codex', config: { model: OXAP_CODEX_MODEL, provider: 'anthropic-codex', thinkingLevel: OXAP_CODEX_THINKING } });
   const before = app.db.getSession(sessionId)!.config;
   assert.equal(before.harness, 'oxap-codex');
-  const target = { provider: 'anthropic', model: 'haiku', thinkingLevel: 'think16k' };
+  const target = { provider: 'anthropic', model: 'haiku', thinkingLevel: 'medium' };
   const caught = (request: Promise<unknown>) => request.catch((error: Error) => ({ thrown: error.message }));
   const replies = {
     sessionUpdate: await caught(hub.request('session.update', { sessionId, config: target })),

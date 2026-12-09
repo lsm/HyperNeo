@@ -34,7 +34,7 @@ let ws: WebSocket | undefined;
 try {
   await app.jobProcessor.stop(); assert.notEqual(app.server.port, 8399);
   const db = app.db.getDatabase(), todos = new CodingTodoPrRepository(db), assignments = new CodingAssignmentsRepository(db);
-  db.exec("INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES('ask','fixture-neo','Admission','Admission',1,1); INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES('todo','ask',1,'Admission','Gated delivery','doing',1,1)");
+  db.exec("INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES('ask','fixture-neo','Admission','Admission',1,1); INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES('todo','ask',1,'Admission','Gated delivery','doing',1,1)");
   new NeoTodoSessionRepository(db).bind('todo', author, 1);
   await todos.write('record', 'todo', [{ url, head, state: 'OPEN', checks: 'passing', review: 'approved' }], Date.now());
   await todos.write('claim', 'todo', [{ url, claim: 'named' }], 1);

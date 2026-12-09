@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import {
@@ -21,6 +22,8 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
+const HUMAN_MESSAGE = '0b6f5d2e-4c1a-4f8e-9a3b-7d2c1e5f6a80';
+
 const completed = (value: unknown): OperationOutcome =>
   ({ kind: 'completed', value }) as OperationOutcome;
 
@@ -36,6 +39,7 @@ function world(readPrs?: NeoWorkPrReader) {
   const sessions = new NeoTodoSessionRepository(db);
   const started: string[] = [];
   const events: string[] = [];
+  const invoked: string[] = [];
   const packs = readPrs
     ? [
         {
@@ -54,6 +58,7 @@ function world(readPrs?: NeoWorkPrReader) {
     store,
     sessions,
     invoke: async (_caller, name, input) => {
+      invoked.push(name);
       if (name === 'work.start') {
         started.push(String(input.todoId));
         return completed({
@@ -70,7 +75,7 @@ function world(readPrs?: NeoWorkPrReader) {
     },
     changed: () => {},
   });
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -117,7 +122,10 @@ function world(readPrs?: NeoWorkPrReader) {
           () => packs,
           () => null,
           undefined,
-          undefined,
+          {
+            input: (_caller, id) => (id === HUMAN_MESSAGE ? ({} as NeoConversationAsk) : null),
+            publication: () => null,
+          },
           writeHold
         ),
       {
@@ -154,7 +162,7 @@ function world(readPrs?: NeoWorkPrReader) {
         ? { source: 'rpc', principal: 'local' }
         : { source: 'mcp', role: 'neo', sessionId: 'neo' }
     );
-  return { db, store, runner, started, add, todo, edit, hold, holdWith, events };
+  return { db, store, runner, started, add, todo, edit, hold, holdWith, events, invoked };
 }
 
 let current: ReturnType<typeof world> | null = null;
@@ -168,13 +176,14 @@ describe('a held todo', () => {
     const merged = 'https://github.com/example/demo/pull/1';
     const second = 'https://github.com/example/demo/pull/2';
     let missing = true;
+    let secondState: 'OPEN' | 'MERGED' = 'OPEN';
     const w = (current = world(async (urls) =>
       urls
         .filter((url) => url === merged || (!missing && url === second))
         .flatMap((url) => [
           {
             url: url.replace('example/demo', 'Example/Demo'),
-            state: 'MERGED',
+            state: url === merged ? 'MERGED' : secondState,
             checks: 'none',
             review: 'none',
           },
@@ -183,6 +192,17 @@ describe('a held todo', () => {
     ));
     const id = w.add('conditional');
     expect(await w.hold(id, [merged, second])).toMatchObject({
+      kind: 'failed',
+      code: 'execution_failed',
+      message: expect.stringMatching(/Could not verify the wait condition/),
+    });
+    expect(w.todo(id).state).toBe('todo');
+    expect(await w.hold(id, [merged])).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringMatching(/^wait_already_met:/) },
+    });
+    missing = false;
+    expect(await w.hold(id, [merged, second])).toMatchObject({
       kind: 'completed',
       value: { ok: true, todo: { blockedBy: 'waiting' } },
     });
@@ -190,10 +210,16 @@ describe('a held todo', () => {
       w.runner.refresh((_message, error) => {
         throw error;
       });
+    expect(await w.hold(id, [merged, second])).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringMatching(/^wait_repeated:/) },
+    });
+    missing = true;
     await refresh();
     expect(w.todo(id).blockedBy).toBe('waiting');
     expect(w.events).toEqual([]);
     missing = false;
+    secondState = 'MERGED';
     await refresh();
     await refresh();
     expect(w.started).toEqual([id]);
@@ -246,6 +272,28 @@ describe('a held todo', () => {
     expect(w.todo(id).state).toBe('todo');
   });
 
+  test('Neo pauses and resumes a step only by citing the human message that asked', async () => {
+    const w = (current = world());
+    const id = w.add('cited');
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Not now.', humanMessage: crypto.randomUUID() })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_not_human_message') },
+    });
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Not now.', humanMessage: HUMAN_MESSAGE })
+    ).toMatchObject({ kind: 'completed', value: { ok: true, todo: { blockedBy: 'held' } } });
+    expect(await w.holdWith({ todoId: id, reason: null })).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_is_human') },
+    });
+    expect(w.todo(id).blockedBy).toBe('held');
+    expect(
+      await w.holdWith({ todoId: id, reason: null, humanMessage: HUMAN_MESSAGE })
+    ).toMatchObject({ kind: 'completed', value: { ok: true, todo: { state: 'todo' } } });
+  });
+
   test("a time hold resumes its todo when the time passes; the human's hold stays", async () => {
     const w = (current = world());
     const timed = w.add('timed');
@@ -278,6 +326,29 @@ describe('a held todo', () => {
     expect(w.events.filter((kind) => kind === 'todo.wait_ended')).toHaveLength(1);
   });
 
+  test('refresh ends a passed time wait without a todo lookup on the main connection', async () => {
+    const w = (current = world());
+    const timed = w.add('timed');
+    await w.holdWith(
+      { todoId: timed, reason: 'Quota resets.', reviewAt: Date.now() + 60_000 },
+      false,
+      'neo.todo.wait'
+    );
+    w.store.updateTodo(
+      w.todo(timed),
+      { wait: { ...w.todo(timed).wait!, reviewAt: 1 } },
+      Date.now()
+    );
+    w.store.getCheckable = () => {
+      throw new Error('main-connection todo lookup');
+    };
+    await w.runner.refresh((_message, error) => {
+      throw error;
+    });
+    expect(w.started).toContain(timed);
+    expect(w.events.filter((kind) => kind === 'todo.wait_ended')).toHaveLength(1);
+  });
+
   test('is never started, by plan advancement or by an explicit start, until it is released', async () => {
     const w = (current = world());
     const first = w.add('first');
@@ -307,6 +378,24 @@ describe('a held todo', () => {
     await w.runner.start(id);
     await w.edit(id, 'Wait.');
     expect(w.todo(id)).toMatchObject({ state: 'blocked', blockedBy: 'held' });
+  });
+
+  test('a paused running step refuses continue, and Resume sends its worker on', async () => {
+    const w = (current = world());
+    const id = w.add('first');
+    await w.runner.start(id);
+    await w.holdWith({ todoId: id, reason: 'You paused this step.' }, true);
+    expect(w.todo(id)).toMatchObject({ state: 'blocked', blockedBy: 'held' });
+    expect(
+      await w.holdWith({ todoId: id, message: 'Go on.' }, false, 'neo.todo.continue')
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('todo_held') },
+    });
+    w.invoked.length = 0;
+    await w.holdWith({ todoId: id, reason: null }, true);
+    expect(w.todo(id).blockedBy).not.toBe('held');
+    expect(w.invoked).toContain('work.send');
   });
 
   test('can wait again after its hold is released while its worker is stopped', async () => {

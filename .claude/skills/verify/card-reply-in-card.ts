@@ -76,7 +76,7 @@ try {
   });
   app.db.updateGlobalSettings({ language: 'zh-Hans' });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({
+  store.openMatter({
     id: 'release-v056',
     title: '发布 v0.56',
     request: 'Synthetic release',

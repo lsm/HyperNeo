@@ -10,13 +10,15 @@ import {
   WORKER_BATCH_SENDER,
 } from '../../storage/repositories/neo-session-message-repository.ts';
 
+export const NEO_BATCH_INLINE_LIMIT = 64 * 1024;
+
 export const boundDeliveryContent = (superpipe({})('bound-batch-delivery') as PipelineAPI)
   .input(['db', 'job', 'loaded'])
   .pipe(
     async (db: Database, job: Job, loaded: DeliveryLoadResult) => {
       if (!loaded.neoBatch) return loaded;
       const text = JSON.stringify(loaded.content);
-      if (Buffer.byteLength(text) <= 64 * 1024) return loaded;
+      if (Buffer.byteLength(text) <= NEO_BATCH_INLINE_LIMIT) return loaded;
       if (job.payload.contentSnapshot)
         return { ...loaded, content: job.payload.contentSnapshot as DeliveryContent };
       const reference = await publishTextHandoff(getDataDir(), String(job.payload.sessionId), text);

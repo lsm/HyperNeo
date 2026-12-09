@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -70,7 +71,7 @@ try {
       content: `Start the synthetic work in ${folder}`,
     }).accepted
   );
-  new NeoAskTodoRepository(db).openAsk({
+  new NeoAskTodoRepository(db).openMatter({
     id: 'synthetic-ask',
     sessionId: neo,
     projectId: null,
@@ -91,27 +92,30 @@ try {
   };
   const asNeo = (name: string, input: object) => mcp('neo', 'neo', neo, name, input);
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } };
-  const plan = (await asNeo('neo.todo.add', {
+  const plan = (await asNeo('neo.todo.add', withTodoOperationWork('neo.todo.add', {
     askId: 'synthetic-ask',
     title: 'Synthetic plan',
+    instruction: 'Plan the synthetic work.',
     after: [],
     plan: true,
     check,
-  })).todo.id as string;
-  await asNeo('neo.todo.add', {
+  }))).todo.id as string;
+  await asNeo('neo.todo.add', withTodoOperationWork('neo.todo.add', {
     askId: 'synthetic-ask',
     title: 'Synthetic step',
+    instruction: 'Implement the synthetic plan.',
     plan: false,
     after: [plan],
     check,
-  });
-  const gate = (await asNeo('neo.todo.add', {
+  }));
+  const gate = (await asNeo('neo.todo.add', withTodoOperationWork('neo.todo.add', {
     askId: 'synthetic-ask',
     title: 'Synthetic gate',
+    instruction: 'Produce the synthetic evidence.',
     plan: false,
     after: [],
     check,
-  })).todo.id as string;
+  }))).todo.id as string;
   const place = { machine: hostname(), name: 'project', folder };
   const start = { adapter: 'hyperneo', place, title: 'Identity proof', message: 'Synthetic' };
   const workers = () =>
@@ -139,7 +143,7 @@ try {
   const planCheck = await asNeo('work.start', {
     ...start,
     todoId: plan,
-    checkPlan: true,
+    role: 'check',
     provider: 'anthropic',
     model: 'claude-haiku-5-5',
   });
@@ -149,7 +153,7 @@ try {
   const full = await asNeo('work.start', {
     ...start,
     todoId: plan,
-    checkPlan: true,
+    role: 'check',
     provider: 'anthropic',
     model: 'claude-haiku-5-5',
     effort: 'high',

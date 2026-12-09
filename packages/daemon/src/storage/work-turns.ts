@@ -53,13 +53,20 @@ export function readWorkTurns(
 export function readWorkInputTurn(
   db: BunDatabase,
   sessionId: string,
-  kind: 'codex' | 'claude',
+  kind: 'codex' | 'claude' | 'message',
   marker: string
 ): WorkTurn | null {
+  const landed =
+    kind === 'message'
+      ? `AND EXISTS (SELECT 1 FROM sdk_messages AS sdk
+        WHERE sdk.id = message_search_content.source_id AND sdk.session_id = message_search_content.session_id
+          AND sdk.send_status = 'consumed' AND sdk.parent_tool_use_id IS NULL
+          AND COALESCE(sdk.input_kind, '') <> 'system')`
+      : `AND kind IN ('codex', 'claude')`;
   return (
     readScopedTurns(
       db,
-      `kind IN ('codex', 'claude') AND kind = ? AND session_id = ? AND message_type = 'user'
+      `kind = ? AND session_id = ? AND message_type = 'user' ${landed}
       AND (body = ? OR substr(body, 1, length(?) + 1) = ? || char(10))`,
       [kind, sessionId, marker, marker, marker],
       undefined,

@@ -90,7 +90,7 @@ async function readDurableIds(factory): Promise<string[]> {
 
 async function seedDurableRows(factory, rows) {
   const db = await new Promise((resolve) => {
-    const request = factory.open('hyperneo-voice-audio', 1);
+    const request = factory.open('hyperneo-voice-audio');
     request.onupgradeneeded = () => {
       if (!request.result.objectStoreNames.contains('records')) {
         request.result.createObjectStore('records', { keyPath: 'id' });
@@ -257,7 +257,7 @@ describe('voice audio record store', () => {
     const factory = createFactory();
     globalThis.indexedDB = factory;
     await putVoiceRecord(makeEntry('r1', NOW));
-    const upgrade = factory.open('hyperneo-voice-audio', 2);
+    const upgrade = factory.open('hyperneo-voice-audio', 3);
     await new Promise((resolve) => {
       upgrade.onsuccess = () => resolve(null);
       upgrade.onerror = () => resolve(null);
@@ -269,7 +269,7 @@ describe('voice audio record store', () => {
     const factory = createFactory();
     globalThis.indexedDB = factory;
     const holder = await new Promise((resolve) => {
-      const request = factory.open('hyperneo-voice-audio', 1);
+      const request = factory.open('hyperneo-voice-audio', 2);
       request.onupgradeneeded = () => {
         if (!request.result.objectStoreNames.contains('records')) {
           request.result.createObjectStore('records', { keyPath: 'id' });
@@ -280,8 +280,8 @@ describe('voice audio record store', () => {
     let abandonedDb = null;
     const open = factory.open.bind(factory);
     factory.open = (...args) => {
-      const bumped = args[1] === 1;
-      const request = bumped ? open('hyperneo-voice-audio', 2) : open(...args);
+      const bumped = args[1] === 2;
+      const request = bumped ? open('hyperneo-voice-audio', 3) : open(...args);
       if (bumped)
         request.addEventListener('success', () => {
           abandonedDb = request.result;

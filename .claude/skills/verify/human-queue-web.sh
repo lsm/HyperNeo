@@ -25,7 +25,7 @@ NODE
 fi
 node .claude/skills/verify/human-queue-web.mjs "$PORT" "$RUN" "$PHASE"
 if [[ "$PHASE" == short-topics ]]; then
-  sqlite3 -readonly "$RUN/data/daemon.db" "SELECT topic FROM neo_asks WHERE id = 'legacy'; SELECT title FROM neo_concerns WHERE id = 'payments';" |
+  sqlite3 -readonly "$RUN/data/daemon.db" "SELECT topic FROM neo_matters WHERE id = 'legacy'; SELECT title FROM neo_concerns WHERE id = 'payments';" |
     tee "$RUN/evidence/stored-topics.txt"
   [[ $(cat "$RUN/evidence/stored-topics.txt") == $'甲乙丙丁戊己A\nPayments' ]]
 fi

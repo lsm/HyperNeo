@@ -96,13 +96,13 @@ try {
     assert(result.ok, JSON.stringify(result));
     return result;
   };
-  const opened = await call('neo.ask.propose', {
+  const opened = await call('neo.matter.propose', {
     title: 'Synthetic matter',
     sourcePlan: null,
     request: 'Name the workers',
     todos: [],
   });
-  const askId = world.store.listOpenAsks()[0].id;
+  const askId = world.store.listOpenMatters()[0].id;
   assert(opened.ok);
   acceptProposalFixture(world.store, askId);
   const first = call('neo.todo.add', { after: [],

@@ -8,6 +8,7 @@ import {
   claudeTurnEnded,
   type ClaudeTranscriptEntry,
 } from './claude-desktop-adapter.ts';
+import { ClaudeTurnUsage } from './claude-turn-usage.ts';
 import type { WorkTurnFact } from './types.ts';
 
 const TURNS_PER_READ = 10;
@@ -21,7 +22,12 @@ type Row = ClaudeTranscriptEntry & {
 };
 type End = { row: Row; offset: number; interrupted?: boolean };
 type Open = { inputAt: number | null; firstAt: number | null; complete: boolean };
-type Turn = Open & { inputs: Set<string>; urls: Set<string>; finalUrls: Set<string> };
+type Turn = Open & {
+  inputs: Set<string>;
+  urls: Set<string>;
+  finalUrls: Set<string>;
+  usage: ClaudeTurnUsage;
+};
 
 const openTurn = (): Turn => ({
   inputAt: null,
@@ -30,6 +36,7 @@ const openTurn = (): Turn => ({
   inputs: new Set(),
   urls: new Set(),
   finalUrls: new Set(),
+  usage: new ClaudeTurnUsage(),
 });
 
 const rowTime = (row: Row) => (typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN);
@@ -69,6 +76,7 @@ function parseRow(line: string): Row | null {
 }
 
 function addRow(turn: Turn, row: Row) {
+  if (row.type === 'assistant') turn.usage.observe(row.message);
   const at = rowTime(row);
   if (Number.isFinite(at)) turn.firstAt ??= at;
   for (const id of inputIds(row)) {
@@ -81,6 +89,7 @@ function addRow(turn: Turn, row: Row) {
 
 function finishTurn(turn: Turn, end: End): WorkTurnFact {
   const endedAt = rowTime(end.row);
+  const usage = turn.usage.finish(turn.complete);
   return {
     id: String(end.row.uuid),
     startedAt: turn.inputAt ?? turn.firstAt ?? endedAt,
@@ -91,6 +100,7 @@ function finishTurn(turn: Turn, end: End): WorkTurnFact {
     finalUrls: [...turn.finalUrls],
     complete: turn.complete,
     cursor: JSON.stringify({ seq: end.offset, consumed: 0, at: endedAt }),
+    ...(usage ? { usage } : {}),
   };
 }
 

@@ -90,7 +90,7 @@ try {
     const resumed = calls().find(call => call.method === 'session.resume');
     assert.equal(resumed.params.sessionId, work.ref.id);
     assert.equal(resumed.params.continuePendingWork, false);
-    assert.deepEqual(resumed.params.availableTools, ['bash']);
+    assert.deepEqual(resumed.params.availableTools, ['bash', 'ask_user']);
   }
   if (mode === 'queue' || mode === 'all') {
     const work = await start('serial:first');
@@ -117,8 +117,10 @@ try {
   }
   if (mode === 'unsafe' || mode === 'all') {
     const blocked = await start('permission');
-    const refused = await rpc('work.send', { ref: blocked.ref, message: 'never delivered' }) as { ok: boolean; reason: string };
-    assert.equal(refused.ok, false); assert.equal(refused.reason, 'busy');
+    assert.equal((await status(blocked)).status, 'needs_you');
+    const followUp = await deliver(blocked, 'queued');
+    assert.equal(followUp.delivered, false);
+    assert.equal((await status(blocked)).status, 'needs_you');
     const unfinished = await start('hold'); await restart();
     const count = calls().filter(call => call.method === 'session.send').length;
     const orphan = await rpc('work.send', { ref: unfinished.ref, message: 'do not replay' }) as { ok: boolean; reason: string };
@@ -228,7 +230,7 @@ try {
     assert.equal(orphan.ok, false); assert.equal(orphan.reason, 'unreachable');
   }
   const catalog = await rpc('work.adapters', {}) as { value: { id: string; capabilities: string[] }[] };
-  assert.deepEqual(catalog.value.find(adapter => adapter.id === 'copilot-cli')?.capabilities, ['find', 'start', 'rename', 'send', 'steer', 'queue', 'withdraw', 'status', 'turns', 'stop', 'archive']);
+  assert.deepEqual(catalog.value.find(adapter => adapter.id === 'copilot-cli')?.capabilities, ['find', 'start', 'rename', 'send', 'steer', 'queue', 'withdraw', 'status', 'turns', 'stop', 'archive', 'unarchive']);
   ws!.close(); await app!.cleanup(); app = undefined;
   const traffic = calls();
   for (const pid of new Set<number>(traffic.map(call => call.pid))) assert.throws(() => process.kill(pid, 0));

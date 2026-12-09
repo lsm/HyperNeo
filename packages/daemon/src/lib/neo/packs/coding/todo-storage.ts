@@ -55,7 +55,7 @@ class CodingTodoStorage implements NeoTodoStorageBoundary {
       codingTodoStorage(this.db, this.changes)
     ).addTodo(input.id, input.askId, input.draft, input.now, input.repo);
     this.changes?.notifyChange('neo_todos');
-    this.changes?.notifyChange('neo_asks');
+    this.changes?.notifyChange('neo_matters');
     return todo;
   }
 }

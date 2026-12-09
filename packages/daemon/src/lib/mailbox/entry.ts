@@ -23,6 +23,10 @@ export const DEFAULT_MAILBOX_ENTRY_POLICY: MailboxEntryPolicy = {
 
 export type MailboxMessageContent = string | MessageContent[];
 
+export const MAILBOX_FAILURE_ATTENTION = 'mailbox.failure';
+export const WORK_HANDOFF_ATTENTION = 'work.handoff';
+type MailboxAttentionKind = typeof MAILBOX_FAILURE_ATTENTION | typeof WORK_HANDOFF_ATTENTION;
+
 export type MailboxMessage = {
   type: 'user';
   message: { role?: 'user'; content: MailboxMessageContent };
@@ -32,6 +36,7 @@ export type MailboxMessage = {
   taskKickoff?: boolean;
   workerReportKind?: (typeof WORKER_REPORT_KINDS)[number];
   neoWakeEvent?: boolean;
+  neoAttentionKind?: MailboxAttentionKind;
   neoBatchContent?: MailboxMessageContent;
   referenceMetadata?: ReferenceMetadata;
 };
@@ -171,6 +176,10 @@ export function toMailboxMessage(message: MailboxMessage): MailboxMessageProject
       ...(message.taskKickoff === true ? { taskKickoff: true } : {}),
       ...(message.workerReportKind ? { workerReportKind: message.workerReportKind } : {}),
       ...(message.neoWakeEvent === true ? { neoWakeEvent: true } : {}),
+      ...(message.neoAttentionKind === MAILBOX_FAILURE_ATTENTION ||
+      message.neoAttentionKind === WORK_HANDOFF_ATTENTION
+        ? { neoAttentionKind: message.neoAttentionKind }
+        : {}),
       ...(message.neoBatchContent !== undefined
         ? { neoBatchContent: message.neoBatchContent }
         : {}),

@@ -1,5 +1,4 @@
 import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree';
-import { vi } from 'vitest';
 import * as sandbox from '../../../../src/lib/drivers/worker-sandbox';
 import { prepareWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
 import { existsSync } from 'node:fs';
@@ -659,8 +658,8 @@ describe('claude-desktop adapter against the app session records', () => {
       isArchived: true,
       archiveSetAtMs: 1,
     });
-    expect(existsSync(env.TMPDIR)).toBe(false);
-    expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+    expect(existsSync(env.TMPDIR)).toBe(true);
+    expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
     expect(existsSync(root)).toBe(true);
     expect(await driver.archive!(ref, () => null)).toEqual({
       ok: true,
@@ -690,7 +689,7 @@ describe('claude-desktop adapter against the app session records', () => {
   });
 
   test.each(['clean', 'dirty', 'unpushed'])(
-    'archives Claude while removing only a clean pushed native worktree: %s',
+    'archives Claude and keeps the legacy native worktree: %s',
     async (state) => {
       const { repo, git } = createPushedWorkerRepo(dir);
       const folder = join(repo, '.claude', 'worktrees', 'worker');
@@ -708,16 +707,16 @@ describe('claude-desktop adapter against the app session records', () => {
       );
       expect(result).toMatchObject({
         ok: true,
-        value: { archived: true, worktree: { directory: folder, removed: state === 'clean' } },
+        value: { archived: true, worktree: { directory: folder, removed: false } },
       });
-      expect(existsSync(folder)).toBe(state !== 'clean');
+      expect(existsSync(folder)).toBe(true);
       expect(JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(true);
       if (state !== 'clean')
         expect(JSON.stringify(result)).toMatch(state === 'dirty' ? /changes/ : /unpushed/);
     }
   );
 
-  test('archive removes the prepared Claude Desktop folder', async () => {
+  test('archive keeps the prepared Claude Desktop folder', async () => {
     const { repo, git } = createPushedWorkerRepo(dir);
     const folder = join(workerDataDir, 'claude-worktrees', 'repo', 'local_a1');
     mkdirSync(dirname(folder), { recursive: true });
@@ -732,11 +731,11 @@ describe('claude-desktop adapter against the app session records', () => {
       { adapter: 'claude-desktop', id: 'local_a1' },
       () => null
     );
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: true,
-      value: { archived: true, worktree: { directory: folder, removed: true } },
+      value: { archived: true, worktree: { directory: folder, removed: false } },
     });
-    expect(existsSync(folder)).toBe(false);
+    expect(existsSync(folder)).toBe(true);
   });
 
   test('asks the app to archive and leaves the record and worktree alone when it does not', async () => {
@@ -798,22 +797,7 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(readFileSync(path, 'utf8')).toBe(before);
   });
 
-  test('keeps the Claude record unarchived when runtime removal fails', async () => {
-    const path = join(dir, 'acct-a/scope-1/local_a1.json');
-    const failure = vi
-      .spyOn(sandbox, 'releaseWorkerSandbox')
-      .mockRejectedValue(new Error('synthetic EBUSY'));
-    try {
-      await expect(
-        adapter([]).archive!({ adapter: 'claude-desktop', id: 'local_a1' }, () => null)
-      ).rejects.toThrow('synthetic EBUSY');
-      expect(JSON.parse(readFileSync(path, 'utf8')).isArchived).not.toBe(true);
-    } finally {
-      failure.mockRestore();
-    }
-  });
-
-  test('retries runtime release for an already archived Claude session', async () => {
+  test('keeps runtime files for an already archived Claude session', async () => {
     const path = join(dir, 'acct-a/scope-1/local_a1.json');
     const root = join(dir, 'prepared');
     mkdirSync(join(root, '.git'), { recursive: true });
@@ -831,8 +815,8 @@ describe('claude-desktop adapter against the app session records', () => {
       expect(
         await adapter([]).archive!({ adapter: 'claude-desktop', id: 'local_a1' }, () => null)
       ).toEqual({ ok: true, value: { archived: false } });
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
     } finally {
       await sandbox.releaseWorkerSandbox(root);
     }

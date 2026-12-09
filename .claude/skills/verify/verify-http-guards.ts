@@ -89,7 +89,7 @@ try {
           clearTimeout(timeout);
           if (reply.error) fail(new Error(JSON.stringify(reply.error))); else done(reply.data);
         };
-        socket!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name: 'neo.ask.read', input: { askId: 'synthetic-missing' } }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+        socket!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name: 'neo.matter.read', input: { matterId: 'synthetic-missing' } }, timestamp: new Date().toISOString(), version: '1.0.0' }));
       });
       assert.equal(reply.ok, false);
       assert(reply.reason.startsWith('not_found:'));

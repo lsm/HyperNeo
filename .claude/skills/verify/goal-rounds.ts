@@ -28,7 +28,7 @@ try {
   const call = (name: string, input: unknown = {}) => hub.request<any>('operation.invoke', { name, input });
   assert((await call('operations.describe', { name: 'goal.round.brief' })).found, 'goal.round.brief is not registered');
   const ownerSessionId = (await call('neo.open')).sessionId; assert(ownerSessionId);
-  const created = await call('goal.session.create', { ownerSessionId, title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' });
+  const created = await call('goal.session.create', { ownerSessionId, title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.', planner: { provider: 'anthropic', model: 'sonnet', effort: 'low' }, sink: { id: 'neo.todo', settings: {} } });
   assert(created.accepted, JSON.stringify(created));
   const goalId = created.goal.id;
   const db = app.db.getDatabase();
@@ -48,18 +48,19 @@ try {
   assert(brief.accepted, JSON.stringify(brief));
   const changed = brief.brief.slice(brief.brief.indexOf('Changed since round 1 began'));
   for (const text of ['Goal: Ten paying users', 'Summary: Two users pay now.', 'Round 1 (step): Priced the plan.', '  - Step pricing (done): Pricing page shipped.', 'Open steps:\n- Step mail: open']) assert(brief.brief.includes(text), `round brief lacks ${text}`);
-  for (const text of ['- Step pricing (done): Pricing page shipped.', 'Two users pay now.']) assert(changed.includes(text), `changes lack ${text}`);
+  const later = ['#3 Step pricing (done): Pricing page shipped.', '#4 Goal edited by local: {"summary":"Two users pay now."}'];
+  for (const text of later) assert(changed.split('\n').includes(text), `changes lack ${text}`);
   assert(!changed.includes('Summary before round 1.'), 'changes hold an event from before round 1');
   assert.equal(brief.revision, 3);
   const stepBrief = await call('goal.step.brief', { stepId: 'mail' });
   evidence.stepBrief = stepBrief;
   const since = stepBrief.brief.slice(stepBrief.brief.indexOf('Changed since this step was planned'));
-  assert(since.includes('Two users pay now.') && since.includes('Pricing page shipped.'), 'step brief lacks the later events');
+  for (const text of later) assert(since.split('\n').includes(text), `step brief lacks ${text}`);
   assert(!since.includes('Summary before round 1.'), 'step brief holds an edit from before the step');
   const missing = await call('goal.round.brief', { roundId: 'missing' });
   assert(!missing.accepted && missing.reason.startsWith('not_found'));
   evidence.events = db.prepare('SELECT seq, kind, by, detail FROM goal_events WHERE goal_id = ? ORDER BY seq').all(goalId);
-  console.log(`PASS goal edits and a step settle became goal events; goal.round.brief showed round 1, its step's handoff and what changed since round 1 began; goal.step.brief showed what changed since the step was planned. ${run}/evidence/goal-rounds.json`);
+  console.log('PASS round brief cited events=2; step brief cited events=2');
 } finally {
   writeFileSync(join(run, 'evidence/goal-rounds.json'), JSON.stringify(evidence, null, 2));
   await transport?.close(); await app?.cleanup();

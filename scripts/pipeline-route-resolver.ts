@@ -519,7 +519,6 @@ export function createLocalPipelineResolver(
   function importedFactory(expression: ts.Expression): LocalPipelineResolution {
     if (
       !sourceOf ||
-      !strictCalls ||
       !ts.isCallExpression(expression) ||
       (expression.flags & ts.NodeFlags.OptionalChain) !== 0 ||
       expression.arguments.some(ts.isSpreadElement) ||

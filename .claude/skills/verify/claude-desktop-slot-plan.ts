@@ -30,8 +30,7 @@ console.log(
 );
 if ('value' in plan) {
   console.log(`plan=${plan.value.length ? 'free' : 'room'} actions=${plan.value.length}`);
-  for (const { archive, target: victim } of plan.value)
-    console.log(`${archive ? 'archive' : 'remote-control-off'}\t${victim.sessionId.slice(0, 14)}`);
+  for (const victim of plan.value) console.log(`archive\t${victim.sessionId.slice(0, 14)}`);
 } else {
   console.log(`plan=blocked reason=${plan.reason.ok ? '' : plan.reason.reason}`);
   console.log(plan.reason.ok ? '' : plan.reason.detail);

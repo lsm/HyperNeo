@@ -2,6 +2,7 @@ import type { NeoWorkDriverReceipt } from '@hyperneo/shared/types/neo-snapshot';
 import { WorkDeliverySchema, type WorkRef, type WorkStatus } from '../../lib/drivers/types.ts';
 import {
   NeoDriverTargetSchema,
+  neoTargetForStorage,
   type DriverSent,
   type NeoDriverTarget,
 } from '../../lib/neo/driver-work.ts';
@@ -197,8 +198,10 @@ export class NeoDriverSessionRows {
       .run(check.checkedAt, check.unchecked ? 1 : 0, id);
   }
 
-  recordStartInterrupted(id: string): void {
-    this.db.prepare(`UPDATE ${this.table} SET start_interrupted = 1 WHERE ${this.key} = ?`).run(id);
+  recordStartInterrupted(id: string, interrupted = true): void {
+    this.db
+      .prepare(`UPDATE ${this.table} SET start_interrupted = ? WHERE ${this.key} = ?`)
+      .run(Number(interrupted), id);
   }
 
   clearRetries(id: string): void {
@@ -279,7 +282,7 @@ export class NeoDriverSessionRows {
         observed.model ?? null,
         observed.effort ?? null,
         id,
-        target ? JSON.stringify(target) : null,
+        target && typeof target === 'object' ? JSON.stringify(neoTargetForStorage(target)) : null,
         Number(identityOnly)
       );
   }

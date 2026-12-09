@@ -28,7 +28,12 @@ import {
 import type { NamedQuery } from '../live-query/types.ts';
 import { schemaTableExists } from '../../storage/schema/extensions.ts';
 import { ensureTaskMessageRows } from '../../storage/schema/task-message-rows.ts';
-import { MessageHubHandlerError, ErrorCode, createEventMessage } from '@hyperneo/shared';
+import {
+  MessageHubHandlerError,
+  ErrorCode,
+  createEventMessage,
+  SESSION_TRANSCRIPT_PAGE_SIZE,
+} from '@hyperneo/shared';
 import { SPACE_TASK_MESSAGES_COMPACT_RECENT_TURNS } from '../live-query/queries/task-message-window.ts';
 import { SPACE_TASK_ACTIVE_TURN_ENTRIES_BY_TASK_SQL } from '../live-query/queries/task-active-turn.ts';
 
@@ -48,7 +53,12 @@ export { SPACE_TASK_MESSAGES_COMPACT_RECENT_TURNS };
 
 export type { NamedQuery };
 
-const MESSAGE_FEED_QUERIES = new Set(['messages.bySession', 'messages.bySession.compact']);
+const LOGICAL_MESSAGE_QUERY = 'messages.bySession.logical';
+const MESSAGE_FEED_QUERIES = new Set([
+  'messages.bySession',
+  'messages.bySession.compact',
+  LOGICAL_MESSAGE_QUERY,
+]);
 
 const log = new Logger('live-query-handlers');
 
@@ -118,6 +128,8 @@ export function setupLiveQueryHandlers(
     const router = messageHub.getRouter();
 
     const namedQuery = activeRegistry.get(queryName);
+    if (queryName === LOGICAL_MESSAGE_QUERY && !readMessageFeed)
+      throw new Error('Transcript reader unavailable');
     const asyncFeed = !!readMessageFeed && MESSAGE_FEED_QUERIES.has(queryName);
     const asyncSessionList = !!readSessionList && queryName === 'sessions.list';
     const asyncEvaluation = asyncFeed || asyncSessionList;
@@ -201,14 +213,13 @@ export function setupLiveQueryHandlers(
         throw new Error(`Unauthorized: session "${targetSessionId}" not found`);
       }
       const limit = params[1];
-      if (
-        typeof limit !== 'number' ||
-        !Number.isInteger(limit) ||
-        limit <= 0 ||
-        limit > MAX_MESSAGES_BY_SESSION_WINDOW
-      ) {
+      const maximum =
+        queryName === LOGICAL_MESSAGE_QUERY
+          ? SESSION_TRANSCRIPT_PAGE_SIZE
+          : MAX_MESSAGES_BY_SESSION_WINDOW;
+      if (typeof limit !== 'number' || !Number.isInteger(limit) || limit <= 0 || limit > maximum) {
         throw new Error(
-          `Unauthorized: ${queryName} limit must be an integer in [1, ${MAX_MESSAGES_BY_SESSION_WINDOW}], got ${String(limit)}`
+          `Unauthorized: ${queryName} limit must be an integer in [1, ${maximum}], got ${String(limit)}`
         );
       }
     }
@@ -378,7 +389,12 @@ export function setupLiveQueryHandlers(
                 readMessageFeed!({
                   sessionId: params[0] as string,
                   limit: params[1] as number,
-                  feed: queryName === 'messages.bySession.compact' ? 'compact' : 'full',
+                  feed:
+                    queryName === LOGICAL_MESSAGE_QUERY
+                      ? 'logical'
+                      : queryName === 'messages.bySession.compact'
+                        ? 'compact'
+                        : 'full',
                 })
             : undefined,
         onError: (error) => {

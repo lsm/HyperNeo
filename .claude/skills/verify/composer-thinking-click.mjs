@@ -58,7 +58,7 @@ try {
     await slider.press('ArrowRight');
     await page.waitForFunction(() => document.querySelector('[aria-label="Thinking"]')?.disabled === false);
     assert.equal(await slider.inputValue(), '2');
-    assert.equal(rpc('neo.snapshot').preferences.thinkingLevel, 'think16k');
+    assert.equal(rpc('neo.snapshot').preferences.thinkingLevel, 'medium');
     assert.equal(await page.getByRole('img', { name: /^Thinking:/ }).getAttribute('aria-label'), `Thinking: ${await slider.getAttribute('aria-valuetext')}`);
     receipts.push({ width, dragAndKeyboard: true, preferences: rpc('neo.snapshot').preferences, slider: await slider.getAttribute('aria-valuetext') });
     await page.screenshot({ path: `${run}/evidence/thinking-drag-keyboard-${width}.png` });

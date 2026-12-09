@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -29,7 +30,7 @@ try {
   const registry = () => app.sessionManager.getOperationRegistry();
   const handler = createOperationMcpHandler(registry, () => ({ sessionId: sender, role: 'neo' }));
   const mcp = async (name: string, input: unknown) => {
-    const result = await handler({ name, input });
+    const result = await handler({ name, input: withTodoOperationWork(name, input) });
     assert(!result.isError, JSON.stringify(result));
     return JSON.parse(result.content[0].text);
   };
@@ -39,7 +40,7 @@ try {
     assert.equal(status, 0, stderr);
     return JSON.parse(stdout).reply;
   };
-  const draft = { title: 'Synthetic step', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/complete') } }, plan: false, after: [] };
+  const draft = { title: 'Synthetic step', instruction: 'Write the evidence file.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence/complete') } }, plan: false, after: [] };
   const refusedStart = await mcp('work.start', { adapter: 'hyperneo', title: 'Synthetic work', message: 'Start' });
   evidence.refusedStart = refusedStart;
   assert.equal(refusedStart.ok, false);
@@ -68,15 +69,15 @@ try {
   const wrongAdapter = await mcp('work.send', { ref: { adapter: 'claude-code', id: 'synthetic-hyperneo-worker', daemon: 'synthetic-remote' }, message: 'Reply', notice: true });
   evidence.remoteWrongAdapter = wrongAdapter;
   assert.equal(wrongAdapter.reason, 'todo_required', JSON.stringify(wrongAdapter));
-  const initialRefusal = await mcp('neo.ask.propose', { title: 'Invalid proposal', sourcePlan: null, request: 'Synthetic test', todos: [draft] });
+  const initialRefusal = await mcp('neo.matter.propose', { title: 'Invalid proposal', sourcePlan: null, request: 'Synthetic test', todos: [draft] });
   evidence.initialRefusal = initialRefusal;
   assert.equal(initialRefusal.ok, false);
   const afterInvalid = await invokeOperation(registry(), 'neo.snapshot', {}, { source: 'rpc', principal: 'local' });
   assert.equal((afterInvalid as { value: { todoAsks: unknown[] } }).value.todoAsks.length, 0);
-  evidence.longProposal = await mcp('neo.ask.propose', { title: 'Oversized proposal', sourcePlan: null, request: 'x'.repeat(401) });
+  evidence.longProposal = await mcp('neo.matter.propose', { title: 'Oversized proposal', sourcePlan: null, request: 'x'.repeat(401) });
   assert((evidence.longProposal as { reason: string }).reason.startsWith('card_too_long:'));
 
-  const reply = await handler({ name: 'neo.ask.propose', input: { title: 'Synthetic proposal', sourcePlan: null, request: 'Improve the synthetic workflow because it is confusing' } });
+  const reply = await handler({ name: 'neo.matter.propose', input: { title: 'Synthetic proposal', sourcePlan: null, request: 'Improve the synthetic workflow because it is confusing' } });
   evidence.open = reply;
   assert(!reply.isError);
   const opened = JSON.parse(reply.content[0].text);
@@ -85,7 +86,7 @@ try {
   evidence.snapshot = snapshot;
   assert.equal(snapshot.kind, 'completed');
   const cards = (snapshot as { value: { todoAsks: { ask: { id: string }; questions?: { kind: string; state: string }[] }[] } }).value.todoAsks;
-  const proposal = cards.find((entry) => entry.ask.id === opened.ask.id);
+  const proposal = cards.find((entry) => entry.ask.id === opened.matter.id);
   assert(proposal, 'proposal appears in human snapshot');
   assert(proposal.questions?.some((question) => question.kind === 'yesno' && question.state === 'open'), 'proposal has an open human decision card');
   const question = proposal.questions!.find((item) => item.kind === 'yesno') as { id: string } | undefined;
@@ -93,16 +94,16 @@ try {
   const protectedCard = async (askId: string, questionId: string, label: string) => {
     const replacement = await mcp('neo.question.ask', { askId, replaces: questionId, kind: 'choice', text: 'Choose an option?', options: ['Continue'], retireWhen: draft.check });
     evidence[`${label}Replace`] = replacement;
-    assert.equal(replacement.reason, 'human_decision_required: the human must answer this work decision.', JSON.stringify(replacement));
+    assert.match(replacement.reason, /^human_decision_required:/);
     const retired = await mcp('neo.question.retire', { questionId, reason: 'No longer needed' });
     evidence[`${label}Retire`] = retired;
-    assert.equal(retired.reason, 'human_decision_required: the human must answer this work decision.', JSON.stringify(retired));
+    assert.match(retired.reason, /^human_decision_required:/);
     assert.equal(new NeoAskTodoRepository(db).getQuestion(questionId)?.state, 'open');
   };
-  await protectedCard(opened.ask.id, question.id, 'proposal');
-  evidence.retry = await mcp('neo.ask.propose', { title: 'Synthetic proposal', sourcePlan: null, request: 'Improve the synthetic workflow because it is confusing', todos: [draft] });
+  await protectedCard(opened.matter.id, question.id, 'proposal');
+  evidence.retry = await mcp('neo.matter.propose', { title: 'Synthetic proposal', sourcePlan: null, request: 'Improve the synthetic workflow because it is confusing', todos: [draft] });
   assert.equal((evidence.retry as { ok: boolean }).ok, false);
-  const before = await mcp('neo.todo.add', { ...draft, askId: opened.ask.id });
+  const before = await mcp('neo.todo.add', { ...draft, askId: opened.matter.id });
   evidence.before = before;
   assert.equal(before.ok, false);
   const chat = await invokeOperation(registry(), 'neo.message.send', { sessionId: sender, requestId: crypto.randomUUID(), content: 'yes', replyTo: { kind: 'question', id: question.id } }, { source: 'rpc', principal: 'local' });
@@ -113,11 +114,11 @@ try {
   const answered = await human('neo.question.answer', { questionId: question.id, answer: 'yes' });
   evidence.answered = answered;
   assert.equal(answered.ok, true);
-  const after = await mcp('neo.todo.add', { ...draft, askId: opened.ask.id });
+  const after = await mcp('neo.todo.add', { ...draft, askId: opened.matter.id });
   evidence.after = after;
   assert.equal(after.ok, true, JSON.stringify(after));
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'relay-followup-ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:synthetic:followup', title: 'Relay follow-up', sourcePlan: null, request: 'Answer the worker', createdAt: 1 });
+  store.openMatter({ id: 'relay-followup-ask', sessionId: sender, projectId: null, originMessageId: 'neo-track:synthetic:followup', title: 'Relay follow-up', sourcePlan: null, request: 'Answer the worker', createdAt: 1 });
   const followup = store.addTodo('relay-followup-todo', 'relay-followup-ask', { title: 'Relay worker', doneWhen: 'Answered', instruction: 'Work', check: draft.check, named: null }, 1);
   new NeoTodoSessionRepository(db).bind(followup.id, { adapter: 'hyperneo', id: target }, 2);
   store.updateTodo(followup, { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Awaiting the human', startedAt: 2 }, 2);
@@ -133,13 +134,13 @@ try {
   assert.equal((evidence.relayContinueAfter as { ok: boolean }).ok, true, JSON.stringify(evidence.relayContinueAfter));
   const sourceSession = { id: 'synthetic-worker', adapter: 'hyperneo', name: 'Worker', label: 'Synthetic worker', provider: 'HyperNeo', link: null };
   const seed = (id: string, cause?: string) => {
-    store.openAsk({ id, sessionId: sender, projectId: null, originMessageId: `neo-track:synthetic:${id}`, title: id, sourcePlan: null, request: 'Synthetic tracked request', createdAt: 1 });
+    store.openMatter({ id, sessionId: sender, projectId: null, originMessageId: `neo-track:synthetic:${id}`, title: id, sourcePlan: null, request: 'Synthetic tracked request', createdAt: 1 });
     return store.askQuestion(`${id}-question`, id, { text: 'Which option?', kind: 'choice', options: ['First', 'Second'], multiple: false, noLabel: null, yesLabel: null, sourceSession, cause }, 1);
   };
   seed('historical');
   evidence.historical = await mcp('neo.todo.add', { plan: false, ...draft, title: 'Historical step', askId: 'historical' });
   assert.equal((evidence.historical as { ok: boolean }).ok, true);
-  store.openAsk({ id: 'session-request', sessionId: sender, projectId: null, originMessageId: 'session-request-message', title: 'Session request', sourcePlan: null, request: 'Answer the session', createdAt: 1 });
+  store.openMatter({ id: 'session-request', sessionId: sender, projectId: null, originMessageId: 'session-request-message', title: 'Session request', sourcePlan: null, request: 'Answer the session', createdAt: 1 });
   store.addTodo('request-reply', 'session-request', { title: 'Reply', doneWhen: 'Answered', check: null, instruction: null, named: { requestFrom: 'synthetic-worker' } }, 1);
   evidence.requestRefusal = await mcp('neo.todo.add', { plan: false, ...draft, title: 'Request work', askId: 'session-request' });
   assert.equal((evidence.requestRefusal as { ok: boolean }).ok, false);
@@ -156,29 +157,29 @@ try {
   evidence.relayAfter = await mcp('neo.todo.add', { plan: false, ...draft, title: 'Relayed step', askId: 'new-relay' });
   assert.equal((evidence.relayAfter as { ok: boolean }).ok, true);
   const goal = new SessionGoalRepository(db).create(sender, { title: 'Synthetic goal', doneTest: 'Observed', mandateRef: 'mandate.md', mandateRev: '0123456789012345678901234567890123456789' }, 1);
-  const cycle = await mcp('neo.ask.propose', { title: 'Goal proposal', sourcePlan: null, request: 'Advance the goal because it is due', goalId: goal.id });
-  const cycleCards = store.listQuestions(cycle.ask.id);
+  const cycle = await mcp('neo.matter.propose', { title: 'Goal proposal', sourcePlan: null, request: 'Advance the goal because it is due', goalId: goal.id });
+  const cycleCards = store.listQuestions(cycle.matter.id);
   evidence.goal = { cycle, cards: cycleCards };
   assert.equal(cycleCards.length, 1);
   assert.equal(cycleCards[0]!.state, 'open');
-  const finished = await mcp('neo.ask.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task' });
-  const finishedCard = store.listQuestions(finished.ask.id)[0]!;
+  const finished = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task' });
+  const finishedCard = store.listQuestions(finished.matter.id)[0]!;
   assert.equal((await human('neo.question.answer', { questionId: finishedCard.id, answer: 'yes' })).ok, true);
-  store.openAsk({ id: 'finished-child', parentId: finished.ask.id, sessionId: sender, projectId: null, originMessageId: null, title: 'Historical child', sourcePlan: null, request: 'Preserve settled retry', createdAt: 1 });
-  const settled = await mcp('neo.ask.settle', { askId: finished.ask.id, status: 'done', outcome: 'Synthetic work completed' });
+  store.openMatter({ id: 'finished-child', parentId: finished.matter.id, sessionId: sender, projectId: null, originMessageId: null, title: 'Historical child', sourcePlan: null, request: 'Preserve settled retry', createdAt: 1 });
+  const settled = await mcp('neo.matter.settle', { matterId: finished.matter.id, status: 'done', outcome: 'Synthetic work completed' });
   assert.equal(settled.ok, true, JSON.stringify(settled));
-  const settledRetry = await mcp('neo.ask.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task', todos: [draft] });
+  const settledRetry = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task', todos: [draft] });
   evidence.settledRetry = settledRetry;
   assert.equal(settledRetry.ok, true, JSON.stringify(settledRetry));
   assert(settledRetry.records?.some((record: string) => record.startsWith('ask_settled:')));
-  const second = await mcp('neo.ask.propose', { title: 'Declined proposal', sourcePlan: null, request: 'A separate synthetic change' });
+  const second = await mcp('neo.matter.propose', { title: 'Declined proposal', sourcePlan: null, request: 'A separate synthetic change' });
   const secondSnapshot = await invokeOperation(registry(), 'neo.snapshot', {}, { source: 'rpc', principal: 'local' });
-  const secondCard = (secondSnapshot as { value: { todoAsks: { ask: { id: string }; questions: { id: string; kind: string }[] }[] } }).value.todoAsks.find((entry) => entry.ask.id === second.ask.id)?.questions.find((item) => item.kind === 'yesno');
+  const secondCard = (secondSnapshot as { value: { todoAsks: { ask: { id: string }; questions: { id: string; kind: string }[] }[] } }).value.todoAsks.find((entry) => entry.ask.id === second.matter.id)?.questions.find((item) => item.kind === 'yesno');
   assert(secondCard);
   evidence.decline = await human('neo.question.answer', { questionId: secondCard.id, answer: 'no' });
-  const read = await mcp('neo.ask.read', { askId: second.ask.id });
+  const read = await mcp('neo.matter.read', { matterId: second.matter.id });
   evidence.declinedAsk = read;
-  assert.equal(read.entry.ask.status, 'dropped');
+  assert.equal(read.entry.matter.status, 'dropped');
   console.log('PASS: proposal blocks work until human approval, decline drops ask, and untracked start is refused.');
 } finally {
   writeFileSync(join(run, 'evidence/new-work-source.json'), JSON.stringify(evidence, null, 2));

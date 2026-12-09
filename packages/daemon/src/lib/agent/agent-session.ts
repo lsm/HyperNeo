@@ -1,3 +1,5 @@
+import { NEO_NIGHTLY_PREFIX } from '../neo/session-policy.ts';
+import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
 import type {
   SessionToolApplication,
   SessionToolChoiceKey,
@@ -11,6 +13,7 @@ import type {
   CurrentModelInfo,
   DeclarativeToolGuard,
   FallbackModelEntry,
+  McpHttpServerConfig,
   McpServerConfig,
   MessageContent,
   MessageHub,
@@ -33,13 +36,13 @@ import type {
   SessionType,
   SkillEnablementOverride,
   SystemPromptConfig,
-  ThinkingLevel,
+  Thinking,
 } from '@hyperneo/shared';
 import { generateUUID, DEFAULT_WORKER_FEATURES as WORKER_FEATURES } from '@hyperneo/shared';
-import type { McpSetServersResult } from '@hyperneo/shared/sdk';
+import type { McpSetServersResult, SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { SessionToolInventory } from '@hyperneo/shared/types/observed-tool-inventory';
-import { isOxapHarness, oxapCodexReasoning } from '@hyperneo/shared/types/oxap-harnesses';
-import { sdkFallbackProviders } from './session-engine.ts';
+import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import { savedOxapCodexReasoning, sdkFallbackProviders } from './session-engine.ts';
 import type { Database } from '../../storage/database.ts';
 import type { SDKTranscriptCheck } from '../sdk-session-file-manager.ts';
 import { AgentChildProcessRepository } from '../../storage/repositories/agent-child-process-repository.ts';
@@ -69,7 +72,12 @@ import {
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
-import { desktopReportTarget } from '../desktop/opt-in.ts';
+import { desktopTodosRead, selectTodoWorkerReportTarget } from '../desktop/opt-in.ts';
+import { formatHandoff, supportsDesktopHandoff } from '../desktop/context-handoff.ts';
+import {
+  desktopContextHandoffReads,
+  desktopContextHandoffWrites,
+} from '../../storage/repositories/desktop-context-handoff-worker.ts';
 import {
   enabledOperationPacks,
   type OperationRegistry,
@@ -149,7 +157,7 @@ export interface AgentSessionInit {
 
   provider?: string;
 
-  thinkingLevel?: import('@hyperneo/shared').ThinkingLevel;
+  thinkingLevel?: import('@hyperneo/shared').Thinking;
 
   coordinatorMode?: boolean;
 
@@ -171,6 +179,7 @@ export interface AgentSessionInit {
 export interface AgentSessionRuntimeOptions {
   oxap?: import('./query-runner.ts').OxapQueryRuntime;
   mcpOAuthProxy?: QueryOptionsBuilderContext['mcpOAuthProxy'];
+  nightlyOperationServer?: () => McpHttpServerConfig;
   getGithubToken?(): Promise<string | null>;
   operationRegistryProvider?: () => OperationRegistry | undefined;
   callerScopeResolver?: CallerScopeResolver;
@@ -229,7 +238,10 @@ import {
   AskUserQuestionHandler,
   type AskUserQuestionHandlerContext,
 } from './ask-user-question-handler.ts';
-import { runContextBudgetReevaluation } from './context-budget-enforcement.ts';
+import {
+  runContextBudgetReevaluation,
+  type DesktopContextBudget,
+} from './context-budget-enforcement.ts';
 import { ContextTracker } from './context-tracker.ts';
 import {
   EventSubscriptionSetup,
@@ -362,12 +374,15 @@ export class AgentSession
     return this.runtimeOptions.getGithubToken?.() ?? Promise.resolve(null);
   }
 
-  getSpaceBriefing(): string | undefined {
+  async getSpaceBriefing(): Promise<string | undefined> {
     const scope = this.spaceScopeResolver(this.session.id);
     if (!scope) return undefined;
     return assembleSessionBriefing({
       scope: [scope],
-      capabilities: [this.getOperationsCapabilityContribution(), ...this.attachedCapabilities],
+      capabilities: [
+        await this.getOperationsCapabilityContribution(),
+        ...this.attachedCapabilities,
+      ],
     }).text;
   }
 
@@ -392,11 +407,17 @@ export class AgentSession
 
   private desktopTurn?: DesktopTurn;
 
-  getOperationMcpServer(
+  getNightlyOperationMcpServer(): McpHttpServerConfig {
+    const server = this.runtimeOptions.nightlyOperationServer?.();
+    if (!server) throw new Error('The nightly session has no active scoped operations grant.');
+    return server;
+  }
+
+  async getOperationMcpServer(
     inputOrigin?: () => { messageId: string } | null,
     desktopTurn?: () => DesktopTurn | null
-  ): ReturnType<typeof createOperationMcpServer> {
-    const registration = this.getOperationMcpRegistration(inputOrigin, desktopTurn);
+  ): Promise<ReturnType<typeof createOperationMcpServer>> {
+    const registration = await this.getOperationMcpRegistration(inputOrigin, desktopTurn);
     const descriptionRole = registration[3];
     const descriptionKey =
       descriptionRole === 'neo'
@@ -413,11 +434,24 @@ export class AgentSession
     return server;
   }
 
-  getOperationMcpRegistration(
+  async getOperationMcpRegistration(
     inputOrigin?: () => { messageId: string } | null,
     desktopTurn?: () => DesktopTurn | null
-  ): Parameters<typeof createOperationMcpServer> {
-    const desktop = this.session.config.toolProfile === 'desktop';
+  ): Promise<Parameters<typeof createOperationMcpServer>> {
+    if (this.session.id.startsWith(NEO_NIGHTLY_PREFIX))
+      throw new Error('Nightly operations require a scoped grant.');
+    const profile = this.session.config.toolProfile;
+    const role = this.operationCallerIdentity().role;
+    const reportTarget = async () =>
+      selectTodoWorkerReportTarget(
+        await gatewayFor(this.operationDatabase).run(desktopTodosRead, { worker: this.session.id })
+      );
+    const descriptionRole =
+      profile === 'desktop'
+        ? 'desktop'
+        : role !== 'neo' && (profile === 'worker' || (await reportTarget()))
+          ? 'worker'
+          : role;
     return [
       () => this.resolveOperationRegistry(),
       (operation) => {
@@ -435,8 +469,8 @@ export class AgentSession
         };
       },
       this.recordOperationRefusal,
-      desktop ? 'desktop' : this.operationCallerIdentity().role,
-      desktop ? () => desktopReportTarget(this.operationDatabase, this.session.id) : undefined,
+      descriptionRole,
+      descriptionRole === 'desktop' || descriptionRole === 'worker' ? reportTarget : undefined,
       () => {
         const provider = getProviderRegistry().get(this.providerId());
         return provider instanceof CustomEndpointProvider && provider.collapseDesktopObservations;
@@ -455,9 +489,9 @@ export class AgentSession
       at: Date.now(),
     });
 
-  getOperationsCapabilityContribution(): AuthoredCapabilityContribution {
+  async getOperationsCapabilityContribution(): Promise<AuthoredCapabilityContribution> {
     return operationsCapabilityContribution(
-      this.getOperationMcpServer(),
+      await this.getOperationMcpServer(),
       this.resolveOperationRegistry(),
       { ...this.operationCallerIdentity(), source: 'mcp' }
     );
@@ -469,6 +503,8 @@ export class AgentSession
       profile: this.session.config.toolProfile,
     };
   }
+
+  private desktopHandoffPhase?: 'ready' | 'running';
 
   readonly optionsBuilder: QueryOptionsBuilder;
   readonly attemptTokens = new QueryAttemptRegistry();
@@ -559,6 +595,7 @@ export class AgentSession
   private _isCleaningUp = false;
   private pendingResumeSessionAt: string | undefined;
 
+  private desktopBudget: DesktopContextBudget = { noticed: false, gated: false };
   private contextBudgetReevaluationQueue: Promise<void> = Promise.resolve();
   private reconcileTimer: ReturnType<typeof setInterval> | null = null;
   private reconcilerProvisioned = false;
@@ -902,6 +939,7 @@ export class AgentSession
     this.eventSubscriptionSetup = new EventSubscriptionSetup(this);
 
     this.stateManager.setOnIdleCallback(async (owner) => {
+      if (this.session.metadata?.pendingHandoff) return;
       const appliedConfig = await this.sessionConfigHandler.applyPendingAutoCompactPercent();
       const restartedForSettings = await this.lifecycleManager.executeDeferredRestartIfPending();
       const switched =
@@ -927,8 +965,12 @@ export class AgentSession
     this.eventSubscriptionSetup.setup();
 
     if (this.runtimeOptions.autoReplayPendingMessages ?? true) {
-      this.scheduleInitialPendingMessageReplay();
-      void this.reconcileStrandedDeliveries();
+      if (session.metadata?.pendingHandoff) {
+        this.finishDesktopHandoff();
+      } else {
+        this.scheduleInitialPendingMessageReplay();
+        void this.reconcileStrandedDeliveries();
+      }
     }
 
     if (
@@ -959,6 +1001,7 @@ export class AgentSession
     skillsManager?: import('../skills-manager.ts').SkillsManager,
     appMcpServerRepo?: import('../../storage/repositories/app-mcp-server-repository.ts').AppMcpServerRepository
   ): Promise<AgentSession> {
+    init = canonicalThinkingLevel(init, storedThinking);
     let session = db.getSession(init.sessionId);
 
     if (!session) {
@@ -1097,7 +1140,7 @@ export class AgentSession
     const config: SessionConfig = {
       model: init.model ?? defaultModel,
       provider: init.provider as Provider | undefined,
-      thinkingLevel: init.thinkingLevel,
+      thinkingLevel: canonicalThinkingLevel(init, storedThinking).thinkingLevel,
       maxTokens: 4096,
       temperature: 1.0,
       systemPrompt: init.systemPrompt,
@@ -1301,6 +1344,7 @@ export class AgentSession
     options: { waitForPostSettlementFlush?: boolean } = {}
   ): Promise<boolean> {
     this.reconcilerProvisioned = true;
+    if (this.recoverDesktopHandoff()) return true;
     return this.queryModeHandler.replayPendingMessagesForAutomaticTurnEnd(options);
   }
 
@@ -1409,6 +1453,7 @@ export class AgentSession
     } finally {
       this.interruptRequests -= 1;
     }
+    if (!opts?.skipDeferredReplay) this.recoverDesktopHandoff();
   }
 
   onInterruptRequested(): void {
@@ -1545,6 +1590,18 @@ export class AgentSession
     }
   }
 
+  get desktopContextBudget(): DesktopContextBudget | undefined {
+    return supportsDesktopHandoff(this.session) ? this.desktopBudget : undefined;
+  }
+
+  resetDesktopContextBudget(): void {
+    const desktop = this.desktopContextBudget;
+    if (!desktop) return;
+    if (desktop.noticeId) this.messageQueue.remove(desktop.noticeId);
+    this.desktopBudget = { noticed: false, gated: false };
+    this.contextTracker.clearUsage();
+  }
+
   async startFreshContext(): Promise<void> {
     if (isOxapHarness(this.session.config.harness)) {
       const owner = await acquireContextClearBoundary(this.session.id);
@@ -1558,12 +1615,152 @@ export class AgentSession
     const reset = await this.resetQuery({ restartQuery: false });
     if (!reset.success) await this.lifecycleManager.stop({ catchQueryErrors: true });
     await this.retirePastSdkContext();
-    this.session.sdkSessionId = undefined;
-    this.session.sdkOriginPath = undefined;
+    const desktop = this.desktopContextBudget;
+    const metadata = desktop ? { ...this.session.metadata, lastContextInfo: undefined } : undefined;
     await this.db.updateSession(this.session.id, {
       sdkSessionId: undefined,
       sdkOriginPath: undefined,
+      ...(metadata && { metadata }),
     });
+    if (metadata) {
+      this.session.metadata = metadata;
+      this.resetDesktopContextBudget();
+    }
+    this.session.sdkSessionId = undefined;
+    this.session.sdkOriginPath = undefined;
+  }
+
+  async saveDesktopHandoff(note: string) {
+    return withSessionLock(this.session.id, async () => {
+      const { id, sdkSessionId: sourceSdkId, metadata } = this.session;
+      if (metadata?.pendingHandoff)
+        return { accepted: false as const, reason: 'A handoff is already saved. End your turn.' };
+      const brief = await this.db.gateway.call(desktopContextHandoffReads, 'readBrief', {
+        sessionId: id,
+      });
+      if (!brief) {
+        const desktop = this.desktopContextBudget;
+        if (desktop?.gated) {
+          desktop.gated = false;
+          desktop.handoffUnavailable = true;
+        }
+        return {
+          accepted: false as const,
+          reason: 'The dispatched brief could not be identified. Continue in this context.',
+        };
+      }
+      if (!sourceSdkId || this.stateManager.getState().status !== 'processing')
+        return { accepted: false as const, reason: 'A handoff requires an active SDK turn.' };
+
+      const pendingHandoff = {
+        note,
+        inputId: brief.inputId,
+        sourceSdkId,
+        resumeId: crypto.randomUUID(),
+      };
+      this.messageQueue.setHandoffResumeId(pendingHandoff.resumeId);
+      try {
+        if (
+          !(await this.db.gateway.call(desktopContextHandoffWrites, 'write', {
+            sessionId: id,
+            handoff: pendingHandoff,
+          }))
+        )
+          throw new Error('Could not save the desktop handoff.');
+      } catch (error) {
+        this.messageQueue.setHandoffResumeId();
+        throw error;
+      }
+      this.session.metadata.pendingHandoff = pendingHandoff;
+      return {
+        accepted: true as const,
+        message: 'Saved. End your turn now; you will continue in a fresh context.',
+      };
+    });
+  }
+
+  private recoverDesktopHandoff(): boolean {
+    if (!this.session.metadata?.pendingHandoff) return false;
+    if (this.desktopHandoffPhase === 'running' || this.isCleaningUp()) return true;
+    const status = this.stateManager.getState().status;
+    const betweenTurns =
+      status === 'idle' ||
+      status === 'interrupted' ||
+      (status === 'queued' && !this.isQueryActiveOrStarting());
+    if (!this.isInterruptInProgress() && (this.desktopHandoffPhase === 'ready' || betweenTurns))
+      this.finishDesktopHandoff();
+    return true;
+  }
+
+  finishDesktopHandoff(): boolean {
+    const handoff = this.session.metadata?.pendingHandoff;
+    if (!handoff) return false;
+    if (this.desktopHandoffPhase === 'running') return !this.isDeliveryConsumed(handoff.resumeId);
+    this.desktopHandoffPhase = 'running';
+    this.messageQueue.setHandoffResumeId(handoff.resumeId);
+    setImmediate(() => {
+      void this.resumeDesktopHandoff().catch((error) => {
+        this.desktopHandoffPhase = 'ready';
+        this.logger.warn('Desktop context handoff failed:', error);
+      });
+    });
+    return true;
+  }
+
+  private async resumeDesktopHandoff(): Promise<void> {
+    const { id, metadata } = this.session;
+    const handoff = metadata?.pendingHandoff;
+    if (!handoff || this.isCleaningUp()) return;
+    const boundary = await acquireContextClearBoundary(id);
+    try {
+      const messages = this.db.getSDKMessageRepo();
+      const stored = messages.getDeliveryContent(id, handoff.resumeId);
+      if (stored?.sendStatus !== 'consumed') {
+        const brief = await this.db.gateway.call(desktopContextHandoffReads, 'readBrief', {
+          sessionId: id,
+          inputId: handoff.inputId,
+        });
+        if (brief) {
+          if (this.session.sdkSessionId === handoff.sourceSdkId) await this.startFreshContext();
+          const content = formatHandoff(brief.text, handoff.note);
+          if (!stored) {
+            const divider: SDKUserMessage & { desktopContextHandoff: true } = {
+              type: 'user',
+              uuid: handoff.resumeId as SDKUserMessage['uuid'],
+              session_id: id,
+              parent_tool_use_id: null,
+              message: { role: 'user', content: [{ type: 'text', text: content }] },
+              desktopContextHandoff: true,
+            };
+            await this.db.saveUserMessage(id, divider, 'enqueued', 'system');
+          }
+          if ((await this.lifecycleManager.ensureQueryStarted()) === 'blocked')
+            throw new Error('Fresh context is waiting for query startup.');
+          await this.messageQueue.enqueueWithId(handoff.resumeId, content, false, {
+            prepend: true,
+          });
+        } else {
+          await this.showNotice(
+            'The dispatched brief could not be recovered. Continuing without a handoff.'
+          );
+        }
+      }
+      const settled = await this.db.gateway.call(desktopContextHandoffWrites, 'write', {
+        sessionId: id,
+        handoff,
+        clear: true,
+      });
+      if (!settled) throw new Error('Could not complete the desktop handoff.');
+      delete this.session.metadata.pendingHandoff;
+      this.desktopHandoffPhase = undefined;
+      this.messageQueue.setHandoffResumeId();
+    } finally {
+      boundary.release();
+    }
+    const status = this.stateManager.getState().status;
+    if (status === 'interrupted' || this.session.sdkSessionId === handoff.sourceSdkId)
+      await this.stateManager.setIdle();
+    if (this.stateManager.isIdle()) await this.replayPendingMessagesForImmediateMode();
   }
 
   private async clearCodexContext(): Promise<void> {
@@ -1909,9 +2106,9 @@ export class AgentSession
     newProvider: string,
     nonInterrupting = false,
     commit?: RuntimeSettingsCommit,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<ModelSwitchResult> {
-    const args: [boolean?, RuntimeSettingsCommit?, boolean?, ThinkingLevel?] =
+    const args: [boolean?, RuntimeSettingsCommit?, boolean?, Thinking?] =
       thinkingLevel !== undefined
         ? [false, undefined, false, thinkingLevel]
         : commit
@@ -1924,7 +2121,7 @@ export class AgentSession
     const result =
       effort === undefined
         ? await switchModel()
-        : await this.commitThinkingLevel(effort, switchModel);
+        : await this.commitThinkingLevel(effort, switchModel, newModel);
     if (result.success) {
       if (thinkingLevel !== undefined) await this.applyThinkingLevel();
       await this.rateLimitWatchdog.forgetModelLimits();
@@ -1953,7 +2150,7 @@ export class AgentSession
     model: string,
     provider: string,
     stillWanted?: () => boolean,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<{ success: boolean; model: string; error?: string; pending?: PendingModelSwitch }> {
     return this.queueModelSwitch(async () =>
       stillWanted && !stillWanted()
@@ -1965,7 +2162,7 @@ export class AgentSession
   private async runModelSwitchRequest(
     model: string,
     provider: string,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<{ success: boolean; model: string; error?: string; pending?: PendingModelSwitch }> {
     const invalid = await this.modelSwitchHandler.invalidModel(model, provider, thinkingLevel);
     if (invalid) {
@@ -1978,7 +2175,7 @@ export class AgentSession
       return this.handleModelSwitch(model, provider, false, undefined, thinkingLevel);
     }
     const pending: PendingModelSwitch = { model, provider, requestedAt: Date.now() };
-    if (thinkingLevel !== undefined) pending.thinkingLevel = thinkingLevel;
+    if (thinkingLevel !== undefined) pending.thinkingLevel = storedThinking(thinkingLevel);
     await this.setPendingModelSwitch(pending);
     const applied =
       modelSwitchTiming(this.stateManager.getState().status) === 'now' &&
@@ -2043,11 +2240,13 @@ export class AgentSession
   }
 
   commitThinkingLevel<T extends { success: boolean }>(
-    level: ThinkingLevel,
-    persist: () => Promise<T>
+    level: Thinking,
+    persist: () => Promise<T>,
+    model = this.session.config.model
   ): Promise<T> {
-    const reasoning = oxapCodexReasoning(level);
-    return this.session.config.harness === 'oxap-codex' && reasoning && this.oxap?.commitThinking
+    const reasoning =
+      this.session.config.harness === 'oxap-codex' && savedOxapCodexReasoning(model, level);
+    return reasoning && this.oxap?.commitThinking
       ? this.oxap.commitThinking(reasoning, persist)
       : persist();
   }
@@ -2382,6 +2581,7 @@ export class AgentSession
       const run = runContextBudgetReevaluation({
         session: this.session,
         trackerInfo,
+        getDesktopContextBudget: () => this.desktopContextBudget,
         resolveModelInfo: () =>
           this.resolveSessionModelInfoWithRetry(queueClearEpochAtStart, userInterruptEpochAtStart),
         limitRecoveryPending: this.isLimitRecoveryPending(),
@@ -3452,6 +3652,12 @@ export class AgentSession
               throw failure;
             }
           }
+          if (this.recoverDesktopHandoff())
+            return {
+              outcome: 'blocked',
+              retryAt: Date.now() + MESSAGE_DELIVERY_PARK_MS,
+              reason: 'context_clear_boundary',
+            };
           const pinned = (this.session.config.provider as string | undefined)?.trim() || undefined;
           if (pinned === 'acp') {
             const message =
@@ -3788,6 +3994,7 @@ export class AgentSession
   }
 
   private async runReconcileStrandedDeliveries(owner?: IdleOwnerScope): Promise<number> {
+    if (this.recoverDesktopHandoff()) return 0;
     const jobQueue = this.db.getJobQueueRepo?.();
     if (!jobQueue) return 0;
     const status = this.stateManager.getState().status;

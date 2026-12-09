@@ -28,7 +28,7 @@ function world() {
   createTables(db);
   const store = new NeoAskTodoRepository(db);
   const ask = (id: string, parentId?: string) =>
-    store.openAsk({
+    store.openMatter({
       id,
       projectId: null,
       sessionId: 'neo',
@@ -98,9 +98,19 @@ describe('runMigration502', () => {
     const home = ask('ask');
     step('approved', 'ask');
     store.askQuestion('legacy', 'ask', draft, 2);
-    db.exec('ALTER TABLE neo_questions DROP COLUMN todos');
-    db.exec('ALTER TABLE neo_questions ADD COLUMN start_todos TEXT');
+    db.exec(`
+      CREATE TEMP VIEW neo_asks AS SELECT id, parent_id FROM main.neo_matters;
+      CREATE TEMP VIEW neo_todos AS SELECT *, matter_id AS ask_id FROM main.neo_todos;
+      CREATE TEMP TABLE neo_questions AS
+        SELECT *, CAST(NULL AS TEXT) AS start_todos FROM main.neo_questions;
+      ALTER TABLE temp.neo_questions DROP COLUMN todos;
+      ALTER TABLE temp.neo_questions RENAME COLUMN matter_id TO ask_id;
+    `);
     runMigration502(db);
+    db.exec(`
+      ALTER TABLE temp.neo_questions RENAME COLUMN ask_id TO matter_id;
+      DROP VIEW temp.neo_todos;
+    `);
     expect(store.getQuestion('legacy')?.todos).toEqual(['approved']);
     expect(
       neoTodoStartRefusal(

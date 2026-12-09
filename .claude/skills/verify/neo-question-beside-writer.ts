@@ -39,7 +39,7 @@ try {
   });
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ language: 'en' });
-  new NeoAskTodoRepository(app.db.getDatabase()).openAsk({
+  new NeoAskTodoRepository(app.db.getDatabase()).openMatter({
     id: 'locked-card-ask',
     title: 'Synthetic locked card',
     request: 'Synthetic verification only',

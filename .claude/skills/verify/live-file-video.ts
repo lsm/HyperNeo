@@ -36,7 +36,8 @@ const paths = [
   'clip.mp4',
   'clip.mov',
   'bad.mp4',
-  'wrong.mov',
+  'quicktime.mp4',
+  'mpeg4.mov',
   'short.mp4',
   'large.mp4',
   'limit.mp4',
@@ -48,7 +49,8 @@ for (const [name, bytes] of Object.entries({
   'clip.mp4': original,
   'clip.mov': movie('qt  '),
   'bad.mp4': Buffer.from('not video'),
-  'wrong.mov': original,
+  'quicktime.mp4': movie('qt  '),
+  'mpeg4.mov': original,
   'short.mp4': original.subarray(0, 20),
   '.env.mp4': original,
   'limit.mp4': movie('mp42', 16 * 1024 * 1024),
@@ -171,6 +173,14 @@ try {
   assert(qt.accepted);
   assert.equal(qt.kind, 'video');
   assert.equal(qt.mediaType, 'video/quicktime');
+  for (const [path, mediaType] of [
+    ['quicktime.mp4', 'video/quicktime'],
+    ['mpeg4.mov', 'video/mp4'],
+  ]) {
+    const named = await call(input(path));
+    assert(named.accepted, `${path}: ${named.reason}`);
+    assert.equal(named.mediaType, mediaType);
+  }
   const eof = await call(input('clip.mp4', { offset: original.length, version: first.version }));
   assert.equal(eof.data, '');
   assert.equal(eof.complete, true);
@@ -178,7 +188,7 @@ try {
     (await call(input('clip.mp4', { offset: original.length + 1, version: first.version }))).reason,
     'invalid_offset'
   );
-  for (const path of ['bad.mp4', 'wrong.mov', 'short.mp4'])
+  for (const path of ['bad.mp4', 'short.mp4'])
     assert.equal((await call(input(path))).reason, 'unsupported_type');
   assert.equal((await call(input('large.mp4'))).reason, 'size_limit');
   assert.equal((await call(input('limit.mp4', { maxBytes: 1 }))).accepted, true);
@@ -186,7 +196,7 @@ try {
     assert.equal((await call(input(path))).reason, 'forbidden');
   assert.equal((await call(input('unmentioned.mp4'))).reason, 'forbidden');
   const work = new NeoAskTodoRepository(db);
-  work.openAsk({
+  work.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'worker',

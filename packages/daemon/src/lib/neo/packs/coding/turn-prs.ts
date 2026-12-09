@@ -1,5 +1,5 @@
 import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
-import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import { codingPrKey } from './pr-key.ts';
 import {
@@ -154,11 +154,11 @@ export class CodingTurnPrRepository {
     rows: readonly { repo: string; number: number; createdAt: number | null }[],
     mentions: CodingTurnMentions
   ): void {
-    const store = new NeoAskTodoRepository(
+    const store = new NeoMatterRepository(
       this.db,
       () => {
         this.changes?.notifyChange('neo_todos');
-        this.changes?.notifyChange('neo_asks');
+        this.changes?.notifyChange('neo_matters');
       },
       undefined,
       undefined,
@@ -166,7 +166,7 @@ export class CodingTurnPrRepository {
     );
     const active = this.db
       .prepare(`SELECT t.id, s.ref FROM neo_todos t
-      JOIN neo_asks a ON a.id = t.ask_id
+      JOIN neo_matters a ON a.id = t.matter_id
       JOIN neo_todo_sessions s ON s.todo_id = t.id
       WHERE a.status = 'open' AND t.state = 'doing'
         AND json_extract(t.check_json, '$.pack') = 'coding' AND s.ref IS NOT NULL`)
@@ -183,7 +183,7 @@ export class CodingTurnPrRepository {
     });
     const claims = this.db
       .prepare(`WITH active AS (
-      SELECT t.check_json FROM neo_todos t JOIN neo_asks a ON a.id = t.ask_id
+      SELECT t.check_json FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
       WHERE a.status = 'open' AND t.state IN ('todo', 'doing', 'blocked'))
       SELECT urls.value AS url FROM active, json_each(active.check_json, '$.params.urls') urls
       UNION SELECT json_extract(check_json, '$.params.url') AS url FROM active

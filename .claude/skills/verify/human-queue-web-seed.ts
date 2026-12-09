@@ -29,13 +29,20 @@ try {
   const store = new NeoAskTodoRepository(db);
   const now = Date.now();
   const ask = (id: string, title: string, topic: string | null, projectId: string | null = null) =>
-    store.openAsk({ id, title, topic, sessionId: root, projectId, originMessageId: null, request: 'Synthetic inbox proof only.', createdAt: now });
+    store.openMatter({ id, title, topic, sessionId: root, projectId, originMessageId: null, request: 'Synthetic inbox proof only.', createdAt: now });
   const todo = (id: string, askId: string, title: string) =>
     store.addTodo(id, askId, { title, doneWhen: 'Observed', check: null, instruction: 'Synthetic', named: null, approvedAt: now }, now);
   const card = (id: string, askId: string, text: string, todoId?: string) =>
     store.askQuestion(id, askId, { text, kind: 'yesno', options: null, multiple: false, noLabel: 'Not now', yesLabel: 'Agree', ...(todoId ? { todoId } : {}) }, now);
   const phase = process.argv[3];
-  if (phase === 'card-wait') {
+  if (phase === 'standalone') {
+    ask('travel', 'Synthetic trip', 'Travel');
+    card('travel-card', 'travel', 'Book the synthetic trip?');
+    ask('library', 'Library membership', null);
+    todo('library-step', 'library', 'Renew the library card');
+    db.prepare(`INSERT INTO neo_questions (id, session_id, text, kind, no_label, yes_label, created_at)
+      VALUES ('standalone-card', ?, 'Keep the inbox preference?', 'yesno', 'Not now', 'Agree', ?)`).run(root, now);
+  } else if (phase === 'card-wait') {
     ask('running', 'Synthetic deployment', null);
     const step = todo('running-step', 'running', 'Publish the deployment');
     const ref = { adapter: 'hyperneo', id: root };
@@ -135,7 +142,7 @@ try {
     store.updateTodo(store.getTodo('failed-step')!, { state: 'blocked', blockedBy: 'failure', blockedReason: 'Synthetic failure.' }, old);
     for (let i = 0; i < 12; i++) {
       ask(`filed-${i}`, `Synthetic filed outcome ${i + 1}`, 'Archive');
-      store.settleAsk(store.getAsk(`filed-${i}`)!, 'done', 'Filed', now - (i + 1) * 1000);
+      store.settleMatter(store.getMatter(`filed-${i}`)!, 'done', 'Filed', now - (i + 1) * 1000);
     }
   } else {
     ask('trip', 'Synthetic trip plan', 'Travel');
@@ -155,7 +162,7 @@ try {
     assert(store.holdQuestion('trip-card', true, crypto.randomUUID(), now), 'the seed holds one card');
     if (phase === 'waiting-only') {
       ask('archive', 'Synthetic filed archive', 'Finance');
-      store.settleAsk(store.getAsk('archive')!, 'done', 'Filed', now);
+      store.settleMatter(store.getMatter('archive')!, 'done', 'Filed', now);
     }
     if (phase === 'late-reference') {
       const conversationId = projects.conversationId();

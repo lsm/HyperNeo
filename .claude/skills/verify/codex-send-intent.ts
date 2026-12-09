@@ -338,7 +338,7 @@ try {
   const askId = crypto.randomUUID();
   const at = Date.now();
   const sessionId = 'synthetic-neo';
-  store.openAsk({ id: askId, sessionId, projectId: null, originMessageId: 'fixture', title: 'Worker follow-ups', request: 'Check delivery text', createdAt: at });
+  store.openMatter({ id: askId, sessionId, projectId: null, originMessageId: 'fixture', title: 'Worker follow-ups', request: 'Check delivery text', createdAt: at });
   const todo = store.addTodo(crypto.randomUUID(), askId, { title: 'Bound Codex worker', instruction: 'Original task', doneWhen: 'Worker reports completion', check: null, named: null }, at);
   store.updateTodo(todo, { state: 'doing' }, at);
   sessions.bind(todo.id, ref, at);

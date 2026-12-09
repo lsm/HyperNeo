@@ -1,6 +1,7 @@
 import { collapseDesktopObservations } from '../desktop-observation-collapse.ts';
 import { sendJsonError, sendRetryableUpstreamError } from '../shared/json-error-response.js';
 import type { ThinkingOffEffort } from '@hyperneo/shared';
+import { fitThinking, supportedThinking, thinkingForBudget } from '@hyperneo/shared/thinking';
 import {
   type AnthropicContentBlockImage,
   type AnthropicContentBlockText,
@@ -324,14 +325,10 @@ function thinkingToReasoningEffort(
 ): OpenAIChatRequest['reasoning_effort'] {
   if (!thinking || thinking.type === 'disabled') return thinkingOffEffort;
   if (thinking.type === 'adaptive') return 'medium';
-  if (thinking.type === 'enabled') {
-    const budget = thinking.budget_tokens;
-    if (!Number.isFinite(budget) || budget <= 0) return undefined;
-    if (budget <= 8000) return 'low';
-    if (budget <= 16000) return 'medium';
-    return 'high';
-  }
-  return undefined;
+  const level = thinking.type === 'enabled' && thinkingForBudget(thinking.budget_tokens);
+  return level
+    ? fitThinking(level, supportedThinking({ bridge: 'openai-chat' }), 'down')
+    : undefined;
 }
 
 export function buildChatCompletionsUrl(input: string): string {

@@ -19,9 +19,11 @@ import {
   codexInputEvidence,
   codexRecentInputs,
   codexTurnState,
+  type CodexDesktopAdapterDeps,
   createCodexDesktopAdapter,
   queueCodexMessage,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
+import type { CodexThreadFacts } from '../../../../src/lib/drivers/codex-live-requests';
 import { WorkDetailSchema } from '../../../../src/lib/drivers/types';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations';
 import * as sandbox from '../../../../src/lib/drivers/worker-sandbox';
@@ -212,6 +214,33 @@ describe('codexTurnState', () => {
     expect(codexTurnState([ask, done, started, heard('the first'), said('ok')])).toEqual({
       marker: 'task_started',
       reply: 'ok',
+    });
+  });
+
+  test('a finished turn carries the asked question until its answer arrives', () => {
+    const ask = line('response_item', {
+      type: 'function_call',
+      name: 'request_user_input_async',
+      call_id: 'call_1',
+      arguments: JSON.stringify({ questions: [{ title: 'Ship it?', options: ['Yes', 'Later'] }] }),
+    });
+    const accepted = line('response_item', {
+      type: 'function_call_output',
+      call_id: 'call_1',
+      output: '{"accepted":true}',
+    });
+    const started = line('event_msg', { type: 'task_started' });
+    const done = line('event_msg', { type: 'task_complete', last_agent_message: 'Asked.' });
+    const answer = heard(
+      `<send_user_message_question_reply>\n${JSON.stringify([{ questionItemId: JSON.stringify(['request_user_input_async', 'call_1', 0]), answer: 'Yes' }])}\n</send_user_message_question_reply>`
+    );
+    expect(codexTurnState([started, heard('go'), ask, accepted, done])).toMatchObject({
+      outcome: 'asked',
+      question: { id: 'call_1', text: 'Ship it?', actions: ['Yes', 'Later'] },
+    });
+    expect(codexTurnState([started, heard('go'), ask, accepted, answer, done])).toEqual({
+      marker: 'task_complete',
+      reply: 'Asked.',
     });
   });
 
@@ -420,7 +449,7 @@ describe('codex-desktop adapter status and send', () => {
   });
 
   test.each(['clean', 'dirty', 'unpushed'])(
-    'archive removes only a clean pushed owned worktree: %s',
+    'archive keeps a legacy owned worktree: %s',
     async (state) => {
       const { repo, git } = createPushedWorkerRepo(dir);
       const worktrees = join(dir, 'worktrees'),
@@ -458,9 +487,9 @@ describe('codex-desktop adapter status and send', () => {
       const result = await driver.archive!(ref('idle'), () => null);
       expect(result).toMatchObject({
         ok: true,
-        value: { archived: true, worktree: { directory: folder, removed: state === 'clean' } },
+        value: { archived: true, worktree: { directory: folder, removed: false } },
       });
-      expect(existsSync(folder)).toBe(state !== 'clean');
+      expect(existsSync(folder)).toBe(true);
       if (state !== 'clean')
         expect(JSON.stringify(result)).toMatch(state === 'dirty' ? /changes/ : /unpushed/);
     }
@@ -491,36 +520,14 @@ describe('codex-desktop adapter status and send', () => {
       }));
       const result = await driver.archive!({ adapter: driver.id, id: 'idle' }, () => null);
       expect(result.ok).toBe(true);
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
       expect(existsSync(root)).toBe(true);
       await releaseWorkerSandbox(root);
       expect(calls).toEqual(['thread/archive']);
       expect(closed).toBe(true);
     }
   );
-
-  test('raises a runtime removal failure after archiving so the release retries it', async () => {
-    const calls: string[] = [];
-    const driver = adapter(0, '', async () => ({
-      call: async (method) => {
-        calls.push(method);
-        return {};
-      },
-      close: () => {},
-    }));
-    const failure = vi
-      .spyOn(sandbox, 'releaseWorkerSandbox')
-      .mockRejectedValue(new Error('synthetic EBUSY'));
-    try {
-      await expect(driver.archive!({ adapter: driver.id, id: 'idle' }, () => null)).rejects.toThrow(
-        'synthetic EBUSY'
-      );
-      expect(calls).toEqual(['thread/archive']);
-    } finally {
-      failure.mockRestore();
-    }
-  });
 
   test('unarchives an archived Codex thread and leaves an open one alone', async () => {
     const calls: string[] = [];
@@ -543,7 +550,7 @@ describe('codex-desktop adapter status and send', () => {
     expect(calls).toEqual(['thread/unarchive:old']);
   });
 
-  test('retries runtime release for an already archived Codex thread', async () => {
+  test('keeps runtime files for an already archived Codex thread', async () => {
     const root = join(dir, 'prepared');
     mkdirSync(join(root, '.git'), { recursive: true });
     const env = await prepareWorkerSandbox(root);
@@ -556,8 +563,8 @@ describe('codex-desktop adapter status and send', () => {
         ok: true,
         value: { archived: false },
       });
-      expect(existsSync(env.TMPDIR)).toBe(false);
-      expect(existsSync(env.XDG_CACHE_HOME)).toBe(false);
+      expect(existsSync(env.TMPDIR)).toBe(true);
+      expect(existsSync(env.XDG_CACHE_HOME)).toBe(true);
     } finally {
       await releaseWorkerSandbox(root);
     }
@@ -613,6 +620,7 @@ describe('codex-desktop adapter status and send', () => {
       desktopRunning?: () => Promise<boolean>;
       desktopSocketPath?: string;
       admitWork?: ReturnType<typeof createCodexCutover>['admit'];
+      liveRequests?: CodexDesktopAdapterDeps['liveRequests'];
     } = {}
   ) {
     const spawn: SpawnFn = (args) => {
@@ -655,10 +663,88 @@ describe('codex-desktop adapter status and send', () => {
       homeDir: '/Users/test',
       gitCheckout: async () => null,
       newId: overrides.newId ?? (() => 'abcd1234-0000'),
+      liveRequests: overrides.liveRequests ?? live({ busy: settledRun }).requests,
     });
   }
 
   const ref = (id: string) => ({ adapter: 'codex-desktop', id });
+  const settledRun = { live: { active: true, waiting: false, turnId: 'turn-1', settled: true } };
+  const settledWait = { live: { active: true, waiting: true, turnId: 'turn-1', settled: true } };
+  function live(facts: Record<string, Partial<CodexThreadFacts>>) {
+    const reconciled: [string, string | undefined][] = [];
+    return {
+      reconciled,
+      facts,
+      requests: {
+        facts: (threadId: string): CodexThreadFacts => ({
+          terminal: new Set(),
+          prompts: [],
+          reconciling: false,
+          ...facts[threadId],
+        }),
+        reconcile: (threadId: string, rolloutTurn?: string) => {
+          reconciled.push([threadId, rolloutTurn]);
+        },
+      },
+    };
+  }
+
+  test('status refuses busy and asks to reconcile an open turn with no live fact', async () => {
+    const observer = live({});
+    const driver = adapter(0, '', undefined, '/codex/worktrees', '', {
+      liveRequests: observer.requests,
+    });
+    expect(await driver.status!(ref('busy'))).toMatchObject({ ok: false, reason: 'busy' });
+    expect(observer.reconciled).toEqual([['busy', 'turn-1']]);
+    observer.facts.busy = {
+      ...settledWait,
+      prompts: [{ turnId: 'turn-1', text: 'Approve command: bun test' }],
+    };
+    expect(await driver.status!(ref('busy'))).toMatchObject({
+      ok: true,
+      value: { status: 'needs_you', waitingFor: 'Approve command: bun test' },
+    });
+    observer.facts.busy = { terminal: new Set(['turn-1']) };
+    expect(await driver.status!(ref('busy'))).toMatchObject({
+      ok: true,
+      value: { status: 'done' },
+    });
+    expect(observer.reconciled).toHaveLength(1);
+  });
+
+  test('a missing rollout reads busy until the observer settles the thread', async () => {
+    rmSync(join(dir, 'running.jsonl'));
+    const observer = live({});
+    const driver = adapter(0, '', undefined, '/codex/worktrees', '', {
+      liveRequests: observer.requests,
+    });
+    expect(await driver.status!(ref('busy'))).toMatchObject({ ok: false, reason: 'busy' });
+    expect(observer.reconciled).toEqual([['busy', undefined]]);
+    observer.facts.busy = settledWait;
+    expect(await driver.status!(ref('busy'))).toMatchObject({
+      ok: true,
+      value: { status: 'needs_you' },
+    });
+  });
+
+  test('sessions and find report reconciliation and settled waits with a newer activity time', async () => {
+    const observer = live({});
+    const driver = adapter(0, '', undefined, '/codex/worktrees', '', {
+      liveRequests: observer.requests,
+    });
+    const listed = async () => {
+      const rows = await driver.sessions!();
+      const groups = await driver.find({ includeClosed: true, limit: 0 });
+      const found = groups.flatMap((group) => group.work).find((work) => work.ref.id === 'idle');
+      const row = rows.find((session) => session.id === 'idle');
+      return [row?.status, row?.lastActivityAt, found?.status, found?.lastActivityAt];
+    };
+    expect(await listed()).toEqual(['done', NOW - 600_000, 'done', NOW - 600_000]);
+    observer.facts.idle = { ...settledWait, reconciling: true };
+    expect(await listed()).toEqual(['running', NOW - 599_999, 'running', NOW - 599_999]);
+    observer.facts.idle = settledWait;
+    expect(await listed()).toEqual(['needs_you', NOW - 599_998, 'needs_you', NOW - 599_998]);
+  });
 
   test('holds a desktop send until an idle cutover completes', async () => {
     const gate = createCodexCutover(async () => true);
@@ -1271,11 +1357,15 @@ describe('codex-desktop adapter status and send', () => {
     const rollout = join(dir, 'finished.jsonl');
     appendFileSync(
       rollout,
-      `\n${line('event_msg', { type: 'task_started' })}\n${line('response_item', { type: 'function_call', name: 'request_user_input_async' })}\n${line('event_msg', { type: 'task_complete', last_agent_message: 'Which one?' })}`
+      `\n${line('event_msg', { type: 'task_started' })}\n${line('response_item', { type: 'function_call', name: 'request_user_input_async', call_id: 'call_2', arguments: JSON.stringify({ questions: [{ title: 'Which one?', options: ['A', 'B'] }] }) })}\n${line('event_msg', { type: 'task_complete', last_agent_message: 'Which one?' })}`
     );
     expect(await adapter().status?.(ref('idle'))).toMatchObject({
       ok: true,
-      value: { status: 'needs_you' },
+      value: {
+        status: 'needs_you',
+        waitingFor: 'Which one?',
+        turnQuestion: { id: 'call_2', text: 'Which one?', actions: ['A', 'B'] },
+      },
     });
     appendFileSync(
       rollout,
@@ -1357,7 +1447,7 @@ describe('codex-desktop adapter status and send', () => {
       });
       expect(await compacting).toEqual({
         ok: true,
-        value: { compacted: true },
+        value: { compacted: true, turnId: 'compact' },
       });
       expect(call).toHaveBeenCalledTimes(2);
       expect(call).toHaveBeenNthCalledWith(1, 'thread/resume', { threadId: 'idle' });

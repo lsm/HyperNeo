@@ -37,7 +37,7 @@ try {
   neo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   assert.equal(neo.conversationId(), conversationId);
   const work = new NeoAskTodoRepository(db);
-  work.openAsk({ id: 'ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+  work.openMatter({ id: 'ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
   work.addTodo('todo', 'ask', { title: 'Read `report.md`', doneWhen: '', check: null, instruction: '', named: null }, 1);
   const links = new NeoTodoSessionRepository(db);
   links.create('todo', { verb: 'start', adapter: 'hyperneo', place: { machine: 'local', name: 'Synthetic', folder: join(run, 'workspace') } });

@@ -34,7 +34,7 @@ try {
     const path = join(run, `home/.claude/projects/synthetic/${id}.jsonl`);
     const content = JSON.stringify({ type: 'user', cwd: '/synthetic/history', uuid: `${id}-input`, timestamp: new Date(at).toISOString(), message: { content: text } }) + '\n';
     writeFileSync(path, content);
-    saveWorkFeedChunk(db, 'claude', text, [{ sourceId: `${id}-input`, messageId: `${id}-input`, sessionId: id, role: 'user', text, at }], path, { size: Buffer.byteLength(content), offset: Buffer.byteLength(content), mtime: at });
+    await saveWorkFeedChunk(db, 'claude', text, [{ sourceId: `${id}-input`, messageId: `${id}-input`, sessionId: id, role: 'user', text, at }], path, { size: Buffer.byteLength(content), offset: Buffer.byteLength(content), mtime: at });
   }
   const root = 'neo:10000000-0000-4000-8000-000000008120';
   db.prepare(`INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
@@ -42,7 +42,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   new SettingsRepository(db).updateGlobalSettings({ language: 'en' });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'worker-card', title: 'Synthetic worker identity', sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic identity proof only.', createdAt: Date.now() });
+  store.openMatter({ id: 'worker-card', title: 'Synthetic worker identity', sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic identity proof only.', createdAt: Date.now() });
   store.addTodo('worker-todo', 'worker-card', { title: 'Verify current worker label', doneWhen: 'Current name with factual engine', check: null, instruction: null, named: null }, Date.now());
   const sessions = new NeoTodoSessionRepository(db);
   sessions.create('worker-todo', { verb: 'send', ref });

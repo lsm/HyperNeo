@@ -22,7 +22,7 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     const todos = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
     const prs = new CodingTodoPrRepository(db);
-    todos.openAsk({
+    todos.openMatter({
       id: 'a',
       projectId: null,
       sessionId: 'neo',
@@ -131,52 +131,52 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
     db.exec('DROP TRIGGER reject_incident');
     expect(await sessions.write('claimNeedsYou', 't0', 15)).toEqual(todos.getTodo('t0'));
     db.prepare("UPDATE neo_todos SET instruction='Continue synthetic work' WHERE id='t0'").run();
-    expect((await sessions.read('nudgeContext', 't0'))?.follow).toEqual({
-      remind: true,
-      redispatch: false,
-    });
     db.prepare('UPDATE neo_todo_sessions SET target=? WHERE todo_id=?').run(
       JSON.stringify({ verb: 'send', ref }),
       't0'
     );
     sessions.recordRef('t0', ref, 0);
-    const context = await sessions.read('nudgeContext', 't0');
+    const context = (await sessions.read('nudgeFacts', 't0'))!;
     expect(context).toEqual({
       todo: todos.getTodo('t0')!,
-      ask: todos.getAsk('a')!,
+      ask: todos.getMatter('a')!,
       ref,
-      follow: { remind: true, redispatch: false },
+      verb: 'send',
+      cards: [],
+      prior: null,
     });
-    const now = 20 * 60_000,
-      updatedAt = context!.todo.updatedAt;
-    const live = { status: 'stopped' as const, lastActivityAt: 0 };
+    const now = 20 * 60_000;
+    const reminder = { since: 0, nudges: 1, at: now, live: 'stopped' };
     expect(
-      await sessions.write('claimNudge', 't0', ref, live, now, updatedAt + 1, true)
-    ).toBeNull();
+      await sessions.write(
+        'claimNudge',
+        { ...context, todo: { ...context.todo, updatedAt: context.todo.updatedAt + 1 } },
+        reminder
+      )
+    ).toBe(false);
     expect(
-      await sessions.write('claimNudge', 't0', { ...ref, id: 'other' }, live, now, updatedAt, true)
-    ).toBeNull();
+      await sessions.write('claimNudge', { ...context, ref: { ...ref, id: 'other' } }, reminder)
+    ).toBe(false);
     expect(sessions.readNudge('t0')).toBeNull();
     const reminders = await Promise.all([
-      sessions.write('claimNudge', 't0', ref, live, now, updatedAt, true),
-      sessions.write('claimNudge', 't0', ref, live, now, updatedAt, true),
+      sessions.write('claimNudge', context, reminder),
+      sessions.write('claimNudge', context, reminder),
     ]);
     expect(reminders.filter(Boolean)).toHaveLength(1);
-    const reminder = reminders.find(Boolean)!;
-    expect(reminder.plan).toEqual({ kind: 'remind', nudges: 1 });
-    expect(sessions.readNudge('t0')).toEqual({ since: 0, nudges: 1, at: now, live: 'stopped' });
+    expect(sessions.readNudge('t0')).toEqual(reminder);
     await sessions.write('finishNudge', 't0', 0, 1, 0);
     expect(sessions.readNudge('t0')).toEqual({ since: 0, nudges: 0, at: now, live: 'stopped' });
     expect(
-      await sessions.write('claimNudge', 't0', ref, live, now, updatedAt, true)
-    ).not.toBeNull();
+      await sessions.write('claimNudge', (await sessions.read('nudgeFacts', 't0'))!, reminder)
+    ).toBe(true);
     const newer = { since: now, nudges: 0 };
     sessions.recordNudge('t0', newer);
     await sessions.write('finishNudge', 't0', 0, 1, 3);
     expect(sessions.readNudge('t0')).toEqual(newer);
+    const beforeDone = (await sessions.read('nudgeFacts', 't0'))!;
     db.prepare("UPDATE neo_todos SET state='done' WHERE id='t0'").run();
-    expect(await sessions.read('nudgeContext', 't0')).toBeNull();
-    expect(await sessions.write('claimNudge', 't0', ref, live, now, updatedAt, true)).toBeNull();
+    expect(await sessions.write('claimNudge', beforeDone, reminder)).toBe(false);
+    expect(sessions.readNudge('t0')).toEqual(newer);
   } finally {
     await gateway.close();
     db.close();

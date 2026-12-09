@@ -3,7 +3,7 @@ import { GoalStepRepository } from '../../../storage/repositories/goal-step-repo
 import { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
 import { McpAuditLogRepository } from '../../../storage/repositories/mcp-audit-log-repository.ts';
 import { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
-import { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../storage/repositories/neo-matter-repository.ts';
 import { SessionGoalRepository } from '../../../storage/repositories/session-goal-repository.ts';
 import {
   createGoalRoundActions,
@@ -13,12 +13,7 @@ import {
 } from '../../goals/goal-round-actions.ts';
 import { NeoGoalAskLink } from '../../neo/goal-ask-link.ts';
 import { neoTodoPolicies } from '../../neo/packs/todo-policies.ts';
-import {
-  neoAskStartPlace,
-  neoGoalSinks,
-  runNeoGoalNeedsHuman,
-  syncGoalCards,
-} from '../../neo/goal-sink.ts';
+import { neoAskStartPlace, neoGoalSinks, runNeoGoalNeedsHuman } from '../../neo/goal-sink.ts';
 import { createGoalAnswerOperation } from '../../goals/goal-answer.ts';
 import { invokeOperation } from '../../operations/invoke.ts';
 import { createGoalRoundOperations } from '../../goals/goal-rounds.ts';
@@ -26,7 +21,12 @@ import { createGoalStepOperations } from '../../goals/goal-steps.ts';
 import { createSessionGoalOperations } from '../../goals/session-goal-operations.ts';
 import { goalParentProblem, startGoalSession } from '../../goals/goal-session-start.ts';
 import { runGoalPlace } from '../../goals/goal-place.ts';
-import { GOAL_NEEDS_HUMAN, GOAL_PLACE, GOAL_ROUND_START } from '../../goals/goal-round-admit.ts';
+import {
+  GOAL_NEEDS_HUMAN,
+  GOAL_PLACE,
+  GOAL_ROUND_START,
+  GOAL_WAKE,
+} from '../../goals/goal-round-admit.ts';
 import {
   endGoalRoundOnFailedPrompt,
   endGoalRoundWhenIdle,
@@ -47,8 +47,9 @@ export function registerSessionGoalOperations(
   const goals = new SessionGoalRepository(db, context.deps.reactiveDb);
   const rounds = new GoalRoundRepository(db);
   const steps = new GoalStepRepository(db);
-  const asks = new NeoAskTodoRepository(db);
+  const asks = new NeoMatterRepository(db);
   context.deps.jobProcessor.register(GOAL_PLACE, (job) => runGoalPlace(job, rounds));
+  context.deps.jobProcessor.register(GOAL_WAKE, (job) => runGoalPlace(job, rounds));
   context.deps.jobProcessor.register(GOAL_NEEDS_HUMAN, (job) =>
     runNeoGoalNeedsHuman(job, {
       store: asks,
@@ -63,7 +64,7 @@ export function registerSessionGoalOperations(
       runGoalStepSubmit(job, {
         steps,
         rounds,
-        sinks: neoGoalSinks((goalId) => asks.listGoalAsks(goalId), {
+        sinks: neoGoalSinks((goalId) => asks.listGoalMatters(goalId), {
           invoke: (name, input, caller) =>
             invokeOperation(
               context.deps.sessionManager.getOperationRegistry(),
@@ -167,10 +168,7 @@ export function registerSessionGoalOperations(
   return createSessionGoalOperations({
     goals,
     askLink: new NeoGoalAskLink(asks, neoSession),
-    statusChanged: (goal) => {
-      syncGoalCards(asks, new JobQueueRepository(db), db, goal, Date.now());
-      context.neoChanged?.();
-    },
+    cardSync: { store: asks, jobs: new JobQueueRepository(db), db, changed: context.neoChanged },
     sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
     parentProblem,
     canReturn,

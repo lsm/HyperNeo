@@ -49,7 +49,7 @@ describe('producer artifact references on todo evidence', () => {
     createTables(db);
     runMigrations(db, () => {});
     const work = new NeoAskTodoRepository(db);
-    work.openAsk({
+    work.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: neo.sessionId,

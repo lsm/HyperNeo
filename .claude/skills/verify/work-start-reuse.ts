@@ -13,6 +13,8 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import { readReusableWorkers } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { createMockApiServer } from '../../../packages/daemon/tests/helpers/mock-api-server.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -21,12 +23,26 @@ const folder = join(run, 'project');
 mkdirSync(join(run, 'evidence'), { recursive: true });
 mkdirSync(folder, { recursive: true });
 assert.equal(spawnSync('git', ['init', '-q', '--initial-branch=dev', folder]).status, 0);
+for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']) assert(!process.env[key]);
+const mock = await createMockApiServer({ port: 0 });
+await mock.start();
+process.env.HYPERNEO_USE_DEV_PROXY = '1';
+process.env.VERIFY_MOCK_PORT = String(mock.port);
 const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: folder }), disableWorktrees: true },
   verbose: false,
 });
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws` });
+hub.registerTransport(transport);
+await transport.connect();
+await hub.request('providers.create', {
+  params: { providerId: 'anthropic', displayName: 'Local mock', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 },
+  credentials: { apiKey: 'sk-devproxy-test-key' },
+});
+await hub.request('models.list', { forceRefresh: true });
 const place = { machine: hostname(), folder, name: 'Synthetic' };
-const input = (title: string, todoId?: string) => ({ adapter: 'hyperneo', place, title, message: `Synthetic task: ${title}`, ...(todoId ? { todoId } : {}) });
+const input = (title: string, todoId?: string) => ({ adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium', place, title, message: `Synthetic task: ${title}`, ...(todoId ? { todoId } : {}) });
 const mainStartedSql: string[] = [];
 const startedSql = /work_started_sessions|work_cleanup_gone/;
 const start = async (title: string, caller: Parameters<typeof invokeOperation>[3], todoId = 'todo-plan') => {
@@ -65,9 +81,9 @@ const settle = async (ids: string[]) => {
 const db = app.db.getDatabase();
 const store = new NeoAskTodoRepository(db);
 const todos = new NeoTodoSessionRepository(db);
-store.openAsk({ id: 'synthetic-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
-db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/project', 'synthetic-ask');
-assert.equal((db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('synthetic-ask') as { repo: string }).repo, 'github.com/synthetic/project');
+store.openMatter({ id: 'synthetic-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/project', 'synthetic-ask');
+assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('synthetic-ask') as { repo: string }).repo, 'github.com/synthetic/project');
 store.addTodo('todo-plan', 'synthetic-ask', { title: 'Plan', doneWhen: 'Synthetic', check: null, instruction: 'Synthetic', named: null }, 1);
 try {
   assert.notEqual(app.server.port, 8399);
@@ -104,7 +120,7 @@ try {
   todos.bind('todo-card-refused', afterCardRefused.value.ref, Date.now());
   store.updateTodo(store.getTodo('todo-card-refused')!, { state: 'doing' }, 2);
   const first = await start('first', neo);
-  const record = db.prepare(`SELECT kind, started_by AS startedBy, ask_id AS askId, todo_id AS todoId,
+  const record = db.prepare(`SELECT kind, started_by AS startedBy, matter_id AS askId, todo_id AS todoId,
     machine, folder, harness FROM work_started_sessions WHERE adapter = 'hyperneo' AND id = ?`).get(first.id) as {
       kind: string; startedBy: string; askId: string; todoId: string; machine: string; folder: string; harness: string;
     };
@@ -208,7 +224,7 @@ try {
   store.addTodo('todo-foreign', 'synthetic-ask', { title: 'Foreign', doneWhen: 'Synthetic', check: null, instruction: 'Synthetic', named: null }, 6);
   const foreignTodo = await start('foreign-todo', otherNeo, 'todo-foreign');
   assert.equal(foreignTodo.reused, false, 'a start for another owner must not reuse another matter');
-  store.openAsk({ id: 'clean-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Clean', request: 'Synthetic', createdAt: 6 });
+  store.openMatter({ id: 'clean-ask', projectId: null, sessionId: 'synthetic-neo', originMessageId: null, title: 'Clean', request: 'Synthetic', createdAt: 6 });
   db.prepare(`UPDATE neo_pack_preferences SET value_json='"per_todo"' WHERE pack='core' AND key='sessionReuse'`).run();
   store.addTodo('clean-first', 'clean-ask', { title: 'First', doneWhen: 'Synthetic', check: null, instruction: 'Synthetic', named: null }, 6);
   const cleanFirst = await start('clean-first', neo, 'clean-first');
@@ -302,5 +318,7 @@ try {
   assert.notEqual(preparedChanged.reused, true);
   writeFileSync(join(run, 'evidence/prepared-role-reuse.json'), JSON.stringify({ first: preparedFirst.ref.id, nextHeadSameReviewer: preparedSecond.ref.id, changedStableNewReviewer: preparedChanged.ref.id, reusedNextHead: preparedSecond.reused === true, reusedChangedStable: preparedChanged.reused === true }, null, 2));
 } finally {
+  await transport.close();
   await app.cleanup();
+  await mock.stop();
 }

@@ -3,11 +3,13 @@ import type { BetaMessage } from '@anthropic-ai/sdk/resources/beta/messages/mess
 import type { BetaRawMessageStreamEvent } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs';
 import type { BetaUsage } from '@anthropic-ai/sdk/resources/beta/messages/messages.mjs';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { ChildProcess } from 'child_process';
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { MessageParam } from '@anthropic-ai/sdk/resources';
 import type { Readable } from 'stream';
+import type { SpawnOptions as SpawnOptions_2 } from 'child_process';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { UUID } from 'crypto';
 import type { Writable } from 'stream';
@@ -96,7 +98,7 @@ export declare type BaseOutputFormat = {
     type: OutputFormatType;
 };
 
-export declare const BUILTIN_TOOL_NAMES: readonly ['Agent', 'Artifact', 'AskUserQuestion', 'Bash', 'ClaudeDesign', 'CronCreate', 'CronDelete', 'CronList', 'Edit', 'EndConversation', 'EnterPlanMode', 'EnterWorktree', 'ExitPlanMode', 'ExitWorktree', 'Glob', 'Grep', 'ListAgents', 'ListMcpResourcesTool', 'LSP', 'Monitor', 'NotebookEdit', 'OfferChromeSetup', 'PowerShell', 'Projects', 'propose_skills', 'ProposeGoal', 'PushNotification', 'Read', 'ReadMcpResourceDirTool', 'ReadMcpResourceTool', 'ReadNotifications', 'RemoteTrigger', 'ReportFindings', 'ScheduleWakeup', 'SendFeedback', 'SendMessage', 'SendUserFile', 'SendUserMessage', 'ShareOnboardingGuide', 'ShowOnboardingRolePicker', 'Skill', 'SubagentHandback', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskStop', 'TaskUpdate', 'TodoWrite', 'ToolSearch', 'WaitForMcpServers', 'WebFetch', 'WebSearch', 'Workflow', 'Write'];
+export declare const BUILTIN_TOOL_NAMES: readonly ['Agent', 'Artifact', 'AskUserQuestion', 'Bash', 'ClaudeDesign', 'CronCreate', 'CronDelete', 'CronList', 'Edit', 'EndConversation', 'EnterPlanMode', 'EnterWorktree', 'ExitPlanMode', 'ExitWorktree', 'Glob', 'Grep', 'ListAgents', 'ListMcpResourcesTool', 'LSP', 'Monitor', 'NotebookEdit', 'OfferChromeSetup', 'PowerShell', 'Projects', 'propose_skills', 'PushNotification', 'Read', 'ReadMcpResourceDirTool', 'ReadMcpResourceTool', 'ReadNotifications', 'RemoteTrigger', 'ReportFindings', 'ScheduleWakeup', 'SendFeedback', 'SendMessage', 'SendUserFile', 'SendUserMessage', 'SetGoal', 'ShareOnboardingGuide', 'ShowOnboardingRolePicker', 'Skill', 'SubagentHandback', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskStop', 'TaskUpdate', 'TodoWrite', 'ToolSearch', 'WaitForMcpServers', 'WebFetch', 'WebSearch', 'Workflow', 'Write'];
 
 export declare type CanUseTool = (toolName: string, input: Record<string, unknown>, options: {
     signal: AbortSignal;
@@ -110,11 +112,19 @@ export declare type CanUseTool = (toolName: string, input: Record<string, unknow
 
 
 
+
+
     title?: string;
     displayName?: string;
     description?: string;
     defaultToNo?: boolean;
     suppressAlwaysAllowRule?: boolean;
+
+
+
+
+
+
     toolUseID: string;
     agentID?: string;
 
@@ -210,6 +220,7 @@ declare namespace coreTypes {
         HookJSONOutput,
         HookPermissionDecision,
         InstructionsLoadedHookInput,
+        InterruptHookInput,
         JsonSchemaOutputFormat,
         McpClaudeAIProxyServerConfig,
         McpHttpServerConfig,
@@ -254,6 +265,8 @@ declare namespace coreTypes {
         PreCompactHookInput,
         PreModelSwitchHookInput,
         PreModelSwitchHookSpecificOutput,
+        PreSkillShellCommandHookInput,
+        PreSkillShellCommandHookSpecificOutput,
         PreToolUseHookInput,
         PreToolUseHookSpecificOutput,
         RewindFilesResult,
@@ -494,7 +507,7 @@ export declare type GetSubagentMessagesOptions = {
     sessionStore?: SessionStore;
 };
 
-export declare const HOOK_EVENTS: readonly ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PostToolBatch', 'Notification', 'UserPromptSubmit', 'UserPromptExpansion', 'SessionStart', 'SessionEnd', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact', 'PreModelSwitch', 'PostModelSwitch', 'PermissionRequest', 'PermissionDenied', 'Setup', 'TeammateIdle', 'TaskCreated', 'TaskCompleted', 'Elicitation', 'ElicitationResult', 'ConfigChange', 'WorktreeCreate', 'WorktreeRemove', 'InstructionsLoaded', 'CwdChanged', 'FileChanged', 'DirectoryAdded', 'MessageDisplay'];
+export declare const HOOK_EVENTS: readonly ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PostToolBatch', 'Notification', 'UserPromptSubmit', 'UserPromptExpansion', 'SessionStart', 'SessionEnd', 'Stop', 'StopFailure', 'Interrupt', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact', 'PreModelSwitch', 'PostModelSwitch', 'PermissionRequest', 'PermissionDenied', 'Setup', 'TeammateIdle', 'TaskCreated', 'TaskCompleted', 'Elicitation', 'ElicitationResult', 'ConfigChange', 'WorktreeCreate', 'WorktreeRemove', 'InstructionsLoaded', 'CwdChanged', 'FileChanged', 'DirectoryAdded', 'MessageDisplay', 'PreSkillShellCommand'];
 
 export declare type HookCallback = (input: HookInput, toolUseID: string | undefined, options: {
     signal: AbortSignal;
@@ -505,11 +518,15 @@ export declare interface HookCallbackMatcher {
     hooks: HookCallback[];
     timeout?: number;
     onFailure?: 'continue' | 'block';
+
+
+
+
 }
 
-export declare type HookEvent = 'PreToolUse' | 'PostToolUse' | 'PostToolUseFailure' | 'PostToolBatch' | 'Notification' | 'UserPromptSubmit' | 'UserPromptExpansion' | 'SessionStart' | 'SessionEnd' | 'Stop' | 'StopFailure' | 'SubagentStart' | 'SubagentStop' | 'PreCompact' | 'PostCompact' | 'PreModelSwitch' | 'PostModelSwitch' | 'PermissionRequest' | 'PermissionDenied' | 'Setup' | 'TeammateIdle' | 'TaskCreated' | 'TaskCompleted' | 'Elicitation' | 'ElicitationResult' | 'ConfigChange' | 'WorktreeCreate' | 'WorktreeRemove' | 'InstructionsLoaded' | 'CwdChanged' | 'FileChanged' | 'DirectoryAdded' | 'MessageDisplay';
+export declare type HookEvent = 'PreToolUse' | 'PostToolUse' | 'PostToolUseFailure' | 'PostToolBatch' | 'Notification' | 'UserPromptSubmit' | 'UserPromptExpansion' | 'SessionStart' | 'SessionEnd' | 'Stop' | 'StopFailure' | 'Interrupt' | 'SubagentStart' | 'SubagentStop' | 'PreCompact' | 'PostCompact' | 'PreModelSwitch' | 'PostModelSwitch' | 'PermissionRequest' | 'PermissionDenied' | 'Setup' | 'TeammateIdle' | 'TaskCreated' | 'TaskCompleted' | 'Elicitation' | 'ElicitationResult' | 'ConfigChange' | 'WorktreeCreate' | 'WorktreeRemove' | 'InstructionsLoaded' | 'CwdChanged' | 'FileChanged' | 'DirectoryAdded' | 'MessageDisplay' | 'PreSkillShellCommand';
 
-export declare type HookInput = PreToolUseHookInput | PostToolUseHookInput | PostToolUseFailureHookInput | PostToolBatchHookInput | PermissionDeniedHookInput | NotificationHookInput | UserPromptSubmitHookInput | UserPromptExpansionHookInput | SessionStartHookInput | SessionEndHookInput | StopHookInput | StopFailureHookInput | SubagentStartHookInput | SubagentStopHookInput | PreCompactHookInput | PostCompactHookInput | PreModelSwitchHookInput | PostModelSwitchHookInput | PermissionRequestHookInput | SetupHookInput | TeammateIdleHookInput | TaskCreatedHookInput | TaskCompletedHookInput | ElicitationHookInput | ElicitationResultHookInput | ConfigChangeHookInput | InstructionsLoadedHookInput | WorktreeCreateHookInput | WorktreeRemoveHookInput | CwdChangedHookInput | FileChangedHookInput | DirectoryAddedHookInput | MessageDisplayHookInput;
+export declare type HookInput = PreToolUseHookInput | PostToolUseHookInput | PostToolUseFailureHookInput | PostToolBatchHookInput | PermissionDeniedHookInput | NotificationHookInput | UserPromptSubmitHookInput | UserPromptExpansionHookInput | SessionStartHookInput | SessionEndHookInput | StopHookInput | StopFailureHookInput | InterruptHookInput | SubagentStartHookInput | SubagentStopHookInput | PreCompactHookInput | PostCompactHookInput | PreModelSwitchHookInput | PostModelSwitchHookInput | PermissionRequestHookInput | SetupHookInput | TeammateIdleHookInput | TaskCreatedHookInput | TaskCompletedHookInput | ElicitationHookInput | ElicitationResultHookInput | ConfigChangeHookInput | InstructionsLoadedHookInput | WorktreeCreateHookInput | WorktreeRemoveHookInput | CwdChangedHookInput | FileChangedHookInput | DirectoryAddedHookInput | MessageDisplayHookInput | PreSkillShellCommandHookInput;
 
 export declare type HookJSONOutput = AsyncHookJSONOutput | SyncHookJSONOutput;
 
@@ -560,6 +577,13 @@ export declare type InstructionsLoadedHookInput = BaseHookInput & {
     globs?: string[];
     trigger_file_path?: string;
     parent_file_path?: string;
+};
+
+export declare type InterruptHookInput = BaseHookInput & {
+    hook_event_name: 'Interrupt';
+    source: 'user' | 'session' | 'system';
+    reason: 'stop' | 'permission_denied' | 'rewind' | 'other';
+    via?: 'terminal' | 'client';
 };
 
 export declare type JsonSchemaOutputFormat = {
@@ -616,6 +640,8 @@ export declare type McpSdkServerConfig = {
 
 
 
+
+
     tools?: McpServerToolPolicy[];
 };
 
@@ -630,6 +656,8 @@ export declare type McpServerConfigForProcessTransport = McpStdioServerConfig | 
 export declare type McpServerProvenance = {
     name: string;
     source: string;
+    built_in?: true;
+
 };
 
 export declare type McpServerStatus = {
@@ -642,6 +670,7 @@ export declare type McpServerStatus = {
     error?: string;
 
     config?: McpServerStatusConfig;
+
 
 
 
@@ -717,6 +746,7 @@ export declare type ModelInfo = {
     resolvedModel?: string;
     displayName: string;
     description: string;
+
     supportsEffort?: boolean;
     supportedEffortLevels?: ('low' | 'medium' | 'high' | 'xhigh' | 'max')[];
     supportsAdaptiveThinking?: boolean;
@@ -822,6 +852,7 @@ export declare type Options = {
         total: number;
     };
     mcpServers?: Record<string, McpServerConfig>;
+    mcpServersDelivery?: 'argv' | 'initialize';
     model?: string;
     outputFormat?: OutputFormat;
     pathToClaudeCodeExecutable?: string;
@@ -847,6 +878,9 @@ export declare type Options = {
     sandbox?: SandboxSettings;
     settings?: string | Settings;
     managedSettings?: Settings;
+
+
+
 
     settingSources?: SettingSource[];
     skills?: string[] | 'all';
@@ -879,7 +913,7 @@ export declare type OutputFormatType = 'json_schema';
 
 export declare type PermissionBehavior = 'allow' | 'deny' | 'ask';
 
-export declare type PermissionDecisionClassification = 'user_temporary' | 'user_permanent' | 'user_reject';
+export declare type PermissionDecisionClassification = 'user_temporary' | 'user_permanent' | 'user_reject' | 'config';
 
 export declare type PermissionDeniedHookInput = BaseHookInput & {
     hook_event_name: 'PermissionDenied';
@@ -1074,6 +1108,25 @@ export declare type PreModelSwitchHookSpecificOutput = {
     permissionDecisionReason?: string;
 };
 
+export declare type PreSkillShellCommandHookInput = BaseHookInput & {
+    hook_event_name: 'PreSkillShellCommand';
+    tool_name: string;
+    tool_input: {
+        command: string;
+    };
+    tool_use_id: string;
+    command_name: string;
+    command_source?: string;
+    invoked_by: 'user' | 'claude' | 'other';
+};
+
+export declare type PreSkillShellCommandHookSpecificOutput = {
+    hookEventName: 'PreSkillShellCommand';
+    permissionDecision?: HookPermissionDecision;
+    permissionDecisionReason?: string;
+    updatedInput?: Record<string, unknown>;
+};
+
 export declare type PreToolUseHookInput = BaseHookInput & {
     hook_event_name: 'PreToolUse';
     tool_name: string;
@@ -1089,6 +1142,7 @@ export declare type PreToolUseHookSpecificOutput = {
     updatedInput?: Record<string, unknown>;
     additionalContext?: string;
 
+
 };
 
 export declare function prewarm(_params?: {
@@ -1102,12 +1156,115 @@ export declare type ProvenanceEntry = {
     policyOrigin?: PolicySettingsOrigin;
 };
 
+declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
+    enabled: z.ZodOptional<z.ZodBoolean>;
+    failIfUnavailable: z.ZodOptional<z.ZodBoolean>;
+    autoAllowBashIfSandboxed: z.ZodOptional<z.ZodBoolean>;
+    allowUnsandboxedCommands: z.ZodOptional<z.ZodBoolean>;
+    network: z.ZodOptional<z.ZodObject<{
+        allowedDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        deniedDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        strictAllowlist: z.ZodOptional<z.ZodBoolean>;
+        allowManagedDomainsOnly: z.ZodOptional<z.ZodBoolean>;
+        allowUnixSockets: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        allowAllUnixSockets: z.ZodOptional<z.ZodBoolean>;
+        allowLocalBinding: z.ZodOptional<z.ZodBoolean>;
+        allowMachLookup: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        httpProxyPort: z.ZodOptional<z.ZodNumber>;
+        socksProxyPort: z.ZodOptional<z.ZodNumber>;
+        tlsTerminate: z.ZodOptional<z.ZodObject<{
+            caCertPath: z.ZodOptional<z.ZodString>;
+            caKeyPath: z.ZodOptional<z.ZodString>;
+        }, z.core.$strip>>;
+    }, z.core.$strip>>;
+    filesystem: z.ZodOptional<z.ZodObject<{
+        allowWrite: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        denyWrite: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        denyRead: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        allowRead: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        allowManagedReadPathsOnly: z.ZodOptional<z.ZodBoolean>;
+        disabled: z.ZodOptional<z.ZodBoolean>;
+    }, z.core.$strip>>;
+    credentials: z.ZodOptional<z.ZodObject<{
+        files: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodObject<{
+            path: z.ZodString;
+            mode: z.ZodEnum<{
+                deny: "deny";
+                mask: "mask";
+            }>;
+            extract: z.ZodOptional<z.ZodString>;
+            onExtractNoMatch: z.ZodOptional<z.ZodEnum<{
+                deny: "deny";
+                error: "error";
+                warn: "warn";
+            }>>;
+            decode: z.ZodOptional<z.ZodEnum<{
+                jwt: "jwt";
+            }>>;
+            maskClaims: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            maskDuplicates: z.ZodOptional<z.ZodBoolean>;
+            injectHosts: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        }, z.core.$strip>, unknown>>>;
+        envVars: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodObject<{
+            name: z.ZodString;
+            mode: z.ZodEnum<{
+                deny: "deny";
+                mask: "mask";
+            }>;
+            extract: z.ZodOptional<z.ZodString>;
+            onExtractNoMatch: z.ZodOptional<z.ZodEnum<{
+                deny: "deny";
+                error: "error";
+                warn: "warn";
+            }>>;
+            decode: z.ZodOptional<z.ZodEnum<{
+                jwt: "jwt";
+            }>>;
+            maskClaims: z.ZodOptional<z.ZodArray<z.ZodString>>;
+            injectHosts: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        }, z.core.$strip>, unknown>>>;
+        allowPlaintextInject: z.ZodOptional<z.ZodBoolean>;
+        awsPairs: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            accessKeyIdVar: z.ZodString;
+            secretAccessKeyVar: z.ZodString;
+            sessionTokenVar: z.ZodOptional<z.ZodString>;
+        }, z.core.$strip>>>;
+        sigv4: z.ZodOptional<z.ZodObject<{
+            streaming: z.ZodOptional<z.ZodEnum<{
+                deny: "deny";
+                passthrough: "passthrough";
+            }>>;
+            presigned: z.ZodOptional<z.ZodEnum<{
+                deny: "deny";
+                passthrough: "passthrough";
+            }>>;
+            sigv4a: z.ZodOptional<z.ZodEnum<{
+                deny: "deny";
+                passthrough: "passthrough";
+            }>>;
+        }, z.core.$strip>>;
+    }, z.core.$strip>>;
+    ignoreViolations: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodArray<z.ZodString>>>;
+    enableWeakerNestedSandbox: z.ZodOptional<z.ZodBoolean>;
+    allowNestedUserNamespaces: z.ZodOptional<z.ZodBoolean>;
+    enableWeakerNetworkIsolation: z.ZodOptional<z.ZodBoolean>;
+    allowAppleEvents: z.ZodOptional<z.ZodBoolean>;
+    excludedCommands: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    ripgrep: z.ZodOptional<z.ZodObject<{
+        command: z.ZodString;
+        args: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    }, z.core.$strip>>;
+    bwrapPath: z.ZodCatch<z.ZodOptional<z.ZodPreprocess<z.ZodString, unknown>>>;
+    socatPath: z.ZodCatch<z.ZodOptional<z.ZodPreprocess<z.ZodString, unknown>>>;
+}, z.core.$loose>;
+
 export declare interface Query extends AsyncGenerator<SDKMessage, void> {
     interrupt(): Promise<SDKControlInterruptResponse | undefined>;
-    setPermissionMode(mode: PermissionMode): Promise<void>;
+    setPermissionMode(mode: PermissionMode): Promise<SDKControlSetPermissionModeResponse | undefined>;
     setMcpPermissionModeOverride(serverName: string, mode: 'default' | 'auto' | null): Promise<{
         warning?: string;
     }>;
+
 
 
 
@@ -1139,6 +1296,8 @@ export declare interface Query extends AsyncGenerator<SDKMessage, void> {
 
 
 
+
+
     readFile(path: string, options?: {
         maxBytes?: number;
         encoding?: 'utf-8' | 'base64';
@@ -1156,6 +1315,8 @@ export declare interface Query extends AsyncGenerator<SDKMessage, void> {
         dryRun?: boolean;
     }): Promise<RewindFilesResult>;
     seedReadState(path: string, mtime: number): Promise<void>;
+
+
 
 
 
@@ -1199,6 +1360,7 @@ export declare type ResolvedSettings = {
     }>;
     machinePolicy?: {
         didNotLoad: false | Array<'profile' | 'registry' | 'file'>;
+        registryPolicyDifferedFromFingerprint?: true;
     };
 };
 
@@ -1211,6 +1373,10 @@ export declare type ResolveSettingsOptions = {
     settingSources?: SettingSource[];
     managedSettings?: Settings;
     serverManagedSettings?: Settings;
+    registryPolicyFingerprint?: () => {
+        hklm: string | null;
+        hkcu: string | null;
+    } | undefined;
 };
 
 export declare type RewindFilesResult = {
@@ -1316,109 +1482,7 @@ declare const SandboxNetworkConfigSchema: () => z.ZodOptional<z.ZodObject<{
     }, z.core.$strip>>;
 }, z.core.$strip>>;
 
-export declare type SandboxSettings = z.infer<ReturnType<typeof SandboxSettingsSchema>>;
-
-declare const SandboxSettingsSchema: () => z.ZodObject<{
-    enabled: z.ZodOptional<z.ZodBoolean>;
-    failIfUnavailable: z.ZodOptional<z.ZodBoolean>;
-    autoAllowBashIfSandboxed: z.ZodOptional<z.ZodBoolean>;
-    allowUnsandboxedCommands: z.ZodOptional<z.ZodBoolean>;
-    network: z.ZodOptional<z.ZodObject<{
-        allowedDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        deniedDomains: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        strictAllowlist: z.ZodOptional<z.ZodBoolean>;
-        allowManagedDomainsOnly: z.ZodOptional<z.ZodBoolean>;
-        allowUnixSockets: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        allowAllUnixSockets: z.ZodOptional<z.ZodBoolean>;
-        allowLocalBinding: z.ZodOptional<z.ZodBoolean>;
-        allowMachLookup: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        httpProxyPort: z.ZodOptional<z.ZodNumber>;
-        socksProxyPort: z.ZodOptional<z.ZodNumber>;
-        tlsTerminate: z.ZodOptional<z.ZodObject<{
-            caCertPath: z.ZodOptional<z.ZodString>;
-            caKeyPath: z.ZodOptional<z.ZodString>;
-        }, z.core.$strip>>;
-    }, z.core.$strip>>;
-    filesystem: z.ZodOptional<z.ZodObject<{
-        allowWrite: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        denyWrite: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        denyRead: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        allowRead: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        allowManagedReadPathsOnly: z.ZodOptional<z.ZodBoolean>;
-        disabled: z.ZodOptional<z.ZodBoolean>;
-    }, z.core.$strip>>;
-    credentials: z.ZodOptional<z.ZodObject<{
-        files: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodObject<{
-            path: z.ZodString;
-            mode: z.ZodEnum<{
-                deny: "deny";
-                mask: "mask";
-            }>;
-            extract: z.ZodOptional<z.ZodString>;
-            onExtractNoMatch: z.ZodOptional<z.ZodEnum<{
-                deny: "deny";
-                error: "error";
-                warn: "warn";
-            }>>;
-            decode: z.ZodOptional<z.ZodEnum<{
-                jwt: "jwt";
-            }>>;
-            maskClaims: z.ZodOptional<z.ZodArray<z.ZodString>>;
-            maskDuplicates: z.ZodOptional<z.ZodBoolean>;
-            injectHosts: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        }, z.core.$strip>, unknown>>>;
-        envVars: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodObject<{
-            name: z.ZodString;
-            mode: z.ZodEnum<{
-                deny: "deny";
-                mask: "mask";
-            }>;
-            extract: z.ZodOptional<z.ZodString>;
-            onExtractNoMatch: z.ZodOptional<z.ZodEnum<{
-                deny: "deny";
-                error: "error";
-                warn: "warn";
-            }>>;
-            decode: z.ZodOptional<z.ZodEnum<{
-                jwt: "jwt";
-            }>>;
-            maskClaims: z.ZodOptional<z.ZodArray<z.ZodString>>;
-            injectHosts: z.ZodOptional<z.ZodArray<z.ZodString>>;
-        }, z.core.$strip>, unknown>>>;
-        allowPlaintextInject: z.ZodOptional<z.ZodBoolean>;
-        awsPairs: z.ZodOptional<z.ZodArray<z.ZodObject<{
-            accessKeyIdVar: z.ZodString;
-            secretAccessKeyVar: z.ZodString;
-            sessionTokenVar: z.ZodOptional<z.ZodString>;
-        }, z.core.$strip>>>;
-        sigv4: z.ZodOptional<z.ZodObject<{
-            streaming: z.ZodOptional<z.ZodEnum<{
-                deny: "deny";
-                passthrough: "passthrough";
-            }>>;
-            presigned: z.ZodOptional<z.ZodEnum<{
-                deny: "deny";
-                passthrough: "passthrough";
-            }>>;
-            sigv4a: z.ZodOptional<z.ZodEnum<{
-                deny: "deny";
-                passthrough: "passthrough";
-            }>>;
-        }, z.core.$strip>>;
-    }, z.core.$strip>>;
-    ignoreViolations: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodArray<z.ZodString>>>;
-    enableWeakerNestedSandbox: z.ZodOptional<z.ZodBoolean>;
-    allowNestedUserNamespaces: z.ZodOptional<z.ZodBoolean>;
-    enableWeakerNetworkIsolation: z.ZodOptional<z.ZodBoolean>;
-    allowAppleEvents: z.ZodOptional<z.ZodBoolean>;
-    excludedCommands: z.ZodOptional<z.ZodArray<z.ZodString>>;
-    ripgrep: z.ZodOptional<z.ZodObject<{
-        command: z.ZodString;
-        args: z.ZodOptional<z.ZodArray<z.ZodString>>;
-    }, z.core.$strip>>;
-    bwrapPath: z.ZodCatch<z.ZodOptional<z.ZodPreprocess<z.ZodString, unknown>>>;
-    socatPath: z.ZodCatch<z.ZodOptional<z.ZodPreprocess<z.ZodString, unknown>>>;
-}, z.core.$loose>;
+export declare type SandboxSettings = z.infer<ReturnType<typeof PublishedSandboxSettingsSchema>>;
 
 export declare type SDKActiveGoalMessage = {
     type: 'active_goal';
@@ -1431,6 +1495,7 @@ export declare type SDKActiveGoalMessage = {
     } | null;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKAPIRetryMessage = {
@@ -1445,8 +1510,10 @@ export declare type SDKAPIRetryMessage = {
         waited_ms: number;
         retry_wait_ms: number;
     };
+
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKAssistantMessage = {
@@ -1457,6 +1524,7 @@ export declare type SDKAssistantMessage = {
     uuid: UUID;
 
     session_id: string;
+
     request_id?: string;
 
     user_message_uuid?: string;
@@ -1468,6 +1536,8 @@ export declare type SDKAssistantMessage = {
     agent_id?: string;
     subagent_type?: string;
     task_description?: string;
+
+
 
 
 
@@ -1507,8 +1577,10 @@ export declare type SDKAuthStatusMessage = {
     isAuthenticating: boolean;
     output: string[];
     error?: string;
+
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKBackgroundTasksChangedMessage = {
@@ -1520,13 +1592,16 @@ export declare type SDKBackgroundTasksChangedMessage = {
         task_type: string;
         subagent_type?: string;
         description: string;
+
         parent_task_id?: string;
         ambient?: boolean;
+
 
 
     }[];
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SdkBeta = 'context-1m-2025-08-07';
@@ -1537,6 +1612,7 @@ export declare type SDKCommandsChangedMessage = {
     commands: SlashCommand[];
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKCompactBoundaryMessage = {
@@ -1567,6 +1643,7 @@ export declare type SDKCompactBoundaryMessage = {
 
     uuid: UUID;
     session_id: string;
+
 
 };
 
@@ -1627,6 +1704,9 @@ declare type SDKControlCancelAsyncMessageRequest = {
 declare type SDKControlCancelRequest = {
     type: 'control_cancel_request';
     request_id: string;
+
+
+
 };
 
 declare type SDKControlElicitationRequest = {
@@ -1690,6 +1770,7 @@ export declare type SDKControlGetContextUsageResponse = {
         tokens: number;
         isLoaded?: boolean;
     }[];
+
     mcpInstructions?: {
         serverName: string;
         tokens: number;
@@ -1758,6 +1839,10 @@ export declare type SDKControlGetContextUsageResponse = {
         cache_creation_input_tokens: number;
         cache_read_input_tokens: number;
     } | null;
+
+
+
+
 
 };
 
@@ -1828,17 +1913,28 @@ declare type SDKControlGetSettingsRequest = {
 declare type SDKControlGetTaskOutputRequest = {
     subtype: 'get_task_output';
     task_id: string;
+
+
+
+
 };
 
 declare type SDKControlGetTaskOutputResponse = {
     output: string;
     total_bytes: number;
     truncated: boolean;
+
+
+
+
+
+
 };
 
 declare type SDKControlGetUsageRequest = {
     subtype: 'get_usage';
     skip_behaviors?: boolean;
+
 };
 
 export declare type SDKControlGetUsageResponse = {
@@ -1855,27 +1951,33 @@ export declare type SDKControlGetUsageResponse = {
     rate_limits: {
         five_hour?: {
             utilization: number | null;
+            utilization_precise?: number | null;
             resets_at: string | null;
         } | null;
         seven_day?: {
             utilization: number | null;
+            utilization_precise?: number | null;
             resets_at: string | null;
         } | null;
         seven_day_oauth_apps?: {
             utilization: number | null;
+            utilization_precise?: number | null;
             resets_at: string | null;
         } | null;
         seven_day_opus?: {
             utilization: number | null;
+            utilization_precise?: number | null;
             resets_at: string | null;
         } | null;
         seven_day_sonnet?: {
             utilization: number | null;
+            utilization_precise?: number | null;
             resets_at: string | null;
         } | null;
         model_scoped?: {
             display_name: string;
             utilization: number | null;
+            utilization_precise?: number | null;
             resets_at: string | null;
         }[];
         extra_usage?: {
@@ -1921,6 +2023,8 @@ export declare type SDKControlGetUsageResponse = {
                 name: string;
                 pct: number;
             }[];
+
+
         };
         week: {
             request_count: number;
@@ -1956,7 +2060,10 @@ export declare type SDKControlGetUsageResponse = {
                 name: string;
                 pct: number;
             }[];
+
+
         };
+
     } | null;
 };
 
@@ -1970,11 +2077,14 @@ declare type SDKControlInitializeRequest = {
 
 
 
+
+
         tools?: coreTypes.McpServerToolPolicy[];
     }>;
     sdkMcpServerManifests?: Record<string, {
         initializeResult: Record<string, unknown>;
         toolsListResult?: Record<string, unknown>;
+
     }>;
     sdkMcpServerManifestsOrigin?: 'host_per_send';
     jsonSchema?: Record<string, unknown>;
@@ -1998,7 +2108,18 @@ declare type SDKControlInitializeRequest = {
     perTaskStopAffordance?: boolean;
 
 
+
+
+
+
+
+
+
     plugins?: coreTypes.SdkPluginConfig[];
+    mcpServers?: Record<string, coreTypes.McpServerConfigForProcessTransport>;
+
+
+
 
 
 
@@ -2019,21 +2140,29 @@ export declare type SDKControlInitializeResponse = {
 
 
 
+
     hooks_applied?: boolean;
     hook_on_failure_supported?: boolean;
+
 
 
     plugins_applied?: boolean;
 
 
 
+
+    mcp_servers_applied?: boolean;
+
+
     sdk_mcp_manifests_parked?: Record<string, 'parked' | 'already_connected' | 'protocol_version_mismatch' | 'malformed' | 'not_honoured'>;
+
 
 
 
     claude_code_version?: string;
     fast_mode_state?: coreTypes.FastModeState;
     fast_mode_disabled_reason?: coreTypes.FastModeDisabledReason;
+
 
 
 
@@ -2059,10 +2188,12 @@ declare type SDKControlInterruptRequest = {
 
 
 
+
 };
 
 export declare type SDKControlInterruptResponse = {
     still_queued: string[];
+
 
 
 
@@ -2085,6 +2216,7 @@ declare type SDKControlMcpCallRequest = {
     subtype: 'mcp_call';
     tool: string;
     arguments?: Record<string, unknown>;
+    soft_error_result?: boolean;
     expires_at?: string;
     timeout_ms?: number;
 
@@ -2135,11 +2267,17 @@ declare type SDKControlMcpSetServersRequest = {
 
 
 
+
 };
 
 declare type SDKControlMcpStatusRequest = {
     subtype: 'mcp_status';
     liveReply?: boolean;
+};
+
+declare type SDKControlMcpStatusResponse = {
+    mcpServers: coreTypes.McpServerStatus[];
+
 };
 
 declare type SDKControlMcpToggleRequest = {
@@ -2163,8 +2301,22 @@ declare type SDKControlPermissionRequest = {
 
 
 
+
+
+
+
+
+
     classifier_approvable?: boolean;
+
+
+
+
+
+
     suppress_always_allow_rule?: boolean;
+
+
     default_to_no?: boolean;
     matched_ask_rule?: {
         source: string;
@@ -2191,6 +2343,7 @@ export declare type SDKControlPermissionRulesState = {
     originalCwd: string;
     managedOnly: boolean;
 
+
     errors?: coreTypes.SDKSettingsParseError[];
     withheld?: boolean;
 };
@@ -2204,6 +2357,7 @@ declare type SDKControlReadFileRequest = {
 
 
 
+
 };
 
 export declare type SDKControlReadFileResponse = {
@@ -2212,6 +2366,9 @@ export declare type SDKControlReadFileResponse = {
     truncated?: boolean;
     encoding?: 'base64';
     lossy?: boolean;
+
+
+
 
 
 
@@ -2285,6 +2442,8 @@ export declare type SDKControlRequest = {
     request: SDKControlRequestInner;
 
 
+
+
 };
 
 declare type SDKControlRequestInner = SDKControlInterruptRequest | SDKControlPermissionRequest | SDKControlInitializeRequest | SDKControlSetPermissionModeRequest | SDKControlSetModelRequest | SDKControlSetMaxThinkingTokensRequest | SDKControlRenameSessionRequest | SDKControlSetColorRequest | SDKControlMcpStatusRequest | SDKControlGetContextUsageRequest | SDKControlGetSessionCostRequest | SDKControlListModelsRequest | SDKControlGetUsageRequest | SDKControlGetBinaryVersionRequest | SDKControlMcpCallRequest | SDKControlFileSuggestionsRequest | SDKHookCallbackRequest | SDKControlMcpMessageRequest | SDKControlRewindFilesRequest | SDKControlCancelAsyncMessageRequest | SDKControlReadFileRequest | SDKControlSeedReadStateRequest | SDKControlMcpSetServersRequest | SDKControlRegisterRepoRootRequest | SDKControlReloadPluginsRequest | SDKControlReloadSkillsRequest | SDKControlReloadOutputStylesRequest | SDKControlMcpReconnectRequest | SDKControlMcpToggleRequest | SDKControlSetHasSubscribersRequest | SDKControlStopTaskRequest | SDKControlBackgroundTasksRequest | SDKControlGetTaskOutputRequest | SDKControlApplyFlagSettingsRequest | SDKControlGetSettingsRequest | SDKControlGetHooksListingRequest | SDKControlUpdateSettingsRequest | SDKControlElicitationRequest | SDKControlRequestUserDialogRequest | SDKControlListPermissionRulesRequest | SDKControlMcpReadResourceRequest;
@@ -2300,6 +2459,7 @@ export declare type SDKControlRequestProgressMessage = {
     error_status?: number | null;
     uuid: UUID;
     session_id: string;
+
 };
 
 declare type SDKControlRequestUserDialogRequest = {
@@ -2357,6 +2517,11 @@ declare type SDKControlSetPermissionModeRequest = {
     mode: coreTypes.PermissionMode;
 
 
+
+};
+
+export declare type SDKControlSetPermissionModeResponse = {
+    mode?: coreTypes.PermissionMode;
 };
 
 declare type SDKControlStopTaskRequest = {
@@ -2375,8 +2540,10 @@ export declare type SDKConversationResetMessage = {
     new_conversation_id: UUID;
     uuid: UUID;
     session_id: string;
+
     trigger?: 'clear' | 'plan_mode_exit' | 'fresh_session' | 'onboarding';
     user_message_uuid?: string;
+
     timestamp?: string;
 };
 
@@ -2393,6 +2560,7 @@ export declare type SDKElicitationCompleteMessage = {
     elicitation_id: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKFilesPersistedEvent = {
@@ -2409,6 +2577,7 @@ export declare type SDKFilesPersistedEvent = {
     processed_at: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 declare type SDKHookCallbackMatcher = {
@@ -2416,6 +2585,10 @@ declare type SDKHookCallbackMatcher = {
     hookCallbackIds: string[];
     timeout?: number;
     onFailure?: 'continue' | 'block';
+
+
+
+
 };
 
 declare type SDKHookCallbackRequest = {
@@ -2436,8 +2609,10 @@ export declare type SDKHookProgressMessage = {
     stdout: string;
     stderr: string;
     output: string;
+
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKHookResponseMessage = {
@@ -2453,6 +2628,7 @@ export declare type SDKHookResponseMessage = {
     outcome: 'success' | 'error' | 'cancelled';
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKHookStartedMessage = {
@@ -2461,8 +2637,12 @@ export declare type SDKHookStartedMessage = {
     hook_id: string;
     hook_name: string;
     hook_event: string;
+
+
+
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKInformationalMessage = {
@@ -2476,8 +2656,13 @@ export declare type SDKInformationalMessage = {
 
 
 
+
+
+
+
     uuid: UUID;
     session_id: string;
+
 };
 
 declare type SDKKeepAliveMessage = {
@@ -2490,6 +2675,7 @@ export declare type SDKLocalCommandOutputMessage = {
     content: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKMcpResourceLink = {
@@ -2522,6 +2708,7 @@ export declare type SDKMemoryRecallMessage = {
     }[];
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKMessage = SDKAssistantMessage | SDKUserMessage | SDKUserMessageReplay | SDKResultMessage | SDKSystemMessage | SDKPartialAssistantMessage | SDKCompactBoundaryMessage | SDKStatusMessage | SDKAPIRetryMessage | SDKControlRequestProgressMessage | SDKModelRefusalFallbackMessage | SDKModelRefusalNoFallbackMessage | SDKLocalCommandOutputMessage | SDKHookStartedMessage | SDKHookProgressMessage | SDKHookResponseMessage | SDKPluginInstallMessage | SDKToolProgressMessage | SDKAuthStatusMessage | SDKTaskNotificationMessage | SDKTaskStartedMessage | SDKTaskUpdatedMessage | SDKTaskProgressMessage | SDKBackgroundTasksChangedMessage | SDKThinkingTokensMessage | SDKSessionStateChangedMessage | SDKWorkerShuttingDownMessage | SDKCommandsChangedMessage | SDKNotificationMessage | SDKFilesPersistedEvent | SDKToolUseSummaryMessage | SDKMemoryRecallMessage | SDKRateLimitEvent | SDKElicitationCompleteMessage | SDKPermissionDeniedMessage | SDKPromptSuggestionMessage | SDKMirrorErrorMessage | SDKInformationalMessage | SDKConversationResetMessage | SDKSessionWritesLostMessage;
@@ -2546,12 +2733,16 @@ export declare type SDKMessageOrigin = {
 
 
 
+
 } | {
     kind: 'task-notification';
-    subkind?: 'scheduled-trigger' | 'peer-send-message' | 'projects-relay' | 'session-inbox';
+    subkind?: 'scheduled-trigger' | 'peer-send-message' | 'projects-relay' | 'session-inbox' | 'external-event';
     fireReason?: string;
 
     runId?: string;
+
+
+
 
 } | {
     kind: 'coordinator';
@@ -2578,6 +2769,7 @@ export declare type SDKMirrorErrorMessage = {
     };
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKModelRefusalFallbackMessage = {
@@ -2593,11 +2785,13 @@ export declare type SDKModelRefusalFallbackMessage = {
 
     api_refusal_explanation?: string | null;
 
+
     retracted_message_uuids?: string[];
     refused_user_message_uuid?: string | null;
     content: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKModelRefusalNoFallbackMessage = {
@@ -2611,6 +2805,7 @@ export declare type SDKModelRefusalNoFallbackMessage = {
     content: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKNotificationMessage = {
@@ -2621,8 +2816,10 @@ export declare type SDKNotificationMessage = {
     priority: 'low' | 'medium' | 'high' | 'immediate';
     color?: string;
     timeout_ms?: number;
+
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKPartialAssistantMessage = {
@@ -2646,6 +2843,7 @@ export declare type SDKPermissionDenial = {
     tool_name: string;
     tool_use_id: string;
     tool_input: Record<string, unknown>;
+    auto_mode_unchecked?: 'no_check_in_session' | 'no_verdict';
 };
 
 export declare type SDKPermissionDeniedMessage = {
@@ -2660,6 +2858,7 @@ export declare type SDKPermissionDeniedMessage = {
     message: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKPermissionRuleDescription = {
@@ -2686,6 +2885,7 @@ export declare type SdkPluginConfig = {
     type: 'local';
     path: string;
     skipMcpDiscovery?: boolean;
+
 };
 
 export declare type SDKPluginInstallMessage = {
@@ -2696,6 +2896,7 @@ export declare type SDKPluginInstallMessage = {
     error?: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKPromptSuggestionMessage = {
@@ -2703,6 +2904,7 @@ export declare type SDKPromptSuggestionMessage = {
     suggestion: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKRateLimitEvent = {
@@ -2710,6 +2912,7 @@ export declare type SDKRateLimitEvent = {
     rate_limit_info: SDKRateLimitInfo;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKRateLimitInfo = {
@@ -2730,6 +2933,7 @@ export declare type SDKRateLimitInfo = {
 
 
     limitScope?: 'service' | 'channel' | 'group_pool';
+
     errorCode?: 'credits_required';
     canUserPurchaseCredits?: boolean;
     hasChargeableSavedPaymentMethod?: boolean;
@@ -2756,6 +2960,10 @@ export declare type SDKResultError = {
     errors: string[];
 
     startup_failure_reason?: SDKStartupFailureReason;
+
+
+
+
     invalid_config_file?: {
         path: string;
         is_global: boolean;
@@ -2768,7 +2976,10 @@ export declare type SDKResultError = {
 
 
 
+
     terminal_reason?: TerminalReason;
+
+
 
 
 
@@ -2780,6 +2991,7 @@ export declare type SDKResultError = {
     origin?: SDKMessageOrigin;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKResultMessage = SDKResultSuccess | SDKResultError;
@@ -2827,6 +3039,7 @@ export declare type SDKResultSuccess = {
 
 
 
+
     user_message_uuid?: string;
     user_message_uuids?: string[];
     resume_reason?: string;
@@ -2836,6 +3049,7 @@ export declare type SDKResultSuccess = {
 
 
     first_content_frame_ms?: number;
+
     first_stream_post_ms?: number;
     first_stream_post_ack_ms?: number;
     first_stream_post_queue_wait_ms?: number;
@@ -2862,6 +3076,7 @@ export declare type SDKResultSuccess = {
 
 
     is_error: boolean;
+
     api_error_status?: number | null;
 
 
@@ -2884,6 +3099,8 @@ export declare type SDKResultSuccess = {
 
 
 
+
+
     result_index?: number;
     credential_expires_at?: string;
     fast_mode_state?: FastModeState;
@@ -2891,6 +3108,7 @@ export declare type SDKResultSuccess = {
     origin?: SDKMessageOrigin;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKSessionInfo = {
@@ -2913,6 +3131,7 @@ export declare type SDKSessionStateChangedMessage = {
     state: 'idle' | 'running' | 'requires_action';
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKSessionWritesLostMessage = {
@@ -2923,6 +3142,7 @@ export declare type SDKSessionWritesLostMessage = {
     transcript_session_ids?: string[];
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKSettingsParseError = {
@@ -2931,7 +3151,7 @@ export declare type SDKSettingsParseError = {
     message: string;
 };
 
-export declare type SDKStartupFailureReason = 'org_pin_api_key_conflict' | 'provider_not_allowed' | 'org_verify_failed' | 'org_pin_mismatch' | 'managed_settings_invalid' | 'remote_settings_required_unavailable' | 'gateway_signin_required' | 'gateway_access_denied' | 'proxy_invalid' | 'temp_dir_unusable' | 'cwd_unavailable' | 'shell_tool_missing' | 'session_held_by_background' | 'worktree_resume_refused' | 'worktree_unverified' | 'cli_version_too_old' | 'bypass_root' | 'org_config_required_unavailable' | 'org_config_refused' | 'sandbox_required_unavailable' | 'initialize_not_first' | 'config_file_invalid' | 'managed_settings_not_delivered';
+export declare type SDKStartupFailureReason = 'org_pin_api_key_conflict' | 'provider_not_allowed' | 'org_verify_failed' | 'org_pin_mismatch' | 'managed_settings_invalid' | 'remote_settings_required_unavailable' | 'gateway_signin_required' | 'gateway_access_denied' | 'proxy_invalid' | 'temp_dir_unusable' | 'cwd_unavailable' | 'shell_tool_missing' | 'session_held_by_background' | 'worktree_resume_refused' | 'worktree_unverified' | 'cli_version_too_old' | 'bypass_root' | 'org_config_required_unavailable' | 'org_config_refused' | 'sandbox_required_unavailable' | 'initialize_not_first' | 'config_file_invalid' | 'managed_settings_not_delivered' | 'initialize_fields_not_delivered' | 'sideload_flags_disabled' | 'resume_target_not_found' | 'consumer_terms_review_in_terminal' | 'consumer_terms_accept_on_web' | 'org_signin_ended';
 
 export declare type SDKStatus = 'compacting' | 'requesting' | null;
 
@@ -2946,8 +3166,10 @@ export declare type SDKStatusMessage = {
 
 
 
+
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKSystemMessage = {
@@ -2971,6 +3193,7 @@ export declare type SDKSystemMessage = {
     terminal_slash_commands?: string[];
     output_style: string;
     skills: string[];
+
     plugins: {
         name: string;
         path: string;
@@ -3013,8 +3236,15 @@ export declare type SDKSystemMessage = {
 
 
 
+
+
+
+
+
+
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKTaskNotificationMessage = {
@@ -3024,15 +3254,24 @@ export declare type SDKTaskNotificationMessage = {
     run_id?: string;
     tool_use_id?: string;
     status: 'completed' | 'failed' | 'stopped';
-    reason?: 'worker_restart';
+    reason?: 'worker_restart' | 'unfinished_at_resume';
+    task_type?: string;
     output_file: string;
     summary: string;
+
+
+
+
     usage?: {
         total_tokens: number;
         tool_uses: number;
         duration_ms: number;
     };
+    duration_ms?: number;
     resource_links?: SDKMcpResourceLink[];
+
+
+
 
 
 
@@ -3042,6 +3281,7 @@ export declare type SDKTaskNotificationMessage = {
     ambient?: boolean;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKTaskProgressMessage = {
@@ -3062,8 +3302,11 @@ export declare type SDKTaskProgressMessage = {
 
 
 
+
+
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKTaskStartedMessage = {
@@ -3085,6 +3328,7 @@ export declare type SDKTaskStartedMessage = {
     ambient?: boolean;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKTaskUpdatedMessage = {
@@ -3099,9 +3343,11 @@ export declare type SDKTaskUpdatedMessage = {
         total_paused_ms?: number;
         error?: string;
         is_backgrounded?: boolean;
+
     };
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SDKThinkingTokensMessage = {
@@ -3123,6 +3369,7 @@ export declare type SDKToolProgressMessage = {
     task_id?: string;
     uuid: UUID;
     session_id: string;
+
     heartbeat?: boolean;
     subagent_type?: string;
     subagent_retry?: {
@@ -3133,6 +3380,7 @@ export declare type SDKToolProgressMessage = {
         error_status: number | null;
         error_category: string;
     };
+    description?: string;
 };
 
 export declare type SDKToolUseSummaryMessage = {
@@ -3141,6 +3389,7 @@ export declare type SDKToolUseSummaryMessage = {
     preceding_tool_use_ids: string[];
     uuid: UUID;
     session_id: string;
+
 
 };
 
@@ -3186,9 +3435,13 @@ export declare type SDKUserMessage = {
     parent_tool_use_id: string | null;
     isSynthetic?: boolean;
     tool_use_result?: unknown;
+
     priority?: 'now' | 'next' | 'later';
 
     origin?: SDKMessageOrigin;
+
+
+
 
 
 
@@ -3223,6 +3476,11 @@ export declare type SDKUserMessage = {
 
 
     client_composed?: true;
+
+
+
+
+
 
 
 
@@ -3259,9 +3517,13 @@ export declare type SDKUserMessageReplay = {
     parent_tool_use_id: string | null;
     isSynthetic?: boolean;
     tool_use_result?: unknown;
+
     priority?: 'now' | 'next' | 'later';
 
     origin?: SDKMessageOrigin;
+
+
+
 
 
 
@@ -3314,10 +3576,17 @@ export declare type SDKUserMessageReplay = {
 
 
 
+
+
+
+
+
     uuid: UUID;
     session_id: string;
     isReplay: true;
+
     file_attachments?: unknown[];
+
 };
 
 export declare type SDKWorkerShuttingDownMessage = {
@@ -3326,6 +3595,7 @@ export declare type SDKWorkerShuttingDownMessage = {
     reason: string;
     uuid: UUID;
     session_id: string;
+
 };
 
 export declare type SessionCronSummary = {
@@ -3465,11 +3735,13 @@ export declare interface Settings {
         blockWritesOutsideWorkingDirectories?: boolean;
         blockReadsExemptPaths?: string[];
         workingDirectoriesAsGiven?: string[];
+        workingDirectoriesExclude?: string[];
         disableAutoMode?: 'disable';
         denyInsteadOfPrompting?: boolean;
         additionalDirectories?: string[];
         [k: string]: unknown;
     };
+
     model?: string;
     fallbackModel?: string[];
     availableModels?: string[];
@@ -3495,10 +3767,22 @@ export declare interface Settings {
                 input: number;
                 output: number;
                 cacheRead: number;
-                cacheWrite: number;
+                cacheWrite5m?: number;
+                cacheWrite1h?: number;
+                cacheWrite?: number;
+                longPrompt?: {
+                    input: number;
+                    output: number;
+                    cacheRead: number;
+                    abovePromptTokens: number;
+                    cacheWrite5m: number;
+                    cacheWrite1h: number;
+                };
             };
         };
     };
+
+
     enableAllProjectMcpServers?: boolean;
     enabledMcpjsonServers?: string[];
     disabledMcpjsonServers?: string[];
@@ -3537,6 +3821,7 @@ export declare interface Settings {
                 once?: boolean;
                 async?: boolean;
                 asyncRewake?: boolean;
+
 
 
 
@@ -3579,6 +3864,7 @@ export declare interface Settings {
                 };
                 if?: string;
                 timeout?: number;
+                onFailure?: 'continue' | 'block';
                 statusMessage?: string;
                 once?: boolean;
             })[];
@@ -3613,6 +3899,8 @@ export declare interface Settings {
     httpHookAllowedEnvVars?: string[];
     allowManagedPermissionRulesOnly?: boolean;
     allowManagedMcpServersOnly?: boolean;
+
+    desktopMcpServersListScope?: string;
     allowAllClaudeAiMcps?: boolean;
     allowClaudeInChromeWithManagedMcp?: boolean;
     strictPluginOnlyCustomization?: boolean | ('skills' | 'agents' | 'hooks' | 'mcp')[];
@@ -4152,6 +4440,7 @@ export declare interface Settings {
     parentSettingsBehavior?: 'first-wins' | 'merge';
     managedSourcesBehavior?: 'first-wins' | 'merge';
     forceLoginOrgUUID?: string | string[];
+    allowNestedModelAccessUnderForceLogin?: boolean;
     allowedProviders?: ('anthropic' | 'customEndpoint' | 'bedrock' | 'vertex' | 'foundry' | 'anthropicAws' | 'mantle' | 'gateway')[];
     forceRemoteSettingsRefresh?: boolean;
     otelHeadersHelper?: string;
@@ -4220,6 +4509,7 @@ export declare interface Settings {
                 sigv4a?: 'deny' | 'passthrough';
             };
         };
+
         ignoreViolations?: {
             [k: string]: string[];
         };
@@ -4228,6 +4518,7 @@ export declare interface Settings {
         enableWeakerNetworkIsolation?: boolean;
         allowAppleEvents?: boolean;
         excludedCommands?: string[];
+
         ripgrep?: {
             command: string;
             args?: string[];
@@ -4312,6 +4603,7 @@ export declare interface Settings {
     minimumVersion?: string;
     requiredMinimumVersion?: string;
     requiredMaximumVersion?: string;
+    downloadsMirrorUrl?: string;
     plansDirectory?: string;
     tui?: 'default' | 'fullscreen';
     voice?: {
@@ -4362,6 +4654,8 @@ export declare interface Settings {
     autoCompactEnabled?: boolean;
     precomputeCompactionEnabled?: boolean;
 
+
+
     idleCompaction?: boolean;
     switchModelsOnFlag?: boolean;
     autoContinueAtUsageLimit?: boolean;
@@ -4378,6 +4672,7 @@ export declare interface Settings {
     isolatePeerMachines?: boolean;
     daemonColdStart?: 'transient' | 'ask';
     crossSessionInbound?: 'accept' | 'hold' | 'refuse';
+
     autoUploadSessions?: boolean;
     inputNeededNotifEnabled?: boolean;
     agentPushNotifEnabled?: boolean;
@@ -4411,9 +4706,12 @@ export declare type SetupHookSpecificOutput = {
 export declare type SlashCommand = {
     name: string;
     description: string;
+
+
     argumentHint: string;
     aliases?: string[];
     builtin?: boolean;
+
 
 };
 
@@ -4429,6 +4727,8 @@ export declare interface SpareProcess extends AsyncDisposable {
         sdkMcpSettled: boolean;
     }>;
     readonly exited: Promise<void>;
+
+
     close(): void;
 }
 
@@ -4525,7 +4825,7 @@ export declare type SyncHookJSONOutput = {
     reason?: string;
 
 
-    hookSpecificOutput?: PreToolUseHookSpecificOutput | UserPromptSubmitHookSpecificOutput | UserPromptExpansionHookSpecificOutput | SessionStartHookSpecificOutput | SetupHookSpecificOutput | PreModelSwitchHookSpecificOutput | PostModelSwitchHookSpecificOutput | SubagentStartHookSpecificOutput | PostToolUseHookSpecificOutput | PostToolUseFailureHookSpecificOutput | PostToolBatchHookSpecificOutput | StopHookSpecificOutput | SubagentStopHookSpecificOutput | PermissionDeniedHookSpecificOutput | NotificationHookSpecificOutput | PermissionRequestHookSpecificOutput | ElicitationHookSpecificOutput | ElicitationResultHookSpecificOutput | CwdChangedHookSpecificOutput | FileChangedHookSpecificOutput | WorktreeCreateHookSpecificOutput | MessageDisplayHookSpecificOutput;
+    hookSpecificOutput?: PreToolUseHookSpecificOutput | UserPromptSubmitHookSpecificOutput | UserPromptExpansionHookSpecificOutput | SessionStartHookSpecificOutput | SetupHookSpecificOutput | PreModelSwitchHookSpecificOutput | PostModelSwitchHookSpecificOutput | SubagentStartHookSpecificOutput | PostToolUseHookSpecificOutput | PostToolUseFailureHookSpecificOutput | PostToolBatchHookSpecificOutput | StopHookSpecificOutput | SubagentStopHookSpecificOutput | PermissionDeniedHookSpecificOutput | NotificationHookSpecificOutput | PermissionRequestHookSpecificOutput | ElicitationHookSpecificOutput | ElicitationResultHookSpecificOutput | CwdChangedHookSpecificOutput | FileChangedHookSpecificOutput | WorktreeCreateHookSpecificOutput | MessageDisplayHookSpecificOutput | PreSkillShellCommandHookSpecificOutput;
 };
 
 export declare const SYSTEM_PROMPT_DYNAMIC_BOUNDARY = "__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__";

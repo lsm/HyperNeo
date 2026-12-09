@@ -149,6 +149,11 @@ For journeys that exercise unrelated behavior on historical work, the
 approval. These are setup only. Use `journeys/new-work-source.md` to verify the
 actual Neo MCP and human RPC approval path.
 
+For synthetic todo drafts, `withTodoOperationWork(name, input)` in
+`packages/daemon/tests/unit/helpers/todo-work.ts` supplies a work kind and
+estimate while retaining the caller's named facts. Pass the original input
+when exercising work kind or estimate admission itself.
+
 ## In-process RPC proofs
 
 On macOS, run `bash .claude/skills/verify/resource-check.sh` before every heavy
@@ -457,18 +462,9 @@ These helpers preserve CLI tool results and report simulated Desktop transport
 separately from actual OS enforcement. Never disable the sandbox for these proofs.
 
 
-Worker runtime cleanup uses its own OS write boundary: `sandbox-exec` on macOS,
-and `/usr/bin/bwrap` (the bubblewrap package) on Linux. The daemon test jobs
-install bubblewrap because cleanup enforcement stays enabled even when a model
-transport fixture disables the SDK sandbox. Missing cleanup enforcement must
-fail closed with runtime retained and no new archived status. Windows does not
-apply POSIX permission repair; native Windows cleanup isolation is unverified.
-
-Ubuntu runners must also permit the user-namespace UID mapping used by bubblewrap.
-The workflow configures that permission on its disposable CI VMs and runs a
-bubblewrap startup probe before testing. Local Ubuntu verification requires a
-host policy allowing those namespaces; this journey changes no local host policy.
-The cleanup OS boundary stays enabled during these tests.
+Worker resource cleanup removes only empty work folders. The
+[archive preservation journey](journeys/worker-work-folders.md) checks actual
+archive and deletion with synthetic checkouts and runtimes.
 
 For opt-in speech separate from publications, follow [spoken replies](journeys/spoken-replies.md).
 

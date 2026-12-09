@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
@@ -91,7 +92,7 @@ try {
   await app.db.createSession({ ...createTestSession(anchorId), title: 'Discussion context project', workspacePath: join(run, 'workspace'), config: { ...createTestSession(anchorId).config, queryMode: 'manual' } });
   const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: root.sessionId, role: 'neo' }));
   const call = async (name: string, input: unknown = {}) => {
-    const reply = await handler({ name, input }); const value = JSON.parse(reply.content[0].text);
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) }); const value = JSON.parse(reply.content[0].text);
     receipts.push({ name, input, value }); assert(!reply.isError, JSON.stringify(value)); return value;
   };
   const adapters = await call('work.adapters');
@@ -100,12 +101,12 @@ try {
   const place = found.places.find((group: { place: { folder?: string } }) => group.place.folder === join(run, 'workspace'))?.place;
   assert(place, JSON.stringify(found));
   seedHistoricalAsk(new NeoAskTodoRepository(app.db.getDatabase()), root.sessionId, { title: 'Fictional seed library positioning', sourcePlan: null, request: humanWords });
-  const opened = await call('neo.ask.propose', { title: 'Fictional seed library positioning', sourcePlan: null, request: humanWords });
+  const opened = await call('neo.matter.propose', { title: 'Fictional seed library positioning', sourcePlan: null, request: humanWords });
   assert(opened.ok, JSON.stringify(opened));
-  const added = await call('neo.todo.add', { plan: false, after: [], askId: opened.ask.id, title: 'Focused positioning discussion', doneWhen: 'Prepared options discussed with the human', instruction: seed, target: { verb: 'start', adapter: 'hyperneo', place } });
+  const added = await call('neo.todo.add', { plan: false, after: [], askId: opened.matter.id, title: 'Focused positioning discussion', doneWhen: 'Prepared options discussed with the human', instruction: seed, target: { verb: 'start', adapter: 'hyperneo', place } });
   assert(added.ok && added.todo.state === 'doing', JSON.stringify(added));
   const snapshot = await call('neo.snapshot');
-  const entry = snapshot.todoAsks.find((entry: { ask: { id: string } }) => entry.ask.id === opened.ask.id);
+  const entry = snapshot.todoAsks.find((entry: { ask: { id: string } }) => entry.ask.id === opened.matter.id);
   assert.equal(entry.questions.length, 0);
   const worker = entry.todos.find((todo: { id: string }) => todo.id === added.todo.id).worker;
   assert(worker?.id && worker.id !== anchorId && worker.id !== root.sessionId);
@@ -119,14 +120,14 @@ try {
     await new Promise((done) => setTimeout(done, 100));
   } while (Date.now() < deadline);
   assert.equal(status.value?.lastReply, report);
-  const question = await call('neo.question.ask', { askId: opened.ask.id, kind: 'reply', text: '**Prepared for discussion**\n\n- Three positioning options and trade-offs.\n- Questions to choose the direction.\n\nOpen the session to discuss directly.', sourceSession: { adapter: worker.adapter, id: worker.id } });
+  const question = await call('neo.question.ask', { askId: opened.matter.id, kind: 'reply', text: '**Prepared for discussion**\n\n- Three positioning options and trade-offs.\n- Questions to choose the direction.\n\nOpen the session to discuss directly.', sourceSession: { adapter: worker.adapter, id: worker.id } });
   assert(question.ok, JSON.stringify(question));
   const final = await call('neo.snapshot');
-  const card = final.todoAsks.find((entry: { ask: { id: string } }) => entry.ask.id === opened.ask.id);
+  const card = final.todoAsks.find((entry: { ask: { id: string } }) => entry.ask.id === opened.matter.id);
   assert.equal(card.questions.length, 1);
   assert.equal(card.questions[0].sourceSession.id, worker.id);
   assert.equal(card.questions[0].sourceSession.link, `/session/${worker.id}`);
-  const saved = { status: 'daemon-pass-web-pending', sourceCommit: (await import('node:child_process')).execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), root: root.sessionId, askId: opened.ask.id, todoId: added.todo.id, worker, question, card, humanWords, docs, decisions, seed, report, noReadyCardOnStart: true, receipts, modelRequests, limits: 'Scripted routing and loopback model prove prompt delivery and existing flows, not spontaneous model judgment or native Desktop behavior.' };
+  const saved = { status: 'daemon-pass-web-pending', sourceCommit: (await import('node:child_process')).execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), root: root.sessionId, askId: opened.matter.id, todoId: added.todo.id, worker, question, card, humanWords, docs, decisions, seed, report, noReadyCardOnStart: true, receipts, modelRequests, limits: 'Scripted routing and loopback model prove prompt delivery and existing flows, not spontaneous model judgment or native Desktop behavior.' };
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(saved, null, 2));
   const browser = Bun.spawn([process.env.VERIFY_NODE ?? 'node', '.claude/skills/verify/focused-discussion-web.mjs', String(web.port), run], { env: process.env, stdout: 'inherit', stderr: 'inherit' });
   assert.equal(await browser.exited, 0);

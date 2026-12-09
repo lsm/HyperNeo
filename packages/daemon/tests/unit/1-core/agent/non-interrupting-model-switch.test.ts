@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { vi } from 'vitest';
 import { createTestSession } from '../../../helpers/database.ts';
 import { AgentSession } from '../../../../src/lib/agent/agent-session.ts';
@@ -9,6 +12,7 @@ import {
   gateSwitchPair,
   gateSwitchTurn,
 } from '../../../../src/lib/agent/model-switch-handler.ts';
+import { getSDKSessionFilePath } from '../../../../src/lib/sdk-session-file-manager.ts';
 
 const models = vi.hoisted(() => ({ valid: vi.fn(async () => true) }));
 vi.mock('../../../../src/lib/model-service.ts', async (original) => ({
@@ -146,18 +150,36 @@ describe('non-interrupting model switch admission', () => {
 
   test('an inactive guarded switch still uses native persistence and context tracking', async () => {
     const { ctx, handler } = fixture();
-    const cleanup = vi.spyOn(
-      handler as unknown as { stripThinkingBlocksIfNeeded(): void },
-      'stripThinkingBlocksIfNeeded'
-    );
-    ctx.internalEventBus.publish.mockImplementationOnce(async () => {
-      expect(cleanup).toHaveBeenCalledTimes(1);
-      ctx.queryObject = {};
-    });
-    expect(await handler.switchModel('new-model', 'anthropic', true)).toEqual({
-      success: true,
-      model: 'new-model',
-    });
+    ctx.session.config.provider = 'glm';
+    const root = mkdtempSync(join(tmpdir(), 'guarded-model-switch-'));
+    const previous = process.env.TEST_SDK_SESSION_DIR;
+    process.env.TEST_SDK_SESSION_DIR = root;
+    try {
+      const path = getSDKSessionFilePath(ctx.session.workspacePath ?? process.cwd(), 'saved-sdk');
+      const entry = {
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'mcp_tool_use', id: 'mcpu_1', name: 'lookup', input: {} }],
+        },
+      };
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, `${JSON.stringify(entry)}\n`);
+      ctx.internalEventBus.publish.mockImplementationOnce(async () => {
+        expect(JSON.parse(readFileSync(path, 'utf8')).message.content).toEqual([
+          { type: 'text', text: '[MCP tool call: lookup]' },
+        ]);
+        ctx.queryObject = {};
+      });
+      expect(await handler.switchModel('new-model', 'anthropic', true)).toEqual({
+        success: true,
+        model: 'new-model',
+      });
+    } finally {
+      if (previous === undefined) delete process.env.TEST_SDK_SESSION_DIR;
+      else process.env.TEST_SDK_SESSION_DIR = previous;
+      rmSync(root, { recursive: true, force: true });
+    }
     expect(ctx.db.updateSession).toHaveBeenCalledTimes(1);
     expect(ctx.session.config.model).toBe('new-model');
     expect(ctx.contextTracker.setModel).toHaveBeenCalledWith('new-model');

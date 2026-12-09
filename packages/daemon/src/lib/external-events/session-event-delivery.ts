@@ -6,6 +6,7 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { submitSessionEvent } from '../../storage/repositories/session-event-submission.ts';
 import type { MailboxDeliveryMode } from '../mailbox/entry.ts';
 import { crashHandler, type MailboxHandoffOutcome } from '../mailbox/handoff.ts';
+import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 import { buildImmediateEventMessageUuid } from './event-delivery-rules.ts';
 import { externalEventTopicSuffix } from './event-tiers.ts';
 import type { ExternalEventPublishedPayload } from './external-event-service.ts';
@@ -26,6 +27,19 @@ export interface SessionEventDelivery {
   messageUuid: string;
   text: string;
   mode: MailboxDeliveryMode;
+}
+
+export function neoExternalEventAttention(
+  { sessionId, messageUuid, text }: SessionEventDelivery,
+  since: number
+): NeoAttentionEvent {
+  return {
+    kind: 'external.event',
+    subject: { type: 'external-event', id: messageUuid },
+    since,
+    legacyDelivery: { sessionId, messageUuid },
+    facts: { text },
+  };
 }
 
 export interface SessionEventDeliveryDeps {
@@ -107,10 +121,7 @@ export function planSessionEventDeliveries(
   };
 }
 
-export async function mailSessionEvent(
-  jobQueue: JobQueueRepository,
-  delivery: SessionEventDelivery
-): Promise<MailboxHandoffOutcome> {
+export function sessionEventSubmission(delivery: SessionEventDelivery) {
   const args = {
     to: { kind: 'session' as const, sessionId: delivery.sessionId },
     origin: SESSION_EVENT_ORIGIN,
@@ -128,12 +139,19 @@ export async function mailSessionEvent(
     createHash('sha256').update(canonicalJson(value)).digest('hex');
   const key = digest([SESSION_EVENT_ORIGIN, args.to, delivery.messageUuid]);
   const fingerprint = digest([args.to, args.origin, args.messageUuid, args.message]);
+  return { key, fingerprint, entryArgs: args };
+}
+
+export async function mailSessionEvent(
+  jobQueue: JobQueueRepository,
+  delivery: SessionEventDelivery
+): Promise<MailboxHandoffOutcome> {
   try {
-    return await gatewayFor(jobQueue.db).call(submitSessionEvent, 'submit', {
-      key,
-      fingerprint,
-      entryArgs: args,
-    });
+    return await gatewayFor(jobQueue.db).call(
+      submitSessionEvent,
+      'submit',
+      sessionEventSubmission(delivery)
+    );
   } catch (error) {
     return crashHandler(error);
   }

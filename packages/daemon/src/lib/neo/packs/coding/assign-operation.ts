@@ -1,4 +1,5 @@
 import { CodingReviewHandoff, codingHandoffWrites } from './review-merge-hold-worker.ts';
+import { sameEffort } from '@hyperneo/shared/thinking';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { workStartedSessionReads } from '../../../../storage/repositories/work-started-sessions-worker.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
@@ -77,7 +78,7 @@ const repoName = (input: Input) => {
 function admit(input: Input, deps: Deps): Gate<Assignment> {
   const todo = deps.db
     .prepare(
-      `SELECT t.state FROM neo_todos t JOIN neo_asks a ON a.id=t.ask_id WHERE t.id=? AND a.status='open'`
+      `SELECT t.state FROM neo_todos t JOIN neo_matters a ON a.id=t.matter_id WHERE t.id=? AND a.status='open'`
     )
     .get(input.todoId) as { state: string } | undefined;
   const write = new NeoTodoSessionRepository(deps.db).readCard(input.todoId)?.ref;
@@ -185,7 +186,7 @@ export function createCodingAssignmentOperation(deps: Deps) {
         !!previous &&
           target.adapter === previous.adapter &&
           target.model === previous.model &&
-          target.effort === previous.effort
+          sameEffort(target.effort, previous.effort, target.adapter)
       );
     const candidates = input.candidates
       .filter((target) => !target.place?.daemon)

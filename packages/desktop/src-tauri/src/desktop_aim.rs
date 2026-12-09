@@ -131,8 +131,9 @@ pub(super) fn uncovered(listing: &Value, window: u64, frame: Frame, pixels: &[(f
     })
 }
 
-/// Whether other apps' ordinary windows above it cover all of the window, so an app that
-/// stops painting while unseen, such as Firefox, shows a stale frame. Unknown values count as
+/// Whether the window sits on another Space, or other apps' ordinary windows above it cover all
+/// of it, so an app that stops painting while unseen, such as Firefox or Safari, shows a stale
+/// or blank frame. Unknown values count as
 /// visible, so HyperNeo never raises a window on a guess.
 pub(super) fn hidden(listing: &Value, window: u64) -> bool {
     let rect = |listed: &Value| {
@@ -149,6 +150,9 @@ pub(super) fn hidden(listing: &Value, window: u64) -> bool {
     else {
         return false;
     };
+    if target["on_current_space"] == false {
+        return true;
+    }
     let (Some(area), Some(z)) = (rect(target), target["z_index"].as_i64()) else {
         return false;
     };
@@ -559,6 +563,19 @@ mod tests {
             below[key] = value;
             assert!(!hidden(&listing(json!([below])), 7), "{key}");
         }
+    }
+
+    #[test]
+    fn a_window_on_another_space_is_hidden() {
+        let listing = |on_current_space: Value| {
+            json!({"structuredContent": {"windows": [{"window_id": 7, "pid": 42, "layer": 0,
+                "z_index": 9, "is_on_screen": false, "on_current_space": on_current_space,
+                "bounds": {"x": 100, "y": 50, "width": 800, "height": 600}}]}})
+        };
+        assert!(hidden(&listing(json!(false)), 7));
+        assert!(!hidden(&listing(json!(true)), 7));
+        assert!(!hidden(&listing(Value::Null), 7));
+        assert!(!hidden(&listing(json!(false)), 8));
     }
 
     #[test]

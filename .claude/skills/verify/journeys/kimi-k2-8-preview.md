@@ -21,7 +21,7 @@ region, and that path must keep K2.7's fixed 16k thinking budget with no effort
 level. The provider and builder suites cover that split, since this proof runs
 against the Kimi Code endpoint.
 
-Create a session on `kimi-for-coding` with thinking level `think24k` (new
+Create a session on `kimi-for-coding` with thinking level `high` (new
 sessions must name one) and send one message. The daemon must map it to the
 model's `high` effort with adaptive thinking, and
 the first real turn that reaches the mock endpoint must carry

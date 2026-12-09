@@ -110,7 +110,7 @@ try {
   const ref = { adapter: 'hyperneo', id };
   await seedSession(id, '  Synthetic\n inbox\u0000 proof\t  ');
   const now = Date.now();
-  const ask = todos.openAsk({
+  const ask = todos.openMatter({
     id: 'synthetic-ask',
     title: 'Synthetic work',
     request: 'Observe worker identity',

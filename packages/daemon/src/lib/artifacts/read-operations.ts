@@ -8,6 +8,7 @@ import {
   type StoredArtifactFile,
 } from '../../storage/repositories/artifact-file-read-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { isLocalUser } from '../operations/caller.ts';
 import { getDataDir } from '../data-dir.ts';
 import {
   ArtifactRefSchema,
@@ -24,7 +25,10 @@ import { ArtifactBundleSchema, artifactBundleLimit, bindArtifactBundle } from '.
 
 const unavailable = () => ({ accepted: false as const, reason: 'unavailable' as const });
 const ListInput = z.strictObject({
-  context: z.strictObject({ kind: z.enum(['todo', 'ask']), id: z.string().min(1).max(200) }),
+  context: z.strictObject({
+    kind: z.enum(['todo', 'ask', 'message']),
+    id: z.string().min(1).max(200),
+  }),
   cursor: ArtifactReadInputSchema.shape.artifactId.optional(),
   limit: z.number().int().min(1).max(50).default(20),
 });
@@ -36,6 +40,7 @@ const rowContext = (row: StoredArtifactFile): ArtifactContext => ({
 });
 
 function authorizesContext(db: Database, context: ArtifactContext, caller: OperationCaller) {
+  if (context.kind === 'message') return isLocalUser(caller);
   const daemonId = new ArtifactFileReadRepository(db).daemonId();
   const binding = daemonId ? loadArtifactOwnershipBinding(db, daemonId, context) : null;
   return !!binding && 'value' in authorizeArtifactCaller(binding, caller);
@@ -226,7 +231,7 @@ export function createArtifactReadOperations(
     defineOperation({
       name: 'artifact.file.read',
       description:
-        'Read at most 256 KiB decoded bytes from a currently authorized registered snapshot ID. Rechecks context authority and whole-file SHA-256 before returning a bounded base64 chunk. Continue at nextOffset until complete; no raw source path or public download endpoint.',
+        'Read at most 256 KiB decoded bytes from a currently authorized registered snapshot ID. Rechecks context authority and verifies whole-file SHA-256. Unchanged uploaded videos can reuse a verified digest. Continue at nextOffset until complete.',
       inputSchema: ArtifactReadInputSchema,
       resultSchema: ArtifactReadResultSchema,
       policy: { safetyClass: 'read' },

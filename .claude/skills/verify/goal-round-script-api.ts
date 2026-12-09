@@ -22,26 +22,41 @@ function nextBlock(body: Body) {
   }
   if (promptAt < 0) return { type: 'text', text: 'Noted.' };
   const prompt = JSON.stringify(messages[promptAt].content);
+  const [, roundId] = /roundId ([0-9a-f-]{36})/.exec(prompt) ?? [];
+  const [, revision] = /Revision: (\d+)/.exec(prompt) ?? [];
+  const unknown = { observed: 'No current reading.', verdict: 'unknown', from: [] };
   if (prompt.includes('Goal: Verify invoice handoff') && prompt.includes('This is round 1.')) {
     if (calledSince(promptAt, 'goal.round.step')) return { type: 'text', text: 'Handed the invoice fixture to the worker.' };
     if (!invoke) return search();
-    const [, roundId] = /roundId ([0-9a-f-]{36})/.exec(prompt) ?? [];
-    const [, revision] = /Revision: (\d+)/.exec(prompt) ?? [];
     return call('goal.round.step', {
-      roundId, revision: Number(revision), note: 'Check the invoice fixture.', summary: 'Waiting for the receipt.',
+      roundId, revision: Number(revision), note: 'Check the invoice fixture.', summary: 'Waiting for the receipt.', measure: unknown,
       steps: [{ title: 'Check the invoice', doneWhen: 'The invoice receipt is recorded', instruction: 'Run the invoice fixture.', plan: false }],
     });
   }
   if (prompt.includes('Goal: Undecided goal')) return { type: 'text', text: 'I am not sure what to do.' };
-  const called = messages.slice(promptAt).some((message) => message.role === 'assistant' && JSON.stringify(message.content).includes('goal.round.ask'));
-  if (called) return { type: 'text', text: 'Asked the human which city comes first.' };
-  if (!invoke)
-    return { type: 'tool_use', id: `toolu_${Date.now()}_search`, name: 'ToolSearch', input: { query: 'select:mcp__hyperneo-operations__invoke', max_results: 1 } };
-  const [, roundId] = /roundId ([0-9a-f-]{36})/.exec(prompt) ?? [];
-  const [, revision] = /Revision: (\d+)/.exec(prompt) ?? [];
+  const invoice = prompt.includes('Goal: Verify invoice handoff');
+  const finishing = invoice && prompt.includes('This is round 3.');
+  const action = finishing ? 'goal.round.complete' : 'goal.round.ask';
+  if (calledSince(promptAt, action))
+    return { type: 'text', text: finishing ? 'Completed the invoice goal.' : 'Asked the human.' };
+  if (!invoke) return search();
+  if (invoice) {
+    const observed = 'Invoice fixture recorded receipt R-42.';
+    const [, settleSeq] = finishing
+      ? /Reading \(met, from \[(\d+)\]\): Invoice fixture/.exec(prompt) ?? []
+      : /#(\d+) Check the invoice \(done\): Invoice fixture/.exec(prompt) ?? [];
+    if (!settleSeq) throw new Error('The round did not receive the sequenced invoice handoff');
+    const [, yesSeq] = /#(\d+) The human answered .*?invoice receipt.*?: yes/.exec(prompt) ?? [];
+    if (finishing && !yesSeq) throw new Error('The round did not receive the sequenced confirmation');
+    return call(action, {
+      roundId, revision: Number(revision), note: 'Receipt recorded.', summary: 'The invoice was paid.',
+      ...(!finishing ? { question: 'Can you confirm the invoice receipt?' } : {}),
+      measure: { observed, verdict: 'met', from: finishing ? [Number(settleSeq), Number(yesSeq)] : [Number(settleSeq)] },
+    });
+  }
   return {
     type: 'tool_use', id: `toolu_${Date.now()}_ask`, name: invoke.name,
-    input: { name: 'goal.round.ask', input: { roundId, revision: Number(revision), note: 'Need the first city.', summary: 'Three users pay; the city is open.', question: 'Which city do we sell in first?' } },
+    input: { name: 'goal.round.ask', input: { roundId, revision: Number(revision), note: 'Need the first city.', summary: 'Three users pay; the city is open.', question: 'Which city do we sell in first?', measure: unknown } },
   };
 }
 

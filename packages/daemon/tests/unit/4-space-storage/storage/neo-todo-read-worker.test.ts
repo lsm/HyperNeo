@@ -18,7 +18,7 @@ test('Neo snapshot facts, check lists and done-page facts come from a reader sna
     createTables(db);
     bindGateway(db, gateway);
     const todos = new NeoAskTodoRepository(db);
-    todos.openAsk({
+    todos.openMatter({
       id: 'a',
       projectId: null,
       sessionId: 'neo',
@@ -36,17 +36,17 @@ test('Neo snapshot facts, check lists and done-page facts come from a reader sna
       );
     const expected = todos.listTodos('a');
     const snapshot = await todos.read('snapshot', undefined, 50);
-    expect(snapshot.asks.map((ask) => ask.id)).toEqual(['a']);
+    expect(snapshot.matters.map((ask) => ask.id)).toEqual(['a']);
     expect(snapshot.unlisted).toBe(0);
     expect(snapshot.facts.todos).toEqual(expected);
     expect(snapshot.facts.questions).toEqual([]);
     expect(await todos.read('listCheckable')).toEqual(todos.listCheckable());
-    expect(await todos.read('listOpenAsks')).toEqual(todos.listOpenAsks());
+    expect(await todos.read('listOpenMatters')).toEqual(todos.listOpenMatters());
     const page = await todos.read('doneTodoFacts', 'a');
-    expect(page.ask?.id).toBe('a');
+    expect(page.matter?.id).toBe('a');
     expect(page.todos).toEqual(expected);
     expect(page.links).toBeInstanceOf(Map);
-    expect((await todos.read('doneTodoFacts', 'missing')).ask).toBeNull();
+    expect((await todos.read('doneTodoFacts', 'missing')).matter).toBeNull();
     const plan = await todos.read('planContext');
     expect(plan.asks.map((ask) => ask.id)).toEqual(['a']);
     expect(plan.todos).toEqual(expected);
@@ -55,7 +55,7 @@ test('Neo snapshot facts, check lists and done-page facts come from a reader sna
       ['b', 'a'],
       ['c', 'b'],
     ]) {
-      todos.openAsk({
+      todos.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -64,7 +64,7 @@ test('Neo snapshot facts, check lists and done-page facts come from a reader sna
         request: '',
         createdAt: 1,
       });
-      db.prepare('UPDATE neo_asks SET parent_id = ? WHERE id = ?').run(parent, id);
+      db.prepare('UPDATE neo_matters SET parent_id = ? WHERE id = ?').run(parent, id);
     }
     const legacy = await todos.read('planContext');
     expect(legacy.asks.map((ask) => ask.id).sort()).toEqual(['a', 'b', 'c']);

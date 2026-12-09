@@ -1,9 +1,5 @@
-import {
-  THINKING_LEVELS,
-  THINKING_OPTIONS,
-  type ModelInfo,
-  type ThinkingLevel,
-} from '@hyperneo/shared';
+import { thinkingRank } from '@hyperneo/shared/thinking';
+import { THINKING_OPTIONS, type ModelInfo, type Thinking } from '@hyperneo/shared';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -37,7 +33,7 @@ export function NeoModelMenu({
   id?: string;
   models: ModelInfo[];
   current?: ModelInfo;
-  level: ThinkingLevel | null;
+  level: Thinking | null;
   showThinking?: boolean;
   thinkingOptions?: typeof THINKING_OPTIONS;
   thinkingNote?: string;
@@ -46,7 +42,7 @@ export function NeoModelMenu({
   working: boolean;
   scope?: { idle: string; working: string };
   onModel: (model: ModelInfo) => void;
-  onThinking: (level: ThinkingLevel) => void;
+  onThinking: (level: Thinking) => void;
   onClose: () => void;
   onReload?: () => void;
   align?: 'left' | 'right' | 'trigger';
@@ -260,15 +256,12 @@ export function NeoModelMenu({
   );
 }
 
-function nearestOptionIndex(
-  level: ThinkingLevel | null,
-  options: { value: ThinkingLevel }[]
-): number {
-  const rank = THINKING_LEVELS.indexOf(level ?? 'off');
+function nearestOptionIndex(level: Thinking | null, options: { value: Thinking }[]): number {
+  const rank = thinkingRank(level);
   let best = 0;
   options.forEach((option, index) => {
-    const distance = Math.abs(THINKING_LEVELS.indexOf(option.value) - rank);
-    if (distance < Math.abs(THINKING_LEVELS.indexOf(options[best].value) - rank)) best = index;
+    const distance = Math.abs(thinkingRank(option.value) - rank);
+    if (distance < Math.abs(thinkingRank(options[best].value) - rank)) best = index;
   });
   return best;
 }
@@ -280,10 +273,10 @@ function ThinkingSlider({
   onThinking,
   compact,
 }: {
-  level: ThinkingLevel | null;
-  options: { value: ThinkingLevel; label: string }[];
+  level: Thinking | null;
+  options: { value: Thinking; label: string }[];
   busy: boolean;
-  onThinking: (level: ThinkingLevel) => void;
+  onThinking: (level: Thinking) => void;
   compact: boolean;
 }) {
   const [preview, setPreview] = useState<number | null>(null);
@@ -292,7 +285,11 @@ function ThinkingSlider({
   const shownLabel = level === null && preview === null ? 'Choose' : options[shown].label;
   const pick = (index: number) => {
     setPreview(null);
-    if (options[index] && options[index].value !== level) onThinking(options[index].value);
+    if (
+      options[index] &&
+      (level === null || thinkingRank(options[index].value) !== thinkingRank(level))
+    )
+      onThinking(options[index].value);
   };
   return (
     <div class={`flex items-center gap-3 ${compact ? '' : 'rounded-xl bg-surface px-3 py-2'}`}>

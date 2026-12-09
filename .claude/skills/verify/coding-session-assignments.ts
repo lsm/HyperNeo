@@ -20,7 +20,7 @@ try {
   await app.spaceRuntimeService.ready(); await app.jobProcessor.stop();
   const db = app.db.getDatabase();
   const todos = new NeoAskTodoRepository(db);
-  todos.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+  todos.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: null, title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
   todos.addTodo('todo', 'ask', { title: 'Slice', doneWhen: 'Done', check: null, instruction: 'Synthetic', named: null }, 1, 'github.com/synthetic/repo');
   const ref = { adapter: 'hyperneo', id: 'reviewer' };
   db.prepare("INSERT INTO pack_facts (todo_id, pack, key, value_json) VALUES (?, 'coding', ?, ?)").run('todo', 'assignment:synthetic:review', JSON.stringify({ ref }));

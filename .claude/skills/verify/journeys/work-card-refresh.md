@@ -3,7 +3,7 @@
 Use shared isolation, build and resource setup in SKILL.md and the synthetic
 Work-card fixture from work-card-summaries.md. Do not use the live daemon.
 
-Open a card while its neo.ask.read response is held. Refresh the full snapshot
+Open a card while its neo.matter.read response is held. Refresh the full snapshot
 several times without changing that ask. There must still be exactly one detail
 read; releasing its response must display the full body. Further equivalent
 snapshot objects must retain that body and must not retry a failed read either.

@@ -13,7 +13,9 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 const run = resolve(process.argv.at(-1)!);
 const phase = process.argv[2];
 assert(
-  ['before', 'after', 'track-ended', 'capture-readiness', 'chunk-pipeline'].includes(phase)
+  ['before', 'after', 'track-ended', 'capture-readiness', 'capture-reload', 'chunk-pipeline', 'live-resume'].includes(
+    phase
+  )
 );
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -84,7 +86,7 @@ const asr = Bun.serve({
       const current = socket.data.current;
       if (typeof message !== 'string') {
         current.bytes += message.byteLength;
-        socket.send(streamFinal('Interim speech', false));
+        if (phase !== 'capture-readiness') socket.send(streamFinal('Interim speech', false));
         return;
       }
       if (JSON.parse(message).type === 'CloseStream') {
@@ -137,7 +139,8 @@ try {
   const conversationId = root.slice(4);
   const publicationId = crypto.randomUUID();
   const at = new Date().toISOString();
-  await app.db.createSession({
+  const sessionIds = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const session = {
     id: root,
     title: 'Synthetic voice send',
     workspacePath: join(run, 'workspace'),
@@ -146,7 +149,17 @@ try {
     status: 'active',
     config: { queryMode: 'manual' },
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0 },
-  });
+  } as const;
+  await app.db.createSession(session);
+  if (['capture-readiness', 'track-ended', 'live-resume'].includes(phase)) {
+    for (const [index, id] of sessionIds.entries())
+      await app.db.createSession({
+        ...session,
+        id,
+        title: 'Synthetic session voice',
+        metadata: { ...session.metadata, inputDraft: index === 2 ? '' : 'Typed first' },
+      });
+  }
   const raw = app.db.getDatabase();
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   raw
@@ -259,11 +272,12 @@ try {
       asr: `http://127.0.0.1:${asr.port}`,
       phase,
       publicationId,
+      sessionIds,
       code: pair.code,
     })
   );
   const browserScript =
-    ['track-ended', 'capture-readiness', 'chunk-pipeline'].includes(phase)
+    ['track-ended', 'capture-readiness', 'capture-reload', 'chunk-pipeline', 'live-resume'].includes(phase)
       ? `voice-${phase}.mjs`
       : 'voice-submit-matrix.mjs';
   const child = spawn('node', [`.claude/skills/verify/${browserScript}`, run], {

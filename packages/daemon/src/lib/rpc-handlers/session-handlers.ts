@@ -1,3 +1,4 @@
+import { canonicalThinkingLevel, requireThinking } from '../thinking-level-write.ts';
 import type {
   CreateSessionRequest,
   GetSessionToolInventoryRequest,
@@ -19,7 +20,7 @@ import {
   composeDraftWhole,
   generateUUID,
   matchesDraftOrComposition,
-  normalizeThinkingLevel,
+  readThinkingLevel,
 } from '@hyperneo/shared';
 import { isSDKUserMessage } from '@hyperneo/shared/sdk/type-guards';
 import { sessionListReads } from '../../storage/repositories/session-list-read.ts';
@@ -366,7 +367,10 @@ export function setupSessionHandlers(
       sessionId: string;
     };
 
-    const draftWrite = (updates.metadata as Partial<SessionMetadata> | undefined)?.inputDraft;
+    const metadata = updates.metadata as Partial<SessionMetadata> | undefined;
+    if (metadata?.pendingModelSwitch)
+      metadata.pendingModelSwitch = canonicalThinkingLevel(metadata.pendingModelSwitch);
+    const draftWrite = metadata?.inputDraft;
     if (draftWrite !== undefined) {
       const existing = sessionManager.getSessionFromDB(targetSessionId);
       const meta = existing?.metadata;
@@ -567,9 +571,7 @@ export function setupSessionHandlers(
     const runsGoal = goalSessionRefusal(deps, session);
     if (runsGoal) return runsGoal;
 
-    const hadWorktree = !!session.worktree;
     const spaceIdForArchive = session.context?.spaceId;
-    let commitsRemoved = 0;
     const descendants = (parentId: string): Session[] =>
       (deps?.listClones?.(parentId) ?? []).flatMap((clone) => [clone, ...descendants(clone.id)]);
     const worktrees = [session, ...(children === 'cascade' ? descendants(targetSessionId) : [])]
@@ -590,7 +592,6 @@ export function setupSessionHandlers(
             commitStatus,
           };
         }
-        commitsRemoved += commitStatus.commits.length;
       }
     }
 
@@ -601,8 +602,12 @@ export function setupSessionHandlers(
     );
     if (clones) return { success: false, ...clones };
 
+    let worktree: Awaited<ReturnType<typeof sessionManager.archiveSessionResources>>;
     try {
-      await sessionManager.archiveSessionResources(targetSessionId, 'ui_session_archive');
+      worktree =
+        session.status === 'archived'
+          ? await sessionManager.cleanupArchivedWorktree(targetSessionId)
+          : await sessionManager.archiveSessionResources(targetSessionId, 'ui_session_archive');
     } catch (error) {
       throw new Error(
         `Failed to archive: ${error instanceof Error ? error.message : String(error)}`
@@ -625,7 +630,7 @@ export function setupSessionHandlers(
     return {
       success: true,
       requiresConfirmation: false,
-      ...(hadWorktree ? { commitsRemoved } : {}),
+      ...(worktree ? { worktree, commitsRemoved: 0 } : {}),
     };
   });
 
@@ -840,7 +845,7 @@ export function setupSessionHandlers(
     const result = await setSessionThinkingLevel(
       sessionManager,
       agentSession,
-      normalizeThinkingLevel(level),
+      requireThinking(level),
       level
     );
     if (!result.success) throw new Error(result.error);
@@ -856,9 +861,7 @@ export function setupSessionHandlers(
       throw new Error('Session not found');
     }
 
-    const thinkingLevel = normalizeThinkingLevel(
-      agentSession.getSessionData().config.thinkingLevel
-    );
+    const thinkingLevel = readThinkingLevel(agentSession.getSessionData().config.thinkingLevel);
     return { thinkingLevel };
   });
 

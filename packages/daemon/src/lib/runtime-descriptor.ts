@@ -22,6 +22,10 @@ export function dialableHost(bindHost: string): string {
   return bindHost;
 }
 
+export function runtimeUrl(bindHost: string, port: number): string {
+  return `http://${dialableHost(bindHost)}:${port}`;
+}
+
 function descriptorFilePath(dataDir: string): string {
   return join(dataDir, 'runtime.json');
 }
@@ -45,9 +49,17 @@ function readDescriptorPid(path: string): number | undefined {
   }
 }
 
+function readOwnerLockPid(path: string): number | undefined {
+  try {
+    return Number.parseInt(readFileSync(path, 'utf8'), 10) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function hasOtherRuntimeOwner(dataDir: string = getDataDir()): boolean {
   const path = descriptorFilePath(dataDir);
-  return [readDescriptorPid(`${path}.owner.lock`), readDescriptorPid(path)].some(
+  return [readOwnerLockPid(`${path}.owner.lock`), readDescriptorPid(path)].some(
     (pid) => pid !== undefined && pid !== process.pid && isProcessAlive(pid)
   );
 }
@@ -63,7 +75,7 @@ export function writeRuntimeDescriptor(
     pid: process.pid,
     host,
     port,
-    url: `http://${host}:${port}`,
+    url: runtimeUrl(bindHost, port),
     version: BUILD_METADATA.version,
     startedAt: Date.now(),
   };

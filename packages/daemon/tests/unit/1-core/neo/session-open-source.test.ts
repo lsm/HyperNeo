@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { readNeoSessionSource } from '../../../../src/lib/neo/session-open-source';
 
 const ref = { adapter: 'claude-desktop', id: 'local_worker' };
+const remoteLink = 'https://claude.ai/code/session_01Abc';
 const summary = {
   ref,
   title: 'Fix the parser',
@@ -28,7 +29,7 @@ function reader(
         value: {
           ...summary,
           remoteControl: on,
-          ...(on ? { remoteLink: 'https://claude.ai/code/session_01Abc' } : {}),
+          ...(on ? { remoteLink } : {}),
         },
       },
     };
@@ -47,7 +48,10 @@ describe('readNeoSessionSource', () => {
       async () => {}
     );
     expect(calls.slice(0, 2)).toEqual(['work.status', 'work.remoteControl']);
-    expect(outcome).toMatchObject({ status: 'found', source: { link: summary.link } });
+    expect(outcome).toMatchObject({
+      status: 'found',
+      source: { link: remoteLink, remoteControl: true },
+    });
   });
 
   test('following reports why Remote Control could not be turned on instead of a link', async () => {
@@ -125,14 +129,14 @@ describe('readNeoSessionSource', () => {
         true,
         async () => {}
       )
-    ).toMatchObject({ status: 'found', source: { link: summary.link } });
+    ).toMatchObject({ status: 'found', source: { link: remoteLink, remoteControl: true } });
   });
 
   test('a plain link read leaves Remote Control alone', async () => {
     const { read, calls } = reader([false]);
     expect(await readNeoSessionSource(ref, () => null, read)).toMatchObject({
       status: 'found',
-      source: { link: summary.link },
+      source: { link: summary.link, remoteControl: false },
     });
     expect(calls).toEqual(['work.status']);
   });
@@ -148,5 +152,178 @@ describe('readNeoSessionSource', () => {
         async () => {}
       )
     ).toMatchObject({ status: 'found', source: { link: summary.link } });
+  });
+  test('linking a busy Codex thread beyond the folder listing finds it by full id', async () => {
+    const thread = { adapter: 'codex-desktop', id: 'thread-beyond-listing' };
+    const row = (workRef: object, title: string) => ({
+      ...summary,
+      ref: workRef,
+      title,
+      link: `codex://threads/${title}`,
+    });
+    const finds: unknown[] = [];
+    const read = (async (name: string, input: unknown) => {
+      if (name === 'work.status')
+        return {
+          kind: 'completed',
+          value: {
+            ok: false,
+            reason: 'busy',
+            detail: 'The Codex thread still has a live turn.',
+          },
+        };
+      finds.push(input);
+      return {
+        kind: 'completed',
+        value: {
+          places: [
+            {
+              place: summary.place,
+              lastActivityAt: 1,
+              openCount: 3,
+              archivedCount: 0,
+              adapters: ['codex-desktop'],
+              work: [
+                row({ ...thread, daemon: 'paired' }, 'other-daemon'),
+                row({ adapter: 'claude-desktop', id: thread.id }, 'other-adapter'),
+                row(thread, 'busy-thread'),
+              ],
+            },
+          ],
+          unreachable: [],
+        },
+      };
+    }) as never;
+    for (const follow of [false, true])
+      expect(
+        await readNeoSessionSource(
+          thread,
+          () => null,
+          read,
+          follow,
+          async () => {}
+        )
+      ).toMatchObject({
+        status: 'found',
+        source: { name: 'busy-thread', link: 'codex://threads/busy-thread' },
+      });
+    expect(finds[0]).toEqual({
+      idPrefix: thread.id,
+      adapters: ['codex-desktop'],
+      includeClosed: true,
+      localOnly: true,
+      limit: 50,
+    });
+  });
+
+  test('linking a busy Codex thread on a paired daemon finds it on that daemon', async () => {
+    const thread = {
+      adapter: 'codex-desktop',
+      id: 'thread-remote',
+      daemon: 'paired',
+    };
+    const finds: unknown[] = [];
+    const read = (async (name: string, input: unknown) => {
+      if (name === 'work.status')
+        return {
+          kind: 'completed',
+          value: { ok: false, reason: 'busy', detail: 'live turn' },
+        };
+      finds.push(input);
+      return {
+        kind: 'completed',
+        value: {
+          places: [
+            {
+              place: summary.place,
+              lastActivityAt: 1,
+              openCount: 2,
+              archivedCount: 0,
+              adapters: ['codex-desktop'],
+              work: [
+                {
+                  ...summary,
+                  ref: { adapter: thread.adapter, id: thread.id },
+                  title: 'local',
+                },
+                {
+                  ...summary,
+                  ref: thread,
+                  title: 'remote',
+                  link: 'codex://threads/remote',
+                },
+              ],
+            },
+          ],
+          unreachable: [],
+        },
+      };
+    }) as never;
+    expect(await readNeoSessionSource(thread, () => null, read)).toMatchObject({
+      status: 'found',
+      source: { name: 'remote', link: 'codex://threads/remote' },
+    });
+    expect(finds).toEqual([
+      {
+        idPrefix: thread.id,
+        adapters: ['codex-desktop'],
+        includeClosed: true,
+        localOnly: false,
+        limit: 50,
+      },
+    ]);
+  });
+});
+
+describe('readNeoSessionSource with checked Desktop links', () => {
+  test('only exposes the owner-confirmed URL for this follow, including on an attached daemon', async () => {
+    const worker = { ...ref, daemon: 'paired' };
+    const confirmed = 'https://claude.ai/code/session_01Fresh';
+    const requests: unknown[] = [];
+    let result: unknown = { delivered: true, state: 'on', url: confirmed };
+    const read: Parameters<typeof readNeoSessionSource>[2] = async (name, input) => {
+      if (name === 'work.remoteControl') requests.push(input);
+      return {
+        kind: 'completed',
+        value: {
+          ok: true,
+          value:
+            name === 'work.remoteControl'
+              ? result
+              : { ...summary, ref: worker, remoteControl: 'on', remoteLink },
+        },
+      };
+    };
+    const readSource = (follow: boolean) =>
+      readNeoSessionSource(worker, () => null, read, follow, undefined, true);
+    expect((await readSource(false)).source).toMatchObject({ remoteControl: 'on', link: null });
+    expect(requests).toEqual([]);
+    expect((await readSource(true)).source).toMatchObject({ remoteControl: 'on', link: confirmed });
+    result = { delivered: false, state: 'connecting' };
+    expect((await readSource(true)).source).toMatchObject({
+      remoteControl: 'connecting',
+      link: null,
+    });
+    expect(requests).toEqual([{ ref: worker }, { ref: worker }]);
+  });
+
+  test('withholds links from an older daemon that only reports delivery', async () => {
+    const { read } = reader([true], { ok: true, value: { delivered: true } });
+    const outcome = await readNeoSessionSource(ref, () => null, read, true, undefined, true);
+    expect(outcome.source).toMatchObject({ remoteControl: 'connecting', link: null });
+  });
+
+  test('keeps a link retry after an internal Remote Control execution failure', async () => {
+    const read: Parameters<typeof readNeoSessionSource>[2] = async (name) =>
+      name === 'work.remoteControl'
+        ? { kind: 'failed', code: 'execution_failed', message: 'Internal driver details' }
+        : { kind: 'completed', value: { ok: true, value: summary } };
+    const outcome = await readNeoSessionSource(ref, () => null, read, true, undefined, true);
+    expect(outcome).toEqual({
+      status: 'unavailable',
+      source: null,
+      detail: 'Could not check Remote Control for this session.',
+      retryRef: ref,
+    });
   });
 });

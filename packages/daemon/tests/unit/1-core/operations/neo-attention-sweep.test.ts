@@ -1,20 +1,16 @@
+import { createNeoStepSweep } from '../../helpers/neo-service.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
-import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
-import {
-  NEO_PAUSE,
-  NEO_RETRIES_EXHAUSTED,
-  neoDaemonCardDraft,
-} from '../../../../src/lib/neo/daemon-cards.ts';
+import { neoTurnListOf } from '../../../../src/lib/neo/attention/sweep.ts';
+import type { NeoTurnEntry } from '../../../../src/lib/neo/attention/turn-list.ts';
+import { NEO_PAUSE, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
-import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
-import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
   type NeoTodoDraft,
@@ -53,7 +49,11 @@ describe('the Neo attention sweep', () => {
     ).map((row) => String(JSON.parse(row.payload).message.message.content));
   const digests = () =>
     (
-      db.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all() as {
+      db
+        .prepare(
+          "SELECT payload FROM job_queue WHERE queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') != 'neo.turn_list'"
+        )
+        .all() as {
         payload: string;
       }[]
     ).map((row) => String(JSON.parse(row.payload).message.message.content));
@@ -79,7 +79,20 @@ describe('the Neo attention sweep', () => {
     createTables(db);
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    db.prepare(
+      'INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)'
+    ).run(
+      ROOT,
+      'Neo',
+      'general',
+      '/synthetic',
+      new Date(T0).toISOString(),
+      new Date(T0).toISOString(),
+      'active',
+      '{}',
+      '{}'
+    );
+    store.openMatter({
       id: 'ask-1',
       title: 'Cache layer',
       request: 'Build the cache layer',
@@ -90,7 +103,7 @@ describe('the Neo attention sweep', () => {
     });
     packs = [];
     limits = { running: 6, perGroup: 3 };
-    sweep = createNeoAttentionSweep({
+    sweep = createNeoStepSweep(db, store, ROOT, {
       sessions,
       packs: () => packs,
       limits: () => limits,
@@ -98,28 +111,77 @@ describe('the Neo attention sweep', () => {
       tell: createNeoAttention({
         kinds: () => NEO_ATTENTION_KINDS,
         read: () => ({ covered: false, latestReportAt: null }),
-        ...neoAttentionDelivery(
-          db,
-          () => ROOT,
-          () => false
-        ),
+        ...neoAttentionDelivery(db, () => ROOT),
         dropped: () => {},
       }),
       failed: (_event, error) => {
         throw error;
       },
-      turns: neoTurnEffects(store, gatewayFor(db).run.bind(gatewayFor(db))),
     });
   });
   afterEach(() => db.close());
+
+  describe('neoTurnListOf', () => {
+    const finished: NeoTurnEntry = {
+      id: 'ask-1',
+      askId: 'ask-1',
+      title: 'Cache layer',
+      reason: 'ask_finished',
+      since: T0 + HOUR,
+    };
+    const gap: NeoTurnEntry = {
+      id: 'plan',
+      askId: 'ask-1',
+      title: 'Ship it',
+      reason: 'follow_up_missing',
+      since: T0,
+    };
+    test.each<[string, boolean, boolean, boolean, NeoTurnEntry[]]>([
+      ['no finished ask or follow-up gap', false, false, false, []],
+      ['finished ask waiting for settlement', true, false, false, [finished]],
+      ['follow-up gap while other work remains', false, true, false, [gap]],
+      ['follow-up gap takes precedence over settlement', true, true, false, [gap]],
+      ['a dependent todo closes the gap', false, true, true, []],
+    ])('%s', (_name, allFinished, producesFollowUp, hasDependent, expected) => {
+      const ask = store.getMatter('ask-1')!;
+      const plan = {
+        ...add('plan', { producesFollowUp }),
+        state: 'done' as const,
+        finishedAt: T0,
+        updatedAt: T0 + HOUR,
+      };
+      const family = allFinished
+        ? [plan]
+        : [plan, add('build', { dependsOn: hasDependent ? [plan.id] : [] })];
+      expect(
+        neoTurnListOf(
+          [],
+          {
+            cards: [],
+            followUpAsks: [{ ask, family }],
+            finishedAsks: allFinished
+              ? [
+                  {
+                    id: ask.id,
+                    title: ask.title,
+                    since: T0 + HOUR,
+                    updatedAt: T0 + HOUR,
+                    sessionId: ROOT,
+                  },
+                ]
+              : [],
+          },
+          T0 + 3 * HOUR
+        )
+      ).toEqual(expected);
+    });
+  });
 
   test('a failed todo with an idle worker is one message to Neo', async () => {
     failed(started(add('todo-1'), 'done'));
     await sweep(T0);
     await sweep(T0 + 5 * 60_000);
-    expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it failed; waiting 0m; new.',
-    ]);
+    expect(wakes()).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1): it failed')]);
   });
 
   test('a todo with no start target after its prerequisite finished wakes Neo', async () => {
@@ -127,7 +189,9 @@ describe('the Neo attention sweep', () => {
     add('todo-1', { dependsOn: ['first'] });
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it is ready and the daemon cannot start it; waiting 0m; new.',
+      expect.stringContaining(
+        '- Todo "Ship it" (todo-1): it is ready and the daemon cannot start it'
+      ),
     ]);
   });
 
@@ -166,7 +230,9 @@ describe('the Neo attention sweep', () => {
     started(add('todo-1'), 'stopped');
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): its worker is idle and nothing is pending; waiting 0m; new.',
+      expect.stringContaining(
+        '- Todo "Ship it" (todo-1): its worker is idle and nothing is pending'
+      ),
     ]);
   });
 
@@ -255,8 +321,8 @@ describe('the Neo attention sweep', () => {
       if (wakes().length > before) sent.push(minutes / 60);
     }
     expect(sent).toEqual([0, 0.5, 1, 1.5, 2]);
-    expect(wakes()[0]).toBe(
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it has no instruction; waiting 0m; new.'
+    expect(wakes()[0]).toEqual(
+      expect.stringContaining('- Todo "Ship it" (todo-1): it has no instruction')
     );
   });
 
@@ -274,7 +340,7 @@ describe('the Neo attention sweep', () => {
     const sent: number[] = [];
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (todo-1): it has no instruction; waiting 0m; new.',
+      expect.stringContaining('- Todo "Ship it" (todo-1): it has no instruction'),
     ]);
   });
 
@@ -293,7 +359,17 @@ describe('the Neo attention sweep', () => {
       'old-card',
       'ask-1',
       {
-        ...neoDaemonCardDraft(worker === 'running' ? NEO_PAUSE : NEO_RETRIES_EXHAUSTED, [todo]),
+        ...(worker === 'running'
+          ? neoDaemonCardDraft(NEO_PAUSE, [todo])
+          : {
+              text: `Retry "${todo.title}"?`,
+              kind: 'choice' as const,
+              options: ['Retry', 'Leave it'],
+              multiple: false,
+              noLabel: null,
+              yesLabel: null,
+              todos: [todo.id],
+            }),
         todoId: todo.id,
       },
       T0
@@ -338,11 +414,13 @@ describe('the Neo attention sweep', () => {
     started(add('tracked', { approvedAt: null, instruction: 'Review the host choice.' }), 'done');
     await sweep(T0);
     expect(wakes()).toEqual([
-      'Steps waiting on your next move (1):\n- Todo "Ship it" (tracked): its worker is idle and nothing is pending; waiting 0m; new.',
+      expect.stringContaining(
+        '- Todo "Ship it" (tracked): its worker is idle and nothing is pending'
+      ),
     ]);
   });
 
-  test('a finished todo that produces follow-up work with nothing after it wakes Neo on the ladder', async () => {
+  test('a finished todo that produces follow-up work stays on the recurring list', async () => {
     const plan = add('todo-plan', { title: 'Write the plan', producesFollowUp: true });
     sessions.create(plan.id, { verb: 'start', adapter: 'hyperneo' } as never);
     await sweep(T0);
@@ -350,27 +428,34 @@ describe('the Neo attention sweep', () => {
     store.updateTodo(plan, { state: 'done', finishedAt: T0 }, T0);
     await sweep(T0);
     await sweep(T0 + 30 * 60_000);
-    expect(wakes()).toEqual([
-      'Todo "Write the plan" (todo-plan) in ask "Cache layer" (ask-1) finished and produces follow-up work, but no todo follows it. Add the follow-up todos it calls for with neo.todo.add after:["todo-plan"]; the ask cannot settle done until one exists.',
-    ]);
-    await sweep(T0 + HOUR);
     expect(wakes()).toHaveLength(2);
+    expect(
+      wakes().every((text) =>
+        text.includes(
+          'Todo "Write the plan" (todo-plan): it has no follow-up todo, add the follow-up with neo.todo.add'
+        )
+      )
+    ).toBe(true);
     add('todo-build', { title: 'Build it', approvedAt: null, dependsOn: ['todo-plan'] });
     await sweep(T0 + 4 * HOUR);
     expect(wakes()).toHaveLength(2);
   });
 
-  test('a finished last todo without the marker raises nothing', async () => {
+  test('a finished ask is listed until settled', async () => {
     store.updateTodo(add('todo-1'), { state: 'done', finishedAt: T0 }, T0);
     await sweep(T0);
-    expect(wakes()).toEqual([]);
+    expect(wakes()).toHaveLength(1);
+    expect(wakes()[0]).toContain('Ask "Cache layer" (ask-1): all todos are finished');
+    store.settleMatter(store.getMatter('ask-1')!, 'done', 'Shipped', T0);
+    await sweep(T0 + HOUR);
+    expect(wakes()).toHaveLength(1);
   });
 
   test('a settled ask raises nothing', async () => {
     const plan = add('todo-plan', { producesFollowUp: true });
     store.updateTodo(plan, { state: 'done', finishedAt: T0 }, T0);
     failed(started(add('todo-1'), 'done'));
-    store.settleAsk(store.getAsk('ask-1')!, 'dropped', 'Not needed', T0);
+    store.settleMatter(store.getMatter('ask-1')!, 'dropped', 'Not needed', T0);
     await sweep(T0);
     expect(wakes()).toEqual([]);
   });

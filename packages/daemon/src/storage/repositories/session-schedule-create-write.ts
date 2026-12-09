@@ -1,6 +1,7 @@
 import { requireNextRun } from '../../lib/scheduler/session-schedule-cadence.ts';
 import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 import {
@@ -9,11 +10,14 @@ import {
   SessionScheduleRepository,
 } from './session-schedule-repository.ts';
 
-class SessionScheduleCreator {
-  constructor(private readonly db: Database) {}
+export class SessionScheduleCreator {
+  constructor(
+    private readonly db: Database,
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {}
 
   create(input: NewSessionSchedule, now: number): SessionSchedule {
-    const schedules = new SessionScheduleRepository(this.db);
+    const schedules = new SessionScheduleRepository(this.db, this.changes);
     const existing = schedules.getBySource(input.sourceKind, input.sourceId);
     if (existing) return existing;
     const nextRunAt = requireNextRun(input.cadence, now);

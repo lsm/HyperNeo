@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -41,7 +42,7 @@ try {
         throw new Error('Synthetic audit unavailable after the mutation');
       });
       const invoke = async (name: string, input: unknown) => {
-        const reply = await handler({ name, input });
+        const reply = await handler({ name, input: withTodoOperationWork(name, input) });
         const result = JSON.parse(reply.content[0].text);
         evidence.push({ phase, name, input, reply });
         assert.equal(reply.isError ?? false, false, JSON.stringify(result));
@@ -50,7 +51,7 @@ try {
         return result;
       };
       if (phase === 'initial') {
-        store.openAsk({ id: 'ask', title: 'Synthetic audit failure', sourcePlan: null, request: 'Preserve the committed result', sessionId: 'neo', projectId: null, originMessageId: null, createdAt: Date.now() });
+        store.openMatter({ id: 'ask', title: 'Synthetic audit failure', sourcePlan: null, request: 'Preserve the committed result', sessionId: 'neo', projectId: null, originMessageId: null, createdAt: Date.now() });
         store.addTodo('original', 'ask', {
           title: 'Original', doneWhen: 'Issue closed',
           check: { ...check, kind: 'issue_closed', params: { ...check.params, issue: 'synthetic/proof#1' } },

@@ -34,11 +34,82 @@ const node = (type: CustomEndpointConfig['type'], vision?: boolean): CustomEndpo
 });
 
 describe('selectDesktopControlModel', () => {
+  test('starts on the requested model and preserves the order of the remaining entries', async () => {
+    const entries = [
+      { provider: 'a', model: 'one' },
+      { provider: 'a', model: 'two', thinkingLevel: 'medium' as const },
+      { provider: 'a', model: 'three' },
+    ];
+    const result = await selectDesktopControlModel(
+      entries,
+      [],
+      sources(
+        entries.map((entry) => model(entry.model, entry.provider)),
+        { a: seeing() }
+      ),
+      { model: 'two' }
+    );
+    expect(result).toEqual({ selected: entries[1], chain: [entries[1], entries[0], entries[2]] });
+  });
+
+  test('refuses a missing or ambiguous pick with the saved list', async () => {
+    const entries = [
+      { provider: 'a', model: 'one' },
+      { provider: 'b', model: 'one' },
+    ];
+    const catalog = sources([model('one', 'a'), model('one', 'b')], { a: seeing(), b: seeing() });
+    for (const requested of [{ model: 'missing' }, { model: 'one' }]) {
+      await expect(selectDesktopControlModel(entries, [], catalog, requested)).rejects.toThrow(
+        /desktop_model_not_in_list.*a\/one.*b\/one/
+      );
+    }
+    await expect(selectDesktopControlModel([], [], catalog, { model: 'one' })).rejects.toThrow(
+      /desktop_model_not_in_list/
+    );
+    const picked = await selectDesktopControlModel(entries, [], catalog, {
+      provider: 'b',
+      model: 'one',
+    });
+    expect(picked.selected).toEqual(entries[1]);
+  });
+
+  test('refuses an unavailable or ineligible pick while another entry can run', async () => {
+    const entries = [
+      { provider: 'a', model: 'one' },
+      { provider: 'b', model: 'two' },
+    ];
+    for (const provider of [seeing(false), seeing(true, { sdk: false })]) {
+      const picked = selectDesktopControlModel(
+        entries,
+        [],
+        sources([model('one', 'a'), model('two', 'b')], { a: seeing(), b: provider }),
+        { model: 'two' }
+      );
+      await expect(picked).rejects.toThrow(DesktopModelsExhaustedError);
+      await expect(picked).rejects.toThrow(/b\/two/);
+    }
+  });
+
+  test('asks for a retry when the catalog cannot check a saved pick', async () => {
+    const entry = { provider: 'a', model: 'one' };
+    const offline: DesktopModelSources = {
+      catalog: () => {
+        throw new Error('catalog offline');
+      },
+      provider: () => seeing(),
+    };
+    for (const catalog of [sources([], { a: seeing() }), offline]) {
+      await expect(selectDesktopControlModel([entry], [], catalog, entry)).rejects.toThrow(
+        /a\/one.*model catalog is not loaded yet.*Try again shortly/
+      );
+    }
+  });
+
   test('starts on the first listed model that is available, keeping its effort, and snapshots the canonical list', async () => {
     const result = await selectDesktopControlModel(
       [
-        { provider: 'a', model: 'one', thinkingLevel: 'think8k' },
-        { provider: 'b', model: 'two-alias', thinkingLevel: 'think16k' },
+        { provider: 'a', model: 'one', thinkingLevel: 'low' },
+        { provider: 'b', model: 'two-alias', thinkingLevel: 'medium' },
         { provider: 'c', model: 'three' },
       ],
       [],
@@ -48,10 +119,10 @@ describe('selectDesktopControlModel', () => {
         c: seeing(),
       })
     );
-    expect(result.selected).toEqual({ provider: 'b', model: 'two', thinkingLevel: 'think16k' });
+    expect(result.selected).toEqual({ provider: 'b', model: 'two', thinkingLevel: 'medium' });
     expect(result.chain).toEqual([
-      { provider: 'a', model: 'one', thinkingLevel: 'think8k' },
-      { provider: 'b', model: 'two', thinkingLevel: 'think16k' },
+      { provider: 'a', model: 'one', thinkingLevel: 'low' },
+      { provider: 'b', model: 'two', thinkingLevel: 'medium' },
       { provider: 'c', model: 'three' },
     ]);
   });
@@ -96,6 +167,27 @@ describe('selectDesktopControlModel', () => {
       node('ollama-native', true),
     ])
       await expect(pick(endpoint)).rejects.toThrow(DesktopModelsExhaustedError);
+  });
+
+  test('judges a custom node from its provider row when global settings do not list it', async () => {
+    const provider = 'custom:desktop-proof';
+    const configured = {
+      ...node('anthropic-messages', true),
+      id: 'desktop-proof',
+      name: 'Desktop proof',
+      baseUrl: 'http://endpoint.example',
+    };
+    const pick = (endpoint: CustomEndpointConfig) =>
+      selectDesktopControlModel(
+        [{ provider, model: 'bonsai' }],
+        [],
+        sources([model('bonsai', provider)], { [provider]: seeing(true, { endpoint }) })
+      );
+    expect((await pick(configured)).selected.model).toBe('bonsai');
+    await expect(pick({ ...configured, type: 'openai-chat' })).rejects.toThrow(
+      DesktopModelsExhaustedError
+    );
+    await expect(pick({ ...configured, id: 'other' })).rejects.toThrow(DesktopModelsExhaustedError);
   });
 
   test('keeps a temporarily unavailable model in the snapshot and treats a throwing check as unavailable', async () => {

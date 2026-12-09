@@ -1,11 +1,12 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoLivePlanGap, PlanCheckAttention } from '../todo-follow-up.ts';
 
 type Step = Pick<NeoTodo, 'state'> & { blockedBy?: NeoTodo['blockedBy'] };
 
 export type NeoStepFacts = {
   todo: Step &
     Pick<NeoTodo, 'createdAt' | 'approvedAt' | 'startedAt' | 'finishedAt'> &
-    Partial<Pick<NeoTodo, 'check' | 'instruction' | 'wait'>>;
+    Partial<Pick<NeoTodo, 'check' | 'instruction' | 'wait' | 'planCheck'>>;
   covered: boolean;
   held: boolean;
   prerequisites: readonly (Step & Pick<NeoTodo, 'finishedAt'> & { failedAt?: number | null })[];
@@ -14,6 +15,7 @@ export type NeoStepFacts = {
   worker: { status: 'running' | 'queued' | 'idle' | 'unknown'; since: number } | null;
   target: boolean;
   packWaiting: boolean;
+  planAttention?: NeoLivePlanGap | PlanCheckAttention | 'signoff_open' | 'breakdown' | null;
   start: 'held' | 'ready' | null;
   now: number;
 };
@@ -23,6 +25,8 @@ export type NeoStepReason =
   | 'prerequisite_gone'
   | 'no_worker'
   | 'work_missing'
+  | NeoLivePlanGap
+  | Exclude<PlanCheckAttention, 'plan_check_running'>
   | NeoAttentionBlocker
   | 'idle_worker'
   | 'wait_failed'
@@ -41,7 +45,7 @@ const latest = (...times: (number | null | undefined)[]) =>
   Math.max(...times.map((time) => time ?? 0));
 
 export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
-  const { todo, prerequisites, worker } = facts;
+  const { todo, prerequisites, worker, planAttention } = facts;
   const began = latest(todo.createdAt, todo.approvedAt, todo.startedAt, todo.finishedAt);
   const neo = (reason: NeoStepReason, since: number): NeoStepOwner => ({
     owner: 'neo',
@@ -54,8 +58,8 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
     const wait = todo.wait;
     if (wait?.failed) return neo('wait_failed', wait.failed.at);
     if (wait?.reviewAt !== undefined && facts.now >= wait.reviewAt)
-      return wait.until ? neo('wait_review', wait.reviewAt) : { owner: 'daemon' };
-    return { owner: 'nobody' };
+      return wait.until || wait.probe ? neo('wait_review', wait.reviewAt) : { owner: 'daemon' };
+    return wait?.probe ? { owner: 'daemon' } : { owner: 'nobody' };
   }
   if (failed(todo)) return neo('failed', facts.failedAt ?? latest(began, worker?.since));
   const gone = prerequisites.filter((item) => item.state === 'removed' || failed(item));
@@ -66,15 +70,27 @@ export function nextStepOwner(facts: NeoStepFacts): NeoStepOwner {
     );
   if (prerequisites.some((item) => !finished(item))) return { owner: 'prerequisite' };
   if (facts.answerPending) return { owner: 'daemon' };
+  if (planAttention === 'plan_check_running') return { owner: 'daemon' };
+  if (planAttention === 'plan_check_failed' || planAttention === 'plan_check_silent')
+    return neo(
+      planAttention,
+      todo.planCheck && 'attempt' in todo.planCheck ? (todo.planCheck.attempt.at ?? began) : began
+    );
   if (worker?.status === 'unknown') return { owner: 'daemon' };
   if (worker?.status === 'running' || worker?.status === 'queued') return { owner: 'worker' };
+  if (planAttention === 'signoff_open') return { owner: 'human' };
+  if (planAttention === 'breakdown') return { owner: 'daemon' };
   const readyAt = latest(began, worker?.since, ...prerequisites.map((item) => item.finishedAt));
+  const noWorker = (): NeoStepOwner =>
+    planAttention && facts.packWaiting
+      ? { owner: 'pack' }
+      : neo(planAttention ?? 'no_worker', readyAt);
   if (!todo.instruction?.trim()) return neo('work_missing', readyAt);
-  if (!facts.target) return neo('no_worker', readyAt);
+  if (!facts.target) return noWorker();
   const blocker = ATTENTION_BLOCKERS.find((item) => item === todo.blockedBy);
   if (todo.state === 'blocked' && blocker) return neo(blocker, readyAt);
   if (facts.packWaiting) return { owner: 'pack' };
   if (worker) return neo('idle_worker', worker.since);
   if (facts.start) return { owner: 'daemon' };
-  return neo('no_worker', readyAt);
+  return noWorker();
 }

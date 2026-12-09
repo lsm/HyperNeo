@@ -27,7 +27,15 @@ function fixture(initialMissing = false) {
   );
   put(
     'scripts/pipeline-ratchet-baseline.json',
-    JSON.stringify({ missing: initialMissing ? 1 : 0, misnamed: 0, dynamic: 0, unreadable: 0 })
+    JSON.stringify({
+      missing: initialMissing ? 1 : 0,
+      misnamed: 0,
+      dynamic: 0,
+      unreadable: 0,
+      outside: 0,
+      shell: 0,
+      web: 0,
+    })
   );
   if (initialMissing)
     put('packages/demo/src/extra.ts', `defineOperation({ name: 'demo.extra', execute: () => 1 });`);
@@ -80,7 +88,8 @@ test.each([
   f.put('packages/demo/src/added.ts', source);
   const result = f.run();
   expect(result.code).toBe(1);
-  expect(result.output).toContain(kind);
+  expect(result.output).toMatch(/  packages\/demo\/src\/added\.ts (?:<module>|route):\d+:\d+/);
+  expect(result.output).toContain(`${kind}: 1 > baseline 0`);
 });
 
 test('raising the baseline cannot hide a regression', () => {
@@ -88,7 +97,15 @@ test('raising the baseline cannot hide a regression', () => {
   f.put('packages/demo/src/added.ts', `transport.onRequest(methodName, () => {});`);
   f.put(
     'scripts/pipeline-ratchet-baseline.json',
-    JSON.stringify({ missing: 0, misnamed: 0, dynamic: 1, unreadable: 0 })
+    JSON.stringify({
+      missing: 0,
+      misnamed: 0,
+      dynamic: 1,
+      unreadable: 0,
+      outside: 0,
+      shell: 0,
+      web: 0,
+    })
   );
   const result = f.run();
   expect(result.code).toBe(1);
@@ -380,4 +397,199 @@ test('update cannot hide an increase', () => {
   const f = fixture();
   f.put('packages/demo/src/added.ts', `transport.onRequest(methodName, () => {});`);
   expect(f.run('--update').code).toBe(1);
+});
+
+test.each([
+  [
+    'outside',
+    'daemon',
+    `import { writeFile as persist } from 'node:fs/promises';
+    export function added() { return persist('path', 'content'); }`,
+    'added',
+  ],
+  [
+    'outside',
+    'daemon',
+    `export function added(db) {
+    const statement = db.prepare('INSERT INTO tasks VALUES (?)'); statement.run('a');
+  }`,
+    'added',
+  ],
+  [
+    'outside',
+    'daemon',
+    `export function added(driver) { return driver.sendMessage('input'); }`,
+    'added',
+  ],
+  ['outside', 'daemon', `export function added() { return fetch('/request'); }`, 'added'],
+  [
+    'web',
+    'web',
+    `export function added(transport) { return transport.request('demo.read'); }`,
+    'added',
+  ],
+  [
+    'shell',
+    'daemon',
+    `import pipe from 'superpipe';
+    function wrap(name, action) {
+      return pipe({})(name).pipe(() => ({ value: true }), [], 'result:admission')
+        .pipe(action, 'input', 'admission').end();
+    }
+    export const added = wrap('demo.shell', () => 42);`,
+    'demo.shell added:',
+  ],
+])('a new %s entry fails and names its source', (kind, pkg, source, name) => {
+  const f = fixture();
+  const file = `packages/${pkg}/src/added.ts`;
+  f.put(file, source);
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain(`${kind}: 1 > baseline 0`);
+  expect(result.output).toContain(`${file} ${name}`);
+});
+
+test('separate shell factory calls with the same name both count', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/shells.ts';
+  f.put(
+    file,
+    `import pipe from 'superpipe';
+    function path(name, action) {
+      return pipe({})(name).pipe(() => ({ value: true }), [], 'result:admission')
+        .pipe(action, 'input', 'admission').end();
+    }
+    export const first = path('demo.shell', () => 1);
+    export const second = path('demo.shell', () => 2);`
+  );
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('shell: 2 > baseline 0');
+  for (const name of ['first', 'second']) {
+    expect(result.output).toContain(`${file} demo.shell ${name}:`);
+  }
+});
+
+test('raising a new count baseline cannot hide a regression', () => {
+  const f = fixture();
+  f.put(
+    'packages/web/src/added.ts',
+    `export function added(client) { client.request('demo.read'); }`
+  );
+  f.put(
+    'scripts/pipeline-ratchet-baseline.json',
+    JSON.stringify({
+      missing: 0,
+      misnamed: 0,
+      dynamic: 0,
+      unreadable: 0,
+      outside: 0,
+      shell: 0,
+      web: 1,
+    })
+  );
+  expect(f.run().output).toContain('web: baseline may only decrease (0 -> 1)');
+});
+
+test('a write reached both inside and outside a pipeline still counts', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/shared.ts';
+  f.put(
+    file,
+    `import { appendFile } from 'node:fs/promises';
+    export const append = () => appendFile('path', 'data');`
+  );
+  f.put(
+    'packages/daemon/src/stage.ts',
+    `import pipe from 'superpipe';
+    import { append } from './shared.ts';
+    export const run = pipe({ save: append })('demo.save').pipe('save').end();
+    export const direct = () => append();`
+  );
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain(`${file} append`);
+});
+
+test('literal SQL with a CTE counts the outer write and skips reads', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/cte.ts';
+  f.put(
+    file,
+    `export function write(db) {
+    db.exec('WITH RECURSIVE A(id) AS (SELECT 1), B AS (SELECT id FROM A) UPDATE tasks SET id = (SELECT id FROM B)');
+  }
+  export function read(db) {
+    db.exec("WITH A AS (SELECT '); DELETE FROM tasks') SELECT * FROM A");
+  }`
+  );
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('outside: 1 > baseline 0');
+  expect(result.output).toContain(`${file} write`);
+});
+
+test('anonymous effects on the same line each count', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/callbacks.ts';
+  f.put(file, `export const callbacks = [() => fetch('/one'), () => fetch('/two')];`);
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('outside: 2 > baseline 0');
+  expect(result.output.split(`${file} <callback>:`)).toHaveLength(3);
+});
+
+test('the check counts filesystem mutators, writable opens and writes through handles', () => {
+  const f = fixture();
+  const file = 'packages/daemon/src/files.ts';
+  f.put(
+    file,
+    `import { cp as copyTree, open as openFile } from 'node:fs/promises';
+    import { promises as fs } from 'node:fs';
+    export const copy = () => copyTree('from', 'to');
+    export const create = () => fs.open('file', 'wx');
+    export const read = () => openFile('file', 'r');
+    export async function edit() {
+      const handle = await openFile('file', 'r+');
+      const write = () => handle.writeFile('content');
+      await write();
+    }
+    export function unrelated(handle) { handle.writeFile('content'); }`
+  );
+  const result = f.run();
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('outside: 4 > baseline 0');
+  for (const name of ['copy', 'create', 'edit', 'write']) {
+    expect(result.output).toContain(`${file} ${name}:`);
+  }
+});
+
+test('read-only SQL, a local lookalike and effects reached only in stages pass', () => {
+  const f = fixture();
+  f.put(
+    'packages/daemon/src/shared.ts',
+    `import { writeFile } from 'node:fs/promises';
+    export const append = () => writeFile('path', 'data');`
+  );
+  f.put(
+    'packages/daemon/src/stage.ts',
+    `import pipe from 'superpipe';
+    import { append } from './shared.ts';
+    export const run = pipe({ save: () => append() })('demo.save').pipe('save').end();
+    export function read(db) { return db.prepare('SELECT * FROM tasks').get(); }
+    function writeFile() { return 'data'; }
+    export function local() { return writeFile(); }`
+  );
+  f.put(
+    'packages/web/src/stage.ts',
+    `import pipe from 'superpipe';
+    export const run = pipe({})('demo.read').pipe((client) => client.request('demo.read')).end();
+    export function load(client) { return run(client); }
+    export function maybeLoad(client, enabled) { return enabled && run(client); }`
+  );
+  const result = f.run();
+  expect(result.code).toBe(0);
+  expect(result.output).toContain('packages/web/src/stage.ts run');
+  expect(result.output).toContain('packages/web/src/stage.ts load:');
+  expect(result.output).not.toContain('packages/web/src/stage.ts maybeLoad:');
 });

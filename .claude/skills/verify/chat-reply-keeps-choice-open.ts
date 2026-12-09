@@ -92,7 +92,7 @@ try {
   });
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({ id: 'layout-ask', title: 'Layout', request: 'Pick a layout', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
+  store.openMatter({ id: 'layout-ask', title: 'Layout', request: 'Pick a layout', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
   store.addTodo('build', 'layout-ask', { title: 'Build the layout', doneWhen: 'Merged', check: null, instruction: 'Build it', named: null }, 1);
   app.db.getDatabase().prepare("UPDATE neo_todos SET state = 'doing', started_at = 2 WHERE id = 'build'").run();
   store.askQuestion('layout', 'layout-ask', { text: 'Which layout?', kind: 'choice', options: ['Rows', 'Cards'], multiple: false, noLabel: null, yesLabel: null, todos: ['build'] }, 3);

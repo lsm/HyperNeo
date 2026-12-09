@@ -44,7 +44,7 @@ try {
   await session(reused, run);
   const db = app.db.getDatabase();
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  const faultAsk = service.todos.openAsk({ id: 'fault-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Fault proof', request: 'Fault proof', createdAt: start });
+  const faultAsk = service.todos.openMatter({ id: 'fault-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Fault proof', request: 'Fault proof', createdAt: start });
   for (const id of ['faulted-keep', 'healthy-keep']) {
     const item = service.todos.addTodo(id, faultAsk.id, { title: id, doneWhen: 'Done', instruction: null, named: { session: id }, check: null }, start);
     service.todoSessions.create(id, { verb: 'start', adapter: 'hyperneo', name: id });
@@ -57,7 +57,7 @@ try {
   assert(evidence.healthyKeep, 'another worker must be settled after a write failure');
   db.run('DROP TRIGGER fail_one_release');
   recordWorkerStarted(db, { adapter: 'hyperneo', id: worker });
-  const ask = service.todos.openAsk({ id: 'release-pending', sessionId: root, projectId: null, originMessageId: null, title: 'Release', request: 'Release', createdAt: start });
+  const ask = service.todos.openMatter({ id: 'release-pending', sessionId: root, projectId: null, originMessageId: null, title: 'Release', request: 'Release', createdAt: start });
   const todo = service.todos.addTodo('pending-todo', ask.id, { title: 'Pending worker', doneWhen: 'Done', instruction: null, named: null, check: null }, start);
   service.todoSessions.create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   db.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: worker }), todo.id);

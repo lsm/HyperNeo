@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -126,7 +127,7 @@ try {
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
   });
   new NeoRepository(db).reserveBinding({ sessionId, kind: 'neo', projectId: null });
-  new NeoAskTodoRepository(db).openAsk({
+  new NeoAskTodoRepository(db).openMatter({
     id: 'synthetic-ask', projectId: null, sessionId, originMessageId: null,
     title: 'Synthetic queued sends', sourcePlan: null, request: 'Queue work on a Codex worker', createdAt: 1,
   });
@@ -135,7 +136,7 @@ try {
     () => ({ sessionId, role: 'neo' })
   );
   const invoke = async (name: string, input: unknown) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     const result = JSON.parse((reply.content[0] as { text: string }).text);
     (evidence[name] ??= [] as unknown[]) && (evidence[name] as unknown[]).push(result);
     assert.equal(result.ok, true, JSON.stringify(result));

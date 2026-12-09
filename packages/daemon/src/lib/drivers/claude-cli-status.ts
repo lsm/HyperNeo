@@ -70,6 +70,12 @@ function describeCliWork(
   deps: ClaudeCliStatusDeps
 ): Result<WorkDetail> {
   const { transcript, evidence, folder } = source;
+  const question = live.status === 'done' ? transcript?.question : undefined;
+  const waitingFor = question
+    ? question.text.slice(0, 200)
+    : live.status === 'needs_you'
+      ? live.session.waitingFor
+      : undefined;
   return {
     ok: true,
     value: {
@@ -77,7 +83,9 @@ function describeCliWork(
       ...withClaudeIdentity(transcript),
       title: live.session.name || 'Claude Code session',
       place: { machine: deps.machine, name: 'Claude Code', ...(folder ? { folder } : {}) },
-      status: live.status,
+      status: question ? 'needs_you' : live.status,
+      ...(waitingFor ? { waitingFor } : {}),
+      ...(question ? { turnQuestion: question } : {}),
       lastActivityAt: transcript?.lastAt ?? 0,
       ...(transcript?.turnEnds?.length ? { turnEnds: transcript.turnEnds } : {}),
       ...(transcript?.reply ? { lastReply: transcript.reply } : {}),

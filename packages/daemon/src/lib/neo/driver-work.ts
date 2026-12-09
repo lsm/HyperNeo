@@ -1,3 +1,5 @@
+import type { NeoPlanSubject } from '@hyperneo/shared/types/neo-ask';
+import { parseThinking } from '@hyperneo/shared/thinking';
 import { planNeoWorkerName } from './worker-name.ts';
 import {
   fillPrompt,
@@ -32,7 +34,7 @@ import {
   type WorkTurnQuestion,
   WorkTurnQuestionSchema,
 } from '../drivers/types.ts';
-import { WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
+import { isBusyWork, WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { NeoReadWorkTarget } from './read-work.ts';
@@ -91,6 +93,29 @@ export const NeoTodoAddTargetSchema = z.discriminatedUnion('verb', [
 
 export type NeoTodoAddTarget = z.infer<typeof NeoTodoAddTargetSchema>;
 
+type TargetEffortFields = { verb?: unknown; adapter?: unknown; ref?: unknown; effort?: unknown };
+
+export function canonicalNeoTarget<T extends TargetEffortFields | undefined>(
+  target: T
+): { value: T } | { reason: string } {
+  if (target?.effort === undefined) return { value: target };
+  const ref = target.verb === 'send' ? target.ref : undefined;
+  const adapter =
+    target.verb === 'start'
+      ? target.adapter
+      : ref && typeof ref === 'object' && 'adapter' in ref && ref.adapter;
+  if (adapter !== 'hyperneo') return { value: target };
+  const effort = parseThinking(target.effort);
+  return effort === undefined
+    ? { reason: `unsupported_thinking: Unknown HyperNeo effort ${String(target.effort)}.` }
+    : { value: { ...target, effort } };
+}
+
+export function neoTargetForStorage<T extends TargetEffortFields>(target: T): T {
+  const canonical = canonicalNeoTarget(target);
+  return 'value' in canonical ? canonical.value : target;
+}
+
 export async function neoTargetIdentityRefusal(
   target: NeoTodoAddTarget | undefined,
   identity: (adapter: string, daemon?: string) => Promise<AdapterIdentity | undefined>
@@ -114,7 +139,11 @@ export const NeoDriverTargetSchema = z.discriminatedUnion('verb', [
 
 export type NeoDriverTarget = z.infer<typeof NeoDriverTargetSchema>;
 export type NeoDeliveryTarget =
-  | (Extract<NeoDriverTarget, { verb: 'start' }> & { planStepIds?: string[]; role?: 'do' })
+  | (Extract<NeoDriverTarget, { verb: 'start' }> & {
+      planStepIds?: string[];
+      planSubject?: NeoPlanSubject;
+      role?: 'do';
+    })
   | Extract<NeoDriverTarget, { verb: 'send' }>;
 const DriverReplySchema = z.discriminatedUnion('ok', [
   z.object({
@@ -348,6 +377,11 @@ export function readDriverFolder(outcome: OperationOutcome): string | undefined 
   return status?.execution?.directory ?? status?.place?.folder;
 }
 
+export function readDriverHolds(outcome: OperationOutcome): boolean {
+  const reply = parseDriverStatusReply(outcome);
+  return reply?.ok ? isBusyWork(reply.value.status) : reply?.reason === 'busy';
+}
+
 export function readDriverLive(outcome: OperationOutcome): {
   status: WorkStatus;
   title?: string;
@@ -389,7 +423,7 @@ function readTurnQuestion(value: unknown): { turnQuestion?: WorkTurnQuestion } {
 }
 
 export const isWaitingOnPrompt = (live: { status: WorkStatus; turnQuestion?: WorkTurnQuestion }) =>
-  live.status === 'needs_you' && !live.turnQuestion;
+  live.status === 'needs_you' && (!live.turnQuestion || live.turnQuestion.answerInApp === true);
 
 export function decideCardLiveStatus(
   session: {
@@ -402,6 +436,7 @@ export function decideCardLiveStatus(
   prior: WorkStatus | null
 ): WorkStatus {
   if (session.status === 'failed' || session.status === 'stopped') return session.status;
+  if (session.status === 'needs_you' && session.turnQuestion?.answerInApp) return 'needs_you';
   if (anchoredAt === null) return 'queued';
   const replied = session.lastReplyAt !== undefined && session.lastReplyAt > anchoredAt;
   if (!replied)

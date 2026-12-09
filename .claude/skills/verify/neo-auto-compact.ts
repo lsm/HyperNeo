@@ -12,6 +12,7 @@ import { ContextFetcher } from '../../../packages/daemon/src/lib/agent/context-f
 import { buildProviderSettings } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
 import { enforceContextBudget } from '../../../packages/daemon/src/lib/agent/context-budget-enforcement.ts';
 import { Logger } from '../../../packages/daemon/src/lib/logger.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 
 const run = resolve(process.argv[2]);
@@ -28,7 +29,7 @@ const config = { ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(run, 'd
 let app = await createDaemonApp({ config, verbose: false });
 const evidence: Record<string, unknown> = {};
 const hub = new MessageHub({ defaultSessionId: 'global' });
-const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false });
+const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false });
 try {
   assert.notEqual(app.server.port, 8399);
   setModelsCache(new Map([['global', [model]]]));
@@ -121,8 +122,8 @@ try {
     const saved = await call('neo.preferences.set', { ...preference, autoCompactPercent: input });
     assert.equal((saved.preferences as { autoCompactPercent: number }).autoCompactPercent, expected);
   }
-  for (const autoCompactPercent of [70.5, '70', null]) {
-    await assert.rejects(call('neo.preferences.set', { ...preference, autoCompactPercent }));
+  for (const autoCompactPercent of [70.5, 'seventy', null]) {
+    await assert.rejects(call('neo.preferences.set', { ...preference, autoCompactPercent }), `invalid percentage ${JSON.stringify(autoCompactPercent)}`);
   }
   await call('neo.preferences.set', { ...preference, autoCompactPercent: 70 });
   for (const target of [live, ordinaryLive]) {

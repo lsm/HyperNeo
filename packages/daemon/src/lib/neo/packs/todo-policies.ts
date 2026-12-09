@@ -1,3 +1,6 @@
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { parsePrUrl } from '../../github/parse-pr-url.ts';
+import { CodingPrLedgerRepository } from './coding/pr-ledger.ts';
 import { coreTodoPolicy } from '../core-todo-checks.ts';
 import type { Database } from '../../../storage/sqlite-compat.ts';
 import type { NeoTodoPolicy } from '../todo-operations.ts';
@@ -8,4 +11,17 @@ export function neoTodoPolicies(db: Database): readonly NeoTodoPolicy[] {
     { id: 'core', todos: coreTodoPolicy },
     { id: 'coding', todos: createCodingTodoPolicy(new CodingTodoPrRepository(db)) },
   ];
+}
+
+export function neoBreakdownHead(db: Database, todo: NeoTodo): string | null {
+  if (todo.check?.pack !== 'coding') return null;
+  const urls = new CodingTodoPrRepository(db).planUrls(todo);
+  const pr = urls.length === 1 && parsePrUrl(urls[0]);
+  if (!pr) return null;
+  const ledger = new CodingPrLedgerRepository(db);
+  const repo = ledger.canonicalRepo(`${pr.owner}/${pr.repo}`).toLowerCase();
+  const row = ledger
+    .list()
+    .find((row) => row.repo.toLowerCase() === repo && row.number === +pr.number);
+  return ledger.mergedHead(urls[0]) ?? (row?.state === 'closed' ? null : (row?.head ?? null));
 }

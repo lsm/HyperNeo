@@ -23,6 +23,7 @@ import {
   attachmentDocuments,
   attachmentMessage,
   NEO_FILE_ACCEPT,
+  NEO_VIDEO_ACCEPT,
   type NeoAttachment,
   useNeoAttachments,
 } from './neo-attachments.ts';
@@ -48,12 +49,16 @@ const snapshotVoiceSend = (superpipe({})('neo.voice-send-snapshot') as PipelineA
       quote: NeoQuote | undefined,
       preview: NeoPreviewReference | undefined
     ) => {
-      const captured = structuredClone(files);
+      const captured = structuredClone(
+        files.filter((file) => file.kind !== 'video' || file.uploaded === file.size)
+      );
+      const videos = captured.flatMap((file) => (file.kind === 'video' ? [file.video] : []));
       return {
         sendDraft: draft,
         sendContext: {
           suffix: attachmentDocuments(captured).join('\n\n'),
           images: captured.flatMap((file) => (file.kind === 'image' ? [file.image] : [])),
+          ...(videos.length ? { videos } : {}),
           attachmentIds: captured.map((file) => file.id),
           ...(quote ? { quote: structuredClone(quote) } : {}),
         },
@@ -118,9 +123,10 @@ export function NeoComposer({
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle');
-  const [interim, setInterim] = useState('');
+  const [liveText, setLiveText] = useState('');
   const voiceBusy = voicePhase !== 'idle';
-  const showVoiceRecording = voiceBusy && voicePhase !== 'starting';
+  const showVoiceRecording = voicePhase === 'recording' || voicePhase === 'working';
+  const transcribingVoice = voicePhase === 'drafting' || voicePhase === 'sending';
   const recordingVoice = voicePhase === 'recording';
   const listening = recordingVoice || voicePhase === 'working';
   const attachments = useNeoAttachments(sessionId);
@@ -133,7 +139,14 @@ export function NeoComposer({
   const noNetwork = agentState.status === 'rate_limit_cooldown' && agentState.reason === 'network';
   const waitingLine = forSession ? null : neoWaitingLine(agentState);
   const attention = !!store.error.value || noNetwork || !!waitingLine;
-  const collapsed = !focused && !preferencesOpen && !draft && !needsDraft && !attention;
+  const collapsed =
+    !focused &&
+    !preferencesOpen &&
+    !draft &&
+    !needsDraft &&
+    !attention &&
+    !transcribingVoice &&
+    !liveText;
   const pressedPointers = useRef(new Set<number>());
   const collapsePending = useRef(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -183,7 +196,7 @@ export function NeoComposer({
     setFocused(true);
   };
   const showStop =
-    !!onStop && store.isWorking.value && !showVoiceRecording && !draft.trim() && !hasAttachments;
+    !!onStop && store.isWorking.value && !voiceBusy && !draft.trim() && !hasAttachments;
   const quoteAuthor = quote?.author === 'You' ? t('chat.you') : 'Neo';
   const thought = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -208,12 +221,14 @@ export function NeoComposer({
     }
     wasVoiceBusy.current = showVoiceRecording;
   }, [showVoiceRecording, coarsePointer, draft, collapsed]);
-  const finishVoice = useRef<((intent: 'draft' | 'send') => void) | null>(null);
-  const registerFinishVoice = useCallback((finish: ((intent: 'draft' | 'send') => void) | null) => {
-    finishVoice.current = finish;
-  }, []);
+  const finishVoice = useRef<((intent: 'draft' | 'send') => boolean) | null>(null);
+  const registerFinishVoice = useCallback(
+    (finish: ((intent: 'draft' | 'send') => boolean) | null) => {
+      finishVoice.current = finish;
+    },
+    []
+  );
   const fileInput = useRef<HTMLInputElement>(null);
-  const inFlight = useRef(false);
   const sendingText = useRef<string | null>(null);
   const sendingQuote = useRef<NeoQuote | undefined>(undefined);
   const alive = useRef(true);
@@ -232,40 +247,40 @@ export function NeoComposer({
   const connected = connectionState.value === 'connected';
   async function send() {
     if (recordingVoice || voicePhase === 'drafting') {
-      if (attachments.reading) {
-        onError(t('composer.stillReading'));
+      if (attachments.reading || attachments.uploading) {
+        onError(t(attachments.reading ? 'composer.stillReading' : 'composer.stillUploading'));
         return;
       }
-      finishVoice.current?.('send');
-      return;
+      if (finishVoice.current?.('send')) return;
     }
     const submitted = draft;
     const files = attachments.files;
     if (!submitted.trim() && !files.length) return;
-    if (voiceBusy || noNetwork) return;
+    if ((voiceBusy && voicePhase !== 'drafting') || noNetwork) return;
     if (!connected) {
       onError(t('composer.reconnecting'));
       return;
     }
-    if (attachments.reading) {
-      onError(t('composer.stillReading'));
+    if (attachments.reading || attachments.uploading) {
+      onError(t(attachments.reading ? 'composer.stillReading' : 'composer.stillUploading'));
       return;
     }
     if (sendingText.current === submitted) return;
     sendingText.current = submitted;
     sendingQuote.current = quote;
-    inFlight.current = true;
     setSending(true);
     onError('');
     const current = () => alive.current && currentSession.current === sessionId;
     try {
       const images = files.flatMap((file) => (file.kind === 'image' ? [file.image] : []));
+      const videos = files.flatMap((file) => (file.kind === 'video' ? [file.video] : []));
       const content = attachmentMessage(submitted, files);
       const box = thought.current?.getBoundingClientRect();
       const top = quote
         ? thought.current?.form?.querySelector('[data-quote-bar]')?.getBoundingClientRect().y
         : box?.y;
       const media = files.flatMap((file, index) => {
+        if (file.kind === 'video') return [];
         const chip = thought.current?.form?.querySelector(
           `[data-attachment="${CSS.escape(file.id)}"]`
         );
@@ -291,6 +306,7 @@ export function NeoComposer({
         sessionId,
         text: content,
         images,
+        ...(videos.length ? { videos } : {}),
         ...(quote ? { quote } : {}),
         ...(boundPreview ? { previewContext: boundPreview } : {}),
       };
@@ -299,7 +315,6 @@ export function NeoComposer({
       if (sendingText.current === submitted) {
         sendingText.current = null;
         sendingQuote.current = undefined;
-        inFlight.current = false;
         if (current()) setSending(false);
       }
     }
@@ -317,17 +332,10 @@ export function NeoComposer({
     const composed =
       record.sendText ??
       combineVoiceSubmission(record.sendDraft ?? draft, transcript, record.sendContext?.suffix);
-    if (!composed.trim() || inFlight.current || sending || !connected || noNetwork)
-      return { kind: 'unconfirmed' };
-    inFlight.current = true;
-    setSending(true);
+    if (!composed.trim() || !connected || noNetwork) return { kind: 'unconfirmed' };
     onError('');
     const hub = connectionManager.getHubIfConnected();
-    if (!hub) {
-      inFlight.current = false;
-      setSending(false);
-      return { kind: 'unconfirmed' };
-    }
+    if (!hub) return { kind: 'unconfirmed' };
     try {
       const outcome = await submitVoiceSendIntent(hub, record, composed);
       if (
@@ -361,9 +369,6 @@ export function NeoComposer({
       return outcome;
     } catch {
       return { kind: 'unconfirmed' };
-    } finally {
-      inFlight.current = false;
-      if (alive.current) setSending(false);
     }
   }
   const showQuote = quote && (!sending || quote !== sendingQuote.current);
@@ -384,7 +389,7 @@ export function NeoComposer({
       onFocusOut={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) blur();
       }}
-      class={`neo-composer-input ${collapsed ? 'is-collapsed' : 'is-focused'} ${showVoiceRecording ? 'is-recording' : ''} ${frame} pointer-events-auto relative rounded-3xl border px-2 ${collapsed ? 'py-1.5' : 'pt-4 pb-1'} backdrop-blur-xl transition-colors focus-within:border-accent/60`}
+      class={`neo-composer-input ${collapsed ? 'is-collapsed' : 'is-focused'} ${showVoiceRecording ? 'is-recording' : ''} ${transcribingVoice ? 'is-transcribing' : ''} ${frame} pointer-events-auto relative rounded-3xl border px-2 ${collapsed ? 'py-1.5' : 'pt-4 pb-1'} backdrop-blur-xl transition-colors focus-within:border-accent/60`}
     >
       {boundPreview && (
         <div class="mb-2 flex min-w-0 items-center gap-2 px-2 text-xs text-fg-muted">
@@ -461,13 +466,13 @@ export function NeoComposer({
         ref={fileInput}
         type="file"
         multiple
-        accept={NEO_FILE_ACCEPT}
+        accept={forSession ? NEO_FILE_ACCEPT : NEO_VIDEO_ACCEPT}
         aria-label={t('composer.attach')}
         class="hidden"
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = '';
-          void attachments.add(files, onError);
+          void attachments.add(files, onError, !forSession);
         }}
       />
       {showVoiceRecording ? (
@@ -475,8 +480,8 @@ export function NeoComposer({
           text={draft}
           start={draft.length}
           end={draft.length}
-          transcribing={voicePhase === 'sending' || voicePhase === 'drafting'}
-          interim={interim}
+          transcribing={false}
+          interim={liveText}
           newLine
           hint={listening ? t('composer.listening') : undefined}
           minHeightPx={idleHeight.current || undefined}
@@ -496,7 +501,7 @@ export function NeoComposer({
             const files = Array.from(event.clipboardData?.files ?? []);
             if (files.length) {
               event.preventDefault();
-              void attachments.add(files, onError);
+              void attachments.add(files, onError, !forSession);
             }
           }}
           onKeyDown={(event) => {
@@ -572,9 +577,11 @@ export function NeoComposer({
           </div>
         </div>
         <div
-          class={`neo-composer-actions flex min-w-0 items-center ml-auto ${showVoiceRecording ? 'flex-1 gap-4' : 'shrink-0 gap-4'}`}
+          class={`neo-composer-actions flex min-w-0 items-center ml-auto ${showVoiceRecording || transcribingVoice ? 'flex-1 gap-4' : 'shrink-0 gap-4'}`}
         >
-          <div class={`flex min-w-0 items-center ${showVoiceRecording ? 'flex-1 gap-4' : ''}`}>
+          <div
+            class={`flex min-w-0 items-center ${showVoiceRecording || transcribingVoice ? 'flex-1 gap-4' : ''}`}
+          >
             <NeoVoice
               door={forSession ? 'session' : undefined}
               previewContext={boundPreview}
@@ -583,7 +590,6 @@ export function NeoComposer({
               connected={connected}
               draftText={draft}
               onTranscript={onTranscript}
-              onInterim={setInterim}
               onPrepareSend={() => snapshotVoiceSend(draft, attachments.files, quote, boundPreview)}
               onSendVoice={async (text, recordId) => {
                 const record = await getVoiceRecord(recordId);
@@ -593,6 +599,7 @@ export function NeoComposer({
               onSendHandle={registerFinishVoice}
               onError={onError}
               onPhase={setVoicePhase}
+              onLiveText={setLiveText}
             />
           </div>
           {showStop && (
@@ -613,7 +620,7 @@ export function NeoComposer({
               type="submit"
               disabled={
                 voicePhase === 'starting' ||
-                noNetwork ||
+                (noNetwork && !recordingVoice && voicePhase !== 'drafting') ||
                 (!voiceBusy && !draft.trim() && !hasAttachments)
               }
               class="neo-composer-turn-control group grid h-11 w-11 shrink-0 place-items-center focus-visible:outline-none disabled:cursor-not-allowed"

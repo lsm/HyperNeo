@@ -118,7 +118,7 @@ try {
     const created = await hub.request<{ sessionId: string }>('session.create', {
       title: `Front window ${label}`,
       workspacePath: join(run, 'workspace'),
-      config: { provider: 'kimi', model: model.id, thinkingLevel: 'think24k', ...config },
+      config: { provider: 'kimi', model: model.id, thinkingLevel: 'high', ...config },
     });
     sessionIds.push(created.sessionId);
     const live = await app.sessionManager.getSessionForControl(created.sessionId);

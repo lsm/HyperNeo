@@ -97,18 +97,18 @@ describe('planTurnCatchUp', () => {
   });
 });
 
-describe('openWorkerRefs', () => {
+describe('catchUpWorkerRefs', () => {
   test('lists each worker of an unfinished todo on an open ask, once', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
     db.exec('PRAGMA foreign_keys = OFF');
-    db.exec(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+    db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
       VALUES ('open', 's', 't', 'r', 'open', 1, 1), ('shut', 's', 't', 'r', 'done', 1, 1)`);
     const todo = (id: string, ask: string, state: string) =>
       db
         .prepare(
-          `INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
+          `INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
            VALUES (?, ?, 0, 't', 'd', ?, 1, 1)`
         )
         .run(id, ask, state);
@@ -137,8 +137,15 @@ describe('openWorkerRefs', () => {
     db.prepare(
       `INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at) VALUES ('f', ?, ?, 5)`
     ).run(JSON.stringify({ verb: 'adopt', ref: bound, boundAt: 5 }), JSON.stringify(bound));
-    expect(new WorkDeliveryInputRepository(db).openWorkerRefs()).toEqual([
+    const delivery = new WorkDeliveryInputRepository(db);
+    expect(delivery.catchUpWorkerRefs(2)).toEqual([
       { ref: bound, lastActivityAt: null },
+      { ref, lastActivityAt: 9 },
+    ]);
+    expect(delivery.catchUpWorkerRefs(1)).toEqual([
+      { ref: bound, lastActivityAt: null },
+      { ref: { adapter: 'hyperneo', id: 'done' }, lastActivityAt: 1 },
+      { ref: { adapter: 'hyperneo', id: 'removed' }, lastActivityAt: 1 },
       { ref, lastActivityAt: 9 },
     ]);
     db.close();
@@ -148,9 +155,9 @@ describe('openWorkerRefs', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
-    db.exec(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+    db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
       VALUES ('open', 'neo', 'a', 'r', 'open', 1, 1);
-      INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
+      INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
       VALUES ('a', 'open', 0, 't', 'd', 'blocked', 1, 1)`);
     const rejected = { adapter: 'codex-desktop', id: 'rejected' };
     db.prepare(
@@ -161,7 +168,7 @@ describe('openWorkerRefs', () => {
       JSON.stringify({ verb: 'send', ref: rejected }),
       JSON.stringify({ failure: 'not_delivered: lost', clientMessageId: 'client-a' })
     );
-    expect(new WorkDeliveryInputRepository(db).openWorkerRefs()).toEqual([
+    expect(new WorkDeliveryInputRepository(db).catchUpWorkerRefs(2)).toEqual([
       { ref: rejected, lastActivityAt: null },
     ]);
     db.close();

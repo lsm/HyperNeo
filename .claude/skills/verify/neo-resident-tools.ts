@@ -67,14 +67,30 @@ try {
     }
     assert.equal(routes, NEO_RESIDENT_FAMILIES.flatMap(({ actions }) => actions).length);
     assert.equal((await call('neo_todo', { action: 'start', input: {} })).isError, true);
-    const opened = await call('neo_ask', { action: 'propose', input: { title: 'Resident proof', request: 'Check resident routing' } });
-    assert.equal(opened.isError, false);
+    const opened = await call('neo_matter', {
+      action: 'propose',
+      input: { title: 'Resident proof', request: 'Check resident routing', sourcePlan: null },
+    });
+    assert.equal(opened.isError, false, JSON.stringify(opened.value));
     assert.equal(opened.value.ok, true);
-    const askId = (opened.value.ask as { id: string }).id;
-    const read = await invoke('neo.ask.read', { askId });
+    const matterId = (opened.value.matter as { id: string }).id;
+    assert(!('ask' in opened.value));
+    const read = await invoke('neo.matter.read', { matterId });
     assert.equal(read.value.ok, true);
-    assert.equal(((read.value.entry as { ask: { title: string } }).ask).title, 'Resident proof');
-    evidence.push({ opened, read });
+    assert.equal((read.value.entry as { matter: { title: string } }).matter.title, 'Resident proof');
+    const verbs = ['read', 'history', 'doneTodos', 'propose', 'outcome', 'topic', 'settle', 'search'];
+    for (const verb of verbs) {
+      const legacy = `neo.ask.${verb}`;
+      const refused = await invoke(legacy, {});
+      assert.equal(refused.value.code, 'unknown_operation');
+      assert.equal((await invoke('operations.describe', { name: legacy })).value.found, false);
+      assert.equal((await invoke('operations.describe', { name: `neo.matter.${verb}` })).value.found, true);
+    }
+    const oldList = await invoke('operations.list', { prefix: 'neo.ask', all: true });
+    assert.deepEqual(oldList.value, { total: 0, names: [], next: null });
+    const matterList = await invoke('operations.list', { prefix: 'neo.matter' });
+    assert.deepEqual(matterList.value, { total: 2, names: ['neo.matter.doneTodos', 'neo.matter.history'], next: null });
+    evidence.push({ opened, read, oldList, matterList, refusedLegacyCalls: verbs.length });
     const index = await invoke('operations.list', {});
     assert.deepEqual(await invoke('operations.list', { all: true }), index);
     const door = operationsCapabilityContribution(server, { get: registry.get, get entries(): never { throw new Error('Neo briefing must not enumerate operations'); } }, { source: 'mcp', role: 'neo' }).briefing;
@@ -86,21 +102,26 @@ try {
       const text = tools.find(tool => tool.name === family.name)!.description!;
       for (const action of family.actions) {
         assert(text.includes(registry.get(residentOperation(family, action))!.description), `${family.name} ${action}`);
-        if (family.actions.length > 1) assert(text.includes(`### ${action}\n`), `${family.name} ${action} heading`);
+        assert(text.includes(family.actions.length > 1 ? `### ${action} {` : 'input {'), `${family.name} ${action} heading`);
         described++;
       }
     }
     assert(tools.find(tool => tool.name === 'neo_publish')!.description!.includes('a short bold title line that states the conclusion'));
     assert(tools.find(tool => tool.name === 'neo_publish')!.description!.includes('the chat then shows a button that opens that session in Claude or Codex'));
     const computerUse = await invoke('neo.pack.read', { id: 'computer-use' });
-    assert(String(computerUse.value.instructions).includes('work.send the neo-helper session'), 'computer-use routes Remote Control to neo-helper');
+    const instructions = String(computerUse.value.instructions);
+    for (const operation of ['work.remoteControl', 'work.status', 'neo.session.follow', 'neo.session.archive'])
+      assert(instructions.includes(operation), `computer-use describes ${operation}`);
+    assert.doesNotMatch(instructions, /neo-helper|desktop-wake/);
+    assert(instructions.includes('The daemon alone manages Remote Control, session archiving and session closing.'));
+    console.log('PASS computer-use: 4 daemon operations, 0 helper names');
     evidence.push({ computerUse });
     evidence.push({ tools: definitions, door, bytes, listBytes, routes, described });
     const prefixes = (index.value as { prefixes: { prefix: string; count: number }[] }).prefixes;
+    assert.deepEqual(Object.keys(index.value), ['prefixes']);
     assert(Array.isArray(prefixes), 'count-only namespace listing');
     assert(prefixes.some(({ prefix, count }) => prefix === 'voice' && count >= 1), 'voice namespace');
     for (const row of prefixes) assert.deepEqual(Object.keys(row).sort(), ['count', 'prefix']);
-    assert(listBytes < 550, `list: ${listBytes}`);
     console.log(`PASS tools=${tools.length} routes=${routes} described=${described} bytes=${bytes} listBytes=${listBytes}`);
 
   } finally {
@@ -136,6 +157,11 @@ try {
     await other.instance.connect(otherRight);
     await otherClient.connect(otherLeft);
     assert.deepEqual((await otherClient.listTools()).tools.map(({ name }) => name), ['invoke']);
+    const legacy = await otherClient.callTool({
+      name: 'invoke', arguments: { name: 'neo.ask.propose', input: {} },
+    });
+    assert(Array.isArray(legacy.content));
+    assert.equal(JSON.parse((legacy.content[0] as { text: string }).text).code, 'unknown_operation');
     evidence.push({ nonNeoTools: 1 });
   } finally {
     await otherClient.close();

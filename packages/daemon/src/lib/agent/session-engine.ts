@@ -1,19 +1,13 @@
-import type {
-  GlobalSettings,
-  ProviderRecord,
-  SessionConfig,
-  ThinkingLevel,
-} from '@hyperneo/shared';
+import type { GlobalSettings, ProviderRecord, SessionConfig, Thinking } from '@hyperneo/shared';
 import {
   isOxapHarness,
   copilotAdapter,
   isOxapModelLocked,
   OXAP_HARNESSES,
   oxapHarness,
-  oxapCodexReasoning,
-  oxapThinkingOptions,
   type OxapHarness,
 } from '@hyperneo/shared/types/oxap-harnesses';
+import { parseThinking, toNative } from '@hyperneo/shared/thinking';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { findInModels, getAvailableModels } from '../model-service.ts';
 import { savedOxapAdapter } from '../oxap/oxap-hub-config.ts';
@@ -195,15 +189,16 @@ function publishedCodexModel(model: string | undefined) {
     : undefined;
 }
 
-export function savedOxapCodexReasoning(model: string, thinkingLevel: ThinkingLevel | undefined) {
-  if (thinkingLevel === undefined) return undefined;
-  const info = publishedCodexModel(model);
-  if (
-    (info?.codexReasoning || thinkingLevel === 'off') &&
-    !oxapThinkingOptions('oxap-codex', info).some(({ value }) => value === thinkingLevel)
-  )
-    return undefined;
-  return oxapCodexReasoning(thinkingLevel);
+export function savedOxapCodexReasoning(model: string, thinkingLevel: Thinking | undefined) {
+  const thinking = parseThinking(thinkingLevel);
+  return (
+    thinking &&
+    toNative(thinking, {
+      harness: 'oxap-codex',
+      publishedEfforts: publishedCodexModel(model)?.codexReasoning?.levels,
+      reopening: true,
+    })
+  );
 }
 
 export function thinkingRefusal(
@@ -212,18 +207,16 @@ export function thinkingRefusal(
   model?: string
 ): string | undefined {
   if (thinkingLevel === undefined || !isOxapHarness(harness)) return undefined;
+  const thinking = parseThinking(thinkingLevel);
   if (harness === 'oxap-codex') {
-    const info = publishedCodexModel(model);
-    if (
-      (thinkingLevel === 'think64k' || thinkingLevel === 'ultra') &&
-      info?.codexReasoning?.levels.includes('ultra')
-    )
+    const publishedEfforts = publishedCodexModel(model)?.codexReasoning?.levels;
+    if (thinking === 'ultra' && publishedEfforts?.includes('ultra'))
       return 'OXAP cannot send ultra to this Codex model.';
-    return oxapThinkingOptions(harness, info).some(({ value }) => value === thinkingLevel)
+    return thinking && toNative(thinking, { harness, publishedEfforts })
       ? undefined
       : `OXAP Codex model ${model ?? 'selection'} does not publish support for this thinking level.`;
   }
-  if (thinkingLevel === 'off') return undefined;
+  if (thinking === 'off') return undefined;
   const row = oxapHarness(harness);
   return row.thinking ? undefined : `${row.label} does not take a thinking level.`;
 }

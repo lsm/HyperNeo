@@ -1,3 +1,9 @@
+import {
+  fitThinking,
+  supportedThinking,
+  thinkingBudget,
+  thinkingForBudget,
+} from '@hyperneo/shared/thinking';
 import { sendJsonError, sendRetryableUpstreamError } from '../shared/json-error-response.js';
 import {
   type AnthropicContentBlock,
@@ -504,15 +510,6 @@ function toolChoiceToResponsesToolChoice(
   return undefined;
 }
 
-const MODELS_SUPPORTING_XHIGH_REASONING = new Set([
-  'gpt-5.6-sol',
-  'gpt-5.6-terra',
-  'gpt-5.6-luna',
-  'gpt-5.3-codex',
-  'gpt-5.4',
-  'gpt-5.5',
-]);
-
 function mapThinkingToReasoningEffort(
   thinking: AnthropicRequest['thinking'],
   model?: string
@@ -520,11 +517,21 @@ function mapThinkingToReasoningEffort(
   if (thinking?.type === 'disabled') return { effort: model?.endsWith('-codex') ? 'low' : 'none' };
   if (!thinking || thinking.type !== 'enabled') return undefined;
   const tokens = thinking.budget_tokens;
-  if (tokens <= 8000) return { effort: 'low', summary: 'auto' };
-  if (tokens <= 16000) return { effort: 'medium', summary: 'auto' };
-  if (tokens <= 24000) return { effort: 'high', summary: 'auto' };
-  const supportsXHigh = model ? MODELS_SUPPORTING_XHIGH_REASONING.has(model) : true;
-  return { effort: supportsXHigh ? 'xhigh' : 'high', summary: 'auto' };
+  const level =
+    thinkingForBudget(tokens) ??
+    (tokens <= thinkingBudget('low')
+      ? 'low'
+      : tokens <= thinkingBudget('medium')
+        ? 'medium'
+        : tokens <= thinkingBudget('high')
+          ? 'high'
+          : 'xhigh');
+  const effort = fitThinking(
+    level,
+    supportedThinking({ bridge: 'openai-responses', model }),
+    'down'
+  );
+  return effort && { effort, summary: 'auto' };
 }
 
 function buildResponsesRequest(

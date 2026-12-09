@@ -33,7 +33,8 @@ let socket: WebSocket | undefined;
 let heldBinding: string | undefined;
 const originalNow = Date.now;
 const require = createRequire(new URL('../../../packages/daemon/package.json', import.meta.url));
-const binding = resolve(dirname(require.resolve('onnxruntime-node')), '../bin/napi-v6', process.platform, process.arch, 'onnxruntime_binding.node');
+const transformersRequire = createRequire(require.resolve('@huggingface/transformers'));
+const binding = resolve(dirname(transformersRequire.resolve('onnxruntime-node')), '../bin/napi-v6', process.platform, process.arch, 'onnxruntime_binding.node');
 const NativeWorker = globalThis.Worker;
 try {
   if (mode !== 'installed' && existsSync(binding)) {

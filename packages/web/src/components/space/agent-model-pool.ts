@@ -1,4 +1,4 @@
-import type { AgentModelPoolEntry, ThinkingLevel } from '@hyperneo/shared';
+import type { AgentModelPoolEntry, Thinking } from '@hyperneo/shared';
 
 export const DEFAULT_POOL_MAX_CONCURRENT = 1;
 export const DEFAULT_POOL_WEIGHT = 100;
@@ -6,14 +6,14 @@ export const DEFAULT_POOL_WEIGHT = 100;
 export interface ModelConfigSource {
   model?: string | null;
   provider?: string | null;
-  thinkingLevel?: ThinkingLevel | null;
+  thinkingLevel?: Thinking | null;
   modelPool?: AgentModelPoolEntry[] | null;
 }
 
 export interface ResolvedModelConfig {
   model: string | null;
   provider: string | null;
-  thinkingLevel: ThinkingLevel | null;
+  thinkingLevel: Thinking | null;
   modelPool: AgentModelPoolEntry[] | null;
 }
 
@@ -94,7 +94,7 @@ export function storedModelConfig(
 export function thinkingLevelForSave(
   config: ResolvedModelConfig,
   source: ModelConfigSource | null | undefined
-): ThinkingLevel | null {
+): Thinking | null {
   if (config.model) return config.thinkingLevel;
   return source?.thinkingLevel ?? null;
 }

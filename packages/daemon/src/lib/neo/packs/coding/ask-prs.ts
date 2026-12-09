@@ -78,11 +78,11 @@ const NEO_REF_MISSING_MS = 60 * 60_000;
 
 const refKey = (ref: NeoRef) => `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase();
 
-export function codingAskMatter(
-  ask: { title: string; request: string },
+export function codingMatterKey(
+  matter: { title: string; request: string },
   repos: readonly string[] = []
 ): string | null {
-  const text = `${ask.title}\n${ask.request}`;
+  const text = `${matter.title}\n${matter.request}`;
   const only = (matches: readonly string[]) => (matches.length === 1 ? matches : []);
   const key = (repo: string, number: string) => {
     const [owner, name] = repo.split('/');

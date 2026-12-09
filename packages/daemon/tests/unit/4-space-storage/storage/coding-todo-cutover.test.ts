@@ -32,7 +32,7 @@ beforeEach(async () => {
   createTables(db);
   gateway = new DbGateway(':memory:', db);
   store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'History',
     request: 'Keep association',
@@ -41,7 +41,7 @@ beforeEach(async () => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo=? WHERE id=?').run('github.com/synthetic/history', 'ask');
+  db.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/history', 'ask');
   store.addTodo('stored', 'ask', draft, 2, 'github.com/synthetic/legacy');
   await command('coding.todoStorageWrites', 'prepare', []);
   await command('coding.todoStorageWrites', 'record', ['stored', 'github.com/synthetic/canonical']);
@@ -64,7 +64,7 @@ test('startup prepares the pack table before a default writer needs it', () => {
 test.each([
   ['neo.todoReads', 'getTodo', ['stored'], (r: unknown) => r as NeoTodo],
   [
-    'neo.askSettlementReads',
+    'neo.matterSettlementReads',
     'snapshot',
     ['ask'],
     (r: unknown) => (r as { todos: NeoTodo[] }).todos[0],
@@ -92,7 +92,7 @@ test('new default writes commit one pack fact and leave the ask association unch
   const created = store.addTodo('new', 'ask', draft, 3, 'github.com/synthetic/new');
   expect(created).not.toHaveProperty('repo');
   expect(recorded('new')).toEqual({ repo: 'github.com/synthetic/new' });
-  expect(db.prepare('SELECT repo FROM neo_asks WHERE id=?').get('ask')).toEqual({
+  expect(db.prepare('SELECT repo FROM neo_matters WHERE id=?').get('ask')).toEqual({
     repo: 'github.com/synthetic/history',
   });
 });

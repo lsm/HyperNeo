@@ -13,11 +13,19 @@ export function turnKeyTodos(
   return [...new Set([turn.id, ...turn.inputs].flatMap((id) => keys[id] ?? []))];
 }
 
+export const continuesPreviousTurn = (adapter: string) =>
+  adapter === 'claude-code' || adapter === 'claude-desktop';
+
 export function planTurnTodo(
   turn: { id: string; inputs: readonly string[] },
-  facts: TurnTodoFacts
+  facts: TurnTodoFacts,
+  previous: TurnTodo | null = null
 ): TurnTodo | null {
   const keyed = turnKeyTodos(turn, facts.keys);
-  const todo = keyed.length ? (keyed.length === 1 ? keyed[0] : null) : facts.starter;
+  const todo = keyed.length
+    ? keyed.length === 1
+      ? keyed[0]
+      : null
+    : (facts.starter ?? previous?.todo ?? null);
   return todo ? { todo, role: facts.roles[todo] ?? 'do' } : null;
 }

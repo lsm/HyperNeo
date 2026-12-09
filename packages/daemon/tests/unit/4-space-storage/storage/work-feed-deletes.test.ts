@@ -5,7 +5,7 @@ import {
 } from '../../../../src/storage/schema/m302-work-index-kinds';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
-import { dropWorkFeedSession, purgeWorkFeedSessions } from '../../../../src/storage/work-feed';
+import { dropWorkFeedPaths, purgeWorkFeedSessions } from '../../../../src/storage/work-feed';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import {
   seedWorkFeedDeleteCorpus,
@@ -115,10 +115,10 @@ describe('purgeWorkFeedSessions', () => {
   });
 });
 
-describe('dropWorkFeedSession', () => {
+describe('dropWorkFeedPaths', () => {
   test('deletes one session of one kind through the session index', async () => {
     const { db, plans, left } = setup();
-    expect(await dropWorkFeedSession(db, 'claude', 's1', '/p')).toBe(1);
+    expect(await dropWorkFeedPaths(db, 'claude', ['/p'], ['s1'], [])).toBe(1);
     expect(left()).toEqual(['c1', 'c2', 'm1']);
     expect(plans.some((plan) => plan.includes('idx_message_search_content_feed_turns'))).toBe(true);
     db.close();

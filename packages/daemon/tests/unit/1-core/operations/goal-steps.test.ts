@@ -86,14 +86,25 @@ describe('goal.step.report', () => {
     const { db, call, step, steps } = setup();
     try {
       await step('a', 1);
-      await call('goal.step.report', {
+      const settlement = {
         stepId: 'a',
         revision: 3,
         working: false,
         note: '',
         outcome: 'done',
         handoff: 'Sent the invoice; paid.',
+      };
+      expect(await call('goal.step.report', settlement)).toMatchObject({
+        accepted: true,
+        applied: true,
       });
+      expect(await call('goal.step.report', settlement)).toMatchObject({
+        accepted: true,
+        applied: false,
+      });
+      expect(
+        db.prepare("SELECT COUNT(*) AS count FROM goal_events WHERE kind = 'settle'").get()
+      ).toEqual({ count: 1 });
       const late = await call('goal.step.report', {
         stepId: 'a',
         revision: 2,

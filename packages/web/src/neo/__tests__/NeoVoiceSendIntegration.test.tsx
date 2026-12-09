@@ -114,6 +114,9 @@ const store = vi.hoisted(() => ({
   puts: [] as Array<Record<string, unknown>>,
 }));
 vi.mock('../../lib/voice/voice-audio-store.ts', () => ({
+  appendVoiceCaptureBlock: async () => true,
+  deleteVoiceCapture: async () => true,
+  listVoiceCaptureBlocks: async () => [],
   listVoiceRecords: async () => [...store.records.values()].map((r) => ({ ...r })),
   getVoiceRecord: async (id: string) => store.records.get(id) ?? null,
   putVoiceRecord: async (entry: Record<string, unknown>) => {
@@ -240,7 +243,7 @@ describe('NeoComposer and NeoVoice send integration', () => {
     await awaitRecordingComposer();
     fireEvent.click(stopControl());
     await waitFor(() => expect(releases).toHaveLength(1));
-    fireEvent.click(buttonNamed('Cancel recording'));
+    fireEvent.click(buttonNamed('Cancel transcription'));
     await screen.findByRole('button', { name: 'Start voice input' });
     fireEvent.click(buttonNamed('Start voice input'));
     act(() => {
@@ -274,7 +277,7 @@ describe('NeoComposer and NeoVoice send integration', () => {
     await awaitRecordingComposer();
     fireEvent.click(sendControl());
     await waitFor(() => expect(asks()).toHaveLength(1));
-    expect(buttonNamed('Cancel recording').disabled).toBe(true);
+    expect(buttonNamed('Cancel transcription').disabled).toBe(true);
     finishDelivery();
     await waitFor(() => expect(view.current.value).toBe(''));
   });
@@ -284,8 +287,8 @@ describe('NeoComposer and NeoVoice send integration', () => {
     let releaseTranscript: (value: { text: string }) => void = () => {};
     let sendFromComposer: ((intent: 'draft' | 'send') => void) | null = null;
     const onSendVoice = vi.fn(() => {
-      expect(buttonNamed('Cancel recording').disabled).toBe(false);
-      fireEvent.click(buttonNamed('Cancel recording'));
+      expect(buttonNamed('Cancel transcription').disabled).toBe(false);
+      fireEvent.click(buttonNamed('Cancel transcription'));
       return new Promise<{ kind: 'accepted' }>((resolve) => {
         finishDelivery = () => resolve({ kind: 'accepted' });
       });
@@ -307,7 +310,7 @@ describe('NeoComposer and NeoVoice send integration', () => {
     await waitFor(() => expect(sendFromComposer).toBeTypeOf('function'));
     sendFromComposer!('send');
     await waitFor(() => expect(onSendVoice).toHaveBeenCalledOnce());
-    await waitFor(() => expect(buttonNamed('Cancel recording').disabled).toBe(true));
+    await waitFor(() => expect(buttonNamed('Cancel transcription').disabled).toBe(true));
     finishDelivery();
     await screen.findByRole('button', { name: 'Start voice input', exact: true });
     hubRequest.mockImplementation(async (method, payload) => {
@@ -327,8 +330,8 @@ describe('NeoComposer and NeoVoice send integration', () => {
       })
     );
     await screen.findByTestId('voice-transcribing');
-    expect(buttonNamed('Cancel recording').disabled).toBe(false);
-    fireEvent.click(buttonNamed('Cancel recording'));
+    expect(buttonNamed('Cancel transcription').disabled).toBe(false);
+    fireEvent.click(buttonNamed('Cancel transcription'));
     await screen.findByRole('button', { name: 'Start voice input', exact: true });
     releaseTranscript({ text: 'discarded words' });
   });
@@ -354,7 +357,7 @@ describe('NeoComposer and NeoVoice send integration', () => {
         fireEvent.click(buttonNamed('Send message'));
         await waitFor(() => expect([...store.records.values()][0]?.intent).toBe('send'));
       }
-      const cancel = buttonNamed('Cancel recording');
+      const cancel = buttonNamed('Cancel transcription');
       expect(cancel.disabled).toBe(false);
       fireEvent.click(cancel);
       await screen.findByRole('button', { name: 'Start voice input' });
@@ -589,7 +592,7 @@ describe('NeoComposer and NeoVoice send integration', () => {
     expect(stopControl().disabled).toBe(false);
   });
 
-  it('keeps Send available but disables Stop once transcription is under way', async () => {
+  it('keeps Send available and removes the recording controls during transcription', async () => {
     let releaseTranscribe: (value: Record<string, unknown>) => void = () => {};
     hubRequest.mockImplementation(async (method: string) => {
       if (method === 'voice.transcribe')
@@ -608,7 +611,11 @@ describe('NeoComposer and NeoVoice send integration', () => {
       expect(hubRequest.mock.calls.some(([method]) => method === 'voice.transcribe')).toBe(true)
     );
     expect(buttonNamed('Send message').disabled).toBe(false);
-    expect(stopControl().disabled).toBe(true);
+    expect(
+      screen.queryByRole('button', {
+        name: 'Stop recording and keep the text as a draft',
+      })
+    ).toBeNull();
     fireEvent.click(buttonNamed('Send message'));
 
     releaseTranscribe({ text: 'spoken second' });

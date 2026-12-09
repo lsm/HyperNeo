@@ -15,6 +15,7 @@ import {
   type ResolvedNeoTodoDraft,
   neoTodoBindRefusal,
   neoTodoPlaceRefusal,
+  neoTodoReaddRecords,
   planNeoTodoDraft,
   recordNeoTodoTarget,
 } from '../../lib/neo/todo-operations.ts';
@@ -47,7 +48,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       new NeoAskTodoRepository(
         db,
         () => {
-          changes.notifyChange('neo_asks');
+          changes.notifyChange('neo_matters');
           changes.notifyChange('neo_todos');
         },
         undefined,
@@ -63,7 +64,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       store: NeoAskTodoRepository,
       input: Input
     ): { value: Plan } | { reason: Receipt } => {
-      const open = requireNeoTodoAddAsk(store.getAsk(input.askId));
+      const open = requireNeoTodoAddAsk(store.getMatter(input.askId));
       if ('reason' in open) return open;
       const ask = open.value;
       const policies = neoTodoPolicies(db);
@@ -78,9 +79,11 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       if (misplaced) return { reason: { ok: false, reason: misplaced } };
       const peers = store.listTodos(ask.id);
       const accepted = planNeoTodoDraft(draft, policies, peers);
-      return 'reason' in accepted
-        ? accepted
-        : { value: { ask, repo, draft: accepted.value, dependsOn: [] } };
+      if ('reason' in accepted) return accepted;
+      const records = [...(accepted.value.records ?? []), ...neoTodoReaddRecords(draft, peers)];
+      return {
+        value: { ask, repo, draft: { ...accepted.value, records }, dependsOn: [] },
+      };
     },
     ['db', 'store', 'input'],
     'result:outcome'
@@ -102,6 +105,11 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         { id: input.todoId, state: 'todo', dependsOn, plan: plan.draft.plan },
       ]);
       if (unplanned) return { reason: { ok: false, reason: unplanned } };
+      const frozen = store.planFreeze(family, [
+        ...family,
+        { ...plan.draft, id: input.todoId, state: 'todo', dependsOn },
+      ]);
+      if (frozen) return { reason: { ok: false, reason: frozen } };
       const unfinished = neoTodoBindRefusal(plan.draft.target, family, dependsOn);
       return unfinished
         ? { reason: { ok: false, reason: unfinished } }
@@ -135,7 +143,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         ok: true,
         todo,
         ...(draft.target && draft.target.verb !== 'bind' ? { start: todo.id } : {}),
-        ...(draft.records ? { records: draft.records } : {}),
+        ...(draft.records?.length ? { records: draft.records } : {}),
       };
     },
     ['db', 'store', 'input', 'outcome', 'changes'],

@@ -25,6 +25,9 @@ const Response = z.tuple([
   schema.Pr.extend({
     baseRefOid: schema.Head.shape.headRefOid,
     mergeCommit: z.object({ oid: schema.Head.shape.headRefOid }).nullable(),
+    statusCheckRollup: z
+      .array(z.object({ __typename: z.enum(['CheckRun', 'StatusContext']) }))
+      .nullish(),
   }),
   schema.Reviews.min(1),
   schema.Checks,
@@ -83,7 +86,7 @@ const collect = async (db: Database, url: string, spawn: SpawnFn) => {
     'view',
     url,
     '--json',
-    'url,body,state,headRefOid,baseRefOid,isDraft,mergeable,mergeStateStatus,author,changedFiles,files,labels,mergeCommit,closingIssuesReferences',
+    'url,body,state,headRefOid,baseRefOid,isDraft,mergeable,mergeStateStatus,author,changedFiles,files,labels,mergeCommit,closingIssuesReferences,statusCheckRollup',
   ]);
   const responses = await Promise.all([
     pull,
@@ -161,6 +164,7 @@ const project = ([
       head: pr.headRefOid,
       green: checks.every((check) => check.bucket === 'pass'),
       count: checks.length,
+      ...(checks.length === 0 && pr.statusCheckRollup?.length ? { hasOptionalChecks: true } : {}),
     },
     threads: { head: threads.headOid, unresolved: threads.unresolvedThreadUrls.length },
     reviews: reviews

@@ -1,4 +1,5 @@
 import type { AgentProcessingState, ChatMessage, SessionState } from '@hyperneo/shared';
+import type { NeoAnsweredCard } from '@hyperneo/shared/types/neo-answered-card';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { signal } from '@preact/signals';
@@ -172,7 +173,6 @@ describe('publication session Open', () => {
   it.each([
     ['worker', 'hyperneo', '/session/worker'],
     ['codex-desktop:thread', 'codex-desktop', 'codex://threads/thread'],
-    ['claude-desktop:session', 'claude-desktop', 'claude://claude.ai/epitaxy/session'],
   ])('opens exactly the named session %s using its card link', async (session, adapter, link) => {
     const request = vi.fn(async () => ({
       id: session,
@@ -182,7 +182,11 @@ describe('publication session Open', () => {
       provider: adapter,
       link,
     }));
-    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request,
+      onEvent: () => () => {},
+      onConnection: () => () => {},
+    } as never);
     try {
       const onOpen = vi.fn();
       const { container } = render(
@@ -220,21 +224,27 @@ describe('publication session Open', () => {
       read.mockRestore();
     }
   });
-  it('keeps the link closed and says why when Remote Control cannot be turned on', async () => {
+  it('closes the reserved tab and shows the native refusal', async () => {
     const session = 'claude-desktop:session';
     const request = vi.fn(async (_method: string, { name }: { name: string }) =>
       name === 'neo.session.follow'
-        ? { ok: false, reason: 'session_unavailable', detail: 'Desktop has no free slot.' }
+        ? { adapter: 'claude-desktop', link: null, remoteControl: 'refused' }
         : {
             id: session,
             adapter: 'claude-desktop',
             name: 'Named worker',
             label: 'Named worker',
             provider: 'claude-desktop',
-            link: 'claude://claude.ai/epitaxy/session',
+            link: null,
           }
     );
-    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request,
+      onEvent: () => () => {},
+      onConnection: () => () => {},
+    } as never);
+    const tab = { close: vi.fn(), location: { replace: vi.fn() } };
+    const openTab = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
     try {
       const onOpen = vi.fn();
       render(
@@ -245,10 +255,179 @@ describe('publication session Open', () => {
       );
       const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
       fireEvent.click(button);
-      await waitFor(() => expect(button.getAttribute('title')).toBe('Desktop has no free slot.'));
+      expect(openTab).toHaveBeenCalledExactlyOnceWith('about:blank', '_blank');
+      expect((await screen.findByRole('status')).textContent).toContain('Claude Desktop refused');
+      expect(tab.close).toHaveBeenCalledTimes(1);
+      expect(tab.location.replace).not.toHaveBeenCalled();
       expect(onOpen).not.toHaveBeenCalled();
     } finally {
       read.mockRestore();
+      openTab.mockRestore();
+    }
+  });
+  it.each(['event', 'reconnect'])(
+    'opens the confirmed HTTPS link after a %s refresh',
+    async (trigger) => {
+      const ref = { adapter: 'claude-desktop', id: 'session' };
+      const session = 'claude-desktop:session';
+      const remoteLink = 'https://claude.ai/code/session_ready';
+      let remoteControl: 'off' | 'on' = 'off';
+      let linkChanged: (value: typeof ref) => void = () => {};
+      let connectionChanged: (state: 'connected') => void = () => {};
+      const request = vi.fn(async (_method: string, { name }: { name: string }) => ({
+        ...ref,
+        name: 'Named worker',
+        label: 'Named worker',
+        provider: 'Claude',
+        remoteControl,
+        link: name === 'neo.session.follow' ? remoteLink : null,
+      }));
+      const onEvent = (_name: string, listener: typeof linkChanged) => {
+        linkChanged = listener;
+        return () => {};
+      };
+      const onConnection = (listener: typeof connectionChanged) => {
+        connectionChanged = listener;
+        return () => {};
+      };
+      const read = vi
+        .spyOn(connectionManager, 'getHub')
+        .mockResolvedValue({ request, onEvent, onConnection } as never);
+      const tab = { close: vi.fn(), location: { replace: vi.fn() } };
+      const openTab = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+      try {
+        const onOpen = vi.fn();
+        render(
+          <NeoPublicConversation
+            conversation={conversation([], [publication({ session, links: [] })])}
+            onOpenSession={onOpen}
+          />
+        );
+        const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
+        expect(button.textContent).toBe('Open · Remote Control off');
+        remoteControl = 'on';
+        if (trigger === 'event') linkChanged(ref);
+        else connectionChanged('connected');
+        await waitFor(() => expect(button.textContent).toBe('Open'));
+        fireEvent.click(button);
+        await waitFor(() =>
+          expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(remoteLink)
+        );
+        expect(openTab).toHaveBeenCalledTimes(1);
+        expect(onOpen).not.toHaveBeenCalled();
+        expect(request).toHaveBeenCalledTimes(3);
+      } finally {
+        read.mockRestore();
+        openTab.mockRestore();
+      }
+    }
+  );
+  it('retries activation when a refresh says Remote Control went off after following', async () => {
+    const ref = { adapter: 'claude-desktop', id: 'session' };
+    const session = 'claude-desktop:session';
+    const source = {
+      ...ref,
+      name: 'Named worker',
+      label: 'Named worker',
+      provider: 'Claude',
+      remoteControl: 'on',
+      link: 'https://claude.ai/code/session_stale',
+    };
+    let linkChanged: (value: typeof ref) => void = () => {};
+    const follow = vi
+      .fn()
+      .mockResolvedValueOnce({ ...source, link: 'https://claude.ai/code/session_ready' })
+      .mockResolvedValueOnce({ ...source, remoteControl: 'connecting', link: null });
+    const request = async (_method: string, { name }: { name: string }) =>
+      name === 'neo.session.follow' ? follow() : source;
+    const onEvent = (_name: string, listener: typeof linkChanged) => {
+      linkChanged = listener;
+      return () => {};
+    };
+    const read = vi
+      .spyOn(connectionManager, 'getHub')
+      .mockResolvedValue({ request, onEvent, onConnection: () => () => {} } as never);
+    const tab = { close: vi.fn(), location: { replace: vi.fn() } };
+    const openTab = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    try {
+      const onOpen = vi.fn();
+      render(
+        <NeoPublicConversation
+          conversation={conversation([], [publication({ session, links: [] })])}
+          onOpenSession={onOpen}
+        />
+      );
+      const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(
+          'https://claude.ai/code/session_ready'
+        )
+      );
+      linkChanged(ref);
+      await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+      fireEvent.click(button);
+      await waitFor(() => expect(button.textContent).toBe('Open · Connecting'));
+      expect(follow).toHaveBeenCalledTimes(2);
+      expect(tab.close).toHaveBeenCalledTimes(1);
+      expect(tab.location.replace).toHaveBeenCalledTimes(1);
+      expect(onOpen).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      openTab.mockRestore();
+    }
+  });
+  it.each([
+    ['on', undefined],
+    ['refused', 'Claude Desktop has no free slot for this session.'],
+  ] as const)('refreshes the approval message when recovery reports %s', async (state, detail) => {
+    const ref = { adapter: 'claude-desktop', id: 'session' };
+    const source = {
+      ...ref,
+      name: 'Named worker',
+      label: 'Named worker',
+      provider: 'Claude',
+      link: null,
+    };
+    const approval = 'Claude Desktop is waiting for archive approval.';
+    let refreshed = false;
+    let linkChanged: (value: typeof ref) => void = () => {};
+    const onEvent = (_name: string, listener: typeof linkChanged) => {
+      linkChanged = listener;
+      return () => {};
+    };
+    const request = async (_method: string, { name }: { name: string }) =>
+      name === 'neo.session.follow'
+        ? { ok: false, reason: 'session_unavailable', detail: approval }
+        : refreshed
+          ? { ...source, remoteControl: state, remoteControlDetail: detail }
+          : source;
+    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request,
+      onEvent,
+      onConnection: () => () => {},
+    } as never);
+    const tab = { close: vi.fn() };
+    const openTab = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    try {
+      render(
+        <NeoPublicConversation
+          conversation={conversation(
+            [],
+            [publication({ session: 'claude-desktop:session', links: [] })]
+          )}
+          onOpenSession={vi.fn()}
+        />
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Open session: Named worker' }));
+      await screen.findByText(approval);
+      refreshed = true;
+      linkChanged(ref);
+      await waitFor(() => expect(screen.queryByText(approval)).toBeNull());
+      if (detail) await screen.findByText(detail);
+    } finally {
+      read.mockRestore();
+      openTab.mockRestore();
     }
   });
   it('does not infer a session from origins or work links', () => {
@@ -275,9 +454,11 @@ describe('publication session Open', () => {
   ])(
     'leaves an unavailable session visible without inventing another target: %s',
     async (result) => {
-      const read = vi
-        .spyOn(connectionManager, 'getHub')
-        .mockResolvedValue({ request: async () => result } as never);
+      const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+        request: async () => result,
+        onEvent: () => () => {},
+        onConnection: () => () => {},
+      } as never);
       try {
         const onOpen = vi.fn();
         render(
@@ -1193,6 +1374,7 @@ it('shows an open card question in the chat, answered and held from there', asyn
         state: 'waiting',
         todos: [],
         doneCount: 0,
+        inConversation: true,
         questions: [question],
       } as never,
     ]
@@ -1253,13 +1435,16 @@ describe('card reply inside the card', () => {
       state: 'waiting',
       todos: [],
       doneCount: 0,
+      inConversation: true,
       questions,
     }) as unknown as NeoAskEntry;
   const show = (
     asks: NeoConversationAsk[],
     publications: NeoPublication[],
     cards: NeoAskEntry[],
-    read: ReadonlyMap<string, NeoAskEntry> = new Map()
+    read: ReadonlyMap<string, NeoAskEntry> = new Map(),
+    answeredCards?: NeoAnsweredCard[],
+    onOpenWork?: (anchor: string) => void
   ) => {
     const projected = projectNeoPublicConversation(
       root,
@@ -1281,16 +1466,54 @@ describe('card reply inside the card', () => {
       },
       [],
       [],
-      cards
+      cards,
+      answeredCards
     );
     return render(
       <NeoPublicConversation
         conversation={projected}
         cardReplyLines={neoCardReplyLines(projected.entries, cards, read)}
+        onOpenWork={onOpenWork}
         questions={{ disabled: false, onAnswer: vi.fn(), onHold: vi.fn() }}
       />
     );
   };
+
+  it('shows one answer at answer time, opens it in Work and keeps the publication quote anchor', () => {
+    const onOpenWork = vi.fn();
+    const answered = card([question({ state: 'answered', answer: 'Send' })]);
+    const { container } = show(
+      [ask()],
+      [reply('p1', 1)],
+      [],
+      new Map([['ask-card', answered]]),
+      [
+        {
+          questionId: 'q-chat',
+          askId: 'ask-card',
+          answeredAt: Date.parse('2026-09-30T12:00:04Z'),
+          answeredBy: 'button',
+          kind: 'choice',
+          text: 'Send the fictional draft?',
+          picked: [{ index: 1, value: 'Send' }],
+          more: 0,
+        },
+      ],
+      onOpenWork
+    );
+    const line = container.querySelector('[data-chat-answer="q-chat"]') as HTMLElement;
+    expect(line.tagName).toBe('BUTTON');
+    expect([...line.children].map((part) => part.textContent)).toEqual([
+      'Asked: Send the fictional draft?',
+      'You chose: Send',
+    ]);
+    expect(screen.getAllByText('You chose: Send')).toHaveLength(1);
+    const anchor = container.querySelector('[data-message-ref="p1"]');
+    expect(anchor?.textContent).toBe('');
+    expect(anchor?.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(line);
+    expect(onOpenWork).toHaveBeenCalledWith('neo-ref-question-q-chat');
+  });
 
   it('quotes the human message on the open card and shows no notice', () => {
     const { container } = show([ask()], [reply('p1', 1)], [card([question()])]);
@@ -1311,16 +1534,10 @@ describe('card reply inside the card', () => {
   });
 
   it.each([
-    [
-      { state: 'answered', answer: 'Send' },
-      'Asked: Send the fictional draft? · You chose: 1 (Send)',
-    ],
-    [
-      { state: 'answered', answer: [], multiple: true },
-      'Asked: Send the fictional draft? · You chose: None',
-    ],
-    [{ state: 'retired' }, 'Asked: Send the fictional draft? · Withdrawn'],
-    [{ heldAt: 5 }, 'Asked: Send the fictional draft? · Set aside'],
+    [{ state: 'answered', answer: 'Send' }, 'You chose: Send'],
+    [{ state: 'answered', answer: [], multiple: true }, 'You chose: None'],
+    [{ state: 'retired' }, 'Withdrawn'],
+    [{ heldAt: 5 }, 'Set aside'],
   ])('leaves one faint line once the card closes: %o', (fields, line) => {
     const closed = question(fields);
     const cards = closed.state === 'open' ? [card([closed])] : [];
@@ -1331,7 +1548,9 @@ describe('card reply inside the card', () => {
       new Map([['ask-card', card([closed])]])
     );
     const lines = [...container.querySelectorAll('[data-card-reply-line]')];
-    expect(lines.map((item) => item.textContent)).toEqual([line]);
+    expect(lines.map((item) => [...item.children].map((part) => part.textContent))).toEqual([
+      ['Asked: Send the fictional draft?', line],
+    ]);
     expect(container.querySelector('[data-chat-question]')).toBeNull();
   });
 
@@ -1363,5 +1582,161 @@ describe('card reply inside the card', () => {
     );
     const lines = [...container.querySelectorAll('[data-card-reply-line]')];
     expect(lines.map((item) => item.textContent)).toEqual(['Asked: Send the fictional draft?']);
+  });
+});
+
+describe('card under a Neo publication', () => {
+  const card = (questionId: string, sequence: number, createdAt?: string) =>
+    publication({
+      publicationId: `p${sequence}`,
+      sequence,
+      createdAt: createdAt ?? '2026-09-30T12:00:01Z',
+      shortText: 'Please review the plan.',
+      fullText: 'Please review the plan.',
+      links: [],
+      card: { askId: 'ask-card', questionId },
+    });
+  const question = (id: string, fields: Partial<NeoAskEntry['questions'][number]> = {}) =>
+    ({
+      id,
+      askId: 'ask-card',
+      text: 'Proceed with the plan?',
+      kind: 'yesno',
+      state: 'open',
+      answer: null,
+      replacedBy: null,
+      createdAt: Date.parse('2026-09-30T12:00:00Z'),
+      ...fields,
+    }) as NeoAskEntry['questions'][number];
+  const entry = (...questions: NeoAskEntry['questions']) =>
+    ({
+      ask: { id: 'ask-card', title: 'Review the plan' },
+      state: 'waiting',
+      todos: [],
+      doneCount: 0,
+      inConversation: true,
+      questions,
+    }) as unknown as NeoAskEntry;
+  const onAnswer = vi.fn();
+  const onOpenWork = vi.fn();
+  const show = (
+    publications: NeoPublication[],
+    cards: NeoAskEntry[],
+    read: NeoAskEntry[] = [],
+    answers: NeoAnsweredCard[] = []
+  ) => {
+    const projected = projectNeoPublicConversation(
+      root,
+      {
+        conversationId,
+        status: 'ready',
+        items: [ask()],
+        hasMore: false,
+        hasEarlier: false,
+        nextAfter: 1,
+      },
+      {
+        conversationId,
+        status: 'ready',
+        items: publications,
+        hasMore: false,
+        hasEarlier: false,
+        nextAfter: publications.length,
+      },
+      [],
+      [],
+      cards,
+      answers
+    );
+    return render(
+      <NeoPublicConversation
+        conversation={projected}
+        cardReplyLines={neoCardReplyLines(
+          projected.entries,
+          cards,
+          new Map(read.map((item) => [item.ask.id, item]))
+        )}
+        onOpenWork={onOpenWork}
+        questions={{ disabled: false, onAnswer, onHold: vi.fn() }}
+      />
+    ).container;
+  };
+  const message = (container: Element, id: string) =>
+    within(container.querySelector<HTMLElement>(`[data-message-ref="${id}"]`) as HTMLElement);
+
+  it('puts a single set of controls under the highest sequence and opens the replacement from the older chip', () => {
+    const open = entry(question('current'));
+    const read = entry(
+      question('first', { state: 'retired', replacedBy: 'current' }),
+      question('second', { state: 'retired', replacedBy: 'current' })
+    );
+    const container = show(
+      [card('first', 1, '2026-09-30T12:00:05Z'), card('second', 2)],
+      [open],
+      [read]
+    );
+    expect(screen.getAllByRole('button', { name: 'Confirm' })).toHaveLength(1);
+    fireEvent.click(message(container, 'p2').getByRole('button', { name: 'Confirm' }));
+    expect(onAnswer).toHaveBeenCalledWith('current', 'yes');
+    fireEvent.click(
+      message(container, 'p1').getByRole('button', { name: /Review the plan.*Open/ })
+    );
+    expect(onOpenWork).toHaveBeenCalledWith('neo-ref-question-current');
+  });
+
+  it('keeps the original row and quote anchor when the newest publication is a card reply', () => {
+    const { card: reference, ...plain } = card('current', 2);
+    const quoted: NeoPublication = {
+      ...plain,
+      cardReply: { ...reference!, sourceMessageIds: ['original'], mutationId: 'notice' },
+    };
+    const container = show(
+      [card('current', 1), quoted],
+      [entry(question('current', { replyTo: ['original'] }))]
+    );
+    const row = within(container.querySelector<HTMLElement>('[data-chat-question="current"]')!);
+    expect(row.getByRole('button', { name: 'Confirm' })).toBeTruthy();
+    expect(row.getByRole('button', { name: /Re: Compare/ })).toBeTruthy();
+    expect(message(container, 'p1').queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(container.querySelector('[data-message-ref="p2"]')?.textContent).toBe('');
+  });
+
+  it.each([
+    [{ state: 'answered', answer: 'yes', answeredBy: 'button' }, 'You chose: Confirm'],
+    [{ heldAt: 10 }, 'Set aside'],
+    [{ state: 'retired' }, 'Withdrawn'],
+  ] as const)('shows just the newest result for %o', (fields, result) => {
+    const { card: reference, ...plain } = card('current', 1);
+    const quoted: NeoPublication = {
+      ...plain,
+      cardReply: { ...reference!, sourceMessageIds: ['original'], mutationId: 'notice' },
+    };
+    const container = show([quoted, card('current', 2)], [], [entry(question('current', fields))]);
+    expect(message(container, 'p2').getByText('Asked: Proceed with the plan?')).toBeTruthy();
+    expect(message(container, 'p2').getByText(result)).toBeTruthy();
+    expect(container.querySelector('[data-message-ref="p1"]')?.textContent).toBe('');
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
+
+  it('yields to the answer record and leaves an unreadable card silent', () => {
+    const container = show(
+      [card('current', 1), card('missing', 2)],
+      [],
+      [],
+      [
+        {
+          questionId: 'current',
+          askId: 'ask-card',
+          answeredAt: Date.parse('2026-09-30T12:00:05Z'),
+          answeredBy: 'button',
+          kind: 'yesno',
+          text: 'Proceed with the plan?',
+          picked: [{ value: 'yes' }],
+          more: 0,
+        },
+      ]
+    );
+    expect(screen.getAllByText(/Asked:/)).toHaveLength(1);
+    expect(message(container, 'p2').queryByText(/Asked:/)).toBeNull();
   });
 });

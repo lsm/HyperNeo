@@ -259,11 +259,11 @@ describe('admitUpdateSessionConfig', () => {
   });
 
   it('refuses a thinking level for an OXAP row without thinking support', () => {
-    expect(() => admitUpdateSessionConfig({ thinkingLevel: 'think16k' }, undefined, oxap)).toThrow(
+    expect(() => admitUpdateSessionConfig({ thinkingLevel: 'medium' }, undefined, oxap)).toThrow(
       /does not publish support for this thinking level/
     );
-    expect(admitUpdateSessionConfig({ thinkingLevel: 'think16k' }, undefined, sdk)).toEqual({
-      thinkingLevel: 'think16k',
+    expect(admitUpdateSessionConfig({ thinkingLevel: 'medium' }, undefined, sdk)).toEqual({
+      thinkingLevel: 'medium',
     });
   });
 
@@ -344,7 +344,8 @@ describe('admitUpdateSessionConfig', () => {
 
   it('admits every non-rejected field in the shared policy table', () => {
     const sentinels: Record<string, unknown> = {};
-    for (const field of UPDATABLE_SESSION_CONFIG_FIELDS) sentinels[field] = `sentinel:${field}`;
+    for (const field of UPDATABLE_SESSION_CONFIG_FIELDS)
+      sentinels[field] = field === 'thinkingLevel' ? 'medium' : `sentinel:${field}`;
 
     const admitted = admitUpdateSessionConfig(sentinels as Partial<SessionConfig>) as Record<
       string,
@@ -353,7 +354,7 @@ describe('admitUpdateSessionConfig', () => {
 
     expect(Object.keys(admitted).sort()).toEqual([...UPDATABLE_SESSION_CONFIG_FIELDS].sort());
     for (const field of UPDATABLE_SESSION_CONFIG_FIELDS) {
-      expect(admitted[field]).toBe(`sentinel:${field}`);
+      expect(admitted[field]).toBe(field === 'thinkingLevel' ? 'medium' : `sentinel:${field}`);
     }
   });
 
@@ -584,6 +585,10 @@ describe('SessionLifecycle.create', () => {
   });
 
   describe('desktop-control model list', () => {
+    const desktopControlModels: NonNullable<Session['metadata']['desktopControlChain']> = [
+      { provider: 'desk-a', model: 'a1', thinkingLevel: 'low' },
+      { provider: 'desk-b', model: 'b1', thinkingLevel: 'medium' },
+    ];
     const seeing = (id: string) =>
       ({
         id,
@@ -609,12 +614,7 @@ describe('SessionLifecycle.create', () => {
       );
       availableProviders.clear();
       availableProviders.add('desk-b');
-      extraSettings = {
-        desktopControlModels: [
-          { provider: 'desk-a', model: 'a1', thinkingLevel: 'think8k' },
-          { provider: 'desk-b', model: 'b1', thinkingLevel: 'think16k' },
-        ],
-      };
+      extraSettings = { desktopControlModels };
     });
 
     afterEach(() => {
@@ -623,27 +623,49 @@ describe('SessionLifecycle.create', () => {
       availableProviders.clear();
     });
 
-    it('starts a desktop worker on the first available listed model and keeps the list on the worker', async () => {
-      await lifecycle.create({ workerTemplate: 'worker.desktop' });
-
-      expect(createdSessions[0]!.config).toMatchObject({
+    it.each([
+      {
+        list: 'configured',
+        firstAvailable: true,
+        model: 'a1',
+        provider: 'desk-a',
+        effort: 'low',
+      },
+      {
+        list: 'configured',
+        firstAvailable: false,
         model: 'b1',
         provider: 'desk-b',
-        thinkingLevel: 'think16k',
-      });
-      expect(createdSessions[0]!.metadata.desktopControlChain).toEqual([
-        { provider: 'desk-a', model: 'a1', thinkingLevel: 'think8k' },
-        { provider: 'desk-b', model: 'b1', thinkingLevel: 'think16k' },
-      ]);
-    });
+        effort: 'medium',
+      },
+      { list: 'empty', firstAvailable: false, model: 'claude-sonnet-4-6', provider: 'anthropic' },
+    ])(
+      'starts a desktop worker with a $list list (first available: $firstAvailable)',
+      async ({ list, firstAvailable, model, provider, effort }) => {
+        if (firstAvailable) availableProviders.add('desk-a');
+        if (list === 'empty') extraSettings = { desktopControlModels: [] };
+        await lifecycle.create({ workerTemplate: 'worker.desktop' });
+
+        expect(createdSessions[0]!.config).toMatchObject({ model, provider });
+        if (effort) expect(createdSessions[0]!.config.thinkingLevel).toBe(effort);
+        expect(createdSessions[0]!.metadata.desktopControlChain).toEqual(
+          list === 'configured'
+            ? [
+                { ...desktopControlModels[0], thinkingLevel: 'low' },
+                { ...desktopControlModels[1], thinkingLevel: 'medium' },
+              ]
+            : undefined
+        );
+      }
+    );
 
     it('lets a requested effort win over the listed one', async () => {
       await lifecycle.create({
         workerTemplate: 'worker.desktop',
-        config: { thinkingLevel: 'think32k' },
+        config: { thinkingLevel: 'xhigh' },
       });
 
-      expect(createdSessions[0]!.config.thinkingLevel).toBe('think32k');
+      expect(createdSessions[0]!.config.thinkingLevel).toBe('xhigh');
     });
 
     it('refuses instead of using the default model when no listed model is available', async () => {
@@ -655,21 +677,26 @@ describe('SessionLifecycle.create', () => {
       expect(createdSessions).toEqual([]);
     });
 
-    it('leaves explicit choices and other workers off the list', async () => {
+    it('uses the requested listed model and keeps other workers off the list', async () => {
+      availableProviders.add('desk-a');
       await lifecycle.create({
         workerTemplate: 'worker.desktop',
-        config: { model: 'a1', provider: 'desk-a' as SessionConfig['provider'] },
+        config: { model: 'b1', thinkingLevel: 'xhigh' },
       });
       await lifecycle.create({ workerTemplate: 'worker.coder' });
 
       expect(createdSessions.map((session) => session.config.model)).toEqual([
-        'a1',
+        'b1',
         'claude-sonnet-4-6',
       ]);
       expect(createdSessions.map((session) => session.metadata.desktopControlChain)).toEqual([
-        undefined,
+        [desktopControlModels[1], desktopControlModels[0]],
         undefined,
       ]);
+      expect(createdSessions[0]!.config).toMatchObject({
+        provider: 'desk-b',
+        thinkingLevel: 'medium',
+      });
     });
   });
 });

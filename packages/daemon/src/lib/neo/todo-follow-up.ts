@@ -1,16 +1,33 @@
-import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import type { NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
+import { createHash } from 'node:crypto';
+import { canonicalJson } from '../agent/prompt-comparison.ts';
+import type {
+  NeoPlanAttempt,
+  NeoPlanCheck,
+  NeoPlanSubject,
+  NeoQuestion,
+  NeoTodo,
+} from '@hyperneo/shared/types/neo-ask';
+import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
+import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { choiceCard } from './human-card.ts';
+import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
+import type { WorkRef } from '../drivers/types.ts';
 
 export const NEO_PLAN_SIGNOFF = 'plan-signoff';
 
-type PlanFacts = {
+export type PlanFacts = {
   todo: NeoTodo;
   plan: boolean;
+  managed?: boolean;
   steps: readonly NeoTodo[];
   cards: readonly NeoQuestion[];
+  subject?: NeoPlanSubject | null;
 };
 
-export function livePlanSteps(todoId: string, todos: readonly NeoTodo[]): NeoTodo[] {
+export function livePlanSteps<T extends Pick<NeoTodo, 'state' | 'dependsOn'>>(
+  todoId: string,
+  todos: readonly T[]
+): T[] {
   return todos.filter((step) => step.state !== 'removed' && step.dependsOn?.includes(todoId));
 }
 
@@ -23,7 +40,7 @@ export function neoRecordedPlanFacts(
     todo,
     plan: !(todo.planCheck && 'legacy' in todo.planCheck) && todo.plan === true,
     steps: livePlanSteps(todo.id, todos),
-    cards: cards.filter((card) => card.todoId === todo.id && card.state === 'answered'),
+    cards: cards.filter((card) => card.todoId === todo.id),
   };
 }
 
@@ -46,50 +63,399 @@ export function samePlanSteps(ids: readonly string[], steps: readonly NeoTodo[])
   return ids.length === steps.length && steps.every((step) => supplied.has(step.id));
 }
 
-function currentPlanCheck(todo: NeoTodo, steps: readonly NeoTodo[]): boolean {
+const planHash = (value: unknown) =>
+  createHash('sha256').update(canonicalJson(value)).digest('hex');
+
+type PlanStep = Pick<
+  NeoTodo,
+  'id' | 'title' | 'instruction' | 'doneWhen' | 'check' | 'dependsOn' | 'state'
+>;
+
+function neoPlanFingerprint(steps: readonly PlanStep[], scope: NeoPlanSubject['scope']): string {
+  return planHash([
+    scope,
+    steps
+      .toSorted((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, title, instruction, doneWhen, check, dependsOn }) =>
+        planHash([id, title, instruction, doneWhen, check, (dependsOn ?? []).toSorted()])
+      ),
+  ]);
+}
+
+export function neoPlanSubject(todo: NeoTodo, steps: readonly NeoTodo[], revision: string | null) {
+  const scope = todo.deliveryScope ?? 'implementation';
+  return revision === null
+    ? null
+    : { revision, scope, fingerprint: neoPlanFingerprint(steps, scope) };
+}
+
+export function matchesPlanSubject(subject: NeoPlanSubject, current?: NeoPlanSubject | null) {
+  return (
+    subject.revision === current?.revision &&
+    subject.scope === current.scope &&
+    subject.fingerprint === current.fingerprint
+  );
+}
+
+function currentPlanCard(card: NeoQuestion, { steps, subject }: PlanFacts): boolean {
+  return (
+    samePlanSteps(card.todos, steps) && (!card.subject || matchesPlanSubject(card.subject, subject))
+  );
+}
+
+export type PlanCheckScope = {
+  delivery: {
+    todoId: string;
+    model: string | null;
+    stepIds: string[];
+    subject?: NeoPlanSubject;
+  } | null;
+  todo: { projectId: string | null } | null;
+  doer: { ref: WorkRef; model?: string | null } | null;
+};
+
+type PlanCheckFacts = PlanCheckScope & {
+  sender: string;
+  ref: WorkRef;
+  stepIds: string[];
+  anotherModelUsable: boolean;
+  verdict?: 'pass' | 'fail';
+};
+
+export type RecordedPlanCheck = Extract<NeoPlanCheck, { stepIds: string[] }>;
+type PlanCheckWrite = { todoId: string; check: RecordedPlanCheck };
+export type PlanCheckRefusal = {
+  kind: 'rejected';
+  reason:
+    | 'no_check_delivery'
+    | 'todo_gone'
+    | 'checker_model_unknown'
+    | 'doer_model_unknown'
+    | `steps_differ: expected ${string}`
+    | 'checker_is_doer'
+    | 'same_model_as_doer'
+    | 'steps_changed'
+    | 'plan_check_attempt_closed';
+};
+
+export function decidePlanCheck({
+  delivery,
+  todo,
+  doer,
+  sender,
+  ref,
+  stepIds,
+  anotherModelUsable,
+  verdict,
+}: PlanCheckFacts): { value: PlanCheckWrite } | { reason: PlanCheckRefusal } {
+  const refuse = (reason: PlanCheckRefusal['reason']) => ({
+    reason: { kind: 'rejected' as const, reason },
+  });
+  if (!delivery) return refuse('no_check_delivery');
+  if (!todo) return refuse('todo_gone');
+  const { model, stepIds: expected } = delivery;
+  if (!model) return refuse('checker_model_unknown');
+  if (doer && !doer.model) return refuse('doer_model_unknown');
+  const supplied = new Set(stepIds);
+  if (
+    stepIds.length !== expected.length ||
+    supplied.size !== expected.length ||
+    !expected.every((id) => supplied.has(id))
+  )
+    return refuse(`steps_differ: expected ${expected.join(', ')}`);
+  if (
+    doer &&
+    doer.ref.adapter === ref.adapter &&
+    doer.ref.id === ref.id &&
+    doer.ref.daemon === ref.daemon
+  )
+    return refuse('checker_is_doer');
+  if (anotherModelUsable && model === doer?.model) return refuse('same_model_as_doer');
+  return {
+    value: {
+      todoId: delivery.todoId,
+      check: {
+        session: sender,
+        model,
+        stepIds,
+        anotherModelUsable,
+        subject: delivery.subject,
+        verdict,
+      },
+    },
+  };
+}
+
+export function recordedPlanAttempt({
+  planCheck,
+}: Pick<NeoTodo, 'planCheck'>): NeoPlanAttempt | undefined {
+  return planCheck && 'attempt' in planCheck ? planCheck.attempt : undefined;
+}
+
+export function currentPlanAttempt({ todo, subject }: PlanFacts): NeoPlanAttempt | undefined {
+  const attempt = recordedPlanAttempt(todo);
+  return attempt && matchesPlanSubject(attempt.key, subject) ? attempt : undefined;
+}
+
+export function currentPlanCheck(facts: PlanFacts): boolean {
+  const { todo, steps, subject } = facts;
   const check = todo.planCheck;
-  return !!check && !('legacy' in check) && samePlanSteps(check.stepIds, steps);
+  if (check && 'attempt' in check) return currentPlanAttempt(facts)?.outcome === 'pass';
+  return (
+    !!check &&
+    !('legacy' in check) &&
+    check.verdict !== 'fail' &&
+    samePlanSteps(check.stepIds, steps) &&
+    (!check.subject || matchesPlanSubject(check.subject, subject))
+  );
+}
+
+const LIVE_PLAN_GAPS = {
+  plan_steps_missing: 'Add the plan steps as dependent todos.',
+  plan_check_missing:
+    'Check the current plan steps with work.start role:check, then ask for sign-off with neo.question.ask signoff:true.',
+  plan_signoff_missing: 'Ask the human to sign off on the current steps.',
+} as const;
+
+export type NeoLivePlanGap = keyof typeof LIVE_PLAN_GAPS;
+
+function neoLivePlanGap(
+  facts: PlanFacts,
+  through: 'steps' | 'check' | 'signoff' = 'signoff'
+): NeoLivePlanGap | null {
+  const { todo, steps } = facts;
+  if (!steps.length) {
+    if (todo.deliveryScope !== 'design') return 'plan_steps_missing';
+    return facts.managed && through === 'signoff' && !signedPlanCard(facts, true)
+      ? 'plan_signoff_missing'
+      : null;
+  }
+  if (through === 'steps') return null;
+  if (!currentPlanCheck(facts)) return 'plan_check_missing';
+  if (through === 'check') return null;
+  return signedPlanCard(facts) ? null : 'plan_signoff_missing';
+}
+
+function signedPlanCard(facts: PlanFacts, requireSubject = false): boolean {
+  return facts.cards.some((card) => {
+    const picked = [card.answer].flat();
+    return (
+      card.cause === NEO_PLAN_SIGNOFF &&
+      (!requireSubject || card.subject != null) &&
+      card.state === 'answered' &&
+      card.kind === 'choice' &&
+      card.options?.length === 1 &&
+      (card.subject ? card.answeredBy === 'button' : card.answeredBy !== null) &&
+      picked.length === 1 &&
+      picked[0] === card.options[0] &&
+      currentPlanCard(card, facts)
+    );
+  });
+}
+
+/** @public */
+export function neoPlanSigned(facts: PlanFacts, revision: string): boolean {
+  const { todo, steps } = facts;
+  const correctScope = todo.deliveryScope === 'design' ? steps.length === 0 : steps.length > 0;
+  return (
+    facts.plan &&
+    correctScope &&
+    signedPlanCard(
+      {
+        ...facts,
+        subject: neoPlanSubject(todo, steps, revision),
+      },
+      true
+    )
+  );
+}
+
+/** @public */
+export function neoPlanConsent(facts: PlanFacts, revision: string): boolean {
+  const { todo, steps } = facts;
+  if (!['todo', 'doing', 'blocked'].includes(todo.state) || todo.blockedBy === 'failure')
+    return false;
+  if (!neoPlanSigned(facts, revision)) return false;
+  return (
+    todo.deliveryScope === 'design' ||
+    currentPlanCheck({ ...facts, subject: neoPlanSubject(todo, steps, revision) })
+  );
+}
+
+/** @public */
+export function planNeoSignoffCard(
+  facts: PlanFacts,
+  policy: NeoPlanSignoffPolicy,
+  manual: boolean
+): NeoQuestionDraft | null {
+  const { todo, steps, cards, subject } = facts;
+  if (!facts.plan || !subject) return null;
+  const attempt = currentPlanAttempt(facts);
+  if (subject.scope === 'design' ? steps.length > 0 : !steps.length || !currentPlanCheck(facts))
+    return null;
+  if (
+    cards.some(
+      (card) =>
+        card.cause === NEO_PLAN_SIGNOFF &&
+        card.subject != null &&
+        (card.state === 'open' || card.state === 'answered') &&
+        currentPlanCard(card, facts)
+    )
+  )
+    return null;
+
+  const titles = new Map([todo, ...steps].map(({ id, title }) => [id, title]));
+  const document = [
+    policy.design,
+    ...steps.map((step) =>
+      [
+        '## ' + step.title,
+        step.instruction,
+        'Done when ' + step.doneWhen,
+        'Check ' + (step.check ? JSON.stringify(step.check) : 'none'),
+        'After ' + (step.dependsOn ?? []).map((id) => titles.get(id) ?? id).join(', '),
+      ].join('\n\n')
+    ),
+  ].join('\n\n');
+
+  return {
+    ...choiceCard(neoPlanSignoffLine(manual, subject.scope === 'design', steps).status, [
+      NEO_PLAN_SIGN,
+    ]),
+    cause: NEO_PLAN_SIGNOFF,
+    todoId: todo.id,
+    todos: steps.map(({ id }) => id),
+    retireWhen: policy.retireWhen,
+    document,
+    subject: { ...subject, ...(attempt?.outcome === 'pass' ? { attempt: attempt.id } : {}) },
+  };
+}
+
+/** @public */
+export function neoPlanFrozen(
+  before: readonly NeoTodo[],
+  after: readonly (PlanStep & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
+  cards: readonly NeoQuestion[]
+): string | null {
+  const signed = new Set(
+    cards
+      .filter(
+        (card) =>
+          card.cause === NEO_PLAN_SIGNOFF &&
+          card.state === 'answered' &&
+          card.answeredBy === 'button'
+      )
+      .map(({ todoId }) => todoId)
+  );
+  const updated = new Map(after.map((todo) => [todo.id, todo]));
+  for (const plan of before) {
+    if (
+      !plan.plan ||
+      !signed.has(plan.id) ||
+      plan.state === 'removed' ||
+      plan.blockedBy === 'failure'
+    )
+      continue;
+    const next = updated.get(plan.id);
+    const steps = livePlanSteps(plan.id, before);
+    const live = new Set(livePlanSteps(plan.id, after).map(({ id }) => id));
+    const retained =
+      plan.state === 'done'
+        ? before.filter(
+            (step) =>
+              live.has(step.id) ||
+              (steps.includes(step) && updated.get(step.id)?.state !== 'removed')
+          )
+        : steps;
+    if (
+      !next ||
+      (next.state === 'removed' && plan.state !== 'done') ||
+      neoPlanFingerprint(retained, plan.deliveryScope ?? 'implementation') !==
+        neoPlanFingerprint(livePlanSteps(plan.id, after), next.deliveryScope ?? 'implementation')
+    )
+      return 'plan_step_signed: The signed plan and its steps are frozen.';
+  }
+  return null;
 }
 
 export function neoPlanRefusal(
-  { todo, plan, steps, cards }: PlanFacts,
+  facts: PlanFacts,
   through: 'steps' | 'check' | 'signoff' = 'signoff'
 ): string | null {
+  const { todo, plan, steps } = facts;
   if (!plan) {
     if (steps.length || !todo.producesFollowUp || todo.state !== 'done') return null;
     return `follow_up_missing: todo "${todo.title}" (${todo.id}) produces follow-up work and no todo follows it. Add each follow-up with neo.todo.add after:["${todo.id}"] (unstarted is fine) before settling done, or settle dropped.`;
   }
-  if (!steps.length)
-    return todo.state === 'done' && !todo.producesFollowUp
-      ? null
-      : 'plan_steps_missing: Add the plan steps as dependent todos.';
-  if (through === 'steps' || todo.state === 'done') return null;
-  if (!currentPlanCheck(todo, steps)) return 'plan_check_missing: Check the current plan steps.';
-  if (through === 'check') return null;
-  const signed = cards.some((card) => {
-    const picked = [card.answer].flat();
-    return (
-      card.cause === NEO_PLAN_SIGNOFF &&
-      card.kind === 'choice' &&
-      card.options?.length === 1 &&
-      card.answeredBy !== null &&
-      picked.length === 1 &&
-      picked[0] === card.options[0] &&
-      samePlanSteps(card.todos, steps)
-    );
-  });
-  return signed ? null : 'plan_signoff_missing: Ask the human to sign off on the current steps.';
+  if (todo.state === 'done') {
+    if (steps.length || todo.deliveryScope === 'design') return null;
+    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. For a tracked design PR, check the breakdown todo. For another plan, add the next step with neo.todo.add after:["${todo.id}"] before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
+  }
+  if (
+    facts.managed &&
+    through === 'signoff' &&
+    facts.subject &&
+    neoPlanSigned(facts, facts.subject.revision)
+  )
+    return null;
+  const gap = neoLivePlanGap(facts, through);
+  if (facts.managed && gap === 'plan_signoff_missing')
+    return 'plan_signoff_missing: Wait for the daemon to collect the plan signature.';
+  if (gap === 'plan_check_missing' && (facts.managed || recordedPlanAttempt(todo)))
+    return 'plan_check_missing: Wait for the daemon to check the current steps. To retry after a transient failure, use neo.plan.recheck.';
+  return gap ? `${gap}: ${LIVE_PLAN_GAPS[gap]}` : null;
+}
+
+export type PlanCheckAttention = 'plan_check_running' | 'plan_check_failed' | 'plan_check_silent';
+
+export function neoPlanAttention(
+  facts: PlanFacts
+): NeoLivePlanGap | PlanCheckAttention | 'signoff_open' | null {
+  if (!facts.plan) return null;
+  const gap = neoLivePlanGap(facts);
+  if (gap === 'plan_check_missing' && recordedPlanAttempt(facts.todo)) {
+    const outcome = currentPlanAttempt(facts)?.outcome;
+    return outcome === 'fail'
+      ? 'plan_check_failed'
+      : outcome === 'silent'
+        ? 'plan_check_silent'
+        : 'plan_check_running';
+  }
+  if (
+    gap === 'plan_signoff_missing' &&
+    facts.cards.some(
+      (card) =>
+        card.cause === NEO_PLAN_SIGNOFF && card.state === 'open' && currentPlanCard(card, facts)
+    )
+  )
+    return 'signoff_open';
+  return gap;
 }
 
 export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJudgement) {
   if (
     facts?.plan &&
+    !facts.managed &&
     !facts.steps.length &&
     judgement.state === 'done' &&
     judgement.completesStandalonePlan
   )
-    return { standalone: true as const };
-  return facts ? { reason: neoPlanRefusal(facts) } : {};
+    return {};
+  if (!facts) return {};
+  const reason = neoPlanRefusal(facts);
+  if (
+    reason &&
+    facts.managed &&
+    facts.subject &&
+    judgement.state === 'done' &&
+    judgement.completesStandalonePlan
+  )
+    return {
+      reason:
+        'plan_merged_without_signoff: The design merged before this revision was signed. Start a new plan for the remaining work.',
+      failed: true as const,
+    };
+  return { reason };
 }
 
 type PlanFactPacks = readonly { todos?: Pick<NeoTodoPack, 'planFacts'> }[];
@@ -108,7 +474,8 @@ export function neoPlanCheckBrief(
   todo: NeoTodo,
   steps: readonly NeoTodo[],
   notes: string,
-  facts: readonly string[]
+  facts: readonly string[],
+  report?: { id: string; to: string }
 ): string {
   const plan = {
     title: todo.title,
@@ -121,7 +488,17 @@ export function neoPlanCheckBrief(
   return [
     'Check whether the recorded steps cover the recorded plan. Review its evidence and artifacts.',
     'Fail if any step’s done condition can pass before that step’s work is done, for example a check on the first of several PRs.',
-    'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
+    ...(report
+      ? [
+          `Use message.send with to: "${report.to}", text: your evidence, and check: { verdict: "pass" or "fail", stepIds: the IDs below, attempt: "${report.id}" }.`,
+          `From Bash use hyperneo send ${report.to} --check pass|fail --steps <id,id,…> --attempt ${report.id} "verdict and evidence".`,
+        ]
+      : [
+          'Report to Neo using message.send with check: { verdict: "pass" or "fail", stepIds: the IDs below }.',
+          'From Bash use hyperneo send <neo> --check pass|fail --steps <id,id,…> "verdict and evidence". In a desktop worker use report with kind "done", text and the same check object.',
+        ]),
+    'Send questions and remaining work separately. A refused plan check rejects the whole report.',
+    'If the plan-check receipt is refused and you cannot fix it by resending, report the reason with --kind blocked in the CLI or kind "blocked" in desktop report.',
     JSON.stringify(plan, null, 2),
     ...facts,
     'Notes from Neo:',

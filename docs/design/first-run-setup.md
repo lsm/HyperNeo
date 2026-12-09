@@ -39,10 +39,18 @@ separate choice, and that is where a code and an approval belong.
 `pairing-v2-approval.md` is open (no human phone has ever paired, or a lost-phone reset from
 `hyperneo devices reset-human` is open), the daemon makes a one-time setup token when it
 starts. Minting and redeeming both check that same window, so after a reset and a restart
-the daemon prints a new setup link. It writes the token to `<data-dir>/setup-token` as an owner-only file, checked the way `daemon/src/lib/pairing/local-credential.ts` checks the local credential (no group or other permission bits and the owner uid on POSIX, file ACLs through `checkWindowsCredential` on Windows),
-and prints `Open <url>/setup#<token>` on the terminal that started it, where `<url>` is the dialable address `runtime.json` already advertises (`dialableHost` in `daemon/src/lib/runtime-descriptor.ts`: the bound host, with a wildcard bind shown as `127.0.0.1`).
-The daemon log records only that a setup link exists. Opening the link grants the browser
-the first human device, the same grant as a first-device pairing today. The token stops
+the daemon makes a new setup token. It writes the token to the owner-only
+`<data-dir>/setup-token` file and keeps it out of logs. The file uses the local credential's
+permissions checks (owner uid and no group or other permission bits on POSIX, file ACLs
+through `checkWindowsCredential` on Windows).
+Once `hyperneo open` and the web setup page ship, the daemon
+prints `Run hyperneo open to finish setup.` The command opens `<url>/setup#<token>` in the
+default browser; `hyperneo open --print`, or a machine with no browser, prints the link
+instead (see `browser-join-approval.md` for reaching a loopback-only daemon over SSH). The URL uses the dialable address `runtime.json` already advertises
+(`dialableHost` in `daemon/src/lib/runtime-descriptor.ts`: the bound host, with a wildcard
+bind shown as `127.0.0.1`).
+Opening the link grants the browser the first human device, the same grant as a
+first-device pairing today. The token stops
 working when the window closes: the next human pairing closes it and consumes an open
 reset. It is not loopback trust: a tailnet proxy makes
 remote requests look local, so the address alone proves nothing. `runtime.json` is not
@@ -76,8 +84,9 @@ start pairing, because `/pair2/request` admits only a paired human
 switches between them from its menu.
 
 **5. Pairing stays for joining.** A browser that reaches a daemon that already has an owner
-still sees the pairing page, worded for that case: "This HyperNeo already has an owner. Ask
-them to allow this browser."
+sees the pairing page, worded for that case: "This HyperNeo already has an owner. Ask them
+to allow this browser." Once the join page ships (`browser-join-approval.md`), it sees the
+join page instead.
 
 ## What does not change
 
@@ -89,11 +98,14 @@ CLI's `hyperneo pair` still works for the first device.
 Each slice is one PR from `dev` (the repository's default and target branch), about 100 to
 200 production lines, failing tests first.
 
-1. **Daemon: the setup token.** Make, store, print and redeem it inside the first-device
+1. **Daemon: the setup token.** Make, store and redeem it inside the first-device
    window; `/setup` route.
 2. **Web: the setup steps** and the `client.tsx` routing; the pairing page's new wording.
-3. **Desktop: open the setup link** for a daemon with no paired human.
-4. **Desktop: run here or connect,** and the list of joined servers.
+3. **CLI: open first-run setup.** Add the first-device `hyperneo open` command using the
+   local credential and enable the startup hint in the same slice. This depends on the
+   web setup page in slice 2. Until this ships, terminal users can still run `hyperneo pair`.
+4. **Desktop: open the setup link** for a daemon with no paired human.
+5. **Desktop: run here or connect,** and the list of joined servers.
 
 `bun run system-map impact`: `upgrade-auth.ts` has 14 importers and sits two imports from
 the pairing tables (`paired_devices`, `pairing_codes`, `pairing_requests` and others); slice
@@ -105,15 +117,15 @@ Acceptance, one integration case per row:
 
 | Case | Expected |
 |---|---|
-| New daemon started from a terminal | prints a setup link; opening it lands on the setup steps, not the pairing page |
+| New daemon, then `hyperneo open` | the browser opens on the setup steps, not the pairing page |
 | The same link after a human device has paired | refused; the pairing page with the "already has an owner" wording |
-| `hyperneo devices reset-human`, then a restart | a new setup link is printed and grants the first device |
+| `hyperneo devices reset-human`, then a restart and `hyperneo open` | a new setup link grants the first device |
 | New desktop install | the window opens the setup steps with no code typed |
 | `setup-token` file, on POSIX and on Windows | readable only by its owner |
 | Desktop "Connect to another computer" with a v2 ticket link made on the other server's paired device | binds, waits for that owner's Allow, completes, then lists that server |
 | The same with a pairing code made on that paired device | redeems it with `POST /pair` with no further Allow, then lists that server |
 | The same with only the server's address | no pairing starts; the app asks for a link or code from a paired device |
-| Second browser on a daemon with an owner | pairing page, as today |
+| Second browser on a daemon with an owner | the pairing page until the join page ships, then the join page |
 
 ## Out of scope
 

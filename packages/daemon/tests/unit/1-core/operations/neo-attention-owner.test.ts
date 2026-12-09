@@ -37,6 +37,19 @@ const checked = {
 };
 
 describe('nextStepOwner', () => {
+  test('a probe belongs to the daemon until the review deadline', () => {
+    const todo = {
+      ...blocked('waiting'),
+      wait: { since: 100, reviewAt: 200, probe: { every: 10, ask: 'Check the queue.' } },
+    };
+    expect(nextStepOwner(facts({ todo, now: 199 }))).toEqual({ owner: 'daemon' });
+    expect(nextStepOwner(facts({ todo, now: 200 }))).toEqual({
+      owner: 'neo',
+      reason: 'wait_review',
+      since: 200,
+    });
+  });
+
   test.each<[string, NeoStepFacts, ReturnType<typeof nextStepOwner>]>([
     [
       'an open card covers the todo',
@@ -129,6 +142,26 @@ describe('nextStepOwner', () => {
         prerequisites: [{ state: 'done', finishedAt: 80 }],
       }),
       { owner: 'neo', reason: 'no_worker', since: 80 },
+    ],
+    [
+      'an implementation plan with no target reports its missing steps',
+      facts({ target: false, planAttention: 'plan_steps_missing' }),
+      { owner: 'neo', reason: 'plan_steps_missing', since: 20 },
+    ],
+    [
+      'a plan with no target still waits on its pack',
+      facts({ target: false, planAttention: 'plan_steps_missing', packWaiting: true }),
+      { owner: 'pack' },
+    ],
+    [
+      'a plan ready to start stays with the daemon',
+      facts({ start: 'ready', planAttention: 'plan_steps_missing' }),
+      { owner: 'daemon' },
+    ],
+    [
+      'the current sign-off card owns the plan while it is open',
+      facts({ target: false, planAttention: 'signoff_open' }),
+      { owner: 'human' },
     ],
     [
       'a bind with no instruction is Working while its session runs',

@@ -927,7 +927,7 @@ dependencies = [
 [[package]]
 name = "cua-cursor-motion"
 version = "0.67.0"
-source = "git+https://github.com/lsm/cua.git?rev=340c7e1c59ceb036acb669299e445def107cd0f4#340c7e1c59ceb036acb669299e445def107cd0f4"
+source = "git+https://github.com/lsm/cua.git?rev=3618789d9bcce8cf6967b1497019b0268cddcce3#3618789d9bcce8cf6967b1497019b0268cddcce3"
 dependencies = [
  "serde",
 ]
@@ -935,7 +935,7 @@ dependencies = [
 [[package]]
 name = "cua-driver-contract"
 version = "0.67.0"
-source = "git+https://github.com/lsm/cua.git?rev=340c7e1c59ceb036acb669299e445def107cd0f4#340c7e1c59ceb036acb669299e445def107cd0f4"
+source = "git+https://github.com/lsm/cua.git?rev=3618789d9bcce8cf6967b1497019b0268cddcce3#3618789d9bcce8cf6967b1497019b0268cddcce3"
 dependencies = [
  "schemars",
  "serde",
@@ -946,7 +946,7 @@ dependencies = [
 [[package]]
 name = "cua-driver-core"
 version = "0.67.0"
-source = "git+https://github.com/lsm/cua.git?rev=340c7e1c59ceb036acb669299e445def107cd0f4#340c7e1c59ceb036acb669299e445def107cd0f4"
+source = "git+https://github.com/lsm/cua.git?rev=3618789d9bcce8cf6967b1497019b0268cddcce3#3618789d9bcce8cf6967b1497019b0268cddcce3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -989,7 +989,7 @@ dependencies = [
 [[package]]
 name = "cua-driver-sdk"
 version = "0.67.0"
-source = "git+https://github.com/lsm/cua.git?rev=340c7e1c59ceb036acb669299e445def107cd0f4#340c7e1c59ceb036acb669299e445def107cd0f4"
+source = "git+https://github.com/lsm/cua.git?rev=3618789d9bcce8cf6967b1497019b0268cddcce3#3618789d9bcce8cf6967b1497019b0268cddcce3"
 dependencies = [
  "async-trait",
  "core-foundation",
@@ -1012,7 +1012,7 @@ dependencies = [
 [[package]]
 name = "cursor-overlay"
 version = "0.67.0"
-source = "git+https://github.com/lsm/cua.git?rev=340c7e1c59ceb036acb669299e445def107cd0f4#340c7e1c59ceb036acb669299e445def107cd0f4"
+source = "git+https://github.com/lsm/cua.git?rev=3618789d9bcce8cf6967b1497019b0268cddcce3#3618789d9bcce8cf6967b1497019b0268cddcce3"
 dependencies = [
  "anyhow",
  "cua-cursor-motion",
@@ -1055,6 +1055,7 @@ dependencies = [
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "platform-macos",
  "security-framework",
  "serde",
  "serde_json",
@@ -2750,7 +2751,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "platform-linux"
 version = "0.67.0"
-source = "git+https://github.com/lsm/cua.git?rev=340c7e1c59ceb036acb669299e445def107cd0f4#340c7e1c59ceb036acb669299e445def107cd0f4"
+source = "git+https://github.com/lsm/cua.git?rev=3618789d9bcce8cf6967b1497019b0268cddcce3#3618789d9bcce8cf6967b1497019b0268cddcce3"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -2796,7 +2797,7 @@ dependencies = [
 [[package]]
 name = "platform-macos"
 version = "0.67.0"
-source = "git+https://github.com/lsm/cua.git?rev=340c7e1c59ceb036acb669299e445def107cd0f4#340c7e1c59ceb036acb669299e445def107cd0f4"
+source = "git+https://github.com/lsm/cua.git?rev=3618789d9bcce8cf6967b1497019b0268cddcce3#3618789d9bcce8cf6967b1497019b0268cddcce3"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2834,7 +2835,7 @@ dependencies = [
 [[package]]
 name = "platform-windows"
 version = "0.67.0"
-source = "git+https://github.com/lsm/cua.git?rev=340c7e1c59ceb036acb669299e445def107cd0f4#340c7e1c59ceb036acb669299e445def107cd0f4"
+source = "git+https://github.com/lsm/cua.git?rev=3618789d9bcce8cf6967b1497019b0268cddcce3#3618789d9bcce8cf6967b1497019b0268cddcce3"
 dependencies = [
  "anyhow",
  "async-trait",

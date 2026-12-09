@@ -2028,8 +2028,8 @@ describe('QueryOptionsBuilder', () => {
       expect(result.resume).toBe('sdk-session-123');
     });
 
-    it('should add thinking tokens based on thinkingLevel', async () => {
-      mockSession.config.thinkingLevel = 'think24k';
+    it('sends the 24k thinking budget for High', async () => {
+      Object.assign(mockSession.config, { thinkingLevel: 'high' });
       const options = await builder.build();
       const result = builder.addSessionStateOptions(options);
 
@@ -2048,7 +2048,7 @@ describe('QueryOptionsBuilder', () => {
           .run(mockSession.id, 'neo');
         mockSession.config.provider = 'glm';
         mockSession.config.model = 'glm-5';
-        mockSession.config.thinkingLevel = 'think8k';
+        mockSession.config.thinkingLevel = 'low';
         const configured = new QueryOptionsBuilder({
           ...mockContext,
           db: {
@@ -2060,7 +2060,7 @@ describe('QueryOptionsBuilder', () => {
                 preferences: {
                   model: 'opus',
                   provider: 'anthropic',
-                  thinkingLevel: 'think24k',
+                  thinkingLevel: 'high',
                   fallbacks: [],
                 },
               },
@@ -2081,12 +2081,12 @@ describe('QueryOptionsBuilder', () => {
       provider.getModelEffortLevels = () => ['low', 'medium', 'high', 'max'];
       try {
         mockSession.config.provider = 'anthropic';
-        mockSession.config.thinkingLevel = 'think32k';
+        mockSession.config.thinkingLevel = 'xhigh';
         const options = await builder.build();
         const result = builder.addSessionStateOptions(options);
         expect(result.thinking).toEqual({ type: 'adaptive' });
         expect(result.effort).toBe('high');
-        mockSession.config.thinkingLevel = 'think64k';
+        mockSession.config.thinkingLevel = 'ultra';
         expect(builder.addSessionStateOptions(options).effort).toBe('max');
         mockSession.config.thinkingLevel = 'off';
         const off = builder.addSessionStateOptions({ ...options, effort: 'max' });
@@ -2112,11 +2112,11 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.model = 'bonsai';
       try {
         getProviderRegistry().register(endpoint(true));
-        mockSession.config.thinkingLevel = 'think8k';
+        mockSession.config.thinkingLevel = 'low';
         const low = builder.addSessionStateOptions({});
         expect(low.thinking).toEqual({ type: 'adaptive' });
         expect(low.effort).toBe('low');
-        mockSession.config.thinkingLevel = 'think32k';
+        mockSession.config.thinkingLevel = 'xhigh';
         expect(builder.addSessionStateOptions({}).effort).toBe('high');
         mockSession.config.thinkingLevel = 'off';
         const off = builder.addSessionStateOptions({});
@@ -2125,7 +2125,7 @@ describe('QueryOptionsBuilder', () => {
 
         getProviderRegistry().unregister(customProviderIdFor('local-llama'));
         getProviderRegistry().register(endpoint());
-        mockSession.config.thinkingLevel = 'think8k';
+        mockSession.config.thinkingLevel = 'low';
         const budget = builder.addSessionStateOptions({});
         expect(budget.thinking).toEqual({ type: 'enabled', budgetTokens: 8000 });
         expect(budget.effort).toBeUndefined();
@@ -2135,7 +2135,7 @@ describe('QueryOptionsBuilder', () => {
     });
 
     it('should use global thinking level when session has no override', async () => {
-      mockSettingsManager.getGlobalSettings = mock(() => ({ thinkingLevel: 'think16k' })) as never;
+      mockSettingsManager.getGlobalSettings = mock(() => ({ thinkingLevel: 'medium' })) as never;
       const options = await builder.build();
       const result = builder.addSessionStateOptions(options);
 
@@ -2151,7 +2151,7 @@ describe('QueryOptionsBuilder', () => {
     });
 
     it('drops the thinking-off env once a level is chosen', async () => {
-      mockSession.config.thinkingLevel = 'think16k';
+      mockSession.config.thinkingLevel = 'medium';
       const options = await builder.build();
       const result = builder.addSessionStateOptions({
         ...options,
@@ -2162,7 +2162,7 @@ describe('QueryOptionsBuilder', () => {
     });
 
     it('prefers the persisted thinkingLevel over a stale in-memory config', async () => {
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       mockContext.db!.getSession = mock(
         () => ({ ...mockSession, config: { ...mockSession.config, thinkingLevel: 'off' } }) as never
       );
@@ -2174,15 +2174,18 @@ describe('QueryOptionsBuilder', () => {
     });
 
     it('falls back to the in-memory config when the persisted row is missing', () => {
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       mockContext.db!.getSession = mock(() => null) as never;
 
-      expect(builder.getEffectiveThinkingLevel()).toBe('think8k');
+      expect(builder.resolveThinkingOptions().thinking).toEqual({
+        type: 'enabled',
+        budgetTokens: 8000,
+      });
     });
 
     it('should omit thinking config for providers with thinkingModes=off', async () => {
       mockSession.config.provider = 'minimax';
-      mockSession.config.thinkingLevel = 'think32k';
+      mockSession.config.thinkingLevel = 'xhigh';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2192,7 +2195,7 @@ describe('QueryOptionsBuilder', () => {
 
     it('should preserve selected budget for providers with thinkingModes=on', async () => {
       mockSession.config.provider = 'anthropic';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2237,7 +2240,7 @@ describe('QueryOptionsBuilder', () => {
     it('omits thinking entirely for small-capacity discovered moonshot models', async () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'moonshot-v1-32k';
-      mockSession.config.thinkingLevel = 'think16k';
+      mockSession.config.thinkingLevel = 'medium';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2248,7 +2251,7 @@ describe('QueryOptionsBuilder', () => {
     it('emits adaptive thinking with the level effort for kimi K3 when a level is selected', async () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'kimi-k3';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2260,7 +2263,7 @@ describe('QueryOptionsBuilder', () => {
     it('emits adaptive thinking with the level effort for k3-256k when a level is selected', async () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'k3-256k';
-      mockSession.config.thinkingLevel = 'think32k';
+      mockSession.config.thinkingLevel = 'xhigh';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2272,7 +2275,7 @@ describe('QueryOptionsBuilder', () => {
     it('emits adaptive thinking with the level effort for moonshot-k3 prefix aliases when a level is selected', async () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'moonshot-k3-preview';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2313,7 +2316,7 @@ describe('QueryOptionsBuilder', () => {
       try {
         mockSession.config.provider = 'custom:per-model-thinking';
         mockSession.config.model = 'plain';
-        mockSession.config.thinkingLevel = 'think8k';
+        mockSession.config.thinkingLevel = 'low';
         const result = builder.addSessionStateOptions(
           {} as import('@anthropic-ai/claude-agent-sdk').Options
         );
@@ -2345,7 +2348,7 @@ describe('QueryOptionsBuilder', () => {
       try {
         mockSession.config.provider = 'custom:per-model-thinking-2';
         mockSession.config.model = 'reasoner';
-        mockSession.config.thinkingLevel = 'think8k';
+        mockSession.config.thinkingLevel = 'low';
         const result = builder.addSessionStateOptions(
           {} as import('@anthropic-ai/claude-agent-sdk').Options
         );
@@ -2467,7 +2470,7 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'kimi-for-coding';
       mockSession.config.fallbackModel = 'kimi-for-coding';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       expect(
         builder.addSessionStateOptions({} as import('@anthropic-ai/claude-agent-sdk').Options)
           .thinking
@@ -2485,7 +2488,7 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'kimi-k3';
       mockSession.config.fallbackModel = 'kimi-k2.7-code-highspeed';
-      mockSession.config.thinkingLevel = 'think24k';
+      mockSession.config.thinkingLevel = 'high';
 
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
@@ -2537,7 +2540,7 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'kimi-k3';
       mockSession.config.fallbackModel = 'k3';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
 
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
@@ -2562,13 +2565,13 @@ describe('QueryOptionsBuilder', () => {
       expect(builder.addSessionStateOptions({}).effort).toBe('high');
       expect(builder.addSessionStateOptions({}).thinking).toEqual({ type: 'adaptive' });
 
-      mockSession.config.thinkingLevel = 'think24k';
+      mockSession.config.thinkingLevel = 'high';
       expect(builder.addSessionStateOptions({}).effort).toBe('high');
 
-      mockSession.config.thinkingLevel = 'think48k';
+      mockSession.config.thinkingLevel = 'max';
       expect(builder.addSessionStateOptions({}).effort).toBe('max');
 
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       expect(builder.addSessionStateOptions({}).effort).toBe('low');
     });
 
@@ -2644,9 +2647,9 @@ describe('QueryOptionsBuilder', () => {
     it('maps DeepSeek levels onto its effort scale', () => {
       mockSession.config.provider = 'deepseek';
       mockSession.config.model = 'deepseek-v4-pro';
-      mockSession.config.thinkingLevel = 'think48k';
+      mockSession.config.thinkingLevel = 'max';
       expect(builder.addSessionStateOptions({}).effort).toBe('max');
-      mockSession.config.thinkingLevel = 'think16k';
+      mockSession.config.thinkingLevel = 'medium';
       expect(builder.addSessionStateOptions({}).effort).toBe('medium');
     });
 
@@ -2938,7 +2941,7 @@ describe('QueryOptionsBuilder', () => {
               'mcp__hyperneo-operations__neo_work',
               'mcp__hyperneo-operations__neo_todo',
               'mcp__hyperneo-operations__neo_publish',
-              'mcp__hyperneo-operations__neo_ask',
+              'mcp__hyperneo-operations__neo_matter',
               'mcp__hyperneo-operations__neo_question',
               'mcp__hyperneo-operations__neo_session',
               'mcp__hyperneo-operations__neo_speech',
@@ -3000,6 +3003,37 @@ describe('QueryOptionsBuilder', () => {
         }
       }
     );
+
+    it('gives a live Neo clone the Neo runtime rules of its parent, minus chat publish', async () => {
+      const sqlite = new BunDatabase(':memory:');
+      try {
+        createNeoTables(sqlite);
+        const parent = `neo:${generateUUID()}`;
+        sqlite
+          .prepare(
+            'INSERT INTO neo_session_bindings (session_id,concern_id,kind) VALUES (?,NULL,?)'
+          )
+          .run(parent, 'neo');
+        mockSession.id = `neo:clone:${generateUUID()}`;
+        const clone = { ...mockSession, status: 'active' as const, parentSessionId: parent };
+        const build = (status: 'active' | 'ended') =>
+          new QueryOptionsBuilder({
+            ...mockContext,
+            db: Object.assign({}, mockContext.db!, {
+              getDatabase: () => sqlite,
+              getSession: (id: string) => (id === clone.id ? { ...clone, status } : null),
+            }),
+          }).build();
+        const live = await build('active');
+        expect(live.disallowedTools).toEqual(neoSecretReadRules());
+        expect(live.allowedTools).toContain('mcp__hyperneo-operations__neo_todo');
+        expect(live.allowedTools).not.toContain('mcp__hyperneo-operations__neo_publish');
+        expect(live.env?.TMPDIR).toBe(join(tmpdir(), 'hyperneo-neo', clone.id));
+        expect((await build('ended')).disallowedTools).toBeUndefined();
+      } finally {
+        sqlite.close();
+      }
+    });
 
     it('should include sdkToolsPreset when configured', async () => {
       mockSession.config.sdkToolsPreset = 'full';
@@ -6056,19 +6090,21 @@ describe('liveThinkingUpdate', () => {
 
   it('keeps an explicit budget', () => {
     expect(
-      liveThinkingUpdate({ thinking: { type: 'enabled', budgetTokens: 16000 } }, 'think16k')
+      liveThinkingUpdate({ thinking: { type: 'enabled', budgetTokens: 16000 } }, 'medium')
         .maxThinkingTokens
     ).toBe(16000);
   });
 
   it('re-enables adaptive thinking with the level budget and passes effort through', () => {
-    expect(
-      liveThinkingUpdate({ thinking: { type: 'adaptive' }, effort: 'high' }, 'think24k')
-    ).toEqual({ maxThinkingTokens: 24000, effortLevel: 'high', disableThinking: false });
+    expect(liveThinkingUpdate({ thinking: { type: 'adaptive' }, effort: 'high' }, 'high')).toEqual({
+      maxThinkingTokens: 24000,
+      effortLevel: 'high',
+      disableThinking: false,
+    });
   });
 
   it('sends nothing when the provider omits thinking', () => {
-    expect(liveThinkingUpdate({}, 'think8k')).toEqual({
+    expect(liveThinkingUpdate({}, 'low')).toEqual({
       maxThinkingTokens: undefined,
       effortLevel: undefined,
       disableThinking: undefined,

@@ -22,11 +22,13 @@ assert(run && Number.isInteger(port) && port > 0 && port !== 8399);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
-const startupModes = ['control-defaults', 'control-manual'];
-const desktopOnlyControl = ['control', 'compact-failure', 'compact-refused', ...startupModes];
-assert(['desktop', 'cli', 'both', 'cli-failure', 'both-control', ...desktopOnlyControl].includes(mode));
+const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
+const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
+const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
+const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', ...startupModes];
+assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
-const cli = !['desktop', ...desktopOnlyControl].includes(mode);
+const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
 const desktop = mode !== 'cli';
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 if (cli) {
@@ -70,10 +72,24 @@ if (desktop) {
     JSON.stringify({ ...event, timestamp: `2026-11-19T15:00:0${i}Z` })).join('\n') + '\n');
 }
 const before = desktop ? readFileSync(state) : null;
+const cold = mode === 'cold-control' || mode === 'both-cold-control';
+const launchLog = join(run, 'desktop-launches');
+if (cold) {
+  mkdirSync(join(home, 'Applications/GitHub Copilot.app'), { recursive: true });
+  writeFileSync(join(run, 'bin/open'), `#!/bin/sh\n[ "$*" = '-g -b com.github.githubapp' ] || exit 1\necho launch >> '${launchLog}'\n`, { mode: 0o700 });
+}
 const compaction = mode === 'compact-failure' ? 'failed' : mode === 'compact-refused' ? 'refused' : 'applied';
-const peer = ['both-control', ...desktopOnlyControl].includes(mode)
-  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control')
+const peer = ['both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode)
+  ? await startCopilotDesktopPeer(home, state, compaction, mode === 'both-control', startupPolicy, cold)
   : undefined;
+let advertised = 0;
+const advertiseAfterLaunch = cold ? setInterval(() => {
+  if (!existsSync(launchLog)) return;
+  const launches = readFileSync(launchLog, 'utf8').trim().split('\n').length;
+  if (launches === advertised) return;
+  advertised = launches;
+  peer?.advertise();
+}, 100) : undefined;
 globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 process.chdir(run);
 const app = await createDaemonApp({
@@ -117,7 +133,156 @@ try {
   assert.deepEqual(listed[0].copilotClients, [...(peer ? ['desktop'] : []), ...(cli ? ['cli'] : [])]);
   assert.equal(listed[0].capabilities.includes('start'), cli || !!peer);
   assert.equal(listed[0].capabilities.includes('steer'), cli || !!peer);
-  if (peer) {
+  if (mode === 'questions') {
+    const ref = { adapter, id: copilotSession };
+    const at = Date.now();
+    const file = join(home, '.copilot/session-state', ref.id, 'events.jsonl');
+    const event = (type: string, data: object, n: number) =>
+      appendFileSync(file, JSON.stringify({ type, data, timestamp: new Date(at + n).toISOString() }) + '\n');
+    const appDb = new Database(state);
+    try {
+      appDb.prepare('UPDATE sessions SET is_running = 1, updated_at = ? WHERE id = ?')
+        .run(new Date(at + 2).toISOString(), ref.id);
+    } finally {
+      appDb.close();
+    }
+    const { sessionId } = await rpc<{ sessionId: string }>('neo.open', {});
+    const db = app.db.getDatabase();
+    const asks = new NeoAskTodoRepository(db);
+    const workers = new NeoTodoSessionRepository(db);
+    asks.openMatter({ id: 'question-ask', sessionId, projectId: null, originMessageId: null,
+      title: 'Choose fixture destination', request: 'Prepare the release', createdAt: at });
+    const todo = asks.addTodo('question-todo', 'question-ask', {
+      title: 'Prepare release', doneWhen: 'Ready', check: null, instruction: 'Prepare release', named: null,
+    }, at);
+    workers.create(todo.id, { verb: 'adopt', ref });
+    workers.recordRef(todo.id, ref, at);
+    asks.updateTodo(todo, { state: 'doing', report: 'Started', startedAt: at }, at);
+
+    const question = 'Which destination should I use?';
+    const options = ['Staging', 'Production'];
+    event('user.message', { messageId: 'kickoff', interactionId: 'fixture', content: 'Prepare release' }, 1);
+    event('tool.execution_start', { toolName: 'ask_user', toolCallId: 'choice', arguments: { question, choices: options } }, 2);
+    const status = () => rpc<Result<WorkDetail>>('work.status', { ref, since: at });
+    const waitJob = async (id: string) => {
+      const deadline = Date.now() + 12_000;
+      while (app.jobQueue.getJob(id)?.status !== 'completed' && Date.now() < deadline)
+        await Bun.sleep(50);
+      assert.equal(app.jobQueue.getJob(id)?.status, 'completed', id);
+    };
+    const runJob = (queue: string, payload: object) =>
+      waitJob(app.jobQueue.enqueue({ queue, payload, runAt: Date.now() }).id);
+    const refresh = async () => {
+      await runJob('work.sessions.sync.adapter', { adapter });
+      await runJob('neo.work.driver.refresh', { scope: 'neo' });
+    };
+    const wakes = () => app.jobQueue.listJobs({ queue: 'mailbox' })
+      .map(({ payload }) => JSON.stringify(payload))
+      .filter((payload) => payload.includes('paused on a native prompt'));
+    const pending = await status();
+    await refresh();
+    const staged = workers.readNudge(todo.id)?.workerQuestion;
+    const neo = (name: string, input: object) =>
+      invokeOperation(app.sessionManager.getOperationRegistry(), name, input, { source: 'mcp', role: 'neo', sessionId });
+    const relay = await neo('neo.question.ask', { kind: 'relay', todoId: todo.id, text: question, options });
+    const cards = asks.listQuestions('question-ask').filter((card) => card.state === 'open');
+    const evidence = { pending, staged, relay, cards, wakes: wakes() };
+    mkdirSync(join(run, 'evidence'), { recursive: true });
+    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
+    assert(pending.ok && pending.value.status === 'needs_you', JSON.stringify(evidence));
+    assert.equal(pending.value.turnQuestion?.text, question);
+    assert.deepEqual(pending.value.turnQuestion?.actions, options);
+    assert.equal(staged?.title, question);
+    assert.deepEqual(staged?.options, options);
+    assert.equal(wakes().length, 1);
+    assert.match(wakes()[0], /Which destination should I use.*Staging.*Production/);
+    assert.equal(cards.length, 1);
+    assert.deepEqual(cards[0].options, ['I answered in the app']);
+    assert.match(cards[0].document ?? '', /Staging[\s\S]*Production/);
+    const publicCard = await rpc<{ question: typeof cards[number]; answerDelivery: unknown[] }>(
+      'neo.question.get', { questionId: cards[0].id },
+    );
+    assert.equal(publicCard.question.state, 'open');
+    assert.equal(publicCard.question.sourceSession?.link, 'ghapp://sessions/desktop-workspace');
+    assert.deepEqual(publicCard.answerDelivery, []);
+    assert.equal(asks.getTodo(todo.id)?.blockedBy, 'waiting');
+    const refused = await neo('neo.todo.continue', { todoId: todo.id, message: 'Use Staging.' });
+    assert.match(JSON.stringify(refused), /needs_you/);
+    const reminder = await rpc<{ ok: boolean; schedule: { id: string; pendingJobId: string } }>(
+      'schedule.session.create', {
+        target: ref, note: 'Check the release', cadence: { kind: 'once', at: Date.now() + 1000 },
+      },
+    );
+    assert(reminder.ok && reminder.schedule.pendingJobId, JSON.stringify(reminder));
+    await waitJob(reminder.schedule.pendingJobId);
+    const reminderRuns = await rpc<{ ok: boolean; runs: { outcome: string; messageId: string | null }[] }>(
+      'schedule.session.runs', { scheduleId: reminder.schedule.id },
+    );
+    assert(reminderRuns.ok);
+    assert.equal(reminderRuns.runs.length, 1);
+    assert.equal(reminderRuns.runs[0].outcome, 'skipped_needs_you');
+    assert.equal(reminderRuns.runs[0].messageId, null);
+    await refresh();
+    assert.equal(asks.listQuestions('question-ask').filter((card) => card.state === 'open').length, 1);
+    assert.equal(wakes().length, 1);
+
+    event('tool.execution_complete', { toolCallId: 'choice', result: {} }, 3);
+    const answered = await status();
+    assert(answered.ok && answered.value.status === 'running' && !answered.value.turnQuestion);
+    await refresh();
+    const retired = await rpc<typeof publicCard>('neo.question.get', { questionId: cards[0].id });
+    assert.equal(retired.question.state, 'retired');
+    event('permission.requested', {
+      requestId: 'approval', permissionRequest: { kind: 'shell', intention: 'Inspect release files' },
+    }, 4);
+    event('session.idle', {}, 5);
+    const approval = await status();
+    assert(approval.ok && approval.value.status === 'needs_you', JSON.stringify(approval));
+    assert.match(approval.value.turnQuestion?.text ?? '', /Inspect release files/);
+    const withoutAnchor = await rpc<Result<WorkDetail>>('work.status', { ref });
+    assert(withoutAnchor.ok && withoutAnchor.value.turnQuestion?.id === approval.value.turnQuestion?.id);
+    await refresh();
+    const approvalRelay = await neo('neo.question.ask', {
+      kind: 'relay', todoId: todo.id, text: 'Review the release inspection approval.', options: [],
+    });
+    const approvalCard = asks.listQuestions('question-ask').find((card) => card.state === 'open');
+    assert(approvalCard, JSON.stringify(approvalRelay));
+    assert.equal(wakes().length, 2);
+    assert(wakes().some((payload) => payload.includes('Inspect release files')));
+    assert.deepEqual(approvalCard.options, ['I answered in the app']);
+    event('permission.completed', { requestId: 'approval', result: { kind: 'denied' } }, 6);
+    const settled = await status();
+    assert(settled.ok && settled.value.status === 'running' && !settled.value.turnQuestion);
+    await refresh();
+    const retiredApproval = await rpc<typeof publicCard>('neo.question.get', { questionId: approvalCard.id });
+    assert.equal(retiredApproval.question.state, 'retired');
+    event('tool.execution_start', { toolName: 'ask_user', toolCallId: 'native-tool', arguments: { question } }, 7);
+    event('user_input.requested', { requestId: 'native-choice', toolCallId: 'native-tool', question, choices: options }, 8);
+    event('elicitation.requested', {
+      requestId: 'native-form', message: 'Choose a rollout tier.',
+      requestedSchema: { type: 'object', properties: { tier: { enum: ['Preview', 'General'] } } },
+    }, 9);
+    event('user_input.completed', { requestId: 'unrelated' }, 10);
+    const journalForm = await status();
+    assert(journalForm.ok && journalForm.value.status === 'needs_you');
+    assert.equal(journalForm.value.turnQuestion?.id, 'elicitation:native-form');
+    assert.deepEqual(journalForm.value.turnQuestion?.actions, ['Preview', 'General']);
+    event('elicitation.completed', { requestId: 'native-form' }, 11);
+    const journalChoice = await status();
+    assert(journalChoice.ok && journalChoice.value.status === 'needs_you');
+    assert.equal(journalChoice.value.turnQuestion?.id, 'user_input:native-choice');
+    assert.deepEqual(journalChoice.value.turnQuestion?.actions, options);
+    event('user_input.completed', { requestId: 'native-choice' }, 12);
+    const journalSettled = await status();
+    assert(journalSettled.ok && journalSettled.value.status === 'running' && !journalSettled.value.turnQuestion);
+    event('assistant.message', { messageId: 'reply', interactionId: 'fixture', content: 'Release prepared.' }, 13);
+    event('session.idle', {}, 14);
+    const finished = await status();
+    assert(finished.ok && finished.value.turnEnds?.some((turn) => turn.message === 'Release prepared.'));
+    writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
+      ...evidence, wakes: wakes(), publicCard, refused, reminderRuns, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, journalForm, journalChoice, journalSettled, finished,
+    }, null, 2));
+  } else if (peer) {
     const folder = join(run, 'forced-cli');
     mkdirSync(folder);
     const messageCount = peer.messages.length;
@@ -126,8 +291,10 @@ try {
       place: { machine: hostname(), folder, name: 'Fixture' },
     });
     assert.equal(peer.messages.length, messageCount);
-    if (cli) {
-      assert(forced.ok && forced.value.copilotClient === 'cli', JSON.stringify(forced));
+    if (cli) assert(forced.ok && forced.value.copilotClient === 'cli', JSON.stringify(forced));
+    else assert(!forced.ok && forced.notSent && /CLI is unavailable/.test(forced.detail));
+    if (cold) assert(!existsSync(launchLog));
+    if (cli && !cold && forced.ok) {
       assert(forced.value.receipt);
       let idle = false;
       for (let attempt = 0; !idle && attempt < 50; attempt++) {
@@ -143,7 +310,7 @@ try {
       const workers = new NeoTodoSessionRepository(db);
       const sessionId = 'cli-reuse-neo';
       const askId = 'cli-reuse-ask';
-      asks.openAsk({ id: askId, projectId: null, sessionId, originMessageId: null, title: 'Reuse CLI worker', request: 'Run the fixture', createdAt: now });
+      asks.openMatter({ id: askId, projectId: null, sessionId, originMessageId: null, title: 'Reuse CLI worker', request: 'Run the fixture', createdAt: now });
       for (const id of ['cli-reuse-first', 'cli-reuse-next']) {
         asks.addTodo(id, askId, { title: id, doneWhen: 'Settled', check: null, instruction: id, named: null }, now);
       }
@@ -151,17 +318,24 @@ try {
       asks.updateTodo(asks.getTodo('cli-reuse-first')!, { state: 'done', finishedAt: now }, now);
       const outcome = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.start', {
         adapter, title: 'Continue CLI', message: 'settled', place: forced.value.place, todoId: 'cli-reuse-next',
+        model: 'synthetic-effort-model', effort: 'medium',
       }, { source: 'internal', role: 'neo', sessionId });
       assert(outcome.kind === 'completed', JSON.stringify(outcome));
       const reused = outcome.value as Result<WorkStarted>;
       assert(reused.ok && reused.value.reused && reused.value.ref.id === forced.value.ref.id, JSON.stringify(reused));
       assert.equal(peer.messages.length, messageCount);
       console.log('PASS Auto preserved the prior CLI worker while Desktop was available.');
-    } else assert(!forced.ok && forced.notSent && /CLI is unavailable/.test(forced.detail));
+    }
     const verifyCompaction = async (work: WorkStarted) => {
+      const sync = app.jobQueue.enqueue({
+        queue: 'work.sessions.sync.adapter', payload: { adapter }, runAt: Date.now(),
+      });
+      for (let attempt = 0; app.jobQueue.getJob(sync.id)?.status !== 'completed' && attempt < 100; attempt++)
+        await Bun.sleep(50);
+      assert.equal(app.jobQueue.getJob(sync.id)?.status, 'completed');
       const delivered = queueNextTodo(app.db.getDatabase(), work, 'fixture-neo');
       for (let attempt = 0; !delivered() && attempt < 240; attempt++) await Bun.sleep(50);
-      assert(delivered(), 'the next todo must reach the worker whether or not compaction succeeds');
+      assert(delivered(), JSON.stringify(new NeoAskTodoRepository(app.db.getDatabase()).getTodo('compact-next')));
       assert.equal(peer.messages.filter(message => message === 'execute_session_command').length, 1);
       if (compaction === 'applied')
         assert.match(readFileSync(join(home, '.copilot/session-state', work.ref.id, 'events.jsonl'), 'utf8'), /session\.compaction_complete/);
@@ -169,10 +343,15 @@ try {
       console.log(`PASS Desktop compaction ${compaction} ran once before the next todo was sent.`);
     };
     await verifyCopilotDesktopControl(
-      rpc, run, peer, cli ? 'auto' : 'desktop',
-      startupModes.includes(mode) ? undefined : verifyCompaction,
-      mode === 'control-manual' ? 'default' : undefined
+      rpc, run, peer, cli && !cold ? 'auto' : 'desktop',
+      cold || startupModes.includes(mode) ? undefined : verifyCompaction,
+      mode === 'control-manual' ? 'default' : undefined,
+      cold ? peer.withdrawAdvertisement : undefined
     );
+    if (cold) {
+      assert.equal(readFileSync(launchLog, 'utf8'), 'launch\nlaunch\n');
+      console.log('PASS Copilot Desktop started in the background once for start and once for archive.');
+    }
   } else {
   const query = { adapters: [adapter], localOnly: true };
   const found = await rpc<z.infer<typeof FindWorkResultSchema>>('work.find', query);
@@ -364,6 +543,7 @@ try {
   const guidance = await rpc<{ description: string }>('operations.describe', { name: 'work.send' });
   assert.match(guidance.description, /best-effort immediate input that may start a later turn/);
 } finally {
+  clearInterval(advertiseAfterLaunch);
   socket?.close();
   await app.cleanup();
   await peer?.close();

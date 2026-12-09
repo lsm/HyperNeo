@@ -17,12 +17,12 @@ own headless browser is not downloaded.
 It checks, as a user would see it:
 
 - Settings > Connections & Services > Advanced has no thinking control.
-- Settings > Models shows "Thinking" under Default Model with the saved global
-  `thinkingLevel`, the options that model's (or its provider's) thinking
+- Settings > Models shows "Thinking" under Default Model with Low selected for
+  the saved canonical `low`, the options that model's (or its provider's) thinking
   capability allows, and no "unknown" note for a catalog Anthropic model.
 - Opening Advanced and Models sends no `settings.global.update` frame and leaves
   the global settings snapshot unchanged.
-- Choosing a level changes only `thinkingLevel` in global settings; Neo's own
+- Choosing a level stores `high` in `thinkingLevel` in global settings; Neo's own
   `neo.preferences.thinkingLevel` is unchanged.
 - The defaults never fill a new chat: a `session.create` with no model or
   thinking is refused `identity_required` and adds no session.

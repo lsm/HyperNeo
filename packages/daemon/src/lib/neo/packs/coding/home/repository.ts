@@ -18,13 +18,21 @@ import {
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { NeoRepository } from '../../../../../storage/repositories/neo-repository.ts';
+import type { NeoAskTodoRepository } from '../../../../../storage/repositories/neo-ask-todo-repository.ts';
 import { isSafeFsSupported, replaceFileWithinWorkspace } from '../../../../safe-fs.ts';
 import { neoDerivedId } from '../../../derived-id.ts';
 import { applyHomeChoice } from './apply-choice.ts';
+import { homeConflictBinding, recordedHomeChoice } from '../../../home/conflict-binding.ts';
+import { homeConfirmationOption } from '../../../home/confirmation.ts';
 import type { HomeConflict, HomeFailure } from '../../../home/conflicts.ts';
 import { spawnHomeCommand } from './git-environment.ts';
 import type { HomeReadInput, HomeReadResult } from '../../../home/read.ts';
-import { homeRemoteUrl, publicationLog } from './git-policy.ts';
+import {
+  homeRemoteUrl,
+  publicationLog,
+  publicationTrailers,
+  unapprovedHomeCommit,
+} from './git-policy.ts';
 import type { HomeSavePlan, HomeSaveResult } from '../../../home/save.ts';
 import { requireHomePath, requireHomeSave } from '../../../home/save.ts';
 
@@ -38,6 +46,10 @@ export class NeoHomeRepository {
   constructor(
     readonly root: string,
     private readonly projects: NeoRepository,
+    private readonly questions: Pick<
+      NeoAskTodoRepository,
+      'getQuestion' | 'getMatter' | 'reopenChatApproval'
+    >,
     private readonly armNetworkTimeout: (fire: () => void) => () => void = (fire) => {
       const timer = setTimeout(fire, NETWORK_TIMEOUT_MS);
       return () => clearTimeout(timer);
@@ -122,7 +134,7 @@ export class NeoHomeRepository {
     }
   }
 
-  private async synchronize(): Promise<HomeSyncResult> {
+  private async synchronize(publishing = false): Promise<HomeSyncResult> {
     if ((await this.git(['remote', 'get-url', 'origin'], true)).code) return { value: null };
     const upstream = await this.git(['rev-parse', '--symbolic-full-name', '@{upstream}'], true);
     const prefix = 'refs/remotes/origin/';
@@ -148,11 +160,19 @@ export class NeoHomeRepository {
     const fetched = await this.git(['fetch', 'origin', branch], true, true);
     if (fetched.code) return { reason: { ok: false, reason: `sync_failed: ${fetched.error}` } };
     const remote = (await this.git(['rev-parse', 'FETCH_HEAD'])).text;
+    if (publishing) {
+      const refused = await this.publicationApprovalRefusal(`${remote}..${local}`);
+      if (refused) return { reason: refused };
+    }
     const staging = await mkdtemp(join(dirname(this.root), '.neo-home-sync-'));
     try {
       const added = await this.git(['worktree', 'add', '--detach', staging, local], true);
       if (added.code) return { reason: { ok: false, reason: `sync_failed: ${added.error}` } };
-      const rebased = await this.git(['-C', staging, 'rebase', remote], true, true);
+      const alreadyBased =
+        publishing && !(await this.git(['merge-base', '--is-ancestor', remote, local], true)).code;
+      const rebased = alreadyBased
+        ? { code: 0, error: '' }
+        : await this.git(['-C', staging, 'rebase', remote], true, true);
       const candidate = (await this.git(['-C', staging, 'rev-parse', 'HEAD'])).text;
       const diverged =
         !rebased.code &&
@@ -351,12 +371,8 @@ export class NeoHomeRepository {
       if (!initialized.ok) return initialized;
       if (!(await this.git(['remote', 'get-url', 'origin'], true)).code)
         return { ok: false as const, reason: 'remote_exists: keep the configured origin.' };
-      const publication = requireHomeSave({
-        path: 'home',
-        message: 'Publish home',
-        content: (await this.git([...publicationLog, 'HEAD'])).text,
-      });
-      if (publication.reason) return publication.reason;
+      const refused = await this.publicationRefusal('HEAD');
+      if (refused) return refused;
       if (!reserve())
         return {
           ok: false as const,
@@ -385,6 +401,46 @@ export class NeoHomeRepository {
 
   save(input: HomeSavePlan): Promise<HomeSaveResult> {
     return this.sequence(() => this.write(input));
+  }
+
+  private async publicationRefusal(range: string): Promise<HomeFailure | null> {
+    const publication = requireHomeSave({
+      path: 'home',
+      message: 'Publish home',
+      content: (await this.git([...publicationLog, range])).text,
+    });
+    return publication.reason ?? this.publicationApprovalRefusal(range);
+  }
+
+  private async publicationApprovalRefusal(range: string): Promise<HomeFailure | null> {
+    const blocked = unapprovedHomeCommit(
+      (await this.git([...publicationTrailers, range])).text,
+      (id) => {
+        const question = this.questions.getQuestion(id);
+        return question?.state === 'answered' && question.answeredBy === 'button';
+      }
+    );
+    if (!blocked) return null;
+    const approval = blocked.approval;
+    const question = approval && this.questions.getQuestion(approval.id);
+    const sessionId = this.projects.defaultBinding()?.sessionId;
+    if (
+      approval &&
+      sessionId &&
+      question?.answeredBy === 'chat' &&
+      this.questions.getMatter(question.askId)?.sessionId === sessionId
+    ) {
+      const option = approval.conflict
+        ? homeConflictBinding(question, this.root) && recordedHomeChoice(question)
+        : homeConfirmationOption(question);
+      if (option && [question.answer].flat().join('\n') === option)
+        this.questions.reopenChatApproval(question, [option], Date.now());
+    }
+    return {
+      ok: false,
+      reason: `button_required: outgoing home commit ${blocked.commit} requires its recorded button approval.`,
+      ...(approval ? { questionId: approval.id } : {}),
+    };
   }
 
   private async hasSymbolicLink(path: string): Promise<boolean> {
@@ -511,13 +567,16 @@ export class NeoHomeRepository {
     if (input.resolution) {
       if (!metadata)
         return { ok: false, reason: 'stale_conflict: the home repository is missing.' };
-      return applyHomeChoice(this.root, input, (args, failure, network, cwd) =>
-        this.git(args, failure, network, cwd)
+      return applyHomeChoice(
+        this.root,
+        input,
+        (args, failure, network, cwd) => this.git(args, failure, network, cwd),
+        (range) => this.publicationRefusal(range)
       );
     }
     const initialized = await this.initialize();
     if (!initialized.ok) return initialized;
-    const synced = await this.synchronize();
+    const synced = await this.synchronize(true);
     if ('reason' in synced) return synced.reason;
     if (synced.value)
       for (const path of paths)
@@ -572,21 +631,15 @@ export class NeoHomeRepository {
     }
     const commit = (await this.git(['rev-parse', 'HEAD'])).text;
     if (synced.value) {
-      const publication = requireHomeSave({
-        ...input,
-        content: (
-          await this.git([
-            ...publicationLog,
-            `${synced.value.replace('refs/heads/', 'refs/remotes/origin/')}..HEAD`,
-          ])
-        ).text,
-      });
-      if (publication.reason)
+      const refused = await this.publicationRefusal(
+        `${synced.value.replace('refs/heads/', 'refs/remotes/origin/')}..${commit}`
+      );
+      if (refused)
         return {
-          ...publication.reason,
-          reason: `${publication.reason.reason} local commit ${commit} is saved; rewrite credential-like outgoing history before retrying publication.`,
+          ...refused,
+          reason: `${refused.reason} local commit ${commit} is saved${refused.reason.startsWith('content_refused:') ? '; rewrite credential-like outgoing history before retrying publication.' : '.'}`,
         };
-      const pushed = await this.git(['push', 'origin', `HEAD:${synced.value}`], true, true);
+      const pushed = await this.git(['push', 'origin', `${commit}:${synced.value}`], true, true);
       if (pushed.code)
         return {
           ok: false,

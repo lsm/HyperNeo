@@ -24,6 +24,7 @@ type Session = {
   permissionMode: string;
   pid: number;
   status: string;
+  remoteActive?: boolean;
   waitingFor?: string;
   background?: boolean;
 };
@@ -50,6 +51,69 @@ const append = (s: Session, entry: Record<string, unknown>) =>
   );
 const log = (entry: Record<string, unknown>) =>
   appendFileSync(join(evidence, 'native-events.jsonl'), `${JSON.stringify(entry)}\n`);
+function nativeToolResult(
+  helper: Session,
+  tool: string,
+  target: Session,
+  results: readonly ({ value: unknown } | { error: string })[],
+  enabled?: boolean
+) {
+  for (const result of results) {
+    const id = crypto.randomUUID();
+    append(helper, {
+      type: 'assistant',
+      uuid: crypto.randomUUID(),
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            name: `mcp__ccd_session_mgmt__${tool}`,
+            id,
+            input: { session_id: `local_${target.id}`, enabled },
+          },
+        ],
+        stop_reason: 'tool_use',
+      },
+    });
+    append(helper, {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: id,
+            ...('error' in result
+              ? { content: result.error, is_error: true }
+              : { content: JSON.stringify(result.value) }),
+          },
+        ],
+      },
+    });
+  }
+  append(helper, {
+    type: 'assistant',
+    uuid: crypto.randomUUID(),
+    message: { content: [{ type: 'text', text: 'Complete' }], stop_reason: 'end_turn' },
+  });
+}
+const registerNativeSession = (s: Session, entrypoint = 'claude-desktop') => {
+  const registrations = join(home, '.claude/sessions');
+  mkdirSync(registrations, { recursive: true });
+  writeFileSync(
+    join(registrations, `${s.pid}.json`),
+    JSON.stringify({
+      sessionId: s.id,
+      pid: s.pid,
+      procStart: 1,
+      entrypoint,
+      version: '2.1.302',
+      peerProtocol: 1,
+      peerFeatures: ['notify_idle'],
+      messagingSocketPath: join(run, `${s.pid}.sock`),
+    })
+  );
+};
 
 if (process.argv.includes('--bg')) {
   const id = crypto.randomUUID();
@@ -66,6 +130,7 @@ if (process.argv.includes('--bg')) {
   log({ kind: 'background', args: process.argv.slice(2) });
   process.stdout.write(`backgrounded · ${id.slice(0, 8)} · ${flag('-n')}\n`);
 } else if (process.argv.includes('agents')) {
+  if (fault() === 'count-approval-probes') log({ kind: 'agents-probe' });
   process.stdout.write(
     JSON.stringify(
       sessions
@@ -97,7 +162,9 @@ if (process.argv.includes('--bg')) {
     ? JSON.parse(readFileSync(blockedPath, 'utf8'))
     : [];
   const staysDead =
-    blocked.includes(s.id) || (fault() === 'dead-helpers' && s.title === 'desktop-wake');
+    blocked.includes(s.id) ||
+    (fault() === 'dead-helpers' && s.title === 'desktop-wake') ||
+    (fault() === 'compacted-replacement-stopped' && s.title.startsWith('desktop-helper-'));
   if (!staysDead) s.pid ||= 9000 + sessions.indexOf(s);
   mkdirSync(scope, { recursive: true });
   writeFileSync(
@@ -111,24 +178,15 @@ if (process.argv.includes('--bg')) {
       permissionMode: s.permissionMode,
     })
   );
-  const registrations = join(home, '.claude/sessions');
-  mkdirSync(registrations, { recursive: true });
-  writeFileSync(
-    join(registrations, `${s.pid}.json`),
-    JSON.stringify({
-      sessionId: s.id,
-      pid: s.pid,
-      procStart: 1,
-      entrypoint: 'claude-desktop',
-      version: '2.1.302',
-      peerProtocol: 1,
-      peerFeatures: ['notify_idle'],
-      messagingSocketPath: join(run, `${s.pid}.sock`),
-    })
-  );
+  registerNativeSession(s);
   save();
   log({ kind: 'import', id: s.id, mode: s.permissionMode });
 } else if (process.argv.includes('--session-id')) {
+  if (fault() === 'fail-helper-prepare' && flag('-n').startsWith('desktop-helper-')) {
+    log({ kind: 'prepare-refused' });
+    process.stderr.write('Synthetic replacement could not start');
+    process.exit(1);
+  }
   if (fault() === 'slow-helper' && flag('-n') === 'desktop-wake')
     await new Promise((resolve) => setTimeout(resolve, 250));
   const s: Session = {
@@ -181,7 +239,10 @@ if (process.argv.includes('--bg')) {
   const helper = sessions.find((s) => s.title === name && s.pid)!;
   const text = prompt.split('<message>\n')[1].split('\n\n(Relayed from HyperNeo')[0];
   log({ kind: 'relay', helper: helper.id, mode: flag('--permission-mode'), text });
-  if (helper.title === 'neo-helper' || helper.title === 'desktop-wake') {
+  const unified = helper.title.startsWith('desktop-helper-') && helper.title.endsWith(helper.id);
+  const forwards =
+    helper.title === 'desktop-wake' || (unified && text.includes('<native_forward_request>\n'));
+  if (helper.title === 'neo-helper' || forwards || unified) {
     append(helper, {
       type: 'user',
       uuid: crypto.randomUUID(),
@@ -190,20 +251,131 @@ if (process.argv.includes('--bg')) {
       },
     });
   }
-  if (helper.title === 'neo-helper') {
+  if (unified) {
+    const compacted = readFileSync(transcript(helper), 'utf8').split('"isCompactSummary":true');
+    if (compacted.length > 1 && text.endsWith('On this preparation turn reply only: ready.')) {
+      const split = fault() === 'compacted-split-reply';
+      if (split)
+        append(helper, {
+          type: 'assistant',
+          message: {
+            content: [{ type: 'thinking', thinking: 'Reviewed.' }],
+            stop_reason: 'end_turn',
+          },
+        });
+      append(helper, {
+        type: 'assistant',
+        message: {
+          content: [{ type: 'text', text: split ? 'ready.' : 'ready' }],
+          stop_reason: 'end_turn',
+        },
+      });
+      log({ kind: 'rebriefed', helper: helper.id });
+      process.exit(0);
+    }
+    if (
+      compacted.length > 1 &&
+      !compacted.at(-1)!.includes('On this preparation turn reply only: ready.')
+    ) {
+      log({ kind: 'compacted-refused', helper: helper.id });
+      process.exit(0);
+    }
+  }
+  if (helper.title === 'neo-helper' || (unified && !forwards)) {
     const id = /local_([\da-f-]+)/.exec(text)![1];
     const target = sessions.find((s) => s.id === id)!;
     const record = JSON.parse(readFileSync(recordPath(target), 'utf8'));
+    if (text.startsWith('Call only the native Desktop tool mcp__ccd_session_mgmt__get_session')) {
+      if (fault() === `hold-rc-read:${id}`) {
+        log({ kind: 'rc-read-held', target: id });
+        process.exit(0);
+      }
+      const remoteControlActive =
+        fault() !== 'rc-auto-mode-denied' &&
+        (target.remoteActive ?? record.remoteControlUserEnabled === true);
+      nativeToolResult(helper, 'get_session', target, [{ value: { remoteControlActive } }]);
+      log({ kind: 'rc-read', target: id, remoteControlActive });
+      process.exit(0);
+    }
+    if (text.startsWith('Please archive')) {
+      if (fault() === `refuse-live-archive:${id}`) {
+        log({ kind: 'archive-refused', target: id, reason: 'active Remote Control client' });
+        const brief = readFileSync(transcript(helper), 'utf8');
+        if (text.includes('turn Remote Control off') || brief.includes('turn Remote Control off'))
+          log({ kind: 'rc-off-approval', target: id });
+        process.exit(0);
+      }
+      target.pid = 0;
+      save();
+      if (fault() === `delay-archive:${id}`) {
+        Bun.spawn(
+          [
+            process.execPath,
+            '-e',
+            `await Bun.sleep(6000); await Bun.write(process.argv[1], JSON.stringify({
+            ...JSON.parse(process.argv[2]), isArchived: true, archiveSetAtMs: Date.now()
+          }));`,
+            recordPath(target),
+            JSON.stringify(record),
+          ],
+          { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }
+        ).unref();
+      } else {
+        writeFileSync(
+          recordPath(target),
+          JSON.stringify({ ...record, isArchived: true, archiveSetAtMs: Date.now() })
+        );
+      }
+      log({ kind: 'archive', target: id });
+      process.exit(0);
+    }
+    if (text.startsWith('Please unarchive')) {
+      writeFileSync(recordPath(target), JSON.stringify({ ...record, isArchived: false }));
+      log({ kind: 'unarchive', target: id });
+      process.exit(0);
+    }
+    const enabled = !text.startsWith('Please turn off Remote Control');
+    log({ kind: 'rc-request', target: id, mode: helper.permissionMode });
+    if (enabled && fault() === 'rc-auto-mode-denied') {
+      nativeToolResult(
+        helper,
+        'set_remote_control',
+        target,
+        [
+          {
+            error:
+              "The server-side auto mode classifier gave no verdict for mcp__ccd_session_mgmt__set_remote_control: a hook changed this call's input after auto mode reviewed it, so the review no longer applies.",
+          },
+          {
+            error:
+              'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].',
+          },
+        ],
+        true
+      );
+      process.exit(0);
+    }
+    const bridges = record.bridgeSessionIds ?? [];
+    const nextBridge = `session_SyntheticNativeB${bridges.length + 1}`;
+    target.remoteActive = enabled;
+    save();
     writeFileSync(
       recordPath(target),
       JSON.stringify({
         ...record,
-        remoteControlUserEnabled: true,
-        bridgeSessionIds: ['session_SyntheticNativeB1'],
+        remoteControlUserEnabled: enabled,
+        bridgeSessionIds: enabled ? [...bridges, nextBridge] : bridges,
       })
     );
-    log({ kind: 'rc-request', target: id, mode: helper.permissionMode });
-  } else if (helper.title !== 'desktop-wake') {
+    if (enabled)
+      nativeToolResult(
+        helper,
+        'set_remote_control',
+        target,
+        [{ value: { sessionId: `local_${target.id}`, remoteControlState: 'on' } }],
+        enabled
+      );
+  } else if (!forwards) {
     const current = JSON.parse(readFileSync(recordPath(helper), 'utf8'));
     if (existsSync(join(evidence, 'live-mode')))
       current.permissionMode = readFileSync(join(evidence, 'live-mode'), 'utf8');
@@ -243,6 +415,25 @@ if (process.argv.includes('--bg')) {
       text.split('<native_forward_request>\n')[1].split('\n</native_forward_request>')[0]
     );
     const target = sessions.find((s) => `local_${s.id}` === request.session_id)!;
+    const wakeFault = fault();
+    if (
+      wakeFault === 'wake-recovery' ||
+      wakeFault === 'wake-compacted' ||
+      wakeFault === 'wake-headless' ||
+      wakeFault === 'unified-refuse'
+    ) {
+      const prepared = readFileSync(transcript(helper), 'utf8');
+      if (prepared.includes('Refusing wake fixture') || wakeFault === 'unified-refuse') {
+        append(helper, {
+          type: 'assistant',
+          message: { content: [{ type: 'text', text: 'I did not forward this request.' }] },
+        });
+        log({ kind: 'wake-refused', helper: helper.id });
+        process.exit(0);
+      }
+      target.pid ||= 9000 + sessions.indexOf(target);
+      registerNativeSession(target, wakeFault === 'wake-headless' ? 'sdk-cli' : 'claude-desktop');
+    }
     if (fault() === 'refused') {
       process.stderr.write('Native send_message refused');
       process.exit(1);
@@ -264,7 +455,7 @@ if (process.argv.includes('--bg')) {
       type: 'user',
       uuid: crypto.randomUUID(),
       message: {
-        content: `<system-reminder>Native Desktop context</system-reminder>\n<cross-session-message from="local_${helper.id}" name="desktop-wake">\n${request.message}\n</cross-session-message>`,
+        content: `<system-reminder>Native Desktop context</system-reminder>\n<cross-session-message from="local_${helper.id}" name="${helper.title}">\n${request.message}\n</cross-session-message>`,
       },
     });
     if (fault() === 'waiting') {

@@ -134,20 +134,21 @@ export function createNeoPublicationReadOperation(
       'result'
     )
     .endAsync('result') as (page: Page, caller: OperationCaller) => Promise<Result>;
+  const resultSchema: z.ZodType<Result> = z.union([
+    z.object({ ok: z.literal(false), reason: z.enum(['human_only', 'conversation_not_found']) }),
+    z.object({
+      ok: z.literal(true),
+      conversationId: z.uuid(),
+      items: z.array(NeoStoredPublicationSchema).max(100),
+      nextAfter: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+    }),
+  ]);
   return defineOperation({
     name: 'neo.publication.read',
     description: neoToolDescription('neo.publication.read'),
     policy: { safetyClass: 'read', roles: ['neo'] },
     inputSchema: NeoConversationPageInput,
-    resultSchema: z.union([
-      z.object({ ok: z.literal(false), reason: z.enum(['human_only', 'conversation_not_found']) }),
-      z.object({
-        ok: z.literal(true),
-        conversationId: z.uuid(),
-        items: z.array(NeoStoredPublicationSchema).max(100),
-        nextAfter: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-      }),
-    ]),
+    resultSchema,
     execute: (page, caller) => read(page, caller),
   });
 }

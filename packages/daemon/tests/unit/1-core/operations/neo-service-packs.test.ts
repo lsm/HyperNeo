@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { NEO_WORK_GOAL_MERGE } from '@hyperneo/prompts';
 import type { MessageHub } from '@hyperneo/shared';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
-import { planNeoHoldCard } from '../../../../src/lib/neo/daemon-cards.ts';
+import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import {
@@ -33,7 +33,7 @@ test('core checks stay installed with only life-admin enabled and read actual ou
   db.updateGlobalSettings({ neo: { packs: ['life-admin'] } });
   const core = service.pack('core');
   expect(core).not.toBeNull();
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     title: 'Decision',
     request: 'Confirm the result',
@@ -150,7 +150,7 @@ test.each(
 )(
   'a recorded $kind answer completes its $state todo ($via: $answer)',
   async ({ kind, answer, via, state }) => {
-    service.todos.openAsk({
+    service.todos.openMatter({
       id: 'ask',
       title: 'Confirm synthetic plan',
       request: 'Approve the synthetic plan',
@@ -201,7 +201,7 @@ test.each(
 
 test('a Start answer on a hold card fills the queue at once, not on the next refresh', async () => {
   const store = service.todos;
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Synthetic held work',
     request: 'Hold, then start',
@@ -223,9 +223,12 @@ test('a Start answer on a hold card fills the queue at once, not on the next ref
     },
     1
   );
-  const plan = planNeoHoldCard(held, [], 'Wait for the human.');
-  if (!('value' in plan)) throw new Error(plan.reason);
-  const card = store.askQuestion('hold', 'ask', plan.value, 2);
+  const card = store.askQuestion(
+    'hold',
+    'ask',
+    { ...neoDaemonCardDraft(NEO_HOLD, [held]), text: 'Wait for the human.', todoId: held.id },
+    2
+  );
   const advance = spyOn(service.todoRunner, 'advance').mockResolvedValue(undefined);
   try {
     store.answerQuestion(card, 'Start', 'button', 3);
@@ -239,7 +242,7 @@ test('a Start answer on a hold card fills the queue at once, not on the next ref
 
 test('a queued confirmation starts its successor exactly once when the answer arrives', async () => {
   const store = service.todos;
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Synthetic ordered work',
     request: 'Approve and continue',
@@ -332,7 +335,7 @@ test('a queued confirmation starts its successor exactly once when the answer ar
 });
 
 test('an installed legacy todo check observes reader replacements and retains its claims', async () => {
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     title: 'Legacy',
     request: 'Ship',
@@ -367,7 +370,7 @@ test('an installed legacy todo check observes reader replacements and retains it
 });
 
 test('an installed issue judgement observes the current reader without writing todo state', async () => {
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'ask',
     title: 'Issue',
     request: 'Ship',

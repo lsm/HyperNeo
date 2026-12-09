@@ -8,14 +8,14 @@ TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 ```
 
 The helper reads the shipped `NEO_ROOT_PROMPT`. Its `goal.session.create`
-instruction must name a planner and a `neo.todo` sink with a `start` target on
+instruction must name the human's done-when, a planner and a `neo.todo` sink with a `start` target on
 `hyperneo`, and must not name `cadence` or `nudgeEvery`. It then starts a real
 daemon with a fresh HOME/data/DB and a loopback ephemeral port. Root Neo opens an
 ask and makes that call with its own session's provider, model and thinking
 level. No provider or model is called.
 
-- Omitting either setting returns a field-specific error and creates no goal.
-- The goal keeps the planner and the sink, and the ask is linked to the goal.
+- Omitting the standard, planner or sink returns a field-specific error and creates no goal.
+- The goal keeps the standard, planner and sink, and the ask is linked to the goal.
 - The goal opens round 1 and its place is `think` or `thinking`.
 
 This does not show a live model following the prompt. Inspect

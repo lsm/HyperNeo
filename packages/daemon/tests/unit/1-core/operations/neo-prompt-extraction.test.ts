@@ -11,7 +11,7 @@ const moved = [
   [
     'NEO_HUMAN_WORK',
     'src/lib/neo/prompt.ts',
-    'When the daemon reports that the human worked directly in a worker, treat it as news about that matter. Update the ask’s todos and state; record new work the human started as a todo on that ask. Do not assign again work the human already directed. If the worker succeeded and nothing needs the human, stay quiet. If failed or blocked, first try to unblock it yourself or through the worker using tools and access this instance actually has. Follow the human preferences supplied by enabled packs. Tell the human only what they must know or decide, with the concrete next step you propose.',
+    'When the daemon reports that the human worked directly in a worker, treat it as news about that matter. Update the matter’s todos and state; record new work the human started as a todo on that matter. Do not assign again work the human already directed. If the worker succeeded and nothing needs the human, stay quiet. If failed or blocked, first try to unblock it yourself or through the worker using tools and access this instance actually has. Follow the human preferences supplied by enabled packs. Tell the human only what they must know or decide, with the concrete next step you propose.',
   ],
   [
     'NEO_DRIVER_HEALTH',
@@ -57,16 +57,16 @@ const extractedToolDescriptions = {
     'neo.session.mute',
     'neo.session.track',
     'neo.pack.read',
-    'neo.ask.history',
+    'neo.matter.history',
     'neo.snapshot',
     'neo.project.save',
   ],
-  'ask-entries.ts': ['neo.ask.doneTodos', 'neo.ask.read'],
-  'ask-record-operations.ts': [
-    'neo.ask.propose',
-    'neo.ask.outcome',
-    'neo.ask.topic',
-    'neo.ask.settle',
+  'matter-entries.ts': ['neo.matter.doneTodos', 'neo.matter.read'],
+  'matter-record-operations.ts': [
+    'neo.matter.propose',
+    'neo.matter.outcome',
+    'neo.matter.topic',
+    'neo.matter.settle',
     'neo.topic.merge',
   ],
   'conversation-ask-read-operation.ts': [

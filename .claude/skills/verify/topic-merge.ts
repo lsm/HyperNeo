@@ -37,7 +37,7 @@ try {
       return result;
     };
     const stored = () =>
-      (db.prepare('SELECT title, topic FROM neo_asks ORDER BY title').all() as {
+      (db.prepare('SELECT title, topic FROM neo_matters ORDER BY title').all() as {
         title: string;
         topic: string;
       }[]).map((row) => `${row.title}=${row.topic}`);
@@ -53,11 +53,11 @@ try {
       ['c-tutor', '孩子'],
       ['d-roof', '家'],
     ]) {
-      const opened = await call('neo.ask.propose', { title, sourcePlan: null, request: 'Synthetic request', topic });
+      const opened = await call('neo.matter.propose', { title, sourcePlan: null, request: 'Synthetic request', topic });
       assert.equal(opened.ok, true);
-      ids[title] = opened.ask.id;
+      ids[title] = opened.matter.id;
     }
-    await call('neo.ask.settle', { askId: ids['b-camp'], status: 'done', outcome: 'Synthetic' });
+    await call('neo.matter.settle', { matterId: ids['b-camp'], status: 'done', outcome: 'Synthetic' });
 
     const moved = db
       .prepare("UPDATE job_queue SET run_at = 0 WHERE queue = ? AND status = 'pending'")
@@ -104,7 +104,7 @@ try {
     evidence.push({ name: 'rejected merge', result: rejected.content[0].text });
 
     const legacy = '甲乙丙丁戊己A';
-    db.prepare('UPDATE neo_asks SET topic = ? WHERE id = ?').run(legacy, ids['d-roof']);
+    db.prepare('UPDATE neo_matters SET topic = ? WHERE id = ?').run(legacy, ids['d-roof']);
     let from = legacy;
     for (const to of ['HyperNeo', 'neo-ios', '支付', 'Twelve cells', '甲乙丙丁戊👨‍👩‍👧‍👦', '家庭']) {
       assert.deepEqual(await call('neo.topic.merge', { from, to }), { ok: true, merged: 1 });

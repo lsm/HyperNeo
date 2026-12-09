@@ -11,7 +11,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 The isolated daemon accepts waits, holds and edits through WebSocket operation
 RPC, then runs the production todo refresh and attention sweeps. Synthetic PR
 responses replace the shared coding reader and synthetic work status keeps the
-started worker stopped. The proof reads todos through `neo.ask.read` and checks
+started worker stopped. The proof reads todos through `neo.matter.read` and checks
 the actual digest and wake queues.
 
 `neo.todo.wait` with a named PR ends when that PR merges: an unstarted todo
@@ -20,7 +20,10 @@ after the next sweep. Each end adds one digest. Missing and unreadable PR
 results leave the wait in place. A merged PR outside the wait cannot end it,
 and a todo's own check can still finish it. A pending read cannot end a
 replacement wait. The operation refuses a wait with no end, invalid conditions
-and invalid review times.
+and invalid review times. An identical wait is refused without resetting its
+clock. Closed or already-merged PRs refuse new waits. An unconfirmed PR read returns
+an operation error without changing the todo. Retrying after a successful read
+of an open PR records the wait.
 
 A closed PR is recorded on the failed wait. Neo's waiting list includes the
 failed wait even when the todo has never been approved. A title edit appears

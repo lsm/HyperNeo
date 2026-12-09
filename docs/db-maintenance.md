@@ -16,7 +16,13 @@ Use this runbook when:
   backups are full copies (see [Migration backups](#migration-backups)).
 
 The daemon opens the DB in WAL mode with `busy_timeout=5000`, `synchronous=NORMAL`,
-`foreign_keys=ON`, and holds a PID lock (`<db>.lock`) so only one daemon uses a DB at a time.
+and `foreign_keys=ON`. It holds an exclusive SQLite transaction on `<db>.lock.sqlite`.
+Leave that file in place between runs so every daemon locks the same file.
+`<db>.lock` coordinates with older daemons and offline rebuilds. The daemon
+uses `<db>.lock.takeover` only while publishing that compatibility record.
+The same locking code leaves an owner lease beside the runtime descriptor and
+desktop connection file, and one per project beside the Codex state database.
+These companion files persist after the lock is released.
 A clean shutdown runs `PRAGMA optimize` followed by `wal_checkpoint(TRUNCATE)`, so the `-wal`
 file is normally empty or absent while the daemon is stopped.
 
@@ -47,13 +53,26 @@ see [measured numbers](#measured-reference-numbers) to estimate.
 DB=~/.hyperneo/data/daemon.db
 
 # Stop the daemon process (Ctrl-C, service manager, or kill <pid>), then:
-cat "$DB.lock" 2>/dev/null   # should print your daemon's (now dead) PID or not exist
-ps -p "$(cat "$DB.lock" 2>/dev/null)" || echo "lock holder is not running"
+head -n 1 "$DB.lock" 2>/dev/null
+ps -p "$(head -n 1 "$DB.lock" 2>/dev/null)" || echo "lock holder is not running"
 ```
 
-A clean shutdown removes `<db>.lock` itself. If the daemon was killed the lock file may
-remain, but the PID inside must not be a live process — the daemon refuses to start when
-the PID in the lock is alive, and the maintenance steps below assume exclusive access.
+A clean shutdown removes the compatibility files. After a forced stop, the OS
+releases the transaction immediately and the next daemon startup clears its old
+compatibility records. Check the service manager to confirm the daemon is stopped
+before offline maintenance.
+
+When upgrading on macOS, the daemon can reclaim a previous-boot PID record
+if the OS confirms that the live process started after the record was written.
+It can also reclaim an empty record that predates the current boot. On Linux
+and Windows, empty legacy records and PID-only records naming another live
+process block startup. On macOS, an empty record from the current boot can
+still belong to an older daemon starting up.
+
+To clear an ambiguous record, confirm that the old daemon and any offline
+rebuild are stopped. Remove the stale `<db>.lock` record and restart the daemon.
+Leave `<db>.lock.sqlite` in place. Its exclusive lock releases automatically at
+process exit on all three platforms.
 
 ### 2) Check free disk space
 
@@ -154,10 +173,9 @@ every boot, checkpoint, and page-cache warm-up paying the dead-pages tax.
 1. Acquires the daemon PID lock (`<db>.lock`) and holds it for the whole rebuild — a daemon
    (or second rebuild) started mid-run reads the live PID and refuses to open the database.
    Refuses to start itself while the lock names a live PID unless `--force` is passed.
-   Reclaiming a stale lock is serialized with an exclusive `<db>.lock.takeover` marker so
-   only one contender ever removes it; a leaked marker (crash mid-takeover) makes further
-   acquires fail with its path so an operator can verify and remove it — no process ever
-   deletes another's marker.
+   The rebuild uses an exclusive `<db>.lock.takeover` marker when reclaiming a stale lock.
+   If a previous crash left the marker behind, the rebuild reports its path and refuses
+   to proceed.
 2. If `<db>-wal` is non-empty (killed daemon), checkpoints it into the main file first —
    committed WAL frames are data and must not be lost.
 3. Creates `<db>.rebuild-<timestamp>.db` with `auto_vacuum = INCREMENTAL` and WAL enabled

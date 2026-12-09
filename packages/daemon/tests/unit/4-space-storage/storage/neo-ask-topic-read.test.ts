@@ -33,7 +33,7 @@ test('the snapshot and ask reads return each ask its derived topic and key', asy
       );
     }
     const open = (id: string, topic: string | null, session?: string) => {
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -57,7 +57,7 @@ test('the snapshot and ask reads return each ask its derived topic and key', asy
     open('lower', 'kids', undefined);
     open('upper', 'Kids', undefined);
     const topics = Object.fromEntries(
-      (await store.read('snapshot', undefined, 10)).asks.map((ask) => [
+      (await store.read('snapshot', undefined, 10)).matters.map((ask) => [
         ask.id,
         [ask.topic, ask.topicKey],
       ])
@@ -68,8 +68,8 @@ test('the snapshot and ask reads return each ask its derived topic and key', asy
       lower: ['kids', 'pick:kids'],
       upper: ['Kids', 'pick:kids'],
     });
-    const read = await store.read('askFacts', { askId: 'in-q' });
-    expect([read.ask?.topic, read.ask?.topicKey]).toEqual(['Shop', 'q']);
+    const read = await store.read('matterFacts', { matterId: 'in-q' });
+    expect([read.matter?.topic, read.matter?.topicKey]).toEqual(['Shop', 'q']);
   } finally {
     await gateway.close();
     db.close();
@@ -100,7 +100,7 @@ test('Claude senders inherit their project topic through either session alias', 
         `work:${hostname()}\u0000${adapter}\u0000${session}`,
         id
       );
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -124,7 +124,7 @@ test('Claude senders inherit their project topic through either session alias', 
       );
     }
     const topics = Object.fromEntries(
-      (await store.read('snapshot', undefined, 10)).asks.map((ask) => [
+      (await store.read('snapshot', undefined, 10)).matters.map((ask) => [
         ask.id,
         [ask.topic, ask.topicKey],
       ])
@@ -161,7 +161,7 @@ test("the plan read counts Neo's picks on asks opened in the last 30 days, open 
       ['old', '邮件', 31],
       ['none', null, 0],
     ] as const)
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -171,7 +171,7 @@ test("the plan read counts Neo's picks on asks opened in the last 30 days, open 
         request: '',
         createdAt: Date.now() - age * day,
       });
-    db.prepare("UPDATE neo_asks SET status = 'done' WHERE id = 'settled'").run();
+    db.prepare("UPDATE neo_matters SET status = 'done' WHERE id = 'settled'").run();
     const { topics } = await store.read('planContext');
     expect([...topics].sort((a, b) => a.topic.localeCompare(b.topic))).toEqual([
       { topic: 'kids', count: 1 },

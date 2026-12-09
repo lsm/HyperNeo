@@ -5,6 +5,7 @@ const DEFAULT_CONNECT_TIMEOUT_MS = 5000;
 const DEFAULT_PROBE_REQUEST_TIMEOUT_MS = 4000;
 const CONNECT_FAILURE_MEMORY_MS = 60_000;
 const PAIRED_DAEMON_PREFIX = 'paired:';
+const LOCAL_HOST_SUFFIX = '.local';
 
 export class RemoteNotSentError extends Error {
   readonly name = 'RemoteNotSentError';
@@ -145,7 +146,13 @@ export class RemoteDaemonRegistry {
   }
 
   private route(id: string): string | undefined {
-    if (!id.startsWith(PAIRED_DAEMON_PREFIX)) return this.attachments.has(id) ? id : undefined;
+    if (!id.startsWith(PAIRED_DAEMON_PREFIX)) {
+      if (this.attachments.has(id)) return id;
+      if (!id.endsWith(LOCAL_HOST_SUFFIX)) return undefined;
+      const shortName = id.slice(0, -LOCAL_HOST_SUFFIX.length);
+      const attachment = this.attachments.get(shortName);
+      return attachment && this.isPaired(attachment) ? shortName : undefined;
+    }
     const matches = this.secrets
       ?.routesForPeer(id.slice(PAIRED_DAEMON_PREFIX.length))
       .filter(({ daemonId, url }) => this.attachments.get(daemonId)?.url === url);
@@ -154,6 +161,15 @@ export class RemoteDaemonRegistry {
 
   has(id: string): boolean {
     return this.route(id) !== undefined;
+  }
+
+  alternateSessionHost(id: string): string | undefined {
+    if (id.startsWith(PAIRED_DAEMON_PREFIX)) return undefined;
+    const alternate = id.endsWith(LOCAL_HOST_SUFFIX)
+      ? id.slice(0, -LOCAL_HOST_SUFFIX.length)
+      : `${id}${LOCAL_HOST_SUFFIX}`;
+    const route = this.route(id);
+    return route !== undefined && this.route(alternate) === route ? alternate : undefined;
   }
 
   detach(daemonId: string): Promise<boolean> {

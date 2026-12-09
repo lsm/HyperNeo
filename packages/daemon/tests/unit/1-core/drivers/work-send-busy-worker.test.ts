@@ -24,7 +24,10 @@ function fixture(status: string, adapterId = ref.adapter, ownsWorker = true) {
     send,
     steer: send,
     queue: send,
-    status: async () => ({ ok: true, value: { ref, status, lastActivityAt: 1 } }),
+    status: async () =>
+      status === 'busy'
+        ? { ok: false, reason: 'busy', detail: 'The worker state is unconfirmed.' }
+        : { ok: true, value: { ref, status, lastActivityAt: 1 } },
   } as unknown as WorkAdapter;
   const registry = createOperationRegistry(
     createWorkVerbOperations({
@@ -92,7 +95,7 @@ describe('local Neo follow-up admission', () => {
     expect(h.saved).toEqual([]);
   });
 
-  test.each(['running', 'queued'])(
+  test.each(['running', 'queued', 'busy'])(
     'steering refuses a %s worker owned by another todo',
     async (status) => {
       const h = fixture(status, 'codex-desktop', false);

@@ -12,7 +12,7 @@ The removal helper restores the public-RPC proof from superseded #9014 against
 the planner/writer activation merged in #9036. A late ask-stamp failure must
 roll back the todo state and human card together. Successful removal must
 remain visible in neo.snapshot and preserve the entire 850000-byte report in
-both the receipt and the opened neo.ask.read card. Matching todo, ask, question
+both the receipt and the opened neo.matter.read card. Matching todo, ask, question
 and session SQL must stay off main.
 
 An independent WebSocket observer must receive exactly one neo.changed after

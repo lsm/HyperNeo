@@ -47,10 +47,13 @@ vi.mock('../voice-recorder-store.ts', () => ({
     },
     stop: recorder.stop,
     cancel: recorder.cancel,
+    liveCaptureId: () => null,
   },
 }));
 
 vi.mock('../voice-audio-store.ts', () => ({
+  listVoiceCaptureBlocks: async () => [],
+  deleteVoiceCapture: async () => true,
   listVoiceRecords: async () => store.records.map((r) => ({ ...r })),
   getVoiceRecord: async (id) => store.records.find((r) => r.id === id) ?? null,
   deleteVoiceRecord: async (id) => {

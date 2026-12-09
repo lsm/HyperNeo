@@ -8,11 +8,11 @@ import type {
 export function openHumanCard(
   store: NeoAskTodoRepository,
   id: string,
-  askId: string,
+  owner: string | { sessionId: string },
   draft: NeoQuestionDraft,
   now: number
 ): NeoQuestion {
-  return store.askQuestion(id, askId, draft, now);
+  return store.askQuestion(id, owner, draft, now);
 }
 
 export function applyOrKeepCard(text: string, apply: string, keep: string): NeoQuestionDraft {

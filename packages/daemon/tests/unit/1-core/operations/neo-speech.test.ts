@@ -165,11 +165,11 @@ describe('spoken replies separate from publications', () => {
       sendStatus: 'enqueued',
     };
     expect(speech.prepareInput(sessionId, loaded).content).toBe(
-      'Check the synthetic task\n\n[listening: no]\nBefore time-consuming work, publish one short reply first: what you will do, plus a line or two of what you already know. Answer a quick question directly instead. Then continue.'
+      'Check the synthetic task\n\n[listening: no]\nPublish a linked reply to this message in this turn. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.'
     );
   });
 
-  test("a human input while listening keeps today's speech-only acknowledgment line", async () => {
+  test('a human input while listening asks for a linked reply with spoken', async () => {
     await listen();
     const loaded = {
       inputKind: 'human',
@@ -177,7 +177,7 @@ describe('spoken replies separate from publications', () => {
       sendStatus: 'enqueued',
     };
     expect(speech.prepareInput(sessionId, loaded).content).toBe(
-      'Check the synthetic task\n\n[listening: yes]\nHuman input while listening: before time-consuming work, call neo.speech.say with one short natural acknowledgment. For a quick answer, publish with spoken instead of a separate say. Then continue.'
+      'Check the synthetic task\n\n[listening: yes]\nPublish a linked reply to this message in this turn with spoken. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.'
     );
   });
 
@@ -227,6 +227,17 @@ describe('spoken replies separate from publications', () => {
     expect(messages.filter((m) => m.message.data.type === 'say')).toHaveLength(0);
     const ordinary = { content: 'ordinary', sendStatus: 'enqueued' };
     expect(speech.prepareInput('ordinary', ordinary)).toBe(ordinary);
+  });
+
+  test('refuses speech from a Neo clone acting as the Neo session', async () => {
+    await listen();
+    const refused = await call(
+      'say',
+      { requestId: 'clone', text: 'hello' },
+      { ...neo, cloneSessionId: 'neo:clone:one' }
+    );
+    expect(refused).toMatchObject({ ok: false, reason: 'neo_speech_not_available' });
+    expect((await say('real')).ok).toBe(true);
   });
 
   test('successful speech returns model guidance through MCP without repeating the utterance', async () => {

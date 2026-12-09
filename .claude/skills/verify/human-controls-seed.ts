@@ -27,7 +27,7 @@ try {
   new SettingsRepository(db).updateGlobalSettings({ language: 'en' });
   const store = new NeoAskTodoRepository(db);
   const now = Date.now();
-  store.openAsk({
+  store.openMatter({
     id: 'controls',
     title: 'Ship the synthetic release',
     sessionId: root,

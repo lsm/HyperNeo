@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
@@ -98,7 +99,7 @@ try {
   const db = app.db.getDatabase();
   const prepare = db.prepare.bind(db);
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  new NeoAskTodoRepository(db).openAsk({ id: 'dispatch-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic receipts', sourcePlan: null, request: 'Retain committed dispatch evidence', createdAt: 1 });
+  new NeoAskTodoRepository(db).openMatter({ id: 'dispatch-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic receipts', sourcePlan: null, request: 'Retain committed dispatch evidence', createdAt: 1 });
   const sessions = new NeoTodoSessionRepository(db);
   const queries: string[] = [];
   db.prepare = ((sql: string) => {
@@ -107,7 +108,7 @@ try {
   }) as typeof db.prepare;
   const handler = createOperationMcpHandler(() => app!.sessionManager.getOperationRegistry(), () => ({ sessionId: root, role: 'neo' }));
   const add = async (title: string) => {
-    const reply = await handler({ name: 'neo.todo.add', input: { plan: false, after: [], askId: 'dispatch-ask', title, doneWhen: 'Facts retained', instruction: 'Only a synthetic opening instruction', target: { verb: 'send', ref: { adapter: 'codex-desktop', id: 'synthetic-thread' } } } });
+    const reply = await handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: 'dispatch-ask', title, doneWhen: 'Facts retained', instruction: 'Only a synthetic opening instruction', target: { verb: 'send', ref: { adapter: 'codex-desktop', id: 'synthetic-thread' } } }) });
     recording = false;
     assert.equal(reply.content[0].type, 'text');
     return JSON.parse(reply.content[0].text);

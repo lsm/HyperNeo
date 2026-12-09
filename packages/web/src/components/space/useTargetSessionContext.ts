@@ -4,7 +4,7 @@ import type {
   PendingModelSwitch,
   SessionState,
   SpaceTaskActivityMember,
-  ThinkingLevel,
+  Thinking,
 } from '@hyperneo/shared';
 import { useState, useEffect, useMemo, useCallback, useRef } from 'preact/hooks';
 import { connectionManager } from '../../lib/connection-manager.ts';
@@ -31,12 +31,12 @@ export interface UseTargetSessionContextResult {
   availableModels: ModelInfo[];
   modelSwitching: boolean;
   modelLoading: boolean;
-  thinkingLevel: ThinkingLevel;
+  thinkingLevel: Thinking;
   contextInfo: ContextInfo | null;
   isProcessing: boolean;
   isStarted: boolean;
   switchModel: (model: ModelInfo) => Promise<void>;
-  setThinkingLevel: (level: ThinkingLevel) => Promise<void>;
+  setThinkingLevel: (level: Thinking) => Promise<void>;
 }
 
 function normalizeTargetName(name: string | null | undefined): string {
@@ -133,7 +133,7 @@ export function useTargetSessionContext({
     Map<string, { id: string; provider: string; taskId: string }>
   >(new Map());
   const [preConfiguredThinking, setPreConfiguredThinking] = useState<
-    Map<string, { level: ThinkingLevel; taskId: string }>
+    Map<string, { level: Thinking; taskId: string }>
   >(new Map());
   const [contextInfo, setContextInfo] = useState<ContextInfo | null>(null);
 
@@ -173,7 +173,7 @@ export function useTargetSessionContext({
       modelSwitcher.availableModels.find((m) => m.id === effectiveCurrentModel) ??
       null);
 
-  const [thinkingLevel, setLocalThinkingLevel] = useState<ThinkingLevel>('off');
+  const [thinkingLevel, setLocalThinkingLevel] = useState<Thinking>('off');
 
   useEffect(() => {
     if (!targetSessionId) {
@@ -250,7 +250,7 @@ export function useTargetSessionContext({
         if (!hub) return;
         const result = (await hub.request('session.thinking.get', {
           sessionId: targetSessionId,
-        })) as { thinkingLevel: ThinkingLevel };
+        })) as { thinkingLevel: Thinking };
         if (!cancelled) {
           setLocalThinkingLevel(result.thinkingLevel);
         }
@@ -386,7 +386,7 @@ export function useTargetSessionContext({
   );
 
   const setThinkingLevel = useCallback(
-    async (level: ThinkingLevel) => {
+    async (level: Thinking) => {
       setLocalThinkingLevel(level);
       if (!isStarted || !targetSessionId) {
         if (selectedTarget) {

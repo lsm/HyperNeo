@@ -8,7 +8,7 @@ import { OXAP_VERSION } from '../../../packages/daemon/src/lib/oxap/oxap-install
 const PROBE = 'https://api.openai.com/v1/responses';
 
 export const OXAP_CODEX_MODEL = 'codex-6-luna';
-export const OXAP_CODEX_THINKING = 'think16k';
+export const OXAP_CODEX_THINKING = 'medium';
 
 export async function publishSyntheticCodexCatalog(model = OXAP_CODEX_MODEL): Promise<void> {
   const models = await import('../../../packages/daemon/src/lib/model-service.ts');

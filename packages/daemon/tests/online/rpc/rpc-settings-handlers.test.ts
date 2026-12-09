@@ -106,35 +106,35 @@ describe('Settings RPC Handlers', () => {
       expect(settings.thinkingLevel).toBeUndefined();
     });
 
-    test('can be set to think8k', async () => {
-      const result = await updateGlobalSettings({ thinkingLevel: 'think8k' });
+    test('saves low', async () => {
+      const result = await updateGlobalSettings({ thinkingLevel: 'low' });
       expect(result.success).toBe(true);
-      expect(result.settings.thinkingLevel).toBe('think8k');
+      expect(result.settings.thinkingLevel).toBe('low');
     });
 
-    test('can be set to think16k', async () => {
-      const result = await updateGlobalSettings({ thinkingLevel: 'think16k' });
+    test('saves medium', async () => {
+      const result = await updateGlobalSettings({ thinkingLevel: 'medium' });
       expect(result.success).toBe(true);
-      expect(result.settings.thinkingLevel).toBe('think16k');
+      expect(result.settings.thinkingLevel).toBe('medium');
     });
 
-    test('can be set to think32k', async () => {
-      const result = await updateGlobalSettings({ thinkingLevel: 'think32k' });
+    test('saves xhigh', async () => {
+      const result = await updateGlobalSettings({ thinkingLevel: 'xhigh' });
       expect(result.success).toBe(true);
-      expect(result.settings.thinkingLevel).toBe('think32k');
+      expect(result.settings.thinkingLevel).toBe('xhigh');
     });
 
     test('can be reset to off', async () => {
-      await updateGlobalSettings({ thinkingLevel: 'think16k' });
+      await updateGlobalSettings({ thinkingLevel: 'medium' });
       const result = await updateGlobalSettings({ thinkingLevel: 'off' });
       expect(result.success).toBe(true);
       expect(result.settings.thinkingLevel).toBe('off');
     });
 
     test('persists after update', async () => {
-      await updateGlobalSettings({ thinkingLevel: 'think32k' });
+      await updateGlobalSettings({ thinkingLevel: 'xhigh' });
       const loaded = await getGlobalSettings();
-      expect(loaded.thinkingLevel).toBe('think32k');
+      expect(loaded.thinkingLevel).toBe('xhigh');
     });
   });
 
@@ -169,7 +169,7 @@ describe('Settings RPC Handlers', () => {
 
   describe('Global Settings Applied to New Sessions', () => {
     test('global model and thinking settings never fill a new session identity', async () => {
-      await updateGlobalSettings({ model: 'opus', thinkingLevel: 'think16k' });
+      await updateGlobalSettings({ model: 'opus', thinkingLevel: 'medium' });
       const before = (
         (await daemon.messageHub.request('session.list', {})) as { sessions: unknown[] }
       ).sessions.length;
@@ -199,7 +199,7 @@ describe('Settings RPC Handlers', () => {
     test('session-level config overrides global defaults', async () => {
       await updateGlobalSettings({
         model: 'opus',
-        thinkingLevel: 'think32k',
+        thinkingLevel: 'xhigh',
         autoScroll: false,
       });
 

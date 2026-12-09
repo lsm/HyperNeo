@@ -22,7 +22,7 @@ await writeFile(`${run}/home/.gitconfig`, '[user]\n name = Verify Neo\n email = 
 const sessionId = (await rpc('neo.open')).sessionId;
 const askId = crypto.randomUUID();
 const db = new Database(`${run}/data/daemon.db`);
-try { db.query("INSERT INTO neo_asks (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic protected save','Review the proposed home text','open',?,?)").run(askId, sessionId, Date.now(), Date.now()); } finally { db.close(); }
+try { db.query("INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic protected save','Review the proposed home text','open',?,?)").run(askId, sessionId, Date.now(), Date.now()); } finally { db.close(); }
 await rpc('neo.home.init');
 const input = { path: 'projects/verify/mandate.md', content: 'Confirmed new mandate 🦊.\n', message: 'Adopt verified mandate' };
 async function ask(value = input) {
@@ -38,7 +38,7 @@ function legacyYesNo(value = input) {
   const confirm = { path: value.path, sha256: createHash('sha256').update(value.content).digest('hex') };
   const text = `Old: previous mandate. New: ${value.content}\nPath: ${confirm.path}\nSHA-256: ${confirm.sha256}`;
   const db = new Database(`${run}/data/daemon.db`);
-  try { db.query("INSERT INTO neo_questions (id,ask_id,text,kind,options,multiple,no_label,yes_label,confirm_json,created_at) VALUES (?,?,?,'yesno',NULL,0,'Keep old','Use new',?,?)").run(id, askId, text, JSON.stringify(confirm), Date.now()); } finally { db.close(); }
+  try { db.query("INSERT INTO neo_questions (id,matter_id,text,kind,options,multiple,no_label,yes_label,confirm_json,created_at) VALUES (?,?,?,'yesno',NULL,0,'Keep old','Use new',?,?)").run(id, askId, text, JSON.stringify(confirm), Date.now()); } finally { db.close(); }
   return id;
 }
 const decisions = `${root}/projects/verify/decisions.md`;
@@ -51,16 +51,18 @@ await chat(questionId, 'later');
 const no = await rpc('neo.home.save', { ...input, questionId });
 const yesId = await ask();
 await chat(yesId, 'A');
+const afterChat = await rpc('neo.question.get', { questionId: yesId });
+const button = await rpc('neo.question.answer', { questionId: yesId, answer: ['Use new'] });
 const question = await rpc('neo.question.get', { questionId: yesId });
 const wrongHash = await rpc('neo.home.save', { ...input, content: 'Different unapproved content.', questionId: yesId });
 const wrongPath = await rpc('neo.home.save', { ...input, path: 'direction.md', questionId: yesId });
 const unchangedBeforeYes = before === await git('rev-parse', 'HEAD') && await readFile(decisions, 'utf8') === 'Prior decision.\n' && await readFile(`${root}/${input.path}`).then(() => false, () => true);
 const accepted = await rpc('neo.home.save', { ...input, questionId: yesId });
-const evidence: Record<string, unknown> = { phase, input, before, missing, open, no, question, wrongHash, wrongPath, unchangedBeforeYes, accepted };
+const evidence: Record<string, unknown> = { phase, input, before, missing, open, no, afterChat, button, question, wrongHash, wrongPath, unchangedBeforeYes, accepted };
 const saveEvidence = () => writeFile(`${run}/evidence/neo-home-confirmed-save-${phase}.json`, JSON.stringify(evidence, null, 2));
 await saveEvidence();
 if (phase === 'before') throw new Error('Observed old save gate: the confirm option is still refused; evidence retained');
-if ([missing, open, no, wrongHash, wrongPath].some((reply) => reply.ok || !reply.reason?.includes('confirmation')) || !unchangedBeforeYes || !question.answeredByHuman || !accepted.ok) throw new Error('Protected save authorization contract failed');
+if ([missing, open, no, wrongHash, wrongPath].some((reply) => reply.ok || !reply.reason?.includes('confirmation')) || !unchangedBeforeYes || afterChat.question.state !== 'open' || button.question.answeredBy !== 'button' || !accepted.ok) throw new Error('Protected save authorization contract failed');
 const content = await readFile(`${root}/${input.path}`, 'utf8');
 const history = await readFile(decisions, 'utf8');
 const paths = await git('show', '--format=', '--name-only', 'HEAD');
@@ -85,4 +87,4 @@ const legacyUnchanged = await readFile(`${root}/${input.path}`, 'utf8') !== lega
 Object.assign(evidence, { content, history, paths, commitMessage, repeated, retryUnchanged, failure, rollback, retry, legacySave, legacyUnchanged, finalStatus: await git('status', '--porcelain') });
 await saveEvidence();
 if (content !== input.content || !history.startsWith('Prior decision.\n') || !history.includes(yesId) || !history.includes(question.question.confirm.sha256) || paths !== 'projects/verify/decisions.md\nprojects/verify/mandate.md' || !commitMessage.includes(`Neo-Confirmed-By: question ${yesId}`) || !retryUnchanged || !String(failure.error).includes('Author identity unknown') || !rollback || !retry.ok || legacySave.ok || !legacyUnchanged || evidence.finalStatus) throw new Error('Protected paired commit/rollback contract failed');
-console.log('PASS: real RPC refuses missing/open/other-words/mismatched confirmations, accepts the confirm option by chat letter and by button, refuses a yes on a yes/no card, commits both files with trailer, retries unchanged and rolls both files back after commit failure.');
+console.log('PASS: real RPC leaves the card open after chat, accepts button approval, refuses missing/open/mismatched and yes/no confirmations, commits both files with trailer, retries unchanged and rolls both files back after commit failure.');

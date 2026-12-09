@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
+import type { ActivityMark } from '../lib/activity-store.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
-import { connectionState } from '../lib/state.ts';
 
 type DesktopState = 'off' | 'unavailable' | 'running' | 'stopped' | 'stop_unconfirmed';
 type DesktopWorker = { worker: string; todo: string | null; state: DesktopState };
@@ -14,6 +15,9 @@ const TONE: Record<DesktopState, string> = {
   stopped: 'bg-fg-faint',
   stop_unconfirmed: 'bg-danger',
 };
+
+const isWorkerChange = (mark: ActivityMark, worker: string | undefined) =>
+  mark.kind === 'desktop.changed' && (!worker || mark.worker === worker);
 
 export function DesktopControl({
   worker,
@@ -28,30 +32,33 @@ export function DesktopControl({
   const [stopping, setStopping] = useState<Record<string, boolean>>({});
   const [outcome, setOutcome] = useState<Record<string, 'failed' | 'unconfirmed' | undefined>>({});
   const live = useRef(true);
-  const read = useCallback(async () => {
+  const read = useCallback(() => {
     const hub = connectionManager.getHubIfConnected();
-    if (!hub) return;
-    const result = await invokeOperation<{ workers?: DesktopWorker[] }>(
+    if (!hub) return Promise.reject(new Error('not connected'));
+    return invokeOperation<{ workers?: DesktopWorker[] }>(
       hub,
       'desktop.status',
       worker ? { worker } : {}
-    ).catch(() => null);
+    );
+  }, [worker]);
+  const show = (result: { workers?: DesktopWorker[] } | null) => {
     if (live.current && Array.isArray(result?.workers))
       setWorkers(result.workers.filter((entry) => entry.state !== 'off'));
-  }, [worker]);
-  const connected = connectionState.value === 'connected';
-  const active = workers.length > 0;
+  };
   useEffect(() => {
     live.current = true;
-    void read();
     return () => {
       live.current = false;
     };
-  }, [read, connected]);
-  useEffect(() => {
-    const timer = setInterval(() => void read(), active ? 5000 : 30000);
-    return () => clearInterval(timer);
-  }, [read, active]);
+  }, []);
+  useActivityRefresh({
+    kind: 'desktop',
+    scope: worker,
+    match: (mark) => isWorkerChange(mark, worker),
+    read,
+    apply: show,
+    fallbackMs: workers.length > 0 ? 5000 : 30000,
+  });
   const stop = async (id: string) => {
     setStopping((current) => ({ ...current, [id]: true }));
     setOutcome((current) => ({ ...current, [id]: undefined }));
@@ -61,7 +68,7 @@ export function DesktopControl({
           () => null
         )
       : null;
-    await read();
+    show(await read().catch(() => null));
     if (!live.current) return;
     setStopping((current) => ({ ...current, [id]: false }));
     const next = !result?.state

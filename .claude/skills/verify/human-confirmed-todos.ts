@@ -70,7 +70,7 @@ try {
     [5, 'yesno', true, 'no', 'todo'],
   ] as const) {
     const askId = `ask-${index}`, id = `approval-${index}`, questionId = `question-${index}`, next = `next-${index}`;
-    store.openAsk({ id: askId, sessionId: owner, projectId: null, originMessageId: null,
+    store.openMatter({ id: askId, sessionId: owner, projectId: null, originMessageId: null,
       title: 'Synthetic approval', request: 'Confirm and advance', createdAt: 1 });
     const approval = store.addTodo(id, askId, { approvedAt: 1, title: 'Human decides', doneWhen: 'Human confirms', instruction: null, named: null,
       check: { pack: 'core', kind: 'human_confirmed', params: { questionId } } }, 1);
@@ -91,7 +91,7 @@ try {
     const deadline = Date.now() + 5000;
     let view: { todos: NeoTodo[] };
     do {
-      view = (await rpc('neo.ask.read', { askId })).entry as { todos: NeoTodo[] };
+      view = (await rpc('neo.matter.read', { matterId: askId })).entry as { todos: NeoTodo[] };
       if (view.todos.find(todo => todo.id === next)?.state === 'doing' && dispatches.includes(next)) break;
       assert(Date.now() < deadline, 'Answer must finish the queued todo and start its successor without a scheduled refresh');
       await new Promise(done => setTimeout(done, 10));

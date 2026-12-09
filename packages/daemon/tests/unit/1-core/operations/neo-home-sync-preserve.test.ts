@@ -59,7 +59,11 @@ beforeEach(async () => {
   await git(fixture, 'clone', '--bare', peer, remote);
   await git(peer, 'remote', 'add', 'origin', remote);
   db = await createTestDb();
-  home = new NeoHomeRepository(root, new NeoRepository(db.getDatabase()));
+  home = new NeoHomeRepository(
+    root,
+    new NeoRepository(db.getDatabase()),
+    new NeoAskTodoRepository(db.getDatabase())
+  );
   expect(await home.init(remote)).toMatchObject({ ok: true });
 });
 afterEach(async () => {
@@ -211,7 +215,7 @@ test.each(['separate-files', 'same-tree'])(
     expect(first).toMatchObject({ ok: false, questionId: expect.any(String) });
     expect(await call('neo.home.read')).toMatchObject({ questionId: first.questionId });
     const store = new NeoAskTodoRepository(db.getDatabase());
-    const questions = store.listAsks(undefined, 100).flatMap((ask) => store.listQuestions(ask.id));
+    const questions = store.standaloneQuestions();
     expect(questions).toHaveLength(1);
     expect(questions[0].document).toContain(local);
     expect(questions[0].document).toContain(remoteHead);

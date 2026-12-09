@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
@@ -23,13 +24,20 @@ const ws=new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`,{headers:{authoriz
 await new Promise<void>((done,fail)=>{ws.onopen=()=>done();ws.onerror=()=>fail(new Error('RPC unavailable'));});
 const rpc=(name:string,input:unknown)=>new Promise<unknown>((done,fail)=>{const id=crypto.randomUUID();const timer=setTimeout(()=>fail(new Error(name+' timed out')),10000);ws.onmessage=e=>{const r=JSON.parse(String(e.data));if(r.id!==id&&r.requestId!==id)return;clearTimeout(timer);if(r.error)fail(new Error(JSON.stringify(r.error)));else done(r.data);};ws.send(JSON.stringify({id,type:'REQ',sessionId:'global',method:'operation.invoke',data:{name,input},timestamp:new Date().toISOString(),version:'1.0.0'}));});
 const report:Record<string,unknown>={cases:[]};
+const urls = ['https://github.com/example/work/pull/1', 'https://github.com/example/work/pull/2'];
+const merged = new Set<string>();
+Object.assign(service, {
+  readPrs: async (requested: readonly string[]) => requested.map((url) => ({
+    url, state: merged.has(url) ? 'MERGED' : 'OPEN', checks: 'none', review: 'none',
+  })),
+});
 const root='neo:00000000-0000-4000-8000-000000009502';
 const seed=(id:string)=>app.db.createSession({id,title:'Synthetic blocker report',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
 try {
  await seed(root);new NeoRepository(app.db.getDatabase()).reserveBinding({sessionId:root,kind:'neo',projectId:null});
- for(const [kind,message] of [['needs_human','Work paused.\nBlocked (needs_human): Awaiting synthetic approval'],['environment','Work paused.\nBlocked (environment): Synthetic network unavailable'],['ordinary','Blocked (needs_human): Quoted example\nOrdinary final line']] as const){
+ for(const [kind,message] of [['needs_human','Work paused.\nBlocked (needs_human): Awaiting synthetic approval'],['environment','Work paused.\nBlocked (environment): Synthetic network unavailable'],['ordinary','Blocked (needs_human): Quoted example\nOrdinary final line'], ['invalid-wait', 'Blocked (waiting): the other step'], ['pr-wait', `Work paused.\nBlocked (waiting): ${urls.join(', ')}`]] as const){
   const worker='synthetic-'+kind, id='todo-'+kind,at=Date.now();await seed(worker);
-  const ask=service.todos.openAsk({id:kind,sessionId:root,projectId:null,originMessageId:null,title:kind,request:'Observe blocker',createdAt:at});
+  const ask=service.todos.openMatter({id:kind,sessionId:root,projectId:null,originMessageId:null,title:kind,request:'Observe blocker',createdAt:at});
   const todo=service.todos.addTodo(id,ask.id,{title:kind,doneWhen:'Synthetic evidence exists',check:{pack:'core',kind:'evidence',params:{path:join(run,'missing-'+kind)}},instruction:'Synthetic assigned work',named:null},at);
   const ref={adapter:'hyperneo',id:worker};service.todoSessions.create(id,{verb:'send',ref});service.todoSessions.recordRef(id,ref,at);
   service.todoSessions.recordSent(id,{inputBefore:at,opening:'Synthetic assigned work',receipt:{executionId:worker,inputId:worker+'-input'}});
@@ -50,6 +58,14 @@ try {
   (report.cases as unknown[]).push({kind,status,todo:current,questions});
   assert(!['needs-human', 'question'].includes(current?.blockedBy ?? ''));
   if (kind === 'environment') assert.equal(current?.blockedBy, 'environment');
+  if (kind === 'invalid-wait') assert.equal(current?.blockedBy, null);
+  if (kind === 'pr-wait') {
+    const { entry } = (await rpc('neo.matter.read', { matterId: ask.id })) as { entry: { todos: NeoTodo[] } };
+    const [waiting] = entry.todos;
+    report.waiting = waiting;
+    assert.equal(waiting.blockedBy, 'waiting');
+    assert.deepEqual(current?.wait?.until, { pack: 'coding', kind: 'pr_merged', params: { urls } });
+  }
   if (kind === 'needs_human') {
    assert.equal(current?.report, message);
    assert.equal(current?.state, priorQuestion ? 'blocked' : 'doing');
@@ -70,6 +86,21 @@ try {
  let humanQuestion;
  try {
   await service.refreshDriverWork();
+  const prWait = 'todo-pr-wait';
+  const continuation = () => service.todoSessions.inputs.list(prWait).slice(1);
+  merged.add(urls[0]);
+  await service.refreshDriverWork();
+  assert.equal(service.todos.getTodo(prWait)?.blockedBy, 'waiting');
+  assert.equal(service.todos.listQuestions('pr-wait').length, 0);
+  assert.equal(service.todoSessions.readNudge(prWait)?.nudges, 0);
+  assert.equal(continuation().length, 0);
+  merged.add(urls[1]);
+  await service.refreshDriverWork();
+  await service.refreshDriverWork();
+  assert.equal(service.todos.getTodo(prWait)?.wait, undefined);
+  assert.equal(continuation().length, 1);
+  assert.match(continuation()[0].message ?? '', /merged/i);
+  report.mergeReleased = { nudgesBeforeMerge: 0, continuations: continuation().length };
   report.afterDeadline={todo:service.todos.getTodo('todo-needs_human'),nudge:service.todoSessions.readNudge('todo-needs_human'),questions:service.todos.listQuestions('needs_human')};
   assert.equal(service.todos.listQuestions('needs_human').filter(q=>q.state==='open').length,priorQuestion?1:0);
   humanQuestion=service.todos.listQuestions('needs_human').find(q=>q.state==='open')??service.todos.askQuestion('neo-worker-question','needs_human',{text:'Approve the synthetic work?',kind:'reply',options:null,multiple:false,noLabel:null,yesLabel:null,todoId:'todo-needs_human',document:null},Date.now());
@@ -93,5 +124,6 @@ try {
  assert.equal(service.todos.listQuestions('needs_human').filter(q=>q.state==='open').length,0);
  report.afterAnswer={todo:after,routes:service.todos.questionAnswers.list(humanQuestion.id)};
  report.passed=true;
+ console.log(`PASS: ${(report.cases as unknown[]).length} worker reports, 0 PR-wait nudges, 1 continuation`);
 } catch(error){report.error=String(error);throw error;}
 finally{ws.close();await service.dispose();await app.cleanup();report.resourcesClosed=true;writeFileSync(join(run,'evidence/blocker-lines.json'),JSON.stringify(report,null,2));}

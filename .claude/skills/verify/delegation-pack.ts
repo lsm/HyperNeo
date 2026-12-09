@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -117,7 +118,7 @@ try {
     () => ({ sessionId: root, role: 'neo' })
   );
   const mcp = async (name: string, input: Record<string, unknown>) => {
-    const result = await handler({ name, input });
+    const result = await handler({ name, input: withTodoOperationWork(name, input) });
     const reply = JSON.parse(result.content[0].text);
     observed.push({ surface: 'Neo MCP', name, input, reply });
     assert(!result.isError, JSON.stringify(reply));
@@ -130,23 +131,23 @@ try {
     value: 'self',
     configured: false,
   });
-  const ask = await mcp('neo.ask.propose', {
+  const ask = await mcp('neo.matter.propose', {
     title: 'Delegation proof',
     sourcePlan: null,
     request: 'Prove shared worker preferences',
     todos: [],
   });
-  const question = new NeoAskTodoRepository(app.db.getDatabase()).listQuestions(ask.ask.id)[0];
+  const question = new NeoAskTodoRepository(app.db.getDatabase()).listQuestions(ask.matter.id)[0];
   assert(question);
   assert.equal((await human('neo.question.answer', { questionId: question.id, answer: 'yes' })).ok, true);
-  const start = (title: string, instruction = 'Report the synthetic task result.', askId = ask.ask.id) =>
+  const start = (title: string, instruction = 'Report the synthetic task result.', askId = ask.matter.id) =>
     mcp('neo.todo.add', {
       askId,
       title,
       check: {
         pack: 'coding',
         kind: 'pr_merged',
-        params: { urls: [`https://github.com/example/${askId === ask.ask.id ? 'project' : 'other'}/pull/1`] },
+        params: { urls: [`https://github.com/example/${askId === ask.matter.id ? 'project' : 'other'}/pull/1`] },
       },
       instruction,
       target: {
@@ -180,11 +181,11 @@ try {
   });
   observed.push({ agentWriteRefusal: denied });
   assert.equal(denied.isError, true);
-  const secondAsk = await mcp('neo.ask.propose', { title: 'Delegation follow-up', sourcePlan: null, request: 'Check updated preferences' });
-  const secondQuestion = new NeoAskTodoRepository(raw).listQuestions(secondAsk.ask.id)[0];
+  const secondAsk = await mcp('neo.matter.propose', { title: 'Delegation follow-up', sourcePlan: null, request: 'Check updated preferences' });
+  const secondQuestion = new NeoAskTodoRepository(raw).listQuestions(secondAsk.matter.id)[0];
   assert(secondQuestion);
   assert.equal((await human('neo.question.answer', { questionId: secondQuestion.id, answer: 'yes' })).ok, true);
-  const second = await start('After preference change', undefined, secondAsk.ask.id);
+  const second = await start('After preference change', undefined, secondAsk.matter.id);
   assert.equal(second.todo.state, 'doing');
   assert.equal(deliveries.length, 2);
   assert.match(String(deliveries[1].message), /"payment":\{"value":"fillStop","configured":true\}/);

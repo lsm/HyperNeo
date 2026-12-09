@@ -9,12 +9,14 @@ import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GoalRoundRepository } from '../../storage/repositories/goal-round-repository.ts';
 import { type GoalQuestion, GoalRoundRows } from '../../storage/repositories/goal-round-worker.ts';
-import { GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
-import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { type GoalStepReopen, GoalStepRows } from '../../storage/repositories/goal-step-worker.ts';
+import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
+import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { openHumanCard } from './human-card.ts';
 import { type Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { GOAL_NEEDS_HUMAN, GOAL_STEP_SUBMIT } from '../goals/goal-round-admit.ts';
 import type { GoalSinks } from '../goals/goal-round-actions.ts';
@@ -106,6 +108,84 @@ export function planNeoGoalStepReport(
   return { stepId, revision, ...now };
 }
 
+function bumpTodoReportRevision(db: Database, todoId: string): number {
+  const { revision } = db
+    .prepare('UPDATE neo_todos SET revision = revision + 1 WHERE id = ? RETURNING revision')
+    .get(todoId) as { revision: number };
+  return revision;
+}
+
+export type GoalStepReopenResult = { value: GoalStepReopen | null } | { reason: string };
+
+export function reopenNeoGoalStep(
+  db: Database,
+  todo: NeoTodo,
+  changes?: Pick<ReactiveDatabase, 'notifyChange'>
+): GoalStepReopenResult {
+  const stepId = neoGoalStepId(todo);
+  if (!stepId) return { value: null };
+  const rows = new GoalStepRows(db, changes);
+  const step = rows.get(stepId);
+  const goal =
+    step &&
+    (db.prepare('SELECT status FROM neo_goals WHERE id = ?').get(step.goalId) as {
+      status: string;
+    } | null);
+  if (!step || !goal) return { reason: 'not_found: the goal step or its goal no longer exists.' };
+  if (goal.status === 'completed' || goal.status === 'archived')
+    return { reason: 'goal_completed: this goal has finished.' };
+  const keepStatus = step.status === 'open' && !settledAs(todo);
+  const filed = rows.filedHandoff(stepId);
+  const revision = bumpTodoReportRevision(db, todo.id);
+  const reopened = rows.saveStatus(
+    stepId,
+    {
+      status: 'open',
+      working: keepStatus && step.working,
+      note: keepStatus ? step.note : '',
+      outcome: null,
+      handoff: null,
+      reportRevision: revision,
+      settledAt: null,
+    },
+    'neo'
+  );
+  return { value: reopened ? { step, filed, revision } : null };
+}
+
+export function restoreNeoGoalStep(
+  db: Database,
+  reopen: GoalStepReopen,
+  todo: NeoTodo | null,
+  now: number,
+  changes?: Pick<ReactiveDatabase, 'notifyChange'>
+): void {
+  const rows = new GoalStepRows(db, changes);
+  const { step } = reopen;
+  if (
+    !rows.restoreReopen(reopen) ||
+    step.status !== 'open' ||
+    !todo ||
+    neoGoalStepId(todo) !== step.id
+  )
+    return;
+  const outcome = settledAs(todo);
+  if (!outcome) return;
+  rows.saveStatus(
+    step.id,
+    {
+      status: 'settled',
+      working: false,
+      note: '',
+      outcome,
+      handoff: rows.filedHandoff(step.id)?.handoff ?? todoHandoff(todo),
+      reportRevision: bumpTodoReportRevision(db, todo.id),
+      settledAt: now,
+    },
+    'neo'
+  );
+}
+
 export function queueNeoGoalStepReport(
   db: Database,
   before: NeoTodo | null,
@@ -152,6 +232,7 @@ export const NEO_GOAL_ANSWER = 'neo.goal.answer';
 
 type CardFacts = {
   question: GoalQuestion | null;
+  observed: string | undefined;
   card: NeoQuestion | null;
   goal: SessionGoal | null;
   asks: readonly NeoAsk[];
@@ -161,11 +242,12 @@ type CardPlan = {
   ask: NeoAsk | null;
   neo: string;
   question: GoalQuestion;
+  observed: string | undefined;
   goal: SessionGoal;
   retired: NeoQuestion | null;
 };
 type CardDeps = {
-  store: NeoAskTodoRepository;
+  store: NeoMatterRepository;
   rounds: GoalRoundRepository;
   goals: Pick<SessionGoalRepository, 'get'>;
   neoSession: () => string | undefined | Promise<string | undefined>;
@@ -174,19 +256,21 @@ type CardDeps = {
 export function planGoalCard(
   facts: CardFacts
 ): { value: CardPlan } | { reason: { skipped: string } } {
-  const { question, card, goal, asks } = facts;
+  const { question, observed, card, goal, asks } = facts;
   if (!question || !goal) return { reason: { skipped: 'gone' } };
   if (goal.status === 'completed' || goal.status === 'archived')
     return { reason: { skipped: 'finished' } };
   if (question.answeredAt !== null) return { reason: { skipped: 'answered' } };
   if (card && card.state !== 'retired') return { reason: { skipped: 'carded' } };
+  if (question.purpose === 'confirm' && observed === undefined)
+    throw new Error('No measured round to confirm');
   const neo = facts.neo ?? asks.at(-1)?.sessionId;
   if (!neo) throw new Error('No Neo session to ask the human');
   const ask = asks.find((item) => item.status === 'open') ?? null;
-  return { value: { ask, neo, question, goal, retired: card } };
+  return { value: { ask, neo, question, observed, goal, retired: card } };
 }
 
-function currentCard(store: NeoAskTodoRepository, id: string): NeoQuestion | null {
+function currentCard(store: NeoMatterRepository, id: string): NeoQuestion | null {
   let card = store.getQuestion(id);
   while (card?.state === 'retired' && card.replacedBy) card = store.getQuestion(card.replacedBy);
   return card;
@@ -209,30 +293,55 @@ export function queueRetiredGoalCards(
   }
 }
 
-export function syncGoalCards(
-  store: NeoAskTodoRepository,
-  jobs: JobQueueRepository,
-  db: Database,
-  goal: SessionGoal,
+export type GoalCardSyncStore = {
+  store: NeoMatterRepository;
+  jobs: JobQueueRepository;
+  db: Database;
+  changed?: (goal: SessionGoal) => void;
+};
+
+type GoalCardSyncStatus = SessionGoal['status'] | undefined;
+type GoalCardSyncFact<Card> = Pick<GoalQuestion, 'id' | 'answeredAt'> & { card: Card | null };
+
+export function readGoalCardSyncFacts(
+  goalId: string,
+  status: GoalCardSyncStatus,
+  { store, db }: GoalCardSyncStore
+): GoalCardSyncFact<NeoQuestion>[] {
+  if (!status || status === 'paused') return [];
+  return new GoalRoundRows(db)
+    .questionsSince(goalId, Number.MAX_SAFE_INTEGER)
+    .map(({ id, answeredAt }) => ({
+      id,
+      answeredAt,
+      card: status === 'active' || answeredAt !== null ? null : currentCard(store, id),
+    }));
+}
+
+export function planGoalCardSync<Card extends Pick<NeoQuestion, 'state'>>(
+  status: GoalCardSyncStatus,
+  facts: readonly GoalCardSyncFact<Card>[]
+) {
+  const pending = facts.filter((question) => question.answeredAt === null);
+  return {
+    open: status === 'active' ? pending.map(({ id }) => id) : [],
+    retire:
+      status === 'completed' || status === 'archived'
+        ? pending.flatMap(({ card }) => (card?.state === 'open' ? [card] : []))
+        : [],
+  };
+}
+
+export type GoalCardSyncPlan = ReturnType<typeof planGoalCardSync<NeoQuestion>>;
+
+export function applyGoalCardSync(
+  { open, retire }: GoalCardSyncPlan,
+  { store, jobs }: GoalCardSyncStore,
   now: number
 ): void {
-  const open = new GoalRoundRows(db)
-    .questionsSince(goal.id, Number.MAX_SAFE_INTEGER)
-    .filter((question) => question.answeredAt === null);
-  if (goal.status === 'completed' || goal.status === 'archived') {
-    for (const question of open) {
-      const card = currentCard(store, question.id);
-      if (card?.state === 'open') store.retireQuestion(card, 'the goal was stopped', null, now);
-    }
-    return;
-  }
-  if (goal.status === 'active')
-    for (const question of open)
-      jobs.enqueue({
-        queue: GOAL_NEEDS_HUMAN,
-        payload: { questionId: question.id },
-        maxRetries: 5,
-      });
+  for (const card of retire) store.retireQuestion(card, 'the goal was stopped', null, now);
+  for (const questionId of open)
+    jobs.enqueue({ queue: GOAL_NEEDS_HUMAN, payload: { questionId }, maxRetries: 5 });
 }
 
 function createNeoGoalNeedsHuman(deps: CardDeps) {
@@ -245,11 +354,16 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
         );
         const card = question && currentCard(deps.store, question.id);
         const needed = question?.answeredAt === null && (!card || card.state === 'retired');
+        const round =
+          needed && question.purpose === 'confirm' && question.roundId
+            ? await deps.rounds.get(question.roundId)
+            : null;
         return {
           question,
+          observed: round?.measure?.observed,
           card,
           goal: question && deps.goals.get(question.goalId),
-          asks: question ? deps.store.listGoalAsks(question.goalId) : [],
+          asks: question ? deps.store.listGoalMatters(question.goalId) : [],
           neo: needed ? await deps.neoSession() : undefined,
         };
       },
@@ -258,13 +372,13 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
     )
     .pipe(planGoalCard, 'facts', 'result:outcome')
     .pipe(
-      ({ ask, neo, question, goal, retired }: CardPlan) => {
+      ({ ask, neo, question, observed, goal, retired }: CardPlan) => {
         const now = Date.now();
         const id = retired ? crypto.randomUUID() : question.id;
         deps.store.inTransaction(() => {
           const open =
             ask ??
-            deps.store.openAsk({
+            deps.store.openMatter({
               id: crypto.randomUUID(),
               goalId: goal.id,
               sessionId: neo,
@@ -274,9 +388,11 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
               request: question.text,
               createdAt: now,
             });
+          const text = `${goal.title}: ${question.text}`;
           const draft = {
-            text: `${goal.title}: ${question.text}`,
-            kind: 'reply' as const,
+            text: observed === undefined ? text : `${text}\n\n${observed}`,
+            kind: observed === undefined ? ('reply' as const) : ('yesno' as const),
+            cause: observed === undefined ? undefined : NEO_GOAL_CONFIRM,
             options: null,
             multiple: false,
             noLabel: null,
@@ -301,7 +417,8 @@ export function queueNeoGoalAnswer(
   jobs: JobQueueRepository,
   db: Database,
   cardId: string,
-  answer: NeoQuestionAnswer
+  answer: NeoQuestionAnswer,
+  answeredBy: 'button' | 'chat'
 ): void {
   const question = new GoalRoundRows(db).cardQuestion(cardId);
   if (question)
@@ -311,6 +428,7 @@ export function queueNeoGoalAnswer(
         goalId: question.goalId,
         questionId: question.id,
         answer: [answer].flat().join('\n'),
+        answeredBy,
       },
       maxRetries: 5,
     });
@@ -326,7 +444,7 @@ type Submit = (step: GoalStepSubmit) => Promise<GoalSinkReceipt>;
 
 export const neoAskStartPlace =
   (
-    asks: Pick<NeoAskTodoRepository, 'listTodos'>,
+    asks: Pick<NeoMatterRepository, 'listTodos'>,
     sessions: Pick<NeoTodoSessionRepository, 'readMany'>,
     packs: readonly { todos?: Pick<NeoTodoPack, 'repository'> }[]
   ) =>

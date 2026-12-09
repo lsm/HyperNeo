@@ -42,6 +42,7 @@ let state: string,
   labels: string[],
   files: string[],
   ci: string,
+  statusCheckRollup: { __typename: string }[],
   reviewHead: string,
   unresolved: boolean,
   deliver: boolean,
@@ -114,6 +115,7 @@ const spawn: SpawnFn = (args) => {
       isDraft: false,
       mergeable,
       mergeStateStatus,
+      statusCheckRollup,
       author: { login: 'author' },
       changedFiles: files.length,
       files: files.slice(0, 100).map((path) => ({ path })),
@@ -177,7 +179,7 @@ const entry = () => {
   );
   const run = (now: number) =>
     sweep(spawn, { attend: async (event) => 'told' in (await notes.tell(event, now)) })(now);
-  return { run, wakes: notes.wakes };
+  return { run, wakes: notes.told };
 };
 const merges = () => calls.filter((args) => args[2] === 'merge');
 const completeRead = async (at: number) => {
@@ -207,6 +209,7 @@ beforeEach(async () => {
   labels = [];
   files = ['src/app.ts'];
   ci = 'pass';
+  statusCheckRollup = [{ __typename: 'CheckRun' }];
   reviewHead = head;
   unresolved = false;
   deliver = true;
@@ -251,7 +254,7 @@ describe('daemon merge sweep behavior', () => {
   ])('a human-merge hold preserves the actionable counterpart: %s', async (scenario) => {
     labels = ['human-merge'];
     const store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'review-ask',
       sessionId: 'neo',
       projectId: null,
@@ -437,7 +440,7 @@ describe('daemon merge sweep behavior', () => {
   );
   test('turning issue mirroring off releases a cached linked-issue hold without a GitHub read', async () => {
     const store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       sessionId: 'synthetic',
       projectId: null,
@@ -646,6 +649,10 @@ describe('daemon merge sweep behavior', () => {
   ] as const)(
     'daemon merges a zero-required-checks PR once with owner=%s and %s',
     async (owned, diagnostic) => {
+      if (diagnostic === 'no checks') {
+        statusCheckRollup = [];
+        policy('allowNoChecksMerge', true);
+      }
       if (owned)
         db.prepare('UPDATE pack_coding_pr_ledger SET owner=?').run(
           JSON.stringify({ adapter: 'hyperneo', id: 'fixture-owner' })
@@ -687,10 +694,10 @@ describe('daemon merge sweep behavior', () => {
       if (args[2] !== 'checks') return spawn(args, options);
       calls.push(args);
       return {
-        stdout: new Response('[]').body,
-        stderr: new Response('').body,
-        exited: Promise.resolve(0),
-        exitCode: 0,
+        stdout: new Response('').body,
+        stderr: new Response("no required checks reported on the 'fixture' branch\n").body,
+        exited: Promise.resolve(1),
+        exitCode: 1,
         kill() {},
       };
     };

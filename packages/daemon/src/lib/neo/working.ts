@@ -2,8 +2,27 @@ import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { modelHoldOf } from '@hyperneo/shared/types/model-hold';
 import type { NeoWorkingSession, NeoWorkingStatus } from '@hyperneo/shared/types/neo-snapshot';
 import type { RateLimitHoldReason } from '@hyperneo/shared/state-types';
+import { z } from 'zod';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
+import { WorkerIdentitySchema } from '../drivers/worker-identity-schema.ts';
 import { frontSessionId } from './front-mode.ts';
+
+export const NeoWorkingSessionSchema = z.object({
+  sessionId: z.string(),
+  worker: WorkerIdentitySchema.optional(),
+  projectId: z.string().nullable(),
+  title: z.string(),
+  status: z.enum(['queued', 'processing', 'rate_limit_cooldown']),
+  role: z.enum(['neo', 'front']).optional(),
+  modelHold: z
+    .object({
+      provider: z.string(),
+      reason: z.enum(['network', 'login', 'limit', 'overloaded']),
+      since: z.number(),
+      resetAt: z.number().optional(),
+    })
+    .optional(),
+});
 
 type Row = {
   sessionId: string;

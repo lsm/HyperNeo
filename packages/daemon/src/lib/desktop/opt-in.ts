@@ -16,7 +16,11 @@ export type DesktopTodoRow = {
   doing?: number;
 };
 
-export function readDesktopTodos(db: Pick<Database, 'prepare'>, worker?: string) {
+export function readDesktopTodos(
+  db: Pick<Database, 'prepare'>,
+  worker?: string,
+  includeActive = worker === undefined
+) {
   return db
     .prepare(
       `SELECT * FROM (SELECT json_extract(s.ref, '$.id') AS worker, t.id, t.title, t.named, t.desktop_apps AS apps,
@@ -25,11 +29,11 @@ export function readDesktopTodos(db: Pick<Database, 'prepare'>, worker?: string)
         (t.state IN ('todo', 'doing', 'blocked') AND t.approved_at IS NOT NULL AND a.status = 'open') AS active,
         (t.state IN ('done', 'removed')) AS finished,
         (t.state = 'doing') AS doing
-      FROM neo_todos t JOIN neo_asks a ON a.id = t.ask_id JOIN neo_todo_sessions s ON s.todo_id = t.id
+      FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id JOIN neo_todo_sessions s ON s.todo_id = t.id
       WHERE json_extract(s.ref, '$.daemon') IS NULL)
-      WHERE worker IS NOT NULL AND (? IS NULL OR worker = ?) AND (? IS NOT NULL OR active)`
+      WHERE worker IS NOT NULL AND (worker = ? OR (? AND active))`
     )
-    .all(worker ?? null, worker ?? null, worker ?? null) as DesktopTodoRow[];
+    .all(worker ?? null, Number(includeActive)) as DesktopTodoRow[];
 }
 
 export const desktopApps = (row: DesktopTodoRow): string[] =>
@@ -51,10 +55,13 @@ export function desktopConsent(row: DesktopTodoRow) {
 
 export const desktopAllowedRow = (row: DesktopTodoRow) => desktopConsent(row) === null;
 
-export const desktopTodosRead = defineDbOp<Record<string, never>, DesktopTodoRow[]>({
+export const desktopTodosRead = defineDbOp<
+  { worker?: string; includeActive?: boolean },
+  DesktopTodoRow[]
+>({
   name: 'desktop.todosRead',
   mode: 'read',
-  run: (db) => readDesktopTodos(db),
+  run: (db, { worker, includeActive }) => readDesktopTodos(db, worker, includeActive),
 });
 
 export const liveDesktopTodos = (
@@ -64,6 +71,7 @@ export const liveDesktopTodos = (
   rows
     .filter(
       (row) =>
+        row.active &&
         desktopAllowedRow(row) &&
         ['active', 'paused'].includes(getSession(row.worker)?.status ?? '')
     )
@@ -76,10 +84,22 @@ export function desktopAllowed(rows: readonly DesktopTodoRow[], worker: string) 
   return candidates.length === 1 && desktopAllowedRow(candidates[0]) ? candidates[0] : null;
 }
 
-export function desktopReportTarget(db: Pick<Database, 'prepare'>, worker: string) {
-  const active = readDesktopTodos(db, worker).filter((row) => row.active);
+export function todoWorkerReportRow(db: Pick<Database, 'prepare'>, worker: string) {
+  return selectTodoWorkerReportRow(readDesktopTodos(db, worker));
+}
+
+function selectTodoWorkerReportRow(rows: DesktopTodoRow[]) {
+  const active = rows.filter((row) => row.active);
   const doing = active.filter((row) => row.doing);
   const candidates = doing.length ? doing : active;
-  const target = candidates.length === 1 ? candidates[0] : undefined;
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+export function todoWorkerReportTarget(db: Pick<Database, 'prepare'>, worker: string) {
+  return selectTodoWorkerReportTarget(readDesktopTodos(db, worker));
+}
+
+export function selectTodoWorkerReportTarget(rows: DesktopTodoRow[]) {
+  const target = selectTodoWorkerReportRow(rows);
   return target?.ownerSession ? { to: target.ownerSession, todoId: target.id } : undefined;
 }

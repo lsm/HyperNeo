@@ -22,7 +22,7 @@ function fixture(enabled = true) {
 test('unlisted tool is invisible and refused', async () => {
   const { proxy, audit, dispatch } = fixture();
   const tools = await proxy.list();
-  expect(tools).toHaveLength(13);
+  expect(tools).toHaveLength(16);
   expect(tools.map((tool) => tool.name)).not.toContain('run_script');
   for (const name of ['run_script', 'CLICK', 'unknown-sensitive-value']) {
     expect(await proxy.call(name, {})).toMatchObject({
@@ -38,11 +38,11 @@ test('unlisted tool is invisible and refused', async () => {
 test('tool list under the token budget', async () => {
   const tools = await fixture().proxy.list();
   const serialized = JSON.stringify(tools);
-  expect(tools).toHaveLength(13);
-  expect(Buffer.byteLength(serialized)).toBe(7095);
+  expect(tools).toHaveLength(16);
+  expect(Buffer.byteLength(serialized)).toBe(7905);
   expect(Buffer.byteLength(serialized)).toBeLessThan(8000);
   expect(createHash('sha256').update(serialized).digest('hex')).toBe(
-    '021878f9b70180112f79bdf9bb2e0ccffcd428f31583ad9b5c02ce0c290de622'
+    '2dad62821b5ee419b10b608b66784662b9726dc676921adc15900923a511a721'
   );
 });
 

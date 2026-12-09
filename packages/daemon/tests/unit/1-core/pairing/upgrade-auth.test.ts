@@ -43,6 +43,42 @@ function setup() {
 }
 
 describe('upgrade authentication', () => {
+  test.each([
+    ['human browser', 'human', 'cookie', false, 'human'],
+    ['relay', 'relay', 'authorization', false, 'relay'],
+    ['daemon', 'daemon', 'authorization', false, 'daemon'],
+    ['agent', 'agent', 'authorization', false, null],
+    ['unpaired proxy', null, 'cookie', true, null],
+    ['proxied remote daemon', 'daemon', 'authorization', true, 'daemon'],
+    ['daemon cookie', 'daemon', 'cookie', true, null],
+  ] as const)(
+    '%s keeps its authenticated kind or is refused',
+    async (_, kind, channel, proxied, expected) => {
+      const { db, authenticate, pairDevice, upgrade } = setup();
+      try {
+        const paired = kind ? pairDevice(kind, 'Synthetic device') : null;
+        const headers: Record<string, string> = proxied
+          ? { host: 'daemon.example', 'x-forwarded-proto': 'https' }
+          : {};
+        if (paired) {
+          headers[channel] =
+            channel === 'cookie'
+              ? `hyperneo_device=${paired.credential}`
+              : `Bearer ${paired.credential}`;
+        }
+        if (channel === 'cookie') headers.origin = 'https://daemon.example';
+        const identity = await authenticate(upgrade(headers), '127.0.0.1');
+        if (expected === null) expect(identity).toBeNull();
+        else {
+          expect(identity?.kind).toBe(expected);
+          expect(identity?.deviceId).toBe(paired?.device.id);
+        }
+      } finally {
+        db.close();
+      }
+    }
+  );
+
   test('agent devices authenticate read pages only when the reader opts in', async () => {
     const { db, repo, authenticate } = setup();
     const made = repo.createCode('agent', null, true, 1_000);

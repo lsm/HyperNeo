@@ -1,9 +1,10 @@
+import { canonicalThinkingFields } from '../../lib/thinking-level-write.ts';
 import type {
   CreateSpaceAgentTemplateParams,
   SettingSource,
   SpaceAgentAutonomyLevel,
   SpaceAgentTemplate,
-  ThinkingLevel,
+  Thinking,
   UpdateSpaceAgentTemplateParams,
   AgentModelPoolEntry,
 } from '@hyperneo/shared';
@@ -16,6 +17,7 @@ export class SpaceAgentTemplateRepository {
   constructor(private db: BunDatabase) {}
 
   createOwned(spaceId: string, params: CreateSpaceAgentTemplateParams): SpaceAgentTemplate {
+    params = canonicalThinkingFields(params);
     const now = Date.now();
     const version = this.nextVersionFor(spaceId, params.key);
     this.db
@@ -193,7 +195,7 @@ function rowToTemplate(row: Record<string, unknown>): SpaceAgentTemplate {
     model: (row.model as string | null) ?? null,
     provider: (row.provider as string | null) ?? null,
     modelPool: decodeJsonArray<AgentModelPoolEntry>(row.model_pool),
-    thinkingLevel: (row.thinking_level as ThinkingLevel | null) ?? null,
+    thinkingLevel: (row.thinking_level as Thinking | null) ?? null,
     settingSources: decodeJsonArray<SettingSource>(row.setting_sources),
     tools: decodeJsonArray<string>(row.tools),
     labels: decodeJsonArray<string>(row.labels) ?? [],
@@ -223,6 +225,7 @@ function updateAssignments(params: UpdateSpaceAgentTemplateParams): {
   fields: string[];
   values: SQLiteValue[];
 } {
+  params = canonicalThinkingFields(params);
   const fields: string[] = [];
   const values: SQLiteValue[] = [];
 

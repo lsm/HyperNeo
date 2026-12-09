@@ -1,3 +1,9 @@
+import { createGoalAnswerOperation } from '../../../../src/lib/goals/goal-answer.ts';
+import { insertGoalQuestion } from '../../../../src/storage/repositories/goal-round-worker.ts';
+import { createGoalRoundActions } from '../../../../src/lib/goals/goal-round-actions.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
+import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { withCodingWorkGoal } from '../../../../src/lib/neo/packs/coding/work-goal.ts';
 import { withCodingMergeContext } from '../../../../src/lib/neo/packs/coding/merge-context.ts';
 import { deliverNeoTurnReport } from '../../../../src/lib/neo/turn-report.ts';
@@ -6,7 +12,7 @@ import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-us
 import { createDelegationPack } from '../../../../src/lib/neo/packs/delegation/pack.ts';
 import { createPackPreferenceOperations } from '../../../../src/lib/neo/preference-operations.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
-import { NEO_PACK_CODING_WORKER_RULES } from '@hyperneo/prompts';
+import { NEO_PACK_CODING_WORKER_RULES, NEO_WORK_BLOCKER } from '@hyperneo/prompts';
 import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/question-answer-delivery.ts';
 import { driverExchangeReport, readDriverLanded } from '../../../../src/lib/neo/driver-work.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -20,13 +26,16 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { workerEngine, workerIdentity } from '@hyperneo/shared/types/worker-identity';
-import { NEO_WORKER_BLOCKER, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import type { NeoAttentionEvent } from '../../../../src/lib/neo/attention/decide.ts';
+import {
+  neoAttentionUuid,
+  type NeoAttentionEvent,
+} from '../../../../src/lib/neo/attention/decide.ts';
 import type { NeoPack, NeoTodoCheckResult } from '../../../../src/lib/neo/pack-contract.ts';
 import {
   createNeoTodoRunner,
+  neoTodoNeedsYouNote,
   neoTodoNote,
   neoTodoStateEvent,
   neoTurnQuestionDue,
@@ -38,6 +47,7 @@ import {
 import { neoAttentionNotes } from '../../helpers/neo-attention-notes.ts';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
+import type { NeoMemory } from '../../../../src/storage/repositories/neo-memory-repository.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
@@ -45,8 +55,10 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { qualifyRemoteOrigin, renderAddress } from '../../../../src/lib/mailbox/address.ts';
 import { sessionSender } from '../../../../src/lib/messaging/message-send.ts';
+import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-service.ts';
+import { breakdownId, decidePlanBreakdown } from '../../../../src/lib/neo/plan-breakdown.ts';
 
-const legacyBlockerCard = (
+const blockerCard = (
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   todoId: string
@@ -63,7 +75,12 @@ const legacyBlockerCard = (
     crypto.randomUUID(),
     todo.askId,
     {
-      ...neoDaemonCardDraft(NEO_WORKER_BLOCKER, [todo]),
+      text: `"${todo.title}" is blocked. Which host should it use?`,
+      kind: 'reply',
+      options: null,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
       todoId,
       document: todo.report,
       sourceSession: source,
@@ -106,7 +123,8 @@ function setup(
   packDone: boolean | null = null,
   dbPath = ':memory:',
   beforeInvoke?: (name: string) => void | Promise<void>,
-  beforeTell?: () => void
+  beforeTell?: () => void,
+  queueFollowUp?: Parameters<typeof createNeoTodoRunner>[0]['queueFollowUp']
 ) {
   const db = new Database(dbPath);
   runMigrations(db, () => {});
@@ -117,7 +135,7 @@ function setup(
   ).run();
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -138,6 +156,10 @@ function setup(
   const checkedTodos: string[] = [];
   let status: unknown = null;
   let sendResult: unknown;
+  let startResult: (input: Record<string, unknown>) => unknown = () => undefined;
+  let found: (cursor: unknown) => unknown = () => ({ places: [], unreachable: [] });
+  const recall = vi.fn<(_query: string) => Promise<NeoMemory[]>>().mockResolvedValue([]);
+  let history: unknown;
   let result: NeoTodoCheckResult | null | undefined;
   const pack = {
     id: 'coding',
@@ -168,6 +190,7 @@ function setup(
     if (
       'latestAt' in event.facts ||
       'focused' in event.facts ||
+      typeof event.facts.wakeKey === 'string' ||
       event.facts.cardWaitProgress === true
     )
       return reports.attend(event);
@@ -175,10 +198,12 @@ function setup(
     toldKeys.push(event.kind);
   };
   const runner = createNeoTodoRunner({
+    memories: recall,
     limits: () => ({ running: 99, perGroup: 99 }),
     write: gatewayFor(db).run.bind(gatewayFor(db)),
     store,
     sessions,
+    queueFollowUp,
     invoke: recordedWorkInvoke(sessions.inputs, async (caller, name, input) => {
       await beforeInvoke?.(name);
       calls.push({
@@ -187,10 +212,14 @@ function setup(
         ...(caller.workerTemplate ? { workerTemplate: caller.workerTemplate } : {}),
       });
       if (name === 'work.start')
-        return completed({
-          ok: true,
-          value: { ref, receipt, lastActivityAt: 1_000, link: '/session/w' },
-        });
+        return completed(
+          startResult(input) ?? {
+            ok: true,
+            value: { ref, receipt, lastActivityAt: 1_000, link: '/session/w' },
+          }
+        );
+      if (name === 'work.find') return completed(found(input.cursor));
+      if (name === 'work.read') return completed(history);
       if (name === 'work.send')
         return completed(sendResult ?? { ok: true, value: { delivered: true, receipt } });
       return completed(status);
@@ -204,7 +233,12 @@ function setup(
   const add = (
     check: NeoTodo['check'] = null,
     instruction: string | null = 'Build the rows.',
-    adapter = 'hyperneo'
+    adapter = 'hyperneo',
+    place: { machine: string; name: string; folder?: string; daemon?: string } = {
+      machine: 'laptop',
+      name: 'repo',
+      folder: '/repo',
+    }
   ) => {
     const todo = store.addTodo(
       crypto.randomUUID(),
@@ -223,7 +257,7 @@ function setup(
     sessions.create(todo.id, {
       verb: 'start',
       adapter,
-      place: { machine: 'laptop', name: 'repo', folder: '/repo' },
+      place,
     });
     return todo;
   };
@@ -241,11 +275,24 @@ function setup(
     checkedTodos,
     packs,
     add,
+    recall,
     setStatus: (value: unknown) => {
       status = value;
     },
+    setHistory: (value: unknown) => {
+      history = value;
+    },
+    setFound: (value: unknown) => {
+      found = () => value;
+    },
+    setFindPage: (value: (cursor: unknown) => unknown) => {
+      found = value;
+    },
     setPrOpen: (value: boolean | Promise<boolean>) => {
       prOpen = value;
+    },
+    setStart: (value: (input: Record<string, unknown>) => unknown) => {
+      startResult = value;
     },
     setSend: (value: unknown) => {
       sendResult = value;
@@ -308,6 +355,65 @@ test.each([
 );
 
 describe('neo todo runner', () => {
+  test('adds one todo-text memory lookup to a new worker brief', async () => {
+    const h = setup();
+    try {
+      h.recall.mockResolvedValueOnce([
+        {
+          key: 'ci-runs-tests',
+          content: 'Let CI run the daemon tests.',
+          createdBySession: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ]);
+      const instruction = 'Fix the loader and run the daemon tests.';
+      const todo = h.add(null, instruction);
+      await h.runner.start(todo.id);
+      expect(h.recall.mock.calls).toEqual([[`${todo.title}\n${instruction}`]]);
+      const message = String(h.calls.find((call) => call.name === 'work.start')!.input.message);
+      const heading = "Neo's saved memories that may apply to this task:";
+      expect(message).toContain(heading);
+      expect(message).toContain('- ci-runs-tests: Let CI run the daemon tests.');
+      expect(message.indexOf(heading)).toBeLessThan(message.indexOf(instruction));
+      expect(message).not.toMatch(/memory\.(read|search)/);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('does not look up memories for a follow-up send', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      h.setStatus({ ok: true, value: { ref, status: 'done', lastActivityAt: 1_000 } });
+      const instruction = 'Continue with the next step.';
+      await h.runner.proceed(todo.id, instruction);
+      const message = String(h.calls.find((call) => call.name === 'work.send')!.input.message);
+      expect(message).toContain(instruction);
+      expect(message).not.toContain('ci-runs-tests');
+      expect(h.recall).toHaveBeenCalledTimes(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('starts the worker without memories when the lookup fails', async () => {
+    const h = setup();
+    try {
+      h.recall.mockRejectedValueOnce(new Error('Search unavailable'));
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      expect(h.recall).toHaveBeenCalledTimes(1);
+      const message = String(h.calls.find((call) => call.name === 'work.start')!.input.message);
+      expect(message).toContain(todo.instruction!);
+      expect(message).not.toContain("Neo's saved memories");
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('long worker instructions retain shared delegation data after message truncation', async () => {
     const h = setup();
     try {
@@ -317,6 +423,8 @@ describe('neo todo runner', () => {
       expect(message).toContain('"payment":{"value":"self","configured":false}');
       expect(message).toContain('CAPTCHAs always belong to the human');
       expect(message).toContain('Long task.');
+      expect(message).toContain(NEO_WORK_BLOCKER);
+      expect(message).toMatch(/^Todo dispatch:/);
       expect(message.length).toBeLessThanOrEqual(20_000);
     } finally {
       h.db.close();
@@ -531,7 +639,7 @@ describe('neo todo runner', () => {
           receipt: { executionId: ref.id, inputId },
         });
       if (scenario === 'closed-ask')
-        h.db.prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+        h.db.prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
       if (scenario === 'explicit-send')
         h.db
           .prepare(`INSERT INTO neo_session_messages
@@ -1417,7 +1525,7 @@ describe('neo todo runner', () => {
       const h = setup(false);
       try {
         const todo = h.add();
-        const ask = h.store.getAsk(todo.askId)!;
+        const ask = h.store.getMatter(todo.askId)!;
         const worker = { adapter, id };
         const link =
           adapter === 'hyperneo'
@@ -1480,7 +1588,7 @@ describe('neo todo runner', () => {
       const h = setup(false);
       try {
         const todo = h.add();
-        const ask = h.store.getAsk(todo.askId)!;
+        const ask = h.store.getMatter(todo.askId)!;
         const worker = { adapter: 'codex-desktop', id: '10000000-0000-4000-8000-000000000789' };
         await deliverNeoTurnReport(
           ask,
@@ -1526,12 +1634,20 @@ describe('neo todo runner', () => {
       expected: 'https://example.test/remote/session',
     },
     {
-      label: 'remote Claude HTTPS bridge before its native link',
+      label: 'remote Claude worker with a saved bridge',
       adapter: 'claude-desktop',
       daemon: 'synthetic-peer',
       link: 'claude://synthetic-worker',
       remoteLink: 'https://example.test/remote/claude',
-      expected: 'https://example.test/remote/claude',
+      expected: 'claude://synthetic-worker',
+    },
+    {
+      label: 'a Claude Desktop bridge left behind after quitting',
+      adapter: 'claude-desktop',
+      daemon: undefined,
+      link: 'claude://claude.ai/epitaxy/local_synthetic_worker',
+      remoteLink: 'https://claude.ai/code/session_01Stale',
+      expected: 'claude://claude.ai/epitaxy/local_synthetic_worker',
     },
     {
       label: 'unsafe links',
@@ -1553,7 +1669,7 @@ describe('neo todo runner', () => {
     const h = setup(false);
     try {
       const todo = h.add();
-      const ask = h.store.getAsk(todo.askId)!;
+      const ask = h.store.getMatter(todo.askId)!;
       const worker = {
         adapter: scenario.adapter,
         id: 'synthetic-worker',
@@ -1981,7 +2097,7 @@ describe('neo todo runner', () => {
     try {
       const quiet = h.add();
       const actionable = h.add();
-      const ask = h.store.getAsk('ask')!;
+      const ask = h.store.getMatter('ask')!;
       const turn = { id: 'shared-empty', at: Date.now() + 10, message: '' };
       let attempts = 0;
       const delivered: string[] = [];
@@ -2057,7 +2173,7 @@ describe('neo todo runner', () => {
         const question = scenario.endsWith('uncovered')
           ? null
           : askForWorker(h, todo.id, 'Approval required', ref);
-        const ask = h.store.getAsk('ask')!;
+        const ask = h.store.getMatter('ask')!;
         const base = Date.now();
         const delivered = h.told;
         const send = (id: string, message: string, restarted = false) => {
@@ -2175,7 +2291,7 @@ describe('neo todo runner', () => {
         expect(h.told.filter((note) => note.includes(content))).toEqual([]);
         expect(h.reports.dropped).toContain(`turn.report ${todo.id}: covered by card`);
         expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
-        expect(h.store.getAsk('ask')).toMatchObject({ status: 'open', outcome: null });
+        expect(h.store.getMatter('ask')).toMatchObject({ status: 'open', outcome: null });
       } finally {
         h.db.close();
       }
@@ -2288,7 +2404,7 @@ describe('neo todo runner', () => {
     const started = await runner.start(todo.id);
     expect(started.ok && started.todo.askId).toBe('ask');
     expect(store.getTodo('moving')).toMatchObject({ state: 'doing', askId: 'ask' });
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.listChildMatters('ask')).toEqual([]);
   });
 
   test("a todo checked by a pack sends that pack's worker rules after its instruction", async () => {
@@ -2319,7 +2435,7 @@ describe('neo todo runner', () => {
     createCodingPackTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    const ask = store.openAsk({
+    const ask = store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -2352,7 +2468,7 @@ describe('neo todo runner', () => {
       invoke: async (_caller, name) => {
         calls.push(name);
         if (name === 'work.send') {
-          store.settleAsk(ask, 'dropped', 'Dropped', 2);
+          store.settleMatter(ask, 'dropped', 'Dropped', 2);
           return completed({ ok: true, value: { ref } });
         }
         return completed({ ok: true, value: { status: 'running' } });
@@ -2424,21 +2540,211 @@ describe('neo todo runner', () => {
     });
   }
 
-  test('a start a restart interrupted blocks the todo on the next refresh', async () => {
-    const { store, runner, told, add } = setup();
-    const todo = add();
-    store.claimStart(todo, 2);
-    await runner.refresh(() => {});
-    expect(store.getTodo(todo.id)).toMatchObject({
-      state: 'blocked',
-      blockedBy: 'failure',
-      blockedReason: 'Start was interrupted; a session may have started without being recorded.',
+  for (const verb of ['send', 'start'] as const) {
+    for (const observation of ['landed', 'absent', 'unreachable'] as const) {
+      test(`restart recovers a ${verb} with ${observation} delivery`, async () => {
+        const h = setup();
+        try {
+          const todo = h.add();
+          if (verb === 'send') h.sessions.queueOn(todo.id, ref, '');
+          const claimedAt = Date.now() - 1_000;
+          h.store.claimStart(todo, claimedAt);
+          const place = { machine: 'laptop', name: 'repo', folder: '/repo' };
+          const value = {
+            ref,
+            place,
+            title: 'Worker',
+            status: 'done',
+            lastActivityAt: claimedAt + 2,
+            recentInputs:
+              observation === 'landed'
+                ? [
+                    {
+                      at: claimedAt + 1,
+                      text: `Todo dispatch: ${todo.id}/${claimedAt}\nBuild the rows.`,
+                    },
+                  ]
+                : [],
+          };
+          h.setStatus(
+            observation === 'unreachable' && verb === 'send'
+              ? { ok: false, reason: 'unreachable', detail: 'Offline' }
+              : { ok: true, value }
+          );
+          h.setFound({
+            places:
+              observation === 'landed'
+                ? [
+                    {
+                      place,
+                      work: [value],
+                      lastActivityAt: claimedAt + 2,
+                      openCount: 1,
+                      archivedCount: 0,
+                      adapters: [ref.adapter],
+                    },
+                  ]
+                : [],
+            unreachable:
+              observation === 'unreachable' ? [{ source: ref.adapter, reason: 'Offline' }] : [],
+          });
+          await h.runner.refresh(() => {});
+          expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+          expect(h.sessions.readRef(todo.id)).toEqual(observation === 'unreachable' ? null : ref);
+          expect(h.calls.filter((call) => call.name === `work.${verb}`)).toHaveLength(
+            observation === 'absent' ? 1 : 0
+          );
+          expect(h.told).toEqual([]);
+        } finally {
+          h.db.close();
+        }
+      });
+    }
+  }
+
+  for (const verb of ['start', 'send'] as const) {
+    test(`recovers a remote ${verb} whose worker clock is behind`, async () => {
+      const h = setup();
+      try {
+        const ref = { adapter: 'codex-desktop', id: 'remote-worker', daemon: 'peer' };
+        const place = { machine: 'peer', daemon: 'peer', name: 'repo' };
+        const todo = h.add(null, undefined, ref.adapter, place);
+        if (verb === 'send') h.sessions.queueOn(todo.id, ref, '');
+        const claimedAt = Date.now() - 1_000;
+        const peerAt = claimedAt - 2_000;
+        h.store.claimStart(todo, claimedAt);
+        const marker = `Todo dispatch: ${todo.id}/${claimedAt}`;
+        const worker = { ref, place, title: 'Worker', status: 'done', lastActivityAt: peerAt };
+        h.setStatus({
+          ok: true,
+          value:
+            verb === 'start' ? { ...worker, recentInputs: [{ at: peerAt, text: marker }] } : worker,
+        });
+        h.setFindPage((cursor) =>
+          cursor
+            ? {
+                places: [
+                  {
+                    place,
+                    work: [worker],
+                    lastActivityAt: peerAt,
+                    openCount: 1,
+                    archivedCount: 0,
+                    adapters: [ref.adapter],
+                  },
+                ],
+                unreachable: [],
+              }
+            : { places: [], unreachable: [], more: true, cursor: '50.0' }
+        );
+        h.setHistory({
+          ok: true,
+          value: {
+            sessionId: ref.id,
+            matchedInput: { adapter: ref.adapter, marker },
+            turns: [{ messageId: 'accepted', role: 'user', at: peerAt, text: marker }],
+          },
+        });
+        await h.runner.refresh(() => {});
+        expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+        expect(h.sessions.readRef(todo.id)).toEqual(ref);
+        if (verb === 'start')
+          expect(
+            h.calls.filter(({ name }) => name === 'work.find').map(({ input }) => input.cursor)
+          ).toEqual([undefined, '50.0']);
+        expect(h.calls.filter(({ name }) => name === `work.${verb}`)).toHaveLength(0);
+      } finally {
+        h.db.close();
+      }
     });
-    expect(told).toEqual([]);
-    expect(await runner.retry(todo.id)).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining('start_uncertain'),
+  }
+
+  test('an incomplete peer input window cannot authorize a repeat send', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      const remote = { ...ref, daemon: 'peer' };
+      h.sessions.queueOn(todo.id, remote, '');
+      const claimedAt = Date.now() - 1_000;
+      const peerAt = claimedAt - 2_000;
+      h.store.claimStart(todo, claimedAt);
+      const worker = { ref: remote, status: 'done', lastActivityAt: peerAt + 8 };
+      const later = Array.from({ length: 8 }, (_, i) => ({
+        at: peerAt + 1 + i,
+        text: 'Later input',
+      }));
+      h.setStatus({ ok: true, value: { ...worker, recentInputs: later } });
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+      expect(h.sessions.readRef(todo.id)).toBeNull();
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+
+      h.setStatus({
+        ok: true,
+        value: {
+          ...worker,
+          recentInputs: [{ at: peerAt, text: `Todo dispatch: ${todo.id}/${claimedAt}` }],
+        },
+      });
+      await h.runner.refresh(() => {});
+      expect(h.sessions.readRef(todo.id)).toEqual(remote);
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('shutdown waits for an admitted start and leaves later work queued', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const h = setup(null, ':memory:', async (name) => {
+      if (name !== 'work.start') return;
+      entered.resolve();
+      await release.promise;
     });
+    try {
+      const todo = h.add();
+      const later = h.add();
+      const pending = h.runner.start(todo.id);
+      await entered.promise;
+      let drained = false;
+      const drain = h.runner.drainStarts().then(() => {
+        drained = true;
+      });
+      await h.runner.start(later.id);
+      expect(drained).toBe(false);
+      expect(h.store.getTodo(later.id)?.state).toBe('todo');
+      release.resolve();
+      await drain;
+      await pending;
+      expect(h.sessions.readRef(todo.id)).toEqual(ref);
+      expect(h.calls.filter(({ name }) => name === 'work.start')).toHaveLength(1);
+    } finally {
+      release.resolve();
+      h.db.close();
+    }
+  });
+
+  test('shutdown stops waiting when the drain deadline expires', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const h = setup(null, ':memory:', async (name) => {
+      if (name !== 'work.start') return;
+      entered.resolve();
+      await release.promise;
+    });
+    const todo = h.add();
+    const pending = h.runner.start(todo.id);
+    try {
+      await entered.promise;
+      await h.runner.drainStarts(0);
+      expect(h.store.getTodo(todo.id)?.state).toBe('doing');
+      expect(h.sessions.readRef(todo.id)).toBeNull();
+    } finally {
+      release.resolve();
+      await pending;
+      h.db.close();
+    }
   });
 
   test('a start the driver keeps refusing is retried twice, then is Neo’s with no card', async () => {
@@ -2574,6 +2880,252 @@ describe('neo todo runner', () => {
   });
 });
 
+describe('neo plan breakdown', () => {
+  test('the daemon starts the drafting todo on a named provider, model and effort', async () => {
+    const h = setup();
+    setModelsCache(
+      new Map([
+        [
+          'global',
+          [
+            {
+              id: 'claude-sonnet-4-5',
+              name: 'Sonnet',
+              alias: 'sonnet',
+              family: 'sonnet',
+              provider: 'anthropic',
+              contextWindow: 200000,
+              description: '',
+              releaseDate: '2026-01-01',
+              available: true,
+              effortLevels: ['low', 'medium', 'high'],
+            },
+          ],
+        ],
+      ])
+    );
+    try {
+      h.packs[0].todos!.plan = {
+        ready: async () => ({ ready: true, revision: 'design-head' }),
+        consentNeeded: () => false,
+        breakdownBrief: () => 'Read the design.',
+      };
+      const plan = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+      h.db.prepare('UPDATE neo_todos SET plan = 1 WHERE id = ?').run(plan.id);
+      await h.runner.refresh(() => {});
+      const job = breakdownId(plan.id, 'design-head');
+      expect(h.store.getTodo(job)?.title).toBe('Draft implementation steps');
+      const start = h.calls.find(
+        ({ name, input }) => name === 'work.start' && input.todoId === job
+      );
+      expect(start?.input).toMatchObject({
+        adapter: 'hyperneo',
+        provider: 'anthropic',
+        model: 'claude-sonnet-4-5',
+        effort: 'medium',
+      });
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+  test('with no available line the daemon queues no drafting todo and queues it once a line returns', async () => {
+    const h = setup();
+    setModelsCache(new Map([['global', []]]));
+    try {
+      h.packs[0].todos!.plan = {
+        ready: async () => ({ ready: true, revision: 'design-head' }),
+        consentNeeded: () => false,
+        breakdownBrief: () => 'Read the design.',
+      };
+      const plan = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+      h.db.prepare('UPDATE neo_todos SET plan = 1 WHERE id = ?').run(plan.id);
+      await h.runner.refresh(() => {});
+      const job = breakdownId(plan.id, 'design-head');
+      expect(h.store.getTodo(job)).toBeFalsy();
+      expect(h.calls.some(({ name, input }) => name === 'work.start' && input.todoId === job)).toBe(
+        false
+      );
+      setModelsCache(
+        new Map([
+          [
+            'global',
+            [
+              {
+                id: 'claude-sonnet-4-5',
+                name: 'Sonnet',
+                alias: 'sonnet',
+                family: 'sonnet',
+                provider: 'anthropic',
+                contextWindow: 200000,
+                description: '',
+                releaseDate: '2026-01-01',
+                available: true,
+                effortLevels: ['medium'],
+              },
+            ],
+          ],
+        ])
+      );
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(job)?.title).toBe('Draft implementation steps');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  const rankOnly = (id: string) =>
+    setModelsCache(
+      new Map([
+        [
+          'global',
+          [
+            {
+              id,
+              name: id,
+              alias: id,
+              family: 'sonnet',
+              provider: 'anthropic',
+              contextWindow: 200000,
+              description: '',
+              releaseDate: '2026-01-01',
+              available: true,
+              effortLevels: ['medium'],
+            },
+          ],
+        ],
+      ])
+    );
+  const breakdownSetup = () => {
+    const h = setup();
+    h.packs[0].todos!.plan = {
+      ready: async () => ({ ready: true, revision: 'design-head' }),
+      consentNeeded: () => false,
+      breakdownBrief: () => 'Read the design.',
+    };
+    const plan = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+    h.db.prepare('UPDATE neo_todos SET plan = 1 WHERE id = ?').run(plan.id);
+    const job = breakdownId(plan.id, 'design-head');
+    const starts = () =>
+      h.calls
+        .filter(({ name, input }) => name === 'work.start' && input.todoId === job)
+        .map(({ input }) => input.model);
+    return { ...h, job, starts, refresh: () => h.runner.refresh(() => {}) };
+  };
+  const refuse = (models: string[]) => (input: Record<string, unknown>) =>
+    models.includes(String(input.model))
+      ? { ok: false, reason: 'unsupported_model', detail: `${input.model} is unavailable` }
+      : undefined;
+
+  test('a breakdown job refused on one line restarts on refresh once another line ranks first', async () => {
+    const h = breakdownSetup();
+    try {
+      h.setStart(refuse(['line-a']));
+      rankOnly('line-a');
+      await h.refresh();
+      expect(h.store.getTodo(h.job)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
+      expect(h.starts()).toEqual(['line-a', 'line-a', 'line-a']);
+      await h.refresh();
+      expect(h.starts()).toHaveLength(3);
+      rankOnly('line-b');
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a', 'line-a', 'line-a', 'line-b']);
+      expect(h.store.getTodo(h.job)?.state).toBe('doing');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  test('a refused restart stays blocked and line switches stop at a fixed number', async () => {
+    const h = breakdownSetup();
+    try {
+      h.setStart(refuse(['line-a', 'line-b']));
+      rankOnly('line-a');
+      await h.refresh();
+      rankOnly('line-b');
+      await h.refresh();
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a', 'line-a', 'line-a', 'line-b']);
+      rankOnly('line-a');
+      await h.refresh();
+      rankOnly('line-b');
+      await h.refresh();
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a', 'line-a', 'line-a', 'line-b', 'line-a']);
+      expect(h.store.getTodo(h.job)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  test('a blocked breakdown job whose worker started is not restarted on another line', async () => {
+    const h = breakdownSetup();
+    try {
+      rankOnly('line-a');
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a']);
+      h.store.updateTodo(
+        h.store.getTodo(h.job)!,
+        { state: 'blocked', blockedBy: 'failure', blockedReason: 'The worker failed.' },
+        Date.now()
+      );
+      h.db.prepare('UPDATE neo_todo_sessions SET retries = 2 WHERE todo_id = ?').run(h.job);
+      rankOnly('line-b');
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a']);
+      expect(h.store.getTodo(h.job)?.state).toBe('blocked');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  test('only a breakdown job blocked by a failure is up for restart', async () => {
+    const h = breakdownSetup();
+    try {
+      rankOnly('line-a');
+      await h.refresh();
+      const job = h.store.getTodo(h.job)!;
+      const ready = { ready: true as const, revision: 'design-head' };
+      const waiting = { ...job, state: 'blocked' as const, blockedBy: 'waiting' as const };
+      const failed = { ...job, state: 'blocked' as const, blockedBy: 'failure' as const };
+      expect(decidePlanBreakdown(ready, [waiting]).restart).toEqual([]);
+      expect(decidePlanBreakdown(ready, [failed]).restart).toEqual([failed]);
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  test('a breakdown job removed by hand with any reason is queued again for the same revision', async () => {
+    const h = breakdownSetup();
+    try {
+      h.setStart(refuse(['line-a']));
+      rankOnly('line-a');
+      await h.refresh();
+      h.store.updateTodo(
+        h.store.getTodo(h.job)!,
+        {
+          state: 'removed',
+          reason: 'Removed by hand to unblock the plan.',
+          finishedAt: Date.now(),
+        },
+        Date.now()
+      );
+      rankOnly('line-b');
+      await h.refresh();
+      expect(h.starts().at(-1)).toBe('line-b');
+      expect(h.store.getTodo(h.job)?.state).toBe('doing');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+});
+
 describe('neo todo runner follow-ups', () => {
   test('continue sends the next step and reopens the todo; retry goes again only before a session', async () => {
     const { store, runner, calls, add, setStatus } = setup();
@@ -2610,6 +3162,36 @@ describe('neoTurnQuestionDue', () => {
   ])('%s', (_label, given, due) => {
     expect(neoTurnQuestionDue(question, given, 960_000)).toBe(due);
   });
+
+  test.each([
+    ['a first wait before the anchor', undefined, 0, undefined, true],
+    ['a wait after its first zero stamp', 't', 1, 0, true],
+    ['an unchanged wait', 't', 1, 1, false],
+    ['a wait rediscovered after restart', 't', 0, 1, false],
+    ['a wait after a clock change', 't', 1, 2, true],
+    ['a wait for a legacy incident', 't', 1, undefined, false],
+  ])('%s', (_label, noted, wait, notedWait, due) => {
+    const incident = { ...facts, noted, notedWait, anchor: 200, lastInputAt: 900_000 };
+    expect(neoTurnQuestionDue({ ...question, answerInApp: true, wait }, incident, 960_000)).toBe(
+      due
+    );
+  });
+});
+
+describe('native prompt wake identity', () => {
+  test('two boundaries at the same time have distinct mailbox identities', () => {
+    const event: NeoAttentionEvent = {
+      kind: 'turn.report',
+      subject: { type: 'todo', id: 'todo' },
+      since: 100,
+      facts: { question: true, text: 'Review the Codex prompt' },
+    };
+    const first = { ...event, facts: { ...event.facts, wakeKey: 'codex-wait:turn:100' } };
+    const next = { ...event, facts: { ...event.facts, wakeKey: 'codex-wait:turn:101' } };
+    const id = (wake: NeoAttentionEvent) => neoAttentionUuid(wake, 0, String(wake.facts.text));
+    expect(id(first)).not.toBe(id(next));
+    expect(id(first)).toBe(id(structuredClone(first)));
+  });
 });
 
 describe('neoTurnQuestionGone', () => {
@@ -2626,9 +3208,51 @@ describe('neoTurnQuestionGone', () => {
 describe('a todo session waiting on the human', () => {
   const warn = () => {};
 
-  test.each([false, true])(
-    'tells Neo once with the link, holds sends, and clears when the session runs again (card %s)',
-    async (covered) => {
+  test('a wait stamped zero after restart retries the durable wake without adding a mailbox entry', async () => {
+    const h = setup();
+    try {
+      const todo = h.add();
+      await h.runner.start(todo.id);
+      const question = {
+        id: 'codex-wait:turn',
+        at: 2_000,
+        wait: 2_000,
+        text: 'Review the Codex prompt',
+        actions: [],
+        answerInApp: true as const,
+      };
+      const event = {
+        kind: 'turn.report',
+        subject: { type: 'todo', id: todo.id },
+        since: question.at,
+        facts: { question: true, text: question.text, wakeKey: 'codex-wait:turn:2000' },
+      };
+      h.sessions.stageTurnQuestion(todo.id, question, 2_000, event);
+      await h.reports.attend(event);
+      h.setStatus({
+        ok: true,
+        value: {
+          status: 'needs_you',
+          lastActivityAt: 3_000,
+          turnQuestion: { ...question, at: 3_000, wait: 0 },
+        },
+      });
+      await h.runner.refresh(warn);
+      await h.runner.refresh(warn);
+      expect(h.events.filter(({ kind }) => kind === 'turn.report')).toEqual([event]);
+      expect(h.reports.urgent()).toEqual([event.facts.text]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test.each([
+    { covered: false, remoteLink: undefined },
+    { covered: true, remoteLink: undefined },
+    { covered: false, remoteLink: 'https://example.test/remote/worker' },
+  ])(
+    'tells Neo once with the link and holds sends (card $covered, bridge $remoteLink)',
+    async ({ covered, remoteLink }) => {
       const { store, runner, told, events, calls, add, setStatus } = setup();
       const todo = add();
       await runner.start(todo.id);
@@ -2640,6 +3264,7 @@ describe('a todo session waiting on the human', () => {
           lastActivityAt: 2_000,
           waitingFor: 'permission prompt',
           link: 'claude://claude.ai/epitaxy/local_x',
+          remoteLink,
         },
       };
       setStatus(waiting);
@@ -2647,7 +3272,7 @@ describe('a todo session waiting on the human', () => {
       await runner.refresh(warn);
       const notes = told.filter((note) => note.includes('waiting on the human'));
       expect(notes).toEqual([
-        'Todo "Rows": its session is waiting on the human (permission prompt). Ask the human once to answer it there: claude://claude.ai/epitaxy/local_x. Do not send to it until it runs again.',
+        `Todo "Rows": its session is waiting on the human (permission prompt). Ask the human once to answer it there: ${remoteLink ?? waiting.value.link}. Do not send to it until it runs again.`,
       ]);
       expect(events.at(-1)).toMatchObject({
         kind: 'turn.report',
@@ -2671,6 +3296,18 @@ describe('a todo session waiting on the human', () => {
       expect(told.filter((note) => note.includes('waiting on the human'))).toHaveLength(2);
     }
   );
+
+  test('keeps a Claude Desktop needs-you report on the native link', () => {
+    const link = 'claude://claude.ai/epitaxy/local_x';
+    const remoteLink = 'https://claude.ai/code/session_01Stale';
+    const note = neoTodoNeedsYouNote(
+      { title: 'Rows' },
+      { link, remoteLink },
+      { adapter: 'claude-desktop', id: 'local_x' }
+    );
+    expect(note).toContain(link);
+    expect(note).not.toContain(remoteLink);
+  });
 
   test.each([false, true])(
     'a question the worker ended its turn on goes to Neo, and Neo can answer it (card %s)',
@@ -2963,7 +3600,7 @@ describe('a todo sent to an existing session', () => {
     createCodingPackTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -3127,7 +3764,7 @@ describe('blocked todos', () => {
     const { store, add } = setup();
     const todo = add();
     store.updateTodo(todo, { state: 'blocked', blockedBy: 'worker', blockedReason: 'Stopped' }, 2);
-    store.settleAsk(store.getAsk('ask')!, 'dropped', 'Not needed', 3);
+    store.settleMatter(store.getMatter('ask')!, 'dropped', 'Not needed', 3);
     expect(store.getTodo(todo.id)).toMatchObject({
       state: 'removed',
       blockedBy: null,
@@ -3785,7 +4422,265 @@ describe('failed todo retry in place', () => {
   });
 });
 
+describe('continuing a working goal step', () => {
+  test('keeps its working status and note while sending the follow-up', async () => {
+    let checkDuringSend = async () => {};
+    const h = setup(null, ':memory:', async (name) => {
+      if (name === 'work.send') await checkDuringSend();
+    });
+    try {
+      const goals = new SessionGoalRepository(h.db);
+      const steps = new GoalStepRepository(h.db);
+      const goal = goals.create('neo', { title: 'Invoice', doneTest: 'Invoice paid.' }, 1);
+      const todo = h.add({ pack: 'core', kind: 'goal_step', params: { stepId: 's1' } });
+      await h.runner.start(todo.id);
+      await steps.create({
+        id: 's1',
+        goalId: goal.id,
+        title: 'Check',
+        doneWhen: 'Read receipt.',
+        instruction: 'Find receipt.',
+        createdAt: 1,
+      });
+      const { revision } = h.db
+        .prepare('SELECT revision FROM neo_todos WHERE id = ?')
+        .get(todo.id) as { revision: number };
+      const working = { status: 'open' as const, working: true, note: 'Checking the receipt.' };
+      await steps.saveStatus(
+        's1',
+        {
+          ...working,
+          outcome: null,
+          handoff: null,
+          reportRevision: revision,
+          settledAt: null,
+        },
+        'neo'
+      );
+      h.setStatus({ ok: true, value: { status: 'running', lastActivityAt: 2000 } });
+      checkDuringSend = async () => {
+        expect(await steps.get('s1')).toMatchObject({ ...working, reportRevision: revision + 1 });
+      };
+      expect(await h.runner.proceed(todo.id, 'Check the invoice number as well.')).toMatchObject({
+        ok: true,
+      });
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('retrying a goal step while a met round can complete', () => {
+  const transitions = ['direct retry', 'queued retry', 'done follow-up', 'completion'];
+  test.each(transitions)('%s commits first', async (first) => {
+    let checkDuringSend = async () => {};
+    let queued = 0;
+    const h = setup(
+      null,
+      ':memory:',
+      async (name) => {
+        if (name === 'work.send') await checkDuringSend();
+      },
+      undefined,
+      first === 'queued retry'
+        ? async () => {
+            await checkDuringSend();
+            queued += 1;
+            return 'saved-follow-up';
+          }
+        : undefined
+    );
+    try {
+      const goals = new SessionGoalRepository(h.db);
+      const steps = new GoalStepRepository(h.db);
+      const rounds = new GoalRoundRepository(h.db);
+      const goal = goals.create('neo', { title: 'Invoice', doneTest: 'Invoice paid.' }, 1);
+      const todo = h.add({ pack: 'core', kind: 'goal_step', params: { stepId: 's1' } });
+      await h.runner.start(todo.id);
+      const done = first === 'done follow-up';
+      h.store.updateTodo(
+        h.store.getTodo(todo.id)!,
+        done
+          ? { state: 'done' }
+          : {
+              state: 'blocked',
+              blockedBy: 'failure',
+              blockedReason: 'Worker stopped.',
+            },
+        2
+      );
+      const { revision } = h.db
+        .prepare('SELECT revision FROM neo_todos WHERE id = ?')
+        .get(todo.id) as { revision: number };
+      await steps.create({
+        id: 's1',
+        goalId: goal.id,
+        title: 'Check',
+        doneWhen: 'Read receipt.',
+        instruction: 'Find receipt.',
+        createdAt: 1,
+      });
+      await steps.saveStatus(
+        's1',
+        {
+          status: 'settled',
+          working: false,
+          note: '',
+          outcome: done ? 'done' : 'failed',
+          handoff: done ? 'Receipt checked.' : 'Worker stopped.',
+          reportRevision: revision,
+          settledAt: 3,
+        },
+        'neo'
+      );
+      const reading = { observed: 'Invoice paid.', verdict: 'met', from: [2] };
+      h.db
+        .prepare(`INSERT INTO goal_rounds
+        (id, goal_id, number, session_id, started_at, ended_at, outcome, observed_revision, event_cursor, measure)
+        VALUES ('confirming', ?, 1, 'planner', 4, 5, 'ask', 1, 2, ?)`)
+        .run(goal.id, JSON.stringify(reading));
+      insertGoalQuestion(h.db, {
+        id: 'confirm-invoice',
+        goalId: goal.id,
+        purpose: 'confirm',
+        roundId: 'confirming',
+        text: 'Was the invoice paid?',
+        askedAt: 4,
+      });
+      const answer = createGoalAnswerOperation({ rounds, goals });
+      expect(
+        await answer.execute(
+          { goalId: goal.id, questionId: 'confirm-invoice', answer: 'yes', answeredBy: 'button' },
+          { source: 'internal', role: 'neo' }
+        )
+      ).toMatchObject({ accepted: true });
+      const measure = { ...reading, from: [2, 3] };
+      h.db
+        .prepare(`INSERT INTO goal_rounds
+        (id, goal_id, number, session_id, started_at, observed_revision, event_cursor)
+        VALUES ('finishing', ?, 2, 'planner', 6, 1, 3)`)
+        .run(goal.id);
+      const op = createGoalRoundActions({ goals, rounds, steps, changed: async () => {} }).find(
+        ({ name }) => name === 'goal.round.complete'
+      )!;
+      const complete = () =>
+        op.execute(
+          op.inputSchema.parse({
+            roundId: 'finishing',
+            revision: 1,
+            note: 'Receipt read.',
+            summary: 'Invoice paid.',
+            measure,
+          }),
+          { source: 'mcp', role: 'goal_round', sessionId: 'planner' }
+        );
+
+      h.setStatus({ ok: true, value: { status: 'failed', lastActivityAt: 2000 } });
+      if (first !== 'completion') {
+        checkDuringSend = async () => {
+          expect(await complete()).toMatchObject({
+            accepted: false,
+            reason: expect.stringMatching(/^steps_open:/),
+          });
+        };
+        h.setSend({ ok: false, reason: 'worker_closed' });
+        const retried = done
+          ? await h.runner.proceed(todo.id, 'Read another receipt.')
+          : await h.runner.retry(todo.id);
+        expect(retried).toMatchObject({ ok: first === 'queued retry' });
+        expect(queued).toBe(first === 'queued retry' ? 1 : 0);
+        expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(
+          first === 'queued retry' ? 0 : 1
+        );
+        if (first === 'queued retry') {
+          expect(await steps.get('s1')).toMatchObject({
+            status: 'open',
+            working: false,
+            reportRevision: revision + 1,
+          });
+          expect(await complete()).toMatchObject({
+            accepted: false,
+            reason: expect.stringMatching(/^steps_open:/),
+          });
+        } else {
+          expect(await steps.get('s1')).toMatchObject({
+            status: 'settled',
+            outcome: done ? 'done' : 'failed',
+            handoff: done ? 'Receipt checked.' : 'Worker stopped.',
+            settledAt: 3,
+            reportRevision: revision + 1,
+          });
+          expect(
+            (await rounds.eventsAfter(goal.id, 0)).filter((event) => event.kind === 'settle')
+          ).toHaveLength(1);
+          if (done) expect(h.store.getTodo(todo.id)?.state).toBe('done');
+          expect(await complete()).toMatchObject({ accepted: true });
+        }
+      } else {
+        expect(await complete()).toMatchObject({ accepted: true });
+        expect(await h.runner.proceed(todo.id, 'Retry')).toMatchObject({
+          ok: false,
+          reason: expect.stringMatching(/^goal_completed:/),
+        });
+        expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+      }
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
 describe('worker final-line blockers', () => {
+  test('continues the assigned worker when its reported PR merges', async () => {
+    const h = setup(false);
+    const url = 'https://github.com/example/work/pull/1';
+    const condition = { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } };
+    const clock = vi.spyOn(Date, 'now');
+    let merged = false;
+    h.packs[0].todos!.wait = {
+      fromWorkerReport: (reason) => (reason === url ? condition : null),
+      accepts: (until) => JSON.stringify(until) === JSON.stringify(condition),
+      read: async () => (merged ? { url, merged: true } : null),
+    };
+    const sends = () => h.calls.filter((call) => call.name === 'work.send');
+    try {
+      const { id } = h.add(condition);
+      await h.runner.start(id);
+      const at = h.sessions.inputs.list(id)[0].acceptedAt + 100;
+      clock.mockReturnValue(at + 1);
+      h.setStatus({
+        ok: true,
+        value: {
+          status: 'done',
+          lastActivityAt: at,
+          turnEnds: [{ id: 'wait-for-pr', at, message: `Blocked (waiting): ${url}` }],
+        },
+      });
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(id)).toMatchObject({
+        state: 'blocked',
+        blockedBy: 'waiting',
+        wait: { until: condition },
+      });
+      expect(sends()).toHaveLength(0);
+      merged = true;
+      clock.mockReturnValue(at + 1000);
+      await h.runner.refresh(() => {});
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(id)).toMatchObject({ state: 'doing', blockedBy: null });
+      expect(sends()).toHaveLength(1);
+      expect(sends()[0].input).toMatchObject({
+        ref,
+        todoId: id,
+        message: expect.stringContaining(url),
+      });
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
   test.each(['needs_human', 'environment'] as const)(
     'routes %s to its todo without nudging the worker',
     async (kind) => {
@@ -3920,6 +4815,8 @@ describe('worker final-line blockers', () => {
     'Blocked (needs-human): Approval',
     'Blocked (environment):',
     'Blocked (environment):   ',
+    'Blocked (waiting): the other step',
+    'Blocked (waiting): https://github.com/example/work/issues/1',
     'Ordinary report',
   ])('leaves non-contract prose unchanged: %s', async (message) => {
     const h = setup(false);
@@ -3991,7 +4888,7 @@ describe('worker blocker ownership', () => {
         const input = h.sessions.inputs.list(todo.id)[0],
           current = h.store.getTodo(todo.id)!;
         if (guard === 'focused')
-          h.store.focusAsk(
+          h.store.focusMatter(
             'ask',
             { ...ref, name: null, label: 'Worker', provider: 'claude', link: null },
             Date.now()
@@ -4099,7 +4996,7 @@ describe('worker blocker ownership', () => {
       });
       await h.runner.refresh(() => {});
       clock.mockReturnValue(start + 60 * 60_000);
-      const card = legacyBlockerCard(h.store, h.sessions, todo.id);
+      const card = blockerCard(h.store, h.sessions, todo.id);
       h.store.answerQuestion(card, 'Use the staging host', 'chat', Date.now());
       const sent: unknown[] = [];
       const deliver = (up: boolean) =>
@@ -4128,61 +5025,6 @@ describe('worker blocker ownership', () => {
       h.db.close();
     }
   });
-
-  test.each([
-    ['Mark done', 'neo.todo.done'],
-    ['Remove', 'neo.todo.remove'],
-  ])(
-    'after a restart, a blocker card still open from before, answered %s, runs its action once and never reaches the worker',
-    async (answer, action) => {
-      const h = setup(false);
-      const clock = vi.spyOn(Date, 'now');
-      try {
-        const todo = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
-        await h.runner.start(todo.id);
-        const start = Date.now() + 100;
-        clock.mockReturnValue(start);
-        h.setStatus({
-          ok: true,
-          value: {
-            status: 'done',
-            lastActivityAt: start,
-            turnEnds: [{ id: 'restart', at: start, message: 'Blocked (needs_human): Ship it?' }],
-          },
-        });
-        await h.runner.refresh(() => {});
-        clock.mockReturnValue(start + 60 * 60_000);
-        const card = legacyBlockerCard(h.store, h.sessions, todo.id);
-        h.store.answerQuestion(card, [answer], 'button', Date.now());
-        const calls: string[] = [];
-        const sweep = () =>
-          createNeoQuestionAnswerDelivery(
-            h.store,
-            h.sessions,
-            async (_caller, name) => {
-              calls.push(name);
-              h.db
-                .prepare('UPDATE neo_todos SET state = ?, blocked_by = NULL WHERE id = ?')
-                .run(name === 'neo.todo.done' ? 'done' : 'removed', todo.id);
-              return completed({ ok: true, value: { ok: true } });
-            },
-            async () => {},
-            (error) => {
-              throw error;
-            }
-          )();
-        await sweep();
-        await sweep();
-        expect(calls).toEqual([action]);
-        expect(h.store.questionAnswers.list(card.id).map((route) => route.state)).toEqual([
-          'accepted',
-        ]);
-      } finally {
-        clock.mockRestore();
-        h.db.close();
-      }
-    }
-  );
 
   test('does not re-ask while an answered card cannot reach the worker', async () => {
     const h = setup(false);
@@ -4554,6 +5396,48 @@ describe('a todo for a busy worker', () => {
     try {
       waitingOn(h);
       h.setStatus({ ok: true, value: { status: 'needs_you', lastActivityAt: 1 } });
+      await h.runner.refresh(() => {});
+      expect(sends(h)).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  const synced = (h: ReturnType<typeof setup>, status: string) =>
+    h.db
+      .prepare(
+        `INSERT OR REPLACE INTO work_sessions
+         (adapter, id, name, status, last_activity_at, updated_at) VALUES (?, ?, 'W', ?, 1, 0)`
+      )
+      .run(ref.adapter, ref.id, status);
+
+  test.each(['needs_you', 'done'])(
+    'a saved %s row holds the send while a direct read says busy',
+    async (status) => {
+      const h = setup();
+      try {
+        const todo = waitingOn(h);
+        synced(h, status);
+        h.setStatus({ ok: false, reason: 'busy', detail: 'Status is being reconciled.' });
+        await h.runner.refresh(() => {});
+        expect(sends(h)).toEqual([]);
+        expect(h.store.getTodo(todo.id)).toMatchObject({ state: 'todo', startedAt: null });
+
+        h.setStatus(idle);
+        await h.runner.refresh(() => {});
+        expect(sends(h)).toHaveLength(1);
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+
+  test('a saved done row releases the send when the direct read says the worker is gone', async () => {
+    const h = setup();
+    try {
+      waitingOn(h);
+      synced(h, 'done');
+      h.setStatus({ ok: false, reason: 'not_found', detail: 'No such worker.' });
       await h.runner.refresh(() => {});
       expect(sends(h)).toHaveLength(1);
     } finally {

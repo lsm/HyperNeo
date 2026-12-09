@@ -1,3 +1,5 @@
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { isNeoUnattendedCleanup } from './project-cleanup.ts';
@@ -33,12 +35,12 @@ export function planNeoNightlyReorganize(
     : { lastRunAt, nextAt: readyAt, run: false };
 }
 
-export function scheduleNeoNightlyReorganize(
+export async function scheduleNeoNightlyReorganize(
   queue: JobQueueRepository,
   runAt: number,
   lastRunAt: number | null
-): void {
-  queue.enqueueUniquePending({
+): Promise<void> {
+  await gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
     queue: NEO_TOPICS_REORGANIZE_NIGHTLY,
     payload: { scope: 'neo', lastRunAt },
     matchPayload: { scope: 'neo' },

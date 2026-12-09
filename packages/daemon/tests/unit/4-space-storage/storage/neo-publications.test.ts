@@ -89,10 +89,39 @@ describe('Neo publication ledger', () => {
     );
   });
 
+  test('card reply revisions retain the card in their receipt and reject changed text', () => {
+    runMigration387(db);
+    db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
+    db.prepare(
+      `INSERT INTO neo_questions (id, matter_id, text, kind, start_todos, created_at)
+       VALUES ('q1', 'ask-1', 'Proceed?', 'yesno', '[]', 1)`
+    ).run();
+    const card = { askId: 'ask-1', questionId: 'q1' };
+    const cardReply = {
+      ...card,
+      sourceMessageIds: [input.conversationId],
+      mutationId: '30000000-0000-4000-8000-000000000001',
+    };
+    expect(repo.append({ ...next(90), cardReply })).toMatchObject({ accepted: true });
+    const revision = { ...next(91), card, cardReply };
+    expect(repo.append(revision)).toMatchObject({ accepted: true, created: false });
+    expect(repo.append({ ...next(92), cardReply })).toMatchObject({ accepted: true });
+    expect(
+      repo.publicationReceipt(input.conversationId, revision.publicationId, cardReply)
+    ).toMatchObject({ card });
+    expect(repo.append(revision)).toMatchObject({ accepted: true, created: false });
+    expect(repo.append({ ...revision, fullText: 'Changed text' })).toEqual({
+      accepted: false,
+      reason: 'publication_conflict',
+    });
+    expect(repo.list(input.conversationId)).toHaveLength(1);
+  });
+
   test('a verbatim reply cannot rewrite a card-reply notice into an undecodable row', () => {
     runMigration387(db);
+    db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
     db.prepare(
-      `INSERT INTO neo_questions (id, ask_id, text, kind, start_todos, created_at)
+      `INSERT INTO neo_questions (id, matter_id, text, kind, start_todos, created_at)
        VALUES ('q1', 'ask-1', 'Keep or change?', 'choice', '[]', 1)`
     ).run();
     const cardReply = {
@@ -303,7 +332,7 @@ describe('migration 288 publication durability', () => {
         .getDatabase()
         .prepare('DELETE FROM migration_markers WHERE key = ?')
         .run('migration_288');
-      daemon.close();
+      await daemon.close();
       daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
       await daemon.initialize(createReactiveDatabase(daemon));
       expect(
@@ -315,7 +344,7 @@ describe('migration 288 publication durability', () => {
       const writer = new NeoPublicationRepository(daemon.getDatabase());
       const first = writer.append(input);
       expect(first.accepted).toBe(true);
-      daemon.close();
+      await daemon.close();
       daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
       await daemon.initialize(createReactiveDatabase(daemon));
       const repo = new NeoPublicationRepository(daemon.getDatabase());
@@ -324,7 +353,7 @@ describe('migration 288 publication durability', () => {
       );
       expect(repo.append(input)).toEqual({ ...first, created: false });
     } finally {
-      daemon?.close();
+      await daemon?.close();
       rmSync(directory, { recursive: true, force: true });
     }
   });

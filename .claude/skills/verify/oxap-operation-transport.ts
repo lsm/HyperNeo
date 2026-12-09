@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { StreamableHTTPClientTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
@@ -16,11 +17,12 @@ const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true },
   verbose: false,
 });
-const counts = { catalog: 0, neoCatalog: 0, desktopCatalog: 0, calls: 0, refusals: 0, detach: 0, shutdown: 0 };
+const counts = { catalog: 0, neoCatalog: 0, desktopCatalog: 0, workerCatalog: 0, workerDiscovery: 0, workerReports: 0, calls: 0, refusals: 0, detach: 0, shutdown: 0 };
 const clients: Client[] = [];
 let stopped = false;
 try {
   await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
   const manager = app.sessionManager;
   const first = await manager.createSession({ title: 'First tool chat' });
   const second = await manager.createSession({ title: 'Second tool chat' });
@@ -50,7 +52,7 @@ try {
     const client = new Client({ name: 'operations-proof', version: '1' });
     clients.push(client);
     const [left, right] = InMemoryTransport.createLinkedPair();
-    await session.getOperationMcpServer().instance.connect(right);
+    await (await session.getOperationMcpServer()).instance.connect(right);
     await client.connect(left);
     return client;
   };
@@ -79,6 +81,50 @@ try {
   counts.desktopCatalog = desktopTools.length;
 
   const invoke = (name: string, input = {}) => ({ name: 'invoke', arguments: { name, input } });
+  const workerId = await manager.createSession({ title: 'Assigned worker' });
+  const worker = await manager.getSessionForControl(workerId);
+  assert(worker);
+  const beforeAssignment = await connectClaude(worker);
+  assert.deepEqual((await beforeAssignment.listTools()).tools.map(({ name }) => name), ['invoke']);
+  await beforeAssignment.close();
+  await (await worker.getOperationMcpServer()).instance.close();
+  const db = app.db.getDatabase();
+  const now = Date.now();
+  db.prepare("INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at) VALUES ('transport-ask', ?, 'MCP proof', 'Verify the worker tools', ?, ?)").run(neoId, now, now);
+  db.prepare("INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, approved_at, started_at, created_at, updated_at) VALUES ('transport-todo', 'transport-ask', 0, 'MCP proof', 'Report received', 'doing', ?, ?, ?, ?)").run(now, now, now, now);
+  const ref = { adapter: 'hyperneo', id: workerId };
+  db.prepare("INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at) VALUES ('transport-todo', ?, ?, ?)").run(JSON.stringify({ verb: 'send', ref }), JSON.stringify(ref), now);
+  const claudeWorker = await connectClaude(worker);
+  const workerGrant = await manager.grantOperationMcp(workerId);
+  const httpWorker = (await connect(workerGrant.bearer)).client;
+  const workerTools = (await httpWorker.listTools()).tools;
+  assert.deepEqual(workerTools, wire((await claudeWorker.listTools()).tools));
+  assert.deepEqual(workerTools.map(({ name }) => name).sort(), ['invoke', 'operations_describe', 'operations_list', 'report']);
+  counts.workerCatalog = workerTools.length;
+  for (const [tool, operation, args] of [
+    ['operations_list', 'operations.list', { query: 'message.send' }],
+    ['operations_describe', 'operations.describe', { name: 'message.send' }],
+  ] as const) {
+    const response = await httpWorker.callTool({ name: tool, arguments: args });
+    assert.equal(response.isError, undefined);
+    assert.deepEqual(response, wire(await claudeWorker.callTool(invoke(operation, args))));
+    assert.deepEqual(response, wire(await claudeWorker.callTool({ name: tool, arguments: args })));
+    counts.workerDiscovery++;
+  }
+  const report = { kind: 'done', text: 'Transport proof milestone' };
+  assert.deepEqual(await httpWorker.callTool({ name: 'report', arguments: report }), {
+    content: [{ type: 'text', text: 'Report received.' }],
+  });
+  const pending = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': neoId });
+  assert.equal(pending.filter((job) => JSON.stringify(job).includes(report.text)).length, 1);
+  counts.workerReports++;
+  const question = { title: 'Use this option?', options: ['Yes', 'No'], language: 'en' };
+  assert.deepEqual(await claudeWorker.callTool({ name: 'report', arguments: { kind: 'blocked', text: question.title, question } }), {
+    content: [{ type: 'text', text: 'Report received.' }],
+  });
+  assert.equal(new NeoTodoSessionRepository(db).readNudge('transport-todo')?.workerQuestion?.title, question.title);
+  counts.workerReports++;
+
   for (const call of [
     invoke('operations.list'),
     invoke('operations.describe', { name: 'message.send' }),

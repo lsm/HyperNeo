@@ -12,10 +12,9 @@ import {
   type OperationDefinition,
 } from '../operations/registry.ts';
 import { ExternalEventSchema, ExternalEventStateSchema } from './event-schema.ts';
-import { sessionEventMessageUuid } from './session-event-delivery.ts';
 import type { SessionExternalEventStore } from './session-external-event-store.ts';
 import { validateGlobPattern } from './topic-validator.ts';
-import type { ExternalEventRecord } from './types.ts';
+import type { ExternalEvent, ExternalEventRecord } from './types.ts';
 
 const RECENT_EVENT_WINDOW = 500;
 const DEFAULT_DELIVERY_LIMIT = 50;
@@ -35,7 +34,7 @@ interface OwnSubscriptionDependencies {
 export interface SessionEventDependencies extends OwnSubscriptionDependencies {
   events: Pick<SessionExternalEventStore, 'getById' | 'listRecent'>;
   getSession: (sessionId: string) => Session | null;
-  deliveryJob: (messageUuid: string) => Job | null;
+  deliveryJob: (sessionId: string, event: ExternalEvent) => Job | null;
   sendStatus: (sessionId: string, messageUuid: string) => SendStatus | null;
 }
 
@@ -195,9 +194,16 @@ export function readSessionDeliveries(
   deps: Pick<SessionEventDependencies, 'events' | 'deliveryJob' | 'sendStatus'>
 ) {
   const deliveries = deps.events.listRecent(RECENT_EVENT_WINDOW).flatMap((record) => {
-    const messageUuid = sessionEventMessageUuid(record.event.id, sessionId);
-    const job = deps.deliveryJob(messageUuid);
-    return job ? [toDelivery(record, job, deps.sendStatus(sessionId, messageUuid))] : [];
+    const job = deps.deliveryJob(sessionId, record.event);
+    if (!job) return [];
+    const { messageUuid } = job.payload;
+    return [
+      toDelivery(
+        record,
+        job,
+        typeof messageUuid === 'string' ? deps.sendStatus(sessionId, messageUuid) : null
+      ),
+    ];
   });
   return {
     deliveries: deliveries
@@ -213,8 +219,7 @@ export function readSessionEvent(
   caller: OperationCaller
 ) {
   const record = deps.events.getById(input.eventId);
-  const visible =
-    caller.role === 'neo' || deps.deliveryJob(sessionEventMessageUuid(input.eventId, sessionId));
+  const visible = caller.role === 'neo' || (record && deps.deliveryJob(sessionId, record.event));
   return record && visible ? { event: record.event, state: record.state } : 'event_not_found';
 }
 

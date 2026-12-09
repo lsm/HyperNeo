@@ -1,7 +1,9 @@
+import type { MessageHub } from '@hyperneo/shared';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NeoGoals } from '../NeoGoals.tsx';
+import { followActivity } from '../../lib/activity-store.ts';
 import { locale } from '../../lib/i18n/index.ts';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('../../lib/connection-manager.ts', () => ({
@@ -10,7 +12,7 @@ vi.mock('../../lib/connection-manager.ts', () => ({
 const now = Date.now();
 const card = (id: string, text: string, extra: Record<string, unknown> = {}) => ({
   id,
-  askId: 'ask-offsite',
+  matterId: 'ask-offsite',
   text,
   kind: 'reply',
   options: null,
@@ -192,10 +194,10 @@ beforeEach(() => {
     if (name === 'goal.session.list') return { accepted: true, goals };
     if (name === 'goal.state.get') return { accepted: true, ...states[input.goalId] };
     if (name === 'goal.session.update') return { accepted: true };
-    if (name === 'neo.ask.read') {
+    if (name === 'neo.matter.read') {
       const found = cards[input.questionId];
       return found
-        ? { ok: true, entry: { ask: { id: 'ask-offsite' }, questions: [found], todos: [] } }
+        ? { ok: true, entry: { questions: [found] } }
         : { ok: false, reason: 'not_found' };
     }
     throw new Error(`Unexpected operation ${name}`);
@@ -215,9 +217,9 @@ describe('NeoGoals list', () => {
       input: { ownerSessionId: 'root', includeClosed: true },
     });
     const names = new Set(request.mock.calls.map(([, data]) => data.name));
-    expect([...names].sort()).toEqual(['goal.session.list', 'goal.state.get', 'neo.ask.read']);
+    expect([...names].sort()).toEqual(['goal.session.list', 'goal.state.get', 'neo.matter.read']);
     expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.ask.read',
+      name: 'neo.matter.read',
       input: { questionId: 'card-venue-reopened' },
     });
     expect(within(group(/^Needs you/)).getByText('Book the June offsite')).toBeTruthy();
@@ -436,5 +438,86 @@ describe('NeoGoals goal page', () => {
     expect(replies).toHaveLength(2);
     fireEvent.click(replies[1]!);
     expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ id: 'q-date' }));
+  });
+});
+describe('NeoGoals refresh', () => {
+  const hubEvents = new Map<string, (event: unknown) => void>();
+  let connection: (state: string) => void = () => {};
+  const tick = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const reads = (name: string) =>
+    request.mock.calls.filter(([, data]) => data?.name === name).length;
+  async function follow(markKinds: string[]) {
+    followActivity({
+      request: async () => ({ cursor: 'a', events: [], marks: [], markKinds, more: false }),
+      joinChannel: async () => {},
+      leaveChannel: async () => {},
+      onEvent: (method: string, listener: (event: unknown) => void) => {
+        hubEvents.set(method, listener);
+        return () => hubEvents.delete(method);
+      },
+      onConnection: (listener: (state: string) => void) => {
+        connection = listener;
+        return () => {};
+      },
+    } as unknown as MessageHub);
+    await act(async () => connection('connected'));
+    await tick(0);
+  }
+  afterEach(() => vi.useRealTimers());
+
+  it('does not poll when the daemon marks goals, and re-reads on goal.changed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Book the June offsite');
+    request.mockClear();
+    await tick(120_000);
+    expect(request).not.toHaveBeenCalled();
+
+    goals = [...goals, { ...base, id: 'fresh', title: 'Plan the launch' }];
+    states.fresh = { place: 'thinking', questions: [], rounds: [], steps: [] };
+    await act(async () =>
+      hubEvents.get('work.activity')?.({
+        from: 'a',
+        cursor: 'b',
+        events: [],
+        marks: [{ kind: 'goal.changed', goalId: 'fresh', at: 1 }],
+      })
+    );
+    await screen.findByText('Plan the launch');
+    expect(reads('goal.session.list')).toBe(1);
+  });
+
+  it('re-reads only the cards on neo.changed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Which of the three venues do we take?');
+    request.mockClear();
+    const open = cards['card-venue-reopened']!;
+    cards['card-venue-reopened'] = { ...open, state: 'answered' };
+    try {
+      await act(async () => hubEvents.get('neo.changed')?.({}));
+      await waitFor(() =>
+        expect(screen.queryByText('Which of the three venues do we take?')).toBeNull()
+      );
+      expect(reads('neo.matter.read')).toBeGreaterThan(0);
+      expect(reads('goal.session.list')).toBe(0);
+    } finally {
+      cards['card-venue-reopened'] = open;
+    }
+  });
+
+  it('keeps the 30 s refresh when the daemon does not mark goals', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow([]);
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Book the June offsite');
+    request.mockClear();
+    await tick(30_000);
+    await waitFor(() => expect(reads('goal.session.list')).toBe(1));
   });
 });

@@ -20,9 +20,9 @@ try {
       const server = socket.connectToServer();
       socket.onMessage(raw => {
         const request = JSON.parse(String(raw));
-        if (request.data?.name === 'neo.ask.read') {
+        if (request.data?.name === 'neo.matter.read') {
           reads.push(request.data);
-          if (request.data.input?.askId === 'a-api') detailIds.add(request.requestId ?? request.id);
+          if (request.data.input?.matterId === 'a-api') detailIds.add(request.requestId ?? request.id);
         }
         server.send(raw);
       });
@@ -39,7 +39,7 @@ try {
       });
     });
     const settle = () => page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity).map(animation => animation.finished.catch(() => {}))));
-    const readsOf = id => reads.filter(read => read.input?.askId === id).length;
+    const readsOf = id => reads.filter(read => read.input?.matterId === id).length;
     const waitFor = async (check, label) => {
       for (let attempt = 0; !check() && attempt < 200; attempt++) await page.waitForTimeout(25);
       assert(check(), label);

@@ -43,7 +43,7 @@ describe('worker turn reports through the attention entry', () => {
   ) =>
     deliverNeoTurnReport(
       {
-        ...store.getAsk('ask-1')!,
+        ...store.getMatter('ask-1')!,
         ...(focused
           ? {
               focusedSession: {
@@ -72,7 +72,7 @@ describe('worker turn reports through the attention entry', () => {
     runMigrations(db, () => {});
     createTables(db);
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask-1',
       sessionId: 'neo',
       projectId: null,
@@ -90,23 +90,23 @@ describe('worker turn reports through the attention entry', () => {
 
   test('a finished turn is a digest line and does not wake Neo', async () => {
     await report({ id: 'turn-1', at: T0 + 100, message: 'PR opened' });
-    expect(notes.wakes()).toEqual([]);
-    expect(notes.digests()).toEqual([
+    expect(notes.urgent()).toEqual([]);
+    expect(notes.progress()).toEqual([
       'Worker turn report (todo todo-1, dispatch dispatch-1, status done):\n\nWorker: hyperneo:worker-1\n\nPR opened',
     ]);
   });
 
   test.each(['failed', 'needs_you'])('a turn that ends %s wakes Neo', async (status) => {
     await report({ id: 'turn-1', at: T0 + 100, message: 'Stopped' }, status);
-    expect(notes.wakes()).toHaveLength(1);
-    expect(notes.digests()).toEqual([]);
+    expect(notes.urgent()).toHaveLength(1);
+    expect(notes.progress()).toEqual([]);
   });
 
   test('a failure still wakes Neo when the worker uses the silent turn ending', async () => {
     await report({ id: 'turn-1', at: T0 + 100, message: 'No response requested.' }, 'failed');
-    expect(notes.wakes()).toHaveLength(1);
-    expect(notes.wakes()[0]).toContain('status failed');
-    expect(notes.wakes()[0]).not.toContain('No response requested.');
+    expect(notes.urgent()).toHaveLength(1);
+    expect(notes.urgent()[0]).toContain('status failed');
+    expect(notes.urgent()[0]).not.toContain('No response requested.');
   });
 
   test('a turn on a blocked todo wakes Neo', async () => {
@@ -116,8 +116,8 @@ describe('worker turn reports through the attention entry', () => {
       T0 + 50
     );
     await report({ id: 'turn-1', at: T0 + 100, message: 'Blocked (environment): No network' });
-    expect(notes.wakes()).toHaveLength(1);
-    expect(notes.digests()).toEqual([]);
+    expect(notes.urgent()).toHaveLength(1);
+    expect(notes.progress()).toEqual([]);
   });
 
   test('an older turn read together with a newer one is dropped', async () => {
@@ -169,8 +169,8 @@ describe('worker turn reports through the attention entry', () => {
     async (status) => {
       const turn = { id: 'turn-1', at: T0 + 100, message: 'Stopped' };
       await report(turn, status, turn.at, undefined, true);
-      expect(notes.wakes()).toHaveLength(1);
-      expect(notes.wakes()[0]).toContain('Focused discussion status only');
+      expect(notes.urgent()).toHaveLength(1);
+      expect(notes.urgent()[0]).toContain('Focused discussion status only');
       expect(notes.dropped).toEqual([]);
     }
   );
@@ -179,8 +179,8 @@ describe('worker turn reports through the attention entry', () => {
     const turn = { id: 'turn-1', at: T0 + 100, message: 'Stopped' };
     await report(turn, 'failed');
     await report(turn, 'failed', turn.at, undefined, true);
-    expect(notes.wakes()).toHaveLength(1);
-    expect(notes.wakes()[0]).toContain('Worker turn report');
+    expect(notes.urgent()).toHaveLength(1);
+    expect(notes.urgent()[0]).toContain('Worker turn report');
   });
 
   test('a focused discussion turn on a blocked todo still wakes Neo', async () => {
@@ -191,6 +191,6 @@ describe('worker turn reports through the attention entry', () => {
     );
     const turn = { id: 'turn-1', at: T0 + 100, message: 'Blocked (environment): No network' };
     await report(turn, 'done', turn.at, undefined, true);
-    expect(notes.wakes()).toHaveLength(1);
+    expect(notes.urgent()).toHaveLength(1);
   });
 });

@@ -9,8 +9,9 @@ import type { NeoCardSearchPage } from '../../../../src/storage/neo-card-search.
 
 const neoCaller: OperationCaller = { source: 'mcp', sessionId: 'neo:c', role: 'neo' };
 const admitAll = () => ({ value: neoCaller });
+const rpcCaller: OperationCaller = { source: 'rpc', principal: 'local' };
 
-describe('neo.ask.search operation', () => {
+describe('neo.matter.search operation', () => {
   test('passes query, cursor and limit through and returns pointer rows', async () => {
     const page: NeoCardSearchPage = {
       results: [
@@ -32,7 +33,11 @@ describe('neo.ask.search operation', () => {
     }, admitAll);
     const result = await op.execute({ query: 'catalog', cursor: '1', limit: 5 }, neoCaller);
     expect(calls).toEqual([['catalog', '1', 5]]);
-    expect(result).toEqual({ ok: true, results: page.results, nextCursor: '2' });
+    expect(result).toEqual({
+      ok: true,
+      results: page.results.map(({ askId, ...hit }) => ({ matterId: askId, ...hit })),
+      nextCursor: '2',
+    });
   });
 
   test('admission refusals surface as typed rejections', async () => {
@@ -56,9 +61,9 @@ describe('neo.ask.search operation', () => {
       }, admitAll);
       const result = await invokeOperation(
         createOperationRegistry([op]),
-        'neo.ask.search',
+        'neo.matter.search',
         { query },
-        neoCaller
+        rpcCaller
       );
       expect(result).toMatchObject({
         kind: 'failed',
@@ -77,7 +82,12 @@ describe('neo.ask.search operation', () => {
         admitAll
       );
       expect(
-        await invokeOperation(createOperationRegistry([op]), 'neo.ask.search', { query }, neoCaller)
+        await invokeOperation(
+          createOperationRegistry([op]),
+          'neo.matter.search',
+          { query },
+          rpcCaller
+        )
       ).toMatchObject({ kind: 'completed', value: { ok: true } });
     }
   );
@@ -90,9 +100,9 @@ describe('neo.ask.search operation', () => {
     expect(
       await invokeOperation(
         createOperationRegistry([op]),
-        'neo.ask.search',
+        'neo.matter.search',
         { query: 'a catalog' },
-        neoCaller
+        rpcCaller
       )
     ).toMatchObject({ kind: 'completed', value: { ok: true } });
   });

@@ -48,7 +48,7 @@ async function checkHttp(base: string, mode: string, credential: string) {
   assert.equal(response.headers.get('content-type'), 'text/markdown; charset=utf-8');
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const markdown = await response.text();
-  assert(markdown.startsWith(`# ${expected.ask.title}\n`));
+  assert(markdown.startsWith(`# ${expected.matter.title}\n`));
   assert(markdown.includes(`Status: ${expected.state}`));
   for (const todo of expected.todos) assert(markdown.includes(`${todo.title} — ${todo.status}`));
   assert(markdown.includes('Which day works?'));
@@ -90,13 +90,13 @@ try {
   const sessionId = 'neo:10000000-0000-4000-8000-000000000001';
   await app.db.createSession({ id: sessionId, title: 'Synthetic card', workspacePath: run, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   const db = app.db.getDatabase();
-  db.prepare("INSERT INTO neo_asks (id,session_id,title,request,outcome,created_at,updated_at) VALUES ('synthetic',?,'Plan the visit','','The itinerary is ready.',1,1)").run(sessionId);
-  db.prepare("INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,created_at,updated_at) VALUES ('ticket','synthetic',0,'Book tickets','Private evidence','doing',1,1)").run();
-  db.prepare("INSERT INTO neo_questions (id,ask_id,text,kind,options,state,created_at) VALUES ('day','synthetic','Which day works?','choice',?,'open',1)").run(JSON.stringify(['Friday', 'Saturday']));
-  db.prepare("INSERT INTO neo_questions (id,ask_id,text,kind,state,created_at) VALUES ('old','synthetic','Already answered','reply','answered',1)").run();
+  db.prepare("INSERT INTO neo_matters (id,session_id,title,request,outcome,created_at,updated_at) VALUES ('synthetic',?,'Plan the visit','','The itinerary is ready.',1,1)").run(sessionId);
+  db.prepare("INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,created_at,updated_at) VALUES ('ticket','synthetic',0,'Book tickets','Private evidence','doing',1,1)").run();
+  db.prepare("INSERT INTO neo_questions (id,matter_id,text,kind,options,state,created_at) VALUES ('day','synthetic','Which day works?','choice',?,'open',1)").run(JSON.stringify(['Friday', 'Saturday']));
+  db.prepare("INSERT INTO neo_questions (id,matter_id,text,kind,state,created_at) VALUES ('old','synthetic','Already answered','reply','answered',1)").run();
   socket = createLocalSocket(`ws://127.0.0.1:${port}/ws`);
   await new Promise<void>((done, fail) => { socket!.onopen = () => done(); socket!.onerror = () => fail(new Error('RPC connection failed')); });
-  const result = await new Promise<{ ok: boolean; entry: NeoAskEntry }>((done, fail) => {
+  const result = await new Promise<{ ok: boolean; entry: Omit<NeoAskEntry, 'ask'> & { matter: NeoAskEntry['ask'] } }>((done, fail) => {
     const id = crypto.randomUUID();
     const timeout = setTimeout(() => fail(new Error('Card RPC timed out')), 10_000);
     socket!.onmessage = (event) => {
@@ -105,7 +105,7 @@ try {
       clearTimeout(timeout);
       if (reply.error) fail(new Error(JSON.stringify(reply.error))); else done(reply.data);
     };
-    socket!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name: 'neo.ask.read', input: { askId: 'synthetic' } }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+    socket!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name: 'neo.matter.read', input: { matterId: 'synthetic' } }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
   assert.equal(result.ok, true);
   expected = result.entry;

@@ -288,7 +288,7 @@ test.each([
   ['', 'named'],
   ['({ make } = other);', 'unknown'],
   ['eval("make = other");', 'unknown'],
-])('strict follows a stable, directly exported pipeline factory with %s', (extra, kind) => {
+])('follows a stable, directly exported pipeline factory with %s', (extra, kind) => {
   const source = `
     import { make as factory } from './factory.ts';
     import { defineOperation } from './registry';
@@ -300,13 +300,15 @@ test.each([
     export function make(deps) { return builder({ deps })('demo.read').endAsync(); }
     ${extra}
   `;
-  const resolve = createLocalPipelineResolver(
-    source,
-    'packages/demo/src/operations.ts',
-    true,
-    (file) => (file === 'packages/demo/src/factory.ts' ? target : undefined)
-  );
-  expect(resolve('demo.read')).toEqual(kind === 'named' ? { kind, name: 'demo.read' } : { kind });
+  for (const strict of [false, true]) {
+    const resolve = createLocalPipelineResolver(
+      source,
+      'packages/demo/src/operations.ts',
+      strict,
+      (file) => (file === 'packages/demo/src/factory.ts' ? target : undefined)
+    );
+    expect(resolve('demo.read')).toEqual(kind === 'named' ? { kind, name: 'demo.read' } : { kind });
+  }
 });
 
 test('strict does not trust a factory parameter that shadows the pipeline import', () => {

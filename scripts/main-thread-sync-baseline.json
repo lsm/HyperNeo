@@ -1,0 +1,937 @@
+{
+  "packages/daemon/src/app.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/agent/flag-settings-file.ts": {
+    "io": 5
+  },
+  "packages/daemon/src/lib/agent/message-delivery-outbox.ts": {
+    "db": 34
+  },
+  "packages/daemon/src/lib/agent/npm-package-download.ts": {
+    "io": 6
+  },
+  "packages/daemon/src/lib/agent/query-lifecycle-manager.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/agent/rewind-handler.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/agent/sdk-cli-resolver.ts": {
+    "io": 26
+  },
+  "packages/daemon/src/lib/agent/sdk-runtime-check.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/agents/agent-reference.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/agents/legacy-long-horizon-migration.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/lib/artifacts/capture-store.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/artifacts/live-file-read.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/artifacts/read-snapshot.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/artifacts/registration-binding.ts": {
+    "db": 4,
+    "io": 7
+  },
+  "packages/daemon/src/lib/artifacts/stored-kind.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/build-metadata.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/credential-discovery.ts": {
+    "io": 7
+  },
+  "packages/daemon/src/lib/credentials/credential-store.ts": {
+    "db": 7,
+    "io": 4
+  },
+  "packages/daemon/src/lib/credentials/provider-credential-manager.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/daemon-config-service.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/data-root-private.ts": {
+    "io": 4
+  },
+  "packages/daemon/src/lib/db-query/scoped-query.ts": {
+    "db": 30
+  },
+  "packages/daemon/src/lib/db-query/tools.ts": {
+    "db": 9
+  },
+  "packages/daemon/src/lib/desktop/opt-in.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/desktop/status-operation.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/desktop/status-watch.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/desktop/stop-operation.ts": {
+    "io": 13
+  },
+  "packages/daemon/src/lib/drivers/antigravity-adapter.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/antigravity-desktop-channel.ts": {
+    "io": 6
+  },
+  "packages/daemon/src/lib/drivers/antigravity-desktop-control.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/drivers/antigravity-start.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/claude-desktop-adapter.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/claude-feed.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/drivers/codex-app-server.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/drivers/codex-desktop-adapter.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/lib/drivers/codex-desktop-project.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/codex-session-name-lock.ts": {
+    "io": 5
+  },
+  "packages/daemon/src/lib/drivers/codex-setup-host.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/copilot-adapter.ts": {
+    "io": 16
+  },
+  "packages/daemon/src/lib/drivers/copilot-desktop-adapter.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/drivers/copilot-desktop-channel.ts": {
+    "io": 6
+  },
+  "packages/daemon/src/lib/drivers/copilot-desktop-control.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/drivers/copilot-find.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/copilot-history.ts": {
+    "io": 5
+  },
+  "packages/daemon/src/lib/drivers/cursor-discovery.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/cursor-start.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/desktop-app-connection.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/drivers/exclusive-worker-workspace.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/find-executable.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/hyperneo-adapter.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/lib/drivers/hyperneo-todo-evidence.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/lib/drivers/space-input-evidence.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/drivers/work-feed.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/drivers/work-placement.ts": {
+    "io": 17
+  },
+  "packages/daemon/src/lib/drivers/work-session-sync.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/drivers/worker-sandbox.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/drivers/worktree-cleanup-facts.ts": {
+    "io": 20
+  },
+  "packages/daemon/src/lib/event-loop-stall-marker.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/external-events/github/github-repository.ts": {
+    "db": 22
+  },
+  "packages/daemon/src/lib/external-events/github/github-watch-inventory.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/external-events/session-external-event-store.ts": {
+    "db": 10
+  },
+  "packages/daemon/src/lib/file-index.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/file-manager.ts": {
+    "io": 4
+  },
+  "packages/daemon/src/lib/github/filter-config-manager.ts": {
+    "db": 16
+  },
+  "packages/daemon/src/lib/github/gh-lookup-helpers.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/handoffs/outbox.ts": {
+    "io": 18
+  },
+  "packages/daemon/src/lib/hooks/hook-executor.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/live-query/queries/message-children.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/live-query/queries/sessions.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/live-query/queries/task-delivery.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/lib/live-query/registry.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/mcp/mcp-import-service.ts": {
+    "io": 4
+  },
+  "packages/daemon/src/lib/messaging/session-message-delivery.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/folder.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/neo/front-session.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/neo/goal-sink.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/neo/message-status.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/neo/owned-project-groups.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/packs/coding/ancestry-facts.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/coding/assign-operation.ts": {
+    "db": 6,
+    "io": 3
+  },
+  "packages/daemon/src/lib/neo/packs/coding/assignments.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/lib/neo/packs/coding/branch-facts.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/coding/connector-identity-db.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/packs/coding/delivery-facts.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/coding/health-state.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/coding/home/github-proposal.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/packs/coding/home/github.ts": {
+    "db": 10
+  },
+  "packages/daemon/src/lib/neo/packs/coding/merge-facts.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/coding/merge-local-state.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/packs/coding/poll-facts.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/lib/neo/packs/coding/pr-events.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts": {
+    "db": 53
+  },
+  "packages/daemon/src/lib/neo/packs/coding/pr-sweep.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/neo/packs/coding/project-mirror.ts": {
+    "db": 10
+  },
+  "packages/daemon/src/lib/neo/packs/coding/query-facts.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/coding/read-checkout-sync.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/neo/packs/coding/ref-facts.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/coding/schema/coding-tables.ts": {
+    "db": 17
+  },
+  "packages/daemon/src/lib/neo/packs/coding/stage-facts.ts": {
+    "db": 16
+  },
+  "packages/daemon/src/lib/neo/packs/coding/stage-preferences.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/packs/coding/todo-prs.ts": {
+    "db": 16
+  },
+  "packages/daemon/src/lib/neo/packs/coding/todo-storage.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/packs/coding/turn-prs.ts": {
+    "db": 14
+  },
+  "packages/daemon/src/lib/neo/packs/coding/watched-repos.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/lib/neo/packs/coding/work-facts.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/packs/file-packs.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/neo/packs/model-routing/pack.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/neo/preference-operations.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/neo/preference-questions.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/preferences.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/neo/project-mirror.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/read-access.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/neo/request-todo.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/rule-questions.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/neo/session-policy.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/neo/start-place.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/neo/todo-release.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/neo/working.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/operations/database-catalog.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/pairing/local-credential-permissions.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/pairing/local-credential.ts": {
+    "io": 5
+  },
+  "packages/daemon/src/lib/providers/anthropic-copilot/copilot-cli-resolver.ts": {
+    "io": 7
+  },
+  "packages/daemon/src/lib/rpc-handlers/attachment-upload-route.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
+    "io": 19
+  },
+  "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
+    "db": 10
+  },
+  "packages/daemon/src/lib/runtime-descriptor.ts": {
+    "io": 7
+  },
+  "packages/daemon/src/lib/safe-fs-backend.ts": {
+    "io": 4
+  },
+  "packages/daemon/src/lib/schedule/schedule-service.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/scheduler/session-schedules.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/sdk-session-file-manager.ts": {
+    "io": 27
+  },
+  "packages/daemon/src/lib/session/session-lifecycle.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/session/space-session-reads.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/settings-manager.ts": {
+    "io": 2
+  },
+  "packages/daemon/src/lib/short-id-allocator.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/space-module-loader.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/tasks/activate-direct-attempt.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/tasks/cancel-route.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/tasks/direct-kickoff-intent.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/tasks/direct-mailbox-admission.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/tasks/direct-outcome-jobs.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/lib/tasks/direct-query-start-guard.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/tasks/direct-start-request.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/tasks/finalize-direct-attempt.ts": {
+    "db": 11
+  },
+  "packages/daemon/src/lib/tasks/metadata-standalone.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/tasks/metadata.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/tasks/operations.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/tasks/reconcile-direct-kickoff.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/lib/tasks/reopen-pending-completion.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/lib/tasks/start-direct-task.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/lib/tasks/task-manager.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/lib/work-cleanup/release.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/lib/work-cleanup/runtime.ts": {
+    "io": 4
+  },
+  "packages/daemon/src/lib/workspaces/create-task-worktree-pipeline.ts": {
+    "io": 13
+  },
+  "packages/daemon/src/lib/workspaces/worktree-git-probes.ts": {
+    "io": 12
+  },
+  "packages/daemon/src/lib/workspaces/worktree-manager.ts": {
+    "io": 18
+  },
+  "packages/daemon/src/lib/worktree-manager.ts": {
+    "io": 10
+  },
+  "packages/daemon/src/lib/worktree-path-utils.ts": {
+    "io": 5
+  },
+  "packages/daemon/src/storage/backup-copy.ts": {
+    "io": 10
+  },
+  "packages/daemon/src/storage/busy-retry.ts": {
+    "io": 1
+  },
+  "packages/daemon/src/storage/claude-desktop-read.ts": {
+    "io": 3
+  },
+  "packages/daemon/src/storage/clone-settle.ts": {
+    "io": 5
+  },
+  "packages/daemon/src/storage/codex-desktop-read.ts": {
+    "db": 9,
+    "io": 1
+  },
+  "packages/daemon/src/storage/db-gateway/db-gateway.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/hyperneo-turn-ends-read.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/hyperneo-turn-facts-read.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/index.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/live-query.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/reactive-database.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/agent-child-process-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/agent-memory-repository.ts": {
+    "db": 56
+  },
+  "packages/daemon/src/storage/repositories/app-mcp-server-repository.ts": {
+    "db": 30
+  },
+  "packages/daemon/src/storage/repositories/artifact-file-identity.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/artifact-file-read-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/artifact-file-repository.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/artifact-reference-source.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/card-handoff-source.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/channel-cycle-repository.ts": {
+    "db": 14
+  },
+  "packages/daemon/src/storage/repositories/claude-desktop-bridge-repository.ts": {
+    "db": 18
+  },
+  "packages/daemon/src/storage/repositories/claude-desktop-outbox-repository.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/storage/repositories/claude-inbox-route-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/client-registration-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/credential-store-writes.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/daemon-inventory-repository.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/storage/repositories/device-pairing-repository.ts": {
+    "db": 58
+  },
+  "packages/daemon/src/storage/repositories/direct-task-execution-repository.ts": {
+    "db": 42
+  },
+  "packages/daemon/src/storage/repositories/evolution-repository.ts": {
+    "db": 50
+  },
+  "packages/daemon/src/storage/repositories/github-cursor-persist.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/github-filter-persist.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/github-polling-intent-persist.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/github-scope.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/storage/repositories/github-space-enabled-persist.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/github-space-settings-read.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/github-watched-insert-persist.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/github-watched-repo-lookups.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/github-watched-update-persist.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/github-webhook-clear-persist.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/global-extension-config-lookup.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/global-extension-config-persist.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/goal-automation-cursor-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/human-device-reset-read.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/human-device-reset-repository.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/storage/repositories/hyperneo-adapter-reads.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/job-enqueue-writes.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/job-queue-repository.ts": {
+    "db": 136
+  },
+  "packages/daemon/src/storage/repositories/mcp-audit-log-repository.ts": {
+    "db": 22
+  },
+  "packages/daemon/src/storage/repositories/mcp-enablement-repository.ts": {
+    "db": 14
+  },
+  "packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts": {
+    "db": 20
+  },
+  "packages/daemon/src/storage/repositories/neo-conversation-reader.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/neo-conversation-reservation.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/neo-conversation-wake-repository.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/storage/repositories/neo-driver-session-rows.ts": {
+    "db": 38
+  },
+  "packages/daemon/src/storage/repositories/neo-matter-lifecycle-facts.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/neo-matter-repository.ts": {
+    "db": 92
+  },
+  "packages/daemon/src/storage/repositories/neo-matter-settlement.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/storage/repositories/neo-project-merge-repository.ts": {
+    "db": 30
+  },
+  "packages/daemon/src/storage/repositories/neo-publication-repository.ts": {
+    "db": 24
+  },
+  "packages/daemon/src/storage/repositories/neo-question-answer-repository.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/neo-repository.ts": {
+    "db": 68
+  },
+  "packages/daemon/src/storage/repositories/neo-rule-answer.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/neo-session-message-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/neo-session-seen-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/neo-todo-session-repository.ts": {
+    "db": 34
+  },
+  "packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/node-execution-repository.ts": {
+    "db": 24
+  },
+  "packages/daemon/src/storage/repositories/operation-refusal-repository.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/pack-preference-answer.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/storage/repositories/provider-repository.ts": {
+    "db": 30
+  },
+  "packages/daemon/src/storage/repositories/provider-rpc-writes.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/public-file-source.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/remote-daemon-secret-repository.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/sdk-message-body-write.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/sdk-message-repository.ts": {
+    "db": 217
+  },
+  "packages/daemon/src/storage/repositories/sdk-message-status-plan.ts": {
+    "db": 15
+  },
+  "packages/daemon/src/storage/repositories/sdk-message-transactions.ts": {
+    "db": 5
+  },
+  "packages/daemon/src/storage/repositories/sdk-message-writes.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/session-event-subscription-repository.ts": {
+    "db": 10
+  },
+  "packages/daemon/src/storage/repositories/session-goal-repository.ts": {
+    "db": 16
+  },
+  "packages/daemon/src/storage/repositories/session-list-live-read.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/session-repository.ts": {
+    "db": 86
+  },
+  "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
+    "db": 44
+  },
+  "packages/daemon/src/storage/repositories/session-tool-selection-migration.ts": {
+    "db": 10
+  },
+  "packages/daemon/src/storage/repositories/settings-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/skill-repository.ts": {
+    "db": 18
+  },
+  "packages/daemon/src/storage/repositories/space-agent-goal-scope-repository.ts": {
+    "db": 22
+  },
+  "packages/daemon/src/storage/repositories/space-agent-inactivity-repository.ts": {
+    "db": 30
+  },
+  "packages/daemon/src/storage/repositories/space-agent-reminder-repository.ts": {
+    "db": 20
+  },
+  "packages/daemon/src/storage/repositories/space-agent-repository.ts": {
+    "db": 26
+  },
+  "packages/daemon/src/storage/repositories/space-agent-subscription-repository.ts": {
+    "db": 20
+  },
+  "packages/daemon/src/storage/repositories/space-agent-template-repository.ts": {
+    "db": 20
+  },
+  "packages/daemon/src/storage/repositories/space-extension-config-lookup.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/space-extension-config-persist.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/space-external-event-sweep-repository.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/space-goal-event-repository.ts": {
+    "db": 16
+  },
+  "packages/daemon/src/storage/repositories/space-goal-outcome-notification-repository.ts": {
+    "db": 22
+  },
+  "packages/daemon/src/storage/repositories/space-goal-repository.ts": {
+    "db": 18
+  },
+  "packages/daemon/src/storage/repositories/space-long-horizon-agent-repository.ts": {
+    "db": 80
+  },
+  "packages/daemon/src/storage/repositories/space-repository.ts": {
+    "db": 52
+  },
+  "packages/daemon/src/storage/repositories/space-session-event-subscription-repository.ts": {
+    "db": 10
+  },
+  "packages/daemon/src/storage/repositories/space-storage-hooks.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/space-task-repository.ts": {
+    "db": 126
+  },
+  "packages/daemon/src/storage/repositories/space-workflow-definition-version-repository.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/repositories/space-workflow-event-subscription-repository.ts": {
+    "db": 14
+  },
+  "packages/daemon/src/storage/repositories/space-workflow-repository.ts": {
+    "db": 54
+  },
+  "packages/daemon/src/storage/repositories/space-workflow-run-repository.ts": {
+    "db": 36
+  },
+  "packages/daemon/src/storage/repositories/space-workspace-repository.ts": {
+    "db": 18
+  },
+  "packages/daemon/src/storage/repositories/space-worktree-repository.ts": {
+    "db": 20
+  },
+  "packages/daemon/src/storage/repositories/task-schedule-repository.ts": {
+    "db": 32
+  },
+  "packages/daemon/src/storage/repositories/tool-continuation-recovery-repository.ts": {
+    "db": 44
+  },
+  "packages/daemon/src/storage/repositories/tool-default-transition.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/tool-preference-commit.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/repositories/voice-recording-repository.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/storage/repositories/work-delivery-input-repository.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/storage/repositories/work-session-repository.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/storage/repositories/work-turn-repository.ts": {
+    "db": 14
+  },
+  "packages/daemon/src/storage/repositories/workflow-hook-state-repository.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/storage/repositories/workflow-run-artifact-repository.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/storage/repositories/workflow-run-pin-write.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/repositories/workspace-history-repository.ts": {
+    "db": 25
+  },
+  "packages/daemon/src/storage/sdk-message-body-admission.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/sdk-message-body-backup.ts": {
+    "db": 10,
+    "io": 2
+  },
+  "packages/daemon/src/storage/sdk-message-body-copy.ts": {
+    "db": 38
+  },
+  "packages/daemon/src/storage/sdk-message-feed-read.ts": {
+    "db": 6
+  },
+  "packages/daemon/src/storage/tasks/create-task.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/tasks/edit-task.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/tasks/list-tasks.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/tasks/ownership-migration.ts": {
+    "db": 28
+  },
+  "packages/daemon/src/storage/tasks/set-task-dependencies.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/tasks/task-reader.ts": {
+    "db": 2
+  },
+  "packages/daemon/src/storage/tasks/transition-task.ts": {
+    "db": 4
+  },
+  "packages/daemon/src/storage/turn-vectors.ts": {
+    "db": 12
+  },
+  "packages/daemon/src/storage/work-chat-search.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/storage/work-turn-page.ts": {
+    "db": 8
+  },
+  "packages/daemon/src/storage/work-turns.ts": {
+    "db": 8
+  },
+  "packages/space/src/drivers/space-adapter.ts": {
+    "db": 14
+  },
+  "packages/space/src/evolution/conversation-analysis-service.ts": {
+    "db": 2
+  },
+  "packages/space/src/evolution/episode-service.ts": {
+    "db": 2
+  },
+  "packages/space/src/evolution/scope-operations.ts": {
+    "db": 2
+  },
+  "packages/space/src/evolution/trace-evidence-service.ts": {
+    "db": 2
+  },
+  "packages/space/src/external-events/external-event-store.ts": {
+    "db": 48
+  },
+  "packages/space/src/goals/automation-schedule-sync.ts": {
+    "db": 2
+  },
+  "packages/space/src/goals/persistence.ts": {
+    "db": 2
+  },
+  "packages/space/src/goals/task-pointers.ts": {
+    "db": 2
+  },
+  "packages/space/src/job-handlers/goal-automation-execute.handler.ts": {
+    "db": 2
+  },
+  "packages/space/src/job-handlers/task-schedule-fire.handler.ts": {
+    "db": 6
+  },
+  "packages/space/src/managers/space-manager.ts": {
+    "db": 8
+  },
+  "packages/space/src/rpc/evolution-handlers.ts": {
+    "db": 2
+  },
+  "packages/space/src/rpc/space-export-import-handlers.ts": {
+    "db": 8
+  },
+  "packages/space/src/rpc/space-setup.ts": {
+    "db": 20
+  },
+  "packages/space/src/runtime/space-runtime.ts": {
+    "db": 12
+  },
+  "packages/space/src/runtime/task-agent-manager.ts": {
+    "db": 18
+  }
+}

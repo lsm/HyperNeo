@@ -19,7 +19,7 @@ const noRemote = async () => ({ results: [], nextCursor: null });
 describe('Work search source', () => {
   it('starts from the first page when returning to a previously paged query', async () => {
     const find = async (query: string, cursor?: string) => ({
-      results: [{ askId: `${query}-${cursor ?? 'first'}` }],
+      results: [{ matterId: `${query}-${cursor ?? 'first'}` }],
       nextCursor: cursor ? null : 'next',
     });
     const read = async (id: string) => testAskEntry(id, id);
@@ -45,7 +45,7 @@ describe('Work search source', () => {
       return testAskEntry(id, 'Broad match');
     });
     const find = async () => ({
-      results: Array.from({ length: 12 }, (_, i) => ({ askId: `old-${i}` })),
+      results: Array.from({ length: 12 }, (_, i) => ({ matterId: `old-${i}` })),
       nextCursor: null,
     });
     const view = renderHook(() => useNeoWorkSearch([], 'e', read, find));
@@ -60,7 +60,7 @@ describe('Work search source', () => {
   it('reuses unloaded reads across feed revisions', async () => {
     const old = testAskEntry('old', 'Unloaded needle');
     const read = vi.fn(async () => old);
-    const find = async () => ({ results: [{ askId: old.ask.id }], nextCursor: null });
+    const find = async () => ({ results: [{ matterId: old.ask.id }], nextCursor: null });
     const view = renderHook(({ values }) => useNeoWorkSearch(values, 'needle', read, find), {
       initialProps: { values: [full] },
     });
@@ -77,7 +77,7 @@ describe('Work search source', () => {
     });
     const find = vi.fn(async () => {
       if (failure === 'search') throw new Error('Search unavailable');
-      return { results: [{ askId: 'missing' }], nextCursor: null };
+      return { results: [{ matterId: 'missing' }], nextCursor: null };
     });
     const view = renderHook(() => useNeoWorkSearch(entries, 'needle', read, find));
     await waitFor(() => expect(view.result.current.failed).toBe(true));
@@ -88,7 +88,7 @@ describe('Work search source', () => {
     const old = testAskEntry('old-unloaded', '网页修两处', { state: 'done' });
     const read = vi.fn(async (id: string) => (id === old.ask.id ? old : full));
     const find = vi.fn(async () => ({
-      results: [{ askId: old.ask.id }, { askId: old.ask.id }],
+      results: [{ matterId: old.ask.id }, { matterId: old.ask.id }],
       nextCursor: null,
     }));
     const view = renderHook(() => useNeoWorkSearch(entries, '网页修两处', read, find));
@@ -100,10 +100,10 @@ describe('Work search source', () => {
   });
   it('does not show a late old-card result after the query changes', async () => {
     const old = testAskEntry('old-unloaded', '网页修两处');
-    let release!: (page: { results: { askId: string }[]; nextCursor: null }) => void;
+    let release!: (page: { results: { matterId: string }[]; nextCursor: null }) => void;
     const find = vi.fn((query: string) =>
       query === '网页修两处'
-        ? new Promise<{ results: { askId: string }[]; nextCursor: null }>((resolve) => {
+        ? new Promise<{ results: { matterId: string }[]; nextCursor: null }>((resolve) => {
             release = resolve;
           })
         : Promise.resolve({ results: [], nextCursor: null })
@@ -115,7 +115,7 @@ describe('Work search source', () => {
     await waitFor(() => expect(release).toBeTypeOf('function'));
     view.rerender({ query: 'missing' });
     await waitFor(() => expect(view.result.current.pending).toBe(false));
-    await act(async () => release({ results: [{ askId: old.ask.id }], nextCursor: null }));
+    await act(async () => release({ results: [{ matterId: old.ask.id }], nextCursor: null }));
     expect(read).not.toHaveBeenCalled();
     expect(view.result.current.results).toEqual([]);
   });

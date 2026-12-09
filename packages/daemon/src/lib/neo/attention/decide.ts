@@ -1,15 +1,26 @@
 import { neoDerivedId } from '../derived-id.ts';
+import { coveredNeoAttention } from './coverage.ts';
+import type { ScheduledWakeAdmission } from '../../../storage/repositories/session-schedule-repository.ts';
+import { MAILBOX_FAILURE_ATTENTION, WORK_HANDOFF_ATTENTION } from '../../mailbox/entry.ts';
+
+export const SCHEDULED_WAKE_ATTENTION = 'schedule.wake';
 
 export type NeoAttentionEvent = {
   kind: string;
   subject: { type: string; id: string };
   since: number;
+  reportedAt?: number;
+  identityText?: string;
+  targetSessionId?: string;
+  legacyDelivery?: { sessionId: string; messageUuid: string };
+  scheduledWake?: ScheduledWakeAdmission;
   facts: Record<string, unknown>;
 };
 
 export type NeoAttentionKnown = { covered: boolean; latestReportAt: number | null };
 
-type Verdict = 'wake' | 'digest' | { drop: string };
+export type NeoAttentionLevel = 1 | 2 | 3 | 4;
+type Verdict = NeoAttentionLevel | { drop: string };
 
 export interface NeoAttentionKind {
   id: string;
@@ -17,11 +28,11 @@ export interface NeoAttentionKind {
   render(event: NeoAttentionEvent): string;
   sent?(event: NeoAttentionEvent): void;
   ladder?: readonly number[];
-  latestOnly?: true;
+  latestOnly?(event: NeoAttentionEvent): boolean;
 }
 
 export type NeoAttentionDecision =
-  | { value: { action: 'wake' | 'digest'; step: number } }
+  | { value: { level: NeoAttentionLevel; step: number } }
   | { reason: string };
 
 const HOUR = 3_600_000;
@@ -32,59 +43,62 @@ const always = (verdict: Verdict) => () => verdict;
 export const NEO_ATTENTION_KINDS: readonly NeoAttentionKind[] = [
   {
     id: 'voice.key.saved',
-    decide: always('wake'),
+    decide: always(2),
     render: ({ subject }) =>
       `A voice key was saved for ${subject.id}. Run the recorded, live and speech voice tests and report which parts work.`,
   },
   {
     id: 'turn.report',
-    latestOnly: true,
+    latestOnly: ({ facts }) => typeof facts.status === 'string' && !facts.question,
     render: carried,
     decide: ({ facts }) =>
       ['failed', 'needs_you'].includes(String(facts.status)) ||
       facts.question ||
       facts.blocked ||
       (facts.todoState === 'blocked' && !facts.limitWait)
-        ? 'wake'
+        ? 1
         : facts.focused
           ? { drop: 'status only, focused' }
-          : 'digest',
+          : 2,
   },
   {
     id: 'todo.done',
     render: carried,
     decide: always({ drop: 'a finished todo is told with its ask' }),
   },
-  { id: 'ask.finished', render: carried, decide: always('wake'), ladder: [DAY] },
-  { id: 'todo.blocked', render: carried, decide: always('digest'), ladder: [4 * HOUR, DAY] },
+  { id: 'todo.blocked', render: carried, decide: always(3), ladder: [4 * HOUR, DAY] },
   {
     id: 'todo.unworked',
     render: carried,
     ladder: [DAY],
-    decide: ({ facts }) => (facts.reason === 'queue' ? { drop: 'daemon starts it' } : 'digest'),
+    decide: ({ facts }) => (facts.reason === 'queue' ? { drop: 'daemon starts it' } : 3),
   },
-  { id: 'neo.turn_list', render: carried, decide: always('wake') },
-  { id: 'todo.wait_ended', render: carried, decide: always('digest') },
-  { id: 'todo.line_moved', render: carried, decide: always('digest') },
-  { id: 'todo.stalled', render: carried, decide: always('wake'), ladder: [4 * HOUR] },
-  { id: 'ask.idle', render: carried, decide: always('digest'), ladder: [DAY] },
-  { id: 'worker.session_error', render: carried, decide: always('wake') },
-  { id: 'request.reply_failed', render: carried, decide: always('wake') },
-  { id: 'driver.health', render: carried, decide: always('digest'), ladder: [DAY] },
-  { id: 'work.cleanup', render: carried, decide: always('digest') },
+  { id: 'plan.check_terminal', render: carried, decide: always(1) },
+  { id: 'todo.wait_ended', render: carried, decide: always(2) },
+  { id: 'worker.report', render: carried, decide: ({ facts }) => (facts.kind === 'done' ? 2 : 1) },
+  { id: 'session.question', render: carried, decide: always(1) },
+  { id: 'external.event', render: carried, decide: always(2) },
+  { id: SCHEDULED_WAKE_ATTENTION, render: carried, decide: always(1) },
+  { id: 'todo.worker_release', render: carried, decide: always(2) },
+  { id: 'turn.human_work', render: carried, decide: always(2) },
+  { id: 'todo.line_moved', render: carried, decide: always(4) },
+  { id: 'todo.stalled', render: carried, decide: always(3), ladder: [4 * HOUR] },
+  { id: 'ask.idle', render: carried, decide: always(3), ladder: [DAY] },
+  { id: 'worker.session_error', render: carried, decide: always(1) },
+  { id: 'request.reply_failed', render: carried, decide: always(1) },
+  { id: MAILBOX_FAILURE_ATTENTION, render: carried, decide: always(1) },
+  {
+    id: WORK_HANDOFF_ATTENTION,
+    render: ({ facts }) =>
+      `Work handoff from ${facts.origin} (message ${facts.messageUuid})\n${facts.text}`,
+    decide: always(2),
+  },
+  { id: 'driver.health', render: carried, decide: always(3), ladder: [DAY] },
+  { id: 'work.cleanup', render: carried, decide: always(4) },
   {
     id: 'work.disk',
     render: carried,
-    decide: ({ facts }) => (facts.level === 'floor' ? 'wake' : 'digest'),
-  },
-  {
-    id: 'todo.follow_up_missing',
-    decide: always('wake'),
-    ladder: [HOUR, 4 * HOUR, DAY],
-    render: ({ subject, facts }) =>
-      typeof facts.reason === 'string' && facts.reason.startsWith('plan_steps_missing:')
-        ? `Plan "${facts.title}" (${facts.todoId}) in ask "${facts.askTitle}" (${subject.id}) has no live steps. Add them with neo.todo.add after:["${facts.todoId}"] before settling done.`
-        : `Todo "${facts.title}" (${facts.todoId}) in ask "${facts.askTitle}" (${subject.id}) finished and produces follow-up work, but no todo follows it. Add the follow-up todos it calls for with neo.todo.add after:["${facts.todoId}"]; the ask cannot settle done until one exists.`,
+    decide: ({ facts }) => (facts.level === 'floor' ? 1 : 4),
   },
 ];
 
@@ -101,13 +115,13 @@ export function decideNeoAttention(
 ): NeoAttentionDecision {
   const kind = kinds.find((item) => item.id === event.kind);
   if (!kind) return { reason: `unknown kind ${event.kind}` };
-  if (known.covered && !(kind.id === 'turn.report' && event.facts.cardWaitProgress === true))
+  if (coveredNeoAttention(event.kind, known.covered, event.facts.cardWaitProgress))
     return { reason: 'covered by card' };
-  if (kind.latestOnly && (known.latestReportAt ?? 0) > event.since)
+  if (kind.latestOnly?.(event) && (known.latestReportAt ?? 0) > (event.reportedAt ?? event.since))
     return { reason: 'superseded by a newer report' };
   const verdict = kind.decide(event, known);
-  return typeof verdict === 'string'
-    ? { value: { action: verdict, step: neoAttentionStep(kind, event.since, now) } }
+  return typeof verdict === 'number'
+    ? { value: { level: verdict, step: neoAttentionStep(kind, event.since, now) } }
     : { reason: verdict.drop };
 }
 
@@ -118,16 +132,8 @@ export function renderNeoAttention(
   return kinds.find((item) => item.id === event.kind)?.render(event) ?? '';
 }
 
-export function neoAttentionUuids(
-  event: NeoAttentionEvent,
-  kinds: readonly NeoAttentionKind[]
-): string[] {
-  const text = renderNeoAttention(event, kinds);
-  const rungs = kinds.find((item) => item.id === event.kind)?.ladder?.length ?? 0;
-  return Array.from({ length: rungs + 1 }, (_, step) => neoAttentionUuid(event, step, text));
-}
-
 export const neoAttentionUuid = (event: NeoAttentionEvent, step: number, text: string) =>
+  event.legacyDelivery?.messageUuid ??
   neoDerivedId(
     JSON.stringify([
       'neo-attention',
@@ -136,6 +142,7 @@ export const neoAttentionUuid = (event: NeoAttentionEvent, step: number, text: s
       event.subject.id,
       event.since,
       step,
-      text,
+      event.identityText ?? text,
+      ...(typeof event.facts.wakeKey === 'string' ? [event.facts.wakeKey] : []),
     ])
   );

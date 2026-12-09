@@ -133,7 +133,7 @@ describe('Thinking Block Signatures', () => {
       const { sessionId } = (await daemon.messageHub.request('session.create', {
         workspacePath,
         title: `Sig Compare ${label}`,
-        config: { model, provider, permissionMode: 'acceptEdits', thinkingLevel: 'think8k' },
+        config: { model, provider, permissionMode: 'acceptEdits', thinkingLevel: 'low' },
       })) as { sessionId: string };
       daemon.trackSession(sessionId);
 
@@ -153,17 +153,17 @@ describe('Thinking Block Signatures', () => {
     }
   }, 180000);
 
-  test('MiniMax (think8k) → Anthropic: resume with thinking block stripping', async () => {
+  test('MiniMax (low) → Anthropic: resume with thinking block stripping', async () => {
     const workspacePath = `${TMP_DIR}/test-minimax-think-to-anthropic-${Date.now()}`;
     mkdirSync(workspacePath, { recursive: true });
     const { sessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      title: 'MiniMax think8k → Anthropic',
+      title: 'MiniMax low → Anthropic',
       config: {
         model: 'MiniMax-M2.7',
         provider: 'minimax',
         permissionMode: 'acceptEdits',
-        thinkingLevel: 'think8k',
+        thinkingLevel: 'low',
       },
     })) as { sessionId: string };
     daemon.trackSession(sessionId);
@@ -207,17 +207,17 @@ describe('Thinking Block Signatures', () => {
     }
   }, 120000);
 
-  test('GLM (think8k) → Anthropic: resume with thinking block stripping', async () => {
+  test('GLM (low) → Anthropic: resume with thinking block stripping', async () => {
     const workspacePath = `${TMP_DIR}/test-glm-think-to-anthropic-${Date.now()}`;
     mkdirSync(workspacePath, { recursive: true });
     const { sessionId } = (await daemon.messageHub.request('session.create', {
       workspacePath,
-      title: 'GLM think8k → Anthropic',
+      title: 'GLM low → Anthropic',
       config: {
         model: 'sonnet',
         provider: 'glm',
         permissionMode: 'acceptEdits',
-        thinkingLevel: 'think8k',
+        thinkingLevel: 'low',
       },
     })) as { sessionId: string };
     daemon.trackSession(sessionId);

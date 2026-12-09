@@ -1097,7 +1097,7 @@ describe('work verb operations', () => {
         title: 't',
         message: 'm',
         ...identity,
-        ...(checkPlan ? { checkPlan, todoId: 'plan' } : {}),
+        ...(checkPlan ? { role: 'check', todoId: 'plan' } : {}),
       },
       remote,
       caller,

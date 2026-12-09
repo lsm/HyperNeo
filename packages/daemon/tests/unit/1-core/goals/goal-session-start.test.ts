@@ -13,7 +13,7 @@ function parent(overrides: Partial<Session> = {}): Session {
     config: {
       model: 'claude-sonnet-5',
       provider: 'anthropic',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
       systemPrompt: 'You are Neo.',
       toolProfile: 'neo',
     },
@@ -57,7 +57,7 @@ describe('starting a goal session', () => {
         worktreeMode: 'direct',
         title: 'Goal: Grow',
         parentSessionId: 'parent',
-        config: { model: 'claude-sonnet-5', provider: 'anthropic', thinkingLevel: 'think8k' },
+        config: { model: 'claude-sonnet-5', provider: 'anthropic', thinkingLevel: 'low' },
       }),
     ]);
     expect(h.created[0].toolProfile).toBeUndefined();

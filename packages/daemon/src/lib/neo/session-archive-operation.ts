@@ -1,3 +1,4 @@
+import { protectWorktree, recordWorktreeKeep } from '../work-cleanup/protection.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { Logger } from '../logger.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -25,6 +26,7 @@ import {
 } from '../drivers/types.ts';
 import {
   forwardWork,
+  remoteSessionLifecycleTimeout,
   pickRoute,
   syncLocalSessions,
   reject,
@@ -47,6 +49,9 @@ const log = new Logger('neo-session-archive');
 const isRelease = (caller: OperationCaller) =>
   caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL;
 
+const isArchiveHuman = (caller: OperationCaller) =>
+  isLocalUser(caller) && caller.device?.kind !== 'daemon';
+
 function admitArchiveCaller(
   ref: WorkRef,
   caller: OperationCaller,
@@ -54,10 +59,19 @@ function admitArchiveCaller(
   approved: boolean
 ) {
   const release = isRelease(caller);
+  const peer = caller.device?.kind === 'daemon';
+  if (peer && ref.daemon)
+    return reject('invalid_place', 'A paired daemon can only archive sessions on this daemon.');
   const binding = caller.sessionId
     ? new NeoRepository(db).getBindingBySession(caller.sessionId)
     : null;
-  if (!release && !approved && !isLocalUser(caller) && !isNeoConversationSession(caller, binding))
+  if (
+    !peer &&
+    !release &&
+    !approved &&
+    !isLocalUser(caller) &&
+    !isNeoConversationSession(caller, binding)
+  )
     return reject('human_only', 'This action needs the user or a bound Neo session.');
   const todo = new NeoTodoSessionRepository(db).doingTodoOn(
     ref,
@@ -81,7 +95,7 @@ export function admitSessionArchive(
 ) {
   const refused = admitArchiveCaller(ref, caller, db.getDatabase(), approved);
   if (refused) return refused;
-  if (!isLocalUser(caller) && !startedByUs && !approved)
+  if (!isArchiveHuman(caller) && !startedByUs && !approved)
     return reject('not_started_by_us', 'This session was not started by the daemon.');
   return null;
 }
@@ -92,7 +106,7 @@ const readStartedByUs = (
   caller: OperationCaller,
   raw: RawDatabase
 ) =>
-  'local' in route && !isLocalUser(caller)
+  'local' in route && !isArchiveHuman(caller)
     ? gatewayFor(raw).call(workStartedSessionReads, 'startedByUs', ref)
     : true;
 
@@ -113,14 +127,22 @@ async function archiveSession(
         ref: { adapter: ref.adapter, id: ref.id },
       },
       ResultSchema,
-      deps.remote
+      deps.remote,
+      remoteSessionLifecycleTimeout(ref.adapter)
     );
   try {
-    const result = await route.local(ref, () =>
-      admitSessionArchive(ref, caller, deps.db, started, approved)
+    const sessions = new NeoTodoSessionRepository(raw);
+    const admitRelated = (related: WorkRef) =>
+      !sessions.wasNamedByHuman(related) && !admitArchiveCaller(related, caller, raw, approved);
+    const result = await route.local(
+      ref,
+      () => admitSessionArchive(ref, caller, deps.db, started, approved),
+      protectWorktree(deps.db, ref),
+      isRelease(caller) && started ? admitRelated : undefined
     );
     if (result.ok) {
       try {
+        if (ref.adapter !== 'hyperneo') await recordWorktreeKeep(deps.db, result.value.worktree);
         await gatewayFor(raw).call(
           workStartedSessionWrites,
           'recordArchived',
@@ -145,7 +167,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
       if (!questionId || isRelease(caller)) return { question: null, ask: null };
       const store = new NeoAskTodoRepository(raw);
       const question = store.getQuestion(questionId);
-      return { question, ask: question ? store.getAsk(question.askId) : null };
+      return { question, ask: question ? store.getMatter(question.askId) : null };
     },
     ['questionId', 'caller', 'raw'],
     'card'

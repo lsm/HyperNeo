@@ -54,7 +54,7 @@ export async function verifyAllItems(page, fixture, { touch = false, evidence })
   await dialog.waitFor({state:'detached'});
   await page.waitForFunction(()=>document.querySelector('[data-ask-details-toggle]')===document.activeElement);
   const preview=await verifySettledPreview(page,fixture,{touch,evidence});
-  const offsets=requests.filter(r=>r.data?.name==='neo.ask.doneTodos').map(r=>r.data.input.offset);
+  const offsets=requests.filter(r=>r.data?.name==='neo.matter.doneTodos').map(r=>r.data.input.offset);
   assert.equal(offsets.slice(0,2).join(','),full?'':'0,20');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   return {touch,fullCardFromQueue:full,dimensions,doneRows:25,pageOffsets:offsets,focusReturned:true,duplicateIds:false,preview};

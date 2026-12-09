@@ -34,7 +34,7 @@ try {
   assert.notEqual(app.server.port, 8399);
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'synthetic-ask',
     projectId: null,
     sessionId: 'synthetic-neo',

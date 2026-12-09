@@ -3,6 +3,7 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 export type WorkOwner =
   | { kind: 'todo'; state: NeoTodo['state']; boundToLiveTodo: boolean }
   | { kind: 'session'; archived: boolean }
+  | { kind: 'finished_worker'; wasArchived: boolean }
   | { kind: 'worktree'; present: boolean };
 
 export type WorkFolderFacts = {
@@ -13,7 +14,14 @@ export type WorkFolderFacts = {
 };
 
 export type WorkRelease =
-  | { remove: 'todo done' | 'todo removed' | 'session archived' | 'worktree gone' }
+  | {
+      remove:
+        | 'todo done'
+        | 'todo removed'
+        | 'session archived'
+        | 'worker finished'
+        | 'worktree gone';
+    }
   | { keep: 'unknown' | 'live' | 'in_use' | 'unsaved' | 'evidence' };
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -43,6 +51,7 @@ export function planWorkRelease(
   )
     return { keep: 'evidence' };
   if (owner.kind === 'session') return { remove: 'session archived' };
+  if (owner.kind === 'finished_worker') return { remove: 'worker finished' };
   if (owner.kind === 'worktree') return { remove: 'worktree gone' };
   return owner.state === 'done' ? { remove: 'todo done' } : { remove: 'todo removed' };
 }
