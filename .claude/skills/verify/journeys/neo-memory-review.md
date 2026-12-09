@@ -10,8 +10,10 @@ observes native SDK turns. It reads the date-keyed morning reports over the
 public WebSocket operation and retains their full Markdown files. It covers a
 normal day, an empty day, a failed filing that rolls back before retry, a daemon
 restart during a turn, a scoped refusal of a second publication, and a retry
-limit after two turns end without filing. The following window still runs. It checks the
-nightly brief separately by comparing the original and retry model inputs.
+limit after two turns end without filing. A synthetic database trigger fails
+child creation so the proof can verify that the next scheduled attempt still
+files once. It checks the nightly brief separately by comparing the original
+and retry model inputs.
 
-Check the wrapper exit code, `scheduler-review.json`, and the five Markdown
+Check the wrapper exit code, `scheduler-review.json`, and the six Markdown
 files. Model responses are scripted and the inputs are synthetic.

@@ -433,8 +433,22 @@ try {
   await settled('2031-12-08');
   assert.equal((await reader()).length, 5);
   checks.push('Two unfiled turns stop retries until the next review window');
+  const failedLaunchDay = cappedDay + 2 * day;
+  daemon.db.exec(`CREATE TRIGGER proof_nightly_launch_failure BEFORE INSERT ON sessions
+    WHEN NEW.id LIKE 'neo:nightly:%'
+    BEGIN SELECT RAISE(ABORT, 'proof: nightly child creation failed'); END`);
+  try {
+    await tick(failedLaunchDay, 'skipped_delivery_unconfirmed');
+    assert.equal((await reader()).length, 5);
+  } finally {
+    daemon.db.exec('DROP TRIGGER proof_nightly_launch_failure');
+  }
+  await tick(failedLaunchDay + quarter);
+  await settled('2031-12-09');
+  assert.equal((await reader()).length, 6);
+  checks.push('A child creation failure leaves the cadence armed and the retry files once');
   console.log(
-    `PASS ${checks.length} scheduler scenarios, five daily reports and five full Markdown files.`
+    `PASS ${checks.length} scheduler scenarios, six daily reports and six full Markdown files.`
   );
 } finally {
   release?.();
