@@ -22,10 +22,10 @@ import {
 import { type ChangeRecorder, defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import type { NeoTodoPlacementWrite } from './neo-todo-placement.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
-type Input = {
-  askId: string;
+type Input = ({ askId: string } | { placement: NeoTodoPlacementWrite }) & {
   todoId: string;
   draft: ResolvedNeoTodoDraft;
   now: number;
@@ -36,6 +36,7 @@ type Receipt =
   | { ok: true; todo?: NeoTodo; start?: string; records?: string[] };
 type Plan = {
   ask: NeoAsk;
+  opens: boolean;
   repo: string | null;
   draft: Input['draft'] & { doneWhen: string; records?: string[] };
   dependsOn: string[];
@@ -64,11 +65,19 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       store: NeoAskTodoRepository,
       input: Input
     ): { value: Plan } | { reason: Receipt } => {
-      const open = requireNeoTodoAddAsk(store.getMatter(input.askId));
+      const policies = neoTodoPolicies(db);
+      const placed =
+        'placement' in input ? store.placeTodo(input.placement, policies, input.now) : null;
+      if (placed && 'reason' in placed) return placed;
+      const open = placed
+        ? { value: placed.value.ask }
+        : requireNeoTodoAddAsk(store.getMatter('askId' in input ? input.askId : undefined));
       if ('reason' in open) return open;
       const ask = open.value;
-      const policies = neoTodoPolicies(db);
-      const planned = planNeoTodoDraft(input.draft, policies);
+      const planned = planNeoTodoDraft(
+        placed ? { ...input.draft, after: placed.value.after } : input.draft,
+        policies
+      );
       if ('reason' in planned) return planned;
       const draft = planned.value;
       const scope = { ask, workerRemotes: input.draft.workerRemotes };
@@ -82,7 +91,13 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       if ('reason' in accepted) return accepted;
       const records = [...(accepted.value.records ?? []), ...neoTodoReaddRecords(draft, peers)];
       return {
-        value: { ask, repo, draft: { ...accepted.value, records }, dependsOn: [] },
+        value: {
+          ask,
+          opens: placed?.value.opens ?? false,
+          repo,
+          draft: { ...accepted.value, records },
+          dependsOn: [],
+        },
       };
     },
     ['db', 'store', 'input'],
@@ -127,6 +142,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       changes: ChangeRecorder
     ): Receipt => {
       const { draft } = plan;
+      if (plan.opens) store.openMatter(plan.ask);
       const inserted = store.addTodo(
         input.todoId,
         plan.ask.id,

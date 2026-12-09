@@ -61,6 +61,23 @@ export const neoMatterKey =
   (draft) =>
     packs.map((pack) => pack.matterKey?.(draft)).find(Boolean) ?? null;
 
+export function findNeoMatterByKey<
+  T extends Pick<NeoAsk, 'title' | 'request' | 'projectId' | 'createdAt'>,
+>(
+  draft: Pick<NeoAsk, 'title' | 'request' | 'projectId'>,
+  open: readonly T[],
+  packs: readonly Pick<NeoPack, 'matterKey'>[]
+): { matter: T; key: string } | null {
+  const matterKey = neoMatterKey(packs);
+  const key = matterKey(draft);
+  const [matter] = key
+    ? open
+        .filter((candidate) => matterKey(candidate) === key)
+        .sort((left, right) => left.createdAt - right.createdAt)
+    : [];
+  return key && matter ? { matter, key } : null;
+}
+
 type ProposalCandidate = {
   id: string;
   title: string;

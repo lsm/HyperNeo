@@ -1,3 +1,4 @@
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoMatterProposalDraft } from '../../lib/neo/proposal.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -74,6 +75,16 @@ class NeoMatterProposalRepository {
       .prepare(`${PROPOSAL_SELECT} WHERE p.question_id = ?`)
       .get(questionId) as ProposalRow | null;
     return row ? readProposal(row) : null;
+  }
+
+  proposalAnswer(matterId: string) {
+    return this.db
+      .prepare(
+        `SELECT q.state, json_extract(q.answer, '$') AS answer, q.answered_by AS answeredBy
+         FROM neo_matter_proposals p JOIN neo_questions q ON q.id = p.question_id
+         WHERE p.matter_id = ?`
+      )
+      .get(matterId) as Pick<NeoQuestion, 'state' | 'answer' | 'answeredBy'> | null;
   }
 
   listPendingMatterProposals(sessionId: string) {

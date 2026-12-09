@@ -7,6 +7,7 @@ import { pickDesktopEntry } from '../session/desktop-model-chain.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoTodoPlacementWrite } from '../../storage/repositories/neo-todo-placement.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { OperationCaller, OperationDefinition } from '../operations/registry.ts';
 import { neoUserFolder } from './folder.ts';
@@ -20,6 +21,7 @@ import type {
   ResolvedNeoTodoDraft,
 } from './todo-operations.ts';
 
+export type NeoTodoDestination = { ask: NeoAsk } | { placement: NeoTodoPlacementWrite };
 type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   askId?: string;
   input?: string;
@@ -110,11 +112,11 @@ export async function recordNeoTodoAdmission(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   controls: Pick<NeoTodoControls, 'advance' | 'userFolder' | 'refreshIdentity' | 'proceed'>,
-  ask: NeoAsk,
+  destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<Result> {
-  const result = await admitNeoTodo(store, sessions, controls, ask, draft, packs);
+  const result = await admitNeoTodo(store, sessions, controls, destination, draft, packs);
   if (!result.ok || !result.todo || draft.target?.verb !== 'bind') return result;
   await controls.refreshIdentity?.(result.todo.id);
   const sent = await controls.proceed(result.todo.id, draft.instruction);
@@ -127,7 +129,7 @@ async function admitNeoTodo(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   controls: Pick<NeoTodoControls, 'advance' | 'userFolder'>,
-  ask: NeoAsk,
+  destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<Result> {
@@ -135,10 +137,10 @@ async function admitNeoTodo(
   const covered = pack?.todos?.writerAdd && (await store.writerAddPacks()).includes(pack.id);
   if (!covered) {
     const { recordNeoTodo } = await import('./todo-operations.ts');
-    return recordNeoTodo(store, sessions, controls, ask, draft, packs);
+    return recordNeoTodo(store, sessions, controls, destination, draft, packs);
   }
   const receipt = await store.commitAdd({
-    askId: ask.id,
+    ...('ask' in destination ? { askId: destination.ask.id } : destination),
     todoId: crypto.randomUUID(),
     draft,
     now: Date.now(),
@@ -269,7 +271,7 @@ export function wireNeoTodoAdd(
     )
     .pipe(
       (draft: ResolvedNeoTodoDraft, ask: NeoAsk) =>
-        recordNeoTodoAdmission(store, sessions, controls, ask, draft, packs()),
+        recordNeoTodoAdmission(store, sessions, controls, { ask }, draft, packs()),
       ['outcome', 'ask'],
       'outcome'
     )

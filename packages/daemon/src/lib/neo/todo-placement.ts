@@ -21,7 +21,7 @@ export type NeoTodoPlacementFacts = {
   matterKeyMatchId?: string;
 };
 
-type PlacementRequest = {
+export type NeoTodoPlacementRequest = {
   sessionId: string;
   title: string;
   askId?: string;
@@ -33,12 +33,14 @@ type OpenMatter = Pick<
   NeoAsk,
   'sessionId' | 'originMessageId' | 'projectId' | 'topic' | 'title' | 'request'
 >;
-type Placement =
+export type NeoTodoPlacement =
   | { kind: 'join'; matterId: string; after: string[] }
   | { kind: 'open'; matter: OpenMatter; after: [] }
   | { kind: 'refuse'; reason: string };
 
-const refuse = (reason: string): Placement => ({ kind: 'refuse', reason });
+export const neoFollowUpOrigin = (after: readonly string[]) => `todo:${after.toSorted()[0]}`;
+
+const refuse = (reason: string): NeoTodoPlacement => ({ kind: 'refuse', reason });
 const notAuthorized = () =>
   refuse('not_authorized: the human has not agreed to this work. Use neo.matter.propose.');
 
@@ -83,12 +85,11 @@ function isLive(
   );
 }
 
-/** @public */
 export function planNeoTodoPlacement(
-  request: PlacementRequest,
+  request: NeoTodoPlacementRequest,
   facts: NeoTodoPlacementFacts,
   now: number
-): Placement {
+): NeoTodoPlacement {
   const { askId, sessionId, after = [] } = request;
   const invalid = neoTodoAfterRefusal(facts.todos, null, after);
   if (invalid) return refuse(invalid);
@@ -109,7 +110,7 @@ export function planNeoTodoPlacement(
   if (prerequisites.some((todo) => !matters.has(todo.askId))) return notAuthorized();
 
   const matterTodos = (id: string) => facts.todos.filter((todo) => todo.askId === id);
-  const join = (entry: MatterFacts): Placement => {
+  const join = (entry: MatterFacts): NeoTodoPlacement => {
     const matterId = entry.ask.id;
     if (!agreed(entry, matterTodos(matterId))) return notAuthorized();
     const open = requireNeoTodoAddAsk(entry.ask, askId !== undefined);
@@ -158,7 +159,7 @@ export function planNeoTodoPlacement(
   )
     return notAuthorized();
 
-  const originMessageId = `todo:${after.toSorted()[0]}`;
+  const originMessageId = neoFollowUpOrigin(after);
   const origin = facts.matters.find(
     ({ ask }) => ask.sessionId === sessionId && ask.originMessageId === originMessageId
   );
