@@ -138,6 +138,9 @@ const putVoiceRecord = vi.hoisted(() => vi.fn(async () => true));
 const deleteVoiceRecord = vi.hoisted(() => vi.fn(async () => true));
 const listVoiceRecords = vi.hoisted(() => vi.fn(async () => []));
 vi.mock('../../lib/voice/voice-audio-store.ts', () => ({
+  appendVoiceCaptureBlock: async () => true,
+  deleteVoiceCapture: async () => true,
+  listVoiceCaptureBlocks: async () => [],
   putVoiceRecord,
   deleteVoiceRecord,
   listVoiceRecords,

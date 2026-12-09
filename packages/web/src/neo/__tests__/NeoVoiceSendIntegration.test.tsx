@@ -114,6 +114,9 @@ const store = vi.hoisted(() => ({
   puts: [] as Array<Record<string, unknown>>,
 }));
 vi.mock('../../lib/voice/voice-audio-store.ts', () => ({
+  appendVoiceCaptureBlock: async () => true,
+  deleteVoiceCapture: async () => true,
+  listVoiceCaptureBlocks: async () => [],
   listVoiceRecords: async () => [...store.records.values()].map((r) => ({ ...r })),
   getVoiceRecord: async (id: string) => store.records.get(id) ?? null,
   putVoiceRecord: async (entry: Record<string, unknown>) => {

@@ -47,6 +47,7 @@ import { VOICE_MAX_AUDIO_BYTES } from '@hyperneo/shared';
 import { voiceRecorderStore, isVoiceRecordingSupported } from '../voice-recorder-store.ts';
 
 import * as wav from '../../wav.ts';
+import * as audioStore from '../voice-audio-store.ts';
 vi.spyOn(wav, 'downsampleChunks');
 vi.spyOn(wav, 'encodeWav');
 
@@ -114,6 +115,36 @@ describe('voiceRecorderStore', () => {
     expect(voiceRecorderStore.durationLimitHit.value).toBe(true);
     const recording = await voiceRecorderStore.stop();
     expect(recording.hitDurationLimit).toBe(false);
+  });
+
+  it('logs each quarter second as a 16 kHz block and drops the log on stop', async () => {
+    const append = vi.spyOn(audioStore, 'appendVoiceCaptureBlock').mockResolvedValue(true);
+    const drop = vi.spyOn(audioStore, 'deleteVoiceCapture').mockResolvedValue(true);
+    await voiceRecorderStore.start('owner-a', 'neo:s1');
+    const captureId = voiceRecorderStore.liveCaptureId();
+    workletNode.onaudioprocess({
+      inputBuffer: { getChannelData: () => new Float32Array(30_000).fill(0.5) },
+    });
+    expect(append.mock.calls.map(([block]) => [block.seq, block.pcm.byteLength])).toEqual([
+      [1, 20_000],
+    ]);
+    expect(append.mock.calls[0][0]).toMatchObject({ captureId, sessionId: 'neo:s1' });
+    expect(drop).not.toHaveBeenCalled();
+
+    workletNode.onaudioprocess({
+      inputBuffer: { getChannelData: () => new Float32Array(3_000).fill(0.5) },
+    });
+    expect(append).toHaveBeenCalledOnce();
+
+    const recording = await voiceRecorderStore.stop();
+
+    expect(append.mock.calls.map(([block]) => [block.seq, block.pcm.byteLength])).toEqual([
+      [1, 20_000],
+      [2, 2_000],
+    ]);
+    expect(drop).toHaveBeenCalledWith(captureId);
+    expect(voiceRecorderStore.liveCaptureId()).toBeNull();
+    expect(atob(recording.audioBase64).length).toBe(44 + 22_000);
   });
 
   it('reports secure-context support from the environment', () => {
