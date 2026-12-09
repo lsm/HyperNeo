@@ -1,16 +1,5 @@
-**Neo marks any live todo done, and what waited for it starts.**
-Run `.claude/skills/verify/with-run.sh bash -c '.claude/skills/verify/todo-done-without-gate.sh "$RUN" 9367'`
-(set `VERIFY_MOCK_PORT` when 8000 is busy). The script starts an isolated daemon,
-stops it, seeds a never-started todo whose check cannot pass, a card asked about
-that todo and a second todo that waits for it, and starts the daemon again.
+# Closing a todo requires its outcome
 
-End state, printed by the script:
-
-- Before: the waiting todo is unstarted.
-- `neo.todo.done` with no reason returns the todo as `done`; it never started.
-- The card asked about it is `retired`.
-- The waiting todo starts. It then fails with `invalid_place`, because the
-  fixture has no worker folder; the journey proves admission, not a worker run.
-
-The script exits non-zero when `neo.todo.done` is refused, the card stays open or
-the waiting todo does not start.
+Run the [unmet outcome check journey](todo-done-unmet-check.md). It drives
+`neo.todo.done` through Neo's MCP door and asserts that an unverified claim
+leaves the todo unchanged.

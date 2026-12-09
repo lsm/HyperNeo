@@ -28,6 +28,7 @@ import {
   readNeoTodoCompletion,
   readNeoTodoDraftCheck,
   requireNeoTodoCheckUnmet,
+  requireNeoTodoMayFinish,
 } from './todo-completion.ts';
 import {
   NeoTodoDoneInput,
@@ -182,11 +183,22 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
     )
     .pipe(
       (plan: Plan, input: Input) =>
-        plan.patch.state === 'done' && input.kind !== 'done'
+        plan.patch.state === 'done' && (input.kind !== 'done' || plan.todo.check)
           ? readNeoTodoCompletion(deps.packs(), plan.todo)
           : null,
       ['outcome', 'input'],
       'completion'
+    )
+    .pipe(
+      (plan: Plan, input: Input, completion: NeoTodoCheckResult | null) => {
+        if (input.kind !== 'done' || !plan.todo.check) return { value: plan };
+        const checked = requireNeoTodoMayFinish(plan, completion);
+        if ('reason' in checked) return checked;
+        const reason = checked.value.patch.blockedReason;
+        return reason ? { reason: { ok: false as const, reason } } : { value: checked.value };
+      },
+      ['outcome', 'input', 'completion'],
+      'result:outcome'
     )
     .pipe(
       async (plan: Plan, input: Input) => {

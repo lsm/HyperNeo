@@ -287,9 +287,8 @@ describe('Writer-backed todo operation activation', () => {
 
   test('done overrides a doer that has not answered', async () => {
     new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
-    checkDone = false;
     expect(
-      await call('neo.todo.done', { todoId: 'first', reason: 'No longer needed' })
+      await call('neo.todo.done', { todoId: 'first', reason: 'Verified merged' })
     ).toMatchObject({ ok: true, todo: { state: 'done' } });
     expect(askedDoers).toEqual([]);
   });
@@ -550,15 +549,33 @@ describe('Writer-backed todo operation activation', () => {
     expect(store.getTodo('peer')?.state).toBe('doing');
   });
 
-  test('done marks a never-started todo with an unmet check done, with no reason, and its dependent starts', async () => {
-    checkDone = false;
-    const result = await call('neo.todo.done', { todoId: 'first' });
-    expect(result).toMatchObject({
-      ok: true,
-      todo: { id: 'first', state: 'done', startedAt: null, evidence: null, blockedBy: null },
+  test('done closes a checkless tracked todo', async () => {
+    const todo = store.updateTodo(
+      store.getTodo('first')!,
+      { check: null, state: 'doing', startedAt: 2 },
+      2
+    );
+    new NeoTodoSessionRepository(db).create(todo.id, {
+      verb: 'adopt',
+      ref: { adapter: 'hyperneo', id: 'tracked-session' },
     });
-    expect(order).toEqual(['stop', 'commit', 'announce', 'start:peer']);
-    expect(store.getTodo('peer')?.state).toBe('doing');
+    expect(
+      await call('neo.todo.done', { todoId: todo.id, reason: 'The session reported its result' })
+    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+  });
+
+  test('done refuses an unmet check and leaves the todo and successor unchanged', async () => {
+    checkDone = false;
+    const before = store.getTodo('first');
+    expect(
+      await call('neo.todo.done', { todoId: 'first', reason: 'A local note says it merged' })
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/^check_unmet:/),
+    });
+    expect(store.getTodo('first')).toEqual(before);
+    expect(order).toEqual([]);
+    expect(store.getTodo('peer')?.state).toBe('todo');
   });
 
   test('done refuses an unanswered linked card and succeeds after its answer', async () => {
@@ -590,6 +607,7 @@ describe('Writer-backed todo operation activation', () => {
     expect(store.getQuestion('shared')?.state).toBe('open');
     expect(order).toEqual([]);
     store.answerQuestion(store.getQuestion('own')!, ['Continue'], 'button', 4);
+    checkDone = true;
     expect(
       await call('neo.todo.done', { todoId: 'first', reason: 'No longer needed' })
     ).toMatchObject({

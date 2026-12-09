@@ -9,8 +9,9 @@ bash .claude/skills/verify/proof-run.sh \
   /absolute/fresh/evidence-directory .claude/skills/verify/todo-done-unmet-check.ts verify
 ```
 
-Through the agent MCP door, Neo closes a started coding PR todo whose PR check has
-not passed, then ticks it done with `neo.todo.edit`; both leave it `blocked` by
+Through the agent MCP door, `neo.todo.done` refuses a started coding PR todo
+whose PR check has not passed, leaving it unchanged. Ticking it done with
+`neo.todo.edit` leaves it `blocked` by
 `check` with a `check_unmet:` reason and no finish time. A core evidence todo pointing at a wrong path is closed the
 same way. A real todo-runner sweep keeps both blocked, and the public ask read
 shows `Waiting for its result` rather than `check_unmet`, before and after
@@ -25,5 +26,8 @@ a reason also refuses done; neo.todo.remove cannot amend that terminal row.
 The refusal's explicit dropped option succeeds. Both asks remain dropped across
 restart, their rows stay removed and neither counts as done. No reason is invented
 for the legacy row.
+Adding the same title and check again reports the number and IDs of matching
+removed todos. Each removed row keeps its reason.
+
 Evidence is `observed.json` and `proof.log`. The wrapper removes synthetic
 daemon data after preserving evidence.

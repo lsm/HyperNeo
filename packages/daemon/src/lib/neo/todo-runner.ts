@@ -1490,7 +1490,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           .find((pack) => pack.id === condition.pack)
           ?.todos?.wait?.read(condition, id)
       : !wait.probe && due && { merged: true as const };
-    if (!result || (!result.merged && wait.failed)) return;
+    if (!result || result === 'pending' || (!result.merged && wait.failed)) return;
     const receipt = await deps.write(neoTodoMutations, {
       input: {
         kind: 'edit',

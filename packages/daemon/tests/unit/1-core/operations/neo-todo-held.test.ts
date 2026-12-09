@@ -168,13 +168,14 @@ describe('a held todo', () => {
     const merged = 'https://github.com/example/demo/pull/1';
     const second = 'https://github.com/example/demo/pull/2';
     let missing = true;
+    let secondState: 'OPEN' | 'MERGED' = 'OPEN';
     const w = (current = world(async (urls) =>
       urls
         .filter((url) => url === merged || (!missing && url === second))
         .flatMap((url) => [
           {
             url: url.replace('example/demo', 'Example/Demo'),
-            state: 'MERGED',
+            state: url === merged ? 'MERGED' : secondState,
             checks: 'none',
             review: 'none',
           },
@@ -183,6 +184,17 @@ describe('a held todo', () => {
     ));
     const id = w.add('conditional');
     expect(await w.hold(id, [merged, second])).toMatchObject({
+      kind: 'failed',
+      code: 'execution_failed',
+      message: expect.stringMatching(/Could not verify the wait condition/),
+    });
+    expect(w.todo(id).state).toBe('todo');
+    expect(await w.hold(id, [merged])).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringMatching(/^wait_already_met:/) },
+    });
+    missing = false;
+    expect(await w.hold(id, [merged, second])).toMatchObject({
       kind: 'completed',
       value: { ok: true, todo: { blockedBy: 'waiting' } },
     });
@@ -190,10 +202,16 @@ describe('a held todo', () => {
       w.runner.refresh((_message, error) => {
         throw error;
       });
+    expect(await w.hold(id, [merged, second])).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringMatching(/^wait_repeated:/) },
+    });
+    missing = true;
     await refresh();
     expect(w.todo(id).blockedBy).toBe('waiting');
     expect(w.events).toEqual([]);
     missing = false;
+    secondState = 'MERGED';
     await refresh();
     await refresh();
     expect(w.started).toEqual([id]);

@@ -821,7 +821,7 @@ export function createCodingTodoPack(
               merged: true,
               ...(condition.kind === 'checks_passing' ? { event: 'checks passed' } : {}),
             }
-          : null;
+          : 'pending';
       },
     },
     judge: (todo, facts) => {

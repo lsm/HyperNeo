@@ -22,7 +22,8 @@ export function requireNeoTodoMayFinish<T extends { todo: NeoTodo; patch?: NeoTo
   result: NeoTodoCheckResult | null
 ): Gate<T> {
   if (plan.patch?.state !== 'done') return { value: plan };
-  if (result?.done) return { value: { ...plan, patch: { ...plan.patch, reason: null } } };
+  if (result?.done && !result.failed)
+    return { value: { ...plan, patch: { ...plan.patch, reason: null } } };
   const check = plan.todo.check;
   return {
     value: {

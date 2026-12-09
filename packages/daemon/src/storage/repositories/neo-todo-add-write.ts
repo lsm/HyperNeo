@@ -15,6 +15,7 @@ import {
   type ResolvedNeoTodoDraft,
   neoTodoBindRefusal,
   neoTodoPlaceRefusal,
+  neoTodoReaddRecords,
   planNeoTodoDraft,
   recordNeoTodoTarget,
 } from '../../lib/neo/todo-operations.ts';
@@ -78,9 +79,11 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       if (misplaced) return { reason: { ok: false, reason: misplaced } };
       const peers = store.listTodos(ask.id);
       const accepted = planNeoTodoDraft(draft, policies, peers);
-      return 'reason' in accepted
-        ? accepted
-        : { value: { ask, repo, draft: accepted.value, dependsOn: [] } };
+      if ('reason' in accepted) return accepted;
+      const records = [...(accepted.value.records ?? []), ...neoTodoReaddRecords(draft, peers)];
+      return {
+        value: { ask, repo, draft: { ...accepted.value, records }, dependsOn: [] },
+      };
     },
     ['db', 'store', 'input'],
     'result:outcome'
@@ -140,7 +143,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         ok: true,
         todo,
         ...(draft.target && draft.target.verb !== 'bind' ? { start: todo.id } : {}),
-        ...(draft.records ? { records: draft.records } : {}),
+        ...(draft.records?.length ? { records: draft.records } : {}),
       };
     },
     ['db', 'store', 'input', 'outcome', 'changes'],

@@ -173,7 +173,14 @@ try {
       true
     );
 
+  pr(1, 'OPEN');
+  pr(2, 'OPEN');
   await waiting('unstarted', url(1));
+  const currentWait = await read('unstarted');
+  const repeated = await wait('unstarted', { reason: 'Still waiting', until: until(url(1)) });
+  assert.match(repeated.reason ?? '', /^wait_repeated:/);
+  assert.deepEqual(await read('unstarted'), currentWait);
+  evidence.repeated = repeated;
   pr(9, 'OPEN');
   const started = add('started', until(url(9)));
   const ref = { adapter: 'hyperneo', id: 'synthetic-worker' };
@@ -215,12 +222,45 @@ try {
   assert(digests.some((text) => text.includes(url(2)) && text.includes('continue')));
   evidence.release = { calls: [...calls], digests };
 
-  await waiting('merge-missing', url(1), url(3));
+  add('missing');
+  add('already-merged');
+  add('already-closed');
   pr(4, 'CLOSED');
+  await assert.rejects(
+    wait('missing', { until: until(url(1), url(3)) }),
+    /Could not verify the wait condition/
+  );
+  const alreadyMerged = await wait('already-merged', { until: until(url(1)) });
+  const alreadyClosed = await wait('already-closed', { until: until(url(4)) });
+  assert.match(alreadyMerged.reason ?? '', /^wait_already_met:/);
+  assert.match(alreadyClosed.reason ?? '', /^wait_unavailable:/);
+  for (const id of ['missing', 'already-merged', 'already-closed'])
+    assert.equal((await read(id)).state, 'todo', id);
+  evidence.refused = { alreadyMerged, alreadyClosed };
+
+  add('temporarily-unavailable');
+  pending = async () => null;
+  await assert.rejects(
+    wait('temporarily-unavailable', { until: until(url(11)) }),
+    /Could not verify the wait condition/
+  );
+  assert.equal((await read('temporarily-unavailable')).state, 'todo');
+  pending = undefined;
+  pr(11, 'OPEN');
+  assert.equal((await wait('temporarily-unavailable', { until: until(url(11)) })).ok, true);
+  assert.equal((await read('temporarily-unavailable')).blockedBy, 'waiting');
+  evidence.retriedAfterReadFailure = true;
+
+  pr(3, 'OPEN');
+  pr(4, 'OPEN');
+  pr(5, 'OPEN');
+  await waiting('merge-missing', url(1), url(3));
   await waiting('closed-missing', url(4), url(3));
   add('closed', null, null);
   assert.equal((await wait('closed', { until: until(url(4)) })).ok, true);
   await waiting('unrelated', url(5));
+  rows.delete(url(3));
+  pr(4, 'CLOSED');
   const reporter = { adapter: 'hyperneo', id: 'synthetic-reporter' };
   todoSessions.create('unrelated', { verb: 'adopt', ref: reporter, boundAt: at - 1 });
   todoSessions.recordRef('unrelated', reporter, at - 1);
@@ -274,6 +314,7 @@ try {
   assert.match(closed()[1], /Todo "Edited closed" \(closed\): its wait condition failed/);
   evidence.failed = closed();
 
+  pr(6, 'OPEN');
   await waiting('read-failed', url(6));
   const beforeFailure = await read('read-failed');
   pending = async () => null;
@@ -281,6 +322,8 @@ try {
   assert.deepEqual(await read('read-failed'), beforeFailure);
   pending = undefined;
 
+  pr(7, 'OPEN');
+  pr(8, 'OPEN');
   await waiting('race', url(7));
   pr(7, 'MERGED');
   const began = Promise.withResolvers<void>();

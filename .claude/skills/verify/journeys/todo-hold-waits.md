@@ -20,7 +20,10 @@ after the next sweep. Each end adds one digest. Missing and unreadable PR
 results leave the wait in place. A merged PR outside the wait cannot end it,
 and a todo's own check can still finish it. A pending read cannot end a
 replacement wait. The operation refuses a wait with no end, invalid conditions
-and invalid review times.
+and invalid review times. An identical wait is refused without resetting its
+clock. Closed or already-merged PRs refuse new waits. An unconfirmed PR read returns
+an operation error without changing the todo. Retrying after a successful read
+of an open PR records the wait.
 
 A closed PR is recorded on the failed wait. Neo's waiting list includes the
 failed wait even when the todo has never been approved. A title edit appears
