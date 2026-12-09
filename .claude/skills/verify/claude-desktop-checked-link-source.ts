@@ -41,7 +41,14 @@ const peer = Bun.serve({
       const isEnsure = call.data.name === 'work.remoteControl';
       if (isEnsure) {
         requests.push(call.data.input.ref);
-        if (requests.length === 3) rechecked.resolve();
+        if (requests.length === 3 || requests.length === 4) {
+          socket.send(JSON.stringify({
+            ...call, id: crypto.randomUUID(), requestId: call.id, type: 'RSP',
+            error: 'Synthetic owner transport error',
+          }));
+          return;
+        }
+        if (requests.length === 5) rechecked.resolve();
       }
       const value = isEnsure
         ? connected
@@ -100,11 +107,20 @@ try {
   assert.equal(second?.link, null);
   assert.equal(second.remoteControl, 'connecting');
   assert.deepEqual(requests, [local, local]);
-  const watchdog = setTimeout(() => rechecked.reject(new Error('Retry did not run')), 70_000);
+  const unavailable = await call<{ ok: boolean; reason: string; detail: string }>(
+    'neo.session.follow', { session: worker }
+  );
+  observed.unavailable = unavailable;
+  assert.deepEqual(unavailable, {
+    ok: false,
+    reason: 'session_unavailable',
+    detail: 'Could not reach the daemon that owns this session.',
+  });
+  const watchdog = setTimeout(() => rechecked.reject(new Error('Retry ended after a transient failure')), 195_000);
   try {
     connected = true;
     await rechecked.promise;
-    assert.deepEqual(requests, [local, local, local]);
+    assert.deepEqual(requests, [local, local, local, local, local]);
     const after = await source(false);
     observed.recovered = after;
     assert.equal(after?.link, null);
@@ -112,7 +128,7 @@ try {
   } finally {
     clearTimeout(watchdog);
   }
-  console.log('Checked Desktop sources: 2 URL-free reads, 2 routed follows, and 1 automatic retry for the open attached card.');
+  console.log('Attached Desktop link: 3 routed follows, 2 automatic retries, and recovery after a transient owner failure.');
 } finally {
   await remoteDaemons.detach(worker.daemon);
   peer.stop(true);

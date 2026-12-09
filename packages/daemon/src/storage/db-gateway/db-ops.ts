@@ -1,3 +1,4 @@
+import { hyperneoAdapterReads } from '../repositories/hyperneo-adapter-reads.ts';
 import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
@@ -100,6 +101,11 @@ import {
 } from '../repositories/neo-todo-session-repository.ts';
 import { codingTodoPrReads } from '../../lib/neo/packs/coding/todo-prs.ts';
 import { neoTodoReads, neoTodoWrites } from '../repositories/neo-ask-todo-repository.ts';
+import {
+  neoAnswerDeliveryReads,
+  neoProjectAliasReads,
+  neoWakeReads,
+} from '../repositories/neo-refresh-reads.ts';
 import {
   sdkPendingRemoval,
   sdkPromptEnsure,
@@ -439,6 +445,10 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     recordWorkTurns,
     readWorkTurnCursor,
     readCatchUpWorkers,
+    hyperneoAdapterReads,
+    neoAnswerDeliveryReads,
+    neoProjectAliasReads,
+    neoWakeReads,
     todoAccountReads,
     jobEnqueueWrites,
     enqueueMailboxAdmission,

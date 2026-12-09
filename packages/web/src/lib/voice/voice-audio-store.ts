@@ -26,10 +26,11 @@ export interface VoiceRecordEntry {
 }
 
 const DB_NAME = 'hyperneo-voice-audio';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'records';
+const CAPTURE_STORE = 'captures';
 const MAX_AUDIO_RECORDS = 5;
-const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const VOICE_RECORD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const mirror = new Map<string, VoiceRecordEntry>();
 const tombstones = new Set<string>();
@@ -54,6 +55,9 @@ function openDatabase(): Promise<IDBDatabase | null> {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains(CAPTURE_STORE)) {
+          db.createObjectStore(CAPTURE_STORE, { keyPath: ['captureId', 'seq'] });
         }
       };
       request.onsuccess = () => {
@@ -86,7 +90,8 @@ function openDatabase(): Promise<IDBDatabase | null> {
 
 function runTx<T>(
   mode: IDBTransactionMode,
-  op: (store: IDBObjectStore) => IDBRequest<T> | null
+  op: (store: IDBObjectStore) => IDBRequest<T> | null,
+  storeName = STORE_NAME
 ): Promise<boolean> {
   return openDatabase().then(
     (db) =>
@@ -97,8 +102,8 @@ function runTx<T>(
         }
         let tx: IDBTransaction;
         try {
-          tx = db.transaction(STORE_NAME, mode);
-          op(tx.objectStore(STORE_NAME));
+          tx = db.transaction(storeName, mode);
+          op(tx.objectStore(storeName));
         } catch {
           resolve(false);
           return;
@@ -110,15 +115,22 @@ function runTx<T>(
   );
 }
 
-function readStore<T>(read: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+function readStore<T>(
+  read: (store: IDBObjectStore) => IDBRequest<T>,
+  storeName = STORE_NAME
+): Promise<T | undefined> {
   const container = { value: undefined as T | undefined };
-  return runTx('readonly', (store) => {
-    const request = read(store);
-    request.onsuccess = () => {
-      container.value = request.result;
-    };
-    return request;
-  }).then(() => container.value);
+  return runTx(
+    'readonly',
+    (store) => {
+      const request = read(store);
+      request.onsuccess = () => {
+        container.value = request.result;
+      };
+      return request;
+    },
+    storeName
+  ).then(() => container.value);
 }
 
 function isVoiceRecordEntry(value: unknown): value is VoiceRecordEntry {
@@ -157,7 +169,7 @@ function heldVoiceRecord(entry: VoiceRecordEntry): boolean {
 }
 
 function keepVoiceRecord(entry: VoiceRecordEntry, now = Date.now()): boolean {
-  return heldVoiceRecord(entry) || now - entry.createdAt < MAX_AGE_MS;
+  return heldVoiceRecord(entry) || now - entry.createdAt < VOICE_RECORD_MAX_AGE_MS;
 }
 
 function planDoom(rows: unknown[]): DoomPlan {
@@ -295,6 +307,30 @@ export function pruneVoiceRecords(): Promise<void> {
     }
     for (const persisted of plan.pending) mirror.delete(persisted.id);
   });
+}
+
+export interface VoiceCaptureBlock {
+  captureId: string;
+  seq: number;
+  sessionId: string;
+  writtenAt: number;
+  pcm: Uint8Array;
+}
+
+export function appendVoiceCaptureBlock(block: VoiceCaptureBlock): Promise<boolean> {
+  return runTx('readwrite', (store) => store.put(block), CAPTURE_STORE);
+}
+
+export async function listVoiceCaptureBlocks(): Promise<VoiceCaptureBlock[]> {
+  return (await readStore((store) => store.getAll(), CAPTURE_STORE)) ?? [];
+}
+
+export function deleteVoiceCapture(captureId: string): Promise<boolean> {
+  return runTx(
+    'readwrite',
+    (store) => store.delete(IDBKeyRange.bound([captureId, 0], [captureId, Infinity])),
+    CAPTURE_STORE
+  );
 }
 
 export function resetVoiceAudioStore(): void {

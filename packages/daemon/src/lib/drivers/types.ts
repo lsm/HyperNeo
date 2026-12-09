@@ -99,6 +99,7 @@ export const WorkSummarySchema = z.object({
     .optional(),
   remoteLink: z.string().optional(),
   remoteControl: WorkRemoteControlStateSchema.optional(),
+  remoteControlDetail: z.string().optional(),
   score: z.number().optional(),
   hits: z.number().int().nonnegative().optional(),
   lastHitAt: z.number().optional(),

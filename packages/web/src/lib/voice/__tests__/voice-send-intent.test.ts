@@ -30,6 +30,9 @@ vi.mock('../../connection-manager', () => ({
 const store = vi.hoisted(() => ({ records: [] as Array<Record<string, unknown>> }));
 
 vi.mock('../voice-audio-store.ts', () => ({
+  appendVoiceCaptureBlock: async () => true,
+  deleteVoiceCapture: async () => true,
+  listVoiceCaptureBlocks: async () => [],
   listVoiceRecords: async () => store.records.map((r) => ({ ...r })),
   getVoiceRecord: async (id: string) => store.records.find((r) => r.id === id) ?? null,
   deleteVoiceRecord: async (id: string) => {

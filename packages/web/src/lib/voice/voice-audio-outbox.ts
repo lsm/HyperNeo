@@ -7,12 +7,17 @@ import { connectionState } from '../state';
 import { invokeOperation } from '../operations.ts';
 import { t } from '../i18n/index.ts';
 import {
+  deleteVoiceCapture,
   deleteVoiceRecord,
   getVoiceRecord,
+  listVoiceCaptureBlocks,
   listVoiceRecords,
   putVoiceRecord,
+  type VoiceCaptureBlock,
+  VOICE_RECORD_MAX_AGE_MS,
   type VoiceRecordEntry,
 } from './voice-audio-store.ts';
+import { bytesToBase64, wavFromPcm16 } from '../wav.ts';
 import { type VoiceRecording, voiceRecorderStore } from './voice-recorder-store.ts';
 import { runVoiceSubmit, VOICE_SUBMIT_SILENCE_PEAK_LEVEL } from './voice-submit-pipeline.ts';
 import {
@@ -315,6 +320,75 @@ export async function finalizeUnmountedRecording(
   } catch {}
 }
 
+export const VOICE_CAPTURE_ABANDONED_MS = 30_000;
+
+export interface VoiceCaptureRecovery {
+  entries: VoiceRecordEntry[];
+  captureIds: string[];
+}
+
+export function planVoiceCaptureRecovery(
+  blocks: VoiceCaptureBlock[],
+  liveCaptureId: string | null,
+  now: number
+): VoiceCaptureRecovery {
+  const captures = new Map<string, VoiceCaptureBlock[]>();
+  for (const block of blocks) {
+    if (block.captureId === liveCaptureId) continue;
+    captures.set(block.captureId, [...(captures.get(block.captureId) ?? []), block]);
+  }
+  const recovery: VoiceCaptureRecovery = { entries: [], captureIds: [] };
+  for (const [captureId, parts] of captures) {
+    if (parts.some((part) => now - part.writtenAt < VOICE_CAPTURE_ABANDONED_MS)) continue;
+    recovery.captureIds.push(captureId);
+    const ordered = parts.toSorted((a, b) => a.seq - b.seq);
+    if (now - ordered[0].writtenAt >= VOICE_RECORD_MAX_AGE_MS) continue;
+    const pcm = new Uint8Array(ordered.reduce((total, part) => total + part.pcm.byteLength, 0));
+    let offset = 0;
+    let peak = 0;
+    for (const part of ordered) {
+      pcm.set(part.pcm, offset);
+      offset += part.pcm.byteLength;
+    }
+    const view = new DataView(pcm.buffer);
+    for (let index = 0; index + 1 < pcm.byteLength; index += 2)
+      peak = Math.max(peak, Math.abs(view.getInt16(index, true)) / 0x8000);
+    if (peak < VOICE_SUBMIT_SILENCE_PEAK_LEVEL) continue;
+    recovery.entries.push({
+      id: captureId,
+      sessionId: ordered[0].sessionId,
+      audioBase64: bytesToBase64(wavFromPcm16(16_000, pcm)),
+      mimeType: 'audio/wav',
+      peakLevel: peak,
+      createdAt: ordered[0].writtenAt,
+      intent: 'draft',
+    });
+  }
+  return recovery;
+}
+
+export const recoverAbandonedVoiceCaptures = (
+  superpipe({})('voice.recover-abandoned-captures') as PipelineAPI
+)
+  .input(['liveCaptureId', 'now'])
+  .pipe(listVoiceCaptureBlocks, undefined, 'blocks')
+  .pipe(planVoiceCaptureRecovery, ['blocks', 'liveCaptureId', 'now'], 'recovery')
+  .pipe(
+    async (recovery: VoiceCaptureRecovery) => {
+      let recovered = 0;
+      for (const captureId of recovery.captureIds) {
+        const entry = recovery.entries.find((candidate) => candidate.id === captureId);
+        if (entry && !(await putVoiceRecord(entry))) continue;
+        if (entry) recovered++;
+        await deleteVoiceCapture(captureId);
+      }
+      return recovered;
+    },
+    'recovery',
+    'recovered'
+  )
+  .endAsync('recovered') as (liveCaptureId: string | null, now: number) => Promise<number>;
+
 let flushInProgress = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryDelayMs = RETRY_DELAY_MS;
@@ -455,7 +529,11 @@ let cleanupAutoFlush: (() => void) | null = null;
 
 export function startVoiceAudioOutboxFlush(): void {
   if (cleanupAutoFlush) return;
-  void refreshPendingVoiceAudio();
+  void recoverAbandonedVoiceCaptures(voiceRecorderStore.liveCaptureId(), Date.now())
+    .then((recovered) => {
+      if (recovered > 0) void flushPendingVoiceAudio();
+    })
+    .finally(refreshPendingVoiceAudio);
   cleanupAutoFlush = effect(() => {
     if (connectionState.value === 'connected') {
       setTimeout(() => void flushPendingVoiceAudio(), FLUSH_DELAY_MS);

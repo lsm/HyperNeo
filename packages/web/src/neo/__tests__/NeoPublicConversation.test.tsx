@@ -377,6 +377,59 @@ describe('publication session Open', () => {
       openTab.mockRestore();
     }
   });
+  it.each([
+    ['on', undefined],
+    ['refused', 'Claude Desktop has no free slot for this session.'],
+  ] as const)('refreshes the approval message when recovery reports %s', async (state, detail) => {
+    const ref = { adapter: 'claude-desktop', id: 'session' };
+    const source = {
+      ...ref,
+      name: 'Named worker',
+      label: 'Named worker',
+      provider: 'Claude',
+      link: null,
+    };
+    const approval = 'Claude Desktop is waiting for archive approval.';
+    let refreshed = false;
+    let linkChanged: (value: typeof ref) => void = () => {};
+    const onEvent = (_name: string, listener: typeof linkChanged) => {
+      linkChanged = listener;
+      return () => {};
+    };
+    const request = async (_method: string, { name }: { name: string }) =>
+      name === 'neo.session.follow'
+        ? { ok: false, reason: 'session_unavailable', detail: approval }
+        : refreshed
+          ? { ...source, remoteControl: state, remoteControlDetail: detail }
+          : source;
+    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request,
+      onEvent,
+      onConnection: () => () => {},
+    } as never);
+    const tab = { close: vi.fn() };
+    const openTab = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    try {
+      render(
+        <NeoPublicConversation
+          conversation={conversation(
+            [],
+            [publication({ session: 'claude-desktop:session', links: [] })]
+          )}
+          onOpenSession={vi.fn()}
+        />
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Open session: Named worker' }));
+      await screen.findByText(approval);
+      refreshed = true;
+      linkChanged(ref);
+      await waitFor(() => expect(screen.queryByText(approval)).toBeNull());
+      if (detail) await screen.findByText(detail);
+    } finally {
+      read.mockRestore();
+      openTab.mockRestore();
+    }
+  });
   it('does not infer a session from origins or work links', () => {
     const read = vi.spyOn(connectionManager, 'getHub');
     try {

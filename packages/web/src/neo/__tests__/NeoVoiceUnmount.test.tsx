@@ -35,6 +35,8 @@ rec.cancel.mockImplementation(async () => {
 vi.mock('../../lib/voice/voice-recorder-store.ts', () => ({
   isVoiceRecordingSupported: () => true,
   voiceRecorderStore: {
+    onBlocks: () => true,
+    offBlocks: () => {},
     isRecording: {
       get value() {
         return rec.isRecording;
@@ -77,6 +79,9 @@ vi.mock('../../lib/voice/voice-recorder-store.ts', () => ({
 
 const records = vi.hoisted(() => ({ map: new Map<string, Record<string, unknown>>() }));
 vi.mock('../../lib/voice/voice-audio-store.ts', () => ({
+  appendVoiceCaptureBlock: async () => true,
+  deleteVoiceCapture: async () => true,
+  listVoiceCaptureBlocks: async () => [],
   listVoiceRecords: async () => [...records.map.values()].map((r) => ({ ...r })),
   getVoiceRecord: async (id: string) => records.map.get(id) ?? null,
   putVoiceRecord: async (entry: Record<string, unknown>) => {

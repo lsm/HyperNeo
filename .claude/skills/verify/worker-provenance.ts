@@ -22,6 +22,7 @@ import { desktopHelperTitle } from '../../../packages/daemon/src/lib/drivers/cla
 import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { Result, WorkDelivery, WorkDetail, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 
@@ -69,10 +70,11 @@ const scope = join(run, 'home/Library/Application Support/Claude/claude-code-ses
       CREATE TABLE project_roots (project_id TEXT, path TEXT);`);
     native.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(codexRef.id, 'Synthetic Codex', '', '', join(run, 'workspace'), 'desktop', 0, Date.now(), rollout);
     native.close();
-const app = await createDaemonApp({ config: getConfig({ port, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
+const checkPlan = process.argv.includes('plan-check');
+const app = await createDaemonApp({ config: getConfig({ port, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), ...(checkPlan ? { workspaceRoot: join(run, 'workspace') } : {}) }), verbose: false });
 assert.notEqual(app.server.port, 8399);
 let ws: WebSocket | undefined;
-try {
+proof: try {
   await app.spaceRuntimeService.ready();
   ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`, {
     headers: { authorization: `Bearer ${readLocalCredential(join(run, 'data/local-rpc.credential'))}` },
@@ -94,7 +96,7 @@ try {
     ws!.addEventListener('message', receive);
     ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
-  const caller = 'synthetic-delivery-origin';
+  const caller = checkPlan ? 'neo:00000000-0000-4000-8000-000000000537' : 'synthetic-delivery-origin';
   await app.db.createSession({ id: caller, title: caller, workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   const initialFrames: Array<{ uuid: string; message: { content: string } }> = [];
   const heldReceipts: Array<{ orig_msg_id: string; status: string }> = [];
@@ -120,7 +122,27 @@ try {
   chmodSync(initialSocket, 0o600);
   let started: Result<WorkStarted>;
   try {
-    started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from: `session:${caller}`, place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic delivery project' }, title: 'TEST Desktop delivery worker', model: 'claude-opus-5-5', effort: 'medium', message: 'Initial delivery marker', provenance: true });
+    const input = { adapter: 'claude-desktop', from: `session:${caller}`, place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic delivery project' }, title: 'TEST Desktop delivery worker', model: 'claude-opus-5-5', effort: 'medium', message: 'Initial delivery marker', provenance: true };
+    const db = app.db.getDatabase();
+    const store = new NeoAskTodoRepository(db);
+    const asNeo = async (name: string, args: unknown) => {
+      const result = await invokeOperation(app.sessionManager.getOperationRegistry(), name, args, {
+        source: 'internal', role: 'neo', sessionId: caller,
+      });
+      assert(result.kind === 'completed', JSON.stringify(result));
+      return result.value;
+    };
+    if (checkPlan) {
+      await app.jobProcessor.stop();
+      new NeoRepository(db).reserveBinding({ sessionId: caller, kind: 'neo', projectId: null });
+      store.openMatter({ id: 'ask', projectId: null, sessionId: caller, originMessageId: null, title: 'Cache expiry', request: 'Plan cache expiry', createdAt: 1 });
+      store.addTodo('plan', 'ask', { title: 'Plan cache expiry', doneWhen: 'Covers expiry', check: null, instruction: 'Design cache expiry', named: null }, 1);
+      db.prepare("UPDATE neo_todos SET plan=1, approved_at=1 WHERE id='plan'").run();
+      store.addTodo('step', 'ask', { title: 'Add expiry', doneWhen: 'Cache entries expire', check: null, instruction: 'Preserve cache keys', named: null, dependsOn: ['plan'] }, 1);
+    }
+    started = checkPlan
+      ? await asNeo('work.start', { ...input, todoId: 'plan', role: 'check' }) as Result<WorkStarted>
+      : await rpc<Result<WorkStarted>>('work.start', input);
     evidence.push({ initialDirectFrames: initialFrames, heldReceipts });
     assert(started.ok, JSON.stringify(started));
     assert.equal(heldReceipts.length, 0, 'Auto receiver must not hold the initial direct frame');
@@ -128,6 +150,38 @@ try {
     assert.equal(started.value.receipt?.inputId, initialFrames[0].uuid);
     assert(!events().some(e => e.kind === 'target-relay'), 'Initial task must not spawn a relay');
     assert(initialFrames[0].message.content.includes('Agent: claude-opus-5-5 (effort: medium) via Claude'));
+    if (checkPlan) {
+      const signoff = () => asNeo('neo.question.ask', {
+        askId: 'ask', kind: 'choice', todoId: 'plan', todos: ['step'],
+        signoff: true, text: 'Approve the cache expiry step?', options: ['Approve'],
+      });
+      const before = await signoff() as { reason?: string };
+      assert.match(before.reason ?? '', /^plan_check_missing/);
+      const command = initialFrames[0].message.content.match(/From Bash use hyperneo send (.+?) "verdict and evidence"/)?.[1];
+      assert(command, 'The first Desktop input must contain the generated check command');
+      const args = command
+        .replace('<neo>', caller)
+        .replace('pass|fail', 'pass')
+        .replace('<id,id,…>', 'step')
+        .split(' ');
+      const cli = Bun.spawn([process.execPath, 'packages/cli/main.ts', 'send', ...args, 'The step covers cache expiry.'], {
+        env: { ...process.env, HYPERNEO_SESSION_ID: caller, CLAUDE_CODE_SESSION_ID: started.value.ref.id.replace(/^local_/, '') },
+        stdout: 'pipe', stderr: 'pipe',
+      });
+      const [exit, stdout, stderr] = await Promise.all([cli.exited, new Response(cli.stdout).text(), new Response(cli.stderr).text()]);
+      const receipt = JSON.parse(stdout);
+      const recorded = store.getTodo('plan')?.planCheck;
+      const after = await signoff() as { ok?: boolean; question?: { id: string } };
+      evidence.push({ command, exit, receipt, stderr, recorded, signoffBefore: before, signoffAfter: after });
+      console.log(`First-input plan check: CLI exit ${exit}, ${JSON.stringify(receipt)}, recorded checks ${Number(!!recorded)}, sign-off opened ${!!after.question}`);
+      assert.equal(exit, 0, stderr || stdout);
+      assert.equal(receipt.kind, 'accepted');
+      assert(recorded && 'stepIds' in recorded);
+      assert.equal(recorded.session, `claude-desktop:${started.value.ref.id}`);
+      assert.deepEqual(recorded.stepIds, ['step']);
+      assert(after.ok && after.question, JSON.stringify(after));
+      break proof;
+    }
     evidence.push({ initialDirectFrames: initialFrames });
   } finally {
     await new Promise<void>(resolve => initialPeer.close(() => resolve()));

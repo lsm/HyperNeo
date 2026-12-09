@@ -1,11 +1,11 @@
+import {
+  readHyperneoSession,
+  type HyperneoSessionRow,
+} from '../../storage/repositories/hyperneo-adapter-reads.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import {
-  hyperneoWorkStatus,
-  readHyperneoSession,
-  type HyperneoSessionRow,
-} from '../drivers/hyperneo-adapter.ts';
+import { hyperneoWorkStatus } from '../drivers/hyperneo-adapter.ts';
 import type { DaemonInternalEventMap } from '../internal-event-bus.ts';
 import type { NeoService } from './service.ts';
 

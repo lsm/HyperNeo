@@ -11,4 +11,5 @@ export const WorkerOpenSourceSchema = WorkerIdentitySchema.extend({
   provider: z.string(),
   link: z.string().nullable(),
   remoteControl: WorkRemoteControlStateSchema.optional(),
+  remoteControlDetail: z.string().optional(),
 });

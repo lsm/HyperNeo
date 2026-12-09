@@ -1,4 +1,6 @@
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
+import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
+import { hasClaudeDesktopLinkHold } from '../drivers/claude-desktop-link-hold.ts';
 import { neoInputWords } from './input-matter.ts';
 import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
@@ -28,6 +30,7 @@ import {
   neoMatterTodosVersion,
 } from '../../storage/repositories/neo-matter-settlement.ts';
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
+import { neoAnswerDeliveryReads } from '../../storage/repositories/neo-refresh-reads.ts';
 import { applyWorkerCardAction } from './worker-card-action.ts';
 import { wakeFailedHyperneoSession } from './query-failure.ts';
 import type { UUID } from 'node:crypto';
@@ -276,16 +279,22 @@ export class NeoService {
   private readonly noteWorking: () => void;
   private workingKey = '';
   readonly notifyPublicationsChanged: (conversationId: string) => void;
-  private readonly notifySessionLinkChanged: (ref: WorkRef) => void;
+  readonly notifySessionLinkChanged: (ref: WorkRef, state?: RemoteControlState) => void;
   private readonly warmingSessionLinks = new Set<string>();
   private readonly sessionLinkRetry = new SessionLinkRetry(
     (ref) => this.hasLinkedClaudeSession(ref),
     async (ref) => {
-      const { source } = await this.resolveSessionSource(
+      const followed = await this.resolveSessionSource(
         ref,
         true,
         this.defaultSessionId() ?? undefined
       );
+      if ('retryRef' in followed && followed.retryRef) return 'connecting';
+      if (followed.status === 'unavailable' && followed.detail) {
+        this.notifySessionLinkChanged(ref);
+        return 'refused';
+      }
+      const { source } = followed;
       return typeof source?.remoteControl === 'string' ? source.remoteControl : undefined;
     },
     (error) => this.log.warn('Could not retry a linked Desktop session', error)
@@ -315,7 +324,10 @@ export class NeoService {
     this.notifyPublicationsChanged = (conversationId) => {
       hub.event('neo.publications.changed', { conversationId });
     };
-    this.notifySessionLinkChanged = (ref) => hub.event('neo.session.link.changed', ref);
+    this.notifySessionLinkChanged = (ref, state) => {
+      if (state) this.sessionLinkRetry.observe(ref, state);
+      hub.event('neo.session.link.changed', ref);
+    };
     this.sessionWatcher = new NeoSessionWatcher({
       db,
       defaultSessionId: () => this.defaultSessionId(),
@@ -928,6 +940,8 @@ export class NeoService {
       true
     );
     const source = result.source;
+    if (follow && !this.disposed && 'retryRef' in result && result.retryRef)
+      this.notifySessionLinkChanged(result.retryRef, 'connecting');
     if (
       follow &&
       !this.disposed &&
@@ -936,8 +950,7 @@ export class NeoService {
     ) {
       const { adapter, id, daemon } = source;
       const ref = { adapter, id, ...(daemon ? { daemon } : {}) };
-      this.sessionLinkRetry.observe(ref, source.remoteControl);
-      this.notifySessionLinkChanged(ref);
+      this.notifySessionLinkChanged(ref, source.remoteControl);
     }
     return result;
   }
@@ -947,7 +960,10 @@ export class NeoService {
     if (await gateway.call(workStartedSessionReads, 'openClaudeCard', ref)) return true;
     const now = Date.now();
     if (!ref.daemon)
-      return gateway.call(workStartedSessionReads, 'linkedClaudeSession', ref.id, now);
+      return (
+        hasClaudeDesktopLinkHold(gateway, ref.id, now) ||
+        gateway.call(workStartedSessionReads, 'linkedClaudeSession', ref.id, now)
+      );
     const links = await gateway.call(workStartedSessionReads, 'attachedClaudeLinks', now);
     return links.some(
       (row) =>
@@ -2047,7 +2063,8 @@ export class NeoService {
           prepareWorkerAction(action, id, () =>
             this.workerActionScope(todoId, sourceSession?.daemon ? undefined : sourceSession?.id)
           )
-        )
+        ),
+      (id) => this.runDbOp(neoAnswerDeliveryReads, { questionId: id })
     )(questionId).catch(warn);
     if (questionId) await this.todoRunner.advance().catch(warn);
     if (questionId)

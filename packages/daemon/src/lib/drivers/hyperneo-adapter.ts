@@ -14,6 +14,13 @@ import { workExecutionLocation } from './execution-location.ts';
 import { basename, join, resolve, sep } from 'node:path';
 import type { PendingUserQuestion, WorkspaceHistoryEntry } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import {
+  hyperneoAdapterReads,
+  readHyperneoSession,
+  type HyperneoPlaceRow,
+  type HyperneoSessionRow,
+} from '../../storage/repositories/hyperneo-adapter-reads.ts';
+import { runLagPhase } from '../event-loop-activity.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { usageLedgerReads } from '../../storage/repositories/usage-ledger-worker.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
@@ -63,49 +70,12 @@ import { readWorkerLastTurn } from '../../storage/repositories/work-started-sess
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 import { ExclusiveWorkspaceError } from './exclusive-worker-workspace.ts';
 
-const OPEN = `status IN ('active', 'paused', 'pending_worktree_choice')`;
-const OWN_SESSIONS = `space_id IS NULL AND room_id IS NULL AND id NOT LIKE 'neo:%' AND type IN ('worker', 'general')`;
-const FOLDER =
-  "COALESCE(main_repo_path, json_extract(metadata, '$.executionProjectPath'), workspace_path)";
-const PROCESSING = `CASE WHEN json_valid(processing_state) THEN CASE
-  WHEN json_extract(processing_state, '$.status') = 'interrupted'
-    AND json_extract(processing_state, '$.reason') = 'restart' THEN 'interrupted_by_restart'
-  ELSE json_extract(processing_state, '$.status') END END`;
-const SESSION_COLUMNS = `id, title, status, ${FOLDER} AS folder, last_active_at AS lastActiveAt,
-  ${PROCESSING} AS processing,
-  CASE WHEN json_extract(metadata, '$.queryFailureEpisode.failed') = 1
-    THEN json_extract(metadata, '$.queryFailureEpisode.id') END AS queryFailureId,
-  json_extract(metadata, '$.queryFailureEpisode.error') AS queryFailureError`;
 const SESSIONS_PER_PLACE = 20;
-const CLOSED_SESSIONS = 500;
 const REPLY_LIMIT = 4_000;
 const LANDED_INPUT = `message_type = 'user' AND parent_tool_use_id IS NULL
   AND COALESCE(send_status, 'consumed') = 'consumed'
   AND COALESCE(input_kind, '') <> 'system'
   AND COALESCE(first_block_type, 'text') = 'text'`;
-
-export interface HyperneoPlaceRow {
-  folder: string | null;
-  openCount: number;
-  archivedCount: number;
-  known: number;
-  lastActiveAt: string | null;
-}
-
-export interface HyperneoSessionRow {
-  id: string;
-  title: string;
-  status: string;
-  folder: string | null;
-  processing: string | null;
-  lastActiveAt: string | null;
-  toolProfile?: string | null;
-  pendingQuestionJson?: string | null;
-  branch?: string | null;
-  directory?: string | null;
-  queryFailureId?: string | null;
-  queryFailureError?: string | null;
-}
 
 export async function compactHyperneoWorker(
   session: Pick<AgentSession, 'getProcessingState' | 'messageQueue' | 'ensureQueryStarted'>,
@@ -199,7 +169,6 @@ export interface HyperneoAdapterDeps {
   readTurnEnds: (sessionId: string, since: number) => Promise<NonNullable<WorkDetail['turnEnds']>>;
   prepareExecution?: WorkExecutionPreparer;
   worktreeBaseDir?: (projectPath: string) => string;
-  projects?: () => NonNullable<WorkspaceHistoryEntry['project']>[];
   db: () => BunDatabase;
   machine: string;
   searchChats: (text: string) => Promise<readonly WorkChatMatch[]>;
@@ -251,45 +220,6 @@ function timestamp(value: string | null): number {
 
 function placeName(folder: string | null): string {
   return folder ? basename(folder.replace(/[\\/]+$/, '')) || folder : 'Chats';
-}
-
-export function readHyperneoPlaces(db: BunDatabase): HyperneoPlaceRow[] {
-  return db
-    .prepare(
-      `SELECT folder, SUM(open) AS openCount, SUM(archived) AS archivedCount, MAX(known) AS known,
-         MAX(lastActiveAt) AS lastActiveAt
-         FROM (
-           SELECT ${FOLDER} AS folder, CASE WHEN ${OPEN} THEN 1 ELSE 0 END AS open,
-             CASE WHEN status = 'archived' THEN 1 ELSE 0 END AS archived, 0 AS known,
-             last_active_at AS lastActiveAt
-             FROM sessions WHERE ${OWN_SESSIONS}
-           UNION ALL
-           SELECT path, 0, 0, 1, strftime('%Y-%m-%dT%H:%M:%fZ', last_used_at / 1000.0, 'unixepoch')
-             FROM workspace_history
-         )
-        GROUP BY folder`
-    )
-    .all() as HyperneoPlaceRow[];
-}
-
-export function readHyperneoSessions(
-  db: BunDatabase,
-  includeClosed: boolean,
-  idPrefix = ''
-): HyperneoSessionRow[] {
-  return db
-    .prepare(
-      `SELECT * FROM (
-         SELECT ${SESSION_COLUMNS} FROM sessions WHERE ${OWN_SESSIONS} AND ${OPEN}
-           AND substr(id, 1, length(?2)) = ?2
-         UNION ALL
-         SELECT * FROM (SELECT ${SESSION_COLUMNS} FROM sessions
-           WHERE ${OWN_SESSIONS} AND ?1 = 1 AND NOT ${OPEN}
-             AND substr(id, 1, length(?2)) = ?2
-           ORDER BY lastActiveAt DESC LIMIT ${CLOSED_SESSIONS}))
-       ORDER BY lastActiveAt DESC`
-    )
-    .all(includeClosed ? 1 : 0, idPrefix) as HyperneoSessionRow[];
 }
 
 export function withSessionLoad(work: WorkSummary): WorkSummary {
@@ -378,17 +308,6 @@ export function buildHyperneoGroups(
     });
 }
 
-export function loadHyperneoPlaces(deps: HyperneoAdapterDeps): HyperneoPlaceRow[] {
-  return readHyperneoPlaces(deps.db());
-}
-
-export function loadHyperneoSessions(
-  query: FindQuery,
-  deps: HyperneoAdapterDeps
-): HyperneoSessionRow[] {
-  return readHyperneoSessions(deps.db(), query.includeClosed, query.idPrefix);
-}
-
 export function matchHyperneoSessions(
   chats: readonly WorkChatMatch[]
 ): ReadonlyMap<string, WorkChatMatch> {
@@ -439,44 +358,69 @@ export function foldNeoSessions(
   );
 }
 
+function loadHyperneoFind(query: FindQuery, deps: HyperneoAdapterDeps) {
+  const { includeClosed, idPrefix } = query;
+  return runLagPhase('work:find:hyperneo:read', () =>
+    gatewayFor(deps.db()).call(hyperneoAdapterReads, 'find', includeClosed, idPrefix)
+  );
+}
+
+type HyperneoFindRows = Awaited<ReturnType<typeof loadHyperneoFind>>;
+
+function mapHyperneoFind(rows: HyperneoFindRows, neoRoot: string) {
+  return runLagPhase('work:find:hyperneo:map', () => ({
+    places: foldNeoPlaces(rows.places, neoRoot),
+    sessions: foldNeoSessions(rows.sessions, neoRoot),
+  }));
+}
+
 const runHyperneoFind = (superpipe({})('hyperneo-find-work') as PipelineAPI)
   .input(['query', 'deps', 'chats'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
-  .pipe(loadHyperneoPlaces, 'deps', 'rawPlaces')
-  .pipe(loadHyperneoSessions, ['query', 'deps'], 'rawSessions')
+  .pipe(loadHyperneoFind, ['query', 'deps'], 'rows')
   .pipe((deps: HyperneoAdapterDeps) => deps.neoFolder(), 'deps', 'neoRoot')
-  .pipe(foldNeoPlaces, ['rawPlaces', 'neoRoot'], 'places')
-  .pipe(foldNeoSessions, ['rawSessions', 'neoRoot'], 'sessions')
+  .pipe(mapHyperneoFind, ['rows', 'neoRoot'], 'mapped')
   .pipe(matchHyperneoSessions, 'chats', 'matched')
-  .pipe((deps: HyperneoAdapterDeps) => deps.projects?.() ?? [], 'deps', 'projects')
   .pipe(
-    buildHyperneoGroups,
-    ['places', 'sessions', 'query', 'deps', 'matched', 'projects'],
+    (
+      { places, sessions }: ReturnType<typeof mapHyperneoFind>,
+      { projects }: HyperneoFindRows,
+      query: FindQuery,
+      deps: HyperneoAdapterDeps,
+      matched: ReadonlyMap<string, WorkChatMatch>
+    ) =>
+      runLagPhase('work:find:hyperneo:group', () =>
+        buildHyperneoGroups(places, sessions, query, deps, matched, projects)
+      ),
+    ['mapped', 'rows', 'query', 'deps', 'matched'],
     'groups'
   )
-  .end('groups') as (
+  .endAsync('groups') as (
   query: FindQuery,
   deps: HyperneoAdapterDeps,
   chats: readonly WorkChatMatch[]
-) => PlaceGroup[];
+) => Promise<PlaceGroup[]>;
+
+function loadHyperneoSessionSnapshot(deps: HyperneoAdapterDeps) {
+  return runLagPhase('work:sync:hyperneo:read', () =>
+    gatewayFor(deps.db()).call(hyperneoAdapterReads, 'sessions')
+  );
+}
+
+const runHyperneoSessionSnapshot = (superpipe({})('hyperneo-session-snapshot') as PipelineAPI)
+  .input('deps')
+  .pipe(loadHyperneoSessionSnapshot, 'deps', 'rows')
+  .pipe(
+    (rows: HyperneoSessionRow[]) =>
+      runLagPhase('work:sync:hyperneo:map', () => rows.map(hyperneoSessionFact)),
+    'rows',
+    'sessions'
+  )
+  .endAsync('sessions') as (deps: HyperneoAdapterDeps) => Promise<WorkSessionFact[]>;
 
 export function hyperneoSessionBusy(row: HyperneoSessionRow): boolean {
   const status = hyperneoWorkStatus(row.status, row.processing);
   return status === 'running' || status === 'queued';
-}
-
-export function readHyperneoSession(db: BunDatabase, id: string): HyperneoSessionRow | null {
-  const row = db
-    .prepare(
-      `SELECT ${SESSION_COLUMNS}, json_extract(config, '$.toolProfile') AS toolProfile,
-         CASE WHEN json_valid(processing_state)
-           THEN json_extract(processing_state, '$.pendingQuestion') END AS pendingQuestionJson,
-         COALESCE(worktree_branch, git_branch) AS branch,
-         COALESCE(worktree_path, workspace_path) AS directory
-         FROM sessions WHERE id = ? AND ${OWN_SESSIONS}`
-    )
-    .get(id) as HyperneoSessionRow | null | undefined;
-  return row ?? null;
 }
 
 export function readHyperneoLastResult(db: BunDatabase, id: string): HyperneoLastResult | null {
@@ -1036,7 +980,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
         deps,
         query.text && !query.spaceId ? await deps.searchChats(query.text) : []
       ),
-    sessions: async () => readHyperneoSessions(deps.db(), true).map(hyperneoSessionFact),
+    sessions: () => runHyperneoSessionSnapshot(deps),
     rename: deps.sessions.rename
       ? (ref, title, context) => runHyperneoRename(ref, title, context, deps)
       : undefined,
