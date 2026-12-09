@@ -155,10 +155,13 @@ export class WorkDeliveryInputRepository {
               AND COALESCE(t.finished_at, t.updated_at) >= ?
         ), workers(ref, finishedAt) AS (
           SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref')), t.finishedAt
-            FROM eligible t
-            JOIN work_delivery_inputs d ON d.todo_id = t.id
-              OR (d.todo_id IS NULL AND json_extract(d.target, '$.noticeTodoId') = t.id)
+            FROM eligible t JOIN work_delivery_inputs d ON d.todo_id = t.id
             WHERE t.finishedAt IS NULL OR json_extract(d.outcome, '$.notSent') IS NOT TRUE
+          UNION ALL
+          SELECT COALESCE(json_extract(d.outcome, '$.ref'), json_extract(d.target, '$.ref')), t.finishedAt
+            FROM work_delivery_inputs d JOIN eligible t ON t.id = json_extract(d.target, '$.noticeTodoId')
+            WHERE d.todo_id IS NULL
+              AND (t.finishedAt IS NULL OR json_extract(d.outcome, '$.notSent') IS NOT TRUE)
           UNION ALL
           SELECT s.ref, t.finishedAt FROM eligible t
             JOIN neo_todo_sessions s ON s.todo_id = t.id
@@ -195,6 +198,13 @@ export class WorkDeliveryInputRepository {
     ).map(readInput);
   }
 }
+
+export const readCatchUpWorkers = defineDbOp({
+  name: 'work.deliveryInput.catchUpWorkers',
+  mode: 'read',
+  run: (db: Database, finishedSince: number) =>
+    new WorkDeliveryInputRepository(db).catchUpWorkerRefs(finishedSince),
+});
 
 export const findWorkDeliveryInput = defineDbOp({
   name: 'work.deliveryInput.find',
