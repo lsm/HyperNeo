@@ -149,6 +149,16 @@ describe('decideCodingDaemonMerge cross-model review', () => {
     ).toBe('skip');
   });
 
+  test('holds a PR without an author line and says the marker is missing', () => {
+    expect(
+      decideCodingDaemonMerge(
+        { ...facts, body: '', stageFacts: [review('gpt-6.1-sol')] },
+        crossPolicy
+      )
+    ).toEqual({ kind: 'skip', reason: 'author_provenance_required' });
+    expect(decideCodingDaemonMerge({ ...facts, body: '' }, policy).kind).toBe('merge');
+  });
+
   test('merges once a different model has passed the head', () => {
     expect(
       decideCodingDaemonMerge({ ...authored, stageFacts: [review('gpt-6.1-sol')] }, crossPolicy)

@@ -1418,7 +1418,7 @@ describe('reconcileCodingPrLedger cross-model review on a GitHub Enterprise host
 });
 
 describe('reconcileCodingPrLedger cross-model review without an Agent line', () => {
-  test('a PR with no exact Agent line is not held, and the daemon may merge it', async () => {
+  test('a PR with no exact Agent line waits, and the daemon holds it for the missing line', async () => {
     const { db, ledger } = setup();
     try {
       for (const [key, value] of Object.entries({
@@ -1436,7 +1436,7 @@ describe('reconcileCodingPrLedger cross-model review without an Agent line', () 
         },
       });
       await reconcile(ledger, ['lsm/hyperneo'], async () => response([pr]), 100);
-      expect(ledger.list()[0].state).toBe('approved_green');
+      expect(ledger.list()[0].state).toBe('waiting_cross_review');
       const head = 'a'.repeat(40);
       expect(
         decideCodingDaemonMerge(
@@ -1457,7 +1457,7 @@ describe('reconcileCodingPrLedger cross-model review without an Agent line', () 
           },
           { ...ledger.policy('lsm/hyperneo'), mergeBy: 'daemon' }
         )
-      ).toEqual({ kind: 'merge', head });
+      ).toEqual({ kind: 'skip', reason: 'author_provenance_required' });
     } finally {
       db.close();
     }

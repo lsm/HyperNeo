@@ -2,7 +2,11 @@ import { codingReviewMatches } from './review.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { CodingMergePolicy } from './pr-ledger.ts';
 import { codingHumanSignoff } from './human-signoff.ts';
-import { codingCrossModelReviewed, type CodingStageFact } from './stage-facts.ts';
+import {
+  codingCrossModelReason,
+  codingCrossModelReviewed,
+  type CodingStageFact,
+} from './stage-facts.ts';
 
 export type CodingDaemonMergeFacts =
   | { ok: false; reason: string }
@@ -71,7 +75,7 @@ const requireCrossModelReview = (facts: Facts, policy: CodingMergePolicy): Gate 
   !policy.crossModelReview ||
   codingCrossModelReviewed(facts.body ?? '', facts.head, facts.stageFacts ?? [])
     ? { value: facts }
-    : skip('cross_model_review_required');
+    : skip(codingCrossModelReason(facts.body ?? ''));
 const requireResolved = (facts: Facts): Gate =>
   facts.threads.head === facts.head && facts.threads.unresolved === 0
     ? { value: facts }
