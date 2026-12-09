@@ -29,9 +29,13 @@ export function readDesktopTodos(
         (t.state IN ('todo', 'doing', 'blocked') AND t.approved_at IS NOT NULL AND a.status = 'open') AS active,
         (t.state IN ('done', 'removed')) AS finished,
         (t.state = 'doing') AS doing
-      FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id JOIN neo_todo_sessions s ON s.todo_id = t.id
-      WHERE json_extract(s.ref, '$.daemon') IS NULL)
-      WHERE worker IS NOT NULL AND (worker = ? OR (? AND active))`
+      FROM neo_todo_sessions s CROSS JOIN neo_todos t ON t.id = s.todo_id
+        JOIN neo_matters a ON a.id = t.matter_id
+      WHERE json_extract(s.ref, '$.daemon') IS NULL AND s.todo_id IN (
+        SELECT todo_id FROM neo_todo_sessions WHERE json_extract(ref, '$.id') = ?1
+        UNION SELECT id FROM neo_todos
+          WHERE ?2 AND state IN ('todo', 'doing', 'blocked') AND approved_at IS NOT NULL))
+      WHERE worker IS NOT NULL AND (worker = ?1 OR (?2 AND active))`
     )
     .all(worker ?? null, Number(includeActive)) as DesktopTodoRow[];
 }

@@ -77,6 +77,22 @@ test('desktop control is on for a todo with its own approved app', () => {
   expect([optedIn('worker-a'), optedIn('worker-b')]).toEqual(['dentist', 'taxes']);
 });
 
+test('a worker reads its own todos, and the active ones only when asked', () => {
+  const read = (worker?: string, includeActive?: boolean) =>
+    readDesktopTodos(db, worker, includeActive)
+      .map((row) => row.id)
+      .sort();
+  db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'dentist'").run();
+  expect(read('worker-a')).toEqual(['dentist']);
+  expect(read('worker-a', true)).toEqual(['dentist', 'taxes']);
+  expect(read()).toEqual(['taxes']);
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
+  expect(read()).toEqual([]);
+  expect(read('worker-b')).toEqual(['taxes']);
+  db.prepare("UPDATE neo_todo_sessions SET ref = json_set(ref, '$.daemon', 'other')").run();
+  expect(read('worker-b')).toEqual([]);
+});
+
 test('desktop control accepts a case variant of the disclosed app', () => {
   db.prepare("UPDATE neo_todos SET desktop_apps = ? WHERE id = 'dentist'").run(
     JSON.stringify([{ bundleId: 'com.google.chrome', name: 'Chrome' }])
