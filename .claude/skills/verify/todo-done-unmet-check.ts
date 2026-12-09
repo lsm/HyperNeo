@@ -53,13 +53,20 @@ try {
         new SettingsRepository(db).updateGlobalSettings({ language: 'en' });
         seedHistoricalAsk(store, sender, { title: 'Synthetic unmet check proof', sourcePlan: null, request: 'Mark work done before its check passes' });
         const opened = await invoke('neo.matter.propose', { title: 'Synthetic unmet check proof', sourcePlan: null, request: 'Mark work done before its check passes', todos: [
-          { plan: false, after: [], title: 'Merge synthetic PR', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/proof/pull/1'] } } },
-          { plan: false, after: [], title: 'Record result', check: { pack: 'core', kind: 'evidence', params: { path: missing } } },
+          { plan: false, after: [], instruction: 'Produce and verify the named outcome.', title: 'Merge synthetic PR', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/proof/pull/1'] } } },
         ] });
         ids.pr = opened.todos[0].id;
-        ids.evidence = opened.todos[1].id;
+        seedHistoricalAsk(store, sender, { title: 'Synthetic local evidence proof', sourcePlan: null, request: 'Record the result' });
+        const local = await invoke('neo.matter.propose', { title: 'Synthetic local evidence proof', sourcePlan: null, request: 'Record the result', todos: [
+          { plan: false, after: [], instruction: 'Produce and verify the named outcome.', title: 'Record result', check: { pack: 'core', kind: 'evidence', params: { path: missing } } },
+        ] });
+        ids.evidence = local.todos[0].id;
         start(ids.pr);
         start(ids.evidence);
+        const beforeDone = store.getTodo(ids.pr);
+        const unverified = await invoke('neo.todo.done', { todoId: ids.pr, reason: 'A local note claims the PR merged' }, false);
+        assert.match(unverified.reason, /^check_unmet:/);
+        assert.deepEqual(store.getTodo(ids.pr), beforeDone);
         const closed = await invoke('neo.todo.edit', { todoId: ids.pr, done: 'met', evidence: 'Neo believes it merged' });
         blocked(closed.todo, 'check_unmet:');
         const ticked = await invoke('neo.todo.edit', { todoId: ids.pr, done: 'met', evidence: 'Neo believes it merged' });
@@ -67,7 +74,7 @@ try {
         const wrong = await invoke('neo.todo.edit', { todoId: ids.evidence, done: 'met', evidence: 'Result written elsewhere' });
         blocked(wrong.todo, 'check_unmet:');
         seedHistoricalAsk(store, sender, { title: 'Human drops unfinished work', sourcePlan: null, request: 'Settle with an unmet check' });
-        const terminal = await invoke('neo.matter.propose', { title: 'Human drops unfinished work', sourcePlan: null, request: 'Settle with an unmet check', todos: [{ plan: false, after: [], title: 'Unverified terminal step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
+        const terminal = await invoke('neo.matter.propose', { title: 'Human drops unfinished work', sourcePlan: null, request: 'Settle with an unmet check', todos: [{ plan: false, after: [], instruction: 'Produce and verify the named outcome.', title: 'Unverified terminal step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
         ids.settled = terminal.todos[0].id;
         start(ids.settled);
         blocked((await invoke('neo.todo.edit', { todoId: ids.settled, done: 'met', evidence: 'Verification outstanding' })).todo, 'check_unmet:');
@@ -78,7 +85,7 @@ try {
         assert.equal(store.getMatter(terminal.matter.id)?.status, 'open');
         await invoke('neo.matter.settle', { matterId: terminal.matter.id, status: 'dropped', outcome: 'Human abandoned the work' });
         seedHistoricalAsk(store, sender, { title: 'Legacy unexplained removal', sourcePlan: null, request: 'Abandon unexplained legacy work' });
-        const legacy = await invoke('neo.matter.propose', { title: 'Legacy unexplained removal', sourcePlan: null, request: 'Abandon unexplained legacy work', todos: [{ plan: false, after: [], title: 'Previously removed step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
+        const legacy = await invoke('neo.matter.propose', { title: 'Legacy unexplained removal', sourcePlan: null, request: 'Abandon unexplained legacy work', todos: [{ plan: false, after: [], instruction: 'Produce and verify the named outcome.', title: 'Previously removed step', check: { pack: 'core', kind: 'evidence', params: { path: missing } } }] });
         ids.legacy = legacy.todos[0].id;
         store.updateTodo(store.getTodo(ids.legacy)!, { state: 'removed', reason: null }, Date.now());
         const removed = await invoke('neo.todo.remove', { todoId: ids.legacy, reason: 'Cannot amend an already removed row' }, false);
