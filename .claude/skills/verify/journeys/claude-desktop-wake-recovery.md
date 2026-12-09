@@ -35,6 +35,10 @@ helper to idle and expect one native enable request and `work.status` to show
 `on` without another Follow. A second queued worker is archived during the
 wait. Its link refresh reports the archive reason once replay finishes.
 
+Hold a native read after the helper starts replaying a queued request. Stop the
+isolated daemon while the read is pending. Expect shutdown to finish within
+six seconds and no enable request for that worker.
+
 To check what a person sees on a publication card, use the shared headless
 browser setup in `SKILL.md` and run:
 

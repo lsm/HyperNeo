@@ -304,6 +304,26 @@ try {
   assert.equal(failedRecovery.link, null);
   console.log('Archive-only approval probes: 0. A worker archived while waiting published its new refusal reason.');
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
+
+  const shuttingDown = seed('Worker replaying during shutdown', 'Pending Remote Control', 'running');
+  const shutdownRef = { ...ref, id: `local_${shuttingDown}` };
+  writeFileSync(join(evidence, 'fault'), `hold-rc-read:${shuttingDown}`);
+  setSession(replacementId, { status: 'waiting', waitingFor: 'archive_session approval' });
+  const shutdownBlocked = await rpc<Result<unknown>>('work.remoteControl', shutdownRef);
+  assert(!shutdownBlocked.ok && shutdownBlocked.detail.includes('archive_session approval'));
+  setSession(replacementId, { status: 'idle', waitingFor: '' });
+  const replayDeadline = Date.now() + 15_000;
+  while (!readEvents().some(({ kind }) => kind === 'rc-read-held') && Date.now() < replayDeadline)
+    await Bun.sleep(50);
+  assert(readEvents().some(({ kind }) => kind === 'rc-read-held'), 'Replay never reached Desktop');
+  const shutdownStarted = Date.now();
+  await app.cleanup();
+  const shutdownMs = Date.now() - shutdownStarted;
+  assert(shutdownMs < 6_000, `Shutdown waited ${shutdownMs} ms for a blocked replay`);
+  assert.equal(readEvents().filter(
+    ({ kind, target }) => kind === 'rc-request' && target === shuttingDown
+  ).length, 0);
+  console.log(JSON.stringify({ shutdownMs, enablesDuringShutdown: 0 }));
 } finally {
   socket.close();
   await app.cleanup();

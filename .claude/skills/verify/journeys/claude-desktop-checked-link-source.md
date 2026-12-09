@@ -14,6 +14,11 @@ no link. The second follow has no URL after the owner reports `connecting`.
 The running daemon must retry once after one minute and then report `on`
 without a URL.
 
+Approval recovery runs on the worker's owning daemon. Its link-change event
+refreshes cards connected to that daemon. A card on another daemon can keep the
+approval reason until a reconnect or another Follow reads the current owner
+state.
+
 Keep `observed.json` and a zero wrapper exit code. This journey exercises the
 source reader and retry scheduler through the real daemon operation router with
 a synthetic peer. For the existing publication and card paths, also run
