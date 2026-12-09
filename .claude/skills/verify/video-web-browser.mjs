@@ -143,6 +143,9 @@ try {
       localSeeking: true,
       snapshotReleased: true,
     });
+    await page.goto(`${base}/neo?artifact=${refs['quicktime.mp4'].artifactId}`);
+    await play();
+    await shot('snapshot-quicktime-named-mp4');
     await page.goto(`${base}/neo?artifact=${refs['external.mp4'].artifactId}`);
     await page.waitForFunction(
       () =>
@@ -204,8 +207,13 @@ try {
           ? 'unsupported'
           : false;
     });
+    if ((await mov.jsonValue()) === 'ready') await play();
     await shot('quicktime');
     await close('sample.mov');
+    await tap(paths[3]);
+    await play();
+    await shot('live-quicktime-named-mp4');
+    await close('quicktime.mp4');
     evidence.states.push({
       width,
       livePlayed: true,
@@ -214,6 +222,7 @@ try {
       liveReleased: true,
       reopenedPaused: true,
       quickTime: await mov.jsonValue(),
+      quickTimeNamedMp4Played: true,
     });
     await context.close();
   }

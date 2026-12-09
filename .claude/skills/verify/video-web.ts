@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,6 +75,8 @@ execFileSync(
   ],
   { timeout: 30000 }
 );
+copyFileSync(join(workspace, 'sample.mov'), join(workspace, 'quicktime.mp4'));
+const names = ['sample.mp4', 'sample.mov', 'external.mp4', 'quicktime.mp4'];
 const movie = readFileSync(mp4);
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let preview: Awaited<ReturnType<typeof createHttpWsServer>> | undefined;
@@ -183,7 +185,7 @@ try {
   });
   sessions.recordRef('video', { adapter: 'hyperneo', id: 'worker' });
   const refs: Record<string, ArtifactRef> = {};
-  for (const name of ['sample.mp4', 'sample.mov', 'external.mp4']) {
+  for (const name of names) {
     const bytes = readFileSync(join(workspace, name));
     const captured = (await captureGitArtifact(
       resolveCaptureSteps(async () => ({
@@ -206,7 +208,7 @@ try {
     assert(captured.accepted);
     refs[name] = captured.artifact;
   }
-  const paths = ['sample.mp4', 'sample.mov', 'external.mp4'].map((name) => join(workspace, name));
+  const paths = names.map((name) => join(workspace, name));
   const text = 'Video samples: ' + paths.map((path) => `\`${path}\``).join(', ') + '.';
   const publicationId = randomUUID();
   assert(
