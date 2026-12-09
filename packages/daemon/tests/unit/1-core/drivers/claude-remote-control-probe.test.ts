@@ -48,6 +48,34 @@ describe('claudeRemoteControlRead', () => {
     expect(claudeRemoteControlRead(transcript, receipt, helper, target.sessionId)).toBe('on');
   });
 
+  test('reads a request Desktop queued into the helper turn already running', () => {
+    const {
+      receipt,
+      rows: [input, ...response],
+    } = turns.off;
+    const queued = {
+      type: 'attachment',
+      uuid: 'desktop-attachment',
+      isSidechain: false,
+      timestamp: input.timestamp,
+      attachment: {
+        type: 'queued_command',
+        isMeta: true,
+        origin: { kind: 'peer', msg_id: receipt.inputId, body: '[probe input]' },
+      },
+    };
+    const transcript = lines([queued, ...response]);
+    expect(
+      claudeRemoteControlRead(
+        transcript,
+        { ...receipt, inputId: 'another-request' },
+        helper,
+        target.sessionId
+      )
+    ).toBe('unavailable');
+    expect(claudeRemoteControlRead(transcript, receipt, helper, target.sessionId)).toBe('off');
+  });
+
   test('rejects a read when the delivery receipt or target does not match', () => {
     const { receipt, rows } = turns.on;
     expect(claudeRemoteControlRead(lines(rows), undefined, helper, target.sessionId)).toBe(
