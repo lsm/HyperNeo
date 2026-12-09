@@ -155,7 +155,11 @@ async function archiveSession(
     const checkInput =
       isRelease(caller) && checksArchiveInput(ref)
         ? async () => {
-            const since = sessions.archiveInputSince(ref);
+            const since = await gatewayFor(raw).call(
+              workStartedSessionReads,
+              'archiveInputSince',
+              ref
+            );
             const observed = since === null ? null : await status?.(ref, since).catch(() => null);
             return archiveInputRefusal(observed ?? null) ?? admit();
           }

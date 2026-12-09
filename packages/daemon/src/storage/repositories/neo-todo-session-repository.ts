@@ -982,26 +982,6 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     }));
   }
 
-  archiveInputSince(ref: WorkRef): number | null {
-    const row = this.db
-      .prepare(
-        `SELECT COALESCE((
-        SELECT MAX(COALESCE(t.finished_at, t.updated_at))
-        FROM neo_todos t
-        WHERE t.state IN ('done', 'removed') AND (
-          t.id IN (w.todo_id, w.claimed_by) OR t.id IN (
-            SELECT s.todo_id FROM neo_todo_sessions s
-            WHERE json_extract(s.ref, '$.adapter') = ?1 AND json_extract(s.ref, '$.id') = ?2
-              AND json_extract(s.ref, '$.daemon') IS NULL
-          )
-        )
-      ), w.started_at) AS since
-      FROM work_started_sessions w WHERE w.adapter = ?1 AND w.id = ?2 AND w.kind = 'worker'`
-      )
-      .get(ref.adapter, ref.id) as { since: number } | null;
-    return row?.since ?? null;
-  }
-
   fenceWorkerRelease(
     ref: WorkRef,
     now: number,
