@@ -24,11 +24,6 @@ export interface TodoStateFacts {
   judgement: NeoTodoJudgement;
 }
 
-export const NEO_TODO_STALLED_CARD_TAIL =
-  ' has nobody working on it, and HyperNeo cannot restart it on its own. Where should it continue, or should it close?';
-
-export const isNeoTodoStalledCard = (text: string) => text.endsWith(NEO_TODO_STALLED_CARD_TAIL);
-
 export function isNeoFocusedWorker(ask: Pick<NeoAsk, 'focusedSession'>, ref: WorkRef): boolean {
   const focused = ask.focusedSession;
   return focused?.adapter === ref.adapter && focused.id === ref.id && focused.daemon === ref.daemon;

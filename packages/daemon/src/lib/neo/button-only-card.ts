@@ -3,7 +3,6 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import { NEO_DAEMON_CAUSES } from './daemon-cards.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
-import { NEO_REMOVED_PREREQUISITE, NEO_REMOVED_PREREQUISITE_OPTIONS } from './todo-removal.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { neoFolderPath } from './folder.ts';
 import { homeConflictBinding } from './home/conflict-binding.ts';
@@ -45,10 +44,5 @@ export function isNeoButtonOnlyAnswer(
 ) {
   return [answer]
     .flat()
-    .some(
-      (option) =>
-        (option === 'Remove' && NEO_DAEMON_CAUSES.includes(question.cause ?? '')) ||
-        (option === NEO_REMOVED_PREREQUISITE_OPTIONS[1] &&
-          question.cause === NEO_REMOVED_PREREQUISITE)
-    );
+    .some((option) => option === 'Remove' && NEO_DAEMON_CAUSES.includes(question.cause ?? ''));
 }

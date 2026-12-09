@@ -7,7 +7,6 @@ import {
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus.ts';
 import { stageNeoWorkerQuestion } from '../../../../src/lib/neo/question-operations.ts';
-import { NEO_HUMAN_STEP } from '../../../../src/lib/neo/daemon-cards.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createOperationRegistry,
@@ -265,38 +264,6 @@ test.each(['failure', 'check', 'environment', 'stalled', 'worker'] as const)(
     expect(received).toEqual([]);
   }
 );
-
-test('narrowing a daemon card releases only the steps it drops', () => {
-  const seed = {
-    title: 'Verify release',
-    doneWhen: 'Verified',
-    instruction: null,
-    named: null,
-    check: { pack: 'core', kind: 'evidence', params: {} },
-  };
-  const first = service.todos.addTodo('first', 'ask', seed, 1);
-  service.todos.addTodo('second', 'ask', seed, 1);
-  const card = service.todos.askQuestion(
-    'daemon-card',
-    'ask',
-    {
-      text: 'Did the steps finish?',
-      kind: 'choice',
-      options: ['Mark done', 'Remove'],
-      multiple: false,
-      noLabel: null,
-      yesLabel: null,
-      cause: NEO_HUMAN_STEP,
-      todos: ['first', 'second'],
-    },
-    2
-  );
-  expect(service.todos.getTodo(first.id)).toMatchObject(cardWait);
-  service.todos.updateTodo(first, { instruction: 'Verify the release.' }, 3);
-  expect(service.todos.getQuestion(card.id)).toMatchObject({ state: 'open', todos: ['second'] });
-  expect(service.todos.getTodo(first.id)).toMatchObject({ state: 'todo', blockedBy: null });
-  expect(service.todos.getTodo('second')).toMatchObject(cardWait);
-});
 
 test('a started step under a card still reserves its assigned worker', async () => {
   const questionId = await relay();

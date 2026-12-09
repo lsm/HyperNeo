@@ -3,11 +3,7 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoWorkCounts, projectNeoMatterEntries } from '../../../../src/lib/neo/matter-entries.ts';
 import { neoTodoStartRefusal } from '../../../../src/lib/neo/todo-start-gate.ts';
 import { decideNeoTodoNudge } from '../../../../src/lib/neo/nudge.ts';
-import {
-  NEO_TODO_STALLED_CARD_TAIL,
-  neoTodoCovered,
-  neoTodoPlace,
-} from '../../../../src/lib/neo/todo-state.ts';
+import { neoTodoCovered, neoTodoPlace } from '../../../../src/lib/neo/todo-state.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -83,7 +79,7 @@ describe('todo place and nudge admission', () => {
       'stalled',
       'ask',
       {
-        text: `"step"${NEO_TODO_STALLED_CARD_TAIL}`,
+        text: 'Where should "step" continue?',
         kind: 'reply',
         options: null,
         multiple: false,

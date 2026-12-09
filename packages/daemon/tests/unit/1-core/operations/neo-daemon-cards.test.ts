@@ -2,9 +2,7 @@ import { createNeoStepSweep } from '../../helpers/neo-service.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
-  NEO_CHECK_OVERDUE,
-  NEO_HUMAN_STEP,
-  NEO_WORKER_BLOCKER,
+  NEO_HOLD,
   neoDaemonCardCodes,
   neoDaemonCardDraft,
   neoStartRetryDue,
@@ -56,45 +54,10 @@ describe('neoStartRetryDue', () => {
 });
 
 describe('planNeoDaemonCardPrune', () => {
-  const failed = (
-    id: string,
-    state: NeoTodo['state'] = 'blocked',
-    blockedBy: NeoTodo['blockedBy'] = 'failure',
-    check: NeoTodo['check'] = null
-  ) => ({ ...row(id), state, blockedBy, check });
-  const open = card({ cause: 'retries_exhausted', todos: ['first', 'second'], text: 'old' });
-
-  test('a todo that recovers leaves the card, and the card retires when none is left', () => {
-    const recovered = failed('second', 'doing', null);
-    expect(planNeoDaemonCardPrune(open, [failed('first'), recovered])).toMatchObject({
-      kept: ['first'],
-      state: 'open',
-      text: '"first" could not start after 2 automatic retries: host unreachable. Retry, mark done, or remove?',
-    });
-    expect(planNeoDaemonCardPrune(open, [failed('first', 'removed'), recovered])).toMatchObject({
-      kept: [],
-      state: 'retired',
-      text: 'old',
-    });
-  });
-
   test('a card whose todos all still need it, or a non-daemon card, is left alone', () => {
-    expect(planNeoDaemonCardPrune(open, [failed('first'), failed('second')])).toBeNull();
-    expect(planNeoDaemonCardPrune({ ...open, cause: null }, [])).toBeNull();
-  });
-
-  test('an overdue-check card retires once its todo is no longer a queued check', () => {
-    const overdue = card({ cause: 'check_overdue', todos: ['check'] });
-    const check = { pack: 'core', kind: 'evidence', params: {} };
-    expect(planNeoDaemonCardPrune(overdue, [failed('check', 'todo', null, check)])).toBeNull();
-    expect(
-      planNeoDaemonCardPrune(overdue, [
-        { ...failed('check', 'blocked', 'waiting', check), wait: { since: 1 } },
-      ])
-    ).toBeNull();
-    expect(planNeoDaemonCardPrune(overdue, [failed('check', 'done', null, check)])).toMatchObject({
-      state: 'retired',
-    });
+    const pause = card({ cause: 'pause', todos: ['a'] });
+    expect(planNeoDaemonCardPrune(pause, [held({ state: 'doing', startedAt: 1 })])).toBeNull();
+    expect(planNeoDaemonCardPrune({ ...pause, cause: null }, [])).toBeNull();
   });
 });
 
@@ -109,43 +72,25 @@ describe('planNeoDaemonCardActions', () => {
       answeredBy: 'button',
     });
 
-  test('Mark done and Remove act on every live todo the card covers', () => {
-    const todos = [row('a'), row('b', { state: 'done' })];
-    expect(planNeoDaemonCardActions(answered('worker_blocker', 'Mark done'), todos)).toEqual([
+  test('Remove by button acts on every live todo the card covers', () => {
+    const todos = [held({ state: 'doing', startedAt: 1 }), row('b', { state: 'done' })];
+    expect(planNeoDaemonCardActions(answered('pause', 'Remove'), todos)).toEqual([
       {
         todoId: 'a',
-        name: 'neo.todo.done',
-        input: { todoId: 'a', reason: 'The human marked it done on a card.' },
+        name: 'neo.todo.remove',
+        input: { todoId: 'a', reason: 'The human removed it on a card.' },
       },
     ]);
     expect(
-      planNeoDaemonCardActions(answered('check_overdue', 'Remove'), todos).map((a) => a.name)
-    ).toEqual(['neo.todo.remove']);
-    expect(
-      planNeoDaemonCardActions(
-        { ...answered('check_overdue', 'Remove'), answeredBy: 'chat' },
-        todos
-      )
+      planNeoDaemonCardActions({ ...answered('pause', 'Remove'), answeredBy: 'chat' }, todos)
     ).toEqual([]);
   });
 
-  test('Retry retries only todos untouched since the answer', () => {
-    const todos = [row('a'), row('b', { updatedAt: 11 })];
-    expect(planNeoDaemonCardActions(answered('retries_exhausted', 'Retry'), todos)).toEqual([
-      { todoId: 'a', name: 'neo.todo.continue', input: { todoId: 'a' } },
-    ]);
-  });
-
-  test('Keep waiting, a free reply, an open card or another cause do nothing', () => {
+  test('a free reply, an open card or another cause do nothing', () => {
     const todos = [row('a'), row('b')];
-    expect(planNeoDaemonCardActions(answered('check_overdue', 'Keep waiting'), todos)).toEqual([]);
-    expect(
-      planNeoDaemonCardActions(answered('worker_blocker', 'Use the staging host'), todos)
-    ).toEqual([]);
-    expect(
-      planNeoDaemonCardActions(card({ cause: 'worker_blocker', todos: ['a'] }), todos)
-    ).toEqual([]);
-    expect(planNeoDaemonCardActions(answered('removed_prerequisite', 'Remove'), todos)).toEqual([]);
+    expect(planNeoDaemonCardActions(answered('pause', 'Use the staging host'), todos)).toEqual([]);
+    expect(planNeoDaemonCardActions(card({ cause: 'pause', todos: ['a'] }), todos)).toEqual([]);
+    expect(planNeoDaemonCardActions(answered('retries_exhausted', 'Remove'), todos)).toEqual([]);
   });
 
   test('Resume continues a paused todo; Start leaves the queue to start a held one', () => {
@@ -226,31 +171,14 @@ describe('planNeoDaemonCardPrune for hold and pause cards', () => {
 
 describe('neoDaemonCardCodes', () => {
   test('a daemon card the client can localize carries its codes', () => {
-    const blocked = row('Deploy', { blockedReason: 'Needs the staging password.' });
-    expect(
-      neoDaemonCardCodes(
-        {
-          cause: 'worker_blocker',
-          todos: ['Deploy'],
-          options: ['Mark done', 'Remove'],
-          text: '"Deploy" is blocked: Needs the staging password. Reply to its worker, mark it done, or remove it?',
-        },
-        [blocked]
-      )
-    ).toEqual({
+    const paused = held({ state: 'doing', startedAt: 1, blockedReason: null });
+    const draft = neoDaemonCardDraft('pause', [paused], 'waiting on a review');
+    expect(neoDaemonCardCodes({ ...draft, todos: ['a'], cause: 'pause' }, [paused])).toEqual({
       textCodes: [
-        {
-          code: 'question.workerBlocker',
-          params: {
-            steps: '"Deploy"',
-            reason: 'Needs the staging password',
-            retries: '2',
-            hours: '24',
-          },
-        },
+        { code: 'question.paused', params: { steps: '"a"', reason: 'waiting on a review' } },
       ],
       optionCodes: [
-        { code: 'question.daemonMarkDone', params: {} },
+        { code: 'question.daemonResume', params: {} },
         { code: 'question.daemonRemove', params: {} },
       ],
     });
@@ -320,8 +248,6 @@ describe('daemon cards in the store', () => {
     await gateway.close();
     db.close();
   });
-  const open = () =>
-    store.listQuestions('ask').filter((q) => q.state === 'open' && q.cause === 'human_step');
   const after = (id: string, dependsOn: string[], instruction: string | null = null) =>
     store.addTodo(
       id,
@@ -336,21 +262,12 @@ describe('daemon cards in the store', () => {
       },
       0
     );
-  const cardsFor = (id: string) => open().filter((q) => q.todos.includes(id));
-  const refusalCauses = [
-    { cause: NEO_HUMAN_STEP } as const,
-    { cause: NEO_WORKER_BLOCKER } as const,
-  ];
-
-  const seed = (
-    at = DAY,
-    cause: typeof NEO_HUMAN_STEP | typeof NEO_WORKER_BLOCKER = NEO_HUMAN_STEP
-  ) =>
+  const seed = (at = DAY) =>
     openHumanCard(
       store,
       crypto.randomUUID(),
       'ask',
-      { ...neoDaemonCardDraft(cause, [store.getTodo('check')!]), todoId: 'check' },
+      { ...neoDaemonCardDraft(NEO_HOLD, [store.getTodo('check')!]), todoId: 'check' },
       at
     );
 
@@ -369,7 +286,7 @@ describe('daemon cards in the store', () => {
     ).toEqual([]);
   });
 
-  test('a check-only todo that already has a card gets no human-step card', async () => {
+  test('a check-only todo that already has a card gets no other card', async () => {
     openHumanCard(
       store,
       'asked',
@@ -392,27 +309,14 @@ describe('daemon cards in the store', () => {
     ]);
   });
 
-  test('the human-step card retires once worker work is attached to its todo', async () => {
-    const stepCard = seed(1);
-    store.updateTodo(store.getTodo('check')!, { instruction: 'Merge it' }, 2);
-    expect(store.listQuestions('ask').find((q) => q.id === stepCard.id)?.state).toBe('retired');
-  });
-
-  test('the human-step card retires once its todo waits on an unfinished step', async () => {
-    after('build', [], 'Build it');
-    const stepCard = seed(1);
-    store.updateTodo(store.getTodo('check')!, { dependsOn: ['build'] }, 2);
-    expect(store.listQuestions('ask').find((q) => q.id === stepCard.id)?.state).toBe('retired');
-  });
-
-  test('the overdue card retires when its check passes on its own', async () => {
+  test('the hold card retires when its check passes on its own', async () => {
     const overdue = seed();
     store.updateTodo(store.getTodo('check')!, { state: 'done' }, DAY + 1);
     expect(store.listQuestions('ask').find((q) => q.id === overdue.id)?.state).toBe('retired');
   });
 
-  test.each(refusalCauses)('$cause refusal tells Neo once', async ({ cause }) => {
-    const overdue = seed(DAY, cause);
+  test('a refused answer tells Neo once', async () => {
+    const overdue = seed(DAY);
     store.answerQuestion(overdue, ['Remove'], 'button', DAY + 1);
     expect(store.getTodo('check')).toMatchObject({ state: 'todo', blockedBy: null });
     const calls: string[] = [];
@@ -443,7 +347,7 @@ describe('daemon cards in the store', () => {
 
   test('an answer saved before a restart is carried out by the next sweep, once', async () => {
     const overdue = seed();
-    store.answerQuestion(overdue, ['Mark done'], 'button', DAY + 1);
+    store.answerQuestion(overdue, ['Remove'], 'button', DAY + 1);
     const calls: string[] = [];
     const deliver = createNeoQuestionAnswerDelivery(
       store,
@@ -458,7 +362,7 @@ describe('daemon cards in the store', () => {
     );
     await deliver();
     await deliver();
-    expect(calls).toEqual(['neo.todo.done']);
+    expect(calls).toEqual(['neo.todo.remove']);
   });
 
   test('a saved answer is carried out after a restart even if its todo changed since', async () => {
@@ -481,27 +385,24 @@ describe('daemon cards in the store', () => {
     expect(calls).toEqual(['neo.todo.remove']);
   });
 
-  test.each(refusalCauses)(
-    '$cause refusal for an already settled todo is quiet',
-    async ({ cause }) => {
-      const overdue = seed(DAY, cause);
-      store.answerQuestion(overdue, ['Mark done'], 'button', DAY + 1);
-      const told: string[] = [];
-      await createNeoQuestionAnswerDelivery(
-        store,
-        new NeoTodoSessionRepository(db),
-        async () => {
-          db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'check'").run();
-          return { kind: 'completed', value: { ok: false, reason: 'todo_not_live: it is done.' } };
-        },
-        async (_session, key) => {
-          told.push(key);
-        },
-        () => {}
-      )(overdue.id);
-      expect(told).toEqual([]);
-    }
-  );
+  test('a refusal for an already settled todo is quiet', async () => {
+    const overdue = seed(DAY);
+    store.answerQuestion(overdue, ['Remove'], 'button', DAY + 1);
+    const told: string[] = [];
+    await createNeoQuestionAnswerDelivery(
+      store,
+      new NeoTodoSessionRepository(db),
+      async () => {
+        db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'check'").run();
+        return { kind: 'completed', value: { ok: false, reason: 'todo_not_live: it is done.' } };
+      },
+      async (_session, key) => {
+        told.push(key);
+      },
+      () => {}
+    )(overdue.id);
+    expect(told).toEqual([]);
+  });
 
   test('the answer and a refresh that overlap carry out a card once', async () => {
     const overdue = seed();
@@ -535,7 +436,7 @@ describe('daemon cards in the store', () => {
 
   test('the daemon carries out the human answer on its card', async () => {
     const overdue = seed();
-    store.answerQuestion(overdue, ['Mark done'], 'button', DAY + 1);
+    store.answerQuestion(overdue, ['Remove'], 'button', DAY + 1);
     const calls: { name: string; input: Record<string, unknown> }[] = [];
     const deliver = createNeoQuestionAnswerDelivery(
       store,
@@ -550,8 +451,8 @@ describe('daemon cards in the store', () => {
     await deliver(overdue.id);
     expect(calls).toEqual([
       {
-        name: 'neo.todo.done',
-        input: { todoId: 'check', reason: 'The human marked it done on a card.' },
+        name: 'neo.todo.remove',
+        input: { todoId: 'check', reason: 'The human removed it on a card.' },
       },
     ]);
   });

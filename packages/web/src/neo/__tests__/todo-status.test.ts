@@ -37,26 +37,24 @@ describe('neoTodoStatus', () => {
 });
 
 describe('neoQuestionText', () => {
-  it('renders a removal card and its buttons in each language', () => {
+  it('renders a daemon card and its buttons in each language', () => {
     const card = {
-      text: '"Build" was removed. Continue "Deploy" without it, or remove this step too?',
+      text: '"Deploy" is paused: waiting on a review. Resume it, or remove it?',
       textCodes: [
-        { code: 'question.removedOneOne', params: { removed: '"Build"', steps: '"Deploy"' } },
+        { code: 'question.paused', params: { steps: '"Deploy"', reason: 'waiting on a review' } },
       ],
-      options: ['Continue', 'Remove these'],
+      options: ['Resume', 'Remove'],
       optionCodes: [
-        { code: 'question.removedContinue', params: {} },
-        { code: 'question.removedRemove', params: {} },
+        { code: 'question.daemonResume', params: {} },
+        { code: 'question.daemonRemove', params: {} },
       ],
     };
     expect(neoQuestionText(card)).toBe(card.text);
-    expect(neoQuestionOption(card, 'Remove these')).toBe('Remove these');
+    expect(neoQuestionOption(card, 'Remove')).toBe('Remove');
     locale.value = 'zh-Hans';
-    expect(neoQuestionText(card)).toBe(
-      '"Build" 已移除。不等它，继续 "Deploy"？还是把这一步也移除？'
-    );
-    expect(neoQuestionOption(card, 'Continue')).toBe('继续');
-    expect(neoQuestionOption(card, 'Remove these')).toBe('一起移除');
+    expect(neoQuestionText(card)).toBe('"Deploy" 暂停了：waiting on a review。继续，还是移除？');
+    expect(neoQuestionOption(card, 'Resume')).toBe('继续');
+    expect(neoQuestionOption(card, 'Remove')).toBe('移除');
     expect(neoQuestionOption({ options: ['Ship'] }, 'Ship')).toBe('Ship');
   });
 

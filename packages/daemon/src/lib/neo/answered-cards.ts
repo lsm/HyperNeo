@@ -3,7 +3,6 @@ import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { z } from 'zod';
 import { neoDaemonCardCodes } from './daemon-cards.ts';
 import { NeoStatusCodesSchema } from './status-codes.ts';
-import { neoRemovedPrerequisiteCodes } from './todo-removal.ts';
 import { neoDesignScopeCodes } from './plan-design-scope.ts';
 
 const RECORD_BYTES = 1024;
@@ -76,7 +75,6 @@ export function neoQuestionCodes(
   todos: readonly NeoTodo[]
 ) {
   return {
-    ...neoRemovedPrerequisiteCodes(question, todos),
     ...neoDaemonCardCodes(question, todos),
     ...neoDesignScopeCodes(question, todos),
   };

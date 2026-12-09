@@ -1,9 +1,4 @@
-import type {
-  NeoQuestion,
-  NeoQuestionAnswer,
-  NeoStatusCode,
-  NeoTodo,
-} from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import {
   NEO_PLAN_SIGNOFF,
@@ -11,28 +6,11 @@ import {
   neoPlanRefusal,
   neoRecordedPlanFacts,
 } from './todo-follow-up.ts';
-import { neoStatusLine } from './status-codes.ts';
 import {
   type NeoTodoEdge,
-  neoTodoCancelledDependencies,
   neoTodoDependencyNodes,
   planNeoTodoDependencies,
 } from './todo-dependencies.ts';
-
-export const NEO_REMOVED_PREREQUISITE = 'removed_prerequisite';
-export const NEO_REMOVED_PREREQUISITE_OPTIONS = ['Continue', 'Remove these'];
-const OPTION_CODES = ['question.removedContinue', 'question.removedRemove'];
-
-const REMOVED_EN = {
-  'question.removedOneOne':
-    '{removed} was removed. Continue {steps} without it, or remove this step too?',
-  'question.removedOneMany':
-    '{removed} was removed. Continue {steps} without it, or remove these steps too?',
-  'question.removedManyOne':
-    '{removed} were removed. Continue {steps} without them, or remove this step too?',
-  'question.removedManyMany':
-    '{removed} were removed. Continue {steps} without them, or remove these steps too?',
-} as const;
 
 type Row = NeoTodoEdge & Pick<NeoTodo, 'title'>;
 type Write<T> = { todo: T; patch: NeoTodoPatch };
@@ -130,35 +108,6 @@ function removeLine<T extends Row>(
   return writes;
 }
 
-const quoted = (todos: readonly Pick<Row, 'title'>[]) =>
-  todos.map((todo) => `"${todo.title}"`).join(', ');
-
-const removedLine = (gone: readonly Pick<Row, 'title'>[], steps: readonly Pick<Row, 'title'>[]) =>
-  neoStatusLine(REMOVED_EN, [
-    {
-      code: `question.removed${gone.length > 1 ? 'Many' : 'One'}${steps.length > 1 ? 'Many' : 'One'}`,
-      params: { removed: quoted(gone), steps: quoted(steps) },
-    },
-  ]);
-
-export function neoRemovedPrerequisiteCodes(
-  question: Pick<NeoQuestion, 'cause' | 'text' | 'todos' | 'options'>,
-  family: readonly Pick<NeoTodo, 'id' | 'title' | 'state'>[]
-): { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] } {
-  if (question.cause !== NEO_REMOVED_PREREQUISITE) return {};
-  const rows = question.todos.flatMap((id) => family.filter((todo) => todo.id === id));
-  const gone = rows.filter((todo) => todo.state === 'removed');
-  const line = removedLine(
-    gone,
-    rows.filter((todo) => !gone.includes(todo))
-  );
-  const standard = question.options?.join('\n') === NEO_REMOVED_PREREQUISITE_OPTIONS.join('\n');
-  return {
-    ...(line.status === question.text ? { textCodes: line.statusCodes } : {}),
-    ...(standard ? { optionCodes: OPTION_CODES.map((code) => ({ code, params: {} })) } : {}),
-  };
-}
-
 export function planNeoTodoRemoval<T extends Row>(
   todo: T,
   family: readonly T[],
@@ -201,33 +150,4 @@ export function planNeoTodoRemoval<T extends Row>(
     return { writes: [...last.values()] };
   }
   return { writes };
-}
-
-export function planNeoRemovedPrerequisiteAnswer<T extends Row>(
-  question: Pick<NeoQuestion, 'cause' | 'todos'>,
-  family: readonly T[],
-  answer: NeoQuestionAnswer,
-  by: 'button' | 'chat',
-  now: number
-): Write<T>[] {
-  if (question.cause !== NEO_REMOVED_PREREQUISITE) return [];
-  const [picked] = [answer].flat();
-  const held = family.filter(
-    (todo) => question.todos.includes(todo.id) && live(todo) && todo.startedAt === null
-  );
-  if (picked === NEO_REMOVED_PREREQUISITE_OPTIONS[1] && by === 'button')
-    return removeLine(
-      family,
-      held,
-      'The human removed it after its prerequisite was removed.',
-      now
-    );
-  if (picked !== NEO_REMOVED_PREREQUISITE_OPTIONS[0]) return [];
-  const decided = (todo: T) =>
-    neoTodoCancelledDependencies(family, todo.id).filter((gone) =>
-      question.todos.includes(gone.id)
-    );
-  return held
-    .filter((todo) => decided(todo).length > 0)
-    .map((todo) => ({ todo, patch: { dependsOn: without(family, todo, decided(todo)) } }));
 }

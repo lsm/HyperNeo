@@ -462,30 +462,10 @@ export const en = {
   'composer.send': 'Send message',
   'composer.stopDraftTitle': 'Stop and add it to your draft, to send with {context}',
   'composer.stopSendTitle': 'Stop recording and send it now',
-  'question.removedOneOne':
-    '{removed} was removed. Continue {steps} without it, or remove this step too?',
-  'question.removedOneMany':
-    '{removed} was removed. Continue {steps} without it, or remove these steps too?',
-  'question.removedManyOne':
-    '{removed} were removed. Continue {steps} without them, or remove this step too?',
-  'question.removedManyMany':
-    '{removed} were removed. Continue {steps} without them, or remove these steps too?',
-  'question.removedContinue': 'Continue',
-  'question.removedRemove': 'Remove these',
   'question.designScope':
     'Stop plan "{plan}" at its design? Its implementation will no longer be required, and no build step has to follow.',
   'question.designScopeStop': 'Stop at the design',
-  'question.workerBlocker':
-    '{steps} is blocked: {reason}. Reply to its worker, mark it done, or remove it?',
-  'question.retriesExhausted':
-    '{steps} could not start after {retries} automatic retries: {reason}. Retry, mark done, or remove?',
-  'question.checkOverdue':
-    "{steps} has waited {hours} hours and its check hasn't passed. Keep waiting, mark it done, or remove it?",
-  'question.humanStep': '{steps} is yours to do now. Do it, then mark it done, or remove it?',
-  'question.daemonMarkDone': 'Mark done',
   'question.daemonRemove': 'Remove',
-  'question.daemonRetry': 'Retry',
-  'question.daemonKeepWaiting': 'Keep waiting',
   'question.held': '{steps} is on hold: {reason}. Start it, or remove it?',
   'question.paused': '{steps} is paused: {reason}. Resume it, or remove it?',
   'question.daemonStart': 'Start',

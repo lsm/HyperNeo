@@ -4,11 +4,7 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
 import { neoTurnListOf } from '../../../../src/lib/neo/attention/sweep.ts';
 import type { NeoTurnEntry } from '../../../../src/lib/neo/attention/turn-list.ts';
-import {
-  NEO_PAUSE,
-  NEO_RETRIES_EXHAUSTED,
-  neoDaemonCardDraft,
-} from '../../../../src/lib/neo/daemon-cards.ts';
+import { NEO_PAUSE, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import {
   createNeoAttention,
@@ -363,7 +359,17 @@ describe('the Neo attention sweep', () => {
       'old-card',
       'ask-1',
       {
-        ...neoDaemonCardDraft(worker === 'running' ? NEO_PAUSE : NEO_RETRIES_EXHAUSTED, [todo]),
+        ...(worker === 'running'
+          ? neoDaemonCardDraft(NEO_PAUSE, [todo])
+          : {
+              text: `Retry "${todo.title}"?`,
+              kind: 'choice' as const,
+              options: ['Retry', 'Leave it'],
+              multiple: false,
+              noLabel: null,
+              yesLabel: null,
+              todos: [todo.id],
+            }),
         todoId: todo.id,
       },
       T0
