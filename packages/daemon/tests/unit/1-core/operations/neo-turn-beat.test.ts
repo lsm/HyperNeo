@@ -309,6 +309,15 @@ describe('the Neo attention round and one-day card', () => {
         ])
       )
     ).toEqual({ raise: [{ entry: entry('fresh'), cardId: 'new' }], open: [entry('bare')] });
+    expect(
+      planNeoStuckCards(
+        [entry('one'), entry('two')],
+        new Map([
+          ['one', { opened: false, open: ['shared'], raised: new Set<string>() }],
+          ['two', { opened: false, open: ['shared'], raised: new Set<string>() }],
+        ])
+      )
+    ).toEqual({ raise: [{ entry: entry('one'), cardId: 'shared' }], open: [] });
   });
 
   test("the card does not park the step: it stays on Neo's list and Neo can move it", async () => {

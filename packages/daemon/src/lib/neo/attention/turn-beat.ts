@@ -35,12 +35,15 @@ export function planNeoStuckCards(
 ) {
   const raise: { entry: NeoTurnEntry; cardId: string }[] = [];
   const open: NeoTurnEntry[] = [];
+  const claimed = new Set<string>();
   for (const entry of due) {
     const found = cards.get(entry.id);
     if (!found || found.opened) continue;
-    const cardId = found.open.find((id) => !found.raised.has(id));
-    if (cardId) raise.push({ entry, cardId });
-    else if (!found.open.length) open.push(entry);
+    const cardId = found.open.find((id) => !found.raised.has(id) && !claimed.has(id));
+    if (cardId) {
+      claimed.add(cardId);
+      raise.push({ entry, cardId });
+    } else if (!found.open.length) open.push(entry);
   }
   return { raise, open };
 }
