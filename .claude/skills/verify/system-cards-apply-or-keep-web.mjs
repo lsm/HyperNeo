@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { revealAsk } from './queue-ask.mjs';
 
 const [port, directory] = process.argv.slice(2);
 assert(port && directory, 'usage: system-cards-apply-or-keep-web.mjs <port> <run-dir>');
@@ -21,7 +20,6 @@ const rpc = (name, input = {}) => {
 rpc('neo.open');
 const setting = { pack: 'coding', scope: { kind: 'repo', key: 'synthetic/web' }, key: 'mergePolicy' };
 const { questionId } = rpc('pack.preferences.ask', { requestId: 'web', values: [{ ...setting, value: 'ci_only' }] });
-const ask = rpc('neo.snapshot').todoAsks.find((entry) => entry.questions.some((q) => q.id === questionId)).ask.id;
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
 const result = {};
@@ -34,15 +32,13 @@ try {
   await page.getByText('This browser is paired.').waitFor({ timeout: 10000 });
   await page.goto(`http://127.0.0.1:${port}/neo`);
   await page.getByRole('button', { name: /^Your work/ }).click();
-  const card = await revealAsk(page, ask);
-  await card.waitFor();
-  const body = card.locator(`[id="neo-ref-question-${questionId}"]`);
+  const body = page.locator(`.neo-scene-sheet [data-human-queue] [data-ask-question="${questionId}"]`);
   await body.waitFor();
   result.options = await body.locator('[data-choice-option]').allTextContents();
   result.yesNoButtons = await body.getByRole('button', { name: /^(Yes|No)$/ }).count();
   await page.waitForFunction(() => Math.abs(document.querySelector('.neo-scene-sheet').getBoundingClientRect().x) < 0.1);
   await page.screenshot({ path: `${run}/evidence/system-cards-apply-or-keep-web.png`, fullPage: true });
-  await body.getByRole('button', { name: 'Apply these settings', exact: true }).click();
+  await body.getByRole('button', { name: /Apply these settings$/ }).click();
   await page.waitForFunction(() => true);
   for (let i = 0; i < 50 && !result.saved; i++) {
     result.saved = rpc('pack.preferences.get', setting).preference?.value ?? null;

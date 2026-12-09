@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { revealAsk } from './queue-ask.mjs';
 
 const [port, run] = process.argv.slice(2);
 assert(port && run && port !== '8399');
@@ -34,7 +33,7 @@ assert(codingQuestion);
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.VERIFY_BROWSER });
 const observed = {};
-const cardOf = async (page, id) => (await revealAsk(page, rpc('neo.snapshot').todoAsks.find((entry) => entry.questions.some((q) => q.id === id)).ask.id)).locator(`[id="neo-ref-question-${id}"]`);
+const cardOf = (page, id) => page.locator(`.neo-scene-sheet [data-human-queue] [data-ask-question="${id}"]`);
 try {
   const code = rpc('device.pair.create', { kind: 'human', name: 'Synthetic browser' }).code;
   assert(code);
@@ -44,17 +43,17 @@ try {
   await page.getByText('This browser is paired.').waitFor();
   await page.goto(`http://127.0.0.1:${port}/neo`);
   await page.getByRole('button', { name: /^Your work/ }).click();
-  const signIn = await cardOf(page, delegationQuestion);
+  const signIn = cardOf(page, delegationQuestion);
   await signIn.waitFor();
   observed.delegationText = await signIn.innerText();
   assert(observed.delegationText.includes('Work continues using the default until you answer.'));
   assert(!observed.delegationText.includes('I sign in: I sign in'));
-  const codingCard = await cardOf(page, codingQuestion);
+  const codingCard = cardOf(page, codingQuestion);
   await codingCard.waitFor();
   observed.codingText = await codingCard.innerText();
   assert(observed.codingText.includes('How are pull requests reviewed?'));
   assert(observed.codingText.includes('synthetic/repo'));
-  const body = await cardOf(page, questionId);
+  const body = cardOf(page, questionId);
   await body.waitFor();
   observed.text = await body.innerText();
   observed.tables = await body.locator('table').count();

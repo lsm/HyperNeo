@@ -1,9 +1,20 @@
+import type {
+  NeoBilingualText,
+  NeoSettingCardSubject,
+  NeoStatusCode,
+} from '@hyperneo/shared/types/neo-ask';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { z } from 'zod';
+import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { choiceCard } from './human-card.ts';
+import type { NeoPack, NeoSystemCard, NeoSystemCardCodes } from './pack-contract.ts';
 import type { PackPreferenceInput } from './preference-operations.ts';
-import type { NeoPack } from './pack-contract.ts';
+import { type CardLocale, codeText, preferenceValueText } from './preference-value-text.ts';
+
+export const NEO_SETTING_PROPOSAL = 'setting-proposal';
 
 type Input = z.infer<typeof PackPreferenceInput>;
+type Card = { text: string; options: string[] };
 
 function markdown(text: string): string {
   return text
@@ -12,16 +23,7 @@ function markdown(text: string): string {
     .replace(/[\\`*_[\]{}()#+.!|<>]/g, '\\$&');
 }
 
-function literal(value: unknown): string {
-  const raw = String(value);
-  const text = (/\r|\n/.test(raw) ? JSON.stringify(raw) : raw).replace(/\|/g, '\\|');
-  const fence = '`'.repeat(
-    Math.max(0, ...Array.from(text.matchAll(/`+/g), (match) => match[0].length)) + 1
-  );
-  return `${fence} ${text} ${fence}`;
-}
-
-function proposalLocale(language: LanguageSetting | undefined) {
+function proposalLocale(language: LanguageSetting | undefined): CardLocale {
   return language === 'en' || language === 'zh-Hans'
     ? language
     : Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh')
@@ -29,51 +31,90 @@ function proposalLocale(language: LanguageSetting | undefined) {
       : 'en';
 }
 
-function valueLabel(input: Input, packs: readonly NeoPack[], locale: 'en' | 'zh-Hans') {
+function settingCard(
+  render: (locale: CardLocale) => Card,
+  language: LanguageSetting | undefined
+): NeoQuestionDraft & { subject: NeoSettingCardSubject } {
+  const en = render('en');
+  const zh = render('zh-Hans');
+  const { text, options } = proposalLocale(language) === 'en' ? en : zh;
+  return {
+    ...choiceCard(text, options),
+    cause: NEO_SETTING_PROPOSAL,
+    subject: {
+      text: { en: en.text, zh: zh.text },
+      options: en.options.map((option, index) => ({ en: option, zh: zh.options[index] })),
+    },
+  };
+}
+
+export const repeatsSettingOption = ({ options }: NeoSettingCardSubject) =>
+  (['en', 'zh'] as const).some(
+    (locale) => new Set(options.map((option) => option[locale])).size !== options.length
+  );
+
+const settingCode = ({ en, zh }: NeoBilingualText): NeoStatusCode => ({
+  code: 'question.setting',
+  params: { en, zh },
+});
+
+export function neoSettingProposalCodes({
+  subject,
+  text,
+  options,
+}: NeoSystemCard): NeoSystemCardCodes {
+  if (!subject || !('options' in subject)) return {};
+  const shows = (locale: 'en' | 'zh') =>
+    options?.join('\n') === subject.options.map((option) => option[locale]).join('\n');
+  return {
+    ...(text === subject.text.en || text === subject.text.zh
+      ? { textCodes: [settingCode(subject.text)] }
+      : {}),
+    ...(shows('en') || shows('zh') ? { optionCodes: subject.options.map(settingCode) } : {}),
+  };
+}
+
+function describeInput(input: Input, packs: readonly NeoPack[], locale: CardLocale) {
   const declaration = packs.find((pack) => pack.id === input.pack)!.preferences![input.key];
   const valueKey = Array.isArray(input.value) ? JSON.stringify(input.value) : String(input.value);
   const label = Object.hasOwn(declaration.valueLabels, valueKey)
-    ? declaration.valueLabels[valueKey]
+    ? declaration.valueLabels[valueKey][locale]
     : undefined;
-  return { declaration, label: label?.[locale] };
+  const value = label ?? preferenceValueText(declaration.type, input.value, locale);
+  return {
+    declaration,
+    label,
+    value,
+    description: declaration.valueDescriptions?.[valueKey]?.[locale] ?? value,
+  };
 }
 
-function proposalTables(
-  values: readonly Input[],
-  packs: readonly NeoPack[],
-  locale: 'en' | 'zh-Hans'
+const EVERYWHERE = {
+  global: { en: '', 'zh-Hans': '' },
+  repo: { en: ' for all repositories', 'zh-Hans': '所有仓库的' },
+  project: { en: ' for all projects', 'zh-Hans': '所有项目的' },
+};
+
+function scopeText(
+  { kind, key }: Input['scope'],
+  declared: keyof typeof EVERYWHERE,
+  locale: CardLocale
 ) {
-  const zh = locale === 'zh-Hans';
-  const groups = new Map<string, { scope: Input['scope']; rows: string[] }>();
-  for (const input of values) {
-    const { declaration, label } = valueLabel(input, packs, locale);
-    const value = label
-      ? markdown(label)
-      : Array.isArray(input.value)
-        ? input.value.map(literal).join(', ')
-        : literal(input.value);
-    const groupKey = JSON.stringify([input.scope.kind, input.scope.key]);
-    const group = groups.get(groupKey) ?? { scope: input.scope, rows: [] };
-    group.rows.push(`| ${markdown(declaration.label[locale])} | ${value} |`);
-    groups.set(groupKey, group);
-  }
-  return Array.from(groups.values(), ({ scope, rows }) => {
-    const heading =
-      scope.kind === 'global'
-        ? zh
-          ? '所有仓库'
-          : 'All repositories'
-        : scope.kind === 'project'
-          ? `${zh ? '项目：' : 'Project: '}${scope.key}`
-          : scope.key;
-    return [
-      `### ${markdown(heading)}`,
-      '',
-      zh ? '| 设置 | 值 |' : '| Setting | Value |',
-      '| --- | --- |',
-      ...rows,
-    ].join('\n');
-  });
+  if (kind === 'global') return EVERYWHERE[declared][locale];
+  const project = kind === 'project';
+  return locale === 'en'
+    ? ` for ${project ? 'project ' : ''}${codeText(key)}`
+    : `${project ? '项目' : ''} ${codeText(key)} 的`;
+}
+
+function changeSentence(input: Input, packs: readonly NeoPack[], locale: CardLocale) {
+  const { declaration, label } = describeInput(input, packs, locale);
+  const scope = scopeText(input.scope, declaration.scope, locale);
+  const name = markdown(declaration.label[locale]);
+  const literal = preferenceValueText(declaration.type, input.value, locale, codeText);
+  return locale === 'en'
+    ? `- Set “${name}”${scope} to ${label ? `“${markdown(label)}”` : literal}.`
+    : `- 把${scope}「${name}」设为${label ? `「${markdown(label)}」` : `：${literal}`}。`;
 }
 
 export function formatPreferenceProposal(
@@ -81,16 +122,16 @@ export function formatPreferenceProposal(
   packs: readonly NeoPack[],
   language: LanguageSetting | undefined
 ) {
-  const locale = proposalLocale(language);
-  const zh = locale === 'zh-Hans';
-  return {
-    text: [
-      zh ? '应用这些设置？' : 'Apply these settings?',
-      ...proposalTables(values, packs, locale),
-    ].join('\n\n'),
-    apply: zh ? '应用这些设置' : 'Apply these settings',
-    keep: zh ? '保留当前设置' : 'Keep current settings',
-  };
+  return settingCard((locale) => {
+    const zh = locale === 'zh-Hans';
+    const changes = values.map((input) => changeSentence(input, packs, locale));
+    return {
+      text: `${zh ? '应用这些设置？' : 'Apply these settings?'}\n\n${changes.join('\n')}`,
+      options: zh
+        ? ['应用这些设置', '保留当前设置']
+        : ['Apply these settings', 'Keep current settings'],
+    };
+  }, language);
 }
 
 export function formatPreferenceChoice(
@@ -100,15 +141,25 @@ export function formatPreferenceChoice(
   saved = false,
   continues = false
 ) {
-  const locale = proposalLocale(language);
+  return settingCard(
+    (locale) => preferenceChoice(alternatives, packs, locale, saved, continues),
+    language
+  );
+}
+
+function preferenceChoice(
+  alternatives: readonly (readonly Input[])[],
+  packs: readonly NeoPack[],
+  locale: CardLocale,
+  saved: boolean,
+  continues: boolean
+): Card {
   const zh = locale === 'zh-Hans';
   const options = alternatives.map((values) =>
-    values
-      .map((input) => valueLabel(input, packs, locale).label ?? JSON.stringify(input.value))
-      .join('; ')
+    values.map((input) => describeInput(input, packs, locale).value).join('; ')
   );
   const keys = new Set(alternatives.flat().map(({ pack, key }) => `${pack}\0${key}`));
-  const first = valueLabel(alternatives[0][0], packs, locale).declaration;
+  const first = describeInput(alternatives[0][0], packs, locale).declaration;
   const title =
     keys.size === 1
       ? (first.question?.[locale] ?? first.label[locale])
@@ -127,14 +178,12 @@ export function formatPreferenceChoice(
       : `${zh ? '仓库：' : 'Repository: '}${markdown(key)}`
   );
   const lines = alternatives.map((values, index) => {
-    const descriptions = values.map((input) => {
-      const { declaration, label } = valueLabel(input, packs, locale);
-      const key = Array.isArray(input.value) ? JSON.stringify(input.value) : String(input.value);
-      const description =
-        declaration.valueDescriptions?.[key]?.[locale] ?? label ?? String(input.value);
-      return keys.size === 1 ? description : `${declaration.label[locale]}: ${description}`;
-    });
-    const description = descriptions.join('; ');
+    const description = values
+      .map((input) => {
+        const { declaration, description } = describeInput(input, packs, locale);
+        return keys.size === 1 ? description : `${declaration.label[locale]}: ${description}`;
+      })
+      .join('; ');
     return description === options[index]
       ? `- ${markdown(options[index])}`
       : `- ${markdown(options[index])}: ${markdown(description)}`;
@@ -156,13 +205,15 @@ export function formatPreferenceChoice(
           ]
         : []),
     ].join('\n\n'),
-    options,
-    keep: saved
-      ? zh
-        ? '保留当前设置'
-        : 'Keep current settings'
-      : zh
-        ? '暂时使用默认设置'
-        : 'Use the default for now',
+    options: [
+      ...options,
+      saved
+        ? zh
+          ? '保留当前设置'
+          : 'Keep current settings'
+        : zh
+          ? '暂时使用默认设置'
+          : 'Use the default for now',
+    ],
   };
 }

@@ -60,6 +60,10 @@ const HoldRules = z.array(
     .strict()
 );
 
+export type PreferenceRoute = z.infer<typeof Routes>[number];
+export type PreferenceLineRule = z.infer<typeof LineRules>[number];
+export type PreferenceHoldRule = z.infer<typeof HoldRules>[number];
+
 function valueSchema(type: NeoPackPreferenceDeclaration['type']): z.ZodType {
   switch (type.kind) {
     case 'enum':
