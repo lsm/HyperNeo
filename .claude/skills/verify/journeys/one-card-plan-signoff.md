@@ -25,11 +25,12 @@ signed step must both start on the ranked catalog line.
 Keep the proof log, JSON receipt and wrapper exit status. The receipt must show
 the isolated listener closed after cleanup.
 
-Use `plan-breakdown-continue` instead of `plan-signoff` for a breakdown job
-queued before jobs named a line: its start target has no provider, model or
-effort and it is blocked on `identity_required`. The daemon must not queue a
-second job for the same head. `neo.todo.continue` must start it on the ranked
-line, and the rest of the sign-off flow then runs as above.
+Use `plan-breakdown-restart` instead of `plan-signoff` to check that a refused
+breakdown recovers. The worker-start boundary refuses the first ranked line, so
+the breakdown job ends blocked after its automatic retries. Another refresh on
+the same line must not start it again or queue a second job. Once a different
+line ranks first, the next refresh must start the same job on that line with no
+design push. The rest of the sign-off flow then runs as above.
 
 Run the two hold cases through the same helper by using `plan-premature-merge`
 and `plan-withdrawn` instead of `plan-signoff`. A design that merges outside
