@@ -64,6 +64,7 @@ test.each([
     const queuedInput = Promise.withResolvers<void>();
     const receipts = new Map<string, unknown>();
     let turn = 0;
+    let nativeCompactionUsage = 0;
     let summaryCalls = 0;
     let beforeCrossing: unknown;
     let daemonContext: unknown;
@@ -120,7 +121,7 @@ test.each([
         usage =
           turn === 2
             ? native
-              ? 975000
+              ? nativeCompactionUsage
               : kind === 'neo35'
                 ? 360000
                 : oneM
@@ -437,7 +438,8 @@ test.each([
       await wait(() => held, 'held second model call');
       for (const marker of markers) accepted.push(await send(marker));
       const live = await app.sessionManager.getSessionForControl(sessionId);
-      beforeCrossing = await live?.queryObject?.getContextUsage();
+      const nativeContext = await live?.queryObject?.getContextUsage();
+      beforeCrossing = nativeContext;
       const { ContextFetcher } = await import('../../../src/lib/agent/context-fetcher.ts');
       daemonContext = await new ContextFetcher(sessionId).fetch(live?.queryObject ?? null, {
         ...catalog[0],
@@ -465,10 +467,12 @@ test.each([
         autoCompactThreshold: native ? expect.any(Number) : (capacity * percent) / 100,
         isAutoCompactEnabled: true,
       });
-      if (native)
-        expect(
-          (beforeCrossing as { autoCompactThreshold: number }).autoCompactThreshold
-        ).toBeGreaterThan(900000);
+      if (native) {
+        const threshold = nativeContext?.autoCompactThreshold;
+        if (threshold == null) throw new Error('Missing native SDK compaction threshold');
+        expect([367000, 967000]).toContain(threshold);
+        nativeCompactionUsage = threshold + 8000;
+      }
       await new Promise((resolve) => setTimeout(resolve, 11000));
       release();
       await wait(async () => {

@@ -49,7 +49,10 @@ evidence/sdk-debug-<case>.log holds each SDK debug log. sdk.log
 contains the run result; the JSON names the isolated run and SDK debug log.
 This is an SDK/RPC user-surface proof, not a browser check or a real-provider test.
 
-Fresh dev uses `@anthropic-ai/claude-agent-sdk` 0.3.325 / Claude Code 2.1.325.
+The native Opus case follows Claude Code's reported default. Claude Code 2.1.337
+reported a 400K auto-compact window with a 367K threshold. Older versions can
+report a 1M window with a 967K threshold. The fixture crosses the reported
+threshold while the configured 1M cases still exercise HyperNeo's overrides.
 Official references: [automatic compaction](https://code.claude.com/docs/en/agent-sdk/agent-loop#automatic-compaction),
 [environment variables](https://code.claude.com/docs/en/env-vars),
 [window configuration](https://code.claude.com/docs/en/model-config#set-the-auto-compact-window).
