@@ -48687,6 +48687,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -49196,6 +49198,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -70785,6 +70789,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72001,6 +72007,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72411,6 +72419,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72621,6 +72631,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72799,6 +72811,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73021,6 +73035,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73281,6 +73297,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -74039,6 +74057,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -74229,6 +74249,10 @@
                     "maximum": 9007199254740991,
                     "minimum": 0,
                     "type": "integer"
+                  },
+                  "humanInputSince": {
+                    "description": "Whether the transcript shows human input at or after since. Omitted when that interval could not be checked.",
+                    "type": "boolean"
                   },
                   "identityObservation": {
                     "additionalProperties": false,
@@ -74815,6 +74839,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -74948,6 +74974,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -75211,6 +75239,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"
@@ -75364,6 +75394,8 @@
                   "human_only",
                   "live_todo",
                   "not_started_by_us",
+                  "human_input",
+                  "input_unverified",
                   "todo_required"
                 ],
                 "type": "string"

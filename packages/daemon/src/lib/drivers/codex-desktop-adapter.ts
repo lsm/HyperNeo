@@ -61,9 +61,14 @@ import { matchChatsBy } from './match-chats.ts';
 import { withChatEvidence } from './places.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
-import { readTailLines } from './transcript-tail.ts';
+import {
+  readOlderTranscriptInput,
+  readTailLines,
+  transcriptHumanInputSince,
+} from './transcript-tail.ts';
 import type {
   ArchiveAdmission,
+  ArchiveInputCheck,
   FindQuery,
   PlaceGroup,
   Rejected,
@@ -205,6 +210,7 @@ export interface CodexTurnState {
   reply: string | null;
   replyAt?: number;
   inputs?: WorkInput[];
+  humanInputSince?: boolean;
   exchange?: WorkExchange;
 }
 
@@ -532,19 +538,47 @@ export function codexTurnState(lines: readonly string[]): CodexTurnState {
   return withReplyAt({ marker: null, ...end, reply: turnReply(said) }, replyAt);
 }
 
+function codexHumanInput(payload: Record<string, unknown>, text: string): boolean {
+  if (text.endsWith(WORK_AGENT_INPUT) || text.endsWith(CODEX_WORKER_INSTRUCTIONS.trim()))
+    return false;
+  const metadata = payload.internal_chat_message_metadata_passthrough as
+    | { content_item_metadata?: { provenance?: { type?: string } }[] }
+    | undefined;
+  const parts = metadata?.content_item_metadata;
+  if (Array.isArray(parts) && parts.length)
+    return parts.some(
+      ({ provenance }) => provenance?.type !== 'agents_md' && provenance?.type !== 'harness'
+    );
+  return (
+    !INJECTED_INPUT.test(text) &&
+    !text.includes('Neo routed this to you:') &&
+    !text.startsWith('# AGENTS.md instructions')
+  );
+}
+
+function codexHumanEntry(entry: NonNullable<ReturnType<typeof parseLine>>): boolean {
+  return (
+    entry.type === 'response_item' &&
+    entry.payload?.type === 'message' &&
+    entry.payload.role === 'user' &&
+    codexHumanInput(entry.payload, messageText(entry.payload, 'user') ?? '')
+  );
+}
+
 export function codexRecentInputs(lines: readonly string[], since?: number): WorkInput[] {
   return recentWorkInputs(
     lines.flatMap((line) => {
       const entry = parseLine(line);
       if (entry?.type !== 'response_item') return [];
-      const text = messageText(entry.payload ?? {}, 'user');
-      if (!text || INJECTED_INPUT.test(text)) return [];
+      const payload = entry.payload ?? {};
+      const text = messageText(payload, 'user');
+      if (!text) return [];
+      const human = codexHumanInput(payload, text);
+      if (!human && INJECTED_INPUT.test(text)) return [];
       const input = workInput(
         workEntryTime(entry.timestamp),
         text,
-        !text.includes(WORK_AGENT_INPUT) &&
-          !text.includes('Neo routed this to you:') &&
-          !text.startsWith('# AGENTS.md instructions'),
+        human,
         codexUserInput(entry)?.id
       );
       return input ? [input] : [];
@@ -791,12 +825,28 @@ export async function readCodexTurn(
           ]
         : [];
     });
+    let humanInputSince =
+      since === undefined
+        ? undefined
+        : transcriptHumanInputSince(lines, truncated, since, parseLine, codexHumanEntry);
+    if (since !== undefined && truncated && humanInputSince === undefined)
+      humanInputSince = await readOlderTranscriptInput(
+        detail.thread.rolloutPath,
+        since,
+        parseLine,
+        codexHumanEntry
+      );
     return {
       ...codexTurnState(lines),
       ...recordedCodexConfiguration(lines),
       ...(turnEnds.length ? { turnEnds } : {}),
       inputs: codexRecentInputs(lines, since),
-      ...(since !== undefined ? { exchange: codexExchange(lines, since, truncated) } : {}),
+      ...(since !== undefined
+        ? {
+            exchange: codexExchange(lines, since, truncated),
+            humanInputSince,
+          }
+        : {}),
       rollout: await readRolloutTurn(lines, truncated, detail.thread.rolloutPath),
     };
   } catch {
@@ -832,6 +882,7 @@ export async function describeCodexThread(
       ...(state.reply ? { lastReply: state.reply } : {}),
       ...(state.reply && state.replyAt !== undefined ? { lastReplyAt: state.replyAt } : {}),
       ...(state.inputs ? { recentInputs: state.inputs } : {}),
+      ...(state.humanInputSince !== undefined ? { humanInputSince: state.humanInputSince } : {}),
       ...withExchange(state.exchange),
       ...(detail.linkedPrs ? { linkedPrs: detail.linkedPrs.map((url) => ({ url })) } : {}),
       ...(thread.branch ? { branches: [thread.branch] } : {}),
@@ -2016,7 +2067,8 @@ async function archiveCodexThread(
   detail: CodexThreadDetail,
   deps: CodexDesktopAdapterDeps,
   protection?: WorktreeProtection,
-  admitRelated?: AdmitRelatedArchive
+  admitRelated?: AdmitRelatedArchive,
+  checkInput?: ArchiveInputCheck
 ): Promise<Result<WorkArchived>> {
   const { id, folder, archived } = detail.thread;
   const readReviews = admitRelated ? deps.readApprovalReviews : undefined;
@@ -2024,7 +2076,7 @@ async function archiveCodexThread(
     const appServer = () => deps.appServer().catch(() => deps.bootstrapServer());
     const nativeArchive = await withCodexAppServer({ appServer }, async (server) => {
       if (!archived) {
-        const refused = await requestCodexThreadArchive(server, id);
+        const refused = (await checkInput?.()) ?? (await requestCodexThreadArchive(server, id));
         if (refused) return refused;
       }
       if (admitRelated && readReviews) {
@@ -2045,7 +2097,7 @@ async function archiveCodexThread(
 }
 
 const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
-  .input(['ref', 'admit', 'deps', 'protection', 'admitRelated'])
+  .input(['ref', 'admit', 'deps', 'protection', 'admitRelated', 'checkInput'])
   .pipe(requireCodexThread, ['ref', 'deps'], 'result:archive')
   .pipe(requireCodexArchiveIdle, 'archive', 'result:archive')
   .pipe(admitCodexArchive, ['archive', 'admit'], 'result:archive')
@@ -2054,11 +2106,12 @@ const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
       detail: CodexThreadDetail,
       deps: CodexDesktopAdapterDeps,
       protection: WorktreeProtection | undefined,
-      admitRelated: AdmitRelatedArchive | undefined
+      admitRelated: AdmitRelatedArchive | undefined,
+      checkInput: ArchiveInputCheck | undefined
     ) => ({
-      value: await archiveCodexThread(detail, deps, protection, admitRelated),
+      value: await archiveCodexThread(detail, deps, protection, admitRelated, checkInput),
     }),
-    ['archive', 'deps', 'protection', 'admitRelated'],
+    ['archive', 'deps', 'protection', 'admitRelated', 'checkInput'],
     'result:archive'
   )
   .endAsync('archive') as (
@@ -2066,7 +2119,8 @@ const runCodexArchive = (superpipe({})('codex-archive-work') as PipelineAPI)
   admit: ArchiveAdmission,
   deps: CodexDesktopAdapterDeps,
   protection?: WorktreeProtection,
-  admitRelated?: AdmitRelatedArchive
+  admitRelated?: AdmitRelatedArchive,
+  checkInput?: ArchiveInputCheck
 ) => Promise<Result<WorkArchived>>;
 
 async function restoreCodexThread(
@@ -2184,8 +2238,8 @@ export function createCodexDesktopAdapter(deps: CodexDesktopAdapterDeps): WorkAd
       const at = 'reason' in found ? 0 : found.value.thread.updatedAt;
       return at ? at + CODEX_CACHE_MS : null;
     },
-    archive: (ref, admit, protection, admitRelated) =>
-      runCodexArchive(ref, admit, deps, protection, admitRelated),
+    archive: (ref, admit, protection, admitRelated, checkInput) =>
+      runCodexArchive(ref, admit, deps, protection, admitRelated, checkInput),
     unarchive: (ref) => runCodexUnarchive(ref, deps),
   };
 }

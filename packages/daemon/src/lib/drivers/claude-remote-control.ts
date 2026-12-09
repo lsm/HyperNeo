@@ -33,6 +33,7 @@ import {
   withRemoteControl,
 } from './claude-desktop-adapter.ts';
 import type {
+  ArchiveInputCheck,
   Rejected,
   Result,
   WorkAdapter,
@@ -1139,14 +1140,23 @@ export async function awaitAppArchive(
 export const runClaudeHelperArchive = (
   superpipe({})('claude-desktop-helper-archive') as PipelineAPI
 )
-  .input(['target', 'deps'])
+  .input(['target', 'deps', 'checkInput'])
   .pipe(admitArchiveRequest, ['target', 'deps'], 'result:outcome')
   .pipe(openLifecycleHelper, 'deps', 'result:outcome')
+  .pipe(
+    async (helper: ReadyHelper, checkInput?: ArchiveInputCheck) => {
+      const refused = await checkInput?.();
+      return refused ? { reason: refused } : { value: helper };
+    },
+    ['outcome', 'checkInput'],
+    'result:outcome'
+  )
   .pipe(sendHelperArchiveRequest, ['outcome', 'target', 'deps'], 'outcome')
   .pipe(awaitAppArchive, ['outcome', 'target', 'deps'], 'outcome')
   .endAsync('outcome') as (
   target: RemoteControlTarget,
-  deps: ClaudeDesktopAdapterDeps
+  deps: ClaudeDesktopAdapterDeps,
+  checkInput?: ArchiveInputCheck
 ) => Promise<Result<{ archived: true }>>;
 
 export function sendHelperUnarchiveRequest(

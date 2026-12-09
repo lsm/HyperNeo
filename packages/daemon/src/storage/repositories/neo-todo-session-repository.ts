@@ -889,6 +889,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     target: NeoDriverTarget;
     ref: WorkRef;
     lastUse: number;
+    finishedAt: number;
     releaseScope: string | null;
     shared: boolean;
     humanNamed: boolean;
@@ -938,6 +939,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
             )
             SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope, s.owned,
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
+              COALESCE(t.finished_at, t.updated_at) AS finishedAt,
               pending.value_json AS pending,
               EXISTS (SELECT 1 FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
                 WHERE json_extract(ot.named, '$.session') IS NOT NULL
@@ -962,6 +964,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       shared: number;
       humanNamed: number;
       lastUse: number;
+      finishedAt: number;
       releaseScope: string | null;
       pending: string | null;
     }[];
@@ -974,6 +977,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       humanNamed: row.humanNamed === 1,
       owned: row.owned === 1,
       lastUse: row.lastUse,
+      finishedAt: row.finishedAt,
       pending: row.pending ? JSON.parse(row.pending) : null,
     }));
   }

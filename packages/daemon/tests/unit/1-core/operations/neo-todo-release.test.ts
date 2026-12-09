@@ -136,7 +136,11 @@ function setup() {
     if (name === 'work.status')
       return completed({
         ok: true,
-        value: { ref: input.ref, execution: { directory: folder, machine: 'laptop' } },
+        value: {
+          ref: input.ref,
+          execution: { directory: folder, machine: 'laptop' },
+          humanInputSince: false,
+        },
       });
     return completed(null);
   });

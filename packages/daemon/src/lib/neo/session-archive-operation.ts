@@ -1,6 +1,7 @@
 import { protectWorktree, recordWorktreeKeep } from '../work-cleanup/protection.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { Logger } from '../logger.ts';
+import { errorMessage } from '../utils/error-message.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoAsk, NeoQuestion } from '@hyperneo/shared/types/neo-ask';
@@ -23,6 +24,8 @@ import {
   type Result,
   type WorkRef,
   type WorkAdapter,
+  type Rejected,
+  type WorkDetail,
 } from '../drivers/types.ts';
 import {
   forwardWork,
@@ -45,6 +48,9 @@ type ArchiveRoute = { daemon: string } | { local: NonNullable<WorkAdapter['archi
 
 export const NEO_TODO_RELEASE_PRINCIPAL = 'neo.todo.release';
 const log = new Logger('neo-session-archive');
+const HUMAN_INPUT_ADAPTERS = new Set(['claude-desktop', 'codex-desktop', 'hyperneo']);
+
+export const checksArchiveInput = (ref: WorkRef) => HUMAN_INPUT_ADAPTERS.has(ref.adapter);
 
 const isRelease = (caller: OperationCaller) =>
   caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL;
@@ -110,6 +116,23 @@ const readStartedByUs = (
     ? gatewayFor(raw).call(workStartedSessionReads, 'startedByUs', ref)
     : true;
 
+export function archiveInputRefusal(
+  status: Result<WorkDetail> | null,
+  failure?: string
+): Rejected | null {
+  const humanInput = status?.ok ? status.value.humanInputSince : undefined;
+  if (humanInput === false) return null;
+  return humanInput === true
+    ? reject('human_input', 'The session has human input since the todo finished.')
+    : reject(
+        'input_unverified',
+        failure ??
+          (status?.ok === false
+            ? status.detail
+            : 'The session transcript could not be checked since the todo finished.')
+      );
+}
+
 async function archiveSession(
   route: ArchiveRoute,
   ref: WorkRef,
@@ -134,11 +157,31 @@ async function archiveSession(
     const sessions = new NeoTodoSessionRepository(raw);
     const admitRelated = (related: WorkRef) =>
       !sessions.wasNamedByHuman(related) && !admitArchiveCaller(related, caller, raw, approved);
+    const admit = () => admitSessionArchive(ref, caller, deps.db, started, approved);
+    const status = deps.adapters().find((adapter) => adapter.id === ref.adapter)?.status;
+    const checkInput =
+      isRelease(caller) && checksArchiveInput(ref)
+        ? async () => {
+            const since = await gatewayFor(raw).call(
+              workStartedSessionReads,
+              'archiveInputSince',
+              ref
+            );
+            const observed =
+              since === null
+                ? null
+                : await status?.(ref, since).catch((error: unknown) =>
+                    reject('input_unverified', errorMessage(error))
+                  );
+            return archiveInputRefusal(observed ?? null) ?? admit();
+          }
+        : undefined;
     const result = await route.local(
       ref,
-      () => admitSessionArchive(ref, caller, deps.db, started, approved),
+      admit,
       protectWorktree(deps.db, ref),
-      isRelease(caller) && started ? admitRelated : undefined
+      isRelease(caller) && started ? admitRelated : undefined,
+      checkInput
     );
     if (result.ok) {
       try {

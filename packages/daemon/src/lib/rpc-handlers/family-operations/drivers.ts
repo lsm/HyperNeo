@@ -571,7 +571,7 @@ function claudeDesktopAdapters(
   };
   const adapter = createClaudeDesktopAdapter({
     ...deps,
-    archiveInApp: (target) => runClaudeHelperArchive(target, deps),
+    archiveInApp: (target, checkInput) => runClaudeHelperArchive(target, deps, checkInput),
     unarchiveInApp: (target) => runClaudeHelperUnarchive(target, deps),
   });
   return [
