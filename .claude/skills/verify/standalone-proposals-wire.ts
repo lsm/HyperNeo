@@ -11,6 +11,7 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { verifyAnsweredCardsWeb } from './answered-card-records-web.ts';
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 
 const run = resolve(process.argv.at(-1)!);
 const data = join(run, 'data');
@@ -164,6 +165,7 @@ try {
     request: 'The human opened this work separately.', originMessageId: null, createdAt: Date.now(),
   });
   const beforeStale = await snapshot();
+  await assert.rejects(() => approveStandaloneProposal(store, stale), /proposal_stale: ask_open:/);
   const staleYes = await answer(staleId, 'yes');
   assert.match(staleYes.reason ?? '', /^proposal_stale: ask_open:/);
   assert((await snapshot()).standaloneQuestions?.some((card) => card.id === staleId));
