@@ -354,9 +354,14 @@ export const recoverAbandonedVoiceCaptures = (
   .pipe(planVoiceCaptureRecovery, ['blocks', 'liveCaptureId', 'now'], 'recovery')
   .pipe(
     async (recovery: VoiceCaptureRecovery) => {
-      for (const entry of recovery.entries) await putVoiceRecord(entry);
-      for (const captureId of recovery.captureIds) await deleteVoiceCapture(captureId);
-      return recovery.entries.length;
+      let recovered = 0;
+      for (const captureId of recovery.captureIds) {
+        const entry = recovery.entries.find((candidate) => candidate.id === captureId);
+        if (entry && !(await putVoiceRecord(entry))) continue;
+        if (entry) recovered++;
+        await deleteVoiceCapture(captureId);
+      }
+      return recovered;
     },
     'recovery',
     'recovered'

@@ -11,6 +11,7 @@ import {
   recoverAbandonedVoiceCaptures,
   VOICE_CAPTURE_ABANDONED_MS,
 } from '../voice-audio-outbox.ts';
+import * as audioStore from '../voice-audio-store.ts';
 import {
   appendVoiceCaptureBlock,
   getVoiceRecord,
@@ -99,5 +100,16 @@ describe('recoverAbandonedVoiceCaptures', () => {
 
     expect(wavSamples(await getVoiceRecord('gone'))).toEqual([12000]);
     expect((await listVoiceCaptureBlocks()).map((b) => b.captureId)).toEqual(['live']);
+  });
+
+  it('keeps the blocks when the recording cannot be stored', async () => {
+    const now = Date.now();
+    await appendVoiceCaptureBlock(block('gone', 1, [12000], now - 60_000));
+    vi.spyOn(audioStore, 'putVoiceRecord').mockResolvedValueOnce(false);
+
+    expect(await recoverAbandonedVoiceCaptures(null, now)).toBe(0);
+
+    expect(await getVoiceRecord('gone')).toBeNull();
+    expect((await listVoiceCaptureBlocks()).map((b) => b.captureId)).toEqual(['gone']);
   });
 });
