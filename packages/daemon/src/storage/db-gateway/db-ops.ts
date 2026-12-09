@@ -101,6 +101,11 @@ import {
 import { codingTodoPrReads } from '../../lib/neo/packs/coding/todo-prs.ts';
 import { neoTodoReads, neoTodoWrites } from '../repositories/neo-ask-todo-repository.ts';
 import {
+  neoAnswerDeliveryReads,
+  neoProjectAliasReads,
+  neoWakeReads,
+} from '../repositories/neo-refresh-reads.ts';
+import {
   sdkPendingRemoval,
   sdkPromptEnsure,
   sdkPromptActivate,
@@ -439,6 +444,9 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     recordWorkTurns,
     readWorkTurnCursor,
     readCatchUpWorkers,
+    neoAnswerDeliveryReads,
+    neoProjectAliasReads,
+    neoWakeReads,
     todoAccountReads,
     jobEnqueueWrites,
     enqueueMailboxAdmission,
