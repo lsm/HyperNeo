@@ -237,4 +237,19 @@ describe('createNeoAttentionClone', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(clone.state()).toEqual({ running: false, held: new Set() });
   });
+
+  test('a brief that is queued and then dropped does not count as the clone finishing', async () => {
+    const clone = createNeoAttentionClone(deps);
+    await clone.start(batch);
+    const id = created[0].sessionId!;
+    clone.observe(id, 'queued');
+    clone.observe(id, 'idle');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(clone.state().running).toBe(true);
+    expect(recorded).toEqual([]);
+    await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
+    expect(stopped).toEqual([id]);
+    expect(recorded).toEqual([told]);
+    expect(briefs().filter((row) => row.sessionId === neo.id)).toHaveLength(1);
+  });
 });

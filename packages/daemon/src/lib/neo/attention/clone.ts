@@ -143,7 +143,7 @@ export function createNeoAttentionClone(deps: {
     },
     observe(sessionId: string, status: string | undefined) {
       if (current?.sessionId !== sessionId || !status) return;
-      if (status !== 'idle') current.working = true;
+      if (status === 'processing') current.working = true;
       else if (current.working) void finish(sessionId);
     },
     async dispose() {

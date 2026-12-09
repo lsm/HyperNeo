@@ -519,7 +519,7 @@ export class NeoService {
         if (told.length) await this.runDbOp(neoAttentionRecordTold, told);
       },
       stop: async (id) => {
-        this.log.warn(`Neo clone ${id} ran past 30 minutes; stopping it`);
+        this.log.warn(`Stopping Neo clone ${id} and returning its items to Neo`);
         await (await this.sessions.getSessionForControl(id))?.handleInterrupt();
       },
       failed: (error) => this.log.warn('Neo clone failed', error),
