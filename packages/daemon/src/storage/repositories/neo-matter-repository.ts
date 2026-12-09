@@ -1740,7 +1740,7 @@ export class NeoMatterRepository {
       question.askId === undefined ||
       (!question.subject && question.cause !== NEO_PLAN_DESIGN_SCOPE)
     )
-      return this.answerQuestion(
+      return this.writeQuestionAnswer(
         question,
         answer,
         by,
@@ -1780,6 +1780,13 @@ export class NeoMatterRepository {
   }
 
   answerQuestion(
+    ...args: Parameters<NeoMatterRepository['writeQuestionAnswer']>
+  ): NeoQuestion | null {
+    const result = this.writeQuestionAnswer(...args);
+    return typeof result === 'string' ? null : result;
+  }
+
+  private writeQuestionAnswer(
     question: NeoQuestion,
     answer: NeoQuestionAnswer,
     by: 'button' | 'chat',
