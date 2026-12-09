@@ -8,6 +8,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkDelivery } from '../../../packages/daemon/src/lib/drivers/types.ts';
+import { renderRemoteAddress } from '../../../packages/daemon/src/lib/mailbox/address.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import type { OperationCaller } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -18,6 +21,9 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const dbPath = join(run, 'data/daemon.db');
 const senderId = 'inbox-proof-sender';
+const neoId = 'neo:00000000-0000-4000-8000-00000000b772';
+const requestProof = process.argv.includes('--neo-request');
+type ProofCall = { name: string; input: unknown; caller: OperationCaller } | 'tick';
 
 if (process.argv.includes('--daemon')) {
   const port = Number(process.argv.at(-2));
@@ -46,6 +52,42 @@ if (process.argv.includes('--daemon')) {
       metadata: { messageCount: 0, totalTokens: 0, totalCost: 0 },
     });
   }
+  if (requestProof) {
+    await app.db.createSession({
+      id: neoId,
+      title: 'Synthetic Neo',
+      workspacePath: run,
+      createdAt: now,
+      lastActiveAt: now,
+      status: 'active',
+      config: { queryMode: 'manual' },
+      metadata: { messageCount: 0, totalTokens: 0, totalCost: 0 },
+    });
+    app.db
+      .getDatabase()
+      .prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')")
+      .run(neoId);
+    process.on('message', async (call: ProofCall) => {
+      try {
+        if (call === 'tick') {
+          const claimed = await app.jobProcessor.tick();
+          await app.jobProcessor.stop();
+          process.send!({ value: claimed });
+        } else {
+          process.send!({
+            value: await invokeOperation(
+              app.sessionManager.getOperationRegistry(),
+              call.name,
+              call.input,
+              call.caller
+            ),
+          });
+        }
+      } catch (error) {
+        process.send!({ error: String(error) });
+      }
+    });
+  }
   process.send!(app.server.port);
 } else {
   const alias = 'attached-home';
@@ -55,7 +97,12 @@ if (process.argv.includes('--daemon')) {
   const children: { process: ChildProcess; exited: Promise<number | null> }[] = [];
   const transports: WebSocketClientTransport[] = [];
   const sessionId = crypto.randomUUID();
-  const ref = { adapter: 'claude-desktop', id: `local_${sessionId}`, daemon: 'worker' };
+  if (requestProof) assert(hostname().endsWith('.local'), 'Use a host with a .local hostname');
+  const ref = {
+    adapter: 'claude-desktop',
+    id: `local_${sessionId}`,
+    daemon: requestProof ? hostname().slice(0, -'.local'.length) : 'worker',
+  };
   const record = join(worker, 'home/Library/Application Support/Claude/claude-code-sessions/a/b');
   const registrations = join(worker, 'home/.claude/sessions');
   const sockets = join(worker, 's');
@@ -104,13 +151,20 @@ if (process.argv.includes('--daemon')) {
     writeFileSync(join(dir, 'bin/ps'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
     const child = spawn(
       process.execPath,
-      [import.meta.path, '--daemon', String(requestedPort), dir],
+      [
+        import.meta.path,
+        ...(requestProof ? ['--neo-request'] : []),
+        '--daemon',
+        String(requestedPort),
+        dir,
+      ],
       {
         env: {
           HOME: join(dir, 'home'),
           HYPERNEO_DATA_DIR: join(dir, 'data'),
           TMPDIR: join(dir, 'tmp'),
           NODE_ENV: 'test',
+          ...(requestProof && { HYPERNEO_SPACE: 'off' }),
           PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
           LOG_LEVEL: 'warn',
         },
@@ -150,6 +204,16 @@ if (process.argv.includes('--daemon')) {
         child.kill('SIGTERM');
         assert.equal(await exited, 0);
       },
+      call: <T>(call: ProofCall) =>
+        new Promise<T>((done, fail) => {
+          const timer = setTimeout(() => fail(new Error('Proof call timed out')), 30_000);
+          child.once('message', (response: { value: T } | { error: string }) => {
+            clearTimeout(timer);
+            if ('error' in response) fail(new Error(response.error));
+            else done(response.value);
+          });
+          child.send(call);
+        }),
       rpc: <T>(name: string, input: unknown) =>
         hub.request<T>('operation.invoke', { name, input }, { timeout: 30_000 }),
     };
@@ -225,87 +289,172 @@ if (process.argv.includes('--daemon')) {
     let source = await start(home);
     let target = await start(worker);
     await attach(source, target, ref.daemon);
-    const send = (message: string) =>
-      source.rpc<Result<WorkDelivery>>('work.send', {
-        ref,
-        mode: 'steer',
-        from: `session:${senderId}`,
-        message,
+    if (requestProof) {
+      await attach(target, source, alias);
+      const report = await target.call<{ kind: string; value: { kind: string } }>({
+        name: 'message.send',
+        input: {
+          to: renderRemoteAddress({ kind: 'remote-session', daemonId: alias, sessionId: neoId }),
+          kind: 'question',
+          text: 'Please answer the paired request',
+        },
+        caller: { source: 'mcp', sessionId: `${ref.adapter}:${ref.id}` },
       });
+      evidence.report = report;
+      assert.equal(report.value.kind, 'accepted', JSON.stringify(report));
 
-    const rejected = await send(refused);
-    evidence.rejected = rejected;
-    assert.equal(rejected.ok, false);
-    assert.match(rejected.detail, /Claude inbox reply daemon is not attached/);
-    assert.equal(frames.length, 0);
+      const db = new Database(join(home, 'data/daemon.db'), { readonly: true });
+      try {
+        const todo = db
+          .prepare(
+            "SELECT id, json_extract(named, '$.requestFrom') AS sender FROM neo_todos WHERE title = ?"
+          )
+          .get('Please answer the paired request') as { id: string; sender: string };
+        assert(todo?.sender);
+        evidence.sender = todo.sender;
+        const caller = { source: 'mcp', sessionId: neoId, role: 'neo' } as const;
+        const notice = (recipient: typeof ref) =>
+          source.call<{
+            kind: string;
+            value: Result<WorkDelivery>;
+          }>({
+            name: 'work.send',
+            input: { ref: recipient, notice: true, mode: 'steer', message: 'Paired notice reply' },
+            caller,
+          });
+        const rejectedNotice = await notice({ ...ref, id: `local_${crypto.randomUUID()}` });
+        evidence.rejectedNotice = rejectedNotice;
+        assert(!rejectedNotice.value.ok && rejectedNotice.value.reason === 'todo_required');
+        const allowedNotice = await notice(ref);
+        evidence.allowedNotice = allowedNotice;
+        const closed = await source.call<{ value: { ok: boolean } }>({
+          name: 'neo.todo.done',
+          input: { todoId: todo.id, reason: 'Paired request answered' },
+          caller,
+        });
+        assert.equal(closed.value.ok, true, JSON.stringify(closed));
 
-    await attach(target, source, alias);
-    await Promise.all([source.stop(), target.stop()]);
-    const workerDb = join(worker, 'data/daemon.db');
-    const migrationMarker = 'migration_536';
-    const interruptedDb = new Database(workerDb);
-    try {
-      assert.equal(
-        interruptedDb.prepare('DELETE FROM migration_markers WHERE key = ?').run(migrationMarker)
-          .changes,
-        1
-      );
-    } finally {
-      interruptedDb.close();
-    }
-    source = await start(home, source.port);
-    target = await start(worker, target.port);
-    const restartedDb = new Database(workerDb, { readonly: true });
-    try {
-      assert(
-        restartedDb.prepare('SELECT 1 FROM migration_markers WHERE key = ?').get(migrationMarker)
-      );
-      evidence.migrationRecovered = true;
-    } finally {
-      restartedDb.close();
-    }
-    evidence.restarted = true;
-    const delivered = await send(text);
-    evidence.delivered = delivered;
-    assert(delivered.ok && delivered.value.delivered, JSON.stringify(delivered));
-    assert.equal(frames.length, 1);
-    assert.equal(frames[0].uuid, delivered.value.receipt?.inputId);
-    assert(frames[0].message.content.includes(text));
-
-    await new Promise<void>((done, fail) => {
-      const socket = createConnection(frames[0].from.slice(4));
-      socket.once('error', fail);
-      socket.once('close', () => done());
-      socket.once('connect', () => {
-        socket.end(
-          JSON.stringify({
-            msgV: 1,
-            msg_id: replyId,
-            type: 'user',
-            from: `uds:${socketPath}`,
-            message: { role: 'user', content: replyText },
-          }) + '\n'
+        const reply = db.prepare(
+          "SELECT status, result FROM job_queue WHERE queue = 'neo.request.reply'"
         );
-      });
-    });
-    const db = new Database(join(home, 'data/daemon.db'), { readonly: true });
-    try {
-      const query = db.prepare(
-        "SELECT count(*) AS n FROM job_queue WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ? AND json_extract(payload, '$.message.message.content') LIKE ?"
-      );
-      let replies = 0;
-      for (let n = 0; n < 50 && replies === 0; n++) {
-        replies = (query.get(senderId, `%${replyText}%`) as { n: number }).n;
-        if (replies === 0) await delay(100);
+        let outcome: unknown;
+        for (let attempt = 0; attempt < 12 && !outcome; attempt++) {
+          await source.call('tick');
+          await target.call('tick');
+          const row = reply.get() as { status: string; result: string | null } | null;
+          if (row?.status === 'completed' && row.result) outcome = JSON.parse(row.result);
+        }
+        evidence.reply = outcome;
+        const failure = db
+          .prepare('SELECT payload FROM job_queue WHERE payload LIKE ?')
+          .get('%did not reach session%');
+        if (failure) evidence.failure = failure;
+        assert.deepEqual(
+          {
+            notice: allowedNotice.value.ok,
+            reply: outcome,
+            inbox: frames
+              .map((frame) => frame.message.content)
+              .map((content) => ({
+                notice: content.includes('Paired notice reply'),
+                answer: content.includes('Paired request answered'),
+              })),
+          },
+          {
+            notice: true,
+            reply: { kind: 'accepted' },
+            inbox: [
+              { notice: true, answer: false },
+              { notice: false, answer: true },
+            ],
+          }
+        );
+      } finally {
+        db.close();
       }
-      evidence.replies = replies;
-      assert.equal(replies, 1);
-    } finally {
-      db.close();
+    } else {
+      const send = (message: string) =>
+        source.rpc<Result<WorkDelivery>>('work.send', {
+          ref,
+          mode: 'steer',
+          from: `session:${senderId}`,
+          message,
+        });
+
+      const rejected = await send(refused);
+      evidence.rejected = rejected;
+      assert.equal(rejected.ok, false);
+      assert.match(rejected.detail, /Claude inbox reply daemon is not attached/);
+      assert.equal(frames.length, 0);
+
+      await attach(target, source, alias);
+      await Promise.all([source.stop(), target.stop()]);
+      const workerDb = join(worker, 'data/daemon.db');
+      const migrationMarker = 'migration_536';
+      const interruptedDb = new Database(workerDb);
+      try {
+        assert.equal(
+          interruptedDb.prepare('DELETE FROM migration_markers WHERE key = ?').run(migrationMarker)
+            .changes,
+          1
+        );
+      } finally {
+        interruptedDb.close();
+      }
+      source = await start(home, source.port);
+      target = await start(worker, target.port);
+      const restartedDb = new Database(workerDb, { readonly: true });
+      try {
+        assert(
+          restartedDb.prepare('SELECT 1 FROM migration_markers WHERE key = ?').get(migrationMarker)
+        );
+        evidence.migrationRecovered = true;
+      } finally {
+        restartedDb.close();
+      }
+      evidence.restarted = true;
+      const delivered = await send(text);
+      evidence.delivered = delivered;
+      assert(delivered.ok && delivered.value.delivered, JSON.stringify(delivered));
+      assert.equal(frames.length, 1);
+      assert.equal(frames[0].uuid, delivered.value.receipt?.inputId);
+      assert(frames[0].message.content.includes(text));
+
+      await new Promise<void>((done, fail) => {
+        const socket = createConnection(frames[0].from.slice(4));
+        socket.once('error', fail);
+        socket.once('close', () => done());
+        socket.once('connect', () => {
+          socket.end(
+            JSON.stringify({
+              msgV: 1,
+              msg_id: replyId,
+              type: 'user',
+              from: `uds:${socketPath}`,
+              message: { role: 'user', content: replyText },
+            }) + '\n'
+          );
+        });
+      });
+      const db = new Database(join(home, 'data/daemon.db'), { readonly: true });
+      try {
+        const query = db.prepare(
+          "SELECT count(*) AS n FROM job_queue WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ? AND json_extract(payload, '$.message.message.content') LIKE ?"
+        );
+        let replies = 0;
+        for (let n = 0; n < 50 && replies === 0; n++) {
+          replies = (query.get(senderId, `%${replyText}%`) as { n: number }).n;
+          if (replies === 0) await delay(100);
+        }
+        evidence.replies = replies;
+        assert.equal(replies, 1);
+      } finally {
+        db.close();
+      }
+      console.log(
+        'One pre-attachment rejection, one confirmed Desktop inbox write, one reply in the sender mailbox.'
+      );
     }
-    console.log(
-      'One pre-attachment rejection, one confirmed Desktop inbox write, one reply in the sender mailbox.'
-    );
   } finally {
     save();
     await Promise.all(transports.map((transport) => transport.close()));
