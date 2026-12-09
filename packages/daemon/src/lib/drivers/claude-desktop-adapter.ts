@@ -916,8 +916,8 @@ export function claudeReceiptTurn(
     if (!entry) return index === window.length - 1 ? undefined : [];
     if (entry.isSidechain === true || entry.type === 'attachment') continue;
     if (claudeInputText(entry) !== null) return rows;
-    if (entry.type === 'assistant' && claudeTurnEnded(entry)) return rows;
     rows.push(entry);
+    if (entry.type === 'assistant' && claudeTurnEnded(entry)) return rows;
   }
   return undefined;
 }

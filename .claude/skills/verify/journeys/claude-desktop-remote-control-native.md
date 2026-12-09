@@ -63,6 +63,24 @@ then one wake and one read. If an eligible worker can be archived to free a
 slot, expect one archive request before a delayed confirmation keeps the retry
 pending.
 
+## Follow when the live helper compacted
+
+Run the isolated daemon with a synthetic Desktop at its process cap.
+
+```bash
+TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh \
+  /absolute/fresh/evidence-directory .claude/skills/verify/claude-desktop-compacted-helper.ts
+```
+
+Follow a stopped worker. The live helper receives the full brief and replies
+`ready` before it archives a released worker, wakes the target, and confirms
+the new link. Then free another synthetic slot and refuse the replacement
+helper's launch. Following the already running worker again during cooldown
+re-briefs the live helper and returns its existing link after a native read.
+Expect two Follow links, two brief acknowledgements, one archive, one failed
+replacement launch, and exit code zero. The fixture simulates native Desktop
+responses. A real phone connection requires a separate live check.
+
 ## Exercise the checked Open action in Chromium
 
 Run the bundled production helper behind a standalone Open button. Set

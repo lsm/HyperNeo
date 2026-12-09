@@ -170,6 +170,11 @@ if (process.argv.includes('--bg')) {
   save();
   log({ kind: 'import', id: s.id, mode: s.permissionMode });
 } else if (process.argv.includes('--session-id')) {
+  if (fault() === 'fail-helper-prepare' && flag('-n').startsWith('desktop-helper-')) {
+    log({ kind: 'prepare-refused' });
+    process.stderr.write('Synthetic replacement could not start');
+    process.exit(1);
+  }
   if (fault() === 'slow-helper' && flag('-n') === 'desktop-wake')
     await new Promise((resolve) => setTimeout(resolve, 250));
   const s: Session = {
@@ -233,6 +238,24 @@ if (process.argv.includes('--bg')) {
         content: `<cross-session-message from="uds:/synthetic.sock">\n${text}\n</cross-session-message>`,
       },
     });
+  }
+  if (unified) {
+    const compacted = readFileSync(transcript(helper), 'utf8').split('"isCompactSummary":true');
+    if (compacted.length > 1 && text.endsWith('On this preparation turn reply only: ready.')) {
+      append(helper, {
+        type: 'assistant',
+        message: { content: [{ type: 'text', text: 'ready' }], stop_reason: 'end_turn' },
+      });
+      log({ kind: 'rebriefed', helper: helper.id });
+      process.exit(0);
+    }
+    if (
+      compacted.length > 1 &&
+      !compacted.at(-1)!.includes('On this preparation turn reply only: ready.')
+    ) {
+      log({ kind: 'compacted-refused', helper: helper.id });
+      process.exit(0);
+    }
   }
   if (helper.title === 'neo-helper' || (unified && !forwards)) {
     const id = /local_([\da-f-]+)/.exec(text)![1];
@@ -353,6 +376,7 @@ if (process.argv.includes('--bg')) {
     const wakeFault = fault();
     if (
       wakeFault === 'wake-recovery' ||
+      wakeFault === 'wake-compacted' ||
       wakeFault === 'wake-headless' ||
       wakeFault === 'unified-refuse'
     ) {
