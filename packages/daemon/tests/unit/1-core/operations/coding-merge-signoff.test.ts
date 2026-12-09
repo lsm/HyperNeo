@@ -9,6 +9,7 @@ import {
   codingMergeSignoffCard,
   codingMergeSignoffHeldBack,
   codingMergeSignoffWaiting,
+  planCodingMergeSignoff,
 } from '../../../../src/lib/neo/packs/coding/merge-signoff.ts';
 
 const head = 'a'.repeat(40);
@@ -179,6 +180,21 @@ describe('the coding merge sign-off card', () => {
         [{ ...card, state: 'answered', todoId: 't1' } as Card]
       )
     ).toBe(false);
+  });
+
+  test('a withdrawn card holds the merge and is never opened again for that head', () => {
+    const card = codingMergeSignoffCard(url, facts, { todoId: 'todo' }, policy);
+    const existing = { ...card, state: 'retired' as const, answeredBy: null, answer: null };
+    let asked = false;
+    const heldBack = () => {
+      asked = true;
+      return false;
+    };
+    expect(planCodingMergeSignoff(existing, heldBack)).toBe('held');
+    expect(planCodingMergeSignoff({ ...existing, state: 'open' }, heldBack)).toBe('waiting');
+    expect(asked).toBe(false);
+    expect(planCodingMergeSignoff(null, heldBack)).toBe('open');
+    expect(planCodingMergeSignoff(null, () => true)).toBe('held');
   });
 
   test('a new head retires the card', () => {

@@ -70,6 +70,18 @@ const asksAbout = (card: Pick<NeoQuestion, 'retireWhen'>, url: string) => {
   );
 };
 
+export const planCodingMergeSignoff = (
+  existing: Pick<NeoQuestion, 'cause' | 'state' | 'answeredBy' | 'answer'> | null,
+  heldBack: () => boolean
+): 'waiting' | 'held' | 'open' =>
+  existing
+    ? codingMergeSignoffWaiting(existing)
+      ? 'waiting'
+      : 'held'
+    : heldBack()
+      ? 'held'
+      : 'open';
+
 export const codingMergeSignoffHeldBack = (
   url: string,
   todos: readonly Pick<NeoTodo, 'id' | 'state' | 'blockedBy' | 'wait'>[],

@@ -12,7 +12,7 @@ import {
   codingMergeSignoffCard,
   codingMergeSignoffId,
   codingMergeSignoffHeldBack,
-  codingMergeSignoffWaiting,
+  planCodingMergeSignoff,
 } from './merge-signoff.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
 import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
@@ -139,10 +139,14 @@ export function createCodingPack(deps: {
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
     const store = new NeoMatterRepository(deps.database());
     const id = codingMergeSignoffId(key, facts.head);
-    const card = store.getQuestion(id);
-    if (card) return codingMergeSignoffWaiting(card);
-    const todos = scopes.flatMap(({ todoId }) => store.getTodo(todoId) ?? []);
-    if (codingMergeSignoffHeldBack(key, todos, store.listQuestions(scopes[0].askId))) return false;
+    const plan = planCodingMergeSignoff(store.getQuestion(id), () =>
+      codingMergeSignoffHeldBack(
+        key,
+        scopes.flatMap(({ todoId }) => store.getTodo(todoId) ?? []),
+        store.listQuestions(scopes[0].askId)
+      )
+    );
+    if (plan !== 'open') return plan === 'waiting';
     openHumanCard(
       store,
       id,
