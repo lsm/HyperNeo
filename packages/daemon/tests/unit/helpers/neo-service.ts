@@ -1,7 +1,7 @@
 import { neoAttentionRecordClone } from '../../../src/storage/repositories/neo-attention-round-write.ts';
 import { createNeoAttentionRound } from '../../../src/lib/neo/attention/round.ts';
 import { createNeoAttentionSweep } from '../../../src/lib/neo/attention/sweep.ts';
-import { neoTurnEffects } from '../../../src/lib/neo/attention/turn-beat.ts';
+import { type NeoTurnChat, neoTurnEffects } from '../../../src/lib/neo/attention/turn-beat.ts';
 import { gatewayFor } from '../../../src/storage/db-gateway/db-gateway.ts';
 import type { NeoAskTodoRepository } from '../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import type { Database } from '../../../src/storage/sqlite-compat.ts';
@@ -31,7 +31,8 @@ export function createNeoStepSweep(
   db: Database,
   store: NeoAskTodoRepository,
   sessionId: string,
-  deps: Omit<Parameters<typeof createNeoAttentionSweep>[0], 'round'>
+  deps: Omit<Parameters<typeof createNeoAttentionSweep>[0], 'round'>,
+  chat: NeoTurnChat = { posted: () => false, post: async () => true }
 ) {
   let now = 0;
   const gateway = gatewayFor(db);
@@ -40,7 +41,7 @@ export function createNeoStepSweep(
     sessions: deps.sessions,
     packs: deps.packs,
     limits: deps.limits,
-    turns: neoTurnEffects(store, run),
+    turns: neoTurnEffects(store, run, chat),
     messages: async () => [],
     session: () => sessionId,
     busy: () => false,

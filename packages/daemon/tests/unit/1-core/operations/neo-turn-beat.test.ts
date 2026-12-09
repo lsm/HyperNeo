@@ -7,7 +7,7 @@ import {
   createNeoAttention,
   neoAttentionDelivery,
 } from '../../../../src/lib/neo/attention/tell.ts';
-import { neoTurnEffects } from '../../../../src/lib/neo/attention/turn-beat.ts';
+import { neoTurnEffects, planNeoStuckCards } from '../../../../src/lib/neo/attention/turn-beat.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import {
   NeoAskTodoRepository,
@@ -36,6 +36,7 @@ describe('the Neo attention round and one-day card', () => {
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
   let sweep: (now: number) => Promise<void>;
+  let posts: { id: string; cardId: string; text: string }[];
 
   const lists = () =>
     (
@@ -65,21 +66,31 @@ describe('the Neo attention round and one-day card', () => {
       createdAt: T0,
     });
     sessions = new NeoTodoSessionRepository(db);
-    sweep = createNeoStepSweep(db, store, ROOT, {
-      sessions,
-      packs: () => [],
-      limits: () => ({ running: 6, perGroup: 3 }),
-      scan: async () => [],
-      tell: createNeoAttention({
-        kinds: () => NEO_ATTENTION_KINDS,
-        read: () => ({ covered: false, latestReportAt: null }),
-        ...neoAttentionDelivery(db, () => ROOT),
-        dropped: () => {},
-      }),
-      failed: (_event, error) => {
-        throw error;
+    posts = [];
+    sweep = createNeoStepSweep(
+      db,
+      store,
+      ROOT,
+      {
+        sessions,
+        packs: () => [],
+        limits: () => ({ running: 6, perGroup: 3 }),
+        scan: async () => [],
+        tell: createNeoAttention({
+          kinds: () => NEO_ATTENTION_KINDS,
+          read: () => ({ covered: false, latestReportAt: null }),
+          ...neoAttentionDelivery(db, () => ROOT),
+          dropped: () => {},
+        }),
+        failed: (_event, error) => {
+          throw error;
+        },
       },
-    });
+      {
+        posted: (id) => posts.some((post) => post.id === id),
+        post: async (id, cardId, text) => posts.push({ id, cardId, text }) > 0,
+      }
+    );
   });
   afterEach(() => db.close());
 
@@ -99,7 +110,7 @@ describe('the Neo attention round and one-day card', () => {
       sessions,
       packs: () => [],
       limits: () => ({ running: 6, perGroup: 3 }),
-      turns: neoTurnEffects(store, run),
+      turns: neoTurnEffects(store, run, { posted: () => false, post: async () => true }),
       messages: async () => {
         if (!reading) {
           reading = true;
@@ -207,6 +218,106 @@ describe('the Neo attention round and one-day card', () => {
     store.answerQuestion(store.listQuestions('ask-1')[0], 'Leave it', 'chat', T0 + DAY + MINUTE);
     await sweep(T0 + 3 * DAY);
     expect(cards()).toHaveLength(1);
+  });
+
+  test('a stuck step whose matter already has an open card raises that card once and opens none', async () => {
+    add('todo-1');
+    store.askQuestion(
+      'other-card',
+      'ask-1',
+      {
+        text: 'Which region?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: [],
+      },
+      T0
+    );
+    await woken(T0);
+    await sweep(T0 + DAY);
+    await sweep(T0 + 2 * DAY);
+    expect(cards().map(({ text }) => text)).toEqual(['Which region?']);
+    expect(posts).toEqual([
+      {
+        id: expect.any(String),
+        cardId: 'other-card',
+        text: 'Neo has not moved "Ship it" for a day: it has no instruction. This card is still waiting on you.',
+      },
+    ]);
+  });
+
+  test('a raise the chat refuses opens the one-day card instead, once', async () => {
+    sweep = createNeoStepSweep(
+      db,
+      store,
+      ROOT,
+      {
+        sessions,
+        packs: () => [],
+        limits: () => ({ running: 6, perGroup: 3 }),
+        scan: async () => [],
+        tell: createNeoAttention({
+          kinds: () => NEO_ATTENTION_KINDS,
+          read: () => ({ covered: false, latestReportAt: null }),
+          ...neoAttentionDelivery(db, () => ROOT),
+          dropped: () => {},
+        }),
+        failed: (_event, error) => {
+          throw error;
+        },
+      },
+      { posted: () => false, post: async () => false }
+    );
+    add('todo-1');
+    store.askQuestion(
+      'other-card',
+      'ask-1',
+      {
+        text: 'Which region?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: [],
+      },
+      T0
+    );
+    await woken(T0);
+    await sweep(T0 + DAY);
+    await sweep(T0 + 2 * DAY);
+    expect(cards().map(({ text }) => text)).toEqual([
+      'Which region?',
+      expect.stringContaining('Neo has not moved "Ship it" for a day'),
+    ]);
+  });
+
+  test('the stuck-card plan raises an unraised card, opens one only when the matter has none, never both', () => {
+    const entry = (id: string) => ({ id, title: id, since: T0, reason: 'work_missing' as const });
+    const raised = new Set(['seen']);
+    expect(
+      planNeoStuckCards(
+        [entry('fresh'), entry('seen'), entry('bare'), entry('carded'), entry('gone')],
+        new Map([
+          ['fresh', { opened: false, open: ['seen', 'new'], raised }],
+          ['seen', { opened: false, open: ['seen'], raised }],
+          ['bare', { opened: false, open: [], raised }],
+          ['carded', { opened: true, open: [], raised }],
+        ])
+      )
+    ).toEqual({ raise: [{ entry: entry('fresh'), cardId: 'new' }], open: [entry('bare')] });
+    expect(
+      planNeoStuckCards(
+        [entry('one'), entry('two')],
+        new Map([
+          ['one', { opened: false, open: ['shared'], raised: new Set<string>() }],
+          ['two', { opened: false, open: ['shared'], raised: new Set<string>() }],
+        ])
+      )
+    ).toEqual({ raise: [{ entry: entry('one'), cardId: 'shared' }], open: [] });
   });
 
   test("the card does not park the step: it stays on Neo's list and Neo can move it", async () => {

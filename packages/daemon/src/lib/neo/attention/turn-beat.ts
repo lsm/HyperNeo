@@ -13,11 +13,40 @@ import {
   planNeoTurnEscalation,
 } from './turn-list.ts';
 
+export type NeoTurnCards = {
+  opened: boolean;
+  open: readonly string[];
+  raised: ReadonlySet<string>;
+};
+export type NeoTurnChat = {
+  posted(publicationId: string): boolean;
+  post(publicationId: string, cardId: string, text: string): Promise<boolean>;
+};
 export type NeoTurnEffects = {
   told(): Promise<(NeoTurnTold & { toldAt: number })[]>;
-  opened(list: readonly NeoTurnEntry[]): ReadonlySet<string>;
+  cards(list: readonly NeoTurnEntry[]): ReadonlyMap<string, NeoTurnCards>;
   escalate(entry: NeoTurnEntry, now: number, toldAt?: number): void;
+  raise(entry: NeoTurnEntry, cardId: string): Promise<boolean>;
 };
+
+export function planNeoStuckCards(
+  due: readonly NeoTurnEntry[],
+  cards: ReadonlyMap<string, NeoTurnCards>
+) {
+  const raise: { entry: NeoTurnEntry; cardId: string }[] = [];
+  const open: NeoTurnEntry[] = [];
+  const claimed = new Set<string>();
+  for (const entry of due) {
+    const found = cards.get(entry.id);
+    if (!found || found.opened) continue;
+    const cardId = found.open.find((id) => !found.raised.has(id) && !claimed.has(id));
+    if (cardId) {
+      claimed.add(cardId);
+      raise.push({ entry, cardId });
+    } else if (!found.open.length) open.push(entry);
+  }
+  return { raise, open };
+}
 
 export function planNeoTurnCards(
   entries: readonly NeoTurnEntry[],
@@ -40,29 +69,49 @@ export function planNeoTurnCards(
 type WorkEntry = Exclude<NeoTurnEntry, { reason: 'message_unanswered' }>;
 const messageCardId = ({ sessionId, id }: { sessionId: string; id: string }) =>
   neoDerivedId(`neo-message-turn-overdue:${sessionId}:${id}`);
+const raisedId = (cardId: string) => neoDerivedId(`neo-card-raised:${cardId}`);
 const turnCard = (store: NeoAskTodoRepository, entry: WorkEntry) =>
   'askId' in entry
     ? { askId: entry.askId, cause: neoAskTurnOverdueCause(entry.askId) }
     : { askId: store.getTodo(entry.id)?.askId, cause: neoTurnOverdueCause(entry.id) };
 
-export const neoTurnEffects = (store: NeoAskTodoRepository, run: RunDbOp): NeoTurnEffects => ({
+const noCards = { open: [], raised: new Set<string>() };
+
+export const neoTurnEffects = (
+  store: NeoAskTodoRepository,
+  run: RunDbOp,
+  chat: NeoTurnChat
+): NeoTurnEffects => ({
   told: () => run(neoTurnTold, null),
-  opened: (list) =>
-    new Set(
-      list.flatMap((entry) => {
+  cards: (list) =>
+    new Map(
+      list.map((entry): [string, NeoTurnCards] => {
         if (entry.reason === 'message_unanswered')
-          return store.getQuestion(messageCardId(entry)) ? [entry.id] : [];
+          return [entry.id, { ...noCards, opened: !!store.getQuestion(messageCardId(entry)) }];
         const { askId, cause } = turnCard(store, entry);
-        return askId &&
-          store
-            .listQuestions(askId)
-            .some(
+        if (!askId) return [entry.id, { ...noCards, opened: true }];
+        const cards = store.listQuestions(askId);
+        const open = cards
+          .filter((card) => card.state === 'open' && !card.heldAt)
+          .map((card) => card.id);
+        return [
+          entry.id,
+          {
+            opened: cards.some(
               (card) =>
                 card.cause === cause && (!('askId' in entry) || card.createdAt >= entry.since)
-            )
-          ? [entry.id]
-          : [];
+            ),
+            open,
+            raised: new Set(open.filter((id) => chat.posted(raisedId(id)))),
+          },
+        ];
       })
+    ),
+  raise: (entry, cardId) =>
+    chat.post(
+      raisedId(cardId),
+      cardId,
+      `Neo has not moved "${entry.title}" for a day: ${NEO_TURN_REASONS[entry.reason]}. This card is still waiting on you.`
     ),
   escalate: (entry, now, toldAt) => {
     const lastTold =
