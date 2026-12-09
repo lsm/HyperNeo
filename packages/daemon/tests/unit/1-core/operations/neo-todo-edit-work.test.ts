@@ -181,6 +181,40 @@ describe('todos given work later', () => {
     }
   });
 
+  test('a removed step whose worker never started comes back with the work it is given', async () => {
+    const { db, store, sessions, invoke, second } = await approvedPlan();
+    try {
+      const place = { machine: 'synthetic-machine', folder: '/synthetic/repo', name: 'repo' };
+      sessions.create(second.id, { verb: 'start', adapter: 'hyperneo' });
+      store.updateTodo(
+        second,
+        { state: 'removed', reason: 'Started without a place.', startedAt: 5, finishedAt: 6 },
+        6
+      );
+      expect(
+        await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.' })
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('todo_removed') });
+      const target = { verb: 'start', adapter: 'hyperneo', place };
+      expect(
+        await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.', target })
+      ).toMatchObject({ ok: true });
+      expect(store.getTodo(second.id)).toMatchObject({
+        state: 'todo',
+        reason: null,
+        startedAt: null,
+        finishedAt: null,
+      });
+      expect(sessions.get(second.id)).toEqual(target);
+      sessions.bind(second.id, { adapter: 'hyperneo', id: 'w' }, 7);
+      store.updateTodo(store.getTodo(second.id)!, { state: 'removed' }, 8);
+      expect(
+        await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.', target })
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('has_work') });
+    } finally {
+      db.close();
+    }
+  });
+
   test('coding work with a start target but no place is refused when added or edited', async () => {
     const { db, store, sessions, invoke, step } = setup();
     try {
