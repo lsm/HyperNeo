@@ -182,7 +182,15 @@ try {
         )
       );
       await page.screenshot({ path: `${run}/evidence/${name}-recording.png` });
-      assert.equal(voiceRequests.length, 0, 'Capture must send no audio requests');
+      const live = surface === 'neo' && streaming && !offline;
+      const audioRequests = voiceRequests.filter((data) =>
+        surface === 'session' || /voice\.transcribe|voice\.stream\.(chunk|stop)/.test(data)
+      );
+      assert.equal(
+        audioRequests.length > 0,
+        live,
+        live ? 'Neo must stream live audio while recording' : 'Capture must upload no audio before stop'
+      );
       if (offline) {
         await press(stop);
         assert.equal(await bars.count(), 0, 'Stop must remove the offline waveform');
@@ -210,7 +218,7 @@ try {
         await new Promise((resolve) => setTimeout(resolve, 25));
       } while (Date.now() < deadline);
       assert(result.asr.held, 'Stopping must submit captured audio for transcription');
-      assert.equal(result.asr.route, 'batch');
+      assert.equal(result.asr.route, live ? 'streaming' : 'batch');
       assert(result.asr.bytes >= 8_044, 'ASR must receive captured audio');
       await page.screenshot({ path: `${run}/evidence/${name}-transcribing.png` });
       result.micAvailable = (await start.count()) === 1 && (await start.isEnabled());

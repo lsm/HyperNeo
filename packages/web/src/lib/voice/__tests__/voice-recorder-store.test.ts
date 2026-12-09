@@ -61,6 +61,18 @@ describe('voiceRecorderStore', () => {
     await voiceRecorderStore.cancel();
   });
 
+  it('keeps the block listener of its owner until that owner releases it', () => {
+    const owner = vi.fn();
+    const other = vi.fn();
+    expect(voiceRecorderStore.onBlocks(owner)).toBe(true);
+    expect(voiceRecorderStore.onBlocks(other)).toBe(false);
+    voiceRecorderStore.offBlocks(other);
+    expect(voiceRecorderStore.onBlocks(other)).toBe(false);
+    voiceRecorderStore.offBlocks(owner);
+    expect(voiceRecorderStore.onBlocks(other)).toBe(true);
+    voiceRecorderStore.offBlocks(other);
+  });
+
   it('exposes the idle state initially', () => {
     expect(voiceRecorderStore.isRecording.value).toBe(false);
     expect(voiceRecorderStore.isStarting.value).toBe(false);

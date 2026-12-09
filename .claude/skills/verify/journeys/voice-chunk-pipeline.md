@@ -1,8 +1,5 @@
 # Live dictation keeps several chunks in flight over a slow link
 
-This journey applies to earlier web builds with live transcription. Current web
-capture uploads only after stop. See [voice capture readiness](voice-capture-readiness.md).
-
 Follow the Verify skill for the pinned Bun, isolated daemon and Chromium setup.
 Build the web app from the checkout under test.
 
