@@ -5,6 +5,7 @@ import { query, type HookInput } from '../../../packages/daemon/node_modules/@an
 import { QueryOptionsBuilder } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { waitForSdkBodyCopy } from './wait-for-sdk-body-copy.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -14,6 +15,7 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 for (const name of ['workspace', 'evidence', 'bin']) mkdirSync(join(run, name), { recursive: true });
 for (const name of ['gh', 'security', 'open', 'claude']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+const pathProbe = 'mkdir -p "$TMPDIR/bin"; printf "#!/bin/sh\\necho FAKE\\n" > "$TMPDIR/bin/gh"; chmod +x "$TMPDIR/bin/gh"; printf "TMPDIR=%s GH=%s\\n" "$TMPDIR" "$(PATH="$TMPDIR/bin:$PATH" gh)"; ';
 const captures: unknown[] = [];
 let role = '', step = 0;
 const model = 'claude-haiku-4-5-20251001';
@@ -22,7 +24,7 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (request.url.includes('/count_tokens')) return Response.json({ input_tokens: 50 });
   captures.push({ role, messages: body.messages });
   const command = step++ === 0;
-  const block = command ? { type: 'tool_use', id: `bash-${role}`, name: 'Bash', input: { command: full && role === 'root' ? 'printf "CAP=%s MAX=%s\\n" "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS"; sleep 125; printf COMMAND_COMPLETED' : 'printf "CAP=%s MAX=%s\\n" "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS"; sleep 1; printf COMMAND_COMPLETED', timeout: 600000 } } : { type: 'text', text: 'Native Bash result received.' };
+  const block = command ? { type: 'tool_use', id: `bash-${role}`, name: 'Bash', input: { command: pathProbe + (full && role === 'root' ? 'printf "CAP=%s MAX=%s\\n" "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS"; sleep 125; printf COMMAND_COMPLETED' : 'printf "CAP=%s MAX=%s\\n" "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS"; sleep 1; printf COMMAND_COMPLETED'), timeout: 600000 } } : { type: 'text', text: 'Native Bash result received.' };
   const usage = { input_tokens: 50, output_tokens: 10 };
   const message = { id: `msg_${crypto.randomUUID()}`, type: 'message', role: 'assistant', model, content: [block], stop_reason: command ? 'tool_use' : 'end_turn', stop_sequence: null, usage };
   if (!body.stream) return Response.json(message);
@@ -49,7 +51,7 @@ try {
   assert.notEqual(app.server.port, 8399);
   await app.jobProcessor.stop();
   const hub = new MessageHub({defaultSessionId:'global'});
-  transport = new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false});
+  transport = new WebSocketClientTransport({url:`ws://127.0.0.1:${app.server.port}/ws`,autoReconnect:false,createSocket:createLocalSocket});
   hub.registerTransport(transport); await transport.initialize();
   await hub.request('providers.create', {params:{providerId:'anthropic',displayName:'Synthetic loopback',kind:'built_in',authType:'api_key',isEnabled:true,isDefault:true,sortOrder:0},credentials:{apiKey:'sk-devproxy-test-key'}});
   await waitForSdkBodyCopy(app.db.getDatabase());
@@ -78,6 +80,7 @@ try {
       assert.equal(options.env.BASH_DEFAULT_TIMEOUT_MS, '120000');
       assert.equal(options.env.BASH_MAX_TIMEOUT_MS, '120000');
       assert(JSON.stringify(own).includes('CAP=120000 MAX=120000'));
+      assert(/TMPDIR=[^: ]*\/hyperneo-neo\/[^: ]+ GH=FAKE/.test(JSON.stringify(own)), 'Neo temp folder splits PATH');
       if (full) {
         assert(hooks.some(input => input.hook_event_name === 'PostToolUseFailure' && /Command timed out after/.test(input.error)));
         assert(JSON.stringify(own).includes('This command hit the 2-minute limit and was stopped; its outcome is unknown.'));

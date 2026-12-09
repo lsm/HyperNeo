@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { neoChoiceByNumber } from '@hyperneo/shared/types/neo-ask';
@@ -93,6 +94,9 @@ esac
 `
   );
   await chmod(join(fixture, 'bin', 'gh'), 0o755);
+  const gh = spawnSync('/bin/sh', ['-c', 'command -v gh'], { env: process.env, encoding: 'utf8' });
+  if (gh.stdout.trim() !== join(fixture, 'bin', 'gh'))
+    throw new Error('fake gh is not first on PATH');
   await git('init', '--quiet');
   await git('config', 'user.name', 'Verify Neo');
   await git('config', 'user.email', 'verify@example.invalid');
