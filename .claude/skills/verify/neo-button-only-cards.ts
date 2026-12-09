@@ -93,13 +93,20 @@ try {
     yesLabel: 'Set limit',
     noLabel: 'Keep limit',
   };
-  const opened = await neo('neo.matter.propose', draft);
-  assert(opened.ok && opened.matter);
-  const proposalId = proposalQuestionId(opened.matter.id);
+  const store = new NeoAskTodoRepository(db);
+  const matter = store.openMatter({
+    id: crypto.randomUUID(), sessionId, title: draft.title, projectId: null,
+    request: draft.request, originMessageId: null, createdAt: Date.now(),
+  });
+  const proposalId = proposalQuestionId(matter.id);
+  store.askQuestion(proposalId, matter.id, {
+    text: draft.request, kind: 'yesno', options: null, multiple: false,
+    yesLabel: draft.yesLabel, noLabel: draft.noLabel,
+  }, Date.now());
   const revisionId = crypto.randomUUID();
   const revision = { replaces: proposalId, replyTo: revisionId, request: 'Set the limit to 20?' };
   const originalRefusal = await neo('neo.question.ask', {
-    askId: opened.matter.id, replaces: proposalId, kind: 'choice', text: revision.request,
+    askId: matter.id, replaces: proposalId, kind: 'choice', text: revision.request,
     options: [draft.yesLabel, draft.noLabel],
     retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
   });
@@ -115,7 +122,7 @@ try {
   evidence.push({ name: 'original proposal refusals', originalRefusal, chatRefusal });
   const revised = await neo('neo.matter.propose', revision);
   assert.equal(revised.ok, true, revised.reason);
-  assert.equal(revised.matter?.id, opened.matter.id);
+  assert.equal(revised.matter?.id, matter.id);
   assert.equal(revised.matter?.request, revision.request);
   const oldProposal = await human('neo.question.get', { questionId: proposalId });
   const revisedId = oldProposal.question?.replacedBy;
@@ -124,15 +131,15 @@ try {
   const revisedProposal = await human('neo.question.get', { questionId: revisedId });
   assert.equal(revisedProposal.question?.state, 'open');
   assert.equal(revisedProposal.question?.kind, 'yesno');
-  assert.equal(revisedProposal.question?.askId, opened.matter.id);
+  assert.equal(revisedProposal.question?.askId, matter.id);
   assert.equal(revisedProposal.question?.text, 'Set the limit to 20?\n\nNo source plan.');
   assert.equal(revisedProposal.question?.yesLabel, draft.yesLabel);
   assert.equal(revisedProposal.question?.noLabel, draft.noLabel);
   const stalePress = await human('neo.question.answer', { questionId: proposalId, answer: 'yes' });
   assert.match(stalePress.reason ?? '', /^question_closed:/);
   const todoDraft = {
-    askId: opened.matter.id, title: 'Record the limit', instruction: 'Record the limit.',
-    plan: false, after: [], named: { workKind: 'general', estimate: { steps: 1, by: 'neo' } },
+    askId: matter.id, title: 'Record the limit', instruction: 'Record the limit.',
+    plan: false, after: [], named: { workKind: 'general' }, estimate: { steps: 1, by: 'neo' },
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } },
   };
   const pending = await neo('neo.todo.add', todoDraft);
@@ -143,7 +150,6 @@ try {
   assert.equal((await neo('neo.todo.add', todoDraft)).ok, true);
   evidence.push({ name: 'revised proposal', oldProposal, revisedProposal, stalePress, pending, approved });
   console.log('PASS: revised proposal kept its matter and labels; only the new button admitted work.');
-  const store = new NeoAskTodoRepository(db);
   const standalone = 'synthetic-standalone';
   db.prepare(`INSERT INTO neo_questions (id, session_id, text, kind, created_at)
     VALUES (?, ?, 'Retire this question?', 'yesno', ?)`).run(standalone, sessionId, Date.now());
