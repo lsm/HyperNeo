@@ -273,16 +273,19 @@ export class NeoService {
   private readonly noteWorking: () => void;
   private workingKey = '';
   readonly notifyPublicationsChanged: (conversationId: string) => void;
-  private readonly notifySessionLinkChanged: (ref: WorkRef) => void;
+  readonly notifySessionLinkChanged: (ref: WorkRef) => void;
   private readonly warmingSessionLinks = new Set<string>();
   private readonly sessionLinkRetry = new SessionLinkRetry(
     (ref) => this.hasLinkedClaudeSession(ref),
     async (ref) => {
-      const { source } = await this.resolveSessionSource(
+      const followed = await this.resolveSessionSource(
         ref,
         true,
         this.defaultSessionId() ?? undefined
       );
+      if ('retryRef' in followed && followed.retryRef) return 'connecting';
+      if (followed.status === 'unavailable' && followed.detail) return 'refused';
+      const { source } = followed;
       return typeof source?.remoteControl === 'string' ? source.remoteControl : undefined;
     },
     (error) => this.log.warn('Could not retry a linked Desktop session', error)
@@ -925,6 +928,8 @@ export class NeoService {
       true
     );
     const source = result.source;
+    if (follow && !this.disposed && 'retryRef' in result && result.retryRef)
+      this.sessionLinkRetry.observe(result.retryRef, 'connecting');
     if (
       follow &&
       !this.disposed &&

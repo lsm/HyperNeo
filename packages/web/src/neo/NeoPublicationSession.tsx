@@ -121,7 +121,7 @@ export function NeoPublicationSession({
             .then((result) => {
               const state = result.state;
               if (state === 'unavailable' || (state === 'on' && !result.opened))
-                setRefusal(t('session.loadFailed'));
+                setRefusal(result.detail ?? t('session.loadFailed'));
               if (state !== 'unavailable')
                 setSource((current) => current && { ...current, link: null, remoteControl: state });
             })
@@ -140,11 +140,11 @@ export function NeoPublicationSession({
       }}
     />
   );
-  return state === 'refused' ? (
+  return refusal || state === 'refused' ? (
     <span class="inline-flex flex-col items-end gap-1">
       {open}
       <span role="status" class="text-right text-xs text-fg-muted">
-        {t('session.remoteControlRefused')}
+        {refusal ?? t('session.remoteControlRefused')}
       </span>
     </span>
   ) : (

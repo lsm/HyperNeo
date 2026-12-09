@@ -515,7 +515,8 @@ function claudeDesktopAdapters(
   readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
   trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
   slotWorkers: NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>,
-  usageLimited: DriverLimitRecorder
+  usageLimited: DriverLimitRecorder,
+  context: FamilyOperationContext
 ): WorkAdapter[] {
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
   const deps: ClaudeDesktopAdapterDeps = {
@@ -544,13 +545,26 @@ function claudeDesktopAdapters(
     trustedWorker,
     processCap: Math.max(6, Math.floor(totalmem() / 3 / 1024 ** 3)),
     slotWorkers,
+    helperBlocked: async (id, detail, since) => {
+      await context.neoAttention?.({
+        kind: 'worker.report',
+        subject: { type: 'desktop-helper', id },
+        since,
+        facts: {
+          kind: 'blocked',
+          text: `Blocked: ${detail} Check the approval card in Claude Desktop. Pending Remote Control requests can resume once the helper is idle.`,
+        },
+      });
+    },
+    remoteControlRecovered: (id) =>
+      context.neoSessionLinkChanged?.({ adapter: 'claude-desktop', id }),
   };
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target) => runClaudeHelperArchive(target, deps),
     unarchiveInApp: (target) => runClaudeHelperUnarchive(target, deps),
   });
-  return [withCheckedClaudeRemoteControl(adapter, deps)];
+  return [withCheckedClaudeRemoteControl(adapter, deps, undefined, context.driverCleanup)];
 }
 
 function copilotAdapters(
@@ -763,7 +777,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       }),
     async () =>
       context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop'),
-    usageLimited
+    usageLimited,
+    context
   );
   context.driverCleanup?.push(
     startCuChecker(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)

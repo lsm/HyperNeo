@@ -124,9 +124,9 @@ try {
     });
   const before = await rpc<Result<WorkDetail>>('work.status');
   assert(before.ok && !before.value.remoteControl && !before.value.remoteLink, JSON.stringify(before));
-  const unavailable = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
-  assert.equal(unavailable.remoteControl, 'connecting');
-  assert.equal(unavailable.link, null);
+  const unavailable = await rpc<{ ok: boolean; detail: string }>('neo.session.follow');
+  assert.equal(unavailable.ok, false);
+  assert.match(unavailable.detail, /Desktop does not run it yet/);
   const opened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
   assert.equal(opened.remoteControl, 'on');
   assert.equal(opened.link, 'https://claude.ai/code/session_SyntheticNativeB1');
@@ -156,7 +156,7 @@ try {
     ...ref,
     id: `local_${headless}`,
   });
-  assert.deepEqual(refused, { ok: true, value: { delivered: false, state: 'connecting' } });
+  assert(!refused.ok && refused.detail.includes('running a turn outside Claude Desktop'));
   const helperRecord = JSON.parse(
     readFileSync(join(scope, `local_${replacements[0].id}.json`), 'utf8')
   );
@@ -244,6 +244,7 @@ try {
   const followBlocked = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', pendingRef);
   assert.equal(followBlocked.ok, false);
   assert.match(followBlocked.detail, /archive_session approval/);
+  await Bun.sleep(2_250);
   assert.equal(readEvents().length, beforeApproval, 'No helper requests while approval is pending');
   const notices = app.db.getJobQueueRepo().listActiveByPayload(
     'neo_notes',
@@ -252,18 +253,27 @@ try {
   );
   assert.equal(notices.length, 1);
   assert.match(JSON.stringify(notices[0]?.payload), /Blocked.*archive_session approval/);
-  setSession(replacementId, { status: 'idle', waitingFor: '' });
-  let recovered: Result<WorkDetail> | undefined;
-  const deadline = Date.now() + 25_000;
-  do {
-    await Bun.sleep(250);
-    recovered = await rpc<Result<WorkDetail>>('work.status', pendingRef);
-  } while (!(recovered.ok && recovered.value.remoteControl === 'on') && Date.now() < deadline);
+  await new Promise<void>((resolve, reject) => {
+    const receive = (event: MessageEvent) => {
+      const frame = JSON.parse(String(event.data));
+      if (frame.method !== 'neo.session.link.changed' || frame.data?.id !== pendingRef.id) return;
+      clearTimeout(timer);
+      socket.removeEventListener('message', receive);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      socket.removeEventListener('message', receive);
+      reject(new Error('The pending request did not publish its recovered link state'));
+    }, 25_000);
+    socket.addEventListener('message', receive);
+    setSession(replacementId, { status: 'idle', waitingFor: '' });
+  });
+  const recovered = await rpc<Result<WorkDetail>>('work.status', pendingRef);
   assert(recovered.ok && recovered.value.remoteControl === 'on', JSON.stringify(recovered));
   assert.equal(readEvents().slice(beforeApproval).filter(
     (event) => event.kind === 'rc-request' && event.target === pending
   ).length, 1);
-  console.log('Pending approval returned its tool name. The helper stayed quiet, then enabled Remote Control once on idle.');
+  console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
 } finally {
   socket.close();
   await app.cleanup();

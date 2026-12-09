@@ -12,10 +12,10 @@ TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.
 The daemon starts with the two legacy helpers, an outdated version of the
 combined helper, and a current helper that accepts requests without forwarding.
 Invoke `neo.session.follow` on a stopped worker. The first attempt sends one
-wake and returns `connecting` after the helper does not forward it. Follow
+wake and reports that Claude Desktop did not start the worker. Follow
 again and expect one fresh helper, one confirmed forward and an `on` result
 with the bridge link. `work.status` reports `on` without a bridge URL. A
-second worker that starts a headless turn during wake stays `connecting` and
+second worker that starts a headless turn during wake returns the ownership reason and
 the healthy helper remains available.
 
 Disconnect the original worker's Remote Control while retaining its Desktop
@@ -26,6 +26,12 @@ the newly appended bridge URL.
 Have Desktop refuse an archive because the worker still has a Remote Control
 client. Expect one archive refusal, a `not_delivered` RPC result, zero
 simulated approval requests, and the existing link still on.
+
+Put the replacement helper in a waiting state with a named approval. A
+Remote Control request and a Follow both report the approval. Neo receives one
+blocked report and the helper receives no request while waiting. Return the
+helper to idle and expect one native enable request and `work.status` to show
+`on` without another Follow.
 
 Inspect `proof.log`, `run-status.json` and `native-events.jsonl` for the
 operation results. The [replacement journey](claude-desktop-helper-replacement.md)

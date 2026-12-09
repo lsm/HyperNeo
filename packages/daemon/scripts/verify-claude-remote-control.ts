@@ -348,21 +348,21 @@ for (const viaPeer of [false, true]) {
     const worker = viaPeer ? { ...ref, daemon: 'probe-owner' } : ref;
     const read: Parameters<typeof readNeoSessionSource>[2] = (name, input) =>
       invokeOperation(client, name, input, context.caller);
-    const follow = async () =>
-      (await readNeoSessionSource(worker, () => null, read, true, undefined, true)).source;
+    const follow = () => readNeoSessionSource(worker, () => null, read, true, undefined, true);
     writeRows([]);
     const initial = await follow();
-    assert.equal(initial?.remoteControl, 'connecting');
-    assert.equal(initial.link, null);
+    assert(initial.status === 'unavailable' && initial.source === null);
+    assert.match(initial.detail ?? '', /no free slot|running a turn outside Claude Desktop/);
+    assert.deepEqual(initial.retryRef, worker);
     assert.deepEqual(calls, []);
     outside = false;
     blocked = false;
-    const recovered = Promise.withResolvers<Awaited<ReturnType<typeof follow>>>();
+    const recovered = Promise.withResolvers<Awaited<ReturnType<typeof follow>>['source']>();
     const watchdog = setTimeout(() => recovered.reject(new Error('Retry did not run')), 3_000);
     const retry = new SessionLinkRetry(
       async () => true,
       async () => {
-        const result = await follow();
+        const { source: result } = await follow();
         recovered.resolve(result);
         return result?.remoteControl === 'on' ? 'on' : 'connecting';
       },
@@ -383,7 +383,7 @@ for (const viaPeer of [false, true]) {
         JSON.stringify({
           route: viaPeer ? 'attached' : 'local',
           blocker,
-          before: 'connecting',
+          before: initial.detail,
           after: 'on',
           calls,
         })

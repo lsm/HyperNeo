@@ -13,7 +13,7 @@ import { sessionWorkerRef } from './worker-identity.ts';
 
 type Outcome =
   | { status: 'found'; source: NeoQuestionSource }
-  | { status: 'not_found' | 'unavailable'; source: null; detail?: string };
+  | { status: 'not_found' | 'unavailable'; source: null; detail?: string; retryRef?: WorkRef };
 type Plan = { ref: WorkRef; local: Session | null; bare: boolean };
 type Read = (
   name: 'work.find' | 'work.status' | 'work.remoteControl',
@@ -21,7 +21,9 @@ type Read = (
 ) => Promise<OperationOutcome>;
 type Sleep = (ms: number) => Promise<void>;
 const failed = (status: 'not_found' | 'unavailable') => ({ reason: { status, source: null } });
-const withheld = (detail: string) => ({ reason: { status: 'unavailable', source: null, detail } });
+const withheld = (detail: string, retryRef?: WorkRef) => ({
+  reason: { status: 'unavailable' as const, source: null, detail, ...(retryRef && { retryRef }) },
+});
 const Refused = z.object({ ok: z.literal(false), reason: z.string(), detail: z.string() });
 const RemoteOff = z.object({
   ok: z.literal(true),
@@ -109,8 +111,11 @@ async function checkedRemoteControl(
       remoteControl: typeof current.remoteControl === 'string' ? current.remoteControl : undefined,
       link: null,
     };
-  const ensured = Checked.safeParse(completed(await read('work.remoteControl', { ref }))).data
-    ?.value;
+  const outcome = await read('work.remoteControl', { ref });
+  if (outcome.kind === 'failed') return withheld(outcome.message);
+  const refused = Refused.safeParse(outcome.value).data;
+  if (refused) return withheld(refused.detail, refused.reason === 'busy' ? ref : undefined);
+  const ensured = Checked.safeParse(outcome.value).data?.value;
   if (!ensured || !('state' in ensured))
     return { remoteControl: 'connecting' as const, link: null };
   if (ensured.state !== 'on') return { remoteControl: ensured.state, link: null };
@@ -192,13 +197,16 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
         ...workerIdentity(ref, current.title),
         provider: workerEngine(ref.adapter),
       };
-      if (checkedDesktop && ref.adapter === 'claude-desktop')
+      if (checkedDesktop && ref.adapter === 'claude-desktop') {
+        const checked = await checkedRemoteControl(ref, current, read, follow);
+        if ('reason' in checked) return checked;
         return {
           value: {
             status: 'found',
-            source: { ...identity, ...(await checkedRemoteControl(ref, current, read, follow)) },
+            source: { ...identity, ...checked },
           },
         };
+      }
       const remoteControl = ref.adapter === 'claude-desktop' ? current.remoteControl : undefined;
       const remoteLink = neoSafeSessionLink(current.remoteLink, true);
       return {
