@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { signal } from '@preact/signals';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockAgentWorking = signal(false);
@@ -258,7 +258,7 @@ describe('MessageInput — recording UI', () => {
     );
   });
 
-  it('restores the editor and unlocks the mic while transcribing', async () => {
+  it('restores the editor and locks the mic while transcribing', async () => {
     recorderState.isRecording = false;
     draft.value = 'Fictional draft about lunch';
     const { container, rerender } = render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
@@ -279,9 +279,39 @@ describe('MessageInput — recording UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop recording and transcribe' }));
     await screen.findByTestId('voice-transcribing');
     expect(screen.queryByTestId('voice-recording-panel')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Start voice input' }).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Start voice input' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Transcribing' }).disabled).toBe(
+      true
+    );
     expect(container.querySelector('textarea')?.value).toBe('Fictional draft about lunch');
     finish({ text: 'hello world' });
+    await screen.findByRole('button', { name: 'Start voice input' });
+    expect(screen.queryByTestId('voice-transcribing')).toBeNull();
+  });
+
+  it('cancels a transcription and drops its late transcript', async () => {
+    draft.value = 'Fictional draft about lunch';
+    let finish: (value: { text: string }) => void = () => {};
+    transcribeRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop recording and transcribe' }));
+    await screen.findByTestId('voice-transcribing');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel transcription' }));
+    await screen.findByRole('button', { name: 'Start voice input' });
+    expect(screen.queryByTestId('voice-transcribing')).toBeNull();
+    expect(hubRequest).toHaveBeenCalledWith('voice.transcribe.cancel', {
+      transcriptionId: expect.any(String),
+    });
+    await act(async () => {
+      finish({ text: 'late words' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(draft.value).toBe('Fictional draft about lunch');
   });
 
   it('leaves the caret right after a transcript that replaced the selection', async () => {
@@ -1031,7 +1061,7 @@ describe('MessageInput — recording UI', () => {
       expect(deleteVoiceRecord).not.toHaveBeenCalled();
     });
 
-    it('keeps the microphone available while a resend is transcribing', async () => {
+    it('locks the microphone while a resend is transcribing', async () => {
       recorderState.isRecording = false;
       let resolveTranscribe!: (value: { text: string }) => void;
       transcribeRequest.mockReturnValueOnce(
@@ -1054,9 +1084,8 @@ describe('MessageInput — recording UI', () => {
 
       fireEvent.click(screen.getByLabelText('Resend voice recording'));
       await waitFor(() => expect(transcribeRequest).toHaveBeenCalledOnce());
-      expect((screen.getByLabelText('Start voice input') as HTMLButtonElement).disabled).toBe(
-        false
-      );
+      expect(screen.queryByLabelText('Start voice input')).toBeNull();
+      expect((screen.getByLabelText('Transcribing') as HTMLButtonElement).disabled).toBe(true);
 
       resolveTranscribe({ text: 'hello world' });
       await waitFor(() => expect(draft.value).toBe('hello world'));

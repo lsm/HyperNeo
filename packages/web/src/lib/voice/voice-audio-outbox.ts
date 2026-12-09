@@ -77,6 +77,25 @@ export function combineVoiceSubmission(draft: string, transcript: string, suffix
   return [text, suffix].filter(Boolean).join('\n\n');
 }
 
+export const cancelVoiceTranscription = (superpipe({})('voice.cancel-transcription') as PipelineAPI)
+  .input(['id'])
+  .pipe(deleteVoiceRecord, 'id', 'deleted')
+  .pipe(
+    async (id: string) => {
+      const hub = connectionManager.getHubIfConnected();
+      if (!hub) return null;
+      try {
+        await hub.request('voice.transcribe.cancel', { transcriptionId: id });
+        return null;
+      } catch (error) {
+        return error instanceof Error ? error.message : 'Could not stop server transcription.';
+      }
+    },
+    'id',
+    'failure'
+  )
+  .endAsync('failure') as (id: string) => Promise<string | null>;
+
 export const queuePendingVoiceSend = (superpipe({})('voice.queue-pending-send') as PipelineAPI)
   .input(['id', 'snapshot'])
   .pipe(

@@ -80,6 +80,9 @@ try {
     .locator('[data-testid=voice-transcribing]')
     .evaluate((status) => !status.closest('.bottom-full'));
   result.toolsHidden = !(await form.locator('.neo-composer-tools').isVisible());
+  result.micLocked =
+    (await form.getByRole('button', { name: 'Start voice input', exact: true }).count()) === 0 &&
+    (await form.getByRole('button', { name: 'Transcribing', exact: true }).isDisabled());
   await page.screenshot({ path: `${run}/evidence/transcribing.png` });
   await call('release');
   await form.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
@@ -90,10 +93,54 @@ try {
   result.draft = await form.locator('textarea').inputValue();
   result.sends = (await call('observed')).receipts.length;
   await page.screenshot({ path: `${run}/evidence/draft.png` });
+
+  await page.goto(`${fixture.base}/session/${fixture.sessionIds[0]}`);
+  const session = page.locator('form').filter({ has: page.locator('textarea') });
+  await session.locator('textarea').waitFor();
+  await call('arm', { id: 'session-row', text: 'Spoken in the session' });
+  await session.getByRole('button', { name: 'Start voice input', exact: true }).click();
+  const sessionStop = page.getByRole('button', {
+    name: 'Stop recording and transcribe',
+    exact: true,
+  });
+  await sessionStop.waitFor();
+  await page.waitForTimeout(600);
+  await sessionStop.click();
+  await wait(async () => (await call('stats')).held, 'The session clip must reach the server');
+  const sessionForm = page.locator('form').filter({ has: page.getByTestId('voice-transcribing') });
+  result.session = {
+    statusInForm: (await sessionForm.count()) === 1,
+    menuHidden: (await page.getByTitle('More options', { exact: true }).count()) === 0,
+    micLocked:
+      (await page.getByRole('button', { name: 'Start voice input', exact: true }).count()) === 0 &&
+      (await page.getByRole('button', { name: 'Transcribing', exact: true }).isDisabled()),
+    textareaVisible: await page.locator('form textarea').first().isVisible(),
+    tracksLive: await page.evaluate(
+      () => window.__voiceTracks.filter((track) => track.readyState === 'live').length
+    ),
+  };
+  await page.screenshot({ path: `${run}/evidence/session-transcribing.png` });
+  await call('release');
+  await page.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
+  await wait(
+    async () => (await page.locator('form textarea').first().inputValue()).includes('Spoken in'),
+    'The session transcript must land in the draft'
+  );
+  result.session.draft = await page.locator('form textarea').first().inputValue();
+  result.session.statusGone = (await page.getByTestId('voice-transcribing').count()) === 0;
+  await page.screenshot({ path: `${run}/evidence/session-draft.png` });
   result.pass =
     result.tracks > 0 &&
     result.statusInRow &&
     result.toolsHidden &&
+    result.micLocked &&
+    result.session.statusInForm &&
+    result.session.menuHidden &&
+    result.session.micLocked &&
+    result.session.textareaVisible &&
+    result.session.tracksLive === 0 &&
+    result.session.draft.includes('Spoken in the session') &&
+    result.session.statusGone &&
     result.asr.received === 1 &&
     result.asr.bytes > 0 &&
     result.draft === 'Typed first\nSpoken before the mic went away' &&
