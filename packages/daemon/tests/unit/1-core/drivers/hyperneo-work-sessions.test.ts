@@ -1,3 +1,4 @@
+import { readHyperneoSession } from '../../../../src/storage/repositories/hyperneo-adapter-reads.ts';
 import { EventEmitter } from 'node:events';
 import { describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -11,7 +12,6 @@ import type { WorkSessionFact } from '../../../../src/lib/drivers/types';
 import {
   createHyperneoAdapter,
   hyperneoSessionFact,
-  readHyperneoSession,
   type HyperneoAdapterDeps,
 } from '../../../../src/lib/drivers/hyperneo-adapter';
 import { recordHyperneoSessionChanges } from '../../../../src/lib/drivers/work-session-sync';
