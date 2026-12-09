@@ -43,6 +43,7 @@ export interface InputTextareaProps {
   voiceControl?: ComponentChildren;
   recordingBody?: ComponentChildren;
   recordingCursor?: { start: number; end: number };
+  recordingInterim?: string;
   leadingElement?: ComponentChildren;
   leadingPaddingClass?: string;
   textareaRef?: MutableRef<HTMLTextAreaElement | null>;
@@ -82,6 +83,7 @@ export function InputTextarea({
   voiceControl,
   recordingBody,
   recordingCursor,
+  recordingInterim,
   leadingElement,
   leadingPaddingClass,
   textareaRef: externalTextareaRef,
@@ -236,12 +238,13 @@ export function InputTextarea({
         )}
         {recordingBody ? (
           <>
-            {hasContent && (
+            {(hasContent || !!recordingInterim) && (
               <VoiceDraftPreview
                 text={content}
                 start={recordingCursor?.start ?? content.length}
                 end={recordingCursor?.end ?? recordingCursor?.start ?? content.length}
                 transcribing={false}
+                interim={recordingInterim}
                 heightPx={idleHeight.current}
                 class={`${textareaLeftPadding} ${textareaRightPadding} py-2.5 text-base leading-normal text-fg-muted`}
               />

@@ -182,14 +182,14 @@ try {
         )
       );
       await page.screenshot({ path: `${run}/evidence/${name}-recording.png` });
-      const live = surface === 'neo' && streaming && !offline;
+      const live = streaming && !offline;
       const audioRequests = voiceRequests.filter((data) =>
-        surface === 'session' || /voice\.transcribe|voice\.stream\.(chunk|stop)/.test(data)
+        /voice\.transcribe|voice\.stream\.(chunk|stop)/.test(data)
       );
       assert.equal(
         audioRequests.length > 0,
         live,
-        live ? 'Neo must stream live audio while recording' : 'Capture must upload no audio before stop'
+        live ? 'The composer must stream live audio while recording' : 'Capture must upload no audio before stop'
       );
       if (offline) {
         await press(stop);
