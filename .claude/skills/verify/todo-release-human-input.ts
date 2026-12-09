@@ -33,7 +33,7 @@ const scope = join(home, 'Library/Application Support/Claude/claude-code-session
 const transcripts = join(home, '.claude/projects', home.replace(/[/.]/g, '-'));
 mkdirSync(scope, { recursive: true });
 mkdirSync(transcripts, { recursive: true });
-const cases = ['race', 'typed', 'quiet', 'unreadable', 'retry'] as const;
+const cases = ['race', 'typed', 'quiet', 'unreadable', 'retry', 'long-quiet', 'long-typed', 'long-malformed'] as const;
 const entries = cases.map((title) => ({ id: crypto.randomUUID(), title, cwd: home, permissionMode: 'auto', pid: 0, status: 'idle' }));
 writeFileSync(join(evidence, 'native-sessions.json'), JSON.stringify(entries));
 const finishedAt = Date.now() - 20 * 60_000;
@@ -41,6 +41,10 @@ const input = (at: number, kind: string) => ({
   type: 'user', uuid: crypto.randomUUID(), timestamp: new Date(at).toISOString(),
   turnOrigin: kind, origin: { kind }, message: { content: `Synthetic ${kind} input` },
 });
+const padding = (type: string, count: number) => (
+  JSON.stringify({ type, timestamp: new Date(finishedAt + 180_000).toISOString(), fixture: 'x'.repeat(64 * 1024) }) + '\n'
+).repeat(count);
+const claudePadding = padding('assistant', 36);
 const raceId = entries[0].id;
 writeFileSync(join(evidence, 'fault'), `type-on-helper-start:${raceId}`);
 for (const entry of entries) {
@@ -50,8 +54,10 @@ for (const entry of entries) {
   }));
   if (entry.title === 'unreadable') continue;
   const lines = [input(finishedAt - 60_000, 'human'), input(finishedAt + 60_000, 'peer')];
-  if (entry.title === 'typed' || entry.title === 'retry') lines.push(input(finishedAt + 120_000, 'human'));
-  writeFileSync(join(transcripts, `${entry.id}.jsonl`), lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+  if (['typed', 'retry', 'long-typed'].includes(entry.title)) lines.push(input(finishedAt + 120_000, 'human'));
+  const prefix = lines.map((line) => JSON.stringify(line)).join('\n') + '\n';
+  const malformed = entry.title === 'long-malformed' ? '{broken transcript entry}\n' : '';
+  writeFileSync(join(transcripts, `${entry.id}.jsonl`), prefix + malformed + (entry.title.startsWith('long-') ? claudePadding : ''));
 }
 
 const codexHome = join(home, '.codex');
@@ -70,11 +76,13 @@ const codexLine = (text: string, kind?: string) => JSON.stringify({
     ...(kind ? { internal_chat_message_metadata_passthrough: { content_item_metadata: [{ provenance: { type: kind } }] } } : {}) },
 });
 const codexDaemonLines = [
+  JSON.stringify({ type: 'session_meta', timestamp: new Date(finishedAt - 60_000).toISOString() }),
   codexLine('Synthetic hook context', 'harness'),
   codexLine('Neo routed this to you: do it here.'),
   codexLine('Synthetic peer message\n[HyperNeo agent input]', 'user'),
 ];
-writeFileSync(rollout, codexDaemonLines.join('\n') + '\n');
+const writeRollout = (lines: string[]) => writeFileSync(rollout, lines.join('\n') + '\n' + padding('event_msg', 68));
+writeRollout(codexDaemonLines);
 
 const app = await createDaemonApp({
   config: { ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(data, 'daemon.db'), workspaceRoot: home }), disableWorktrees: true, disableGoalProcessing: true },
@@ -121,7 +129,7 @@ try {
   }
   const codex = { adapter: 'codex-desktop', id: 'synthetic' };
   const codexQuiet = await readStatus(codex);
-  writeFileSync(rollout, [...codexDaemonLines, codexLine('<example>Typed XML</example>', 'user')].join('\n') + '\n');
+  writeRollout([...codexDaemonLines, codexLine('<example>Typed XML</example>', 'user')]);
   const codexTyped = await readStatus(codex);
   observed.codex = [codexQuiet.humanInputSince, codexTyped.humanInputSince];
 
@@ -150,7 +158,11 @@ try {
     assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed');
   };
   await refresh();
-  const archived = (await Promise.all(entries.map(({ id }) => status(id)))).map((value) => !!value.archived);
+  const states = await Promise.all(entries.map(({ id }) => status(id)));
+  const archived = states.map((value) => !!value.archived);
+  observed.longTranscriptInput = Object.fromEntries(cases.flatMap((key, index) =>
+    key.startsWith('long-') ? [[key, states[index].humanInputSince ?? null]] : []
+  ));
   observed.archived = Object.fromEntries(cases.map((key, index) => [key, archived[index]]));
   const nativeEvents = readFileSync(join(evidence, 'native-events.jsonl'), 'utf8')
     .trim().split('\n').map((line) => JSON.parse(line) as { kind: string; target?: string });
@@ -164,8 +176,10 @@ try {
   observed.manualArchive = manual.ok && !!(await status(entries[1].id)).archived;
   console.log(JSON.stringify(observed));
   assert.deepEqual(observed, {
-    codex: [false, true], hyperneo: [false, true], before: [false, true], archived: { race: false, typed: false, quiet: true, unreadable: false, retry: false },
-    typedDuringHelperStart: 1, automaticHelperArchiveRequests: 1, archivedAfterTranscriptRecovery: true, manualArchive: true,
+    codex: [false, true], hyperneo: [false, true], before: [false, true],
+    archived: { race: false, typed: false, quiet: true, unreadable: false, retry: false, 'long-quiet': true, 'long-typed': false, 'long-malformed': false },
+    longTranscriptInput: { 'long-quiet': false, 'long-typed': true, 'long-malformed': null },
+    typedDuringHelperStart: 1, automaticHelperArchiveRequests: 2, archivedAfterTranscriptRecovery: true, manualArchive: true,
   });
 } finally {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
