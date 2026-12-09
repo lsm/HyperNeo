@@ -156,11 +156,14 @@ describe('neoPlanFrozen', () => {
     expect(neoPlanFrozen([plan, step], [plan, edit], [{ ...card, state: 'open' }])).toBeNull();
   });
 
-  test('allows removing steps after completion and releases the freeze when the plan fails', () => {
+  test('allows removing or restoring unchanged steps after completion and releases the freeze when the plan fails', () => {
     expect(neoPlanFrozen([done, step], [done, remove], [card])).toBeNull();
     expect(neoPlanFrozen([done, step], [done, edit], [card])).toContain(ref);
     expect(neoPlanFrozen([done, step], [done, step, attached], [card])).toContain(ref);
     expect(neoPlanFrozen([done, step, detached], [done, step, attached], [card])).toContain(ref);
+    expect(neoPlanFrozen([done, remove], [done, step], [card])).toBeNull();
+    expect(neoPlanFrozen([done, remove], [done, edit], [card])).toContain(ref);
+    expect(neoPlanFrozen([done, step], [done, { ...step, dependsOn: [] }], [card])).toContain(ref);
     const failed = { ...plan, state: 'blocked' as const, blockedBy: 'failure' as const };
     expect(neoPlanFrozen([failed, step], [failed, edit], [card])).toBeNull();
   });

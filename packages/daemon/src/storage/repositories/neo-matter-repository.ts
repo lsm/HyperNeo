@@ -1128,6 +1128,8 @@ export class NeoMatterRepository {
             return false;
           const policies = neoTodoPolicies(this.db);
           const scope = { ask: { id: plan.askId } };
+          const planTarget = sessions.get(plan.id);
+          const place = planTarget?.verb === 'start' && planTarget.place;
           for (const { id, title, instruction, doneWhen, check, named, dependsOn } of steps) {
             this.addTodo(
               id,
@@ -1136,7 +1138,11 @@ export class NeoMatterRepository {
               now,
               neoTodoRepository({ check, named }, policies, scope)
             );
-            sessions.create(id, { verb: 'start', adapter: 'hyperneo', ...identity }, false);
+            sessions.create(
+              id,
+              { verb: 'start', adapter: 'hyperneo', ...identity, ...(place ? { place } : {}) },
+              false
+            );
           }
           this.updateTodo(
             job,
@@ -1242,6 +1248,10 @@ export class NeoMatterRepository {
       dispatched: !!live?.ref || todo.startedAt !== null,
       live: live?.status ?? null,
     };
+  }
+
+  restoreTodo(todo: NeoTodo, change: NeoTodoPatch, now: number): NeoTodo | null {
+    return this.writeTodo(todo, change, now);
   }
 
   updateTodo(todo: NeoTodo, change: NeoTodoPatch, now: number): NeoTodo {

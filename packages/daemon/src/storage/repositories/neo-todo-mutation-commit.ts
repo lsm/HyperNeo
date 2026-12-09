@@ -122,9 +122,10 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
         neoTodosAfterWrites(family, [plan, ...(plan.removal?.writes ?? [])])
       );
       if (frozen) return { ok: false, reason: frozen };
-      const committed = todos.commitState(plan.todo.id, plan.patch, args.now, {
-        state: 'no_opinion',
-      });
+      const committed =
+        plan.todo.state === 'removed'
+          ? { todo: todos.restoreTodo(plan.todo, plan.patch, args.now), startNext: null }
+          : todos.commitState(plan.todo.id, plan.patch, args.now, { state: 'no_opinion' });
       const wait = committed.todo?.wait;
       if (wait?.probe && plan.probeTarget)
         new SessionScheduleCreator(db, changes).create(
@@ -145,7 +146,7 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
         new NeoTodoSessionRepository(db, changes).create(
           plan.todo.id,
           plan.desktopTarget ?? args.input.target,
-          plan.desktopTarget !== undefined
+          plan.desktopTarget !== undefined || plan.todo.state === 'removed'
         );
       if (args.input.kind !== 'edit')
         queueNeoRequestReply(

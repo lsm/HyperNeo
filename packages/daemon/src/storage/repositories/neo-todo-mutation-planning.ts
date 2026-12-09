@@ -158,7 +158,10 @@ class NeoTodoMutationPlanner {
           if (input.kind === 'remove')
             return planNeoTodoRemove(todo, todos.listTodos(todo.askId), input);
           const sessions = new NeoTodoSessionRepository(this.db);
-          const existing = input.target && todo.desktopApps?.length ? sessions.get(todo.id) : null;
+          const existing =
+            input.target && todo.desktopApps?.length && todo.state !== 'removed'
+              ? sessions.get(todo.id)
+              : null;
           if (
             existing?.verb === 'start' &&
             isLocalDesktopStart(existing) &&
@@ -219,11 +222,13 @@ class NeoTodoMutationPlanner {
         'result:outcome'
       )
       .pipe(
-        (plan: Plan, input: Input) =>
-          input.kind === 'edit' &&
-          input.target &&
-          !plan.desktopTarget &&
-          new NeoTodoSessionRepository(this.db).get(plan.todo.id)
+        (plan: Plan, input: Input) => {
+          const sessions = new NeoTodoSessionRepository(this.db);
+          const worked =
+            plan.todo.state === 'removed'
+              ? sessions.readRef(plan.todo.id)
+              : sessions.get(plan.todo.id);
+          return input.kind === 'edit' && input.target && !plan.desktopTarget && worked
             ? {
                 reason: {
                   ok: false as const,
@@ -231,7 +236,8 @@ class NeoTodoMutationPlanner {
                     'has_work: this todo already has a worker target; it cannot be given new work.',
                 },
               }
-            : { value: plan },
+            : { value: plan };
+        },
         ['outcome', 'input'],
         'result:outcome'
       )

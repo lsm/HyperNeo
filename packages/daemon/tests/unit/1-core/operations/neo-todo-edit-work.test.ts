@@ -181,6 +181,46 @@ describe('todos given work later', () => {
     }
   });
 
+  test.each([false, true])(
+    'a removed step whose worker never started comes back with the work it is given (desktop %p)',
+    async (desktop) => {
+      const { db, store, sessions, invoke, second } = await approvedPlan();
+      try {
+        if (desktop)
+          db.prepare('UPDATE neo_todos SET desktop_apps = ? WHERE id = ?').run(
+            '[{"bundleId":"com.apple.finder","name":"Finder"}]',
+            second.id
+          );
+        const place = { machine: 'synthetic-machine', folder: '/synthetic/repo', name: 'repo' };
+        sessions.create(second.id, { verb: 'start', adapter: 'hyperneo' });
+        store.updateTodo(
+          second,
+          { state: 'removed', reason: 'Started without a place.', startedAt: 5, finishedAt: 6 },
+          6
+        );
+        expect(
+          await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.' })
+        ).toMatchObject({ ok: false, reason: expect.stringContaining('todo_removed') });
+        const target = { verb: 'start' as const, adapter: 'hyperneo', place };
+        expect(
+          await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.', target })
+        ).toMatchObject({ ok: true });
+        const restored = store.getTodo(second.id)!;
+        expect(restored).toMatchObject({ reason: null, finishedAt: null });
+        expect(restored.state).not.toBe('removed');
+        expect(restored.startedAt).toBeGreaterThan(6);
+        expect(sessions.get(second.id)).toEqual(target);
+        sessions.bind(second.id, { adapter: 'hyperneo', id: 'w' }, 7);
+        store.updateTodo(store.getTodo(second.id)!, { state: 'removed' }, 8);
+        expect(
+          await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.', target })
+        ).toMatchObject({ ok: false, reason: expect.stringContaining('has_work') });
+      } finally {
+        db.close();
+      }
+    }
+  );
+
   test('coding work with a start target but no place is refused when added or edited', async () => {
     const { db, store, sessions, invoke, step } = setup();
     try {

@@ -584,7 +584,8 @@ export function requireNeoHoldCardClear(
 }
 
 export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()): Gate<TodoPlan> {
-  if (todo.state === 'removed') return fail('todo_removed: this todo was removed.');
+  const restore = todo.state === 'removed' && !!input.target;
+  if (todo.state === 'removed' && !restore) return fail('todo_removed: this todo was removed.');
   if (input.done && !input.evidence)
     return fail('evidence_missing: ticking a todo needs evidence.');
   if (input.artifacts && !input.done)
@@ -614,6 +615,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     return fail('work_incomplete: a target needs an instruction in the same edit.');
   if (
     input.instruction &&
+    !restore &&
     (todo.startedAt !== null || !(isNeoTodoStartable(todo) || held || waiting))
   )
     return fail('has_work: only a todo that has not started can be given new work.');
@@ -670,6 +672,9 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     value: {
       todo,
       patch: {
+        ...(restore
+          ? { state: 'todo', reason: null, replacedBy: null, startedAt: null, finishedAt: null }
+          : {}),
         ...(input.title ? { title: input.title } : {}),
         ...(input.doneWhen ? { doneWhen: input.doneWhen } : {}),
         ...(input.done ? { state: 'done', finishedAt: now } : {}),
