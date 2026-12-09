@@ -42,6 +42,13 @@ export function isMemoryReviewHour(now: Date): boolean {
   return Number(easternHourFormat.format(now)) === NIGHTLY_HOUR;
 }
 
+export function memoryReviewStart(utcDate: Date): number {
+  const noon = new Date(utcDate);
+  noon.setUTCHours(12, 0, 0, 0);
+  const localNoonHour = Number(easternHourFormat.format(noon));
+  return noon.getTime() + (NIGHTLY_HOUR - localNoonHour) * 3_600_000;
+}
+
 export function memoryReviewDate(now: Date): string {
   const parts = easternDateFormat.formatToParts(now);
   const year = parts.find((part) => part.type === 'year')?.value;
