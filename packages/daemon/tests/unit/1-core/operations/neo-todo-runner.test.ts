@@ -2919,6 +2919,78 @@ describe('neo plan breakdown', () => {
       h.db.close();
     }
   });
+  test('continuing a drafting todo blocked without a model starts it on a named line', async () => {
+    const h = setup();
+    setModelsCache(
+      new Map([
+        [
+          'global',
+          [
+            {
+              id: 'claude-sonnet-4-5',
+              name: 'Sonnet',
+              alias: 'sonnet',
+              family: 'sonnet',
+              provider: 'anthropic',
+              contextWindow: 200000,
+              description: '',
+              releaseDate: '2026-01-01',
+              available: true,
+              effortLevels: ['medium'],
+            },
+          ],
+        ],
+      ])
+    );
+    try {
+      h.packs[0].todos!.plan = {
+        ready: async () => ({ ready: true, revision: 'design-head' }),
+        consentNeeded: () => false,
+        breakdownBrief: () => 'Read the design.',
+      };
+      const plan = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+      h.db.prepare('UPDATE neo_todos SET plan = 1 WHERE id = ?').run(plan.id);
+      const job = breakdownId(plan.id, 'design-head');
+      expect(
+        await h.store.write(
+          'queueBreakdown',
+          plan.id,
+          'design-head',
+          h.store.getCheckable(plan.id)!.updatedAt,
+          'Draft the implementation steps.',
+          { provider: 'anthropic', model: 'claude-sonnet-4-5', effort: 'medium' },
+          Date.now()
+        )
+      ).toBe(true);
+      h.db
+        .prepare('UPDATE neo_todo_sessions SET target = ? WHERE todo_id = ?')
+        .run(JSON.stringify({ verb: 'start', adapter: 'hyperneo' }), job);
+      h.store.updateTodo(
+        h.store.getTodo(job)!,
+        {
+          state: 'blocked',
+          blockedBy: 'failure',
+          blockedReason:
+            'Could not start: identity_required: name provider, model and effort for new work (missing: provider, model, effort)',
+        },
+        Date.now()
+      );
+      const jobStart = () =>
+        h.calls.find(({ name, input }) => name === 'work.start' && input.todoId === job);
+      await h.runner.refresh(() => {});
+      expect(jobStart()).toBeUndefined();
+      await h.runner.retry(job);
+      expect(jobStart()?.input).toMatchObject({
+        adapter: 'hyperneo',
+        provider: 'anthropic',
+        model: 'claude-sonnet-4-5',
+        effort: 'medium',
+      });
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
   test('with no available line the daemon queues no drafting todo and queues it once a line returns', async () => {
     const h = setup();
     setModelsCache(new Map([['global', []]]));
