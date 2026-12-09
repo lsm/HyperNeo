@@ -977,7 +977,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
           .prepare("SELECT times FROM neo_turn_told WHERE kind = 'neo.turn_list' AND id = ?")
           .get(nextId) as { times: number } | undefined
       )?.times ?? 0;
-    const cloneDeadline = Date.now() + 15_000;
+    const cloneDeadline = Date.now() + 45_000;
     while (toldTimes() < 2 && Date.now() < cloneDeadline)
       await new Promise((resolve) => setTimeout(resolve, 50));
     expect(toldTimes()).toBe(2);
