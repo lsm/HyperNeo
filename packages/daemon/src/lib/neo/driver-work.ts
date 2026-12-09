@@ -345,6 +345,7 @@ const DriverStatusSchema = z.discriminatedUnion('ok', [
         recentInputs: z.array(WorkInputSchema).optional(),
         exchange: z.array(WorkExchangeEntrySchema).optional(),
         exchangeCut: z.boolean().optional(),
+        turnCutAt: z.number().nullable().optional(),
         execution: z.object({ directory: z.string() }).passthrough().optional(),
       })
       .passthrough(),
@@ -371,6 +372,9 @@ function parseDriverStatus(outcome: OperationOutcome): DriverStatus | null {
   const reply = parseDriverStatusReply(outcome);
   return reply?.ok ? reply.value : null;
 }
+
+export const readDriverTurnCut = (outcome: OperationOutcome) =>
+  parseDriverStatus(outcome)?.turnCutAt;
 
 export function readDriverFolder(outcome: OperationOutcome): string | undefined {
   const status = parseDriverStatus(outcome);

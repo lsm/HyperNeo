@@ -74750,6 +74750,13 @@
                   "title": {
                     "type": "string"
                   },
+                  "turnCutAt": {
+                    "description": "When the last turn was cut off by a restart of the daemon that ran it. Null while that cannot be told from a running turn.",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
                   "turnEnds": {
                     "items": {
                       "additionalProperties": false,
