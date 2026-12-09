@@ -24,6 +24,7 @@ const planId = 'breakdown-plan';
 const revision = 'a'.repeat(40);
 const now = Date.now();
 const line = { provider: 'anthropic', model: 'claude-sonnet-4-6', effort: 'medium' };
+const place = { machine: 'verify-machine', folder: join(run, 'repo'), name: 'repo' };
 const draft = {
   title: 'Implement expiry',
   doneWhen: 'Expired entries are discarded.',
@@ -39,7 +40,8 @@ async function withDaemon<T>(
     store: NeoAskTodoRepository,
     db: Awaited<ReturnType<typeof createDaemonApp>>['db'],
     read: () => Promise<NeoTodo[]>,
-    versions: () => number[]
+    versions: () => number[],
+    invoke: (name: string, input: unknown) => Promise<unknown>
   ) => Promise<T>
 ) {
   const app = await createDaemonApp({ config, verbose: false });
@@ -67,7 +69,8 @@ async function withDaemon<T>(
       () =>
         ['neo_matters', 'neo_todos', 'neo_todo_sessions'].map((table) =>
           app.reactiveDb.getTableVersion(table)
-        )
+        ),
+      (name, input) => hub.request('operation.invoke', { name, input })
     );
   } finally {
     try {
@@ -121,7 +124,7 @@ const jobId = await withDaemon(async (store, database, read, versions) => {
   return job.id;
 });
 
-const observed = await withDaemon(async (store, database, read, versions) => {
+const observed = await withDaemon(async (store, database, read, versions, invoke) => {
   const plan = store.getTodo(planId);
   assert(plan);
   assert.equal(
@@ -131,6 +134,11 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   assert.deepEqual((await store.read('listLiveBreakdowns')).map(({ id }) => id), [jobId]);
   const worker = { adapter: 'hyperneo' as const, id: 'fixture-worker' };
   new NeoTodoSessionRepository(database.getDatabase()).bind(jobId, worker, now);
+  new NeoTodoSessionRepository(database.getDatabase()).create(planId, {
+    verb: 'start',
+    adapter: 'claude-desktop',
+    place,
+  });
   const build = { ...draft, id: 'build', dependsOn: [planId] };
   const verify = { ...draft, id: 'verify', title: 'Verify expiry', dependsOn: [planId, build.id] };
   const record = (steps: (typeof build)[], sender = worker) =>
@@ -154,7 +162,7 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   assert.equal(await record([reportedBuild, verify]), true);
   const sessions = new NeoTodoSessionRepository(database.getDatabase());
   for (const id of [build.id, verify.id])
-    assert.deepEqual(sessions.get(id), { verb: 'start', adapter: 'hyperneo', ...line }, id);
+    assert.deepEqual(sessions.get(id), { verb: 'start', adapter: 'hyperneo', ...line, place }, id);
   const expected = beforeReport.map((version) => version + 1);
   assert.deepEqual(versions(), expected, 'report change events');
   assert.equal(await record([build, verify]), false);
@@ -165,6 +173,19 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   assert.equal(final.find(({ id }) => id === jobId)?.state, 'done');
   assert.deepEqual(final.find(({ id }) => id === build.id)?.dependsOn, [planId]);
   assert.deepEqual(final.find(({ id }) => id === verify.id)?.dependsOn, [planId, build.id]);
+  const removed = await invoke('neo.todo.remove', { todoId: verify.id, reason: 'Placeless.' });
+  assert.equal((removed as { ok: boolean }).ok, true, JSON.stringify(removed));
+  const restoreInput = {
+    todoId: verify.id,
+    instruction: draft.instruction,
+    target: { verb: 'start', adapter: 'hyperneo', ...line, place },
+  };
+  const restored = await invoke('neo.todo.edit', restoreInput);
+  assert.equal((restored as { ok: boolean }).ok, true, JSON.stringify(restored));
+  const back = (await read()).find(({ id }) => id === verify.id);
+  assert.equal(back?.state, 'todo');
+  assert.equal(back?.reason, null);
+  assert.deepEqual(sessions.get(verify.id), restoreInput.target);
   const closedAsk = store.openMatter({
     id: 'closed-ask',
     projectId: null,
@@ -208,6 +229,8 @@ const observed = await withDaemon(async (store, database, read, versions) => {
     jobsAfterRestart: 1,
     jobsAfterRecording: liveJobs.length,
     stepsRecorded: 2,
+    stepPlace: place.folder,
+    removedStepRestored: back.state,
     rollbackObserved: true,
     reactiveChangesObserved: true,
     publicTodos: final,

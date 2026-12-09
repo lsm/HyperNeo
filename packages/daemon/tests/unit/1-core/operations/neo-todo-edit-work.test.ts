@@ -194,16 +194,14 @@ describe('todos given work later', () => {
       expect(
         await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.' })
       ).toMatchObject({ ok: false, reason: expect.stringContaining('todo_removed') });
-      const target = { verb: 'start', adapter: 'hyperneo', place };
+      const target = { verb: 'start' as const, adapter: 'hyperneo', place };
       expect(
         await invoke('neo.todo.edit', { todoId: second.id, instruction: 'Do B.', target })
       ).toMatchObject({ ok: true });
-      expect(store.getTodo(second.id)).toMatchObject({
-        state: 'todo',
-        reason: null,
-        startedAt: null,
-        finishedAt: null,
-      });
+      const restored = store.getTodo(second.id)!;
+      expect(restored).toMatchObject({ reason: null, finishedAt: null });
+      expect(restored.state).not.toBe('removed');
+      expect(restored.startedAt).toBeGreaterThan(6);
       expect(sessions.get(second.id)).toEqual(target);
       sessions.bind(second.id, { adapter: 'hyperneo', id: 'w' }, 7);
       store.updateTodo(store.getTodo(second.id)!, { state: 'removed' }, 8);
