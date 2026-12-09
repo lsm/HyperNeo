@@ -20,7 +20,6 @@ const hasButtonOnlyBinding = (question: NeoQuestion, homeRoot: string) =>
   question.cause === NEO_GOAL_CONFIRM ||
   question.cause === NEO_PLAN_DESIGN_SCOPE ||
   (question.cause === NEO_PLAN_SIGNOFF && !!question.subject) ||
-  isHumanWorkDecision(question) ||
   !!question.archive ||
   !!question.action ||
   !!question.confirm ||
@@ -34,6 +33,10 @@ export function isNeoButtonOnlyCard(
 ): boolean {
   return (
     hasButtonOnlyBinding(question, neoFolderPath()) ||
+    isHumanWorkDecision(
+      question,
+      !!question.sessionId && !!store.matterProposals.getMatterProposal(question.id)
+    ) ||
     store.hasCardApprovalProposal(question.id) ||
     packs.some((pack) => pack.buttonOnlyCard?.(question))
   );

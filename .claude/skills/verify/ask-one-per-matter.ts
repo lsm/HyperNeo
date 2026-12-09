@@ -1,3 +1,5 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -31,7 +33,7 @@ try {
       const reply = await handler({ name, input });
       const result = JSON.parse(reply.content[0].text);
       evidence.push({ step, name, input, result });
-      console.log(`${step}: ${result.ok ? `ok matter=${result.matter.id}` : `refused ${result.reason}`}`);
+      console.log(`${step}: ${result.ok ? `ok id=${result.proposal?.questionId ?? result.matter?.id}` : `refused ${result.reason}`}`);
       return result;
     };
     const open = () => db.prepare("SELECT id FROM neo_matters WHERE status = 'open' ORDER BY created_at").all().map((row) => (row as { id: string }).id);
@@ -41,20 +43,23 @@ try {
     const second = await invoke('second ask for the same pull request', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(second.ok, false);
     assert(second.reason.startsWith('ask_open:'), second.reason);
-    assert(second.reason.includes(`(${first.matter.id})`), second.reason);
-    assert.deepEqual(open(), [first.matter.id]);
+    assert(second.reason.includes(`(${first.proposal.questionId})`), second.reason);
+    assert.deepEqual(open(), []);
     const retry = await invoke('retry with the first title', 'neo.matter.propose', { title: 'Review the fix', sourcePlan: null, request: `Review ${pull} and merge it` });
-    assert.equal(retry.matter.id, first.matter.id);
+    assert.equal(retry.proposal.questionId, first.proposal.questionId);
     const other = await invoke('ask for another pull request', 'neo.matter.propose', { title: 'Review the next', sourcePlan: null, request: 'Review synthetic/proof#8' });
     assert.equal(other.ok, true, JSON.stringify(other));
     const plain = await invoke('ask that names no pull request', 'neo.matter.propose', { title: 'Tidy the notes', sourcePlan: null, request: 'No reference here' });
     assert.equal(plain.ok, true, JSON.stringify(plain));
-    assert.deepEqual(open(), [first.matter.id, other.matter.id, plain.matter.id]);
-    const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: first.matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
+    assert.deepEqual(open(), []);
+    const store = new NeoAskTodoRepository(db);
+    const matter = await approveStandaloneProposal(store, first);
+    assert.deepEqual(open(), [matter.id]);
+    const settled = await invoke('settle the first ask', 'neo.matter.settle', { matterId: matter.id, status: 'dropped', outcome: 'Synthetic: not needed' });
     assert.equal(settled.ok, true, JSON.stringify(settled));
     const again = await invoke('ask for the pull request after the first is settled', 'neo.matter.propose', { title: 'Deploy the fix', sourcePlan: null, request: 'Deploy synthetic/proof#7 once it is merged' });
     assert.equal(again.ok, true, JSON.stringify(again));
-    assert.notEqual(again.matter.id, first.matter.id);
+    assert.notEqual(again.proposal.questionId, first.proposal.questionId);
 
     const project = new NeoRepository(db).saveProject({ id: 'synthetic-proof', title: 'Synthetic proof', summary: '', context: '' }, 0);
     assert(project);
@@ -62,7 +67,7 @@ try {
     const full = await invoke('project ask for the full form', 'neo.matter.propose', { projectId: project.id, title: 'Review nine', sourcePlan: null, request: 'Review https://github.com/synthetic/proof/pull/9' });
     assert.equal(full.ok, true, JSON.stringify(full));
     for (const request of ['Merge PR #9 once green', 'Deploy proof#9', 'Deploy Proof#9', 'Merge #009', 'Deploy proof#009'])
-      assert.match((await invoke(`project ask for "${request}"`, 'neo.matter.propose', { projectId: project.id, title: `Short ${request}`, sourcePlan: null, request })).reason, new RegExp(`^ask_open: .*\\(${full.matter.id}\\) is already open for synthetic/proof#9`));
+      assert.match((await invoke(`project ask for "${request}"`, 'neo.matter.propose', { projectId: project.id, title: `Short ${request}`, sourcePlan: null, request })).reason, new RegExp(`^ask_open: .*\\(${full.proposal.questionId}\\) is already open for synthetic/proof#9`));
     const unbound = await invoke('ask with no project for "#9"', 'neo.matter.propose', { title: 'Loose nine', sourcePlan: null, request: 'Merge #9' });
     assert.equal(unbound.ok, true, JSON.stringify(unbound));
     const next = await invoke('project ask for "#10"', 'neo.matter.propose', { projectId: project.id, title: 'Ten', sourcePlan: null, request: 'Merge #10' });
@@ -72,5 +77,5 @@ try {
     await assert.rejects(network(`http://127.0.0.1:${port}`));
     console.log(`Closed daemon port ${port}`);
   }
-  console.log('PASS: the real daemon refuses a second open ask for the same pull request with the first ask’s id, also when it is written proof#N, #N, PR #N or with leading zeros in a project bound to that repository, and opens it once the first is settled.');
+  console.log('PASS: the real daemon refuses a second open proposal for the same pull request with the first card’s id, also when it is written proof#N, #N, PR #N or with leading zeros in a project bound to that repository, and opens it once the first is settled.');
 } finally { globalThis.fetch = network; writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2)); }

@@ -1,4 +1,4 @@
-import { acceptProposalFixture } from './accepted-ask-fixtures.ts';
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { createSpaceAdapter } from '../../../packages/space/src/drivers/space-adapter.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -102,9 +102,9 @@ try {
     request: 'Name the workers',
     todos: [],
   });
-  const askId = world.store.listOpenMatters()[0].id;
+  const askId = (await approveStandaloneProposal(world.store, opened)).id;
   assert(opened.ok);
-  acceptProposalFixture(world.store, askId);
+
   const first = call('neo.todo.add', { after: [],
     askId,
     ...world.draft('Investigate synthetic task'),

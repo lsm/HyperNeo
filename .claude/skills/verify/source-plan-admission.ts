@@ -52,11 +52,11 @@ try {
   const unstated = await call('proposal without sourcePlan', 'neo.matter.propose', { title: 'Unstated', request: 'No source stated' });
   assert.match(unstated.error, /sourcePlan/);
   const proposed = await call('proposal with a source plan', 'neo.matter.propose', { title: 'Lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan' });
-  const card = store.listQuestions(proposed.matter.id)[0]!.text;
+  const card = store.getQuestion(proposed.proposal.questionId)!.text;
   observed.push({ step: 'proposal card text', card });
   assert.equal(card, 'Carry out the plan\n\nSource plan: https://example.test/plan');
   const none = await call('proposal with no source plan', 'neo.matter.propose', { title: 'Chores', request: 'Tidy up', sourcePlan: null });
-  assert.equal(store.listQuestions(none.matter.id)[0]!.text, 'Tidy up\n\nNo source plan.');
+  assert.equal(store.getQuestion(none.proposal.questionId)!.text, 'Tidy up\n\nNo source plan.');
 
   store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Approved lanes', request: 'Carry out the plan', sourcePlan: 'https://example.test/plan', createdAt: 1 });
   const draftless = await call('add without plan', 'neo.todo.add', { askId: 'ask', title: 'No plan', check, after: [] });
