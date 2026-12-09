@@ -893,16 +893,22 @@ export function claudeReceiptTurn(
   if (!receipt || receipt.executionId !== cliSessionId) return [];
   const start = lines.findIndex((line) => {
     const entry = parseClaudeEntry(line);
-    const origin = entry?.origin as { kind?: unknown; msg_id?: unknown } | undefined;
+    const origin = (
+      entry?.type === 'attachment'
+        ? (entry.attachment as { origin?: unknown } | undefined)?.origin
+        : entry?.origin
+    ) as { kind?: unknown; msg_id?: unknown } | undefined;
     return (
       entry?.uuid === receipt.inputId ||
-      (entry?.type === 'user' && origin?.kind === 'peer' && origin.msg_id === receipt.inputId)
+      (!!entry &&
+        claudeInputText(entry) !== null &&
+        origin?.kind === 'peer' &&
+        origin.msg_id === receipt.inputId)
     );
   });
   if (start < 0) return undefined;
   const input = parseClaudeEntry(lines[start]);
-  if (!input || input.type !== 'user' || input.isSidechain || claudeInputText(input) === null)
-    return [];
+  if (!input || input.isSidechain || claudeInputText(input) === null) return [];
   const rows: ClaudeTranscriptEntry[] = [];
   const window = lines.slice(start + 1).filter((line) => line.trim());
   for (const [index, line] of window.entries()) {
