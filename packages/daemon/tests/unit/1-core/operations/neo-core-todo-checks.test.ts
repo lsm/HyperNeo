@@ -280,9 +280,7 @@ test('card_answered waits on an open card of the matter until the human answers 
     yesLabel: null,
   };
   const card = store.askQuestion('card', 'ask', draft, 1);
-  store.askQuestion('foreign', 'other', draft, 1);
   expect(wait.accepts(until('card'), 'todo')).toBe(true);
-  expect(wait.accepts(until('foreign'), 'todo')).toBe(false);
   expect(wait.accepts(until('missing'), 'todo')).toBe(false);
   expect(await wait.read(until('card'), 'todo')).toBe('pending');
   store.answerQuestion(card, 'West', 'chat', 2);
@@ -301,4 +299,9 @@ test('a card wait ends without an answer once the card is withdrawn', () => {
     reason: 'was withdrawn without an answer',
   });
   expect(neoCardWaitResult(null, 'a', 'q')).toMatchObject({ merged: false });
+  expect(neoCardWaitResult({ askId: 'other', state: 'open' }, 'a', 'q')).toEqual({
+    url: 'card q',
+    merged: false,
+    reason: 'is not a card of this matter',
+  });
 });
