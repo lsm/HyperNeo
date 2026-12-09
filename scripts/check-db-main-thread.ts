@@ -1,7 +1,15 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import ts from 'typescript';
 
-const baselinePath = 'scripts/db-main-thread-baseline.json';
+const baselinePath = 'scripts/main-thread-sync-baseline.json';
+const lifecycle = [
+  'storage/schema/',
+  'storage/database-core.ts',
+  'storage/database-lock.ts',
+  'storage/sqlite-node.ts',
+  'storage/sqlite-compat.ts',
+];
 const workers = new Set([
   'lib/db-query/db-query-worker.ts',
   'lib/message-search-worker.ts',
@@ -61,56 +69,117 @@ const workers = new Set([
   'storage/cursor-cli-store-read.ts',
   'storage/copilot-desktop-read.ts',
 ]);
-const patterns = {
-  prepare: /\.prepare\s*\(/g,
-  transaction: /\.transaction\s*\(/g,
-  exec: /\.exec\s*\(/g,
-  query: /\.query\s*\(/g,
-  run: /\.run\s*\(/g,
-  open: /\bnew\s+(?:Database|DatabaseSync)\s*\(/g,
-};
-type Counts = Record<keyof typeof patterns, number>;
+type Kind = 'db' | 'io';
+type Counts = Record<string, Partial<Record<Kind, number>>>;
+const kinds: Kind[] = ['db', 'io'];
+
+function kindOf(decl: ts.Declaration | undefined): Kind | null {
+  if (!decl) return null;
+  const file = decl.getSourceFile().fileName;
+  const name = ts.getNameOfDeclaration(decl)?.getText() ?? '';
+  if (
+    /\/storage\/sqlite-(node|compat)\.ts$|\/(@types\/node|bun-types)\/sqlite\.d\.ts$/.test(file)
+  ) {
+    return 'db';
+  }
+  if (/\/@types\/node\/(fs|child_process)\.d\.ts$/.test(file)) {
+    for (let node: ts.Node = decl; node; node = node.parent) {
+      if (
+        (node === decl || ts.isModuleDeclaration(node)) &&
+        /Sync$/.test(ts.getNameOfDeclaration(node as ts.Declaration)?.getText() ?? '')
+      ) {
+        return 'io';
+      }
+    }
+  }
+  if (/\/bun-types\//.test(file) && name === 'spawnSync') return 'io';
+  if (/lib\.es\d+\.sharedmemory\.d\.ts$/.test(file) && name === 'wait') return 'io';
+  return null;
+}
+
+function scopeOf(root: string, fileName: string): string | null {
+  for (const [dir, prefix] of [
+    ['packages/daemon/src/', ''],
+    ['packages/space/src/', 'lib/space/'],
+  ]) {
+    const path = relative(join(root, dir), fileName);
+    if (path.startsWith('..') || !/\.tsx?$/.test(path)) continue;
+    const key = prefix + path;
+    if (workers.has(key) || lifecycle.some((entry) => key.startsWith(entry))) return null;
+    return `${dir}${path}`;
+  }
+  return null;
+}
+
+function scan(root: string) {
+  const configPath = join(root, 'packages/daemon/tsconfig.json');
+  const config = ts.getParsedCommandLineOfConfigFile(
+    configPath,
+    {},
+    {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (d) => {
+        throw new Error(ts.flattenDiagnosticMessageText(d.messageText, '\n'));
+      },
+    }
+  );
+  if (!config) throw new Error(`Cannot read ${configPath}`);
+  const program = ts.createProgram(config.fileNames, config.options);
+  const checker = program.getTypeChecker();
+  const counts: Counts = {};
+  const sites: Record<string, string[]> = {};
+  for (const source of program.getSourceFiles()) {
+    const file = scopeOf(root, source.fileName);
+    if (!file) continue;
+    const visit = (node: ts.Node) => {
+      if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+        const signature = checker.getResolvedSignature(node);
+        let symbol = checker.getSymbolAtLocation(node.expression);
+        if (symbol && symbol.flags & ts.SymbolFlags.Alias)
+          symbol = checker.getAliasedSymbol(symbol);
+        const kind = kindOf(signature?.declaration ?? symbol?.declarations?.[0]);
+        if (kind) {
+          const entry = (counts[file] ??= {});
+          entry[kind] = (entry[kind] ?? 0) + 1;
+          const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+          const callee = node.expression;
+          const name = ts.isPropertyAccessExpression(callee)
+            ? callee.name.text
+            : ts.isIdentifier(callee)
+              ? callee.text
+              : 'call';
+          (sites[`${file}:${kind}`] ??= []).push(`  ${file}:${line} ${name}`);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return { counts, sites };
+}
 
 function parseBaseline(text: string): Counts {
   const value = JSON.parse(text);
-  if (
-    !value ||
-    Object.keys(value).length !== Object.keys(patterns).length ||
-    Object.keys(patterns).some((key) => !Number.isSafeInteger(value[key]) || value[key] < 0)
-  ) {
-    throw new Error('Invalid DB main-thread baseline');
-  }
+  const valid =
+    value &&
+    typeof value === 'object' &&
+    Object.values(value).every(
+      (entry) =>
+        entry &&
+        typeof entry === 'object' &&
+        Object.entries(entry).every(
+          ([kind, n]) =>
+            kinds.includes(kind as Kind) && Number.isSafeInteger(n) && (n as number) > 0
+        )
+    );
+  if (!valid) throw new Error('Invalid main-thread sync baseline');
   return value;
 }
 
-function count(root: string): Counts {
-  const counts: Counts = { prepare: 0, transaction: 0, exec: 0, query: 0, run: 0, open: 0 };
-  const walk = (dir: string, prefix = '') => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const path = prefix + entry.name;
-      if (path === 'storage/schema' || workers.has(path)) continue;
-      if (entry.isDirectory()) walk(join(dir, entry.name), `${path}/`);
-      else if (/\.tsx?$/.test(path)) {
-        let text = readFileSync(join(dir, entry.name), 'utf8');
-        if (path === 'storage/database-lock.ts') {
-          text = text
-            .replace('new Database(`${this.lockPath}.sqlite`)', '')
-            .replace("lease.exec('PRAGMA busy_timeout=0; BEGIN EXCLUSIVE')", '');
-        }
-        for (const key of Object.keys(patterns) as Array<keyof Counts>) {
-          counts[key] += [...text.matchAll(patterns[key])].length;
-        }
-      }
-    }
-  };
-  walk(join(root, 'packages/daemon/src'));
-  const spaceRoot = join(root, 'packages/space/src');
-  if (existsSync(spaceRoot)) walk(spaceRoot, 'lib/space/');
-  return counts;
-}
-
-const root = resolve(process.argv[2] ?? join(import.meta.dir, '..'));
-const base = process.argv[3] ?? process.env.DB_RATCHET_BASE ?? 'origin/dev';
+const update = process.argv.includes('--update');
+const [rootArg, baseArg] = process.argv.slice(2).filter((arg) => arg !== '--update');
+const root = resolve(rootArg ?? join(import.meta.dir, '..'));
+const base = baseArg ?? process.env.DB_RATCHET_BASE ?? 'origin/dev';
 try {
   const git = (...args: string[]) => {
     const result = Bun.spawnSync(['git', ...args], { cwd: root });
@@ -121,20 +190,42 @@ try {
   const previous = git('ls-tree', base, '--', baselinePath).trim()
     ? parseBaseline(git('show', `${base}:${baselinePath}`))
     : null;
-  const counts = count(root);
-  let failed = false;
-  for (const key of Object.keys(patterns) as Array<keyof Counts>) {
-    console.log(`${key}: ${counts[key]} (baseline ${baseline[key]})`);
-    if (previous && baseline[key] > previous[key]) {
-      console.error(`baseline ${key} may only decrease (${previous[key]} -> ${baseline[key]})`);
-      failed = true;
+  const { counts, sites } = scan(root);
+  const errors: string[] = [];
+  const files = [...new Set([...Object.keys(baseline), ...Object.keys(counts)])].sort();
+  for (const kind of kinds) {
+    let total = 0;
+    let limit = 0;
+    const before = Object.values(previous ?? {}).reduce(
+      (sum, entry) => sum + (entry[kind] ?? 0),
+      0
+    );
+    for (const file of files) {
+      const now = counts[file]?.[kind] ?? 0;
+      const allowed = baseline[file]?.[kind] ?? 0;
+      total += now;
+      limit += allowed;
+      if (update) continue;
+      if (now > allowed) {
+        errors.push(`${file} ${kind}: ${now} > baseline ${allowed}`, ...sites[`${file}:${kind}`]);
+      } else if (now < allowed) {
+        errors.push(`${file} ${kind}: ${now} < baseline ${allowed}; run with --update`);
+      }
     }
-    if (counts[key] > baseline[key]) {
-      console.error(`${key}: ${counts[key]} > baseline ${baseline[key]}`);
-      failed = true;
+    console.log(`${kind}: ${total} direct main-thread calls (baseline ${limit})`);
+    if (previous && limit > before) {
+      errors.push(`baseline ${kind} total may only decrease (${before} -> ${limit})`);
     }
+    if (update && total > limit) errors.push(`${kind}: ${total} > baseline ${limit}`);
   }
-  process.exitCode = failed ? 1 : 0;
+  if (update && errors.length === 0) {
+    writeFileSync(
+      join(root, baselinePath),
+      `${JSON.stringify(counts, Object.keys(counts).sort().concat(kinds), 2)}\n`
+    );
+  }
+  for (const error of errors) console.error(error);
+  process.exitCode = errors.length ? 1 : 0;
 } catch (error) {
   console.error(String(error));
   process.exitCode = 1;

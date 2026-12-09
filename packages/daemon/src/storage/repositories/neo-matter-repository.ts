@@ -214,6 +214,7 @@ const TODO_SELECT = `SELECT id, matter_id AS askId, position, title, done_when A
   plan, delivery_scope AS deliveryScope, plan_check_json AS planCheckJson,
   breakdown_json AS breakdownJson FROM neo_todos`;
 
+type BreakdownIdentity = { provider: string; model: string; effort: string };
 type ReportedPlanSteps = readonly (Pick<
   NeoTodoDraft,
   'title' | 'instruction' | 'doneWhen' | 'check' | 'named' | 'dependsOn'
@@ -1000,9 +1001,16 @@ export class NeoMatterRepository {
   }
 
   readonly queueBreakdown = (superpipe({})('neo.plan.queue-breakdown') as PipelineAPI)
-    .input(['planId', 'revision', 'expectedAt', 'instruction', 'now'])
+    .input(['planId', 'revision', 'expectedAt', 'instruction', 'identity', 'now'])
     .pipe(
-      (planId: string, revision: string, expectedAt: number, instruction: string, now: number) =>
+      (
+        planId: string,
+        revision: string,
+        expectedAt: number,
+        instruction: string,
+        identity: BreakdownIdentity,
+        now: number
+      ) =>
         this.inTransaction(() => {
           const plan = this.getCheckable(planId);
           if (!plan || plan.updatedAt !== expectedAt) return false;
@@ -1042,13 +1050,13 @@ export class NeoMatterRepository {
             );
           new NeoTodoSessionRepository(this.db).create(
             id,
-            { verb: 'start', adapter: 'hyperneo' },
+            { verb: 'start', adapter: 'hyperneo', ...identity },
             false,
             !!previous
           );
           return true;
         }),
-      ['planId', 'revision', 'expectedAt', 'instruction', 'now'],
+      ['planId', 'revision', 'expectedAt', 'instruction', 'identity', 'now'],
       'queued'
     )
     .pipe((queued: boolean) => this.notifyBreakdownChanges(queued, true), 'queued', 'changed')
@@ -1057,17 +1065,19 @@ export class NeoMatterRepository {
     revision: string,
     expectedAt: number,
     instruction: string,
+    identity: BreakdownIdentity,
     now: number
   ) => boolean;
 
   recordBreakdown = (superpipe({})('neo.db.record-plan-breakdown') as PipelineAPI)
-    .input(['jobId', 'expectedPlanAt', 'sender', 'steps', 'now'])
+    .input(['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now'])
     .pipe(
       (
         jobId: string,
         expectedPlanAt: number,
         sender: WorkRef,
         steps: ReportedPlanSteps,
+        identity: BreakdownIdentity,
         now: number
       ) =>
         steps.length > 0 &&
@@ -1094,7 +1104,7 @@ export class NeoMatterRepository {
               now,
               neoTodoRepository({ check, named }, policies, scope)
             );
-            sessions.create(id, { verb: 'start', adapter: 'hyperneo' }, false);
+            sessions.create(id, { verb: 'start', adapter: 'hyperneo', ...identity }, false);
           }
           this.updateTodo(
             job,
@@ -1103,7 +1113,7 @@ export class NeoMatterRepository {
           );
           return true;
         }),
-      ['jobId', 'expectedPlanAt', 'sender', 'steps', 'now'],
+      ['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now'],
       'recorded'
     )
     .pipe((recorded: boolean) => this.notifyBreakdownChanges(recorded, true), 'recorded', 'changed')
@@ -1112,6 +1122,7 @@ export class NeoMatterRepository {
     expectedPlanAt: number,
     sender: WorkRef,
     steps: ReportedPlanSteps,
+    identity: BreakdownIdentity,
     now: number
   ) => boolean;
 

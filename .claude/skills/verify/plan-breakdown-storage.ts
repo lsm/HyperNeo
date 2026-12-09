@@ -23,6 +23,7 @@ const askId = 'breakdown-ask';
 const planId = 'breakdown-plan';
 const revision = 'a'.repeat(40);
 const now = Date.now();
+const line = { provider: 'anthropic', model: 'claude-sonnet-4-6', effort: 'medium' };
 const draft = {
   title: 'Implement expiry',
   doneWhen: 'Expired entries are discarded.',
@@ -105,7 +106,7 @@ const jobId = await withDaemon(async (store, database, read, versions) => {
   const plan = store.addTodo(planId, askId, { ...draft, check, plan: true, approvedAt: now }, now);
   assert.deepEqual((await read()).map(({ id }) => id), [planId]);
   const queue = () =>
-    store.write('queueBreakdown', planId, revision, plan.updatedAt, 'Draft at this revision.', now);
+    store.write('queueBreakdown', planId, revision, plan.updatedAt, 'Draft at this revision.', line, now);
   const beforeQueue = versions();
   assert.deepEqual((await Promise.all([queue(), queue()])).sort(), [false, true]);
   assert.deepEqual(versions(), beforeQueue.map((version) => version + 1), 'queue change events');
@@ -124,7 +125,7 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   const plan = store.getTodo(planId);
   assert(plan);
   assert.equal(
-    await store.write('queueBreakdown', planId, revision, plan.updatedAt, 'Replay', now),
+    await store.write('queueBreakdown', planId, revision, plan.updatedAt, 'Replay', line, now),
     false
   );
   assert.deepEqual((await store.read('listLiveBreakdowns')).map(({ id }) => id), [jobId]);
@@ -133,7 +134,7 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   const build = { ...draft, id: 'build', dependsOn: [planId] };
   const verify = { ...draft, id: 'verify', title: 'Verify expiry', dependsOn: [planId, build.id] };
   const record = (steps: (typeof build)[], sender = worker) =>
-    store.write('recordBreakdown', jobId, plan.updatedAt, sender, steps, now);
+    store.write('recordBreakdown', jobId, plan.updatedAt, sender, steps, line, now);
   const reportedBuild = {
     ...build,
     breakdown: { planId, revision },
@@ -151,6 +152,9 @@ const observed = await withDaemon(async (store, database, read, versions) => {
   );
   assert.deepEqual(versions(), beforeReport, 'refusals and rollback publish no change events');
   assert.equal(await record([reportedBuild, verify]), true);
+  const sessions = new NeoTodoSessionRepository(database.getDatabase());
+  for (const id of [build.id, verify.id])
+    assert.deepEqual(sessions.get(id), { verb: 'start', adapter: 'hyperneo', ...line }, id);
   const expected = beforeReport.map((version) => version + 1);
   assert.deepEqual(versions(), expected, 'report change events');
   assert.equal(await record([build, verify]), false);
@@ -183,6 +187,7 @@ const observed = await withDaemon(async (store, database, read, versions) => {
       revision,
       closedPlan.updatedAt,
       'Draft the dropped design.',
+      line,
       now
     ),
     true
