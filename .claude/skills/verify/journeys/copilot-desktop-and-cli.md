@@ -151,3 +151,7 @@ Retain `observed.json`, `proof.log` and the wrapper exit code.
 The journal proof also exercises explicit ask-user and elicitation events.
 An unrelated completion leaves both prompts available. Matching completions
 clear each request, including an older ask-user tool record for the same prompt.
+
+Use `todo-release` to verify that the real todo release sweep still archives a
+finished Copilot worker through the synthetic Desktop peer. Expect one archive
+request and an archived status in `copilot-release.json`.

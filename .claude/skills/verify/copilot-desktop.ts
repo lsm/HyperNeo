@@ -11,6 +11,7 @@ import type { Result, WorkDelivery, WorkDetail, WorkStarted, WorkTurnFact } from
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 import { queueNextTodo } from './worker-reuse-todo.ts';
 import { copilotFolder, copilotSession, prepareCopilotFixture } from '../../../packages/daemon/tests/helpers/copilot-fixture.ts';
 import type { z } from 'zod';
@@ -25,7 +26,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 const startupPolicies = ['permission-fallback', 'mode-fallback', 'permission-rejected', 'mode-rejected', 'managed-defaults'] as const;
 const startupPolicy = startupPolicies.find(policy => mode === `control-${policy}`);
 const startupModes = ['control-defaults', 'control-manual', ...startupPolicies.map(policy => `control-${policy}`)];
-const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', ...startupModes];
+const desktopOnlyControl = ['control', 'cold-control', 'compact-failure', 'compact-refused', 'todo-release', ...startupModes];
 assert(['desktop', 'questions', 'cli', 'both', 'cli-failure', 'both-control', 'both-cold-control', ...desktopOnlyControl].includes(mode));
 const home = join(run, 'home');
 const cli = !['desktop', 'questions', ...desktopOnlyControl].includes(mode);
@@ -282,6 +283,41 @@ try {
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
       ...evidence, wakes: wakes(), publicCard, refused, reminderRuns, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, journalForm, journalChoice, journalSettled, finished,
     }, null, 2));
+  } else if (mode === 'todo-release' && peer) {
+    const folder = join(run, 'workspace');
+    mkdirSync(folder);
+    const started = await rpc<Result<WorkStarted>>('work.start', {
+      adapter, copilotClient: 'desktop', title: 'Release fixture', message: 'Start the fixture',
+      model: 'desktop-model', effort: 'high', place: { machine: hostname(), folder, name: 'Fixture' },
+    });
+    assert(started.ok, JSON.stringify(started));
+    const { ref } = started.value;
+    const stopped = await rpc<Result<{ stopped: boolean }>>('work.stop', { ref });
+    assert(stopped.ok && stopped.value.stopped, JSON.stringify(stopped));
+    const db = app.db.getDatabase();
+    const asks = new NeoAskTodoRepository(db);
+    const workers = new NeoTodoSessionRepository(db);
+    const now = Date.now();
+    const ask = asks.openMatter({ id: 'release-ask', sessionId: 'release-neo', projectId: null,
+      originMessageId: null, title: 'Copilot release', request: 'Release the fixture', createdAt: now });
+    const todo = asks.addTodo('release-todo', ask.id, { title: 'Copilot release', doneWhen: 'Done',
+      check: null, instruction: null, named: null }, now);
+    workers.create(todo.id, { verb: 'start', adapter });
+    workers.recordRef(todo.id, ref);
+    recordWorkerStarted(db, ref, { startedBy: ask.sessionId, todoId: todo.id, machine: 'fixture', harness: adapter });
+    asks.updateTodo(todo, { state: 'done', finishedAt: now }, now);
+    const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: now });
+    const deadline = Date.now() + 20_000;
+    while (app.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline)
+      await Bun.sleep(100);
+    assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed');
+    const status = await rpc<Result<WorkDetail>>('work.status', { ref, since: now });
+    assert(status.ok, JSON.stringify(status));
+    const observed = { archived: !!status.value.archived, requests: peer.messages.filter((message) => message === 'archive_workspace').length };
+    mkdirSync(join(run, 'evidence'), { recursive: true });
+    writeFileSync(join(run, 'evidence/copilot-release.json'), JSON.stringify(observed));
+    console.log(JSON.stringify(observed));
+    assert.deepEqual(observed, { archived: true, requests: 1 });
   } else if (peer) {
     const folder = join(run, 'forced-cli');
     mkdirSync(folder);
