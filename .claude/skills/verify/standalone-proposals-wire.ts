@@ -9,6 +9,7 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { verifyAnsweredCardsWeb } from './answered-card-records-web.ts';
 
 const run = resolve(process.argv.at(-1)!);
 const data = join(run, 'data');
@@ -66,6 +67,27 @@ const snapshot = async () => {
   const result = await human('neo.snapshot', {});
   assert.equal(result.ok, true, JSON.stringify(result));
   return result;
+};
+
+const verifyBrowser = async () => {
+  const pairing = await hub.request<{ ok: boolean; code: string }>('operation.invoke', {
+    name: 'device.pair.create', input: { kind: 'human', name: 'Synthetic proposals browser' },
+  });
+  assert(pairing.ok);
+  const declined = await propose('Organize drafts', 'Organize the draft files?');
+  const approved = await propose('Review notes', 'Review the notes?');
+  assert(declined.proposal && approved.proposal);
+  const before = await snapshot();
+  const browserTitles = ['Organize drafts', 'Review notes'];
+  assert(!before.todoAsks?.some(({ ask }) => browserTitles.includes(ask.title)));
+  writeFileSync(join(run, 'browser-cards.json'), JSON.stringify({ declined: declined.proposal.questionId, approved: approved.proposal.questionId }));
+  await verifyAnsweredCardsWeb(app, run, 'en', 'standalone', pairing.code, 'standalone-proposals-wire-web.mjs');
+  const after = await snapshot();
+  assert.deepEqual(
+    after.todoAsks?.filter(({ ask }) => browserTitles.includes(ask.title)).map(({ ask }) => ask.title),
+    ['Review notes']
+  );
+  console.log('PASS: paired web UI displayed both standalone cards and their labels. Skip removed its card. Start created one matter.');
 };
 
 try {
@@ -127,9 +149,10 @@ try {
   const opened = await snapshot();
   assert.equal(opened.todoAsks?.length, 1);
   assert.equal(opened.todoAsks?.[0]?.ask.title, title);
-  assert.equal(opened.todoAsks?.[0]?.ask.request, `${request} after CI passes.`);
   assert.equal((await answer(replacementId, 'yes')).ok, false);
-  assert.equal((await propose(title, request)).matter?.id, opened.todoAsks?.[0]?.ask.id);
+  const accepted = await propose(title, request);
+  assert.equal(accepted.matter?.id, opened.todoAsks?.[0]?.ask.id);
+  assert.equal(accepted.matter?.request, `${request} after CI passes.`);
 
   const staleTitle = 'Check the report';
   const stale = await propose(staleTitle, 'Review the report.');
@@ -148,6 +171,7 @@ try {
   const final = await snapshot();
   assert.deepEqual(final.todoAsks?.map(({ ask }) => ask), beforeStale.todoAsks?.map(({ ask }) => ask));
   assert(!final.standaloneQuestions?.some((card) => card.id === staleId));
+  if (process.argv.includes('--web')) await verifyBrowser();
   evidence.push({ retry, competitor, recorded, afterReplace, yes, opened, staleYes, no, final });
   console.log('PASS: zero matters before approval; retry reused the card; a competing key and chat approval were refused.');
   console.log('PASS: replacement retired the old card; yes created one matter; stale yes kept the card open; no changed no matter.');

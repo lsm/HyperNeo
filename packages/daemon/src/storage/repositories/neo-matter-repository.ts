@@ -7,7 +7,11 @@ import {
   NEO_PLAN_DESIGN_SCOPE,
   planNeoDesignScopeAnswer,
 } from '../../lib/neo/plan-design-scope.ts';
-import { proposalQuestionId } from '../../lib/neo/proposal.ts';
+import {
+  planNeoProposalYes,
+  proposalQuestionId,
+  type NeoMatterKey,
+} from '../../lib/neo/proposal.ts';
 import { queueNeoRequestReply, queueNeoRequestSettledReply } from '../../lib/neo/request-todo.ts';
 import type {
   NeoAnswerProvenance,
@@ -86,6 +90,8 @@ import { breakdownId, needsPlanBreakdown, restartBreakdown } from '../../lib/neo
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 import { NeoRepository } from './neo-repository.ts';
+import { SessionGoalRepository } from './session-goal-repository.ts';
+import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
 import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 
 export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instruction' | 'named'> &
@@ -416,6 +422,10 @@ export interface NeoCardReplyContext {
 export const NEO_ANSWER_NOTE = { button: 'neo-question:', relay: 'neo-relay-answer:' } as const;
 
 export class NeoMatterRepository {
+  get matterProposals() {
+    return new neoMatterProposalReads.Repository(this.db);
+  }
+
   hasCardApprovalProposal(questionId: string): boolean {
     return !!this.db
       .prepare(
@@ -1723,7 +1733,8 @@ export class NeoMatterRepository {
     by: 'button' | 'chat',
     now: number,
     provenance?: NeoAnswerProvenance,
-    requireUnheld = false
+    requireUnheld = false,
+    matterKey?: NeoMatterKey
   ): NeoQuestion | null | string {
     if (
       question.askId === undefined ||
@@ -1737,7 +1748,8 @@ export class NeoMatterRepository {
         undefined,
         provenance,
         [],
-        requireUnheld
+        requireUnheld,
+        matterKey
       );
     return this.inTransaction(() => {
       const current = this.getQuestion(question.id);
@@ -1775,10 +1787,19 @@ export class NeoMatterRepository {
     approval?: { sessionId: string; messageId: string },
     provenance?: NeoAnswerProvenance,
     effects: readonly { todo: NeoTodo; patch: NeoTodoPatch }[] = [],
-    requireUnheld = false
-  ): NeoQuestion | null {
+    requireUnheld = false,
+    matterKey: NeoMatterKey = () => null
+  ): NeoQuestion | null | string {
     let settingsChanged: 'rules' | 'preferences' | undefined;
     const changed = this.db.transaction(() => {
+      const proposal = question.sessionId && this.matterProposals.getMatterProposal(question.id);
+      if (proposal && by !== 'button')
+        return 'button_required: the human must use the card button.';
+      const toOpen =
+        proposal && answer === 'yes' && this.getQuestion(question.id)?.state === 'open'
+          ? this.planProposalApproval(proposal, matterKey)
+          : null;
+      if (toOpen && 'reason' in toOpen) return toOpen.reason;
       const answered = this.changeQuestion(
         question.id,
         {
@@ -1791,6 +1812,24 @@ export class NeoMatterRepository {
         'open',
         requireUnheld
       );
+      if (proposal) {
+        if (answered && toOpen) {
+          const matter = this.openMatter({
+            ...toOpen.value,
+            id: crypto.randomUUID(),
+            createdAt: now,
+          });
+          if (
+            !this.matterProposals.writeMatterProposal({
+              questionId: question.id,
+              matterId: matter.id,
+            })
+          )
+            throw new Error('Expected to link the accepted proposal.');
+          queueHeldGoalStepSubmits(new JobQueueRepository(this.db), this.db, matter);
+        }
+        return answered;
+      }
       if (answered) {
         const isProposal =
           question.askId !== undefined && question.id === proposalQuestionId(question.askId);
@@ -1820,10 +1859,36 @@ export class NeoMatterRepository {
       }
       return answered;
     })();
+    if (typeof changed === 'string') return changed;
     if (!changed) return null;
     this.touchMatter(question.askId, now);
     if (settingsChanged) this.settingsChanged(settingsChanged);
     return this.getQuestion(question.id);
+  }
+
+  private planProposalApproval(
+    proposal: NonNullable<ReturnType<NeoMatterRepository['matterProposals']['getMatterProposal']>>,
+    matterKey: NeoMatterKey
+  ) {
+    const candidate = <T extends Parameters<NeoMatterKey>[0]>(draft: T) => ({
+      ...draft,
+      key: matterKey(draft),
+    });
+    return planNeoProposalYes(
+      {
+        projectExists:
+          !proposal.projectId || !!new NeoRepository(this.db).getProject(proposal.projectId),
+        goalExists: !proposal.goalId || !!new SessionGoalRepository(this.db).get(proposal.goalId),
+        matterKey: matterKey(proposal),
+        openMatters: this.listOpenMatters()
+          .filter(({ sessionId }) => sessionId === proposal.sessionId)
+          .map((matter) => ({ ...candidate(matter), goalId: matter.goalId ?? null })),
+        pendingProposals: this.matterProposals
+          .listPendingMatterProposals(proposal.sessionId)
+          .map((pending) => ({ ...candidate(pending), id: pending.questionId })),
+      },
+      proposal
+    );
   }
 
   settleCardAsk(questionId: string, applied: boolean, now: number): void {

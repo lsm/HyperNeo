@@ -1,6 +1,11 @@
 import { matterSchema, toMatter } from './matter-operation.ts';
-import { proposalCardRecord, proposalQuestionId } from './proposal.ts';
-import { humanCardTooLong, openHumanCard, requireHumanCard } from './human-card.ts';
+import { neoMatterKey, proposalCardRecord, proposalQuestionId } from './proposal.ts';
+import {
+  humanCardTooLong,
+  openHumanCard,
+  replaceHumanCard,
+  requireHumanCard,
+} from './human-card.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { neoTodoAfterRefusal } from './todo-dependencies.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -45,6 +50,8 @@ import { NeoTopicFrom, NeoTopicPick } from './matter-topic.ts';
 type Rejection = { ok: false; reason: string };
 type Gate<T> = { value: T } | { reason: Rejection };
 type LegacyMatterReceipt = { ok: true; ask: NeoAsk; todos: NeoTodo[]; records?: string[] };
+type ProposalReceipt = { ok: true; proposal: { questionId: string }; records: string[] };
+type OpenReceipt = LegacyMatterReceipt | ProposalReceipt | Rejection;
 
 const Text = z.string().trim().min(1);
 
@@ -56,6 +63,7 @@ const Open = z.object({
   noLabel: Text.max(24).optional(),
   projectId: Text.nullable().optional(),
   goalId: Text.nullable().optional(),
+  replaces: Text.optional().describe('An open proposal card from this session to replace.'),
   sourcePlan: Text.max(300)
     .nullable()
     .describe(
@@ -93,6 +101,21 @@ const LegacyMatterResult = z.union([
       .array(),
   }),
 ]);
+
+const OpenResult = z.union([
+  ...LegacyMatterResult.options,
+  z.object({
+    ok: z.literal(true),
+    proposal: z.object({ questionId: Text }),
+    records: z.array(z.string()),
+  }),
+]);
+
+const proposalReceipt = (questionId: string): ProposalReceipt => ({
+  ok: true,
+  proposal: { questionId },
+  records: [proposalCardRecord(questionId)],
+});
 
 export function requireNeoMatterSession(
   caller: OperationCaller,
@@ -143,11 +166,12 @@ export function requireNeoMatterProject(
 
 export function neoMatterKeyRefusal(
   draft: Pick<NeoAsk, 'title' | 'request' | 'projectId'>,
-  open: readonly Pick<NeoAsk, 'id' | 'title' | 'request' | 'projectId' | 'createdAt'>[],
+  open: readonly (Pick<NeoAsk, 'id' | 'title' | 'request' | 'projectId' | 'createdAt'> & {
+    proposal?: boolean;
+  })[],
   packs: readonly Pick<NeoPack, 'matterKey'>[]
 ): string | null {
-  const matterKey = (matter: Pick<NeoAsk, 'title' | 'request' | 'projectId'>) =>
-    packs.map((pack) => pack.matterKey?.(matter)).find(Boolean) ?? null;
+  const matterKey = neoMatterKey(packs);
   const key = matterKey(draft);
   const first = key
     ? open
@@ -155,7 +179,7 @@ export function neoMatterKeyRefusal(
         .sort((left, right) => left.createdAt - right.createdAt)[0]
     : null;
   return first
-    ? `ask_open: "${first.title}" (${first.id}) is already open for ${key}. Add the todos to that ask with neo.todo.add; open another only after it is settled.`
+    ? `ask_open: "${first.title}" (${first.id}) is already open for ${key}. ${first.proposal ? 'Wait for the proposal button or replace that card.' : 'Add the todos to that ask with neo.todo.add; open another only after it is settled.'}`
     : null;
 }
 
@@ -250,7 +274,7 @@ export function createNeoMatterRecordOperations(
           goalId,
         }: { sessionId: string; projectId: string | null; goalId: string | null },
         input: z.infer<typeof Open>
-      ): Promise<LegacyMatterReceipt | Rejection> => {
+      ): Promise<OpenReceipt> => {
         const policies = packs();
         const origin = null;
         const priorMatter = store.findMatter(sessionId, origin, input.title, goalId);
@@ -362,20 +386,12 @@ export function createNeoMatterRecordOperations(
             ok: false,
             reason: 'proposal_todos: open the proposal without todos and wait for human approval.',
           };
-        const taken = current
-          ? null
-          : neoMatterKeyRefusal(
-              { ...input, projectId },
-              store.listOpenMatters().filter((ask) => ask.sessionId === sessionId),
-              policies
-            );
-        if (taken) return { ok: false, reason: taken };
-        if (current && input.sourcePlan !== (current.sourcePlan ?? null))
+        if (current && !input.replaces && input.sourcePlan !== (current.sourcePlan ?? null))
           return {
             ok: false,
             reason: `source_plan_fixed: this ask's source plan is ${current.sourcePlan ?? 'null'}. Pass that value again.`,
           };
-        if (current && input.desktopApps)
+        if (current && !input.replaces && input.desktopApps)
           return {
             ok: false,
             reason:
@@ -394,7 +410,7 @@ export function createNeoMatterRecordOperations(
           input.sourcePlan ? `Source plan: ${input.sourcePlan}` : 'No source plan.',
           ...(desktop ? [desktopAppsLine(desktop.value)] : []),
         ].join('\n\n');
-        if (!current) {
+        if (!current || input.replaces) {
           const card = requireHumanCard(
             {
               text: [input.request, ...(desktop ? [desktopAppsLine(desktop.value)] : [])].join(
@@ -407,42 +423,85 @@ export function createNeoMatterRecordOperations(
           if ('reason' in card) return card.reason;
           const long = humanCardTooLong(cardText);
           if (long) return { ok: false, reason: long };
-        }
-        const matter =
-          current ??
-          store.inTransaction(() => {
-            const now = Date.now();
-            const opened = store.openMatter({
-              id: crypto.randomUUID(),
-              projectId,
-              goalId,
-              sessionId,
-              originMessageId: origin,
-              title: input.title,
-              topic: input.topic ?? null,
-              request: input.request,
-              sourcePlan: input.sourcePlan,
-              createdAt: now,
-              ...(desktop
-                ? { desktopApps: desktop.value.map((app) => ({ ...app, seen: 'all' })) }
-                : {}),
-            });
-            openHumanCard(
-              store,
-              proposalQuestionId(opened.id),
-              opened.id,
-              {
-                text: cardText,
-                kind: 'yesno',
-                options: null,
-                multiple: false,
-                noLabel: input.noLabel ?? null,
-                yesLabel: input.yesLabel ?? null,
-              },
-              now
+          return store.inTransaction(() => {
+            const allPending = store.matterProposals.listPendingMatterProposals(sessionId);
+            const replaced = input.replaces ? store.getQuestion(input.replaces) : null;
+            if (input.replaces) {
+              if (!replaced)
+                return { ok: false, reason: `not_found: no question ${input.replaces}.` };
+              if (replaced.sessionId !== sessionId)
+                return {
+                  ok: false,
+                  reason: 'other_session: this card belongs to another session.',
+                };
+              if (replaced.state !== 'open')
+                return {
+                  ok: false,
+                  reason: `question_closed: this question is ${replaced.state}.`,
+                };
+              if (!allPending.some(({ questionId }) => questionId === replaced.id))
+                return {
+                  ok: false,
+                  reason: 'human_decision_required: replace only an open proposal card.',
+                };
+            }
+            const open = store.listOpenMatters().filter((ask) => ask.sessionId === sessionId);
+            const existing = open.find(
+              (ask) => ask.title === input.title && (ask.goalId ?? null) === goalId
             );
-            return opened;
+            if (existing) return { ok: true, ask: existing, todos: family(existing) };
+            const pending = allPending.filter(({ questionId }) => questionId !== replaced?.id);
+            const same = pending.find(
+              (item) => item.title === input.title && item.goalId === goalId
+            );
+            if (same)
+              return same.sourcePlan === input.sourcePlan
+                ? proposalReceipt(same.questionId)
+                : {
+                    ok: false,
+                    reason: `source_plan_fixed: this proposal's source plan is ${same.sourcePlan ?? 'null'}. Pass that value again or replace its card.`,
+                  };
+            const taken = neoMatterKeyRefusal(
+              { ...input, projectId },
+              [
+                ...open,
+                ...pending.map((item) => ({ ...item, id: item.questionId, proposal: true })),
+              ],
+              policies
+            );
+            if (taken) return { ok: false, reason: taken };
+            const now = Date.now();
+            const questionId = crypto.randomUUID();
+            const question = {
+              text: cardText,
+              kind: 'yesno' as const,
+              options: null,
+              multiple: false,
+              noLabel: input.noLabel ?? null,
+              yesLabel: input.yesLabel ?? null,
+            };
+            if (replaced) {
+              if (!replaceHumanCard(store, replaced, questionId, question, now))
+                return { ok: false, reason: 'question_closed: this question is no longer open.' };
+            } else openHumanCard(store, questionId, { sessionId }, question, now);
+            store.matterProposals.writeMatterProposal({
+              questionId,
+              draft: {
+                projectId,
+                goalId,
+                title: input.title,
+                topic: input.topic ?? null,
+                request: input.request,
+                sourcePlan: input.sourcePlan,
+                ...(desktop
+                  ? { desktopApps: desktop.value.map((app) => ({ ...app, seen: 'all' })) }
+                  : {}),
+              },
+            });
+            return proposalReceipt(questionId);
           });
+        }
+        const matter = current;
         recorded.push(...family(matter));
         const records: string[] = [];
         const ids: (string | undefined)[] = [];
@@ -488,7 +547,7 @@ export function createNeoMatterRecordOperations(
     .endAsync('outcome') as (
     input: z.infer<typeof Open>,
     caller: OperationCaller
-  ) => Promise<LegacyMatterReceipt | Rejection>;
+  ) => Promise<OpenReceipt>;
 
   const recordOutcome = (superpipe({})('neo.matter.outcome') as PipelineAPI)
     .input(['input', 'caller'])
@@ -697,12 +756,15 @@ export function createNeoMatterRecordOperations(
       name: 'neo.matter.propose',
       description: neoToolDescription('neo.matter.propose'),
       inputSchema: Open,
-      resultSchema: matterSchema(LegacyMatterResult),
+      resultSchema: matterSchema(OpenResult),
       policy: {
         safetyClass: 'mutate',
         roles: ['neo', 'workflow_worker', 'direct_task_worker', 'long_term_agent'],
       },
-      execute: async (input, caller) => toMatter(await present(await open(input, caller))),
+      execute: async (input, caller) => {
+        const result = await open(input, caller);
+        return toMatter(result.ok && 'ask' in result ? await present(result) : result);
+      },
     }),
     defineOperation({
       name: 'neo.matter.outcome',

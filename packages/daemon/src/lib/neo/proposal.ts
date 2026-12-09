@@ -1,9 +1,11 @@
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoDerivedId } from './derived-id.ts';
+import type { NeoPack } from './pack-contract.ts';
 
 export const proposalQuestionId = (askId: string) => neoDerivedId(`neo-proposal:${askId}`);
 
-export const isHumanWorkDecision = (question: NeoQuestion) =>
+export const isHumanWorkDecision = (question: NeoQuestion, hasProposal = false) =>
+  hasProposal ||
   (question.askId !== undefined && question.id === proposalQuestionId(question.askId)) ||
   question.cause === 'relay-session-proposal';
 
@@ -43,12 +45,21 @@ export function notAcceptedReason(proposal: NeoQuestion | null): string {
 }
 
 export const proposalCardRecord = (questionId: string) =>
-  `proposal_card: the human now sees a yes/no card for this ask (question ${questionId}). Add todos after the human answers yes; do not open another card asking for approval.`;
+  `proposal_card: the human now sees a yes/no card for this proposal (question ${questionId}). Add todos after the human answers yes; do not open another card asking for approval.`;
 
 export type NeoMatterProposalDraft = Pick<
   NeoAsk,
   'projectId' | 'title' | 'topic' | 'request' | 'desktopApps'
 > & { goalId: string | null; sourcePlan: string | null };
+
+export type NeoMatterKey = (
+  draft: Pick<NeoAsk, 'title' | 'request' | 'projectId'>
+) => string | null;
+
+export const neoMatterKey =
+  (packs: readonly Pick<NeoPack, 'matterKey'>[]): NeoMatterKey =>
+  (draft) =>
+    packs.map((pack) => pack.matterKey?.(draft)).find(Boolean) ?? null;
 
 type ProposalCandidate = {
   id: string;

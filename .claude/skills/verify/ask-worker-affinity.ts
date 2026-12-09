@@ -1,4 +1,4 @@
-import { acceptProposalFixture } from './accepted-ask-fixtures.ts';
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -57,7 +57,7 @@ try {
     invoke: (name, input) => invokeOperation(registry, name, input, { source: 'internal', role: 'neo', sessionId: 'fixture-neo' }),
   });
   let askNumber = 0;
-  const open = async () => { const result = await world.invoke('neo.matter.propose', { title: `Synthetic matter ${askNumber++}`, sourcePlan: null, request: 'Track tasks', todos: [] }); const askId = result.matter.id; acceptProposalFixture(world.store, askId); return askId; };
+  const open = async () => { const result = await world.invoke('neo.matter.propose', { title: `Synthetic matter ${askNumber++}`, sourcePlan: null, request: 'Track tasks', todos: [] }); return (await approveStandaloneProposal(world.store, result)).id; };
   const bind = async (askId: string, id: string, at: number) => {
     const result = await world.invoke('neo.todo.add', { after: [], askId, ...world.draft(id), target: undefined });
     world.bind(result.todo.id, id);

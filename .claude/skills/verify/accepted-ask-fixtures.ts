@@ -11,9 +11,21 @@ export function seedHistoricalAsk(
   return store.openMatter({ id: crypto.randomUUID(), sessionId, projectId: input.projectId ?? null, goalId: input.goalId ?? null, originMessageId: null, title: input.title, request: input.request, createdAt: Date.now() });
 }
 
-export function acceptProposalFixture(store: NeoAskTodoRepository, askId: string) {
-  const questions = store.listQuestions(askId).filter((question) => question.state === 'open' && question.kind === 'yesno');
-  assert.equal(questions.length, 1, 'Expected one open proposal card');
-  const answered = store.answerQuestion(questions[0]!, 'yes', 'button', Date.now());
-  assert(answered, 'The synthetic human decision must be recorded');
+export async function approveStandaloneProposal(
+  store: NeoAskTodoRepository,
+  receipt: { ok: boolean; proposal?: { questionId: string } },
+  pressYes: (questionId: string) => Promise<{ ok: boolean }> = async (questionId) => {
+    const question = store.getQuestion(questionId);
+    assert(question, 'Expected an open proposal');
+    const answered = store.answerQuestion(question, 'yes', 'button', Date.now());
+    return { ok: !!answered && typeof answered !== 'string' };
+  }
+) {
+  const questionId = receipt.proposal?.questionId;
+  assert(receipt.ok && questionId, JSON.stringify(receipt));
+  const answer = await pressYes(questionId);
+  assert(answer.ok, JSON.stringify(answer));
+  const matter = store.getMatter(store.matterProposals.getMatterProposal(questionId)?.matterId ?? undefined);
+  assert(matter, 'Expected a matter after the proposal was approved');
+  return matter;
 }
