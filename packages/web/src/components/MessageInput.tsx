@@ -756,6 +756,7 @@ export default function MessageInput({
         );
         if (task.cancelled) return;
         task.delivering = true;
+        transcribing.value = { ...task };
         await interpretVoiceSubmit(result, {
           targetSessionId,
           mode,
@@ -776,7 +777,7 @@ export default function MessageInput({
         if (!task.cancelled) {
           endInteractiveVoiceSubmit();
           unmarkVoiceAudioBusy(recordId);
-          if (transcribing.peek() === task) transcribing.value = null;
+          if (transcribing.peek()?.id === recordId) transcribing.value = null;
         }
         void refreshPendingVoiceAudio();
       }
@@ -1268,7 +1269,8 @@ export default function MessageInput({
               <div class="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
                 <button
                   type="button"
-                  class="grid h-9 w-9 shrink-0 place-items-center rounded-full hover:text-fg"
+                  class="grid h-9 w-9 shrink-0 place-items-center rounded-full hover:text-fg disabled:opacity-40"
+                  disabled={transcribing.value.delivering}
                   aria-label="Cancel transcription"
                   onClick={() => {
                     void cancelTranscription();

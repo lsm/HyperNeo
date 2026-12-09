@@ -363,7 +363,7 @@ describe('MessageInput — recording UI', () => {
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('hello world', undefined, 'immediate'));
   });
 
-  it('sends the stopped recording with its captured draft while another recording is active', async () => {
+  it('sends the stopped recording with its captured draft and locks the mic until then', async () => {
     let release;
     transcribeRequest.mockImplementationOnce(
       () =>
@@ -371,7 +371,13 @@ describe('MessageInput — recording UI', () => {
           release = resolve;
         })
     );
-    const onSend = vi.fn(async () => true);
+    let delivered: (value: boolean) => void = () => {};
+    const onSend = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          delivered = resolve;
+        })
+    );
     draft.value = 'First draft';
     recorderState.cursor = { start: 11, end: 11 };
     const view = render(<MessageInput sessionId="s1" onSend={onSend} />);
@@ -382,13 +388,21 @@ describe('MessageInput — recording UI', () => {
     fireEvent.keyDown(draftEditor, { key: 'Enter' });
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.input(draftEditor, { target: { value: 'New draft' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Start voice input' }));
-    view.rerender(<MessageInput sessionId="s1" onSend={onSend} />);
+    expect(screen.queryByRole('button', { name: 'Start voice input' })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Transcribing' }).disabled).toBe(
+      true
+    );
 
     release({ text: 'first transcript' });
     await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
     expect(onSend).toHaveBeenCalledWith('First draft first transcript', undefined, 'immediate');
-    expect(screen.getByTestId('voice-recording-panel')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel transcription' }).disabled
+      ).toBe(true)
+    );
+    delivered(true);
+    await screen.findByRole('button', { name: 'Start voice input' });
     expect(draft.value).toBe('New draft');
   });
 
