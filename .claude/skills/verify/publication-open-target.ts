@@ -30,8 +30,9 @@ try{
  const original=app.sessionManager.getOperationRegistry();
  const registry=createOperationRegistry(original.entries.map(entry=>['work.status','work.find'].includes(entry.name)?defineOperation({name:entry.name,description:'Synthetic native source',inputSchema:z.unknown(),resultSchema:z.unknown(),execute:(input:unknown,caller)=>{
   if(entry.name==='work.find'){
-   const id=(input as {idPrefix?:string}).idPrefix;
-   const refs=['native-thread','truncated'].includes(id??'')?[{adapter:'codex-desktop',id}]:id==='ambiguous'?[{adapter:'codex-desktop',id},{adapter:'claude-desktop',id}]:[];
+   const {id:exact,idPrefix,adapters}=input as {id?:string;idPrefix?:string;adapters?:string[]};
+   const id=exact??idPrefix;
+   const refs=['native-thread','truncated'].includes(id??'')?[{adapter:'codex-desktop',id}]:id==='ambiguous'?[{adapter:'codex-desktop',id},{adapter:'claude-desktop',id}]:exact==='local_desktop_probe'&&adapters?.includes('claude-desktop')?[{adapter:'claude-desktop',id}]:[];
    return {places:refs.length?[{place,lastActivityAt:1,openCount:refs.length,archivedCount:0,adapters:refs.map(ref=>ref.adapter),work:refs.map(summary)}]:[],unreachable:[],more:id==='truncated'};
   }
   const ref=(input as {ref:WorkRef}).ref;
@@ -53,16 +54,16 @@ try{
  const retry=await invoke('neo.publication.publish',draft);assert.equal(retry.created,false);assert.equal(retry.publication.publicationId,first.publication.publicationId);assert.deepEqual(retry.publication.sessionSource,first.publication.sessionSource);
  const own=await invoke('neo.publication.publish',{...draft,requestId:crypto.randomUUID(),session:root});assert.deepEqual(own,{accepted:false,reason:'unknown_session',detail:`Unknown session: ${root}`});
  const bare=await invoke('neo.session.link',{session:'native-thread'});assert.equal(bare.adapter,'codex-desktop');assert.equal(bare.link,'codex://threads/native-thread');
- const desktopSession='claude-desktop:native-session';
- const desktopSource={adapter:'claude-desktop',id:'native-session',link:null,remoteControl:'on'};
+ const desktopSession='claude-desktop:local_desktop_probe';
+ const desktopSource={adapter:'claude-desktop',id:'local_desktop_probe',link:null,remoteControl:'on'};
  const assertDesktopSource=(source:NeoPublication['sessionSource'])=>{
   assert(source);
   const {adapter,id,link,remoteControl}=source;
   assert.deepEqual({adapter,id,link,remoteControl},desktopSource);
  };
- for(const [session,adapter,link] of [['native-thread','codex-desktop','codex://threads/native-thread'],['codex-desktop:unsafe','codex-desktop',null],['codex-desktop:linkless','codex-desktop',null],[desktopSession,'claude-desktop',null],['local','hyperneo','/session/local'],['space-session','hyperneo','/session/space-session']] as const){
+ for(const [session,adapter,link] of [['native-thread','codex-desktop','codex://threads/native-thread'],['codex-desktop:unsafe','codex-desktop',null],['codex-desktop:linkless','codex-desktop',null],[desktopSession,'claude-desktop',null],['local_desktop_probe','claude-desktop',null],['local','hyperneo','/session/local'],['space-session','hyperneo','/session/space-session']] as const){
   const result=await invoke('neo.publication.publish',{...draft,requestId:crypto.randomUUID(),session});assert(result.accepted,JSON.stringify(result));assert.equal(result.publication.sessionSource.adapter,adapter);assert.equal(result.publication.sessionSource.link,link);assert.equal(result.publication.session,session);
-  if(session===desktopSession) assertDesktopSource(result.publication.sessionSource);
+  if(adapter==='claude-desktop') assertDesktopSource(result.publication.sessionSource);
  }
  const noSession=await invoke('neo.publication.publish',{requestId:crypto.randomUUID(),text:'No session'});assert(noSession.accepted);assert.equal(noSession.publication.sessionSource,undefined);
  const beforeInjection=app.db.getDatabase().prepare('SELECT COUNT(*) AS n FROM neo_publications').get();
@@ -83,11 +84,12 @@ try{
   reads.length=0;const page=await rpc(name,{conversationId,limit:100});assert.equal(page.ok,true);
   const items=page.items as (NeoPublication & {role?:string;publication?:NeoPublication})[];
   const publications=name==='neo.publication.read'?items:items.filter(item=>item.role==='neo').map(item=>item.publication!);
-  assert.equal(publications.length,8);
+  assert.equal(publications.length,9);
   const current=publications.find(item=>item.publicationId===first.publication.publicationId)!;assert.equal(current.sessionSource?.adapter,'codex-desktop');
   const desktop=publications.find(item=>item.session===desktopSession);
   assert(desktop, `${name} must return the Desktop publication`);
   assertDesktopSource(desktop.sessionSource);
+  assertDesktopSource(publications.find(item=>item.session==='local_desktop_probe')?.sessionSource);
   assert(reads.filter(id=>id==='native-thread').length<=2,'repeated sessions share one resolution per page');
  }
  nativeUnavailable=true;
