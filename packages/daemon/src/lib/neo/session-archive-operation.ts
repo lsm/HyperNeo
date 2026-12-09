@@ -23,6 +23,8 @@ import {
   type Result,
   type WorkRef,
   type WorkAdapter,
+  type Rejected,
+  type WorkDetail,
 } from '../drivers/types.ts';
 import {
   forwardWork,
@@ -37,7 +39,10 @@ import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 
 const ResultSchema = workResultSchema(WorkArchivedSchema);
-const InputSchema = WorkRefInputSchema.extend({ questionId: z.string().min(1).optional() });
+const InputSchema = WorkRefInputSchema.extend({
+  questionId: z.string().min(1).optional(),
+  finishedAt: z.number().optional(),
+});
 type Card = { question: NeoQuestion | null; ask: NeoAsk | null };
 type Archived = Result<WorkArchived>;
 type Deps = WorkVerbDeps & { db: Database };
@@ -110,6 +115,17 @@ const readStartedByUs = (
     ? gatewayFor(raw).call(workStartedSessionReads, 'startedByUs', ref)
     : true;
 
+export function archiveInputRefusal(status: Result<WorkDetail> | null): Rejected | null {
+  const humanInput = status?.ok ? status.value.humanInputSince : undefined;
+  if (humanInput === false) return null;
+  return humanInput === true
+    ? reject('human_input', 'The session has human input since the todo finished.')
+    : reject(
+        'input_unverified',
+        'The session transcript could not be checked since the todo finished.'
+      );
+}
+
 async function archiveSession(
   route: ArchiveRoute,
   ref: WorkRef,
@@ -117,7 +133,8 @@ async function archiveSession(
   deps: Deps,
   started: boolean,
   raw: RawDatabase,
-  approved: boolean
+  approved: boolean,
+  finishedAt: number | undefined
 ): Promise<Archived> {
   if ('daemon' in route)
     return forwardWork(
@@ -134,11 +151,20 @@ async function archiveSession(
     const sessions = new NeoTodoSessionRepository(raw);
     const admitRelated = (related: WorkRef) =>
       !sessions.wasNamedByHuman(related) && !admitArchiveCaller(related, caller, raw, approved);
+    const admit = () => admitSessionArchive(ref, caller, deps.db, started, approved);
+    const status = deps.adapters().find((adapter) => adapter.id === ref.adapter)?.status;
+    const checkInput =
+      isRelease(caller) && finishedAt !== undefined
+        ? async () =>
+            archiveInputRefusal((await status?.(ref, finishedAt).catch(() => null)) ?? null) ??
+            admit()
+        : undefined;
     const result = await route.local(
       ref,
-      () => admitSessionArchive(ref, caller, deps.db, started, approved),
+      admit,
       protectWorktree(deps.db, ref),
-      isRelease(caller) && started ? admitRelated : undefined
+      isRelease(caller) && started ? admitRelated : undefined,
+      checkInput
     );
     if (result.ok) {
       try {
@@ -160,7 +186,7 @@ async function archiveSession(
 }
 
 const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
-  .input(['ref', 'caller', 'deps', 'questionId'])
+  .input(['ref', 'caller', 'deps', 'questionId', 'finishedAt'])
   .pipe((deps: Deps) => deps.db.getDatabase(), ['deps'], 'raw')
   .pipe(
     (questionId: string | undefined, caller: OperationCaller, raw: RawDatabase): Card => {
@@ -210,7 +236,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
   )
   .pipe(
     archiveSession,
-    ['outcome', 'ref', 'caller', 'deps', 'started', 'raw', 'approved'],
+    ['outcome', 'ref', 'caller', 'deps', 'started', 'raw', 'approved', 'finishedAt'],
     'outcome'
   )
   .pipe(syncLocalSessions, ['outcome', 'ref', 'deps'], 'outcome')
@@ -218,7 +244,8 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
   ref: WorkRef,
   caller: OperationCaller,
   deps: Deps,
-  questionId: string | undefined
+  questionId: string | undefined,
+  finishedAt: number | undefined
 ) => Promise<Archived>;
 
 export function createNeoSessionArchiveOperation(deps: Deps) {
@@ -228,6 +255,7 @@ export function createNeoSessionArchiveOperation(deps: Deps) {
     inputSchema: InputSchema,
     resultSchema: ResultSchema,
     policy: { safetyClass: 'mutate', roles: ['neo'] },
-    execute: (input, caller) => runArchive(input.ref, caller, deps, input.questionId),
+    execute: (input, caller) =>
+      runArchive(input.ref, caller, deps, input.questionId, input.finishedAt),
   });
 }

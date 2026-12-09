@@ -60,6 +60,7 @@ import type {
   WorkSummary,
   WorkWithdrawal,
   ArchiveAdmission,
+  ArchiveInputCheck,
 } from './types.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
 import { workExecutionLocation } from './execution-location.ts';
@@ -83,7 +84,7 @@ import {
   type ClaudeRuntimeIdentity,
 } from './claude-runtime-identity.ts';
 import { readClaudeTurnFacts } from './claude-turn-facts.ts';
-import { readTailLines } from './transcript-tail.ts';
+import { readTailLines, transcriptHumanInputSince } from './transcript-tail.ts';
 import { claudeTurnQuestion } from './claude-turn-question.ts';
 import { claudeInboxText, type ClaudeInboxSubmission } from './claude-inbox.ts';
 import { planWorkPlacement, type GitCheckout } from './work-placement.ts';
@@ -164,7 +165,10 @@ export interface ClaudeDesktopAdapterDeps {
   now: () => number;
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
   permissionMode?: () => string;
-  archiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
+  archiveInApp?: (
+    target: { sessionId: string; title: string },
+    checkInput?: ArchiveInputCheck
+  ) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
   processCap?: number;
@@ -518,6 +522,7 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
   reply: string | null;
   replyAt?: number;
   inputs: WorkInput[];
+  humanInputSince?: boolean;
   lastAt: number;
   exchange?: WorkExchange;
   question?: WorkTurnQuestion;
@@ -533,6 +538,7 @@ export interface ClaudeTranscriptEntry {
   isCompactSummary?: unknown;
   timestamp?: unknown;
   isMeta?: unknown;
+  entrypoint?: unknown;
   turnOrigin?: unknown;
   origin?: unknown;
   attachment?: unknown;
@@ -567,6 +573,21 @@ export function claudeInputText(entry: ClaudeTranscriptEntry): string | null {
       part?.type === 'text' && typeof part.text === 'string' ? [part.text] : []
     )
     .join('\n');
+}
+
+function claudeHumanInput(entry: ClaudeTranscriptEntry): boolean {
+  if (entry.type !== 'user' || entry.isSidechain || entry.isCompactSummary) return false;
+  const origin = (entry.origin as { kind?: unknown } | undefined)?.kind;
+  if (entry.turnOrigin && entry.turnOrigin !== 'human' && entry.turnOrigin !== 'user') return false;
+  if (entry.origin) return origin === 'human';
+  const content = entry.message?.content;
+  return (
+    !entry.isMeta &&
+    entry.entrypoint !== 'sdk-cli' &&
+    (typeof content === 'string'
+      ? !content.startsWith('<cross-session-message ')
+      : Array.isArray(content) && !content.some((part) => part?.type === 'tool_result'))
+  );
 }
 
 export function claudeTranscriptState(
@@ -641,10 +662,7 @@ export function claudeTranscriptState(
         : workInput(
             at,
             text,
-            entry.type === 'user' &&
-              !entry.isMeta &&
-              !entry.origin &&
-              (!entry.turnOrigin || entry.turnOrigin === 'human' || entry.turnOrigin === 'user'),
+            claudeHumanInput(entry),
             typeof entry.uuid === 'string' ? entry.uuid : undefined
           );
     if (input) inputs.push(input);
@@ -668,6 +686,17 @@ export function claudeTranscriptState(
     reply,
     ...(reply !== null && replyAt !== undefined ? { replyAt } : {}),
     inputs: recentWorkInputs(inputs, since),
+    ...(since !== undefined
+      ? {
+          humanInputSince: transcriptHumanInputSince(
+            lines,
+            truncated,
+            since,
+            parseClaudeEntry,
+            claudeHumanInput
+          ),
+        }
+      : {}),
     lastAt,
     ...(since !== undefined
       ? {
@@ -741,6 +770,9 @@ export function describeClaudeSession(
         ? { lastReplyAt: transcript.replyAt }
         : {}),
       recentInputs: transcript.inputs,
+      ...(transcript.humanInputSince !== undefined
+        ? { humanInputSince: transcript.humanInputSince }
+        : {}),
       ...withExchange(transcript.exchange),
       ...claudeSessionLinks(record),
     },
@@ -2023,7 +2055,8 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
         ? { ok: true, value: { turns: await readClaudeTurnFacts(path, cursor, limit) } }
         : reject('not_found', `No transcript for Claude Desktop session ${ref.id}.`);
     },
-    archive: (ref, admit, protection) => archiveClaudeSession(ref, admit, deps, protection),
+    archive: (ref, admit, protection, _admitRelated, checkInput) =>
+      archiveClaudeSession(ref, admit, deps, protection, checkInput),
     unarchive: (ref) => unarchiveClaudeSession(ref, deps),
   };
 }
@@ -2051,7 +2084,8 @@ async function archiveClaudeSession(
   ref: WorkRef,
   admit: ArchiveAdmission,
   deps: ClaudeDesktopAdapterDeps,
-  protection?: WorktreeProtection
+  protection?: WorktreeProtection,
+  checkInput?: ArchiveInputCheck
 ): Promise<Result<WorkArchived>> {
   const records: ClaudeRecordCache = new Map();
   await readClaudeDesktopRecords(deps.sessionsDir, records);
@@ -2090,7 +2124,10 @@ async function archiveClaudeSession(
   }
   if (!deps.archiveInApp)
     return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
-  const archived = await deps.archiveInApp({ sessionId: record.sessionId, title: record.title });
+  const archived = await deps.archiveInApp(
+    { sessionId: record.sessionId, title: record.title },
+    checkInput
+  );
   if (!archived.ok) return archived;
   const worktree = await cleanup();
   return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };

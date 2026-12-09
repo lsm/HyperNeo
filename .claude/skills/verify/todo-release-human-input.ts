@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -52,6 +54,27 @@ for (const entry of entries) {
   writeFileSync(join(transcripts, `${entry.id}.jsonl`), lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
 }
 
+const codexHome = join(home, '.codex');
+mkdirSync(codexHome);
+const rollout = join(codexHome, 'synthetic.jsonl');
+const codexState = new Database(join(codexHome, 'state_5.sqlite'));
+codexState.exec(`CREATE TABLE threads (id TEXT, name TEXT, title TEXT, first_user_message TEXT, cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT, approval_mode TEXT);
+CREATE TABLE projects (id TEXT, name TEXT, updated_at_ms INTEGER);
+CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);`);
+codexState.prepare("INSERT INTO threads VALUES ('synthetic', 'Synthetic', '', '', ?, 'desktop', 0, ?, ?, 'never')")
+  .run(home, finishedAt, rollout);
+codexState.close();
+const codexLine = (text: string, kind: string) => JSON.stringify({
+  type: 'response_item', timestamp: new Date(finishedAt + 60_000).toISOString(),
+  payload: { type: 'message', role: 'user', id: crypto.randomUUID(), content: [{ type: 'input_text', text }],
+    internal_chat_message_metadata_passthrough: { content_item_metadata: [{ provenance: { type: kind } }] } },
+});
+const codexDaemonLines = [
+  codexLine('Synthetic hook context', 'harness'),
+  codexLine('Synthetic peer message\n[HyperNeo agent input]', 'user'),
+];
+writeFileSync(rollout, codexDaemonLines.join('\n') + '\n');
+
 const app = await createDaemonApp({
   config: { ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(data, 'daemon.db'), workspaceRoot: home }), disableWorktrees: true, disableGoalProcessing: true },
   verbose: false,
@@ -68,11 +91,12 @@ const observed: Record<string, unknown> = {};
 const ref = (id: string) => ({ adapter: 'claude-desktop', id: `local_${id}` });
 const rpc = <T>(name: string, input: unknown) =>
   hub.request<T>('operation.invoke', { name, input });
-const status = async (id: string) => {
-  const result = await rpc<Result<WorkDetail>>('work.status', { ref: ref(id), since: finishedAt });
+const readStatus = async (work: { adapter: string; id: string }) => {
+  const result = await rpc<Result<WorkDetail>>('work.status', { ref: work, since: finishedAt });
   assert(result.ok, JSON.stringify(result));
   return result.value;
 };
+const status = (id: string) => readStatus(ref(id));
 try {
   await app.spaceRuntimeService.ready();
   await ws.connect();
@@ -94,6 +118,29 @@ try {
         since: finishedAt + 1, at: finishedAt + 1, notified: false });
     }
   }
+  const codex = { adapter: 'codex-desktop', id: 'synthetic' };
+  const codexQuiet = await readStatus(codex);
+  writeFileSync(rollout, [...codexDaemonLines, codexLine('<example>Typed XML</example>', 'user')].join('\n') + '\n');
+  const codexTyped = await readStatus(codex);
+  observed.codex = [codexQuiet.humanInputSince, codexTyped.humanInputSince];
+
+  const hyperneo = { adapter: 'hyperneo', id: crypto.randomUUID() };
+  const now = new Date().toISOString();
+  await app.db.createSession({
+    id: hyperneo.id, title: 'Synthetic HyperNeo worker', workspacePath: home, createdAt: now,
+    lastActiveAt: now, status: 'active', config: { queryMode: 'manual' },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 },
+  });
+  const save = (inputKind: 'human' | 'task') => app.db.saveSDKMessage(hyperneo.id, {
+    uuid: crypto.randomUUID(), type: 'user', inputKind, parent_tool_use_id: null,
+    message: { role: 'user', content: `Synthetic ${inputKind} message` },
+  } as SDKMessage);
+  assert(await save('task'));
+  const hyperneoQuiet = await readStatus(hyperneo);
+  assert(await save('human'));
+  const hyperneoTyped = await readStatus(hyperneo);
+  observed.hyperneo = [hyperneoQuiet.humanInputSince, hyperneoTyped.humanInputSince];
+
   observed.before = (await status(entries[1].id)).recentInputs?.map(({ human }) => human);
   const refresh = raw.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending' RETURNING id").get(Date.now()) as { id: string } | null;
   assert(refresh);
@@ -111,7 +158,7 @@ try {
   observed.manualArchive = manual.ok && !!(await status(entries[1].id)).archived;
   console.log(JSON.stringify(observed));
   assert.deepEqual(observed, {
-    before: [false, true], archived: { race: false, typed: false, quiet: true, unreadable: false, retry: false },
+    codex: [false, true], hyperneo: [false, true], before: [false, true], archived: { race: false, typed: false, quiet: true, unreadable: false, retry: false },
     typedDuringHelperStart: 1, automaticHelperArchiveRequests: 1, manualArchive: true,
   });
 } finally {

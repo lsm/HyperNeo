@@ -170,6 +170,8 @@ export const WorkRejectionSchema = z.enum([
   'human_only',
   'live_todo',
   'not_started_by_us',
+  'human_input',
+  'input_unverified',
   'todo_required',
 ]);
 
@@ -302,6 +304,12 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
     'The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.'
   ),
   recentInputs: z.array(WorkInputSchema).optional(),
+  humanInputSince: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether the transcript shows human input at or after since. Omitted when that interval could not be checked.'
+    ),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
   exchangeCut: z.boolean().optional(),
   linkedPrs: z
@@ -361,6 +369,7 @@ export type WorkWithdrawal = {
 };
 
 export type ArchiveAdmission = () => Rejected | null;
+export type ArchiveInputCheck = () => Promise<Rejected | null>;
 
 export interface FindQuery {
   all?: true;
@@ -498,7 +507,8 @@ export interface WorkAdapter {
     ref: WorkRef,
     admit: ArchiveAdmission,
     protection?: WorktreeProtection,
-    admitRelated?: (ref: WorkRef) => boolean
+    admitRelated?: (ref: WorkRef) => boolean,
+    checkInput?: ArchiveInputCheck
   ) => Promise<Result<WorkArchived>>;
   readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

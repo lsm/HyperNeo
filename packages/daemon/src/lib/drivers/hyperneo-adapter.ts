@@ -66,6 +66,7 @@ import {
   workInput,
 } from './work-messages.ts';
 import { reject } from './work-operations.ts';
+import { SDKMessageRepository } from '../../storage/repositories/sdk-message-repository.ts';
 import { readWorkerLastTurn } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 import { ExclusiveWorkspaceError } from './exclusive-worker-workspace.ts';
@@ -560,6 +561,12 @@ export async function describeHyperneoWork(
         ? { lastReply: last.reply.slice(0, REPLY_LIMIT), lastReplyAt: timestamp(last.at) }
         : {}),
       recentInputs: readHyperneoInputs(deps.db(), row.id, since),
+      ...(since !== undefined
+        ? {
+            humanInputSince:
+              (new SDKMessageRepository(deps.db()).lastHumanPromptAt(row.id) ?? -Infinity) >= since,
+          }
+        : {}),
       ...(row.branch ? { branches: [row.branch] } : {}),
       ...workExecutionLocation(row.directory ?? undefined, deps.machine),
       ...withExchange(
@@ -1012,7 +1019,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
     unarchive: deps.sessions.unarchive,
     cacheUntil: async (ref) =>
       hyperneoCacheUntil(readWorkerLastTurn(deps.db(), ref.id), deps.sessions.provider?.(ref.id)),
-    archive: async (ref, admit) => {
+    archive: async (ref, admit, _protection, _admitRelated, checkInput) => {
       const check = () => {
         const found = requireHyperneoSession(ref, deps);
         if ('reason' in found) return found.reason;
@@ -1022,7 +1029,7 @@ export function createHyperneoAdapter(deps: HyperneoAdapterDeps): WorkAdapter {
           ? reject('busy', 'The HyperNeo session still has a live turn.')
           : admit();
       };
-      const refused = check();
+      const refused = (await checkInput?.()) ?? check();
       if (refused) return refused;
       return (
         deps.sessions.archive?.(ref, check) ?? reject('unsupported', 'Archive is unavailable.')

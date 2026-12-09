@@ -12,5 +12,7 @@ finish. A worker with newer typed input stays open, including on a retry of a
 failed archive. The fixture also adds human input while the Desktop helper
 starts and omits another worker's transcript. Both sessions must stay open.
 Check the public work status and the helper's archive count in `observed.json`.
+The same daemon also checks that Codex Desktop and HyperNeo report human input
+only after a synthetic typed input is added to their transcripts.
 The explicit human archive must still succeed. The synthetic helper stands in
 for the native application. This journey makes no live Desktop changes.
