@@ -90,13 +90,26 @@ export function requireSelfWakeCadence(
     : fail('invalid_cadence: a self-wake cron has exactly five fields, at most once a minute.');
 }
 
+const CODEX_DESKTOP_SENDER = 'codex-desktop:';
+
+/** The work a self-wake wakes: a HyperNeo session, or the Codex Desktop thread named by its sender. */
+export function selfWakeTarget(sessionId: string): SessionSchedule['target'] {
+  return sessionId.startsWith(CODEX_DESKTOP_SENDER) &&
+    sessionId.length > CODEX_DESKTOP_SENDER.length
+    ? { adapter: 'codex-desktop', id: sessionId.slice(CODEX_DESKTOP_SENDER.length) }
+    : { adapter: 'hyperneo', id: sessionId };
+}
+
 export function requireOwnSelfWake(
   schedule: SessionSchedule | null,
   caller: OperationCaller
 ): Gate<SessionSchedule> {
+  const own = caller.sessionId ? selfWakeTarget(caller.sessionId) : null;
   return schedule?.sourceKind === 'self_wake' &&
-    schedule.target.adapter === 'hyperneo' &&
-    schedule.target.id === caller.sessionId
+    own &&
+    !schedule.target.daemon &&
+    schedule.target.adapter === own.adapter &&
+    schedule.target.id === own.id
     ? { value: schedule }
     : fail('not_found: no such schedule.');
 }
@@ -212,19 +225,20 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
 
   const admitSelfWakeCaller = async (caller: OperationCaller): Promise<Gate<OperationCaller>> =>
     caller.sessionId &&
-    (await gatewayFor(scheduler.db).call(workStartedSessionReads, 'trustedWorker', {
-      adapter: 'hyperneo',
-      id: caller.sessionId,
-    }))
+    (await gatewayFor(scheduler.db).call(
+      workStartedSessionReads,
+      'trustedWorker',
+      selfWakeTarget(caller.sessionId)
+    ))
       ? { value: caller }
-      : fail('forbidden: only a started HyperNeo worker schedules its own wake.');
+      : fail('forbidden: only a worker HyperNeo started schedules its own wake.');
   const self = (pipeline: ReturnType<SuperPipeFactory>) =>
     (pipeline as PipelineAPI)
       .input(['input', 'caller'])
       .pipe(admitSelfWakeCaller, 'caller', 'result:outcome');
   const ownSchedules = (caller: OperationCaller) =>
     scheduler.repo
-      .list({ adapter: 'hyperneo', id: caller.sessionId as string })
+      .list(selfWakeTarget(caller.sessionId as string))
       .filter((schedule) => schedule.sourceKind === 'self_wake');
 
   const selfCreate = self(superpipe({})('schedule.self.create'))
@@ -245,7 +259,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       async (input: z.infer<typeof SelfCreate>, caller: OperationCaller) => ({
         ok: true as const,
         schedule: await scheduler.createAsync({
-          target: { adapter: 'hyperneo', id: caller.sessionId as string },
+          target: selfWakeTarget(caller.sessionId as string),
           sourceKind: 'self_wake',
           sourceId: caller.sessionId as string,
           note: input.note,
@@ -301,7 +315,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.self.create',
       description:
-        'Schedule your own wake-ups. Started HyperNeo workers only; the target is always your session, and a session has at most one. Cadence every (everyMs, at least 60000), cron (five fields, timezone) or once (at, a future epoch-ms time). Each due time sends you the note while you are idle; a due time while you are busy is skipped. Limited to 1500 runs a day. Delete it with schedule.self.delete when the task no longer needs it.',
+        'Schedule your own wake-ups. Workers HyperNeo started only (HyperNeo sessions and Codex Desktop threads); the target is always your session, and a session has at most one. Cadence every (everyMs, at least 60000), cron (five fields, timezone) or once (at, a future epoch-ms time). Each due time sends you the note while you are idle; a due time while you are busy is skipped. Limited to 1500 runs a day. Delete it with schedule.self.delete when the task no longer needs it.',
       inputSchema: SelfCreate,
       resultSchema: ScheduleResult,
       policy: selfPolicy('mutate'),

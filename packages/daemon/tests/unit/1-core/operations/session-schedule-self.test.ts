@@ -86,6 +86,55 @@ describe('worker self-wake schedules', () => {
     expect(scheduler.source('self_wake')?.dailyRunLimit?.('worker-1')).toBe(1500);
   });
 
+  test('a Codex Desktop worker HyperNeo started books a one-time wake for its own thread', async () => {
+    recordStartedWork(
+      db,
+      { adapter: 'codex-desktop', id: 'thread-1' },
+      Date.now(),
+      false,
+      false,
+      undefined,
+      'worker'
+    );
+    const codex: OperationCaller = { source: 'mcp', sessionId: 'codex-desktop:thread-1' };
+    const at = Date.now() + 120_000;
+    const created = (await call(
+      'schedule.self.create',
+      { cadence: { kind: 'once', at }, note: 'Check the PR.' },
+      codex
+    )) as { schedule: { id: string } };
+    expect(created).toMatchObject({
+      ok: true,
+      schedule: {
+        sourceKind: 'self_wake',
+        target: { adapter: 'codex-desktop', id: 'thread-1' },
+        cadence: { kind: 'once', at },
+        nextRunAt: at,
+      },
+    });
+    expect(await call('schedule.self.list', {}, codex)).toMatchObject({
+      ok: true,
+      schedules: [{ id: created.schedule.id }],
+    });
+    expect(await call('schedule.self.list', {}, worker)).toEqual({ ok: true, schedules: [] });
+    expect(
+      await call('schedule.self.delete', { scheduleId: created.schedule.id }, worker)
+    ).toMatchObject({ ok: false, reason: expect.stringMatching(/^not_found/) });
+    expect(
+      await call(
+        'schedule.self.create',
+        { cadence: minute, note: 'x' },
+        {
+          source: 'mcp',
+          sessionId: 'codex-desktop:thread-unstarted',
+        }
+      )
+    ).toMatchObject({ ok: false, reason: expect.stringMatching(/^forbidden/) });
+    expect(
+      await call('schedule.self.delete', { scheduleId: created.schedule.id }, codex)
+    ).toMatchObject({ ok: true });
+  });
+
   test('a session nobody started as a worker is refused', async () => {
     expect(await call('schedule.self.create', { cadence: minute, note: 'x' }, plain)).toMatchObject(
       { ok: false }
