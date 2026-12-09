@@ -927,6 +927,31 @@ describe('MessageInput — recording UI', () => {
   });
 
   describe('pending audio chip', () => {
+    beforeEach(() => {
+      recorderState.isRecording = false;
+    });
+
+    it('keeps Resend locked while the microphone is recording', async () => {
+      recorderState.isRecording = true;
+      listVoiceRecords.mockResolvedValue([
+        {
+          id: 'r1',
+          sessionId: 's1',
+          audioBase64: 'aGk=',
+          mimeType: 'audio/wav',
+          peakLevel: 0.5,
+          createdAt: Date.now(),
+        },
+      ]);
+      render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
+      await waitFor(() => expect(screen.getByTestId('pending-voice-audio-tray')).toBeTruthy());
+
+      const resend = screen.getByLabelText<HTMLButtonElement>('Resend voice recording');
+      expect(resend.disabled).toBe(true);
+      fireEvent.click(resend);
+      expect(transcribeRequest).not.toHaveBeenCalled();
+    });
+
     it('lists pending records for the current session with Resend and Delete', async () => {
       listVoiceRecords.mockResolvedValue([
         {

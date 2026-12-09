@@ -703,7 +703,7 @@ export default function MessageInput({
   const stopAndTranscribe = useCallback(
     async (mode: VoiceSubmitMode = 'stay') => {
       if (!voiceRecorder.isRecording && !voiceRecorder.durationLimitHit) return;
-      if (transcribing.peek()) return;
+      if (transcribing.peek() || resendingVoiceRecordId !== null) return;
       const targetSessionId = recordingSessionRef.current ?? sessionId;
       recordingSessionRef.current = null;
       const payload = captureVoicePayload();
@@ -782,7 +782,14 @@ export default function MessageInput({
         void refreshPendingVoiceAudio();
       }
     },
-    [captureVoicePayload, interpretVoiceSubmit, voiceRecorder, sessionId, transcribing]
+    [
+      captureVoicePayload,
+      interpretVoiceSubmit,
+      voiceRecorder,
+      sessionId,
+      transcribing,
+      resendingVoiceRecordId,
+    ]
   );
 
   const cancelTranscription = useCallback(async () => {
@@ -832,7 +839,7 @@ export default function MessageInput({
 
   const handleVoiceAudioResend = useCallback(
     async (entry: VoiceRecordEntry) => {
-      if (resendingVoiceRecordId !== null) return;
+      if (resendingVoiceRecordId !== null || voiceActive || transcribing.peek()) return;
       if (isVoiceAudioBusy(entry.id)) return;
       const payload = captureVoicePayload();
       const recording = recordingFromEntry(entry);
@@ -875,7 +882,7 @@ export default function MessageInput({
         void refreshPendingVoiceAudio();
       }
     },
-    [captureVoicePayload, interpretVoiceSubmit, resendingVoiceRecordId]
+    [captureVoicePayload, interpretVoiceSubmit, resendingVoiceRecordId, voiceActive, transcribing]
   );
 
   const handleVoiceAudioDelete = useCallback(async (entry: VoiceRecordEntry) => {
@@ -1253,7 +1260,7 @@ export default function MessageInput({
             <PendingVoiceAudioTray
               records={pendingVoiceEntries}
               resendingId={resendingVoiceRecordId}
-              isBusy={(id) => !!transcribing.value || isVoiceAudioBusy(id)}
+              isBusy={(id) => voiceActive || !!transcribing.value || isVoiceAudioBusy(id)}
               className="mb-2 sm:ml-[58px]"
               onResend={(entry) => {
                 void handleVoiceAudioResend(entry);
