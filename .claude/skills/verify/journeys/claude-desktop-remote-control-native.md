@@ -47,8 +47,10 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 Expect two read requests, an on result for a matching tool call, unavailable
 for the mismatched late result, and accepted and refused switch results.
 The owner-side ensure shares a concurrent request, then checks the same
-Desktop process again on the next request. When the native read says off
-despite the retained bridge ID, expect one switch, a follow-up native read,
+Desktop process again on the next request. Its inbox replay includes a queued
+copy and a peer input with Desktop's own UUID. The native result must bind to
+the receipt through the peer message ID and return the bridge link. When the
+native read says off despite the retained bridge ID, expect one switch, a follow-up native read,
 and the newly appended bridge URL through the attached `work.remoteControl`
 route. `work.status` starts with unknown state and reports on after the ensure.
 Status and work delivery never expose a bridge URL in the prepared adapter.

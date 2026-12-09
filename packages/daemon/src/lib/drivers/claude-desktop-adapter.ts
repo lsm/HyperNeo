@@ -891,7 +891,14 @@ export function claudeReceiptTurn(
   cliSessionId: string
 ): ClaudeTranscriptEntry[] | undefined {
   if (!receipt || receipt.executionId !== cliSessionId) return [];
-  const start = lines.findIndex((line) => parseClaudeEntry(line)?.uuid === receipt.inputId);
+  const start = lines.findIndex((line) => {
+    const entry = parseClaudeEntry(line);
+    const origin = entry?.origin as { kind?: unknown; msg_id?: unknown } | undefined;
+    return (
+      entry?.uuid === receipt.inputId ||
+      (entry?.type === 'user' && origin?.kind === 'peer' && origin.msg_id === receipt.inputId)
+    );
+  });
   if (start < 0) return undefined;
   const input = parseClaudeEntry(lines[start]);
   if (!input || input.type !== 'user' || input.isSidechain || claudeInputText(input) === null)
