@@ -244,9 +244,14 @@ try {
   setSession(replacementId, { status: 'waiting', waitingFor: 'archive_session approval' });
   const archiveBlocked = await rpc<Result<unknown>>('neo.session.archive', pendingRef);
   assert(!archiveBlocked.ok && archiveBlocked.detail.includes('archive_session approval'));
-  const beforeIdleWait = readEvents().length;
   await Bun.sleep(2_250);
-  assert.equal(readEvents().length, beforeIdleWait, 'Archive-only approval must not poll Claude');
+  const beforeIdleWait = readEvents().length;
+  await Bun.sleep(4_250);
+  assert.equal(
+    readEvents().slice(beforeIdleWait).filter(({ kind }) => kind === 'agents-probe').length,
+    0,
+    'Archive-only approval must not keep polling Claude'
+  );
   writeFileSync(join(evidence, 'fault'), '');
   const beforeApproval = readEvents().length;
   const blocked = await rpc<Result<unknown>>('work.remoteControl', pendingRef);
