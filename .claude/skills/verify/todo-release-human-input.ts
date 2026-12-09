@@ -41,8 +41,8 @@ const input = (at: number, kind: string) => ({
   type: 'user', uuid: crypto.randomUUID(), timestamp: new Date(at).toISOString(),
   turnOrigin: kind, origin: { kind }, message: { content: `Synthetic ${kind} input` },
 });
-const padding = (type: string, count: number) => (
-  JSON.stringify({ type, timestamp: new Date(finishedAt + 180_000).toISOString(), fixture: 'x'.repeat(64 * 1024) }) + '\n'
+const padding = (type: string, count: number, afterFinish = 180_000) => (
+  JSON.stringify({ type, timestamp: new Date(finishedAt + afterFinish).toISOString(), fixture: 'x'.repeat(64 * 1024) }) + '\n'
 ).repeat(count);
 const claudePadding = padding('assistant', 36);
 const raceId = entries[0].id;
@@ -53,11 +53,14 @@ for (const entry of entries) {
     cwd: home, lastActivityAt: finishedAt, permissionMode: 'auto',
   }));
   if (entry.title === 'unreadable') continue;
-  const lines = [input(finishedAt - 60_000, 'human'), input(finishedAt + 60_000, 'peer')];
-  if (['typed', 'retry', 'long-typed'].includes(entry.title)) lines.push(input(finishedAt + 120_000, 'human'));
+  const longTyped = entry.title === 'long-typed';
+  const lines = [input(finishedAt - 60_000, 'human'), input(longTyped ? finishedAt : finishedAt + 60_000, 'peer')];
+  if (entry.title === 'typed' || entry.title === 'retry' || longTyped)
+    lines.push(input(longTyped ? finishedAt : finishedAt + 120_000, 'human'));
   const prefix = lines.map((line) => JSON.stringify(line)).join('\n') + '\n';
   const malformed = entry.title === 'long-malformed' ? '{broken transcript entry}\n' : '';
-  writeFileSync(join(transcripts, `${entry.id}.jsonl`), prefix + malformed + (entry.title.startsWith('long-') ? claudePadding : ''));
+  const tail = longTyped ? padding('assistant', 36, 0) : entry.title.startsWith('long-') ? claudePadding : '';
+  writeFileSync(join(transcripts, `${entry.id}.jsonl`), prefix + malformed + tail);
 }
 
 const codexHome = join(home, '.codex');

@@ -61,7 +61,11 @@ import { matchChatsBy } from './match-chats.ts';
 import { withChatEvidence } from './places.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
-import { readTailLines, transcriptHumanInputSince } from './transcript-tail.ts';
+import {
+  readOlderTranscriptInput,
+  readTailLines,
+  transcriptHumanInputSince,
+} from './transcript-tail.ts';
 import type {
   ArchiveAdmission,
   ArchiveInputCheck,
@@ -552,6 +556,15 @@ function codexHumanInput(payload: Record<string, unknown>, text: string): boolea
   );
 }
 
+function codexHumanEntry(entry: NonNullable<ReturnType<typeof parseLine>>): boolean {
+  return (
+    entry.type === 'response_item' &&
+    entry.payload?.type === 'message' &&
+    entry.payload.role === 'user' &&
+    codexHumanInput(entry.payload, messageText(entry.payload, 'user') ?? '')
+  );
+}
+
 export function codexRecentInputs(lines: readonly string[], since?: number): WorkInput[] {
   return recentWorkInputs(
     lines.flatMap((line) => {
@@ -812,6 +825,17 @@ export async function readCodexTurn(
           ]
         : [];
     });
+    let humanInputSince =
+      since === undefined
+        ? undefined
+        : transcriptHumanInputSince(lines, truncated, since, parseLine, codexHumanEntry);
+    if (since !== undefined && truncated && humanInputSince === undefined)
+      humanInputSince = await readOlderTranscriptInput(
+        detail.thread.rolloutPath,
+        since,
+        parseLine,
+        codexHumanEntry
+      );
     return {
       ...codexTurnState(lines),
       ...recordedCodexConfiguration(lines),
@@ -820,17 +844,7 @@ export async function readCodexTurn(
       ...(since !== undefined
         ? {
             exchange: codexExchange(lines, since, truncated),
-            humanInputSince: transcriptHumanInputSince(
-              lines,
-              truncated,
-              since,
-              parseLine,
-              (entry) =>
-                entry.type === 'response_item' &&
-                entry.payload?.type === 'message' &&
-                entry.payload.role === 'user' &&
-                codexHumanInput(entry.payload, messageText(entry.payload, 'user') ?? '')
-            ),
+            humanInputSince,
           }
         : {}),
       rollout: await readRolloutTurn(lines, truncated, detail.thread.rolloutPath),

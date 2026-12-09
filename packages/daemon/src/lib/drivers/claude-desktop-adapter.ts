@@ -84,7 +84,11 @@ import {
   type ClaudeRuntimeIdentity,
 } from './claude-runtime-identity.ts';
 import { readClaudeTurnFacts } from './claude-turn-facts.ts';
-import { readTailLines, transcriptHumanInputSince } from './transcript-tail.ts';
+import {
+  readOlderTranscriptInput,
+  readTailLines,
+  transcriptHumanInputSince,
+} from './transcript-tail.ts';
 import { claudeTurnQuestion } from './claude-turn-question.ts';
 import { claudeInboxText, type ClaudeInboxSubmission } from './claude-inbox.ts';
 import { planWorkPlacement, type GitCheckout } from './work-placement.ts';
@@ -728,7 +732,15 @@ export async function readClaudeTranscript(
   if (!path) return null;
   try {
     const { lines, truncated } = await readTailLines(path, TRANSCRIPT_TAIL_BYTES);
-    return claudeTranscriptState(lines, since, truncated);
+    const state = claudeTranscriptState(lines, since, truncated);
+    if (since !== undefined && truncated && state.humanInputSince === undefined)
+      state.humanInputSince = await readOlderTranscriptInput(
+        path,
+        since,
+        parseClaudeEntry,
+        claudeHumanInput
+      );
+    return state;
   } catch {
     return null;
   }
