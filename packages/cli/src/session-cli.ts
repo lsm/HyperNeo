@@ -282,7 +282,7 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
       : null);
   if (!sender) {
     console.error(
-      'hyperneo send: no sender. Pass --from <session-id>, or run it inside a HyperNeo, Codex, Claude Code, Copilot or Cursor session (HYPERNEO_SESSION_ID, CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, COPILOT_AGENT_SESSION_ID or CURSOR_CONVERSATION_ID).'
+      `hyperneo ${args[0] ?? 'send'}: no sender. ${args[0] === 'send' ? 'Pass --from <session-id>, or run' : 'Run'} it inside a HyperNeo, Codex, Claude Code, Copilot or Cursor session (HYPERNEO_SESSION_ID, CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, COPILOT_AGENT_SESSION_ID or CURSOR_CONVERSATION_ID).`
     );
     return 1;
   }

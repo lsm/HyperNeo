@@ -125,6 +125,12 @@ describe('hyperneo send, question and build', () => {
       await runSessionCommand(['send', 'neo-root', 'hi'], { HYPERNEO_SESSION_DOOR: '/nowhere' })
     ).toBe(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('hyperneo send: no sender'));
+    expect(
+      await runSessionCommand(['wake', 'in', '2', 'x'], { HYPERNEO_SESSION_DOOR: '/nowhere' })
+    ).toBe(1);
+    expect(error).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^hyperneo wake: no sender\. Run it inside/)
+    );
     error.mockRestore();
   });
 
