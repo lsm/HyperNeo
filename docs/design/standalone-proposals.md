@@ -137,14 +137,38 @@ work. Use the input this card served: <id>.` Neo then adds the work with that or
 message, which is the human's own request and goes through today's work admission. A button
 answer is delivered to Neo as today.
 
+### The reply publication
+
+These cards are conversational replies, so `writeCardReply` still publishes "I replied · View
+card", which marks the human message as replied. Today that publication requires the card's
+ask ID (`NeoCardReply.askId`, the `cardReply` schema, the repository check and the web parser),
+and the web resolves the card through it. A standalone card has none, so:
+
+- `askId` becomes optional in `NeoCardReply`, the `NeoPublicationObject.cardReply` schema and
+  the web parser. `writeCardReply` writes it only when the card has an ask.
+- The append check accepts a reply without `askId` only when its card has no matter and has a
+  session owner; a reply with `askId` keeps today's check.
+- Idempotency is unchanged: the publication ID is still derived from the conversation and
+  mutation ID, and `cardReplyQuestion` already looks up by mutation ID alone. The fallback match
+  in `findCardReply` compares `askId` with `IS`, so a reply without one matches only another
+  standalone reply for the same source messages and becomes its revision, as two cards for one
+  ask do today.
+- Web: `cardReplyTarget` resolves a reply without `askId` by question ID, from the snapshot's
+  `standaloneQuestions` while the card is open and otherwise from one `neo.question.get` read,
+  cached by question ID; `neoCardReplyReads` returns those question IDs. The reply line shows
+  the card's buttons or outcome as it does for an attached card.
+- Phone: it reads the same publication shape. Its parser must accept a `cardReply` without
+  `askId` and open the card by question ID, before slice 4 ships; until then it drops only
+  these publications, as the web parser would.
+
 ## What does not change
 
 - Proposals open before the upgrade keep their matter and attached card. Yes and no work as
   today until none is left open.
 - The relayed session proposal (`cause = 'relay-session-proposal'`), goal cards and the other
   paths listed as keeping their ask in the matters design.
-- Snapshot, inbox, search and the phone app: both new cards are standalone cards, which they
-  already show and answer.
+- Snapshot, inbox and search: both new cards are standalone cards, which they already show and
+  answer. Only the card-reply publication changes, as above.
 - `neo.todo.add` and its admission. Placing a todo is #12313, redone after this design.
 
 ## Slices
@@ -163,7 +187,15 @@ Each is off fresh `dev`, runs `bun run system-map impact --diff` and is usable w
    changed proposal with the same title and key replaces its card, and a competing proposal
    still refuses.
    Estimate: 7 files, 190 lines, 260 test lines.
-3. **Wire Neo's standalone question:** the standalone branch in `neo.question.ask`, the
+3. **Build the standalone card-reply publication:** optional `askId` in the shared type,
+   schema, append check, `findCardReply`, `writeCardReply`, the web parser and resolver, and the
+   question loader `NeoLive` passes to `useNeoCardReplyLines`.
+   Nothing writes one yet. Tests: an append without `askId` is accepted only for a standalone
+   card, a retried mutation returns the same publication, a second card for the same messages
+   revises it, and the web shows the open card's buttons and the answered outcome.
+   Estimate: 8 files, 100 lines, 170 test lines.
+4. **Wire Neo's standalone question:** the standalone branch in `neo.question.ask`, the
    served-message column write, the `card_reply` text and the prompt. Tests: an unbound input
-   opens no matter, a draft with `todoId` or `sourcePlan` still does, a chat answer is refused
-   and names the served input. Estimate: 4 files, 70 lines, 140 test lines.
+   opens no matter, a draft with `todoId` or `sourcePlan` still does, the reply publication
+   marks the human message as replied, and a chat answer is refused and names the served input.
+   Estimate: 4 files, 70 lines, 150 test lines.
