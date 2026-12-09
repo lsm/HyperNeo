@@ -36,7 +36,7 @@ type OperationMcpRegistration = [
   registry: OperationRegistrySource,
   resolveCaller: (operation: string) => CallerIdentity | Promise<CallerIdentity>,
   recordRefusal?: (refusal: OperationRefusal) => void | Promise<void>,
-  descriptionRole?: OperationCallerRole | 'desktop' | 'worker',
+  descriptionRole?: OperationCallerRole | 'desktop' | 'worker' | 'neo_clone',
   reportTarget?: () =>
     | { to: string; todoId: string }
     | undefined
@@ -144,13 +144,13 @@ export function registerOperationMcpTools(
     }
     return;
   }
-  const discovery =
-    descriptionRole === 'neo'
-      ? 'operations.list {prefix,cursor?}; operations.describe {name}. message.send acceptance means durable mailbox persistence, not an agent reply.'
-      : 'operations.list discovers others; operations.describe {name} returns full schemas.';
+  const neo = descriptionRole === 'neo' || descriptionRole === 'neo_clone';
+  const discovery = neo
+    ? 'operations.list {prefix,cursor?}; operations.describe {name}. message.send acceptance means durable mailbox persistence, not an agent reply.'
+    : 'operations.list discovers others; operations.describe {name} returns full schemas.';
   register(
     'invoke',
-    descriptionRole === 'neo'
+    neo
       ? discovery
       : `Invoke {name,input}. ${discovery} message.send acceptance means durable mailbox persistence, not an agent reply.`,
     OperationMcpInvocationSchema.shape,
@@ -170,9 +170,14 @@ export function registerOperationMcpTools(
       (input) => invoke({ name: 'operations.describe', input })
     );
   }
-  if (descriptionRole === 'neo') {
+  if (neo) {
     const operations = resolveOperationRegistry(registry);
     for (const family of NEO_RESIDENT_FAMILIES) {
+      if (
+        descriptionRole === 'neo_clone' &&
+        (family.name === 'neo_publish' || family.name === 'neo_speech')
+      )
+        continue;
       const schema =
         family.actions.length === 1
           ? z.object({ input: z.looseObject({}), action: z.never().optional() })

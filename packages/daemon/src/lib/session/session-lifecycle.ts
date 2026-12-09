@@ -758,8 +758,7 @@ export class SessionLifecycle {
     }
   }
 
-  operationMcpSession(session: ReturnType<AgentSessionFactory>) {
-    const { id } = session.getSessionData();
+  operationMcpSession(id: string) {
     const stored = this.db.getSession(id);
     if (this.resourceOperations.has(id) || !stored || stored.status === 'archived')
       throw new Error('Operations MCP requires an open session.');

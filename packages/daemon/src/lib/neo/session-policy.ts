@@ -1,8 +1,20 @@
 import { neoCompactPercentFor, type Session } from '@hyperneo/shared';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
+import { isMainNeoBinding } from './binding-roles.ts';
 
 export const NEO_CLONE_PREFIX = 'neo:clone:';
+const NEO_NIGHTLY_PREFIX = 'neo:nightly:';
+
+export function neoNightlyParent(db: Pick<Database, 'getDatabase' | 'getSession'>, id: string) {
+  if (!id.startsWith(NEO_NIGHTLY_PREFIX)) return null;
+  const nightly = db.getSession(id);
+  if (!nightly || nightly.status === 'ended' || nightly.status === 'archived') return null;
+  const parent = nightly.parentSessionId;
+  if (!parent || !isMainNeoBinding(neoCoordinatorBinding(db, parent))) return null;
+  const root = db.getSession(parent);
+  return root && root.status !== 'ended' && root.status !== 'archived' ? parent : null;
+}
 
 export function neoCloneParent(
   db: Pick<Database, 'getDatabase' | 'getSession'> | undefined,
