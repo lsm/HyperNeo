@@ -158,7 +158,10 @@ class NeoTodoMutationPlanner {
           if (input.kind === 'remove')
             return planNeoTodoRemove(todo, todos.listTodos(todo.askId), input);
           const sessions = new NeoTodoSessionRepository(this.db);
-          const existing = input.target && todo.desktopApps?.length ? sessions.get(todo.id) : null;
+          const existing =
+            input.target && todo.desktopApps?.length && todo.state !== 'removed'
+              ? sessions.get(todo.id)
+              : null;
           if (
             existing?.verb === 'start' &&
             isLocalDesktopStart(existing) &&
