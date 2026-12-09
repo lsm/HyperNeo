@@ -109,7 +109,7 @@ try {
     });
   });
   const follow = (target: string) =>
-    new Promise<{ remoteControl?: string; link?: string; detail?: string }>((resolve, reject) => {
+    new Promise<{ ok?: false; reason?: string; remoteControl?: string; link?: string; detail?: string; retryRef?: unknown }>((resolve, reject) => {
       const id = crypto.randomUUID();
       const timer = setTimeout(() => reject(new Error('Follow timed out')), 90_000);
       const receive = (event: MessageEvent) => {
@@ -137,6 +137,17 @@ try {
       );
     });
 
+  writeFileSync(faultPath, 'rc-auto-mode-denied');
+  const denied = await follow(running);
+  console.log(JSON.stringify({ denied }));
+  assert.equal(denied.ok, false);
+  assert.equal(denied.reason, 'session_unavailable');
+  assert(!denied.link);
+  assert.equal(denied.retryRef, undefined);
+  assert.equal(
+    denied.detail,
+    "Claude's auto mode denied the request to turn on Remote Control. You can allow set_remote_control in Claude's permission settings or turn Remote Control on in Claude Desktop."
+  );
   writeFileSync(faultPath, 'wake-compacted');
   const opened = await follow(stopped);
   stop(fillers[0]);
@@ -164,25 +175,29 @@ try {
   );
   assert.deepEqual(
     events.filter(({ kind }) => kind === 'rebriefed').map((event) => event.helper),
-    [helper, helper, helper, helper]
+    [helper, helper, helper, helper, helper]
   );
   assert.equal(
     events.filter(
       ({ kind, text }) => kind === 'relay' && text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
     ).length,
-    4
+    5
+  );
+  assert.deepEqual(
+    events.filter(({ kind, target }) => kind === 'rc-request' && target === running).map(({ target }) => target),
+    [running]
   );
   assert.deepEqual(
     events
       .filter(({ kind, target }) => kind === 'rc-read' && target === running)
       .map(({ target }) => target),
-    [running, running]
+    [running, running, running]
   );
   const seeded = [helper, running, released, stopped, next, ...fillers];
   assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 1);
   assert.equal(events.filter(({ kind }) => kind === 'compacted-refused').length, 0);
   console.log(
-    'Follow links: 4. Re-brief acknowledgements: 4. Released workers archived: 1. Stopped replacement imports: 1.'
+    'Follow links: 4. Re-brief acknowledgements: 5. Released workers archived: 1. Stopped replacement imports: 1. Auto mode refusals: 1. Retries after denial: 0.'
   );
 } finally {
   socket.close();

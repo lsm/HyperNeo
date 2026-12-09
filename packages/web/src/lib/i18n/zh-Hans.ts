@@ -466,6 +466,10 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.ruleChange': '修改你的常设规则？{changes}',
   'question.ruleApply': '应用这些规则修改',
   'question.ruleKeep': '保留当前规则',
+  'question.codexSetup':
+    'HyperNeo 可以共用 Codex 的应用服务器。设置会重启 Codex Desktop，也可能重启它托管的服务器。重启 Desktop 会打断它私有服务器里正在做的事。HyperNeo 会等托管的轮次做完，但切换期间从 Desktop 或手机开始的轮次仍可能被打断。要设置共用服务器吗？',
+  'question.codexSetupApprove': '设置 Codex',
+  'question.codexSetupKeep': '保持现有设置',
   'question.daemonRemove': '移除',
   'session.back': '回到 Neo',
   'session.chat': '{title} 会话',

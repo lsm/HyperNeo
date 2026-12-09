@@ -1,3 +1,4 @@
+import { codexSetupQuestion } from '../../../../src/lib/drivers/codex-setup-question.ts';
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import type { NeoSnapshot } from '@hyperneo/shared/types/neo-snapshot';
@@ -44,6 +45,18 @@ afterEach(() => {
   db.close();
 });
 const snapshot = (input: unknown = {}) => invokeOperation(registry, 'neo.snapshot', input, caller);
+
+test('a standalone system card carries its codes for the human language', async () => {
+  await codexSetupQuestion(service.todos, async () => 'neo:standalone-owner').open('codex-card');
+  const view = read(await snapshot({ projectId: 'synthetic-project' }));
+  expect(view.standaloneQuestions?.find((question) => question.id === 'codex-card')).toMatchObject({
+    textCodes: [{ code: 'question.codexSetup', params: {} }],
+    optionCodes: [
+      { code: 'question.codexSetupApprove', params: {} },
+      { code: 'question.codexSetupKeep', params: {} },
+    ],
+  });
+});
 
 test('a standalone card appears in project snapshots and counts until held', async () => {
   const input = { projectId: 'synthetic-project' };
