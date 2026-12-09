@@ -513,8 +513,7 @@ export class NeoService {
         return id ? this.db.getSession(id) : null;
       },
       create: (params) => this.sessions.createSession(params),
-      brief: (id, from, text) =>
-        this.enqueueDelivery(id, `neo-clone-brief:${id}`, text, from, false),
+      jobQueue: () => this.db.getJobQueueRepo(),
       stop: async (id) => {
         this.log.warn(`Neo clone ${id} ran past 30 minutes; stopping it`);
         await (await this.sessions.getSessionForControl(id))?.handleInterrupt();

@@ -245,10 +245,10 @@ describe('Neo MVP', () => {
     child('neo:clone:one', neo);
     child('neo:clone:other', 'ordinary');
     child('plain-child', neo);
-    expect(neoCloneParent(db, 'neo:clone:one')).toBe(neo);
-    expect(neoCloneParent(db, 'neo:clone:other')).toBeNull();
-    expect(neoCloneParent(db, 'plain-child')).toBeNull();
-    expect(neoCloneParent(db, neo)).toBeNull();
+    expect(neoCloneParent(real, 'neo:clone:one')).toBe(neo);
+    expect(neoCloneParent(real, 'neo:clone:other')).toBeNull();
+    expect(neoCloneParent(real, 'plain-child')).toBeNull();
+    expect(neoCloneParent(real, neo)).toBeNull();
   });
 
   test('real operation pipeline saves with revision protection and reuses durable contexts', async () => {

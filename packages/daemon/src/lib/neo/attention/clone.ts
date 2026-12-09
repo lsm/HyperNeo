@@ -1,5 +1,9 @@
 import type { Session } from '@hyperneo/shared';
 import { fillPrompt, NEO_ATTENTION_CLONE } from '@hyperneo/prompts';
+import superpipe, { type PipelineAPI } from 'superpipe';
+import type { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
+import { renderAddress } from '../../mailbox/address.ts';
+import { handoffPromptToMailbox } from '../../mailbox/handoff.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../../mcp/built-in-servers.ts';
 import type { CreateSessionParams } from '../../session/session-lifecycle.ts';
 import { NEO_CLONE_PREFIX } from '../session-policy.ts';
@@ -14,13 +18,14 @@ type Running = {
   working: boolean;
   timer: ReturnType<typeof setTimeout>;
 };
+type Claim = { neo: Session; sessionId: string; batch: NeoCloneBatch };
 
 export function createNeoAttentionClone(deps: {
   neo(): Session | null;
   create(params: CreateSessionParams): Promise<string>;
-  brief(sessionId: string, from: string, text: string): Promise<void>;
   stop(sessionId: string): Promise<void>;
   failed(error: unknown): void;
+  jobQueue(): JobQueueRepository;
 }) {
   let current: Running | undefined;
   const release = (sessionId: string) => {
@@ -28,23 +33,27 @@ export function createNeoAttentionClone(deps: {
     clearTimeout(current.timer);
     current = undefined;
   };
-  return {
-    state: () => ({ running: !!current, held: current?.keys ?? new Set<string>() }),
-    async start(batch: NeoCloneBatch) {
-      const neo = deps.neo();
-      if (current || !neo) return;
-      const sessionId = `${NEO_CLONE_PREFIX}${crypto.randomUUID()}`;
-      const timer = setTimeout(
-        () =>
-          void deps
-            .stop(sessionId)
-            .catch(deps.failed)
-            .finally(() => release(sessionId)),
-        NEO_CLONE_LIMIT
-      );
-      current = { sessionId, keys: new Set(batch.keys), working: false, timer };
-      try {
-        await deps.create({
+  const claim = (batch: NeoCloneBatch): { value: Claim } | { reason: null } => {
+    const neo = deps.neo();
+    if (current || !neo) return { reason: null };
+    const sessionId = `${NEO_CLONE_PREFIX}${crypto.randomUUID()}`;
+    const timer = setTimeout(
+      () =>
+        void deps
+          .stop(sessionId)
+          .catch(deps.failed)
+          .finally(() => release(sessionId)),
+      NEO_CLONE_LIMIT
+    );
+    current = { sessionId, keys: new Set(batch.keys), working: false, timer };
+    return { value: { neo, sessionId, batch } };
+  };
+  const start = (superpipe({})('neo.attention.clone.start') as PipelineAPI)
+    .input(['batch'])
+    .pipe(claim, 'batch', 'result:clone')
+    .pipe(
+      ({ neo, sessionId }: Claim) =>
+        deps.create({
           sessionId,
           title: `${neo.title} · 分身`,
           workspacePath: neo.workspacePath,
@@ -55,12 +64,46 @@ export function createNeoAttentionClone(deps: {
             ...neo.config,
             allowedTools: neo.config.allowedTools?.filter((tool) => tool !== PUBLISH_TOOL),
           },
+        }),
+      'clone',
+      'created'
+    )
+    .pipe(
+      async ({ neo, sessionId, batch }: Claim) => {
+        const outcome = await handoffPromptToMailbox({
+          to: renderAddress({ kind: 'session', sessionId }),
+          origin: renderAddress({ kind: 'session', sessionId: neo.id }),
+          messageUuid: `neo-clone-brief:${sessionId}`,
+          message: {
+            type: 'user',
+            message: {
+              role: 'user',
+              content: fillPrompt(NEO_ATTENTION_CLONE, { round: batch.text }),
+            },
+            parent_tool_use_id: null,
+            inputKind: 'system',
+          },
+          deliveryMode: 'immediate',
+          jobQueue: deps.jobQueue(),
         });
-        await deps.brief(sessionId, neo.id, fillPrompt(NEO_ATTENTION_CLONE, { round: batch.text }));
-      } catch (error) {
-        deps.failed(error);
-        release(sessionId);
-      }
+        if (outcome.kind === 'rejected') throw new Error(outcome.reason);
+        return null;
+      },
+      ['clone', 'created'],
+      'clone'
+    )
+    .endAsync('clone') as (batch: NeoCloneBatch) => Promise<unknown>;
+  return {
+    state: () => ({ running: !!current, held: current?.keys ?? new Set<string>() }),
+    async start(batch: NeoCloneBatch) {
+      const sessionId = await start(batch).then(
+        () => undefined,
+        (error: unknown) => {
+          deps.failed(error);
+          return current?.sessionId;
+        }
+      );
+      if (sessionId) release(sessionId);
     },
     observe(sessionId: string, status: string | undefined) {
       if (current?.sessionId !== sessionId || !status) return;

@@ -4,7 +4,12 @@ import {
   createNeoAttentionClone,
   NEO_CLONE_LIMIT,
 } from '../../../../src/lib/neo/attention/clone.ts';
+import { renderAddress } from '../../../../src/lib/mailbox/address.ts';
 import type { CreateSessionParams } from '../../../../src/lib/session/session-lifecycle.ts';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const neo = {
   id: 'neo:main',
@@ -24,36 +29,57 @@ const batch = { text: '# Neo attention round\n- Todo "Release" is still stalled'
 
 describe('createNeoAttentionClone', () => {
   let created: CreateSessionParams[];
-  let briefs: { sessionId: string; from: string; text: string }[];
   let stopped: string[];
-  let clone: ReturnType<typeof createNeoAttentionClone>;
+  let db: Database;
+  let gateway: DbGateway;
+  const briefs = () =>
+    (
+      db
+        .prepare(
+          `SELECT json_extract(payload, '$.to.sessionId') AS sessionId,
+            json_extract(payload, '$.origin') AS origin,
+            json_extract(payload, '$.message.message.content') AS text
+          FROM job_queue WHERE queue = 'mailbox'`
+        )
+        .all() as { sessionId: string; origin: string; text: string }[]
+    ).map((row) => ({ ...row }));
+  const deps = {
+    neo: () => neo,
+    create: async (params: CreateSessionParams) => {
+      created.push(params);
+      db.prepare(
+        `INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
+        VALUES (?, 'Clone', 'general', '/neo', ?, ?, 'active', '{}', '{}')`
+      ).run(params.sessionId!, new Date(0).toISOString(), new Date(0).toISOString());
+      return params.sessionId!;
+    },
+    jobQueue: () => new JobQueueRepository(db),
+    stop: async (sessionId: string) => {
+      stopped.push(sessionId);
+    },
+    failed: (error: unknown) => {
+      throw error;
+    },
+  };
 
   beforeEach(() => {
     vi.useFakeTimers();
     created = [];
-    briefs = [];
     stopped = [];
-    clone = createNeoAttentionClone({
-      neo: () => neo,
-      create: async (params) => {
-        created.push(params);
-        return params.sessionId!;
-      },
-      brief: async (sessionId, from, text) => {
-        briefs.push({ sessionId, from, text });
-      },
-      stop: async (sessionId) => {
-        stopped.push(sessionId);
-      },
-      failed: (error) => {
-        throw error;
-      },
-    });
+    db = new Database(':memory:');
+    createTables(db);
+    runMigrations(db, () => {});
+    gateway = new DbGateway(':memory:', db);
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(async () => {
+    vi.useRealTimers();
+    await gateway.close();
+    db.close();
+  });
 
   test('starts one fresh clone of Neo with its model and tools minus chat publish', async () => {
+    const clone = createNeoAttentionClone(deps);
     await clone.start(batch);
     await clone.start({ text: 'another batch', keys: ['k2'] });
     expect(created).toHaveLength(1);
@@ -62,10 +88,10 @@ describe('createNeoAttentionClone', () => {
     expect(params).toMatchObject({ parentSessionId: neo.id, workspacePath: '/neo' });
     expect(params.config).toMatchObject({ model: 'claude-opus-5-5', systemPrompt: 'You are Neo' });
     expect(params.config?.allowedTools).toEqual(['Read', 'mcp__hyperneo-operations__invoke']);
-    expect(briefs).toEqual([
+    expect(briefs()).toEqual([
       {
         sessionId: params.sessionId,
-        from: neo.id,
+        origin: renderAddress({ kind: 'session', sessionId: neo.id }),
         text: expect.stringMatching(/You are a clone of Neo[\s\S]*still stalled/),
       },
     ]);
@@ -73,6 +99,7 @@ describe('createNeoAttentionClone', () => {
   });
 
   test('unlocks its items when the clone finishes its turn', async () => {
+    const clone = createNeoAttentionClone(deps);
     await clone.start(batch);
     const id = created[0].sessionId!;
     clone.observe(id, 'idle');
@@ -87,6 +114,7 @@ describe('createNeoAttentionClone', () => {
   });
 
   test('stops a clone after 30 minutes and returns its items', async () => {
+    const clone = createNeoAttentionClone(deps);
     await clone.start(batch);
     clone.observe(created[0].sessionId!, 'processing');
     await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT - 1);
