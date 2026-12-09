@@ -39,10 +39,7 @@ import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 
 const ResultSchema = workResultSchema(WorkArchivedSchema);
-const InputSchema = WorkRefInputSchema.extend({
-  questionId: z.string().min(1).optional(),
-  finishedAt: z.number().optional(),
-});
+const InputSchema = WorkRefInputSchema.extend({ questionId: z.string().min(1).optional() });
 type Card = { question: NeoQuestion | null; ask: NeoAsk | null };
 type Archived = Result<WorkArchived>;
 type Deps = WorkVerbDeps & { db: Database };
@@ -50,6 +47,9 @@ type ArchiveRoute = { daemon: string } | { local: NonNullable<WorkAdapter['archi
 
 export const NEO_TODO_RELEASE_PRINCIPAL = 'neo.todo.release';
 const log = new Logger('neo-session-archive');
+const HUMAN_INPUT_ADAPTERS = new Set(['claude-desktop', 'codex-desktop', 'hyperneo']);
+
+export const checksArchiveInput = (ref: WorkRef) => HUMAN_INPUT_ADAPTERS.has(ref.adapter);
 
 const isRelease = (caller: OperationCaller) =>
   caller.source === 'internal' && caller.principal === NEO_TODO_RELEASE_PRINCIPAL;
@@ -133,8 +133,7 @@ async function archiveSession(
   deps: Deps,
   started: boolean,
   raw: RawDatabase,
-  approved: boolean,
-  finishedAt: number | undefined
+  approved: boolean
 ): Promise<Archived> {
   if ('daemon' in route)
     return forwardWork(
@@ -154,10 +153,12 @@ async function archiveSession(
     const admit = () => admitSessionArchive(ref, caller, deps.db, started, approved);
     const status = deps.adapters().find((adapter) => adapter.id === ref.adapter)?.status;
     const checkInput =
-      isRelease(caller) && finishedAt !== undefined
-        ? async () =>
-            archiveInputRefusal((await status?.(ref, finishedAt).catch(() => null)) ?? null) ??
-            admit()
+      isRelease(caller) && checksArchiveInput(ref)
+        ? async () => {
+            const since = sessions.archiveInputSince(ref);
+            const observed = since === null ? null : await status?.(ref, since).catch(() => null);
+            return archiveInputRefusal(observed ?? null) ?? admit();
+          }
         : undefined;
     const result = await route.local(
       ref,
@@ -186,7 +187,7 @@ async function archiveSession(
 }
 
 const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
-  .input(['ref', 'caller', 'deps', 'questionId', 'finishedAt'])
+  .input(['ref', 'caller', 'deps', 'questionId'])
   .pipe((deps: Deps) => deps.db.getDatabase(), ['deps'], 'raw')
   .pipe(
     (questionId: string | undefined, caller: OperationCaller, raw: RawDatabase): Card => {
@@ -236,7 +237,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
   )
   .pipe(
     archiveSession,
-    ['outcome', 'ref', 'caller', 'deps', 'started', 'raw', 'approved', 'finishedAt'],
+    ['outcome', 'ref', 'caller', 'deps', 'started', 'raw', 'approved'],
     'outcome'
   )
   .pipe(syncLocalSessions, ['outcome', 'ref', 'deps'], 'outcome')
@@ -244,8 +245,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
   ref: WorkRef,
   caller: OperationCaller,
   deps: Deps,
-  questionId: string | undefined,
-  finishedAt: number | undefined
+  questionId: string | undefined
 ) => Promise<Archived>;
 
 export function createNeoSessionArchiveOperation(deps: Deps) {
@@ -255,7 +255,6 @@ export function createNeoSessionArchiveOperation(deps: Deps) {
     inputSchema: InputSchema,
     resultSchema: ResultSchema,
     policy: { safetyClass: 'mutate', roles: ['neo'] },
-    execute: (input, caller) =>
-      runArchive(input.ref, caller, deps, input.questionId, input.finishedAt),
+    execute: (input, caller) => runArchive(input.ref, caller, deps, input.questionId),
   });
 }

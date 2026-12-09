@@ -1,6 +1,10 @@
 import { existsSync } from 'node:fs';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { archiveInputRefusal, NEO_TODO_RELEASE_PRINCIPAL } from './session-archive-operation.ts';
+import {
+  archiveInputRefusal,
+  checksArchiveInput,
+  NEO_TODO_RELEASE_PRINCIPAL,
+} from './session-archive-operation.ts';
 import {
   WORKTREE_IN_USE,
   WORKTREE_REFERENCED,
@@ -70,7 +74,6 @@ type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const NOT_DELIVERED_RETRY_MS = 10 * 60_000;
-const HUMAN_INPUT_ADAPTERS = new Set(['claude-desktop', 'codex-desktop', 'hyperneo']);
 const daemon: OperationCaller = {
   source: 'internal',
   role: 'neo',
@@ -149,12 +152,7 @@ async function archiveProbeSessions(
     const checked = await readWorkerReleaseStatus(probe, row, invoke);
     if ('reason' in checked) continue;
     await sessions.write('recordProbe', probe, row.todoId);
-    const archived = readProbeArchive(
-      await invoke(daemon, 'neo.session.archive', {
-        ref: probe,
-        finishedAt: releaseInputCutoff(probe, row),
-      })
-    );
+    const archived = readProbeArchive(await invoke(daemon, 'neo.session.archive', { ref: probe }));
     if ('reason' in archived) return archived;
   }
   return { value: ref };
@@ -169,16 +167,12 @@ function readProbeArchive(
     : readNeoTodoArchive(outcome);
 }
 
-function releaseInputCutoff(ref: WorkRef, row: FinishedWorker): number | undefined {
-  return HUMAN_INPUT_ADAPTERS.has(ref.adapter) ? row.finishedAt : undefined;
-}
-
 async function readWorkerReleaseStatus(
   ref: WorkRef,
   row: FinishedWorker,
   invoke: Invoke
 ): Promise<{ value: { ref: WorkRef; folder?: string } } | { reason: Kept | Pending }> {
-  const since = releaseInputCutoff(ref, row);
+  const since = checksArchiveInput(ref) ? row.finishedAt : undefined;
   const outcome = await invoke(
     daemon,
     'work.status',
@@ -284,11 +278,8 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   )
   .pipe(archiveProbeSessions, ['release', 'folder', 'row', 'invoke', 'sessions'], 'result:release')
   .pipe(
-    async (ref: WorkRef, row: FinishedWorker, invoke: Invoke) => {
-      const outcome = await invoke(daemon, 'neo.session.archive', {
-        ref,
-        finishedAt: releaseInputCutoff(ref, row),
-      });
+    async (ref: WorkRef, invoke: Invoke) => {
+      const outcome = await invoke(daemon, 'neo.session.archive', { ref });
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
       if (reason === 'human_input') {
@@ -297,7 +288,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
       }
       return readNeoTodoArchive(outcome);
     },
-    ['release', 'row', 'invoke'],
+    ['release', 'invoke'],
     'result:release'
   )
   .pipe(

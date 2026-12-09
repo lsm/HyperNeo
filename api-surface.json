@@ -48319,9 +48319,6 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
-          "finishedAt": {
-            "type": "number"
-          },
           "questionId": {
             "minLength": 1,
             "type": "string"
