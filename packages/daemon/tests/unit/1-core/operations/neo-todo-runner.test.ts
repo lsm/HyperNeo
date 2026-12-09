@@ -56,6 +56,8 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { qualifyRemoteOrigin, renderAddress } from '../../../../src/lib/mailbox/address.ts';
 import { sessionSender } from '../../../../src/lib/messaging/message-send.ts';
+import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-service.ts';
+import { breakdownId } from '../../../../src/lib/neo/plan-breakdown.ts';
 
 const legacyBlockerCard = (
   store: NeoAskTodoRepository,
@@ -2865,6 +2867,57 @@ describe('neo todo runner', () => {
     expect(told).toEqual([]);
     expect(await runner.retry(todo.id)).toMatchObject({ ok: true });
     expect(store.getTodo(todo.id)).toMatchObject({ state: 'doing', blockedBy: null });
+  });
+});
+
+describe('neo plan breakdown', () => {
+  test('the daemon starts the drafting todo on a named provider, model and effort', async () => {
+    const h = setup();
+    setModelsCache(
+      new Map([
+        [
+          'global',
+          [
+            {
+              id: 'claude-sonnet-4-5',
+              name: 'Sonnet',
+              alias: 'sonnet',
+              family: 'sonnet',
+              provider: 'anthropic',
+              contextWindow: 200000,
+              description: '',
+              releaseDate: '2026-01-01',
+              available: true,
+              effortLevels: ['low', 'medium', 'high'],
+            },
+          ],
+        ],
+      ])
+    );
+    try {
+      h.packs[0].todos!.plan = {
+        ready: async () => ({ ready: true, revision: 'design-head' }),
+        consentNeeded: () => false,
+        breakdownBrief: () => 'Read the design.',
+      };
+      const plan = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+      h.db.prepare('UPDATE neo_todos SET plan = 1 WHERE id = ?').run(plan.id);
+      await h.runner.refresh(() => {});
+      const job = breakdownId(plan.id, 'design-head');
+      expect(h.store.getTodo(job)?.title).toBe('Draft implementation steps');
+      const start = h.calls.find(
+        ({ name, input }) => name === 'work.start' && input.todoId === job
+      );
+      expect(start?.input).toMatchObject({
+        adapter: 'hyperneo',
+        provider: 'anthropic',
+        model: 'claude-sonnet-4-5',
+        effort: 'medium',
+      });
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
   });
 });
 
