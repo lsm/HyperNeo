@@ -45,8 +45,13 @@ export function decidePlanBreakdown(ready: NeoPlanReadiness | null, jobs: readon
   const remove = jobs.filter((job) =>
     revision ? job.breakdown?.revision !== revision : !ready || 'terminal' in ready
   );
-  return { remove, add: remove.length === jobs.length ? revision : null };
+  return {
+    remove,
+    add: remove.length === jobs.length ? revision : null,
+    restart: jobs.filter((job) => revision && !remove.includes(job) && job.state === 'blocked'),
+  };
 }
+export type PlanBreakdownDecision = ReturnType<typeof decidePlanBreakdown>;
 
 const BREAKDOWN_LINE_RESTARTS = 2;
 type BreakdownLine = { provider: string; model: string; effort: string };
