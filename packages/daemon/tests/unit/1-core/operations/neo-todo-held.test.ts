@@ -39,6 +39,7 @@ function world(readPrs?: NeoWorkPrReader) {
   const sessions = new NeoTodoSessionRepository(db);
   const started: string[] = [];
   const events: string[] = [];
+  const invoked: string[] = [];
   const packs = readPrs
     ? [
         {
@@ -57,6 +58,7 @@ function world(readPrs?: NeoWorkPrReader) {
     store,
     sessions,
     invoke: async (_caller, name, input) => {
+      invoked.push(name);
       if (name === 'work.start') {
         started.push(String(input.todoId));
         return completed({
@@ -160,7 +162,7 @@ function world(readPrs?: NeoWorkPrReader) {
         ? { source: 'rpc', principal: 'local' }
         : { source: 'mcp', role: 'neo', sessionId: 'neo' }
     );
-  return { db, store, runner, started, add, todo, edit, hold, holdWith, events };
+  return { db, store, runner, started, add, todo, edit, hold, holdWith, events, invoked };
 }
 
 let current: ReturnType<typeof world> | null = null;
@@ -376,6 +378,24 @@ describe('a held todo', () => {
     await w.runner.start(id);
     await w.edit(id, 'Wait.');
     expect(w.todo(id)).toMatchObject({ state: 'blocked', blockedBy: 'held' });
+  });
+
+  test('a paused running step refuses continue, and Resume sends its worker on', async () => {
+    const w = (current = world());
+    const id = w.add('first');
+    await w.runner.start(id);
+    await w.holdWith({ todoId: id, reason: 'You paused this step.' }, true);
+    expect(w.todo(id)).toMatchObject({ state: 'blocked', blockedBy: 'held' });
+    expect(
+      await w.holdWith({ todoId: id, message: 'Go on.' }, false, 'neo.todo.continue')
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('todo_held') },
+    });
+    w.invoked.length = 0;
+    await w.holdWith({ todoId: id, reason: null }, true);
+    expect(w.todo(id).blockedBy).not.toBe('held');
+    expect(w.invoked).toContain('work.send');
   });
 
   test('can wait again after its hold is released while its worker is stopped', async () => {

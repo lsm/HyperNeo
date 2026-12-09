@@ -489,6 +489,13 @@ export function admitNeoTodoWait(
   };
 }
 
+const NEO_TODO_RESUMED = 'The human resumed this step. Carry on where you stopped.';
+
+export const neoTodoResumesWorker = (
+  request: { hold?: string | null },
+  receipt: TodoReceipt | Rejection
+) => request.hold === null && receipt.ok && receipt.todo?.blockedReason === NEO_TODO_HOLD_RELEASED;
+
 export function admitNeoTodoHold(
   input: Pick<z.infer<typeof Hold>, 'decision' | 'humanMessage'>,
   holder: NeoTodoHolder,
@@ -1043,6 +1050,14 @@ export function createNeoTodoOperations(
   const proceed = owned(superpipe({})('neo.todo.continue') as PipelineAPI)
     .pipe(
       (todo: NeoTodo): Gate<NeoTodo> =>
+        todo.blockedBy === 'held'
+          ? fail('todo_held: the human paused this step; resume it with neo.todo.hold first.')
+          : { value: todo },
+      'outcome',
+      'result:outcome'
+    )
+    .pipe(
+      (todo: NeoTodo): Gate<NeoTodo> =>
         hasPendingTodoDecision(todos.listQuestions(todo.askId), todo.id)
           ? fail('human_decision_required: the human must answer this work decision.')
           : { value: todo },
@@ -1129,7 +1144,12 @@ export function createNeoTodoOperations(
           | { kind: 'card'; todo: NeoTodo; draft: NeoQuestionDraft },
         caller: OperationCaller
       ) => {
-        if (plan.kind === 'edit') return pause(plan.request, caller);
+        if (plan.kind === 'edit') {
+          const released = await pause(plan.request, caller);
+          return neoTodoResumesWorker(plan.request, released)
+            ? proceed({ todoId: plan.request.todoId, message: NEO_TODO_RESUMED }, caller)
+            : released;
+        }
         const { todo, draft } = plan;
         const failed = todo.startedAt === null ? null : await controls.stop(todo);
         if (failed)
