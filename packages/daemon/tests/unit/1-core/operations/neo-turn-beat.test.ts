@@ -88,7 +88,7 @@ describe('the Neo attention round and one-day card', () => {
       },
       {
         posted: (id) => posts.some((post) => post.id === id),
-        post: (id, cardId, text) => posts.push({ id, cardId, text }),
+        post: (id, cardId, text) => posts.push({ id, cardId, text }) > 0,
       }
     );
   });
@@ -110,7 +110,7 @@ describe('the Neo attention round and one-day card', () => {
       sessions,
       packs: () => [],
       limits: () => ({ running: 6, perGroup: 3 }),
-      turns: neoTurnEffects(store, run, { posted: () => false, post: () => {} }),
+      turns: neoTurnEffects(store, run, { posted: () => false, post: () => true }),
       messages: async () => {
         if (!reading) {
           reading = true;
@@ -246,6 +246,52 @@ describe('the Neo attention round and one-day card', () => {
         cardId: 'other-card',
         text: 'Neo has not moved "Ship it" for a day: it has no instruction. This card is still waiting on you.',
       },
+    ]);
+  });
+
+  test('a raise the chat refuses opens the one-day card instead, once', async () => {
+    sweep = createNeoStepSweep(
+      db,
+      store,
+      ROOT,
+      {
+        sessions,
+        packs: () => [],
+        limits: () => ({ running: 6, perGroup: 3 }),
+        scan: async () => [],
+        tell: createNeoAttention({
+          kinds: () => NEO_ATTENTION_KINDS,
+          read: () => ({ covered: false, latestReportAt: null }),
+          ...neoAttentionDelivery(db, () => ROOT),
+          dropped: () => {},
+        }),
+        failed: (_event, error) => {
+          throw error;
+        },
+      },
+      { posted: () => false, post: () => false }
+    );
+    add('todo-1');
+    store.askQuestion(
+      'other-card',
+      'ask-1',
+      {
+        text: 'Which region?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: [],
+      },
+      T0
+    );
+    await woken(T0);
+    await sweep(T0 + DAY);
+    await sweep(T0 + 2 * DAY);
+    expect(cards().map(({ text }) => text)).toEqual([
+      'Which region?',
+      expect.stringContaining('Neo has not moved "Ship it" for a day'),
     ]);
   });
 

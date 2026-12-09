@@ -541,18 +541,23 @@ export class NeoService {
       clone: this.attentionClone,
       turns: neoTurnEffects(this.todos, this.runDbOp, {
         posted: (id) => {
-          const conversation = this.repo.conversationId();
-          return !conversation || !!this.publications.get(conversation, id);
+          const conversation = this.repo.readConversationId();
+          return !!conversation && !!this.publications.get(conversation, id);
         },
         post: (publicationId, cardQuestionId, text) => {
           const conversationId = this.repo.conversationId();
-          if (!conversationId) return;
+          if (!conversationId) return false;
           const receipt = this.publications.append(
             { conversationId, publicationId, shortText: text, fullText: text, links: [] },
             undefined,
             { cardQuestionId }
           );
-          if (receipt.accepted && receipt.created) this.notifyPublicationsChanged(conversationId);
+          if (!receipt.accepted) {
+            this.log.warn('Stuck step card not raised', { cardQuestionId, reason: receipt.reason });
+            return false;
+          }
+          if (receipt.created) this.notifyPublicationsChanged(conversationId);
+          return true;
         },
       }),
       messages: (now) => this.waitingMessages(now),

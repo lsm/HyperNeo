@@ -20,13 +20,13 @@ export type NeoTurnCards = {
 };
 export type NeoTurnChat = {
   posted(publicationId: string): boolean;
-  post(publicationId: string, cardId: string, text: string): void;
+  post(publicationId: string, cardId: string, text: string): boolean;
 };
 export type NeoTurnEffects = {
   told(): Promise<(NeoTurnTold & { toldAt: number })[]>;
   cards(list: readonly NeoTurnEntry[]): ReadonlyMap<string, NeoTurnCards>;
   escalate(entry: NeoTurnEntry, now: number, toldAt?: number): void;
-  raise(entry: NeoTurnEntry, cardId: string): void;
+  raise(entry: NeoTurnEntry, cardId: string): boolean;
 };
 
 export function planNeoStuckCards(

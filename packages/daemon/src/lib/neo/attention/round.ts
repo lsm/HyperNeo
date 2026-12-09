@@ -236,7 +236,9 @@ export function createNeoAttentionRound(deps: {
         { sessionId }: Target,
         now: number
       ) => {
-        for (const { entry, cardId } of stuck.raise) deps.turns.raise(entry, cardId);
+        for (const { entry, cardId } of stuck.raise)
+          if (!deps.turns.raise(entry, cardId))
+            deps.turns.escalate(entry, now, lastTold.get(entry.id));
         for (const entry of stuck.open) deps.turns.escalate(entry, now, lastTold.get(entry.id));
         if (!plan.message && !plan.consume.length && !inactive.length) return;
         const committed = await deps.runDbOp(neoAttentionCommitRound, {
