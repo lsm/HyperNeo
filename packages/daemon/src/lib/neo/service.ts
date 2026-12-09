@@ -4,7 +4,7 @@ import { hasClaudeDesktopLinkHold } from '../drivers/claude-desktop-link-hold.ts
 import { neoInputWords } from './input-matter.ts';
 import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
-import { rankPlanCheckAlternates } from './plan-check.ts';
+import { rankAvailableLines } from './plan-check.ts';
 import { getAvailableModels } from '../model-service.ts';
 import {
   neoPlanCheckReads,
@@ -1323,7 +1323,8 @@ export class NeoService {
         const { todo, delivery, doer } = scope;
         const ranking =
           todo && delivery?.model && (!doer || doer.model)
-            ? await rankPlanCheckAlternates(
+            ? await rankAvailableLines(
+                'plan-check',
                 getAvailableModels(),
                 this.packs(),
                 doer?.model,
