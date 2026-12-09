@@ -152,6 +152,7 @@ function setup(
   const checkedTodos: string[] = [];
   let status: unknown = null;
   let sendResult: unknown;
+  let startResult: (input: Record<string, unknown>) => unknown = () => undefined;
   let found: (cursor: unknown) => unknown = () => ({ places: [], unreachable: [] });
   const recall = vi.fn<(_query: string) => Promise<NeoMemory[]>>().mockResolvedValue([]);
   let history: unknown;
@@ -207,10 +208,12 @@ function setup(
         ...(caller.workerTemplate ? { workerTemplate: caller.workerTemplate } : {}),
       });
       if (name === 'work.start')
-        return completed({
-          ok: true,
-          value: { ref, receipt, lastActivityAt: 1_000, link: '/session/w' },
-        });
+        return completed(
+          startResult(input) ?? {
+            ok: true,
+            value: { ref, receipt, lastActivityAt: 1_000, link: '/session/w' },
+          }
+        );
       if (name === 'work.find') return completed(found(input.cursor));
       if (name === 'work.read') return completed(history);
       if (name === 'work.send')
@@ -283,6 +286,9 @@ function setup(
     },
     setPrOpen: (value: boolean | Promise<boolean>) => {
       prOpen = value;
+    },
+    setStart: (value: (input: Record<string, unknown>) => unknown) => {
+      startResult = value;
     },
     setSend: (value: unknown) => {
       sendResult = value;
@@ -2919,78 +2925,6 @@ describe('neo plan breakdown', () => {
       h.db.close();
     }
   });
-  test('continuing a drafting todo blocked without a model starts it on a named line', async () => {
-    const h = setup();
-    setModelsCache(
-      new Map([
-        [
-          'global',
-          [
-            {
-              id: 'claude-sonnet-4-5',
-              name: 'Sonnet',
-              alias: 'sonnet',
-              family: 'sonnet',
-              provider: 'anthropic',
-              contextWindow: 200000,
-              description: '',
-              releaseDate: '2026-01-01',
-              available: true,
-              effortLevels: ['medium'],
-            },
-          ],
-        ],
-      ])
-    );
-    try {
-      h.packs[0].todos!.plan = {
-        ready: async () => ({ ready: true, revision: 'design-head' }),
-        consentNeeded: () => false,
-        breakdownBrief: () => 'Read the design.',
-      };
-      const plan = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
-      h.db.prepare('UPDATE neo_todos SET plan = 1 WHERE id = ?').run(plan.id);
-      const job = breakdownId(plan.id, 'design-head');
-      expect(
-        await h.store.write(
-          'queueBreakdown',
-          plan.id,
-          'design-head',
-          h.store.getCheckable(plan.id)!.updatedAt,
-          'Draft the implementation steps.',
-          { provider: 'anthropic', model: 'claude-sonnet-4-5', effort: 'medium' },
-          Date.now()
-        )
-      ).toBe(true);
-      h.db
-        .prepare('UPDATE neo_todo_sessions SET target = ? WHERE todo_id = ?')
-        .run(JSON.stringify({ verb: 'start', adapter: 'hyperneo' }), job);
-      h.store.updateTodo(
-        h.store.getTodo(job)!,
-        {
-          state: 'blocked',
-          blockedBy: 'failure',
-          blockedReason:
-            'Could not start: identity_required: name provider, model and effort for new work (missing: provider, model, effort)',
-        },
-        Date.now()
-      );
-      const jobStart = () =>
-        h.calls.find(({ name, input }) => name === 'work.start' && input.todoId === job);
-      await h.runner.refresh(() => {});
-      expect(jobStart()).toBeUndefined();
-      await h.runner.retry(job);
-      expect(jobStart()?.input).toMatchObject({
-        adapter: 'hyperneo',
-        provider: 'anthropic',
-        model: 'claude-sonnet-4-5',
-        effort: 'medium',
-      });
-    } finally {
-      clearModelsCache();
-      h.db.close();
-    }
-  });
   test('with no available line the daemon queues no drafting todo and queues it once a line returns', async () => {
     const h = setup();
     setModelsCache(new Map([['global', []]]));
@@ -3031,6 +2965,138 @@ describe('neo plan breakdown', () => {
       );
       await h.runner.refresh(() => {});
       expect(h.store.getTodo(job)?.title).toBe('Draft implementation steps');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  const rankOnly = (id: string) =>
+    setModelsCache(
+      new Map([
+        [
+          'global',
+          [
+            {
+              id,
+              name: id,
+              alias: id,
+              family: 'sonnet',
+              provider: 'anthropic',
+              contextWindow: 200000,
+              description: '',
+              releaseDate: '2026-01-01',
+              available: true,
+              effortLevels: ['medium'],
+            },
+          ],
+        ],
+      ])
+    );
+  const breakdownSetup = () => {
+    const h = setup();
+    h.packs[0].todos!.plan = {
+      ready: async () => ({ ready: true, revision: 'design-head' }),
+      consentNeeded: () => false,
+      breakdownBrief: () => 'Read the design.',
+    };
+    const plan = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+    h.db.prepare('UPDATE neo_todos SET plan = 1 WHERE id = ?').run(plan.id);
+    const job = breakdownId(plan.id, 'design-head');
+    const starts = () =>
+      h.calls
+        .filter(({ name, input }) => name === 'work.start' && input.todoId === job)
+        .map(({ input }) => input.model);
+    return { ...h, job, starts, refresh: () => h.runner.refresh(() => {}) };
+  };
+  const refuse = (models: string[]) => (input: Record<string, unknown>) =>
+    models.includes(String(input.model))
+      ? { ok: false, reason: 'unsupported_model', detail: `${input.model} is unavailable` }
+      : undefined;
+
+  test('a breakdown job refused on one line restarts on refresh once another line ranks first', async () => {
+    const h = breakdownSetup();
+    try {
+      h.setStart(refuse(['line-a']));
+      rankOnly('line-a');
+      await h.refresh();
+      expect(h.store.getTodo(h.job)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
+      expect(h.starts()).toEqual(['line-a', 'line-a', 'line-a']);
+      await h.refresh();
+      expect(h.starts()).toHaveLength(3);
+      rankOnly('line-b');
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a', 'line-a', 'line-a', 'line-b']);
+      expect(h.store.getTodo(h.job)?.state).toBe('doing');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  test('a refused restart stays blocked and line switches stop at a fixed number', async () => {
+    const h = breakdownSetup();
+    try {
+      h.setStart(refuse(['line-a', 'line-b']));
+      rankOnly('line-a');
+      await h.refresh();
+      rankOnly('line-b');
+      await h.refresh();
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a', 'line-a', 'line-a', 'line-b']);
+      rankOnly('line-a');
+      await h.refresh();
+      rankOnly('line-b');
+      await h.refresh();
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a', 'line-a', 'line-a', 'line-b', 'line-a']);
+      expect(h.store.getTodo(h.job)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  test('a blocked breakdown job whose worker started is not restarted on another line', async () => {
+    const h = breakdownSetup();
+    try {
+      rankOnly('line-a');
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a']);
+      h.store.updateTodo(
+        h.store.getTodo(h.job)!,
+        { state: 'blocked', blockedBy: 'failure', blockedReason: 'The worker failed.' },
+        Date.now()
+      );
+      rankOnly('line-b');
+      await h.refresh();
+      expect(h.starts()).toEqual(['line-a']);
+      expect(h.store.getTodo(h.job)?.state).toBe('blocked');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  test('a breakdown job removed by hand with any reason is queued again for the same revision', async () => {
+    const h = breakdownSetup();
+    try {
+      h.setStart(refuse(['line-a']));
+      rankOnly('line-a');
+      await h.refresh();
+      h.store.updateTodo(
+        h.store.getTodo(h.job)!,
+        {
+          state: 'removed',
+          reason: 'Removed by hand to unblock the plan.',
+          finishedAt: Date.now(),
+        },
+        Date.now()
+      );
+      rankOnly('line-b');
+      await h.refresh();
+      expect(h.starts().at(-1)).toBe('line-b');
+      expect(h.store.getTodo(h.job)?.state).toBe('doing');
     } finally {
       clearModelsCache();
       h.db.close();
