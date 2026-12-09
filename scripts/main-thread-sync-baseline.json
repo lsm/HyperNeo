@@ -877,9 +877,6 @@
   "packages/daemon/src/storage/work-chat-search.ts": {
     "db": 8
   },
-  "packages/daemon/src/storage/work-feed.ts": {
-    "db": 14
-  },
   "packages/daemon/src/storage/work-turn-page.ts": {
     "db": 8
   },
