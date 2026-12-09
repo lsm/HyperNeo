@@ -110,6 +110,11 @@ test('a synchronous file read fails while the async read passes', () => {
   const result = f.run();
   expect(result.output).toContain('packages/daemon/src/io.ts io: 1 > baseline 0');
   expect(result.code).toBe(1);
+  f.put(
+    'packages/daemon/src/io.ts',
+    "import { realpathSync } from 'node:fs';\nrealpathSync.native('x');\n"
+  );
+  expect(f.run().output).toContain('packages/daemon/src/io.ts:2 native');
 });
 
 test('the Space package is checked', () => {
@@ -136,7 +141,20 @@ test('raising the baseline fails even if the source fits the new ceiling', () =>
   f.put('packages/daemon/src/main.ts', `${open}db.prepare('SELECT 1');\ndb.exec('');\n`);
   f.save();
   const result = f.run();
-  expect(result.output).toContain('baseline packages/daemon/src/main.ts db may only decrease');
+  expect(result.output).toContain('baseline db total may only decrease (2 -> 3)');
+  expect(result.code).toBe(1);
+});
+
+test('moving calls into a new file passes after --update; adding one does not', () => {
+  const f = fixture();
+  f.put('packages/daemon/src/main.ts', '');
+  f.put('packages/daemon/src/moved.ts', `${open}db.prepare('SELECT 1');\n`);
+  expect(f.run().code).toBe(1);
+  expect(f.run('HEAD', '--update').code).toBe(0);
+  expect(f.run().code).toBe(0);
+  f.put('packages/daemon/src/moved.ts', `${open}db.prepare('SELECT 1');\ndb.exec('');\n`);
+  const result = f.run('HEAD', '--update');
+  expect(result.output).toContain('db: 3 > baseline 2');
   expect(result.code).toBe(1);
 });
 

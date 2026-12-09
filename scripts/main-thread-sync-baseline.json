@@ -142,6 +142,9 @@
   "packages/daemon/src/lib/drivers/desktop-app-connection.ts": {
     "io": 3
   },
+  "packages/daemon/src/lib/drivers/exclusive-worker-workspace.ts": {
+    "io": 1
+  },
   "packages/daemon/src/lib/drivers/find-executable.ts": {
     "io": 1
   },
@@ -369,7 +372,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/rpc-handlers/family-operations/drivers.ts": {
-    "io": 17
+    "io": 19
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
     "db": 10
@@ -390,7 +393,7 @@
     "io": 27
   },
   "packages/daemon/src/lib/session/session-lifecycle.ts": {
-    "io": 1
+    "io": 2
   },
   "packages/daemon/src/lib/session/space-session-reads.ts": {
     "db": 6

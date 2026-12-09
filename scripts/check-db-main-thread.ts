@@ -81,7 +81,16 @@ function kindOf(decl: ts.Declaration | undefined): Kind | null {
   ) {
     return 'db';
   }
-  if (/\/@types\/node\/(fs|child_process)\.d\.ts$/.test(file) && name.endsWith('Sync')) return 'io';
+  if (/\/@types\/node\/(fs|child_process)\.d\.ts$/.test(file)) {
+    for (let node: ts.Node = decl; node; node = node.parent) {
+      if (
+        (node === decl || ts.isModuleDeclaration(node)) &&
+        /Sync$/.test(ts.getNameOfDeclaration(node as ts.Declaration)?.getText() ?? '')
+      ) {
+        return 'io';
+      }
+    }
+  }
   if (/\/bun-types\//.test(file) && name === 'spawnSync') return 'io';
   if (/lib\.es\d+\.sharedmemory\.d\.ts$/.test(file) && name === 'wait') return 'io';
   return null;
@@ -186,21 +195,27 @@ try {
   for (const kind of kinds) {
     let total = 0;
     let limit = 0;
+    const before = Object.values(previous ?? {}).reduce(
+      (sum, entry) => sum + (entry[kind] ?? 0),
+      0
+    );
     for (const file of files) {
       const now = counts[file]?.[kind] ?? 0;
       const allowed = baseline[file]?.[kind] ?? 0;
       total += now;
       limit += allowed;
-      if (previous && allowed > (previous[file]?.[kind] ?? 0)) {
-        errors.push(`baseline ${file} ${kind} may only decrease`);
-      }
+      if (update) continue;
       if (now > allowed) {
         errors.push(`${file} ${kind}: ${now} > baseline ${allowed}`, ...sites[`${file}:${kind}`]);
-      } else if (now < allowed && !update) {
+      } else if (now < allowed) {
         errors.push(`${file} ${kind}: ${now} < baseline ${allowed}; run with --update`);
       }
     }
     console.log(`${kind}: ${total} direct main-thread calls (baseline ${limit})`);
+    if (previous && limit > before) {
+      errors.push(`baseline ${kind} total may only decrease (${before} -> ${limit})`);
+    }
+    if (update && total > limit) errors.push(`${kind}: ${total} > baseline ${limit}`);
   }
   if (update && errors.length === 0) {
     writeFileSync(

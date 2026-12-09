@@ -17,8 +17,8 @@ and their baseline. The second runs that CLI against disposable Git repositories
 with their own tsconfig: a new SQLite call fails and names `file:line method`;
 executing a prepared statement counts; a non-SQLite `prepare()` does not; a
 `readFileSync` fails while `fs/promises` passes; Space sources count; lifecycle
-files and worker entrypoints are exempt; raising a baseline entry fails; removing
-calls requires `--update`; a missing ref or malformed baseline fails closed.
+files and worker entrypoints are exempt; `realpathSync.native` counts; raising a
+kind's baseline total fails; removing or moving calls requires `--update`; a missing ref or malformed baseline fails closed.
 
 For a full-source proof, add a disposable file beneath `packages/daemon/src`
 that takes a `Database` from `storage/sqlite-compat.ts`, prepares a statement,
@@ -30,8 +30,9 @@ commit the disposable file.
 Calls are classified with the type checker by the declaration they resolve to:
 `node:sqlite`/`bun:sqlite` and the daemon's SQLite wrapper (`db`), and
 `node:fs`/`node:child_process` `*Sync`, `Bun.spawnSync` and `Atomics.wait`
-(`io`). `scripts/main-thread-sync-baseline.json` holds per-file debt and may only
-shrink; run the CLI with `--update` after removing calls. The script's short
+(`io`). `scripts/main-thread-sync-baseline.json` holds per-file debt that must match
+exactly; each kind's total may only shrink against the base. Run the CLI with
+`--update` after removing or moving calls. The script's short
 lifecycle allowlist (schema, DB core, DB lock and the SQLite wrapper) and fixed
 worker entrypoint list are exempt. Calls through `any`, dynamic dispatch, or
 methods of other wrappers are not attributed. Do not claim runtime lag
