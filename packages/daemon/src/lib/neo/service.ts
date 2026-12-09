@@ -518,7 +518,9 @@ export class NeoService {
       children: (parentId) => this.db.listChildSessions(parentId),
       close: async (id) => {
         await this.db.updateSession(id, { status: 'ended' });
-        await this.sessions.interruptInMemorySession(id);
+        void this.sessions
+          .interruptInMemorySession(id)
+          .catch((error) => this.log.warn(`Neo clone ${id} cleanup failed`, error));
       },
       record: async (done) => {
         if (done.told.length || done.consume.length)
