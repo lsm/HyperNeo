@@ -175,6 +175,9 @@ describe('the session door', () => {
     const allowed = new Set([
       'message.send',
       'neo.question.get',
+      'schedule.self.create',
+      'schedule.self.list',
+      'schedule.self.delete',
       'system.build',
       'system.codex.setup',
       'system.restart.reserve',

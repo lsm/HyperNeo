@@ -12,6 +12,8 @@ const commands = {
   hyperneo send <session-id> [--from <your-session-id>] --check pass|fail --steps <id,id,…> [--attempt <id>] <text>
   hyperneo send <session-id> [--from <your-session-id>] --breakdown '<steps JSON>' <text>
                                       Message another session; --from names the sender, --kind marks a milestone report`,
+  wake: `  hyperneo wake in|every <minutes> <note>  Wake this worker session with the note once after, or every, <minutes> (at least 1)
+  hyperneo wake list | wake delete <schedule-id>  List or delete this session's wake`,
   question: `  hyperneo question <question-id>     Read a Neo question and whether the human answered it`,
   build: `  hyperneo build                      Read daemon build and health through the owner-only session socket`,
   open: '  hyperneo open [--print]             Sign in a browser on this machine (owner setup, then a 60 s link), or print the link',
