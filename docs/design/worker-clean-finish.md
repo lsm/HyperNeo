@@ -41,14 +41,19 @@ One pure gate, `requireWorkerFolderClean(plan, folder)` in `lib/neo/todo-complet
 - the patch does not take the todo to `done`, the todo has no worker, or the folder is `clean`, `gone`, `not_git` or `not_owned`: pass;
 - otherwise the patch becomes `state: 'blocked'`, `finishedAt: null`, `blockedBy: 'worktree'` (a new `NeoTodoBlocker`), with `blockedReason` `worktree_dirty: <n> files left: <paths>` or `worktree_unreadable: <error>`.
 
-It runs in one place: `decideTodoState` (`lib/neo/todo-state.ts`), on the final patch, before it picks the next todo to start. Every write of `done` passes there, whether it comes as a `done` judgement or as a `done` patch. `TodoStateFacts` gains the folder status, and a missing one blocks as `worktree_unreadable`, so no path can skip the gate.
+It runs in one place: `decideTodoState` (`lib/neo/todo-state.ts`), on the final patch, before it picks the next todo to start. Every write of `done` passes there (see the list below), whether it comes as a `done` judgement or as a `done` patch. `TodoStateFacts` gains the folder status, and a missing one blocks as `worktree_unreadable`, so no path can skip the gate.
 
 The status read is async, so each path that can write `done` reads it before its database write and passes it in:
 - `neo.todo.edit` and `neo.todo.done`, through the mutation commit (`storage/repositories/neo-todo-mutation-commit.ts`);
 - the runner's `recompute` (`lib/neo/todo-runner.ts`), for a pack's `done` judgement and for the `done` patch from `planNeoTodoCheck`;
 - a plan breakdown worker's report, where `recordBreakdown` (`storage/repositories/neo-matter-repository.ts`) finishes the job through `updateTodo`. A dirty folder does not lose the report: its steps are recorded, and only the job stays blocked by `worktree`.
 
-No other `updateTodo` or `commitState` call writes `done`. `worktree` joins the blockers `decideTodoState` holds (`failure`, `stalled`, `held`, `waiting`, `check`, `environment`), so a worktree-blocked todo stays blocked until the recheck below finishes it, instead of falling back to `doing`.
+That is the whole list. At runtime a todo's state is written only by the private `writeTodo` in `neo-matter-repository.ts` (a new todo starts as `todo`). Its callers are:
+- `updateTodo`, `recompute`, `commitState` and `claimStart`: they write what `decideTodoState` returns, so the gate covers them. Only the three paths above hand them a `done`;
+- `queueBreakdown` and `restartBreakdown`: they write only `todo`;
+- `restoreTodo`: it brings back a removed todo without `decideTodoState`. Today `planNeoTodoEdit` lets that edit also carry `done`, which would skip the gate. A restore always gives the todo new work, so `planNeoTodoEdit` refuses `done` in the same edit (`restore_with_done`), and `restoreTodo` never writes `done`.
+
+`worktree` joins the blockers `decideTodoState` holds (`failure`, `stalled`, `held`, `waiting`, `check`, `environment`), so a worktree-blocked todo stays blocked until the recheck below finishes it, instead of falling back to `doing`.
 
 **Back to the worker.** On a new block the runner sends the reason and file list to the worker with its existing `proceed(todoId, message)`.
 
@@ -70,7 +75,7 @@ The check is serialized so the worker cannot write between the read and the arch
 Why the order is sound without tracking processes the daemon does not own (Codex and Claude Desktop own their workers' processes, and a detached one may sit anywhere):
 - a write needs either a new open, which fails after step 3 because nothing in the checkout is writable, or a writable descriptor or a mapping opened earlier;
 - one still open at step 4 refers to a recorded inode, whatever path opened it, so it is found and refuses the archive. One closed before step 4 wrote before step 5, so the status read sees its file;
-- so nothing can change the checkout between step 5 and the removal below, which never makes the whole tree writable again.
+- so, apart from the limits named below, nothing can change the checkout between step 5 and the removal below, which never makes the whole tree writable again.
 
 This is one new reader next to `folderInUse` (`lib/drivers/work-placement.ts`), which matches by path today. On macOS it reads `lsof -u <uid> -F pfaDi` (every descriptor and mapping with its access, device and inode); on Linux it `stat`s each `/proc/<pid>/fd/*` and `cwd`, reads the access from `/proc/<pid>/fdinfo/*`, and reads the device and inode fields of `/proc/<pid>/maps`. A failed process read refuses, as `folderInUse` does today. Cleanup never unfreezes the checkout in place. `cleanupOwnedWorktree` verifies a frozen linked worktree as it does today: its Git reads and its kept-ref writes touch only the Git admin and common folders, which are outside the work tree and not frozen. Its one removal call, `git worktree remove --force` in the exclusive remove callback, becomes, still under the cleanup lease:
 1. check for holders by recorded device and inode again, this time counting working folders and read-only descriptors too, as cleanup does today; any holder keeps the folder (`in_use`);
@@ -91,6 +96,8 @@ Outside this contract: a process running as another user or as root, one that re
 - it renames, or removes and re-creates, a checkout link to a file that already has an outside name, so the walk counts the same link twice. That outside file can then turn read-only too. The old name normally no longer opens, so the archive refuses and restores the bits; only links moved back and forth in step with the freeze avoid that.
 
 Only the mode is affected: the freeze never changes a file's content.
+
+**Limit: a writable descriptor handed over during the holder check.** Step 4 reads processes one after another, not in one instant. A process that opened a file for writing before the freeze can hand that descriptor to another process, by passing it or by forking, and close its own copy between the two reads. Neither is then reported, and the receiver can still write to that one file after step 5, so a clean folder can be archived and then change. Before it removes anything, cleanup checks for every holder and reads the status again, so it keeps the folder while the descriptor is open or once the change shows; the change is lost only if the same handover also slips past that second check.
 
 An archive done in another app's own UI (Codex, Claude Desktop) never reaches the daemon, so the daemon cannot refuse it. `cleanupOwnedWorktree` keeps that folder as today.
 
@@ -127,6 +134,7 @@ Isolated daemon, synthetic repo and worker, plus a second isolated daemon that o
 - a managed clone: archived clean, then kept frozen by cleanup without a fetch, and its release counts as released, not pending;
 - a todo whose pack check passes in the runner with leftovers in the folder, once as a judgement and once as a `planNeoTodoCheck` patch: `decideTodoState` blocks it by `worktree`;
 - a plan breakdown worker reports its steps with leftovers in its folder: the steps are recorded, the job is blocked by `worktree`, and it becomes `done` once the folder is clean;
+- an edit that restores a removed todo with a new target and also says `done`: it is refused with `restore_with_done` and the todo stays removed; without `done` it is restored as `todo`;
 - an idle, still-open HyperNeo worker and Claude Desktop worker, each with its live agent process in a clean checkout, and a shell sitting in it: the archive succeeds, and none of them can create a file there after the freeze;
 - the human's own `worktreeMode: 'worktree'` session: archive neither refuses nor freezes it;
 - unarchiving a kept, frozen worker restores its write bits before it resumes;
