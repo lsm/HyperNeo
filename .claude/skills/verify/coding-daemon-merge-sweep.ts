@@ -496,6 +496,7 @@ try{
    const [job] = before.filter(({ id }) => id !== 'breakdown-plan');
    assert(job, 'a ready implementation plan must queue breakdown before design merge');
    assert(!job.dependsOn?.length, 'breakdown must be able to start before the plan finishes');
+   if (restartBreakdown) assert.equal(job.id, (evidence.restartBreakdown as { job: string }).job, 'the refused job itself restarts');
    assert.equal(job.state, 'doing', JSON.stringify(job));
    assert.deepEqual(starts.map(({ id }) => id), [job.id]);
    assert.match(starts[0].message, new RegExp(head));

@@ -3068,6 +3068,7 @@ describe('neo plan breakdown', () => {
         { state: 'blocked', blockedBy: 'failure', blockedReason: 'The worker failed.' },
         Date.now()
       );
+      h.db.prepare('UPDATE neo_todo_sessions SET retries = 2 WHERE todo_id = ?').run(h.job);
       rankOnly('line-b');
       await h.refresh();
       expect(h.starts()).toEqual(['line-a']);
