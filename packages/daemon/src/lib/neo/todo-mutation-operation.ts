@@ -25,7 +25,6 @@ import { planDesktopTodoTarget } from './todo-add-operation.ts';
 import { livePlanSteps } from './todo-follow-up.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import {
-  neoTodoDoneUsesOutcomeCheck,
   readNeoTodoCompletion,
   readNeoTodoDraftCheck,
   requireNeoTodoCheckUnmet,
@@ -184,8 +183,7 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
     )
     .pipe(
       (plan: Plan, input: Input) =>
-        plan.patch.state === 'done' &&
-        (input.kind !== 'done' || neoTodoDoneUsesOutcomeCheck(plan.todo))
+        plan.patch.state === 'done' && (input.kind !== 'done' || plan.todo.check)
           ? readNeoTodoCompletion(deps.packs(), plan.todo)
           : null,
       ['outcome', 'input'],
@@ -193,8 +191,7 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
     )
     .pipe(
       (plan: Plan, input: Input, completion: NeoTodoCheckResult | null) => {
-        if (input.kind !== 'done' || !neoTodoDoneUsesOutcomeCheck(plan.todo))
-          return { value: plan };
+        if (input.kind !== 'done' || !plan.todo.check) return { value: plan };
         const checked = requireNeoTodoMayFinish(plan, completion);
         if ('reason' in checked) return checked;
         const reason = checked.value.patch.blockedReason;

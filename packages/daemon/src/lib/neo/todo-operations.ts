@@ -1147,12 +1147,11 @@ export function createNeoTodoOperations(
         if (!until) return { value: request };
         const wait = packs().find((pack) => pack.id === until.pack)?.todos?.wait;
         const observed = await wait?.read(until, todoId);
+        if (!observed) throw new Error('Could not verify the wait condition. Retry the read.');
         if (observed === 'pending') return { value: request };
-        if (observed?.merged)
+        if (observed.merged)
           return fail(`wait_already_met: the condition on ${observed.url} has already ended.`);
-        return fail(
-          `wait_unavailable: ${observed ? `${observed.url} ${observed.reason}` : 'the wait condition could not be verified'}.`
-        );
+        return fail(`wait_unavailable: ${observed.url} ${observed.reason}.`);
       },
       'outcome',
       'result:outcome'

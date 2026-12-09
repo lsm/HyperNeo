@@ -9,10 +9,6 @@ export function sameNeoTodoCheck(expected: NeoTodo, current: NeoTodo | null): bo
   return !!current && JSON.stringify(expected.check) === JSON.stringify(current.check);
 }
 
-export function neoTodoDoneUsesOutcomeCheck(todo: NeoTodo): boolean {
-  return !!todo.check || (!todo.plan && typeof todo.named?.requestFrom !== 'string');
-}
-
 export async function readNeoTodoCompletion(
   packs: readonly NeoPack[],
   todo: NeoTodo
