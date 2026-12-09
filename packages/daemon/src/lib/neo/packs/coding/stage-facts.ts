@@ -210,6 +210,9 @@ export const codingReviewerPolicy = (superpipe({})('coding.reviewer-provenance')
 
 export const codingHasAuthorLine = (body: string) => !!parseAuthor(body);
 
+export const codingCrossModelReason = (body: string) =>
+  parseAuthor(body) ? 'cross_model_review_required' : 'author_provenance_required';
+
 export const codingCrossModelFindings = (head: string, facts: readonly CodingStageFact[]) =>
   facts.flatMap((fact) =>
     fact.stage === 'review' && fact.verdict === 'fail' && fact.head === head ? fact.evidence : []
@@ -220,7 +223,6 @@ export const codingCrossModelReviewed = (
   head: string,
   facts: readonly CodingStageFact[]
 ) =>
-  !parseAuthor(body) ||
   facts.some(
     (fact) =>
       fact.stage === 'review' &&
