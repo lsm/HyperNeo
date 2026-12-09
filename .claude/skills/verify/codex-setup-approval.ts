@@ -44,6 +44,7 @@ sockets.on('connection', (socket) => socket.on('message', (bytes) => {
   if (id === undefined) return;
   let result: unknown = {};
   if (method === 'thread/loaded/list') result = { data: ['fixture'], nextCursor: null };
+  if (method === 'thread/turns/list') result = { data: [{ id: 'running', status: 'inProgress' }] };
   if (method === 'thread/read') {
     if (active) busyReads++;
     result = { thread: { status: { type: active ? 'active' : 'idle' } } };

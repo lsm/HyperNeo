@@ -73,7 +73,11 @@ import { neoMatterInputReads } from '../../../storage/repositories/neo-matter-in
 import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
 import { Logger } from '../../logger.ts';
 import { WorkDeliveryInputRepository } from '../../../storage/repositories/work-delivery-input-repository.ts';
-import { retargetDeliveryInput } from '../../../storage/repositories/work-turn-todo-worker.ts';
+import {
+  dropQueuedDeliveries,
+  readQueuedDeliveries,
+  retargetDeliveryInput,
+} from '../../../storage/repositories/work-turn-todo-worker.ts';
 import { readDriverOutcome } from '../../neo/driver-work.ts';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { codexStatePath } from '../../../storage/codex-desktop-read.ts';
@@ -131,6 +135,7 @@ import { startCodexDesktopTurn } from '../../drivers/codex-desktop-handoff.ts';
 import {
   createCodexDesktopAdapter,
   readCodexThread,
+  type CodexDesktopAdapterDeps,
   type CodexSnapshot,
 } from '../../drivers/codex-desktop-adapter.ts';
 import {
@@ -645,7 +650,8 @@ function codexDesktopAdapters(
   admitWork: FamilyOperationContext['deps']['admitCodexWork'],
   recoverAppServer: () => Promise<boolean>,
   syncSessions: () => void,
-  startLiveRequests: () => CodexLiveRequests
+  startLiveRequests: () => CodexLiveRequests,
+  queuedInputs: CodexDesktopAdapterDeps['queuedInputs']
 ): WorkAdapter[] {
   const codexHome = codexWorkerHome();
   const statePath = codexStatePath(homedir());
@@ -682,6 +688,7 @@ function codexDesktopAdapters(
       gitCheckout: readGitCheckout,
       newId: () => crypto.randomUUID(),
       searchChats: (text) => searchChats(text, ['codex']),
+      queuedInputs,
     }),
   ];
 }
@@ -814,7 +821,23 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       context.deps.admitCodexWork,
       recoverCodexAppServer,
       () => syncSessions('codex-desktop'),
-      () => (codexLive = startCodexLiveRequests(recoverCodexAppServer))
+      () => (codexLive = startCodexLiveRequests(recoverCodexAppServer)),
+      {
+        owned: async (id, clientMessageIds) =>
+          new Set(
+            await gatewayFor(db()).run(readQueuedDeliveries, {
+              ref: { adapter: 'codex-desktop', id },
+              clientMessageIds,
+            })
+          ),
+        drop: (id, clientMessageId, detail) =>
+          gatewayFor(db()).run(dropQueuedDeliveries, {
+            ref: { adapter: 'codex-desktop', id },
+            clientMessageIds: [clientMessageId],
+            detail,
+            now: Date.now(),
+          }),
+      }
     ).map(gate);
   const copilotDesktopPath = copilotDesktopStatePath(homedir());
   const copilotLauncher = desktopAppLauncher(COPILOT_CLIENT.app.path);

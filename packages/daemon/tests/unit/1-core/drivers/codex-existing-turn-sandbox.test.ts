@@ -39,6 +39,8 @@ describe('existing Codex queued turn sandbox preference', () => {
             return { data: [{ id: 'hyperneo-worker', allowed: true }] };
           if (method === 'thread/settings/update' && refuseSettings)
             throw new Error('policy refresh refused');
+          if (method === 'thread/turns/list')
+            return { data: [{ id: 'turn-1', status: 'inProgress' }] };
           if (method === 'thread/queue/add') return { queuedSubmission: { id: 'queued-next' } };
           return {};
         },
@@ -73,6 +75,7 @@ describe('existing Codex queued turn sandbox preference', () => {
           'thread/loaded/list',
           ...(!loaded ? ['thread/resume'] : []),
           'thread/settings/update',
+          'thread/turns/list',
           'thread/queue/add',
         ]);
         if (!loaded)
@@ -100,6 +103,7 @@ describe('existing Codex queued turn sandbox preference', () => {
       expect(f.calls.map((call) => call.method)).toEqual([
         'thread/loaded/list',
         'thread/resume',
+        'thread/turns/list',
         'thread/queue/add',
       ]);
       expect(f.calls.find((call) => call.method === 'thread/resume')?.params).toEqual({

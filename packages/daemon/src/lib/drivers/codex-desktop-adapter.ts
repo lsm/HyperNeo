@@ -188,6 +188,10 @@ export interface CodexDesktopAdapterDeps {
   newId: () => string;
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
   liveRequests?: Pick<CodexLiveRequests, 'facts' | 'reconcile'>;
+  queuedInputs?: {
+    owned(threadId: string, clientMessageIds: readonly string[]): Promise<ReadonlySet<string>>;
+    drop(threadId: string, clientMessageId: string, detail: string): Promise<void>;
+  };
 }
 
 export interface CodexThreadDetail {
@@ -1171,6 +1175,93 @@ export function admitCodexServerApprovals(
     : null;
 }
 
+const CODEX_OTHERS_HELD =
+  'The Codex thread is stopped with held messages HyperNeo has no receipt for, such as ones typed by the human. Starting a turn would run them too, so nothing was sent. Send or clear them in Codex first.';
+const CODEX_STOPPED_BEFORE_RUN =
+  'The Codex turn was stopped before this message ran, and a later message took its place. Send it again if it is still needed.';
+
+async function readCodexQueue(server: CodexAppServer, threadId: string) {
+  const items: { id: string; clientUserMessageId: string }[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = z
+      .object({
+        data: z.array(z.object({ id: z.string(), clientUserMessageId: z.string() })),
+        nextCursor: z.string().nullish(),
+      })
+      .parse(await server.call('thread/queue/list', { threadId, cursor }));
+    items.push(...page.data);
+    cursor = page.nextCursor ?? null;
+  } while (cursor);
+  return items;
+}
+
+async function deleteCodexQueued(
+  server: CodexAppServer,
+  threadId: string,
+  queuedSubmissionId: string
+): Promise<boolean> {
+  return z
+    .object({ deleted: z.boolean() })
+    .parse(await server.call('thread/queue/delete', { threadId, queuedSubmissionId })).deleted;
+}
+
+async function clearStoppedCodexQueue(
+  server: CodexAppServer,
+  threadId: string,
+  deps: CodexDesktopAdapterDeps
+): Promise<Gate<boolean>> {
+  const turn = admitCodexSteerTurn(await server.call('thread/turns/list', { threadId, limit: 1 }));
+  if ('value' in turn) return { value: false };
+  const held = await readCodexQueue(server, threadId);
+  const ids = held.map((item) => item.clientUserMessageId);
+  const owned = ids.length ? await deps.queuedInputs?.owned(threadId, ids) : undefined;
+  if (ids.some((id) => !owned?.has(id)))
+    return { reason: reject('not_delivered', CODEX_OTHERS_HELD, true) };
+  for (const item of held)
+    if (await deleteCodexQueued(server, threadId, item.id))
+      await deps.queuedInputs?.drop(threadId, item.clientUserMessageId, CODEX_STOPPED_BEFORE_RUN);
+  return { value: true };
+}
+
+async function startCodexQueued(
+  server: CodexAppServer,
+  threadId: string,
+  queuedSubmissionId: string,
+  clientMessageId: string
+): Promise<Result<WorkDelivery>> {
+  try {
+    const { turn } = z
+      .object({ turn: z.object({ id: z.string().min(1) }) })
+      .parse(await server.call('thread/queue/start', { threadId, queuedSubmissionId }));
+    return { ok: true, value: { delivered: true, startedTurnId: turn.id, clientMessageId } };
+  } catch (error) {
+    const deleted = await deleteCodexQueued(server, threadId, queuedSubmissionId).catch(() => null);
+    if (deleted === false)
+      return { ok: true, value: { delivered: false, queuedSubmissionId, clientMessageId } };
+    return {
+      ...reject(
+        'not_delivered',
+        `thread/queue/start: ${String(error)}`,
+        deleted ? true : undefined
+      ),
+      clientMessageId,
+    };
+  }
+}
+
+const codexQueueSends = new Map<string, Promise<unknown>>();
+
+async function inCodexQueueOrder<T>(threadId: string, send: () => Promise<T>): Promise<T> {
+  const sent = (codexQueueSends.get(threadId) ?? Promise.resolve()).then(send, send);
+  codexQueueSends.set(threadId, sent);
+  try {
+    return await sent;
+  } finally {
+    if (codexQueueSends.get(threadId) === sent) codexQueueSends.delete(threadId);
+  }
+}
+
 async function queueOnCodexServer(
   detail: CodexThreadDetail,
   message: string,
@@ -1179,7 +1270,7 @@ async function queueOnCodexServer(
 ): Promise<Result<WorkDelivery>> {
   const refused = admitCodexServerApprovals(await recorded(), detail.thread.id);
   if (refused) return refused;
-  return withCodexMessageServer<WorkDelivery>(deps, async (server) => {
+  const send = async (server: CodexAppServer): Promise<Result<WorkDelivery>> => {
     let step = 'thread/loaded/list';
     const access = await readAccess();
     try {
@@ -1218,6 +1309,15 @@ async function queueOnCodexServer(
     } catch (error) {
       return admitCodexQueuePreparation(error, detail.thread.id, step);
     }
+    let stopped: Gate<boolean>;
+    try {
+      stopped = await clearStoppedCodexQueue(server, detail.thread.id, deps);
+    } catch (error) {
+      return planCodexQueueAddFailure(error, detail.thread.id, '') === 'cli'
+        ? queueCodexCliMessage(detail, message, deps)
+        : admitCodexQueuePreparation(error, detail.thread.id, 'thread/queue/list');
+    }
+    if ('reason' in stopped) return stopped.reason;
     const clientUserMessageId = deps.newId();
     let added: unknown;
     try {
@@ -1232,6 +1332,8 @@ async function queueOnCodexServer(
     }
     const submission = readCodexQueuedSubmission(added, clientUserMessageId);
     if ('reason' in submission) return submission.reason;
+    if (stopped.value)
+      return startCodexQueued(server, detail.thread.id, submission.value, clientUserMessageId);
     return {
       ok: true,
       value: {
@@ -1240,7 +1342,8 @@ async function queueOnCodexServer(
         clientMessageId: clientUserMessageId,
       },
     };
-  });
+  };
+  return inCodexQueueOrder(detail.thread.id, () => withCodexMessageServer(deps, send));
 }
 
 async function finishCodexQueue(

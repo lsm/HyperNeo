@@ -827,6 +827,8 @@ describe('withCodexDesktopIpc', () => {
               });
               return {};
             }
+            if (method === 'thread/turns/list')
+              return { data: [{ id: 'turn-1', status: 'inProgress' }] };
             if (method === 'thread/queue/add') {
               const text = (params.input as { text: string }[])[0].text;
               appendFileSync(
@@ -926,7 +928,12 @@ describe('withCodexDesktopIpc', () => {
           },
         },
       });
-      expect(calls).toEqual(['thread/loaded/list', 'thread/settings/update', 'thread/queue/add']);
+      expect(calls).toEqual([
+        'thread/loaded/list',
+        'thread/settings/update',
+        'thread/turns/list',
+        'thread/queue/add',
+      ]);
       expect(f.seen).toEqual([]);
       expect(launches).toEqual([]);
     });
@@ -977,7 +984,12 @@ describe('withCodexDesktopIpc', () => {
             },
           },
         });
-        expect(calls).toEqual(['thread/loaded/list', 'thread/settings/update', 'thread/queue/add']);
+        expect(calls).toEqual([
+          'thread/loaded/list',
+          'thread/settings/update',
+          'thread/turns/list',
+          'thread/queue/add',
+        ]);
         expect(f.seen).toEqual([]);
         expect(launches).toEqual([]);
       }
@@ -1151,6 +1163,8 @@ describe('withCodexDesktopIpc', () => {
                 });
                 return {};
               }
+              if (method === 'thread/turns/list')
+                return { data: [{ id: 'turn-1', status: 'inProgress' }] };
               if (method === 'thread/queue/add')
                 return { queuedSubmission: { id: 'native-queue' } };
               throw new Error(`Unexpected app-server call ${method}`);
@@ -1211,6 +1225,7 @@ describe('withCodexDesktopIpc', () => {
           expect(calls).toEqual([
             'thread/loaded/list',
             'thread/settings/update',
+            'thread/turns/list',
             'thread/queue/add',
           ]);
         }

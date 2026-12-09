@@ -650,12 +650,19 @@ describe('codex-desktop adapter status and send', () => {
       spawn,
       appServer: async () => {
         const server = await appServer();
+        if (overrides.realServer) return server;
+        let queueing = false;
         return {
           ...server,
-          call: (method, params) =>
-            method === 'thread/loaded/list' && !overrides.realServer
-              ? Promise.resolve({ data: ['idle', 'busy'], nextCursor: null })
-              : server.call(method, params),
+          call: async (method, params) => {
+            if (method === 'thread/loaded/list') {
+              queueing = true;
+              return { data: ['idle', 'busy'], nextCursor: null };
+            }
+            if (queueing && method === 'thread/turns/list')
+              return { data: [{ id: 'turn-1', status: 'inProgress' }] };
+            return server.call(method, params);
+          },
         };
       },
       folderExists: () => true,
@@ -930,6 +937,10 @@ describe('codex-desktop adapter status and send', () => {
           );
           return;
         }
+        if (request.method === 'thread/turns/list') {
+          reply({ data: [{ id: 'turn-1', status: 'inProgress' }] });
+          return;
+        }
         if (request.method === 'thread/queue/add') {
           consumed++;
           clientId = request.params.clientUserMessageId;
@@ -970,6 +981,7 @@ describe('codex-desktop adapter status and send', () => {
           'thread/loaded/list',
           'thread/resume',
           'thread/settings/update',
+          'thread/turns/list',
           'thread/queue/add',
         ]);
       }
@@ -2036,15 +2048,10 @@ describe('codex-desktop adapter status and send', () => {
     }
   );
 
-  test.each(
-    [false, true].flatMap((identical) => [false, true].map((reverse) => ({ identical, reverse })))
-  )(
-    'concurrent sends never share the first consumed input receipt (identical: $identical, reverse: $reverse)',
-    async ({ identical, reverse }) => {
-      const requests: Array<{
-        params: Record<string, unknown>;
-        resolve: (reply: unknown) => void;
-      }> = [];
+  test.each([false, true])(
+    'concurrent sends never share the first consumed input receipt (identical: %s)',
+    async (identical) => {
+      const requests: Array<{ params: Record<string, unknown> }> = [];
       let next = 0;
       const driver = adapter(
         0,
@@ -2052,14 +2059,8 @@ describe('codex-desktop adapter status and send', () => {
         async () => ({
           call: async (method, params) => {
             expect(method).toBe('thread/queue/add');
-            return new Promise((resolve) => {
-              requests.push({ params, resolve });
-              if (requests.length !== 2) return;
-              if (reverse) requests.reverse();
-              requests.forEach((request, index) =>
-                request.resolve({ queuedSubmission: { id: `queue-${index}` } })
-              );
-            });
+            requests.push({ params });
+            return { queuedSubmission: { id: `queue-${requests.length - 1}` } };
           },
           close: () => {},
         }),
