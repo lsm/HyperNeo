@@ -111,6 +111,9 @@ const OpenResult = z.union([
   }),
 ]);
 
+const refuseProposal = (reason: string): Rejection => ({ ok: false, reason });
+const desktopAppRefusal = refuseProposal('desktop_apps_need_new_card: a new card is required.');
+
 const proposalReceipt = (questionId: string): ProposalReceipt => ({
   ok: true,
   proposal: { questionId },
@@ -391,12 +394,7 @@ export function createNeoMatterRecordOperations(
             ok: false,
             reason: `source_plan_fixed: this ask's source plan is ${current.sourcePlan ?? 'null'}. Pass that value again.`,
           };
-        if (current && !input.replaces && input.desktopApps)
-          return {
-            ok: false,
-            reason:
-              'desktop_apps_need_new_card: this ask already has its card. Propose a new ask that lists the app.',
-          };
+        if (current && !input.replaces && input.desktopApps) return desktopAppRefusal;
         const desktop = input.desktopApps
           ? await resolveDesktopApps(input.desktopApps, controls.desktopAppName)
           : null;
@@ -427,37 +425,34 @@ export function createNeoMatterRecordOperations(
             const allPending = store.matterProposals.listPendingMatterProposals(sessionId);
             const replaced = input.replaces ? store.getQuestion(input.replaces) : null;
             if (input.replaces) {
-              if (!replaced)
-                return { ok: false, reason: `not_found: no question ${input.replaces}.` };
+              if (!replaced) return refuseProposal(`not_found: no question ${input.replaces}.`);
               if (replaced.sessionId !== sessionId)
-                return {
-                  ok: false,
-                  reason: 'other_session: this card belongs to another session.',
-                };
+                return refuseProposal('other_session: this card belongs to another session.');
               if (replaced.state !== 'open')
-                return {
-                  ok: false,
-                  reason: `question_closed: this question is ${replaced.state}.`,
-                };
+                return refuseProposal(`question_closed: this question is ${replaced.state}.`);
               if (!allPending.some(({ questionId }) => questionId === replaced.id))
-                return {
-                  ok: false,
-                  reason: 'human_decision_required: replace only an open proposal card.',
-                };
+                return refuseProposal(
+                  'human_decision_required: replace only an open proposal card.'
+                );
             }
             const existing = store.findMatter(sessionId, origin, input.title, goalId);
+            if (existing && desktop) return desktopAppRefusal;
             if (existing) return { ok: true, ask: existing, todos: family(existing) };
             const pending = allPending.filter(({ questionId }) => questionId !== replaced?.id);
             const same = pending.find(
               (item) => item.title === input.title && item.goalId === goalId
             );
-            if (same)
-              return same.sourcePlan === input.sourcePlan
-                ? proposalReceipt(same.questionId)
-                : {
-                    ok: false,
-                    reason: `source_plan_fixed: this proposal's source plan is ${same.sourcePlan ?? 'null'}. Pass that value again or replace its card.`,
-                  };
+            if (same && same.sourcePlan !== input.sourcePlan)
+              return refuseProposal(`source_plan_fixed: retry with ${same.sourcePlan ?? 'null'}.`);
+            if (same && desktop) {
+              const ids = (apps: typeof desktop.value = []) =>
+                apps
+                  .map(({ bundleId }) => bundleId)
+                  .sort()
+                  .join();
+              if (ids(desktop.value) !== ids(same.desktopApps)) return desktopAppRefusal;
+            }
+            if (same) return proposalReceipt(same.questionId);
             const taken = neoMatterKeyRefusal(
               { ...input, projectId },
               [
