@@ -18,7 +18,7 @@ import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-to
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import type { NeoPack } from './pack-contract.ts';
 import { neoTodoHeldBy } from './daemon-cards.ts';
-import { neoQuestionCodes } from './answered-cards.ts';
+import { neoSystemCardCodes } from './system-cards.ts';
 import {
   NeoStatusCodesSchema,
   neoStatusLine,
@@ -286,7 +286,7 @@ export function projectNeoMatterEntries(
           return {
             ...question,
             optionLabels: neoOptionLabels(question.options),
-            ...neoQuestionCodes(question, allTodos),
+            ...neoSystemCardCodes(question, allTodos),
           };
         return question;
       }),

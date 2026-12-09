@@ -1,9 +1,8 @@
 import type { NeoAnsweredCard } from '@hyperneo/shared/types/neo-answered-card';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { z } from 'zod';
-import { neoDaemonCardCodes } from './daemon-cards.ts';
 import { NeoStatusCodesSchema } from './status-codes.ts';
-import { neoDesignScopeCodes } from './plan-design-scope.ts';
+import { neoSystemCardCodes } from './system-cards.ts';
 
 const RECORD_BYTES = 1024;
 export const NEO_ANSWERED_CARDS_LIMIT = 30;
@@ -70,16 +69,6 @@ export function fitNeoAnsweredCard(card: NeoAnsweredCard): NeoAnsweredCard {
   return record;
 }
 
-export function neoQuestionCodes(
-  question: Pick<NeoQuestion, 'cause' | 'text' | 'todos' | 'options' | 'todoId'>,
-  todos: readonly NeoTodo[]
-) {
-  return {
-    ...neoDaemonCardCodes(question, todos),
-    ...neoDesignScopeCodes(question, todos),
-  };
-}
-
 type AnsweredQuestion = Pick<
   Extract<NeoQuestion, { askId: string }>,
   | 'id'
@@ -101,7 +90,7 @@ export function previewNeoAnsweredCard(
 ): NeoAnsweredCard {
   const { id, askId, text, yesLabel, noLabel, kind, answeredBy, answeredAt, options } = question;
   const answers = question.answer === null ? [] : [question.answer].flat();
-  const { textCodes, optionCodes } = kind === 'choice' ? neoQuestionCodes(question, todos) : {};
+  const { textCodes, optionCodes } = kind === 'choice' ? neoSystemCardCodes(question, todos) : {};
   const picked = answers.slice(0, 5).map((answer) => {
     const index = kind === 'choice' ? (options?.indexOf(answer) ?? -1) : -1;
     const code = optionCodes?.[index];

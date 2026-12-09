@@ -8,6 +8,7 @@ import {
   neoPlanSubject,
   planNeoSignoffCard,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 
 const step: NeoTodo = {
   id: 'step',
@@ -185,8 +186,26 @@ describe('planNeoSignoffCard', () => {
       retireWhen: policy.retireWhen,
       subject: { ...subject, attempt: attempt.id },
     });
-    expect(draft?.text).toContain('Sign to merge the design.');
-    expect(draft?.text).toContain(step.title);
+    expect(draft?.text).toBe(
+      `Sign to merge the design. The steps start after it merges.\n- ${step.title}`
+    );
+    const shown = {
+      cause: NEO_PLAN_SIGNOFF,
+      todoId: plan.id,
+      todos: [step.id],
+      text: draft?.text ?? '',
+      options: ['Sign'],
+    };
+    expect(neoSystemCardCodes(shown, [plan, step] as NeoTodo[])).toEqual({
+      textCodes: [{ code: 'question.planSignoff', params: { steps: `\n- ${step.title}` } }],
+      optionCodes: [{ code: 'question.planSign', params: {} }],
+    });
+    expect(neoSystemCardCodes({ ...shown, text: 'Sign this?' }, [plan, step] as NeoTodo[])).toEqual(
+      { optionCodes: [{ code: 'question.planSign', params: {} }] }
+    );
+    expect(planNeoSignoffCard(unsigned, policy, true)?.text).toMatch(
+      /^Sign, then merge the design pull request\./
+    );
     expect(draft?.document).toContain(
       '## Build expiry\n\nPreserve keys\n\nDone when Keys expire\n\nCheck none\n\nAfter Design expiry'
     );
