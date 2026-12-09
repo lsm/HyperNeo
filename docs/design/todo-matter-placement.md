@@ -19,13 +19,13 @@ is its own card, matters stay flat, and the names stay.
 
 ## Authority: what the human agreed to
 
-A step may open a follow-up matter without a card only when the human agreed to its matter's
-work. `requireAcceptedAsk` (`lib/neo/proposal.ts`) is not that proof: it only refuses known
+Neo may add work without a card, by joining a matter or opening one, only where the human
+agreed to the work. `requireAcceptedAsk` (`lib/neo/proposal.ts`) is not that proof: it only refuses known
 pending cases. A session relay opens a tracked matter before its question is answered
 (`lib/neo/service.ts`), and the gate then passes any button answer to that question, a
 decline included.
 
-So a matter **authorizes** only when it is owned by the caller's session, is not dropped,
+So a matter is **agreed** only when it is owned by the caller's session, is not dropped,
 still passes `requireAcceptedAsk`, and one of these is recorded:
 
 - its origin message is a consumed human input in Neo's session (`receivedNeoHumanInput`,
@@ -33,12 +33,14 @@ still passes `requireAcceptedAsk`, and one of these is recorded:
 - a proposal for it was answered yes by button: the attached proposal card from before the
   upgrade (`proposalQuestionId`), or the `neo_matter_proposals` row whose `matter_id` is this
   matter;
-- it belongs to a goal (`goal_id`);
 - placement opened it (`origin_message_id` `todo:<id>`, which only placement writes, and only
-  from an authorizing step).
+  from a step of an agreed matter).
 
-Everything else gives no authority, such as relay-tracked matters whatever the answer and
-session-request matters. Standalone proposals make the second
+Everything else is not agreed, such as relay-tracked matters whatever the answer,
+session-request matters, and a link to a goal: Neo can create a goal and link a matter to it
+itself (`goal.session.create`, `lib/goals/session-goal-operations.ts`). Goal steps keep their
+own path through the goal sink. The one rule serves both uses: a join needs its destination
+matter agreed, and opening needs every prerequisite's matter agreed. Standalone proposals make the second
 case the only way Neo's own ideas become a matter, so no chain walk is needed. Dropping a
 matter later does not take back a follow-up matter already opened; the human drops that one
 too.
@@ -101,11 +103,12 @@ Rows apply in order; the first match wins.
 | no `askId`, all live prerequisites in one matter and at least one     | join that matter                                                |
 | no `askId`, live prerequisites in more than one matter                | refuse `after_spans_matters`                                    |
 | no `askId`, none live, prerequisites in more than one project         | refuse `after_spans_projects`                                   |
-| no `askId`, none live, every prerequisite ran and authorizes         | open, or join by the origin key below                           |
+| no `askId`, none live, every prerequisite ran, its matter agreed      | open, or join by the origin key below                           |
 | no `askId`, none live, otherwise                                      | refuse `not_authorized`                                         |
 | the result is open and the draft has `desktopApps`                    | refuse `proposal_required`: desktop apps need a card            |
 
-A join is then checked by every refusal that runs today, in today's order
+Every join, from any row or by the origin or matter key below, needs its matter agreed;
+otherwise it refuses `not_authorized`. A join is then checked by every refusal that runs today, in today's order
 (`source_plan_fixed`, `requireNeoTodoAddAsk`, `requireAcceptedAsk`, desktop scope, pack draft
 checks). So placement only picks a matter or refuses; it never admits what the same call with
 that `askId` would refuse today.
@@ -160,7 +163,9 @@ Each is off fresh `dev` and runs `bun run system-map impact --diff`.
 1. **Build:** `planNeoTodoPlacement`, its facts type and the origin lookup read, with a table
    test row per row above plus: add, claim, add on one matter; a step finished two days ago;
    the 24-hour boundary; a dropped matter; a legacy matter with an unanswered proposal; a
-   relay-tracked matter whose question was accepted and one where it was declined; a
+   relay-tracked matter whose question was accepted and one where it was declined, both for
+   opening and for joining while its tracked step is live; a matter linked to a goal Neo
+   created, with no other agreement; a
    research todo with and without a successor; a done implementation plan with no step,
    three days later; two followers listing the same steps in
    different orders. Nothing calls it.
@@ -191,6 +196,9 @@ Each is off fresh `dev` and runs `bun run system-map impact --diff`.
 - A prerequisite in a dropped matter, in a legacy matter with an unanswered proposal, in a
   matter holding a session-request reply, or in a relay-tracked matter whose question was
   declined (or accepted) by button: refused `not_authorized`.
+- While the tracked step of a relay-tracked matter is live, a todo naming it in `after`, or
+  passing that matter's `askId`, is refused `not_authorized`; so is a todo whose only agreement
+  would be a goal link.
 - A follower of an approved docs step that is unrelated work still opens a matter: scope is
   not checked. It shows as its own card, and "Drop this matter" stops it.
 - A step with a target that never started cannot open a matter; a done step with no target
