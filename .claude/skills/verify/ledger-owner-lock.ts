@@ -6,6 +6,10 @@ import {
   runMigrations,
 } from '../../../packages/daemon/src/storage/schema/index.ts';
 import { createCodingPackTables } from '../../../packages/daemon/src/lib/neo/packs/coding/schema/coding-tables.ts';
+import {
+  bindGateway,
+  DbGateway,
+} from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
 
 const PRS = 1150;
@@ -16,7 +20,7 @@ const MENTIONING_TURNS = 5_000;
 const DELIVERIES = 30_000;
 const TODOS = 9_000;
 const BOUND_TODOS = 1_200;
-const LOCK_BUDGET_MS = 250;
+const WAIT_BUDGET_MS = 250;
 
 const run = process.argv.at(-1)!;
 const path = join(run, 'ledger.db');
@@ -85,19 +89,34 @@ db.transaction(() => {
   }
 })();
 
+const gateway = new DbGateway(path, null);
+bindGateway(db, gateway);
+db.exec('PRAGMA busy_timeout = 60000');
 const ledger = new CodingPrLedgerRepository(db);
+await ledger.readHealth('example/repo');
+let longestWriteWaitMs = 0;
+const otherWriter = setInterval(() => {
+  const asked = performance.now();
+  db.exec('BEGIN IMMEDIATE; COMMIT');
+  longestWriteWaitMs = Math.max(longestWriteWaitMs, Math.round(performance.now() - asked));
+}, 5);
 const started = performance.now();
-db.transaction(() => ledger.assignOwners(), 'immediate')();
-const lockMs = Math.round(performance.now() - started);
+const facts = await ledger.readOwnerFacts();
+const readMs = Math.round(performance.now() - started);
+const saving = performance.now();
+await ledger.write('assignOwners', facts);
+const saveMs = Math.round(performance.now() - saving);
+clearInterval(otherWriter);
 const owned = db
   .prepare('SELECT count(*) AS n FROM pack_coding_pr_ledger WHERE owner IS NOT NULL')
   .get() as { n: number };
-const evidence = { prs: PRS, turns: TURNS, deliveries: DELIVERIES, owned: owned.n, lockMs };
+const evidence = { prs: PRS, turns: TURNS, deliveries: DELIVERIES, owned: owned.n, readMs, saveMs, longestWriteWaitMs };
 mkdirSync(join(run, 'evidence'), { recursive: true });
 writeFileSync(join(run, 'evidence', 'ledger-owner-lock.json'), JSON.stringify(evidence, null, 2));
 console.log(JSON.stringify(evidence));
+await gateway.close();
 db.close();
 if (owned.n !== PRS) throw new Error(`FAIL: ${owned.n} of ${PRS} pull requests got an owner`);
-if (lockMs > LOCK_BUDGET_MS)
-  throw new Error(`FAIL: the write lock was held for ${lockMs} ms, budget ${LOCK_BUDGET_MS} ms`);
-console.log('PASS: every pull request got its owner within the write lock budget');
+if (longestWriteWaitMs > WAIT_BUDGET_MS)
+  throw new Error(`FAIL: another write waited ${longestWriteWaitMs} ms, budget ${WAIT_BUDGET_MS} ms`);
+console.log('PASS: every pull request got its owner while other writes kept going');

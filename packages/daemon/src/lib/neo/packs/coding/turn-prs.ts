@@ -19,8 +19,6 @@ import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import type { NeoWorkPrReader } from './work-prs.ts';
 import {
-  planCodingTurnProducer,
-  type CodingTurnProducer,
   type CodingTurn,
   type CodingTurnBind,
   type CodingTurnMentions,
@@ -44,15 +42,14 @@ type AttachmentCandidate = {
   startedAt: number | null;
 };
 
+type AttachablePr = { url: string; createdAt: number | null; producer: WorkRef };
+
 function planCodingPrAttachment(
-  pr: { url: string; createdAt?: number },
-  producer: CodingTurnProducer,
+  pr: AttachablePr,
   candidates: readonly AttachmentCandidate[],
   named: ReadonlySet<string>
-): string | null {
-  if (producer.state !== 'placed' || named.has(pr.url)) return null;
-  if (!producer.turns.some((turn) => turn.finalUrls.some((url) => codingPrKey(url) === pr.url)))
-    return null;
+): AttachmentCandidate | null {
+  if (named.has(pr.url)) return null;
   const parsed = parsePrUrl(pr.url)!;
   const repository = neoRepositoryIdentity(`${parsed.host}/${parsed.owner}/${parsed.repo}`);
   const eligible = candidates.filter((candidate) => {
@@ -61,14 +58,14 @@ function planCodingPrAttachment(
         ? `github.com/${candidate.repo}`
         : candidate.repo;
     return (
-      codingTurnSessionKey(candidate.ref) === codingTurnSessionKey(producer.session) &&
+      codingTurnSessionKey(candidate.ref) === codingTurnSessionKey(pr.producer) &&
       neoRepositoryIdentity(repo ?? undefined) === repository
     );
   });
   return eligible.length === 1 &&
     eligible[0].startedAt !== null &&
     eligible[0].startedAt <= (pr.createdAt ?? 0)
-    ? eligible[0].id
+    ? eligible[0]
     : null;
 }
 
@@ -150,10 +147,8 @@ export class CodingTurnPrRepository {
     };
   }
 
-  attachUnclaimed(
-    rows: readonly { repo: string; number: number; createdAt: number | null }[],
-    mentions: CodingTurnMentions
-  ): void {
+  attachUnclaimed(prs: readonly AttachablePr[]): Map<string, WorkRef> {
+    const attached = new Map<string, WorkRef>();
     const store = new NeoMatterRepository(
       this.db,
       () => {
@@ -190,27 +185,13 @@ export class CodingTurnPrRepository {
       WHERE json_extract(check_json, '$.params.url') IS NOT NULL`)
       .all() as { url: string }[];
     const named = new Set(claims.flatMap((row) => codingPrKey(row.url) ?? []));
-    const prs = rows.map((row) => ({
-      url: `https://github.com/${row.repo.toLowerCase()}/pull/${row.number}`,
-      createdAt: row.createdAt ?? undefined,
-    }));
     const attach = (superpipe({})('coding.attach-unclaimed-pr') as PipelineAPI)
       .input(['pr'])
+      .pipe((pr: AttachablePr) => planCodingPrAttachment(pr, candidates, named), 'pr', 'candidate')
       .pipe(
-        (pr: (typeof prs)[number]) => planCodingTurnProducer(pr, mentions.turns),
-        'pr',
-        'producer'
-      )
-      .pipe(
-        (pr: (typeof prs)[number], producer: CodingTurnProducer) =>
-          planCodingPrAttachment(pr, producer, candidates, named),
-        ['pr', 'producer'],
-        'todoId'
-      )
-      .pipe(
-        (todoId: string | null, pr: (typeof prs)[number]) => {
-          if (!todoId) return;
-          const todo = store.getTodo(todoId)!;
+        (candidate: AttachmentCandidate | null, pr: AttachablePr) => {
+          if (!candidate) return;
+          const todo = store.getTodo(candidate.id)!;
           const check = policy.addUrls(todo, [pr.url]);
           if (!check) return;
           store.updateTodo(
@@ -219,12 +200,14 @@ export class CodingTurnPrRepository {
             Date.now()
           );
           named.add(pr.url);
+          attached.set(pr.url, candidate.ref);
         },
-        ['todoId', 'pr'],
+        ['candidate', 'pr'],
         'attached'
       )
-      .end('attached') as (pr: (typeof prs)[number]) => void;
+      .end('attached') as (pr: AttachablePr) => void;
     for (const pr of prs) attach(pr);
+    return attached;
   }
 
   lastTurnEndsOfRunningWorkers(): (number | null)[] {

@@ -10,6 +10,7 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
 ```
 
 The helper fills a fresh synthetic database with 1,150 pull requests, 60,000
-worker turns, 30,000 deliveries and 9,000 todos, then runs the owner step. It
-needs no daemon, model or network. It passes when all 1,150 pull requests get an
-owner and the write transaction (`lockMs`) takes at most 250 ms.
+worker turns, 30,000 deliveries and 9,000 todos. It runs the owner step through
+the real database workers while a second connection keeps writing. It needs no
+daemon, model or network. It passes when all 1,150 pull requests get an owner
+and no other write waits more than 250 ms (`longestWriteWaitMs`).
