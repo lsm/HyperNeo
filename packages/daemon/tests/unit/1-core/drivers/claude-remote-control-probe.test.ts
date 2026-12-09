@@ -24,6 +24,30 @@ describe('claudeRemoteControlRead', () => {
     expect(claudeRemoteControlRead(lines(rows), receipt, helper, id)).toBe(state);
   });
 
+  test('accepts a native confirmation for the inbox receipt when Desktop assigns its own UUID', () => {
+    const {
+      receipt,
+      rows: [input, ...response],
+    } = turns.on;
+    const peerInput = {
+      ...input,
+      uuid: 'desktop-input',
+      isMeta: true,
+      turnOrigin: 'peer',
+      origin: { kind: 'peer', msg_id: receipt.inputId, body: '[probe input]' },
+    };
+    const transcript = lines([peerInput, ...response]);
+    expect(
+      claudeRemoteControlRead(
+        transcript,
+        { ...receipt, inputId: 'another-request' },
+        helper,
+        target.sessionId
+      )
+    ).toBe('unavailable');
+    expect(claudeRemoteControlRead(transcript, receipt, helper, target.sessionId)).toBe('on');
+  });
+
   test('rejects a read when the delivery receipt or target does not match', () => {
     const { receipt, rows } = turns.on;
     expect(claudeRemoteControlRead(lines(rows), undefined, helper, target.sessionId)).toBe(

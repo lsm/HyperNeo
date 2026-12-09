@@ -162,9 +162,20 @@ const ensureDeps: ClaudeDesktopAdapterDeps = {
       writeFileSync(targetFile, JSON.stringify({ ...record, ...reconnect.reconnected }));
     }
     const capture = turns[name];
-    writeRows(capture.rows, 'a');
     const receipt =
       'receipt' in capture ? capture.receipt : { executionId: id, inputId: capture.inputId };
+    const [input, ...rest] = capture.rows;
+    const peerInput = {
+      ...input,
+      uuid: `desktop-${receipt.inputId}`,
+      isMeta: true,
+      turnOrigin: 'peer',
+      origin: { kind: 'peer', msg_id: receipt.inputId, body: message },
+    };
+    writeRows(
+      [{ type: 'queue-operation', operation: 'enqueue', content: message }, peerInput, ...rest],
+      'a'
+    );
     return { ok: true, value: { delivered: true, receipt } };
   },
 };
