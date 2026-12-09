@@ -314,39 +314,38 @@ export function NeoVoice({
   if (!enabled && !active && !background && !records.length) return null;
   return (
     <>
-      {(records.length > 0 || (!active && background)) && (
+      {records.length > 0 && (
         <div class="absolute bottom-full left-0 right-0 mb-2 flex flex-col items-end gap-2">
-          {records.length > 0 && (
-            <PendingVoiceAudioTray
-              className="w-full"
-              records={records}
-              resendingId={background?.id ?? null}
-              isBusy={(id) => !connected || active || isVoiceAudioBusy(id)}
-              onResend={(entry) => void transcribe(entry.intent ?? 'draft', entry)}
-              onDelete={(entry) => {
-                void deleteVoiceRecord(entry.id).then(refreshPendingVoiceAudio);
-              }}
-            />
-          )}
-          {!active && background && (
-            <span class="flex items-center gap-1 rounded-full bg-bg px-2 text-xs text-fg-muted shadow-composer">
-              <span role="status" data-testid="voice-transcribing">
-                {t('composer.transcribing')}
-              </span>
-              <button
-                type="button"
-                class="h-8 w-8 disabled:opacity-40"
-                disabled={background.delivering}
-                aria-label="Cancel transcription"
-                onClick={() => {
-                  const task = pending.current.get(background.id);
-                  if (task) void cancelTranscription(task);
-                }}
-              >
-                ×
-              </button>
-            </span>
-          )}
+          <PendingVoiceAudioTray
+            className="w-full"
+            records={records}
+            resendingId={background?.id ?? null}
+            isBusy={(id) => !connected || active || isVoiceAudioBusy(id)}
+            onResend={(entry) => void transcribe(entry.intent ?? 'draft', entry)}
+            onDelete={(entry) => {
+              void deleteVoiceRecord(entry.id).then(refreshPendingVoiceAudio);
+            }}
+          />
+        </div>
+      )}
+      {!active && background && (
+        <div class="flex min-w-0 flex-1 items-center gap-2 text-sm text-fg-muted">
+          <button
+            type="button"
+            class="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:text-fg disabled:opacity-40"
+            disabled={background.delivering}
+            aria-label="Cancel transcription"
+            onClick={() => {
+              const task = pending.current.get(background.id);
+              if (task) void cancelTranscription(task);
+            }}
+          >
+            ×
+          </button>
+          <Spinner className="shrink-0 motion-reduce:animate-none" />
+          <span role="status" data-testid="voice-transcribing" class="min-w-0 truncate">
+            {t('composer.transcribing')}
+          </span>
         </div>
       )}
       {recorder.isRecording && !recorder.isStarting ? (

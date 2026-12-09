@@ -125,6 +125,7 @@ export function NeoComposer({
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle');
   const voiceBusy = voicePhase !== 'idle';
   const showVoiceRecording = voicePhase === 'recording' || voicePhase === 'working';
+  const transcribingVoice = voicePhase === 'drafting' || voicePhase === 'sending';
   const recordingVoice = voicePhase === 'recording';
   const listening = recordingVoice || voicePhase === 'working';
   const attachments = useNeoAttachments(sessionId);
@@ -380,7 +381,7 @@ export function NeoComposer({
       onFocusOut={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) blur();
       }}
-      class={`neo-composer-input ${collapsed ? 'is-collapsed' : 'is-focused'} ${showVoiceRecording ? 'is-recording' : ''} ${frame} pointer-events-auto relative rounded-3xl border px-2 ${collapsed ? 'py-1.5' : 'pt-4 pb-1'} backdrop-blur-xl transition-colors focus-within:border-accent/60`}
+      class={`neo-composer-input ${collapsed ? 'is-collapsed' : 'is-focused'} ${showVoiceRecording ? 'is-recording' : ''} ${transcribingVoice ? 'is-transcribing' : ''} ${frame} pointer-events-auto relative rounded-3xl border px-2 ${collapsed ? 'py-1.5' : 'pt-4 pb-1'} backdrop-blur-xl transition-colors focus-within:border-accent/60`}
     >
       {boundPreview && (
         <div class="mb-2 flex min-w-0 items-center gap-2 px-2 text-xs text-fg-muted">
@@ -567,9 +568,11 @@ export function NeoComposer({
           </div>
         </div>
         <div
-          class={`neo-composer-actions flex min-w-0 items-center ml-auto ${showVoiceRecording ? 'flex-1 gap-4' : 'shrink-0 gap-4'}`}
+          class={`neo-composer-actions flex min-w-0 items-center ml-auto ${showVoiceRecording || transcribingVoice ? 'flex-1 gap-4' : 'shrink-0 gap-4'}`}
         >
-          <div class={`flex min-w-0 items-center ${showVoiceRecording ? 'flex-1 gap-4' : ''}`}>
+          <div
+            class={`flex min-w-0 items-center ${showVoiceRecording || transcribingVoice ? 'flex-1 gap-4' : ''}`}
+          >
             <NeoVoice
               door={forSession ? 'session' : undefined}
               previewContext={boundPreview}
