@@ -46,7 +46,7 @@ const NEO_TODO_STATUS_EN = {
   'todo.removed': 'Removed',
   'todo.notStarted': 'Not started',
   'todo.doing': 'In progress',
-  'todo.held': 'On hold',
+  'todo.held': 'Paused',
   'todo.waitingOn': 'Waiting: {reason}',
   'todo.waitProbe': 'Checks every {every} min until {reviewAt}',
   'todo.blocked': 'Blocked: {reason}',

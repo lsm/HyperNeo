@@ -422,6 +422,10 @@ type EditPlan = Omit<z.infer<typeof Edit>, 'hold' | 'wait'> & {
 const Hold = z.object({
   todoId: Text,
   reason: Text.nullable().describe('Why the human sets this step aside; null releases it.'),
+  humanMessage: z
+    .uuid()
+    .optional()
+    .describe('Id of the human message that asked to pause or resume this step.'),
   decision: z.boolean().optional().describe('Ask the human to start, resume or remove this step.'),
 });
 
@@ -483,6 +487,19 @@ export function admitNeoTodoWait(
       ...(input.probe ? { probe: input.probe } : {}),
     },
   };
+}
+
+export function admitNeoTodoHold(
+  input: Pick<z.infer<typeof Hold>, 'decision' | 'humanMessage'>,
+  holder: NeoTodoHolder,
+  cited: boolean
+): string | null {
+  if (input.decision === true || holder === 'human') return null;
+  if (input.humanMessage === undefined)
+    return 'hold_is_human: only the human pauses or resumes a step. Pass humanMessage, the id of their message that asked for it. To wait for a condition or a time, use neo.todo.wait.';
+  return cited
+    ? null
+    : 'hold_not_human_message: humanMessage must be a message the human sent you.';
 }
 
 function neoTodoHolder(caller: OperationCaller): NeoTodoHolder {
@@ -1080,10 +1097,12 @@ export function createNeoTodoOperations(
     .input(['input', 'caller'])
     .pipe(
       async (input: z.infer<typeof Hold>, caller: OperationCaller) => {
-        if (input.reason !== null && input.decision !== true && neoTodoHolder(caller) === 'agent')
-          return fail(
-            'hold_is_human: only the human sets a todo aside. To wait for a condition or a time, use neo.todo.wait; to ask the human, pass decision true.'
-          );
+        const refused = admitNeoTodoHold(
+          input,
+          neoTodoHolder(caller),
+          input.humanMessage !== undefined && inputs.input(caller, input.humanMessage) !== null
+        );
+        if (refused) return fail(refused);
         if (input.reason === null || input.decision !== true)
           return {
             value: {

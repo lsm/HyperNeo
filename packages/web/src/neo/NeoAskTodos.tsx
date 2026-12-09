@@ -42,6 +42,7 @@ import {
   type NeoTodoControl,
   neoTodoControllable,
   neoTodoHoldable,
+  neoTodoResumable,
 } from './todo-controls.ts';
 import {
   neoQuestionOption,
@@ -327,6 +328,9 @@ function TodoRow({
                 },
               ]
             : []),
+          ...(neoTodoResumable(todo)
+            ? [{ label: t('todo.resume'), onClick: () => control({ kind: 'resume' }), disabled }]
+            : []),
           { type: 'divider' as const },
           ...NEO_TODO_PRIORITIES.map((priority) => ({
             label: t('todo.priorityItem', { priority: t(PRIORITY_LABELS[priority]) }),
@@ -436,6 +440,17 @@ function TodoRow({
           </div>
         ) : (
           <div class="block w-full min-w-0 text-left">{head}</div>
+        )}
+        {controls && neoTodoResumable(todo) && (
+          <button
+            type="button"
+            data-todo-resume
+            disabled={disabled}
+            onClick={() => control({ kind: 'resume' })}
+            class="mt-1 rounded-lg border border-line px-2 py-0.5 text-xs font-medium text-fg hover:bg-fill-soft disabled:opacity-50"
+          >
+            {t('todo.resume')}
+          </button>
         )}
         {(!onToggle || expanded) && (
           <div id={detailId} data-todo-details={onToggle ? '' : undefined} class="flow-root">

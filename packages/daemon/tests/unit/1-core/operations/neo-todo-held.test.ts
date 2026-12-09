@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import {
@@ -20,6 +21,8 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+
+const HUMAN_MESSAGE = '0b6f5d2e-4c1a-4f8e-9a3b-7d2c1e5f6a80';
 
 const completed = (value: unknown): OperationOutcome =>
   ({ kind: 'completed', value }) as OperationOutcome;
@@ -117,7 +120,10 @@ function world(readPrs?: NeoWorkPrReader) {
           () => packs,
           () => null,
           undefined,
-          undefined,
+          {
+            input: (_caller, id) => (id === HUMAN_MESSAGE ? ({} as NeoConversationAsk) : null),
+            publication: () => null,
+          },
           writeHold
         ),
       {
@@ -262,6 +268,28 @@ describe('a held todo', () => {
       value: { ok: false, reason: expect.stringContaining('wait_needs_end') },
     });
     expect(w.todo(id).state).toBe('todo');
+  });
+
+  test('Neo pauses and resumes a step only by citing the human message that asked', async () => {
+    const w = (current = world());
+    const id = w.add('cited');
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Not now.', humanMessage: crypto.randomUUID() })
+    ).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_not_human_message') },
+    });
+    expect(
+      await w.holdWith({ todoId: id, reason: 'Not now.', humanMessage: HUMAN_MESSAGE })
+    ).toMatchObject({ kind: 'completed', value: { ok: true, todo: { blockedBy: 'held' } } });
+    expect(await w.holdWith({ todoId: id, reason: null })).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('hold_is_human') },
+    });
+    expect(w.todo(id).blockedBy).toBe('held');
+    expect(
+      await w.holdWith({ todoId: id, reason: null, humanMessage: HUMAN_MESSAGE })
+    ).toMatchObject({ kind: 'completed', value: { ok: true, todo: { state: 'todo' } } });
   });
 
   test("a time hold resumes its todo when the time passes; the human's hold stays", async () => {

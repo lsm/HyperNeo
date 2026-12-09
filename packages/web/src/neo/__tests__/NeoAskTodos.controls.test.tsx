@@ -130,19 +130,40 @@ describe('NeoAskTodos step controls', () => {
     expect(app.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
   });
 
-  it('a step on hold shows On hold with a pause mark, not In progress', () => {
+  it('a paused step shows Paused with a pause mark and a Resume button', async () => {
     const paused = todo('run', {
-      state: 'doing',
+      state: 'blocked',
+      blockedBy: 'held',
       startedAt: 2,
-      status: 'On hold',
+      status: 'Paused',
+      statusCodes: [{ code: 'todo.held', params: {} }],
+    });
+    const onControl = vi.fn(async () => {});
+    const app = render(
+      <NeoAskTodos entry={entry({ todos: [paused] })} onAnswer={vi.fn()} onControl={onControl} />
+    );
+    const row = app.container.querySelector('[data-ask-todo="run"]')!;
+    expect(row.querySelector('[data-todo-status]')?.textContent).toBe('Paused');
+    expect(row.querySelector('[aria-hidden="true"]')?.textContent).toBe('‖');
+    fireEvent.click(row.querySelector('[data-todo-resume]')!);
+    await waitFor(() =>
+      expect(onControl).toHaveBeenCalledWith(expect.objectContaining({ id: 'run' }), {
+        kind: 'resume',
+      })
+    );
+  });
+
+  it('a step paused by a card has no Resume button', () => {
+    const carded = todo('run', {
+      state: 'blocked',
+      blockedBy: 'waiting',
+      startedAt: 2,
       statusCodes: [{ code: 'todo.held', params: {} }],
     });
     const app = render(
-      <NeoAskTodos entry={entry({ todos: [paused] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+      <NeoAskTodos entry={entry({ todos: [carded] })} onAnswer={vi.fn()} onControl={vi.fn()} />
     );
-    const row = app.container.querySelector('[data-ask-todo="run"]')!;
-    expect(row.querySelector('[data-todo-status]')?.textContent).toBe('On hold');
-    expect(row.querySelector('[aria-hidden="true"]')?.textContent).toBe('‖');
+    expect(app.container.querySelector('[data-todo-resume]')).toBeNull();
   });
 
   it.each([
@@ -206,18 +227,20 @@ describe('NeoAskTodos step controls', () => {
 });
 
 describe('neoTodoControlCall', () => {
-  it('asks a hold or pause question in the language the human uses', () => {
+  it('pauses with a plain hold in the language the human uses, and resumes by releasing it', () => {
     locale.value = 'zh-Hans';
     try {
-      expect(neoTodoControlCall({ id: 't', startedAt: null }, { kind: 'hold' }).input.reason).toBe(
-        '你暂缓了这一步。开始，还是移除？'
-      );
-      expect(neoTodoControlCall({ id: 't', startedAt: 1 }, { kind: 'hold' }).input.reason).toBe(
-        '你暂停了这一步。继续，还是移除？'
-      );
+      expect(neoTodoControlCall({ id: 't' }, { kind: 'hold' })).toEqual({
+        name: 'neo.todo.hold',
+        input: { todoId: 't', reason: '你暂停了这一步。' },
+      });
     } finally {
       locale.value = 'en';
     }
+    expect(neoTodoControlCall({ id: 't' }, { kind: 'resume' })).toEqual({
+      name: 'neo.todo.hold',
+      input: { todoId: 't', reason: null },
+    });
   });
 
   it('maps each control to the operation the daemon runs', () => {
@@ -228,10 +251,7 @@ describe('neoTodoControlCall', () => {
     });
     expect(neoTodoControlCall(waiting, { kind: 'cancel' }).name).toBe('neo.todo.remove');
     expect(neoTodoControlCall(waiting, { kind: 'hold' }).input.reason).toBe(
-      'You put this on hold. Start it, or remove it?'
-    );
-    expect(neoTodoControlCall({ id: 't', startedAt: 1 }, { kind: 'hold' }).input.reason).toBe(
-      'You paused this. Resume it, or remove it?'
+      'You paused this step.'
     );
     expect(neoTodoControlCall(waiting, { kind: 'priority', priority: 'low' })).toEqual({
       name: 'neo.todo.edit',
