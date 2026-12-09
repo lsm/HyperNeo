@@ -1,4 +1,5 @@
 import { NeoIcon } from './NeoIcon.tsx';
+import qrcode from 'qrcode-generator';
 import { DesktopControl } from '../components/DesktopControl.tsx';
 import { PairConfirmInput, pairApprovalReady } from '../components/settings/PairConfirmInput.tsx';
 import type { ConnectionState } from '../lib/state.ts';
@@ -37,11 +38,13 @@ export function NeoDrawer({
 }) {
   const dragFrom = useRef<number | null>(null);
   const [languageFailed, setLanguageFailed] = useState(false);
+  const [phoneOpen, setPhoneOpen] = useState(false);
   const languageAttempt = useRef(0);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     languageAttempt.current += 1;
     setLanguageFailed(false);
+    setPhoneOpen(false);
   }, [open]);
   useEffect(() => {
     if (!open || !panel.current) return;
@@ -131,6 +134,12 @@ export function NeoDrawer({
             </p>
           </div>
         </section>
+        <div class="neo-drawer-section px-2 pb-3">
+          <button type="button" class="neo-drawer-action" onClick={() => setPhoneOpen(!phoneOpen)}>
+            {t('drawer.phone.add')}
+          </button>
+          {phoneOpen && <PhoneJoin />}
+        </div>
         <section aria-label={t('drawer.language')} class="neo-drawer-section">
           <label class="neo-drawer-row">
             <span>{t('drawer.language')}</span>
@@ -215,6 +224,31 @@ export function NeoDrawer({
         />
         <PendingDevices connection={connection} />
       </aside>
+    </div>
+  );
+}
+
+function PhoneJoin() {
+  const { protocol, hostname, origin } = window.location;
+  const loopback =
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname === '[::1]' ||
+    hostname.startsWith('127.');
+  if (protocol !== 'https:' || loopback) {
+    return <p class="mt-3 text-xs text-fg-muted">{t('drawer.phone.https')}</p>;
+  }
+  const qr = qrcode(0, 'M');
+  qr.addData(`hyperneo://join?a=${encodeURIComponent(origin)}`);
+  qr.make();
+  return (
+    <div class="mt-3">
+      <p class="text-xs text-fg-muted">{t('drawer.phone.scan')}</p>
+      <img
+        class="mt-2 max-w-full rounded-lg"
+        src={qr.createDataURL(5)}
+        alt={t('drawer.phone.qr')}
+      />
     </div>
   );
 }
