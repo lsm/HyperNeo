@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
@@ -50,9 +50,9 @@ export function createFlagSettingsFileWriter(root: string = join(tmpdir(), 'hype
     const content = buildFlagSettings(options);
     if (!content) return undefined;
     if (!dir) {
-      mkdirSync(root, { recursive: true, mode: 0o700 });
       removeAbandonedDirs(root);
-      dir = mkdtempSync(join(root, `hyperneo-settings-${process.pid}-`));
+      dir = join(root, `hyperneo-settings-${process.pid}-${randomUUID()}`);
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
     const path = join(dir, `${sessionId.replace(/[^\w-]/g, '_')}-${randomUUID()}.json`);
     writeFileSync(path, JSON.stringify(content), { mode: 0o600 });
