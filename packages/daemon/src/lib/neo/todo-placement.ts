@@ -1,6 +1,7 @@
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
 import { neoSourcePlanAfter } from './source-plan.ts';
+import { requireNeoTodoAddAsk } from './todo-add-operation.ts';
 import { neoTodoAfterRefusal } from './todo-dependencies.ts';
 import { neoPlanRefusal, neoRecordedPlanFacts } from './todo-follow-up.ts';
 
@@ -110,13 +111,14 @@ export function planNeoTodoPlacement(
   const matterTodos = (id: string) => facts.todos.filter((todo) => todo.askId === id);
   const join = (entry: MatterFacts): Placement => {
     const matterId = entry.ask.id;
-    return agreed(entry, matterTodos(matterId))
-      ? {
-          kind: 'join',
-          matterId,
-          after: prerequisites.filter((todo) => todo.askId === matterId).map((todo) => todo.id),
-        }
-      : notAuthorized();
+    if (!agreed(entry, matterTodos(matterId))) return notAuthorized();
+    const open = requireNeoTodoAddAsk(entry.ask, askId !== undefined);
+    if ('reason' in open) return refuse(open.reason.reason);
+    return {
+      kind: 'join',
+      matterId,
+      after: prerequisites.filter((todo) => todo.askId === matterId).map((todo) => todo.id),
+    };
   };
   const live = new Set(
     prerequisites
