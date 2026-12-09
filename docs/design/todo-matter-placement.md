@@ -11,27 +11,59 @@ Neo puts its own next steps into a matter the human already approved, because th
 card and a new matter needs a proposal. `neo.todo.add` with `askId` and no `input` resolves
 that matter unchanged (`resolveNeoInputMatter`, `lib/neo/input-matter.ts`), and
 `requireNeoTodoAddAsk` (`lib/neo/todo-add-operation.ts`) only checks that it is open.
-Nothing checks that the todo belongs there, so one matter collects unrelated work. In real
-use one gathered over 200 todos in four days.
+Nothing ties the todo to that matter, so one matter collects unrelated work. In real use one
+gathered over 200 todos in four days.
 
 The human decided on 2026-12-03: Neo does the obvious next step without a card, each matter
 is its own card, matters stay flat, and the names stay.
 
-## What the earlier designs already give
+## Authority: what the human agreed to
 
-Standalone proposals make a matter exist only once the human agreed to work: a button yes on
-a proposal, a human message, or a goal. So "may this step start new work?" no longer needs
-the chain walk of the first #12313 draft. A step authorizes new work when its matter:
+A step may open a follow-up matter without a card only when the human agreed to its matter's
+work. `requireAcceptedAsk` (`lib/neo/proposal.ts`) is not that proof: it only refuses known
+pending cases. A session relay opens a tracked matter before its question is answered
+(`lib/neo/service.ts`), and the gate then passes any button answer to that question, a
+decline included.
 
-- is owned by the caller's session;
-- is not dropped;
-- passes `requireAcceptedAsk` (`lib/neo/proposal.ts`). That already refuses a matter with an
-  unanswered or chat-answered proposal left from before the upgrade, a pending session
-  relay, and a matter holding a session-request reply todo.
+So a matter **authorizes** only when it is owned by the caller's session, is not dropped,
+still passes `requireAcceptedAsk`, and one of these is recorded:
 
-A matter opened by placement passes all three, because its step passed them when it opened.
-Dropping the first matter later does not take back a follow-up matter already opened; the
-human drops that one too if they want.
+- its origin message is a consumed human input in Neo's session (`receivedNeoHumanInput`,
+  `lib/neo/human-input.ts`);
+- a proposal for it was answered yes by button: the attached proposal card from before the
+  upgrade (`proposalQuestionId`), or the `neo_matter_proposals` row whose `matter_id` is this
+  matter;
+- it belongs to a goal (`goal_id`);
+- placement opened it (`origin_message_id` `todo:<id>`, which only placement writes, and only
+  from an authorizing step).
+
+Everything else gives no authority, such as relay-tracked matters whatever the answer and
+session-request matters. Standalone proposals make the second
+case the only way Neo's own ideas become a matter, so no chain walk is needed. Dropping a
+matter later does not take back a follow-up matter already opened; the human drops that one
+too.
+
+## What the daemon cannot check: scope
+
+`after` records order, not scope. The daemon cannot tell whether a follower is a fix or next
+slice of the agreed work or a new direction: after an approved docs step finishes, Neo could
+name it and open a matter for an unrelated feature, or join a live step's matter with
+unrelated work. This design does not stop that. It stops something narrower: parking work in
+any approved matter by id, and opening work from steps the human never agreed to.
+
+Scope is Neo's rule, from the human's saved rule: follow-up fixes and next slices start
+directly; new directions and new projects wait for the human. So Neo names in `after` only
+the step a follower fixes or continues, and proposes anything else with `neo.matter.propose`.
+The prompts say so (below).
+
+The human sees every such follower: an opened matter is its own card at once, titled by the
+todo, with a request line naming the steps it follows; a join shows in that matter's list.
+"Drop this matter" (`neo.matter.settle`) stops it: `settleMatter` marks its unfinished
+steps removed.
+
+Hard limit, for the human's sign-off only, not in this design: a follow-up matter opened
+without a card could be capped at one per agreed matter per day, with more needing a
+proposal.
 
 ## The decision
 
@@ -66,7 +98,7 @@ Rows apply in order; the first match wins.
 | no `askId`, all live prerequisites in one matter and at least one     | join that matter                                                |
 | no `askId`, live prerequisites in more than one matter                | refuse `after_spans_matters`                                    |
 | no `askId`, none live, prerequisites in more than one project         | refuse `after_spans_projects`                                   |
-| no `askId`, none live, every prerequisite ran and authorizes (above)  | open, or join by the origin key below                           |
+| no `askId`, none live, every prerequisite ran and authorizes         | open, or join by the origin key below                           |
 | no `askId`, none live, otherwise                                      | refuse `not_authorized`                                         |
 | the result is open and the draft has `desktopApps`                    | refuse `proposal_required`: desktop apps need a card            |
 
@@ -111,8 +143,9 @@ the bind. Binding and sending use the matter the write returns.
 ## Prompts
 
 - `root.md` today says "For a plain follow-up to an open matter you own, also pass its
-  askId". It changes to: Neo's own follow-up names the step it continues in `after`; `askId`
-  is for a new matter's first steps, or with a human message.
+  askId". It changes to: Neo's own follow-up names in `after` only the step it fixes or
+  continues; a new direction or project is proposed; `askId` is for a new matter's first
+  steps, or with a human message.
 - `neo.todo.add.md`: the placement refusals and the new-matter case.
 - `neo.matter.propose.md`: propose work that follows no approved step, or needs desktop apps
   or an outside effect.
@@ -124,6 +157,7 @@ Each is off fresh `dev` and runs `bun run system-map impact --diff`.
 1. **Build:** `planNeoTodoPlacement`, its facts type and the origin lookup read, with a table
    test row per row above plus: add, claim, add on one matter; a step finished two days ago;
    the 24-hour boundary; a dropped matter; a legacy matter with an unanswered proposal; a
+   relay-tracked matter whose question was accepted and one where it was declined; a
    research todo with and without a successor; two followers listing the same steps in
    different orders. Nothing calls it.
    Estimate: 3 files, 140 lines, 240 test lines.
@@ -150,8 +184,11 @@ Each is off fresh `dev` and runs `bun run system-map impact --diff`.
   refused `not_in_matter`.
 - After a yes, Neo adds the matter's steps with `askId` and empty `after`: accepted.
 - Empty `after`, no `askId`, no `input`: refused `proposal_required`.
-- A prerequisite in a dropped matter, in a legacy matter with an unanswered proposal, or in a
-  matter holding a session-request reply: refused `not_authorized`.
+- A prerequisite in a dropped matter, in a legacy matter with an unanswered proposal, in a
+  matter holding a session-request reply, or in a relay-tracked matter whose question was
+  declined (or accepted) by button: refused `not_authorized`.
+- A follower of an approved docs step that is unrelated work still opens a matter: scope is
+  not checked. It shows as its own card, and "Drop this matter" stops it.
 - A step with a target that never started cannot open a matter; a done step with no target
   can.
 - A follower whose new matter would name a pull request that already has an open matter of
