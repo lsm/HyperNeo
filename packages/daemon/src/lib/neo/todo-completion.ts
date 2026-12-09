@@ -9,6 +9,10 @@ export function sameNeoTodoCheck(expected: NeoTodo, current: NeoTodo | null): bo
   return !!current && JSON.stringify(expected.check) === JSON.stringify(current.check);
 }
 
+export function neoTodoDoneUsesOutcomeCheck(todo: NeoTodo): boolean {
+  return !!todo.check || (!todo.plan && typeof todo.named?.requestFrom !== 'string');
+}
+
 export async function readNeoTodoCompletion(
   packs: readonly NeoPack[],
   todo: NeoTodo
@@ -22,7 +26,8 @@ export function requireNeoTodoMayFinish<T extends { todo: NeoTodo; patch?: NeoTo
   result: NeoTodoCheckResult | null
 ): Gate<T> {
   if (plan.patch?.state !== 'done') return { value: plan };
-  if (result?.done) return { value: { ...plan, patch: { ...plan.patch, reason: null } } };
+  if (result?.done && !result.failed)
+    return { value: { ...plan, patch: { ...plan.patch, reason: null } } };
   const check = plan.todo.check;
   return {
     value: {

@@ -220,7 +220,7 @@ test('todo_done waits until the named todo is done and fails once it is removed'
   db.prepare(`UPDATE neo_todos SET depends_on = '["todo"]' WHERE id = 'design'`).run();
   expect(wait.accepts(until('design'), 'todo')).toBe(false);
   db.prepare('UPDATE neo_todos SET depends_on = NULL WHERE id = ?').run('design');
-  expect(await wait.read(until('design'), 'todo')).toBeNull();
+  expect(await wait.read(until('design'), 'todo')).toBe('pending');
   db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'design'").run();
   expect(await wait.read(until('design'), 'todo')).toEqual({
     url: 'todo design',
@@ -246,7 +246,7 @@ test('a todo_done wait fails once its target waits back on the waiter, and after
     { title: 'Design', doneWhen: 'Merged', instruction: null, named: null, check: null },
     1
   );
-  expect(await wait.read(until, 'design')).toBeNull();
+  expect(await wait.read(until, 'design')).toBe('pending');
   db.prepare(`UPDATE neo_todos SET depends_on = '["design"]' WHERE id = 'todo'`).run();
   expect(await wait.read(until, 'design')).toEqual({
     url: 'todo todo',

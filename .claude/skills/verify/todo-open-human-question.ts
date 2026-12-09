@@ -42,8 +42,10 @@ try {
   assert(JSON.stringify(questionDescription).includes('an open linked card blocks manual todo completion'));
   evidence.push({ doneDescription, questionDescription });
   const store = service.todos;
+  const proofPath = join(run, 'verified-result');
+  const check = { pack: 'core', kind: 'evidence', params: { path: proofPath } };
   store.openMatter({ id: 'ask', projectId: null, sessionId: sender, originMessageId: null, title: 'Synthetic question', request: 'Keep the answer visible', createdAt: 1 });
-  for (const id of ['live', 'legacy', 'removed']) store.addTodo(id, 'ask', { title: id, doneWhen: 'Complete', check: null, instruction: null, named: null }, 1);
+  for (const id of ['live', 'legacy', 'removed']) store.addTodo(id, 'ask', { title: id, doneWhen: 'Complete', check, instruction: null, named: null }, 1);
   const ask = async (todoId: string) => { const result = await rpc('neo.question.ask', { askId: 'ask', todoId, kind: 'reply', text: `Answer ${todoId}?`, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'absent') } } }); assert.equal(result.ok, true, JSON.stringify(result)); return result.question.id as string; };
   const questionId = await ask('live');
   const result = await rpc('neo.todo.done', { todoId: 'live', reason: 'Finished' });
@@ -57,6 +59,7 @@ try {
   assert(JSON.stringify(visible).includes(questionId));
   const answer = await rpc('neo.question.answer', { questionId, answer: 'Yes' });
   assert.equal(answer.ok, true, JSON.stringify(answer));
+  writeFileSync(proofPath, 'Verified outcome');
   const done = await rpc('neo.todo.done', { todoId: 'live', reason: 'Finished' });
   assert.equal(done.ok, true, JSON.stringify(done));
   const legacyId = await ask('legacy');
@@ -67,7 +70,7 @@ try {
   const removed = await rpc('neo.todo.remove', { todoId: 'removed', reason: 'No longer needed' });
   assert.equal(removed.ok, true, JSON.stringify(removed));
   assert.equal(store.getQuestion(removedId)?.state, 'retired');
-  store.addTodo('race', 'ask', { title: 'race', doneWhen: 'Complete', check: null, instruction: null, named: null }, 1);
+  store.addTodo('race', 'ask', { title: 'race', doneWhen: 'Complete', check, instruction: null, named: null }, 1);
   const originalStop = activeService.todoRunner.stop;
   activeService.todoRunner.stop = async () => {
     store.askQuestion('late', 'ask', { kind: 'reply', text: 'Answer during stop?', todoId: 'race', options: null, multiple: false, yesLabel: null, noLabel: null }, Date.now());
@@ -78,7 +81,7 @@ try {
   assert.equal(raced.ok, false, JSON.stringify(raced));
   assert(String(raced.reason).includes('card_unanswered: card late'));
   assert(String(raced.reason).includes('session may have stopped'));
-  assert.equal(store.getTodo('race')?.state, 'todo');
+  assert.equal(store.getTodo('race')?.finishedAt, null);
   assert.equal(store.getQuestion('late')?.state, 'open');
   evidence.push({ raced });
   evidence.push({ answer, done, legacy: store.getQuestion(legacyId), removed: store.getQuestion(removedId) });

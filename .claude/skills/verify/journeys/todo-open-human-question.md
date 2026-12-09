@@ -8,6 +8,6 @@ bash .claude/skills/verify/proof-run.sh \
 ```
 
 The operation descriptions explain the linked-card refusal and retention. The RPC completion request refuses with the question id and the public ask
-read retains the open card. Answering permits completion. A legacy done todo
+read retains the open card. Answering permits verified completion. A legacy done todo
 retains its card through pruning, while removing a todo retires its card.
 A synthetic card opened during session stop makes the public completion receipt report that the session may have stopped; the todo and card remain open. Evidence includes the RPC responses and observed question states.

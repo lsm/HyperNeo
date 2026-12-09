@@ -246,7 +246,7 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
             return { url: `todo ${id}`, merged: false, reason: 'was removed' };
           return reaches(id, waiter)
             ? { url: `todo ${id}`, merged: false, reason: 'waits for this todo in turn' }
-            : null;
+            : 'pending';
         },
       },
       schema: () => {},

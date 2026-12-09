@@ -50,6 +50,7 @@ export type NeoTodoPolicyScope = {
 };
 
 export type NeoTodoWaitResult =
+  | 'pending'
   | { url: string; merged: true; event?: string }
   | { url: string; merged: false; reason: string };
 

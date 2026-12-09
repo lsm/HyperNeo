@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { neoSourcePlanRefusal } from './source-plan.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { hasPendingTodoDecision } from './proposal.ts';
@@ -223,6 +224,24 @@ export type ResolvedNeoTodoDraft = z.infer<typeof NeoTodoDraftSchema> & {
   workerRemotes?: readonly string[];
 };
 
+export function neoTodoReaddRecords(
+  draft: Pick<NeoTodo, 'title' | 'check'>,
+  peers: readonly NeoTodo[]
+): string[] {
+  const title = draft.title.trim().toLowerCase();
+  const removed = peers.filter(
+    (todo) =>
+      todo.state === 'removed' &&
+      todo.title.trim().toLowerCase() === title &&
+      isDeepStrictEqual(todo.check, draft.check)
+  );
+  return removed.length
+    ? [
+        `todo_readded: same title and check as ${removed.length} removed todo(s): ${removed.map(({ id }) => id).join(', ')}.`,
+      ]
+    : [];
+}
+
 export async function resolveNeoTodoDraft(
   input: z.infer<typeof NeoTodoDraftSchema>,
   resolveTarget: NeoTodoControls['resolveTarget'],
@@ -321,7 +340,7 @@ export async function recordNeoTodo(
   if ('reason' in open) return open.reason;
   const accepted = planNeoTodoDraft(draft, packs, peers);
   if ('reason' in accepted) return accepted.reason;
-  const records = accepted.value.records ? { records: accepted.value.records } : {};
+  const records = [...(accepted.value.records ?? []), ...neoTodoReaddRecords(draft, peers)];
   const refused = neoTodoAfterRefusal(todos.listFamilyTodos(ask.id), null, draft.after);
   if (refused) return { ok: false, reason: refused };
   const dependsOn = planNeoTodoDependencies(
@@ -347,7 +366,11 @@ export async function recordNeoTodo(
     ? recordNeoTodoTarget(todos, sessions, inserted, draft.target, now)
     : inserted;
   if (draft.target && draft.target.verb !== 'bind') await controls.advance();
-  return { ok: true, todo: todos.getTodo(added.id) ?? added, ...records };
+  return {
+    ok: true,
+    todo: todos.getTodo(added.id) ?? added,
+    ...(records.length ? { records } : {}),
+  };
 }
 
 const Edit = z.object({
@@ -448,7 +471,7 @@ export function admitNeoTodoWait(
     return fail('unsupported_until: use a supported wait condition with valid parameters.');
   if (
     input.reviewAt !== undefined &&
-    (input.reviewAt < now || input.reviewAt > now + 30 * 24 * 3_600_000)
+    (input.reviewAt <= now || input.reviewAt > now + 30 * 24 * 3_600_000)
   )
     return fail('invalid_review_at: reviewAt must be within the next 30 days.');
   return {
@@ -610,6 +633,22 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
   if (input.wait && held) return fail('todo_held: the human set this todo aside.');
   if (input.hold === null && !held) return fail('not_held: this todo is not held.');
   if (input.wait === null && !waiting) return fail('not_waiting: this todo is not waiting.');
+  const currentWait = todo.wait;
+  if (
+    input.wait &&
+    waiting &&
+    currentWait &&
+    !currentWait.failed &&
+    !currentWait.driverLimit &&
+    isDeepStrictEqual(input.until, currentWait.until) &&
+    isDeepStrictEqual(input.probe, currentWait.probe) &&
+    (input.reviewAt === undefined ||
+      input.reviewAt === currentWait.reviewAt ||
+      (!!input.until && input.reviewAt > (currentWait.reviewAt ?? 0)))
+  )
+    return fail(
+      `wait_repeated: todo ${todo.id} already waits on that condition. Its wait is unchanged.`
+    );
   const since = Math.max(now, todo.updatedAt + 1);
   const reviewAt =
     input.reviewAt ??
@@ -1100,6 +1139,22 @@ export function createNeoTodoOperations(
     .pipe(
       (facts: WaitFacts & { now: number }) => admitNeoTodoWait(facts, facts.now),
       'facts',
+      'result:outcome'
+    )
+    .pipe(
+      async (request: Parameters<WriteNeoTodoPause>[0]) => {
+        const { until, todoId } = request;
+        if (!until) return { value: request };
+        const wait = packs().find((pack) => pack.id === until.pack)?.todos?.wait;
+        const observed = await wait?.read(until, todoId);
+        if (observed === 'pending') return { value: request };
+        if (observed?.merged)
+          return fail(`wait_already_met: the condition on ${observed.url} has already ended.`);
+        return fail(
+          `wait_unavailable: ${observed ? `${observed.url} ${observed.reason}` : 'the wait condition could not be verified'}.`
+        );
+      },
+      'outcome',
       'result:outcome'
     )
     .pipe(pause, ['outcome', 'caller'], 'outcome')

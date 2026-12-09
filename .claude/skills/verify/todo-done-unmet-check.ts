@@ -1,7 +1,7 @@
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -17,6 +17,13 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 assert(!existsSync(join(run, 'data')));
 mkdirSync(join(run, 'evidence'), { recursive: true });
+assert.equal(process.env.PATH?.split(':')[0], join(run, 'bin'));
+copyFileSync(new URL('./gh-stub.sh', import.meta.url), join(run, 'bin', 'gh'));
+chmodSync(join(run, 'bin', 'gh'), 0o700);
+const prUrl = 'https://github.com/synthetic/proof/pull/1';
+writeFileSync(join(run, 'pr.json'), JSON.stringify({
+  url: prUrl, state: 'OPEN', headRefOid: 'a'.repeat(40), reviews: [], statusCheckRollup: [],
+}));
 const evidence: unknown[] = [];
 const sender = 'neo:10000000-0000-4000-8000-000000000002';
 const network = globalThis.fetch;
@@ -53,7 +60,7 @@ try {
         new SettingsRepository(db).updateGlobalSettings({ language: 'en' });
         seedHistoricalAsk(store, sender, { title: 'Synthetic unmet check proof', sourcePlan: null, request: 'Mark work done before its check passes' });
         const opened = await invoke('neo.matter.propose', { title: 'Synthetic unmet check proof', sourcePlan: null, request: 'Mark work done before its check passes', todos: [
-          { plan: false, after: [], instruction: 'Produce and verify the named outcome.', title: 'Merge synthetic PR', check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://github.com/synthetic/proof/pull/1'] } } },
+          { plan: false, after: [], instruction: 'Produce and verify the named outcome.', title: 'Merge synthetic PR', check: { pack: 'coding', kind: 'pr_merged', params: { urls: [prUrl] } } },
         ] });
         ids.pr = opened.todos[0].id;
         seedHistoricalAsk(store, sender, { title: 'Synthetic local evidence proof', sourcePlan: null, request: 'Record the result' });
@@ -93,6 +100,21 @@ try {
         const unexplained = await invoke('neo.matter.settle', { matterId: legacy.matter.id, status: 'done', outcome: 'Not verified' }, false);
         assert(unexplained.reason.startsWith('todos_unfinished:') && unexplained.reason.includes('settle dropped'));
         assert.equal(store.getMatter(legacy.matter.id)?.status, 'open');
+        const removable = { plan: false, after: [], instruction: 'Produce and verify the named outcome.', title: 'Removed and re-added', check: { pack: 'core', kind: 'evidence', params: { path: missing } } };
+        const removals: string[] = [];
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const added = await invoke('neo.todo.add', { askId: local.matter.id, ...removable });
+          if (attempt > 0) {
+            assert.match(added.records[0], new RegExp(`^todo_readded: same title and check as ${attempt} `));
+            for (const prior of removals) assert(added.records[0].includes(prior));
+          }
+          if (attempt === 2) break;
+          const reason = 'The request was withdrawn';
+          const removed = await invoke('neo.todo.remove', { todoId: added.todo.id, reason });
+          assert.equal(removed.todo.state, 'removed');
+          assert.equal(removed.todo.reason, reason);
+          removals.push(removed.todo.id);
+        }
         await invoke('neo.matter.settle', { matterId: legacy.matter.id, status: 'dropped', outcome: 'Human abandoned unexplained legacy work' });
       }
       for (const id of [ids.settled, ids.legacy]) {
@@ -124,5 +146,5 @@ try {
       }
     } finally { await app.cleanup(); }
   }
-  console.log('PASS: real daemon MCP keeps unmet checks blocked across restart; done refuses unfinished and unexplained removed rows; explicit dropped succeeds without certifying them.');
+  console.log('PASS: MCP refuses unverified completion, preserves blocked outcomes across restart, records removal reasons and counts repeat additions.');
 } finally { globalThis.fetch = network; writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2)); }
