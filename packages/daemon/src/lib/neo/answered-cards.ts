@@ -90,7 +90,9 @@ export function previewNeoAnsweredCard(
 ): NeoAnsweredCard {
   const { id, askId, text, yesLabel, noLabel, kind, answeredBy, answeredAt, options } = question;
   const answers = question.answer === null ? [] : [question.answer].flat();
-  const { textCodes, optionCodes } = kind === 'choice' ? neoSystemCardCodes(question, todos) : {};
+  const coded = kind === 'choice' ? neoSystemCardCodes(question, todos) : {};
+  const { optionCodes } = coded;
+  const textCodes = /\r?\n/.test(text) ? undefined : coded.textCodes;
   const picked = answers.slice(0, 5).map((answer) => {
     const index = kind === 'choice' ? (options?.indexOf(answer) ?? -1) : -1;
     const code = optionCodes?.[index];

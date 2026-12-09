@@ -9,6 +9,7 @@ import {
   planNeoSignoffCard,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
+import { previewNeoAnsweredCard } from '../../../../src/lib/neo/answered-cards.ts';
 
 const step: NeoTodo = {
   id: 'step',
@@ -203,6 +204,25 @@ describe('planNeoSignoffCard', () => {
     expect(neoSystemCardCodes({ ...shown, text: 'Sign this?' }, [plan, step] as NeoTodo[])).toEqual(
       { optionCodes: [{ code: 'question.planSign', params: {} }] }
     );
+    const answered = previewNeoAnsweredCard(
+      {
+        ...shown,
+        id: 'q1',
+        askId: 'a1',
+        yesLabel: null,
+        noLabel: null,
+        answer: 'Sign',
+        kind: 'choice',
+        answeredAt: 1,
+        answeredBy: 'button',
+      },
+      [plan, step] as NeoTodo[]
+    );
+    expect(answered.text).toBe('Sign to merge the design. The steps start after it merges.');
+    expect(answered.textCodes).toBeUndefined();
+    expect(answered.picked).toEqual([
+      { value: 'Sign', index: 1, code: { code: 'question.planSign', params: {} } },
+    ]);
     expect(planNeoSignoffCard(unsigned, policy, true)?.text).toMatch(
       /^Sign, then merge the design pull request\./
     );
