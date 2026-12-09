@@ -5,6 +5,7 @@ import {
   NEO_CLONE_LIMIT,
 } from '../../../../src/lib/neo/attention/clone.ts';
 import { renderAddress } from '../../../../src/lib/mailbox/address.ts';
+import { admitCreateSessionConfig } from '../../../../src/lib/session/create-session-config.ts';
 import type { CreateSessionParams } from '../../../../src/lib/session/session-lifecycle.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
@@ -18,6 +19,7 @@ const neo = {
   config: {
     model: 'claude-opus-5-5',
     systemPrompt: 'You are Neo',
+    toolSelection: { version: 1, choices: {} },
     allowedTools: [
       'Read',
       'mcp__hyperneo-operations__neo_publish',
@@ -46,6 +48,7 @@ describe('createNeoAttentionClone', () => {
   const deps = {
     neo: () => neo,
     create: async (params: CreateSessionParams) => {
+      admitCreateSessionConfig(params.config);
       created.push(params);
       db.prepare(
         `INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
@@ -88,6 +91,7 @@ describe('createNeoAttentionClone', () => {
     expect(params).toMatchObject({ parentSessionId: neo.id, workspacePath: '/neo' });
     expect(params.config).toMatchObject({ model: 'claude-opus-5-5', systemPrompt: 'You are Neo' });
     expect(params.config?.allowedTools).toEqual(['Read', 'mcp__hyperneo-operations__invoke']);
+    expect(params.config).not.toHaveProperty('toolSelection');
     expect(briefs()).toEqual([
       {
         sessionId: params.sessionId,

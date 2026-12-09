@@ -84,7 +84,7 @@ try {
     new Date(at).toISOString(),
     new Date(at).toISOString(),
     'active',
-    JSON.stringify({ queryMode: 'manual', allowedTools: neoReadTools().allowedTools }),
+    JSON.stringify({ queryMode: 'manual', allowedTools: neoReadTools().allowedTools, toolSelection: { version: 1, choices: {} } }),
     '{}'
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);

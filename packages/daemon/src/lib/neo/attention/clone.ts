@@ -1,16 +1,21 @@
-import type { Session } from '@hyperneo/shared';
+import type { Session, SessionConfig } from '@hyperneo/shared';
 import { fillPrompt, NEO_ATTENTION_CLONE } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
 import { renderAddress } from '../../mailbox/address.ts';
 import { handoffPromptToMailbox } from '../../mailbox/handoff.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../../mcp/built-in-servers.ts';
+import { stripRejectedSessionConfig } from '../../session/create-session-config.ts';
 import type { CreateSessionParams } from '../../session/session-lifecycle.ts';
 import { NEO_CLONE_PREFIX } from '../session-policy.ts';
 import type { NeoCloneBatch } from './round-plan.ts';
 
 export const NEO_CLONE_LIMIT = 30 * 60_000;
 const PUBLISH_TOOL = `mcp__${OPERATIONS_MCP_SERVER_NAME}__neo_publish`;
+const withoutPublish = (config: SessionConfig): SessionConfig => ({
+  ...config,
+  allowedTools: config.allowedTools?.filter((tool) => tool !== PUBLISH_TOOL),
+});
 
 type Running = {
   sessionId: string;
@@ -58,10 +63,7 @@ export function createNeoAttentionClone(deps: {
           detectGit: false,
           worktreeMode: 'direct',
           parentSessionId: neo.id,
-          config: {
-            ...neo.config,
-            allowedTools: neo.config.allowedTools?.filter((tool) => tool !== PUBLISH_TOOL),
-          },
+          config: withoutPublish(stripRejectedSessionConfig(neo.config)),
         }),
       'clone',
       'created'
