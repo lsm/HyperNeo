@@ -16,7 +16,7 @@ a todo from a direct human input with `HyperNeo`, `neo-ios`, `支付` and a
 add leaves the stored topics unchanged. Editing a dropped matter returns the
 existing `ask_settled` receipt.
 
-Repeating the same proposal returns the same matter and approval card. Seed a
+After button approval, repeating the proposal returns the same matter. Seed a
 synthetic focused session link and record its outcome through `neo.matter.outcome`.
 The matter read RPC returns the recorded outcome on the open matter across restart.
 

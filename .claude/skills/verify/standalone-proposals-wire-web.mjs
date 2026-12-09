@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -26,12 +27,14 @@ try {
   try {
     await no.waitFor({ timeout: 15000 });
     await yes.waitFor({ timeout: 15000 });
-    await page.screenshot({ path: join(run, 'evidence/proposals-before.png') });
+    await page.screenshot({ path: join(run, 'evidence/proposals-before.png'), animations: 'disabled' });
     await no.click();
     await no.waitFor({ state: 'hidden' });
     await yes.click();
     await yes.waitFor({ state: 'hidden' });
-    await page.screenshot({ path: join(run, 'evidence/proposals-after.png') });
+    await page.getByText('Review notes', { exact: true }).waitFor();
+    assert.equal(await page.getByText('Organize drafts', { exact: true }).count(), 0);
+    await page.screenshot({ path: join(run, 'evidence/proposals-after.png'), animations: 'disabled' });
   } catch (error) {
     await page.screenshot({ path: join(run, 'evidence/proposals-browser-failure.png') });
     throw error;
