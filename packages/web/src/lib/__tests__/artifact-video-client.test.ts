@@ -72,8 +72,10 @@ describe('video preview collectors', () => {
   it.each([
     ['mp42', 'clip.mp4', 'video/mp4'],
     ['qt  ', 'clip.mov', 'video/quicktime'],
+    ['qt  ', 'clip.mp4', 'video/quicktime'],
+    ['mp42', 'clip.mov', 'video/mp4'],
   ])(
-    'verifies a registered %s container before returning a typed video Blob',
+    'verifies a registered %s container named %s before returning a typed video Blob',
     async (brand, path, type) => {
       const { hub, request } = fixture(movie(brand), path);
       const result = await readArtifactPreview(hub, 'video');
@@ -143,8 +145,14 @@ describe('video preview collectors', () => {
       'size_limit'
     );
   });
-  it('refuses a mismatched live container header', async () => {
+  it('types a live QuickTime recording named .mp4 from its bytes', async () => {
     const { hub } = fixture(movie('qt  '));
+    const result = await readLiveFile(hub, target(), new AbortController().signal);
+    expect(result.kind).toBe('video');
+    expect(result.blob.type).toBe('video/quicktime');
+  });
+  it('refuses a live file whose bytes are not a supported video', async () => {
+    const { hub } = fixture(movie('avif'));
     await expect(readLiveFile(hub, target(), new AbortController().signal)).rejects.toThrow(
       'unsupported_type'
     );
