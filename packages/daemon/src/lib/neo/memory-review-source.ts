@@ -11,6 +11,7 @@ import type { ScheduleSource, SessionScheduler } from '../scheduler/session-sche
 import type { SessionManager } from '../session/session-manager.ts';
 import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { sdkFallbackProviders } from '../agent/session-engine.ts';
+import { Logger } from '../logger.ts';
 import { getAvailableModels } from '../model-service.ts';
 import { getProviderRegistry } from '../providers/registry.ts';
 import { buildNeoMemoryReview, type ReviewMemory } from './memory-review.ts';
@@ -24,6 +25,7 @@ import {
 export const MEMORY_REVIEW_SOURCE = 'memory_review';
 const CHECK_EVERY_MS = 15 * 60_000;
 const LABEL = 'Neo nightly review';
+const log = new Logger('neo-nightly-review');
 
 type Selection = NonNullable<ReturnType<typeof selectNightlyModel>>;
 type Window = ReturnType<typeof nightlyReviewWindow>;
@@ -128,12 +130,17 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
     deliver: async (schedule, _messageId, brief, _expiresAt, update) => {
       const { attempt } = readNote(update?.note ?? null);
       if (!attempt) throw new Error('Nightly review delivery has no bound run.');
-      await sessions.nightlyReview.start({
-        parentId: schedule.sourceId,
-        runId: attempt.runId,
-        brief,
-        ...attempt.selection,
-      });
+      try {
+        await sessions.nightlyReview.start({
+          parentId: schedule.sourceId,
+          runId: attempt.runId,
+          brief,
+          ...attempt.selection,
+        });
+      } catch (error) {
+        log.warn('Nightly review did not launch', error);
+        return 'unconfirmed';
+      }
     },
   };
 }
