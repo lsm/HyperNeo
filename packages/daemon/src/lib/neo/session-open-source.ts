@@ -113,8 +113,14 @@ async function checkedRemoteControl(
       link: null,
     };
   const outcome = await read('work.remoteControl', { ref });
-  if (outcome.kind === 'failed') return withheld(outcome.message);
+  if (outcome.kind === 'failed')
+    return withheld(
+      'Could not check Remote Control for this session.',
+      outcome.code === 'execution_failed' ? ref : undefined
+    );
   const refused = Refused.safeParse(outcome.value).data;
+  if (refused?.reason === 'unreachable')
+    return withheld('Could not reach the daemon that owns this session.', ref);
   if (refused) return withheld(refused.detail, refused.reason === 'busy' ? ref : undefined);
   const ensured = Checked.safeParse(outcome.value).data?.value;
   if (!ensured || !('state' in ensured))

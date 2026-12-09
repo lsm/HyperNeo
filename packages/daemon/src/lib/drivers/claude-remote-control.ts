@@ -750,7 +750,7 @@ export async function freeDesktopSlots(
     if (!freed)
       return {
         reason: reject(
-          'not_delivered',
+          'busy',
           `${HELPER_NAME} was asked to archive ${target.title} to free a Claude Desktop slot, but Desktop has not done it yet.`
         ),
       };

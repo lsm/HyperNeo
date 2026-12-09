@@ -273,7 +273,7 @@ const holder = {
 writeFileSync(join(scope, `${holder.sessionId}.json`), JSON.stringify(holder));
 
 for (const viaPeer of [false, true]) {
-  for (const blocker of ['outside-turn', 'no-slot']) {
+  for (const blocker of ['outside-turn', 'no-slot', 'archive-pending']) {
     const work = {
       sessionId: record.cliSessionId,
       status: 'idle',
@@ -290,7 +290,9 @@ for (const viaPeer of [false, true]) {
       ...ensureDeps,
       processCap: 2,
       now: () => 60 * 60_000,
-      slotWorkers: async () => [{ id: holder.sessionId, released: false, named: false }],
+      slotWorkers: async () => [
+        { id: holder.sessionId, released: blocker === 'archive-pending', named: false },
+      ],
       liveSessions: async () => [
         ...live,
         ...(outside ? [{ ...work, owner: 'cli' as const }] : []),
@@ -299,6 +301,13 @@ for (const viaPeer of [false, true]) {
       ],
       sendInbox: async (id, message) => {
         assert.equal(id, helper.cliSessionId);
+        if (message.startsWith('Please archive')) {
+          assert.equal(blocker, 'archive-pending');
+          const inputId = crypto.randomUUID();
+          writeRows([{ type: 'user', uuid: inputId }], 'a');
+          calls.push('archive');
+          return { ok: true, value: { delivered: true, receipt: { executionId: id, inputId } } };
+        }
         assert(!blocked, 'A full Desktop must leave the existing Remote Control link alone');
         if (message.includes('<native_forward_request>')) {
           assert(!outside && !blocked && !woke);
@@ -314,7 +323,7 @@ for (const viaPeer of [false, true]) {
       },
     };
     let outside = blocker === 'outside-turn';
-    let blocked = blocker === 'no-slot';
+    let blocked = blocker !== 'outside-turn';
     let woke = false;
     const calls: string[] = [];
     const adapter = withCheckedClaudeRemoteControl(
@@ -352,9 +361,13 @@ for (const viaPeer of [false, true]) {
     writeRows([]);
     const initial = await follow();
     assert(initial.status === 'unavailable' && initial.source === null);
-    assert.match(initial.detail ?? '', /no free slot|running a turn outside Claude Desktop/);
+    assert.match(
+      initial.detail ?? '',
+      /no free slot|running a turn outside Claude Desktop|Desktop has not done it yet/
+    );
     assert.deepEqual(initial.retryRef, worker);
-    assert.deepEqual(calls, []);
+    const beforeRetry = blocker === 'archive-pending' ? ['archive'] : [];
+    assert.deepEqual(calls, beforeRetry);
     outside = false;
     blocked = false;
     const recovered = Promise.withResolvers<Awaited<ReturnType<typeof follow>>['source']>();
@@ -378,7 +391,7 @@ for (const viaPeer of [false, true]) {
         JSON.stringify({ viaPeer, blocker, calls, result })
       );
       assert.equal(result.link, 'https://claude.ai/code/session_Probe2');
-      assert.deepEqual(calls, ['wake', 'read']);
+      assert.deepEqual(calls, [...beforeRetry, 'wake', 'read']);
       console.log(
         JSON.stringify({
           route: viaPeer ? 'attached' : 'local',

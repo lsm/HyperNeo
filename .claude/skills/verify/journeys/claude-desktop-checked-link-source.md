@@ -8,10 +8,12 @@ VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh \
 ```
 
 The attached peer continually advertises a stale status URL. A plain read must
-return only the state. Two follows must send separate requests to the owner.
+return only the state. Each follow must send a separate request to the owner.
 The first returns the confirmed URL. Insert an open card for the worker with
 no link. The second follow has no URL after the owner reports `connecting`.
-The running daemon must retry once after one minute and then report `on`
+A third follow gets a temporary owner error and returns a short connection
+message. The first automatic retry at one minute hits the same error.
+The next retry two minutes later succeeds. A fresh source read reports `on`
 without a URL.
 
 Approval recovery runs on the worker's owning daemon. Its link-change event
