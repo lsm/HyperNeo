@@ -18,6 +18,10 @@ the plan are refused, the daemon merges the signed head, and the first step
 starts while the dependent step waits. The plan completes even if a different
 check replaces the one recorded on the card during merge.
 
+The worker-start boundary still runs the real provider, model and effort gate,
+so a start that names no line is refused. The breakdown worker and the first
+signed step must both start on the ranked catalog line.
+
 Keep the proof log, JSON receipt and wrapper exit status. The receipt must show
 the isolated listener closed after cleanup.
 
