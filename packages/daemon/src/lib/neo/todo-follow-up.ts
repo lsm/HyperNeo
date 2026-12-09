@@ -10,6 +10,7 @@ import type {
 import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { choiceCard } from './human-card.ts';
+import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
 import type { WorkRef } from '../drivers/types.ts';
 
 export const NEO_PLAN_SIGNOFF = 'plan-signoff';
@@ -303,9 +304,6 @@ export function planNeoSignoffCard(
   )
     return null;
 
-  const merge = manual ? 'Sign, then merge the design pull request.' : 'Sign to merge the design.';
-  const next =
-    subject.scope === 'design' ? 'No implementation follows.' : 'The steps start after it merges.';
   const titles = new Map([todo, ...steps].map(({ id, title }) => [id, title]));
   const document = [
     policy.design,
@@ -321,8 +319,8 @@ export function planNeoSignoffCard(
   ].join('\n\n');
 
   return {
-    ...choiceCard([`${merge} ${next}`, ...steps.map(({ title }) => '- ' + title)].join('\n'), [
-      'Sign',
+    ...choiceCard(neoPlanSignoffLine(manual, subject.scope === 'design', steps).status, [
+      NEO_PLAN_SIGN,
     ]),
     cause: NEO_PLAN_SIGNOFF,
     todoId: todo.id,

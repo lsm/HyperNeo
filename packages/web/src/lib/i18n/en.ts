@@ -465,6 +465,13 @@ export const en = {
   'question.designScope':
     'Stop plan "{plan}" at its design? Its implementation will no longer be required, and no build step has to follow.',
   'question.designScopeStop': 'Stop at the design',
+  'question.planSignoff': 'Sign to merge the design. The steps start after it merges.{steps}',
+  'question.planSignoffDesign': 'Sign to merge the design. No implementation follows.{steps}',
+  'question.planSignoffManual':
+    'Sign, then merge the design pull request. The steps start after it merges.{steps}',
+  'question.planSignoffManualDesign':
+    'Sign, then merge the design pull request. No implementation follows.{steps}',
+  'question.planSign': 'Sign',
   'question.daemonRemove': 'Remove',
   'question.held': '{steps} is on hold: {reason}. Start it, or remove it?',
   'question.paused': '{steps} is paused: {reason}. Resume it, or remove it?',
