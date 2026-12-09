@@ -1331,7 +1331,14 @@ describe('withClaudeRemoteControl', () => {
       },
       async () => ({ ok: true, value: { delivered: true } })
     );
-    const started = await wrapped.start?.({} as never, {} as never);
+    const started = await wrapped.start?.(
+      {
+        place: { machine: 'laptop', folder: '/project', name: 'Project' },
+        title: summary.title,
+        message: 'Fix the parser.',
+      },
+      { from: 'session:origin', caller: { source: 'rpc' } }
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(asked).toEqual([]);
     expect(started).toMatchObject({ ok: true, value: summary });
