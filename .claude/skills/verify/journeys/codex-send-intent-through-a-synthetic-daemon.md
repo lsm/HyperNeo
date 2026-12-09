@@ -54,9 +54,8 @@ RPC and start another turn on the same existing Desktop thread. Its turn-start
 request must explicitly select `dangerFullAccess` rather than inherit the old
 profile; its other thread settings remain inherited.
 Two overlapping automatic submissions then share a long prefix, and another pair
-uses identical messages. Both queue calls take their pre-consumption snapshot
-before the receiver writes only the first input and reply. Run both normal and
-reversed receiver arrival orders for each message pair. Identify results by
+uses identical messages. Sends to one thread reach the queue one at a time; the
+receiver writes the first input and its reply before the second arrives. Identify results by
 their returned queue IDs and submitted client input IDs, never Promise.all
 position: invocation order does not determine which call reaches the queue first.
 The first consumed submission
