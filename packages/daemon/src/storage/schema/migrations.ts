@@ -1,4 +1,5 @@
 import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker-time.ts';
+import { runMigration579 } from './m579-neo-session-message-sender-recipient.ts';
 import { runMigration577 } from './m577-work-turn-usage.ts';
 import { runMigration578 } from './m578-activity-marks.ts';
 import { runMigration569 } from './m569-browser-join-requests.ts';
@@ -1192,6 +1193,7 @@ export function runMigrations(
   run(migrationMarkerKey(576), () => runMigration576(db));
   run(migrationMarkerKey(577), () => runMigration577(db));
   run(migrationMarkerKey(578), () => runMigration578(db));
+  run(migrationMarkerKey(579), () => runMigration579(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
