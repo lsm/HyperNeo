@@ -328,8 +328,14 @@ class VoiceRecorderStore {
 
   readonly liveCaptureId = (): string | null => this.captureId;
 
-  readonly onBlocks = (listener: ((pcm: Uint8Array) => void) | null): void => {
+  readonly onBlocks = (listener: (pcm: Uint8Array) => void): boolean => {
+    if (this.blockListener) return false;
     this.blockListener = listener;
+    return true;
+  };
+
+  readonly offBlocks = (listener: (pcm: Uint8Array) => void): void => {
+    if (this.blockListener === listener) this.blockListener = null;
   };
 
   private readonly teardown = (): Promise<void> => {

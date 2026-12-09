@@ -207,8 +207,8 @@ export class VoiceLiveStream {
           },
           () => {
             if (generation !== this.generation) return;
-            if (connectionManager.getHubIfConnected()) this.lost = true;
-            else this.paused = true;
+            if (this.paused || !connectionManager.getHubIfConnected()) this.paused = true;
+            else this.lost = true;
           }
         )
         .finally(() => {

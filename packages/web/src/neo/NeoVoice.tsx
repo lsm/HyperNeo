@@ -100,6 +100,12 @@ export function NeoVoice({
     live.current = null;
     return stream;
   };
+  const dropLive = () => {
+    const stream = takeLive();
+    if (!stream) return;
+    voiceRecorderStore.offBlocks(stream.push);
+    void stream.cancel();
+  };
   const captureDraft = (): VoiceSendSnapshot => ({
     sendDraft: draftText,
     ...(previewContext && door !== 'session' ? { previewContext: { ...previewContext } } : {}),
@@ -132,8 +138,7 @@ export function NeoVoice({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      voiceRecorderStore.onBlocks(null);
-      void takeLive()?.cancel();
+      dropLive();
       void finalizeUnmountedRecording(sessionIdRef.current, latest.current.ownerId);
     };
   }, []);
@@ -142,15 +147,11 @@ export function NeoVoice({
     recordingDraft.current = captureDraft();
     onPreviewCapture?.();
     const stream = new VoiceLiveStream();
-    live.current = stream;
-    voiceRecorderStore.onBlocks(stream.push);
+    if (voiceRecorderStore.onBlocks(stream.push)) live.current = stream;
     try {
       await recorder.start();
     } catch (error) {
-      if (live.current === stream) {
-        voiceRecorderStore.onBlocks(null);
-        void takeLive()?.cancel();
-      }
+      if (live.current === stream) dropLive();
       onError(error instanceof Error ? error.message : 'Could not open the microphone.');
     }
   }
@@ -201,7 +202,7 @@ export function NeoVoice({
         return;
       }
       const recording = await (entry ? recordingFromEntry(entry) : recorder.stop());
-      if (!entry) voiceRecorderStore.onBlocks(null);
+      if (task.live) voiceRecorderStore.offBlocks(task.live.push);
       const result = await runVoiceSubmit(
         {
           sessionId,
@@ -286,8 +287,7 @@ export function NeoVoice({
 
   async function cancelRecording() {
     recordingDraft.current = null;
-    voiceRecorderStore.onBlocks(null);
-    void takeLive()?.cancel();
+    dropLive();
     await recorder.cancel();
   }
 

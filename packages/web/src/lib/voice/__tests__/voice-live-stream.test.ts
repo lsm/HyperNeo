@@ -79,6 +79,41 @@ describe('VoiceLiveStream', () => {
     expect(hub.events.size).toBe(0);
   });
 
+  it('keeps resuming when a chunk sent before the drop times out after the reconnect', async () => {
+    let timeOut: (error: Error) => void = () => {};
+    let answerResume: (value: { receivedBytes: number }) => void = () => {};
+    let chunkCalls = 0;
+    hub.request.mockImplementation(async (method: string) => {
+      if (method === 'voice.stream.start') return { streamId: 'live-1', via: 'streaming' };
+      if (method === 'voice.stream.stop') return { text: 'streamed words' };
+      if (method === 'voice.stream.resume')
+        return new Promise((resolve) => {
+          answerResume = resolve;
+        });
+      if (method === 'voice.stream.chunk' && chunkCalls++ === 0)
+        return new Promise((_resolve, reject) => {
+          timeOut = reject;
+        });
+      return { ok: true };
+    });
+    const live = new VoiceLiveStream();
+    live.push(new Uint8Array(4));
+    await settle();
+    setConnected(false);
+    setConnected(true);
+    await settle();
+    timeOut(new Error('Request timeout'));
+    await settle();
+    answerResume({ receivedBytes: 0 });
+    await settle();
+
+    await expect(live.finish()).resolves.toEqual({ text: 'streamed words' });
+    expect(chunks()).toEqual([
+      { offset: 0, bytes: 4 },
+      { offset: 0, bytes: 4 },
+    ]);
+  });
+
   it('resumes from the byte the daemon last received after a dropped connection', async () => {
     const live = new VoiceLiveStream();
     live.push(new Uint8Array(4));
