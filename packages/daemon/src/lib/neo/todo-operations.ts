@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { neoSourcePlanRefusal } from './source-plan.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
-import { hasPendingTodoDecision } from './proposal.ts';
+import { hasPendingTodoDecision, requireNeoTodoAddAsk } from './proposal.ts';
 import type { FallbackModelEntry } from '@hyperneo/shared';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type {
@@ -44,7 +44,7 @@ import {
   type NeoTodoPolicyScope,
   type NeoTodoRepositoryDraft,
 } from './pack-contract.ts';
-import { requireNeoTodoAddAsk, wireNeoTodoAdd } from './todo-add-operation.ts';
+import { type NeoTodoDestination, wireNeoTodoAdd } from './todo-add-operation.ts';
 import {
   readNeoTodoCompletion,
   requireNeoTodoMayFinish,
@@ -180,7 +180,7 @@ const Add = TodoDraft.extend({
     });
 });
 
-export type NeoTodoPolicy = {
+export type NeoTodoPolicy = Pick<NeoPack, 'matterKey'> & {
   id: string;
   todos?: Pick<
     NonNullable<NeoPack['todos']>,
@@ -311,19 +311,41 @@ export async function addNeoTodo(
   if ('reason' in resolved) return resolved.reason;
   const current = todos.getMatter(ask.id);
   if (!current) return { ok: false, reason: 'not_found: no such ask.' };
-  return recordNeoTodo(todos, sessions, controls, current, resolved.value, packs);
+  return recordNeoTodo(todos, sessions, controls, { ask: current }, resolved.value, packs);
 }
 
 export async function recordNeoTodo(
   todos: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   controls: Pick<NeoTodoControls, 'advance' | 'userFolder'>,
-  ask: NeoAsk,
+  destination: NeoTodoDestination,
   input: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<{ ok: true; todo?: NeoTodo; records?: string[] } | Rejection> {
+  const result = todos.inTransaction(() =>
+    writeNeoTodo(todos, sessions, destination, input, packs)
+  );
+  if (!result.ok) return result;
+  if (input.target && input.target.verb !== 'bind') await controls.advance();
+  return { ...result, todo: todos.getTodo(result.todo.id) ?? result.todo };
+}
+
+function writeNeoTodo(
+  todos: NeoAskTodoRepository,
+  sessions: NeoTodoSessionRepository,
+  destination: NeoTodoDestination,
+  input: ResolvedNeoTodoDraft,
+  packs: readonly NeoPack[]
+): { ok: true; todo: NeoTodo; records?: string[] } | Rejection {
   const id = crypto.randomUUID();
-  const planned = planNeoTodoDraft(input, packs);
+  const now = Date.now();
+  const placed =
+    'ask' in destination
+      ? { value: { ask: destination.ask, after: input.after, opens: false } }
+      : todos.placeTodo(destination.placement, packs, now);
+  if ('reason' in placed) return placed.reason;
+  const { ask, after, opens } = placed.value;
+  const planned = planNeoTodoDraft({ ...input, after }, packs);
   if ('reason' in planned) return planned.reason;
   const draft = planned.value;
   const peers = todos.listTodos(ask.id);
@@ -357,17 +379,12 @@ export async function recordNeoTodo(
   if (frozen) return { ok: false, reason: frozen };
   const unfinished = neoTodoBindRefusal(draft.target, family, dependsOn);
   if (unfinished) return { ok: false, reason: unfinished };
-  const now = Date.now();
+  if (opens) todos.openMatter(ask);
   const inserted = todos.addTodo(id, ask.id, { ...draft, dependsOn, approvedAt: now }, now, repo);
   const added = draft.target
     ? recordNeoTodoTarget(todos, sessions, inserted, draft.target, now)
     : inserted;
-  if (draft.target && draft.target.verb !== 'bind') await controls.advance();
-  return {
-    ok: true,
-    todo: todos.getTodo(added.id) ?? added,
-    ...(records.length ? { records } : {}),
-  };
+  return { ok: true, todo: added, ...(records.length ? { records } : {}) };
 }
 
 const Edit = z.object({

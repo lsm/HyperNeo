@@ -1,5 +1,5 @@
 import { matterSchema, toMatter } from './matter-operation.ts';
-import { neoMatterKey, proposalCardRecord, proposalQuestionId } from './proposal.ts';
+import { findNeoMatterByKey, proposalCardRecord, proposalQuestionId } from './proposal.ts';
 import {
   humanCardTooLong,
   openHumanCard,
@@ -174,15 +174,9 @@ export function neoMatterKeyRefusal(
   })[],
   packs: readonly Pick<NeoPack, 'matterKey'>[]
 ): string | null {
-  const matterKey = neoMatterKey(packs);
-  const key = matterKey(draft);
-  const first = key
-    ? open
-        .filter((matter) => matterKey(matter) === key)
-        .sort((left, right) => left.createdAt - right.createdAt)[0]
-    : null;
-  return first
-    ? `ask_open: "${first.title}" (${first.id}) is already open for ${key}. ${first.proposal ? 'Wait for the proposal button or replace that card.' : 'Add the todos to that ask with neo.todo.add; open another only after it is settled.'}`
+  const found = findNeoMatterByKey(draft, open, packs);
+  return found
+    ? `ask_open: "${found.matter.title}" (${found.matter.id}) is already open for ${found.key}. ${found.matter.proposal ? 'Wait for the proposal button or replace that card.' : 'Add the todos to that ask with neo.todo.add; open another only after it is settled.'}`
     : null;
 }
 
@@ -511,7 +505,7 @@ export function createNeoMatterRecordOperations(
                 store,
                 sessions,
                 controls,
-                store.getMatter(matter.id)!,
+                { ask: store.getMatter(matter.id)! },
                 { ...todo, after },
                 policies
               )

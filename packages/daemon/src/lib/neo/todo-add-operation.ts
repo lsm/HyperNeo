@@ -1,4 +1,4 @@
-import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
+import { proposalQuestionId, requireAcceptedAsk, requireNeoTodoAddAsk } from './proposal.ts';
 import type { NeoAsk, NeoDesktopApp, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { type DesktopAppName, resolveDesktopApps } from '../desktop/app-scope.ts';
 import { isLocalDesktopStart, withoutDesktopWorkerEffort } from '../desktop/worker-profile.ts';
@@ -7,6 +7,7 @@ import { pickDesktopEntry } from '../session/desktop-model-chain.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import type { NeoTodoPlacementWrite } from '../../storage/repositories/neo-todo-placement.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { OperationCaller, OperationDefinition } from '../operations/registry.ts';
 import { neoUserFolder } from './folder.ts';
@@ -20,6 +21,7 @@ import type {
   ResolvedNeoTodoDraft,
 } from './todo-operations.ts';
 
+export type NeoTodoDestination = { ask: NeoAsk } | { placement: NeoTodoPlacementWrite };
 type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   askId?: string;
   input?: string;
@@ -66,21 +68,6 @@ function planTodoWorker(
   return 'reason' in target ? target : { value: { ...input, target: target.value } };
 }
 
-export function requireNeoTodoAddAsk(
-  ask: NeoAsk | null,
-  byAskId = false
-): { value: NeoAsk } | { reason: { ok: false; reason: string } } {
-  if (!ask) return { reason: { ok: false, reason: 'not_found: no such ask.' } };
-  if (ask.status !== 'open')
-    return {
-      reason: {
-        ok: false,
-        reason: `ask_settled: this ask is ${ask.status}; the todo was not added. ${byAskId ? 'Pass the human message input without askId to open a new ask, or use' : 'Use'} neo.matter.propose with a new title.`,
-      },
-    };
-  return { value: ask };
-}
-
 async function neoTodoDesktopScope(
   bundleIds: readonly string[],
   ask: NeoAsk,
@@ -110,11 +97,11 @@ export async function recordNeoTodoAdmission(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   controls: Pick<NeoTodoControls, 'advance' | 'userFolder' | 'refreshIdentity' | 'proceed'>,
-  ask: NeoAsk,
+  destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<Result> {
-  const result = await admitNeoTodo(store, sessions, controls, ask, draft, packs);
+  const result = await admitNeoTodo(store, sessions, controls, destination, draft, packs);
   if (!result.ok || !result.todo || draft.target?.verb !== 'bind') return result;
   await controls.refreshIdentity?.(result.todo.id);
   const sent = await controls.proceed(result.todo.id, draft.instruction);
@@ -127,7 +114,7 @@ async function admitNeoTodo(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   controls: Pick<NeoTodoControls, 'advance' | 'userFolder'>,
-  ask: NeoAsk,
+  destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<Result> {
@@ -135,10 +122,10 @@ async function admitNeoTodo(
   const covered = pack?.todos?.writerAdd && (await store.writerAddPacks()).includes(pack.id);
   if (!covered) {
     const { recordNeoTodo } = await import('./todo-operations.ts');
-    return recordNeoTodo(store, sessions, controls, ask, draft, packs);
+    return recordNeoTodo(store, sessions, controls, destination, draft, packs);
   }
   const receipt = await store.commitAdd({
-    askId: ask.id,
+    ...('ask' in destination ? { askId: destination.ask.id } : destination),
     todoId: crypto.randomUUID(),
     draft,
     now: Date.now(),
@@ -269,7 +256,7 @@ export function wireNeoTodoAdd(
     )
     .pipe(
       (draft: ResolvedNeoTodoDraft, ask: NeoAsk) =>
-        recordNeoTodoAdmission(store, sessions, controls, ask, draft, packs()),
+        recordNeoTodoAdmission(store, sessions, controls, { ask }, draft, packs()),
       ['outcome', 'ask'],
       'outcome'
     )

@@ -4,12 +4,22 @@ import { CodingPrLedgerRepository } from './coding/pr-ledger.ts';
 import { coreTodoPolicy } from '../core-todo-checks.ts';
 import type { Database } from '../../../storage/sqlite-compat.ts';
 import type { NeoTodoPolicy } from '../todo-operations.ts';
+import { NeoRepository } from '../../../storage/repositories/neo-repository.ts';
+import { codingMatterKey } from './coding/ask-prs.ts';
 import { createCodingTodoPolicy, CodingTodoPrRepository } from './coding/todo-prs.ts';
 
 export function neoTodoPolicies(db: Database): readonly NeoTodoPolicy[] {
   return [
     { id: 'core', todos: coreTodoPolicy },
-    { id: 'coding', todos: createCodingTodoPolicy(new CodingTodoPrRepository(db)) },
+    {
+      id: 'coding',
+      todos: createCodingTodoPolicy(new CodingTodoPrRepository(db)),
+      matterKey: (matter) =>
+        codingMatterKey(
+          matter,
+          matter.projectId ? new NeoRepository(db).allRepositories(matter.projectId) : []
+        ),
+    },
   ];
 }
 

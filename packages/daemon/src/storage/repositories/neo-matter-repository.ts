@@ -86,6 +86,7 @@ import {
 } from '../../lib/neo/goal-sink.ts';
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
 import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
+import { type NeoTodoPlacementWrite, placeNeoTodo } from './neo-todo-placement.ts';
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
 import { breakdownId, needsPlanBreakdown, restartBreakdown } from '../../lib/neo/plan-breakdown.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
@@ -441,6 +442,10 @@ export class NeoMatterRepository {
     const { neoTodoAddWrites: op } = await import('./neo-todo-add-write.ts');
     const receipt = await write(op, input);
     return receipt;
+  }
+
+  placeTodo(write: NeoTodoPlacementWrite, packs: Parameters<typeof placeNeoTodo>[3], now: number) {
+    return placeNeoTodo(this.db, this, write, packs, now);
   }
 
   async writerAddPacks(): Promise<readonly string[]> {
