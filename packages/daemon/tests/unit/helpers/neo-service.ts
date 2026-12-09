@@ -32,7 +32,7 @@ export function createNeoStepSweep(
   store: NeoAskTodoRepository,
   sessionId: string,
   deps: Omit<Parameters<typeof createNeoAttentionSweep>[0], 'round'>,
-  chat: NeoTurnChat = { posted: () => false, post: () => true }
+  chat: NeoTurnChat = { posted: () => false, post: async () => true }
 ) {
   let now = 0;
   const gateway = gatewayFor(db);

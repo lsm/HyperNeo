@@ -88,7 +88,7 @@ describe('the Neo attention round and one-day card', () => {
       },
       {
         posted: (id) => posts.some((post) => post.id === id),
-        post: (id, cardId, text) => posts.push({ id, cardId, text }) > 0,
+        post: async (id, cardId, text) => posts.push({ id, cardId, text }) > 0,
       }
     );
   });
@@ -110,7 +110,7 @@ describe('the Neo attention round and one-day card', () => {
       sessions,
       packs: () => [],
       limits: () => ({ running: 6, perGroup: 3 }),
-      turns: neoTurnEffects(store, run, { posted: () => false, post: () => true }),
+      turns: neoTurnEffects(store, run, { posted: () => false, post: async () => true }),
       messages: async () => {
         if (!reading) {
           reading = true;
@@ -269,7 +269,7 @@ describe('the Neo attention round and one-day card', () => {
           throw error;
         },
       },
-      { posted: () => false, post: () => false }
+      { posted: () => false, post: async () => false }
     );
     add('todo-1');
     store.askQuestion(

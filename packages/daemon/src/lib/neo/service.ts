@@ -544,13 +544,13 @@ export class NeoService {
           const conversation = this.repo.readConversationId();
           return !!conversation && !!this.publications.get(conversation, id);
         },
-        post: (publicationId, cardQuestionId, text) => {
+        post: async (publicationId, cardQuestionId, text) => {
           const conversationId = this.repo.conversationId();
           if (!conversationId) return false;
-          const receipt = this.publications.append(
+          const receipt = await this.writePublication(
             { conversationId, publicationId, shortText: text, fullText: text, links: [] },
             undefined,
-            { cardQuestionId }
+            cardQuestionId
           );
           if (!receipt.accepted) {
             this.log.warn('Stuck step card not raised', { cardQuestionId, reason: receipt.reason });
@@ -668,14 +668,8 @@ export class NeoService {
       hasProject: (id) => !!this.repo.getProject(id),
       publication: (conversation, id) => this.publications.get(conversation, id),
       lookupSession: async (id) => (await this.resolveSessionSource(id)).status,
-      append: async (input, speaker, cardQuestionId) => {
-        const saved = await this.db.gateway.call(neoPublicationWrites, 'append', input, speaker, {
-          cardQuestionId,
-        });
-        if (saved.accepted && (saved.created || saved.versionCreated))
-          this.warmLinkedSession(saved.publication.session);
-        return saved;
-      },
+      append: (input, speaker, cardQuestionId) =>
+        this.writePublication(input, speaker, cardQuestionId),
       speech: (sessionId, version, text) => this.speech.publish(sessionId, version, text),
       notify: notifyPublication,
       artifact: createArtifactRefReader(() => this.db.getDatabase()),
@@ -787,6 +781,19 @@ export class NeoService {
     if (Array.isArray(state.messageIds))
       return state.messageIds.filter((id): id is string => typeof id === 'string');
     return typeof state.messageId === 'string' ? [state.messageId] : [];
+  }
+
+  private async writePublication(
+    input: NeoPublicationInput,
+    speaker: Parameters<NeoPublicationRepository['append']>[1],
+    cardQuestionId?: string
+  ) {
+    const saved = await this.db.gateway.call(neoPublicationWrites, 'append', input, speaker, {
+      cardQuestionId,
+    });
+    if (saved.accepted && (saved.created || saved.versionCreated))
+      this.warmLinkedSession(saved.publication.session);
+    return saved;
   }
 
   private appendPublication(input: NeoPublicationInput) {
