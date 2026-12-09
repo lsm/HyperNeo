@@ -6,7 +6,7 @@ import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { codexSetupQuestion } from '../../../packages/daemon/src/lib/drivers/codex-setup-question.ts';
-import { planNeoHoldCard } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
+import { NEO_HOLD, neoDaemonCardDraft } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
 import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
 import { NEO_DRIVER_REFRESH } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 import { reportHomeConflict } from '../../../packages/daemon/src/lib/neo/home/conflicts.ts';
@@ -255,10 +255,8 @@ try {
   const todo = store.addTodo('synthetic-held-step', askId, {
     title: 'Prepare synthetic work', doneWhen: 'Prepared', instruction: 'Prepare it', check: null, named: null,
   }, Date.now());
-  const hold = planNeoHoldCard(todo, [], 'Start the synthetic step?');
-  assert('value' in hold);
   const heldCard = 'synthetic-hold';
-  store.askQuestion(heldCard, askId, hold.value, Date.now());
+  store.askQuestion(heldCard, askId, { ...neoDaemonCardDraft(NEO_HOLD, [todo]), text: 'Start the synthetic step?', todoId: todo.id }, Date.now());
   assert.equal(store.getTodo(todo.id)?.state, 'blocked');
   const holdMessageId = crypto.randomUUID();
   assert.equal((await send(heldCard, holdMessageId, 'Start it now')).ok, true);
@@ -311,9 +309,7 @@ try {
   const pendingTodo = store.addTodo('synthetic-legacy-removal', askId, {
     title: 'Keep pending synthetic work', doneWhen: 'Work survives refresh', instruction: 'Keep it', check: null, named: null,
   }, Date.now());
-  const pendingHold = planNeoHoldCard(pendingTodo, [], 'Start the pending synthetic step?');
-  assert('value' in pendingHold);
-  const pendingCard = store.askQuestion('legacy-daemon-removal', askId, pendingHold.value, Date.now());
+  const pendingCard = store.askQuestion('legacy-daemon-removal', askId, { ...neoDaemonCardDraft(NEO_HOLD, [pendingTodo]), text: 'Start the pending synthetic step?', todoId: pendingTodo.id }, Date.now());
   seedHistoricalAnswer(pendingCard.id, 'Remove');
   app.jobQueue.enqueue({ queue: NEO_DRIVER_REFRESH, payload: { scope: 'neo' } });
   const refreshDeadline = performance.now() + 10_000;
