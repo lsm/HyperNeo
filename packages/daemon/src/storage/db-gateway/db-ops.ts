@@ -43,6 +43,10 @@ import {
 import { turnVectorWrites } from '../turn-vectors.ts';
 import { taskSchedulePauseWrites } from '../repositories/task-schedule-pause-write.ts';
 import { taskScheduleDeleteWrites } from '../repositories/task-schedule-delete-write.ts';
+import {
+  fileNightlyReview,
+  readNightlyEvidence,
+} from '../repositories/neo-nightly-review-worker.ts';
 import { neoPublicationWrites } from '../repositories/neo-publication-repository.ts';
 import {
   neoMatterSettlementReads,
@@ -304,6 +308,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     voiceRecordingWrites,
     turnVectorWrites,
     neoPublicationWrites,
+    fileNightlyReview,
+    readNightlyEvidence,
     neoFrontInputWrites,
     neoFrontDeliveryWrites,
     neoFrontInputReads,

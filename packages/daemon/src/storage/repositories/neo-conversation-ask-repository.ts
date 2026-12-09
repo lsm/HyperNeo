@@ -49,7 +49,7 @@ const page = z.object({
   before: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
-function decode(row: Row): NeoConversationAsk {
+export function decodeNeoConversationAsk(row: Row): NeoConversationAsk {
   const parsed = admitNeoConversationAsk(JSON.parse(row.payloadJson));
   if ('reason' in parsed) throw new Error('Invalid stored Neo conversation ask');
   return { ...parsed.value, sequence: row.sequence, createdAt: row.createdAt };
@@ -73,7 +73,7 @@ function appendImmutable(
         .get(input.conversationId, input.requestId) as Row | null);
     if (!row) throw new Error('Neo conversation ask append lost its reservation');
     return row.payloadJson === payload
-      ? { accepted: true, created: !!inserted, ask: decode(row) }
+      ? { accepted: true, created: !!inserted, ask: decodeNeoConversationAsk(row) }
       : { accepted: false, reason: 'ask_conflict' };
   })();
 }
@@ -107,7 +107,7 @@ const read = (superpipe({})('neo-conversation-ask-page') as PipelineAPI)
       WHERE conversation_id = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?) ORDER BY sequence`
           )
           .all(input.conversationId, input.before ?? input.after, input.limit) as Row[]
-      ).map(decode),
+      ).map(decodeNeoConversationAsk),
     ['db', 'asks'],
     'asks'
   )
@@ -293,7 +293,7 @@ export class NeoConversationAskRepository {
       .prepare(`SELECT ${columns} FROM neo_conversation_asks
       WHERE conversation_id = ? AND sequence = ?`)
       .get(conversationId, sequence) as Row | null;
-    return row ? decode(row) : null;
+    return row ? decodeNeoConversationAsk(row) : null;
   }
 
   find(conversationId: string, requestId: string): NeoConversationAsk | null {
@@ -301,7 +301,7 @@ export class NeoConversationAskRepository {
       .prepare(`SELECT ${columns} FROM neo_conversation_asks
       WHERE conversation_id = ? AND request_id = ?`)
       .get(conversationId, requestId) as Row | null;
-    return row ? decode(row) : null;
+    return row ? decodeNeoConversationAsk(row) : null;
   }
 
   newestFrom(conversationId: string, sessionId: string): NeoConversationAsk | null {
@@ -310,7 +310,7 @@ export class NeoConversationAskRepository {
       WHERE conversation_id = ? AND json_extract(payload_json, '$.askOrigin.sessionId') = ?
       ORDER BY sequence DESC LIMIT 1`)
       .get(conversationId, sessionId) as Row | null;
-    return row ? decode(row) : null;
+    return row ? decodeNeoConversationAsk(row) : null;
   }
 
   async acceptPrompt(

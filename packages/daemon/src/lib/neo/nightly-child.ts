@@ -16,6 +16,9 @@ type ReviewAttempt = {
   brief: string;
 };
 
+export const nightlyChildId = (parentId: string, runId: string) =>
+  NEO_NIGHTLY_PREFIX + neoDerivedId(JSON.stringify([parentId, runId]));
+
 type Running = {
   launch?: Promise<string>;
   grant?: Awaited<ReturnType<SessionManager['grantNightlyOperationMcp']>>;
@@ -93,8 +96,7 @@ export function createNightlyChild(
 
   return {
     start(attempt: ReviewAttempt): Promise<string> {
-      const id =
-        NEO_NIGHTLY_PREFIX + neoDerivedId(JSON.stringify([attempt.parentId, attempt.runId]));
+      const id = nightlyChildId(attempt.parentId, attempt.runId);
       const existing = active.get(id)?.launch;
       if (existing) return existing;
       const run: Running = {};

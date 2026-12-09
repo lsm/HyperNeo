@@ -25,7 +25,6 @@ import {
   ensureMemoryReview,
   memoryReviewSource,
 } from '../neo/memory-review-source.ts';
-import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { NeoMemoryRepository } from '../../storage/repositories/neo-memory-repository.ts';
 import { createContextHandoffOperation } from '../desktop/context-handoff.ts';
 import { createSessionScheduleOperations } from '../scheduler/operations.ts';
@@ -509,14 +508,11 @@ export async function setupRPCHandlers<SpaceServices = never>(
   const neoMemories = new NeoMemoryRepository(deps.db.gateway);
   const memoryReview = {
     scheduler: sessionScheduler,
-    asks: neoService.asks,
-    conversationId: () => neoService.repo.conversationId(),
+    db: deps.db,
+    sessions: deps.sessionManager,
     memories: () => neoMemories.list(),
     rules: () => neoService.standingRules(),
-    isClosed: (id: string) => {
-      const session = deps.sessionManager.getSessionFromDB(id);
-      return !!session && sessionUnavailable(session.status);
-    },
+    notify: neoService.notifyPublicationsChanged,
   };
   sessionScheduler.registerSource(memoryReviewSource(memoryReview));
   deps.reactiveDb.on('change:neo_session_messages', () => neoService.notifyChanged());
@@ -574,8 +570,8 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ...deps.extensions.operations(),
     createDaemonExtensionsOperation(deps.extensions),
     createMemoryReviewDoneOperation({
-      scheduler: sessionScheduler,
-      defaultSessionId: () => neoService.defaultSessionId(),
+      ...memoryReview,
+      reportFolder: join(neoFolderPath(), 'morning-reviews'),
     }),
     ...createNeoOperations(
       neoService,
