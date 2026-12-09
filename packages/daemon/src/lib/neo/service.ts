@@ -176,6 +176,7 @@ import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
+import { neoAttentionRecordTold } from '../../storage/repositories/neo-attention-round-write.ts';
 import { createNeoAttentionClone } from './attention/clone.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
@@ -514,6 +515,9 @@ export class NeoService {
       },
       create: (params) => this.sessions.createSession(params),
       jobQueue: () => this.db.getJobQueueRepo(),
+      record: async (told) => {
+        if (told.length) await this.runDbOp(neoAttentionRecordTold, told);
+      },
       stop: async (id) => {
         this.log.warn(`Neo clone ${id} ran past 30 minutes; stopping it`);
         await (await this.sessions.getSessionForControl(id))?.handleInterrupt();
@@ -933,7 +937,7 @@ export class NeoService {
     this.triggerDeliveryRetryAt.clear();
     if (this.watching) await this.watching;
     await this.attentionRound.drain();
-    this.attentionClone.dispose();
+    await this.attentionClone.dispose();
     await this.sessionWatcher.flushSessionNoticeGroup();
     await this.speech.dispose();
   }

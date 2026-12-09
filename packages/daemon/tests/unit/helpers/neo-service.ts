@@ -1,3 +1,4 @@
+import { neoAttentionRecordTold } from '../../../src/storage/repositories/neo-attention-round-write.ts';
 import { createNeoAttentionRound } from '../../../src/lib/neo/attention/round.ts';
 import { createNeoAttentionSweep } from '../../../src/lib/neo/attention/sweep.ts';
 import { neoTurnEffects } from '../../../src/lib/neo/attention/turn-beat.ts';
@@ -46,7 +47,12 @@ export function createNeoStepSweep(
     held: () => [],
     runDbOp: run,
     now: () => now,
-    clone: { state: () => ({ running: false, held: new Set() }), start: async () => {} },
+    clone: {
+      state: () => ({ running: false, held: new Set() }),
+      start: async (batch) => {
+        await run(neoAttentionRecordTold, batch.told);
+      },
+    },
     failed: (error) => {
       throw error;
     },

@@ -120,13 +120,7 @@ function persistCommit(jobs: JobQueueRepository, input: Input, key: string, rows
       producerReceipt.run(producer.key, producer.fingerprint, JSON.stringify(receipt));
   }
 
-  const bump = jobs.db.prepare(
-    `INSERT INTO neo_turn_told (kind, subject_type, id, since, times, told_at) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT (kind, subject_type, id) DO UPDATE
-     SET since=excluded.since, times=excluded.times, told_at=excluded.told_at`
-  );
-  for (const { kind, subject, since, times, toldAt } of plan.told)
-    bump.run(kind, subject.type, subject.id, since, times, toldAt);
+  writeTold(jobs.db, plan.told);
   jobs.recordSubmissionReceipt(key, 'v1', receipt);
   return receipt;
 }
@@ -138,6 +132,22 @@ const commitRound = (superpipe({})('neo.attention.commitRound') as PipelineAPI)
   .pipe(readCommit, ['jobs', 'input', 'key'], 'result:outcome')
   .pipe(persistCommit, ['jobs', 'input', 'key', 'outcome'], 'outcome')
   .end('outcome') as (db: Database, input: Input) => Outcome;
+
+function writeTold(db: Database, told: readonly NeoRoundTold[]) {
+  const bump = db.prepare(
+    `INSERT INTO neo_turn_told (kind, subject_type, id, since, times, told_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (kind, subject_type, id) DO UPDATE
+     SET since=excluded.since, times=excluded.times, told_at=excluded.told_at`
+  );
+  for (const { kind, subject, since, times, toldAt } of told)
+    bump.run(kind, subject.type, subject.id, since, times, toldAt);
+}
+
+export const neoAttentionRecordTold = defineDbOp({
+  name: 'neo.attention.recordTold',
+  mode: 'write',
+  run: writeTold,
+});
 
 export const neoAttentionTold = defineDbOp({
   name: 'neo.attention.told',

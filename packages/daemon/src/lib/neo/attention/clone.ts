@@ -8,7 +8,7 @@ import { OPERATIONS_MCP_SERVER_NAME } from '../../mcp/built-in-servers.ts';
 import { stripRejectedSessionConfig } from '../../session/create-session-config.ts';
 import type { CreateSessionParams } from '../../session/session-lifecycle.ts';
 import { NEO_CLONE_PREFIX } from '../session-policy.ts';
-import type { NeoCloneBatch } from './round-plan.ts';
+import type { NeoCloneBatch, NeoRoundTold } from './round-plan.ts';
 
 export const NEO_CLONE_LIMIT = 30 * 60_000;
 const PUBLISH_TOOL = `mcp__${OPERATIONS_MCP_SERVER_NAME}__neo_publish`;
@@ -22,6 +22,7 @@ type Running = {
   neoId: string;
   text: string;
   keys: ReadonlySet<string>;
+  told: NeoRoundTold[];
   working: boolean;
   timer: ReturnType<typeof setTimeout>;
 };
@@ -32,6 +33,7 @@ export function createNeoAttentionClone(deps: {
   create(params: CreateSessionParams): Promise<string>;
   stop(sessionId: string): Promise<void>;
   failed(error: unknown): void;
+  record(told: NeoRoundTold[]): Promise<void>;
   jobQueue(): JobQueueRepository;
 }) {
   let current: Running | undefined;
@@ -51,15 +53,18 @@ export function createNeoAttentionClone(deps: {
     });
     if (outcome.kind === 'rejected') throw new Error(outcome.reason);
   };
-  const release = (sessionId: string) => {
-    if (current?.sessionId !== sessionId) return;
-    clearTimeout(current.timer);
+  const release = async (sessionId: string) => {
+    const running = current?.sessionId === sessionId ? current : undefined;
+    if (!running) return;
+    clearTimeout(running.timer);
     current = undefined;
+    await deps.record(running.told).catch(deps.failed);
+    return running;
   };
   const halt = async (sessionId: string) => {
-    const running = current?.sessionId === sessionId ? current : undefined;
+    if (current?.sessionId !== sessionId) return;
     await deps.stop(sessionId).catch(deps.failed);
-    release(sessionId);
+    const running = await release(sessionId);
     if (!running) return;
     await send(
       running.neoId,
@@ -78,6 +83,7 @@ export function createNeoAttentionClone(deps: {
       neoId: neo.id,
       text: batch.text,
       keys: new Set(batch.keys),
+      told: batch.told,
       working: false,
       timer,
     };
@@ -129,10 +135,10 @@ export function createNeoAttentionClone(deps: {
     observe(sessionId: string, status: string | undefined) {
       if (current?.sessionId !== sessionId || !status) return;
       if (status !== 'idle') current.working = true;
-      else if (current.working) release(sessionId);
+      else if (current.working) void release(sessionId);
     },
-    dispose() {
-      if (current) void halt(current.sessionId);
+    async dispose() {
+      if (current) await halt(current.sessionId);
     },
   };
 }

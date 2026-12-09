@@ -237,10 +237,22 @@ describe('planNeoRound', () => {
     expect(second.clone?.text).toMatch(/## P3[\s\S]*still stalled \(told 1 time before/);
     expect(second.message?.text).toMatch(/## P4[\s\S]*A clone is handling this: Todo "Release"/);
     expect(second.message?.text).not.toContain('## P3');
-    expect(second.told).toEqual([told(stalled, 2, due)]);
+    expect(second.told).toEqual([]);
+    expect(second.clone?.told).toEqual([told(stalled, 2, due)]);
 
-    const third = planNeoRound([], [stalled], second.told, idle, due + 48 * HOUR, free);
+    const restarted = planNeoRound([], [stalled], first.told, idle, due + HOUR, free);
+    expect(restarted.clone?.keys).toEqual(second.clone?.keys);
+
+    const third = planNeoRound([], [stalled], second.clone!.told, idle, due + 48 * HOUR, free);
     expect(third.clone).toBeUndefined();
+
+    const other = scanned('todo.stalled', {
+      subject: { type: 'todo', id: 'other' },
+      text: 'Todo "Other" is still stalled',
+    });
+    const otherSecond = planNeoRound([], [other], [told(other, 1)], idle, due, free);
+    expect(otherSecond.clone?.keys).not.toEqual(second.clone?.keys);
+    expect(otherSecond.message?.uuid).not.toBe(second.message?.uuid);
   });
 
   test('items a clone holds are skipped, and new second reminders wait while it runs', () => {

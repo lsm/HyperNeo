@@ -28,7 +28,7 @@ export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
 type Trigger = { busy: boolean; settled: boolean; p1?: boolean };
 type CloneState = { running: boolean; held: ReadonlySet<string> };
-export type NeoCloneBatch = { text: string; keys: string[] };
+export type NeoCloneBatch = { text: string; keys: string[]; told: NeoRoundTold[] };
 type RoundLine = Condition & {
   level: Level;
   text: string;
@@ -225,30 +225,43 @@ function planRound(
   const consume = ordered
     .filter((row) => consumed.has(row))
     .map(({ id, version }) => ({ id, version }));
+  const tell = (counted: ({ line: RoundLine } | { row: HeldNeoAttention; line: RoundLine })[]) => {
+    const updates = new Map<string, NeoRoundTold>();
+    for (const item of counted) {
+      const { line } = item;
+      const { kind, subject, since, timesBefore } = line;
+      const key = conditionKey(line);
+      const previous = updates.get(key) ?? history.get(key);
+      if ('row' in item && previous && previous.since > since) continue;
+      updates.set(key, { kind, subject, since, times: (timesBefore ?? 0) + 1, toldAt: now });
+    }
+    return sortBy([...updates.values()], conditionKey);
+  };
+  const withNeo = (item: { line: RoundLine }) => !handed.includes(item.line);
   const counted = [
     ...delivered.filter(({ row }) => row.repeats),
     ...due.filter(({ line }) => shown.has(line)),
   ];
-  const updates = new Map<string, NeoRoundTold>();
-  for (const item of counted) {
-    const { line } = item;
-    const { kind, subject, since, timesBefore } = line;
-    const key = conditionKey(line);
-    const previous = updates.get(key) ?? history.get(key);
-    if ('row' in item && previous && previous.since > since) continue;
-    updates.set(key, { kind, subject, since, times: (timesBefore ?? 0) + 1, toldAt: now });
-  }
-  const bumps = sortBy([...updates.values()], conditionKey);
+  const bumps = tell(counted.filter(withNeo));
+  const cloneTold = tell(counted.filter((item) => !withNeo(item)));
   if (!shown.size) return { consume, told: [], message: null };
   const uuid = neoDerivedId(
-    JSON.stringify(['neo-attention-round', consume.map(heldIdentity), bumps.map(toldIdentity)])
+    JSON.stringify([
+      'neo-attention-round',
+      consume.map(heldIdentity),
+      [...bumps, ...cloneTold].map(toldIdentity),
+    ])
   );
   const workerReports = delivered.flatMap(({ row }) => (row.workerReport ? [row.id] : []));
   return {
     consume,
     told: bumps,
     ...(handed.length && {
-      clone: { text: renderNeoRound(handed).text, keys: handed.map(conditionKey) },
+      clone: {
+        text: renderNeoRound(handed).text,
+        keys: handed.map(conditionKey),
+        told: cloneTold,
+      },
     }),
     message: {
       uuid,
