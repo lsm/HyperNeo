@@ -284,6 +284,7 @@ describe('MessageInput — recording UI', () => {
       true
     );
     expect(container.querySelector('textarea')?.value).toBe('Fictional draft about lunch');
+    await waitFor(() => expect(transcribeRequest).toHaveBeenCalledTimes(1));
     finish({ text: 'hello world' });
     await screen.findByRole('button', { name: 'Start voice input' });
     expect(screen.queryByTestId('voice-transcribing')).toBeNull();
@@ -301,6 +302,7 @@ describe('MessageInput — recording UI', () => {
     render(<MessageInput sessionId="s1" onSend={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Stop recording and transcribe' }));
     await screen.findByTestId('voice-transcribing');
+    await waitFor(() => expect(transcribeRequest).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel transcription' }));
     await screen.findByRole('button', { name: 'Start voice input' });
     expect(screen.queryByTestId('voice-transcribing')).toBeNull();
