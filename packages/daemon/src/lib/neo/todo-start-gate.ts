@@ -1,10 +1,5 @@
 import type { NeoAsk, NeoPlanSubject, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import {
-  NEO_TURN_OVERDUE,
-  neoAskTurnOverdueCause,
-  neoTurnOverdueCause,
-  planNeoDaemonCardPrune,
-} from './daemon-cards.ts';
+import { NEO_TURN_OVERDUE, neoAskTurnOverdueCause, neoTurnOverdueCause } from './daemon-cards.ts';
 import {
   NEO_TODO_NOT_READY,
   NEO_TODO_PREREQUISITE_UNFINISHED,
@@ -67,15 +62,7 @@ export const neoTodoCancellationPending = (todo: NeoTodo, family: readonly NeoTo
     (todo.state === 'blocked' && (todo.blockedBy === 'waiting' || todo.blockedBy === 'check'))) &&
   neoTodoCancelledDependencies(family, todo.id).length > 0;
 
-export type NeoQuestionPrune =
-  | { retire: string }
-  | {
-      retire?: undefined;
-      kept: string[];
-      text: string;
-      state: NeoQuestion['state'];
-      retiredReason: string | null;
-    };
+export type NeoQuestionPrune = { retire: string };
 
 export function planNeoQuestionPrune(
   question: NeoQuestion,
@@ -120,8 +107,6 @@ export function planNeoQuestionPrune(
     !neoAskPlanGap(question.askId, family)
   )
     return { value: { retire: 'the ask has a next todo' } };
-  const daemonCard = planNeoDaemonCardPrune(question, family);
-  if (daemonCard) return { value: daemonCard };
   return { reason: 'unchanged' };
 }
 
