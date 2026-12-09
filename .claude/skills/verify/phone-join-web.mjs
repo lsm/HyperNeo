@@ -68,7 +68,11 @@ try {
       await remote.getByRole('combobox', { name: 'Language' }).selectOption('zh-Hans');
       await remote.getByRole('combobox', { name: '语言' }).waitFor();
     }
-    const image = remote.getByRole('img', { name: 'Scan to join HyperNeo' });
+    if (name === 'chinese') {
+      await remote.getByRole('button', { name: '添加手机' }).waitFor();
+      await remote.getByText('用手机扫这个码加入。').waitFor();
+    }
+    const image = remote.getByRole('img', { name: name === 'chinese' ? '扫描以加入 HyperNeo' : 'Scan to join HyperNeo' });
     await image.waitFor();
     const expected = qrcode(0, 'M');
     expected.addData(`hyperneo://join?a=${encodeURIComponent(origin)}`);
@@ -76,7 +80,7 @@ try {
     assert.equal(await image.getAttribute('src'), expected.createDataURL(5));
     const bounds = await remote.locator('.neo-drawer').boundingBox();
     assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
-    const buttonBounds = await remote.getByRole('button', { name: 'Add a phone' }).boundingBox();
+    const buttonBounds = await remote.getByRole('button', { name: name === 'chinese' ? '添加手机' : 'Add a phone' }).boundingBox();
     const imageBounds = await image.boundingBox();
     const connectionBounds = await remote.locator('.neo-drawer-row h3').first().boundingBox();
     assert(buttonBounds && imageBounds && connectionBounds);
@@ -86,9 +90,16 @@ try {
     observed[name] = { path: '/', qrMatchesJoinOrigin: true, drawerFits: true };
     await context.close();
   }
+  await page.reload();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('button', { name: '添加手机' }).click();
+  await page.getByText('请通过 HTTPS 地址打开 HyperNeo 以添加手机。').waitFor();
+  assert.equal(await page.getByRole('img', { name: '扫描以加入 HyperNeo' }).count(), 0);
+  await page.screenshot({ path: `${shots}/chinese-loopback.png`, animations: 'disabled' });
+  observed.chineseLoopback = 'translated guidance and no QR';
   observed.origin = origin;
   observed.passed = true;
-  console.log('PASS 5: loopback guidance, HTTPS desktop, phone, dark and Chinese drawer');
+  console.log('PASS 6: loopback guidance, HTTPS desktop, phone, dark and Chinese drawer, Chinese loopback');
 } finally {
   writeFileSync(`${shots}/observed.json`, JSON.stringify(observed, null, 2));
   await browser.close();

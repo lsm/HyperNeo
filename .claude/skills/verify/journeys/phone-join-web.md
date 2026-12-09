@@ -10,7 +10,8 @@ bash .claude/skills/verify/phone-join-web.sh 9488 /absolute/screenshot-directory
 A synthetic paired browser opens Settings at `/`. On loopback, Add a phone
 explains that an HTTPS address is needed and shows no QR. A synthetic HTTPS
 proxy shows a QR encoding `hyperneo://join?a=<encoded HTTPS origin>` at desktop
-and phone widths, in dark mode and in Chinese. The helper compares the image with a QR for that exact link,
+and phone widths, in dark mode and in Chinese. It also checks and captures the
+Chinese loopback guidance. The helper compares the image with a QR for that exact link,
 checks drawer bounds and alignment, and saves screenshots and observed results.
 On macOS, decode the captured phone screenshot with:
 

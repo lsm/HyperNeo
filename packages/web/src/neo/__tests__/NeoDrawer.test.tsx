@@ -49,6 +49,14 @@ describe('NeoDrawer', () => {
     expect(screen.queryByRole('img', { name: /scan/i })).toBeNull();
   });
 
+  it('shows phone setup guidance in Chinese', () => {
+    invoke.mockResolvedValue({ ok: true, pending: [] });
+    locale.value = 'zh-Hans';
+    drawer();
+    fireEvent.click(screen.getByRole('button', { name: '添加手机' }));
+    expect(screen.getByText('请通过 HTTPS 地址打开 HyperNeo 以添加手机。')).toBeTruthy();
+  });
+
   it('sets the server-wide language, says when the server refuses it, and clears that on reopen', async () => {
     invoke.mockResolvedValue({ ok: true, pending: [] });
     applyLanguage('system');
