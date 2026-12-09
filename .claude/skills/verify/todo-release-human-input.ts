@@ -117,7 +117,8 @@ try {
   const sessions = new NeoTodoSessionRepository(raw);
   const ask = todos.openMatter({ id: 'archive-proof', sessionId: `neo:${crypto.randomUUID()}`, projectId: null,
     originMessageId: null, title: 'Archive proof', request: 'Archive proof', createdAt: finishedAt - 120_000 });
-  for (const entry of entries) {
+  const statusFailure = { id: crypto.randomUUID(), title: 'status-failed' };
+  for (const entry of [...entries, statusFailure]) {
     const work = ref(entry.id);
     const todo = todos.addTodo(`todo-${entry.title}`, ask.id, { title: entry.title, doneWhen: 'Done',
       instruction: null, named: null, check: null }, finishedAt - 120_000);
@@ -161,6 +162,9 @@ try {
     assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed');
   };
   await refresh();
+  const failure = raw.prepare("SELECT value_json AS value FROM pack_facts WHERE todo_id = 'todo-status-failed' AND pack = 'core' AND key = 'release_pending'").get() as { value: string };
+  const pending = JSON.parse(failure.value) as { code: string; reason: string };
+  observed.statusFailure = { code: pending.code, reason: pending.reason.replaceAll(ref(statusFailure.id).id, '<fixture>') };
   const states = await Promise.all(entries.map(({ id }) => status(id)));
   const archived = states.map((value) => !!value.archived);
   observed.longTranscriptInput = Object.fromEntries(cases.flatMap((key, index) =>
@@ -180,6 +184,7 @@ try {
   console.log(JSON.stringify(observed));
   assert.deepEqual(observed, {
     codex: [false, true], hyperneo: [false, true], before: [false, true],
+    statusFailure: { code: 'input_unverified', reason: 'No Claude Code Desktop session <fixture>.' },
     archived: { race: false, typed: false, quiet: true, unreadable: false, retry: false, 'long-quiet': true, 'long-typed': false, 'long-malformed': false },
     longTranscriptInput: { 'long-quiet': false, 'long-typed': true, 'long-malformed': null },
     typedDuringHelperStart: 1, automaticHelperArchiveRequests: 2, archivedAfterTranscriptRecovery: true, manualArchive: true,

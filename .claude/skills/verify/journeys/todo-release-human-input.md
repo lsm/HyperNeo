@@ -23,3 +23,6 @@ for the native application. This journey makes no live Desktop changes.
 The Claude Desktop and Codex Desktop fixtures put relevant rows before the
 normal transcript tail. The quiet Claude Desktop session archives, while
 an older human input or a malformed row keeps it open.
+
+A failed work-status read also leaves release pending and retains the adapter's
+reason so the operator can distinguish it from missing transcript coverage.
