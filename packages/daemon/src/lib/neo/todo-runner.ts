@@ -101,6 +101,7 @@ import {
   breakdownPolicy,
   decidePlanBreakdown,
   needsPlanBreakdown,
+  type PlanBreakdownDecision,
 } from './plan-breakdown.ts';
 import { compactBeforeReuse, planCleanWorker } from '../drivers/worker-compaction.ts';
 import { releaseNeoTodoWorkers, type WorkerCompact } from './todo-release.ts';
@@ -2472,7 +2473,31 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     .pipe(readBreakdownReadiness, 'plan', 'ready')
     .pipe(decidePlanBreakdown, ['ready', 'jobs'], 'decision')
     .pipe(
-      async ({ add, remove }: ReturnType<typeof decidePlanBreakdown>, plan: NeoTodo | null) => {
+      (decision: PlanBreakdownDecision, plan: NeoTodo | null, jobs: readonly NeoTodo[]) => {
+        const plans = new Set([plan?.id, ...jobs.map(({ breakdown }) => breakdown?.planId)]);
+        plans.delete(undefined);
+        const busy = [...starting.values()].some((id) =>
+          plans.has(store.getTodo(id)?.breakdown?.planId)
+        );
+        return busy ? { remove: [], add: null, restart: [] } : decision;
+      },
+      ['decision', 'plan', 'jobs'],
+      'decision'
+    )
+    .pipe(
+      ({ add, restart }: PlanBreakdownDecision, plan: NeoTodo | null) =>
+        plan && (add || restart.length)
+          ? planBreakdownLine(enabledPacks(), store.getMatter(plan.askId)?.projectId)
+          : null,
+      ['decision', 'plan'],
+      'line'
+    )
+    .pipe(
+      async (
+        { add, remove, restart }: PlanBreakdownDecision,
+        plan: NeoTodo | null,
+        line: Awaited<ReturnType<typeof planBreakdownLine>>
+      ) => {
         for (const job of remove) {
           const refusal = await stop(job, true);
           if (refusal) throw new Error(refusal);
@@ -2485,16 +2510,15 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
               now
             );
         }
+        if (!line) return;
+        for (const job of restart)
+          if (await store.write('restartBreakdown', job.id, job.updatedAt, line, Date.now()))
+            deps.changed();
         if (!add || !plan) return;
         const context = breakdownPolicy(plan, enabledPacks())?.breakdownBrief?.(plan, add);
         const instruction = `${context ?? plan.evidence ?? ''}\nDraft the implementation steps. Use report (or message.send to the assigning Neo) with kind done and steps: [{title, instruction, doneWhen, check, after}]. From Bash use hyperneo send <neo> --breakdown '<steps JSON>' "Drafted implementation steps". Use at most 20 steps. Use check: {pack, kind, params} and up to 20 zero-based indexes in after. The daemon attaches each step to the plan. Stop after drafting.`;
-        const line = await planBreakdownLine(
-          enabledPacks(),
-          store.getMatter(plan.askId)?.projectId
-        );
         if (
-          line &&
-          (await store.write(
+          await store.write(
             'queueBreakdown',
             plan.id,
             add,
@@ -2502,11 +2526,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             instruction,
             line,
             Date.now()
-          ))
+          )
         )
           deps.changed();
       },
-      ['decision', 'plan'],
+      ['decision', 'plan', 'line'],
       'stored'
     )
     .endAsync('stored') as (plan: NeoTodo | null, jobs: readonly NeoTodo[]) => Promise<void>;

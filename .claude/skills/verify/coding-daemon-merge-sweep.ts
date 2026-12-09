@@ -32,7 +32,8 @@ import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/pac
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const crossModel = process.argv.includes('cross-model');
-const planSignoff = process.argv.includes('plan-signoff');
+const restartBreakdown = process.argv.includes('plan-breakdown-restart');
+const planSignoff = process.argv.includes('plan-signoff') || restartBreakdown;
 const prematureMerge = process.argv.includes('plan-premature-merge');
 const withdrawnPlan = process.argv.includes('plan-withdrawn');
 const planBreakdown = planSignoff || prematureMerge || withdrawnPlan || process.argv.includes('plan-breakdown');
@@ -373,8 +374,11 @@ try{
    const starts: { id: string; message: string; role: unknown; identity: unknown[] }[] = [];
    let checkAttempt = '';
    const model = 'claude-sonnet-4-6';
+   const refusedModel = 'claude-opus-4-6';
+   let ranked = restartBreakdown ? refusedModel : model;
+   let refusedStarts = 0;
    const seedChecker = () => {
-     if (planSignoff) setModelsCache(new Map([['global', [{ id: model, provider: 'anthropic', available: true }]]]));
+     if (planSignoff) setModelsCache(new Map([['global', [{ id: ranked, provider: 'anthropic', available: true }]]]));
    };
    seedChecker();
    const stops: string[] = [];
@@ -390,6 +394,10 @@ try{
          { ...input, adapter: String(input.adapter) } as Parameters<typeof workStartConfiguration.requireIdentity>[0],
          { configurable: true });
        if (planSignoff && 'ok' in gated) return gated;
+       if (input.model === refusedModel) {
+         refusedStarts += 1;
+         return { ok: false, reason: 'unsupported_model', detail: `${refusedModel} is refused by this fixture` };
+       }
        starts.push({ id, message: String(input.message), role: input.role,
          identity: [input.provider, input.model, input.effort] });
        if (input.role === 'check') {
@@ -468,12 +476,27 @@ try{
      assert.match(designCard.text, /No implementation follows/);
    }
    db.prepare("UPDATE neo_todos SET delivery_scope='implementation' WHERE id='breakdown-plan'").run();
+   if (restartBreakdown) {
+     await refresh();
+     const [refused] = (await read()).filter(({ id }) => id !== 'breakdown-plan');
+     assert.equal(refused?.blockedBy, 'failure', JSON.stringify(refused));
+     assert.match(refused.blockedReason ?? '', /unsupported_model/);
+     assert.deepEqual(starts, []);
+     const attempts = refusedStarts;
+     await refresh();
+     assert.equal(refusedStarts, attempts, 'a refused job stays blocked while the same line ranks first');
+     assert.deepEqual((await read()).map(({ id }) => id).sort(), ['breakdown-plan', refused.id].sort(), 'no new job without a design push');
+     ranked = model;
+     seedChecker();
+     evidence.restartBreakdown = { job: refused.id, refusedStarts, blockedBefore: refused.blockedReason };
+   }
    await refresh();
    const before = await read();
    evidence.readyPlanTodos = before;
    const [job] = before.filter(({ id }) => id !== 'breakdown-plan');
    assert(job, 'a ready implementation plan must queue breakdown before design merge');
    assert(!job.dependsOn?.length, 'breakdown must be able to start before the plan finishes');
+   if (restartBreakdown) assert.equal(job.id, (evidence.restartBreakdown as { job: string }).job, 'the refused job itself restarts');
    assert.equal(job.state, 'doing', JSON.stringify(job));
    assert.deepEqual(starts.map(({ id }) => id), [job.id]);
    assert.match(starts[0].message, new RegExp(head));

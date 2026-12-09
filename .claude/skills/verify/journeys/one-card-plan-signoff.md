@@ -25,6 +25,13 @@ signed step must both start on the ranked catalog line.
 Keep the proof log, JSON receipt and wrapper exit status. The receipt must show
 the isolated listener closed after cleanup.
 
+Use `plan-breakdown-restart` instead of `plan-signoff` to check that a refused
+breakdown recovers. The worker-start boundary refuses the first ranked line, so
+the breakdown job ends blocked after its automatic retries. Another refresh on
+the same line must not start it again or queue a second job. Once a different
+line ranks first, the next refresh must start the same job on that line with no
+design push. The rest of the sign-off flow then runs as above.
+
 Run the two hold cases through the same helper by using `plan-premature-merge`
 and `plan-withdrawn` instead of `plan-signoff`. A design that merges outside
 the sign-off flow fails the plan, retires its card and starts no work. Withdrawing

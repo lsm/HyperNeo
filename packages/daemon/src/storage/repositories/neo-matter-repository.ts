@@ -87,11 +87,7 @@ import {
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
 import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
-import {
-  BREAKDOWN_OBSOLETE,
-  breakdownId,
-  needsPlanBreakdown,
-} from '../../lib/neo/plan-breakdown.ts';
+import { breakdownId, needsPlanBreakdown, restartBreakdown } from '../../lib/neo/plan-breakdown.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 import { NeoRepository } from './neo-repository.ts';
@@ -1019,8 +1015,7 @@ export class NeoMatterRepository {
           const previous = this.getTodo(id);
           if (
             !needsPlanBreakdown(plan, family) ||
-            (previous &&
-              (previous.state !== 'removed' || previous.reason !== BREAKDOWN_OBSOLETE)) ||
+            (previous && previous.state !== 'removed') ||
             family.some(
               (todo) =>
                 todo.breakdown?.planId === planId && !['done', 'removed'].includes(todo.state)
@@ -1066,6 +1061,43 @@ export class NeoMatterRepository {
     expectedAt: number,
     instruction: string,
     identity: BreakdownIdentity,
+    now: number
+  ) => boolean;
+
+  readonly restartBreakdown = (superpipe({})('neo.plan.restart-breakdown') as PipelineAPI)
+    .input(['jobId', 'expectedAt', 'line', 'now'])
+    .pipe(
+      (jobId: string, expectedAt: number, line: BreakdownIdentity, now: number) =>
+        this.inTransaction(() => {
+          const job = this.getTodo(jobId);
+          const sessions = new NeoTodoSessionRepository(this.db);
+          if (
+            !job?.breakdown ||
+            job.updatedAt !== expectedAt ||
+            !restartBreakdown(job, sessions.readCard(jobId), line)
+          )
+            return false;
+          sessions.create(jobId, { verb: 'start', adapter: 'hyperneo', ...line }, true);
+          sessions.recordRetry(jobId);
+          this.writeTodo(
+            job,
+            { state: 'todo', reason: null, startedAt: null, finishedAt: null },
+            now
+          );
+          return true;
+        }),
+      ['jobId', 'expectedAt', 'line', 'now'],
+      'restarted'
+    )
+    .pipe(
+      (restarted: boolean) => this.notifyBreakdownChanges(restarted, true),
+      'restarted',
+      'changed'
+    )
+    .end('changed') as (
+    jobId: string,
+    expectedAt: number,
+    line: BreakdownIdentity,
     now: number
   ) => boolean;
 
@@ -2070,5 +2102,5 @@ export const neoTodoWrites = defineRepositoryOp(
       super(db, undefined, undefined, undefined, changes);
     }
   },
-  ['commitState', 'retireCheckedQuestion', 'queueBreakdown', 'recordBreakdown']
+  ['commitState', 'retireCheckedQuestion', 'queueBreakdown', 'restartBreakdown', 'recordBreakdown']
 );
