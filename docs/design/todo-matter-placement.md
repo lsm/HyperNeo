@@ -81,8 +81,11 @@ matter from Neo. Everything else keeps its path:
 | anything else with no `input`, such as a local RPC call  | refuse `input_required` (a narrowing) |
 
 A step is **live** when its matter is open and the step is unfinished, finished within the
-last 24 hours, a `produces_follow_up` todo with no successor yet, or the done plan todo of a
-matter with a source plan (`lib/neo/source-plan.ts` requires later todos to name it). A step
+last 24 hours, a `produces_follow_up` todo with no successor yet, a done implementation-scoped
+plan todo with no step after it yet (`neoPlanRefusal`, `lib/neo/todo-follow-up.ts`, keeps its
+matter from settling until one follows), or the done plan todo of a matter with a source plan
+(`lib/neo/source-plan.ts` requires later todos to name it). These stay live past 24 hours, so
+their next step always joins their matter. A step
 **ran** when it is `done` and has `started_at`, or has no target.
 
 Rows apply in order; the first match wins.
@@ -158,7 +161,8 @@ Each is off fresh `dev` and runs `bun run system-map impact --diff`.
    test row per row above plus: add, claim, add on one matter; a step finished two days ago;
    the 24-hour boundary; a dropped matter; a legacy matter with an unanswered proposal; a
    relay-tracked matter whose question was accepted and one where it was declined; a
-   research todo with and without a successor; two followers listing the same steps in
+   research todo with and without a successor; a done implementation plan with no step,
+   three days later; two followers listing the same steps in
    different orders. Nothing calls it.
    Estimate: 3 files, 140 lines, 240 test lines.
 2. **Wire the writes:** the decision inside `commitAdd` and `recordNeoTodo`, the origin-keyed
@@ -197,4 +201,6 @@ Each is off fresh `dev` and runs `bun run system-map impact --diff`.
   refused `input_required`.
 - The matter settles between the pipeline and the write: nothing is inserted or bound, on
   both routes.
+- Three days after an implementation plan todo finished with no step after it, a step with
+  that plan in `after` joins the plan's matter, which can then settle done.
 - Goal steps still land in the goal's matter.
