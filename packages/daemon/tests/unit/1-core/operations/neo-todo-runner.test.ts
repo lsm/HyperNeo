@@ -57,7 +57,7 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { qualifyRemoteOrigin, renderAddress } from '../../../../src/lib/mailbox/address.ts';
 import { sessionSender } from '../../../../src/lib/messaging/message-send.ts';
 import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-service.ts';
-import { breakdownId } from '../../../../src/lib/neo/plan-breakdown.ts';
+import { breakdownId, decidePlanBreakdown } from '../../../../src/lib/neo/plan-breakdown.ts';
 
 const legacyBlockerCard = (
   store: NeoAskTodoRepository,
@@ -3073,6 +3073,23 @@ describe('neo plan breakdown', () => {
       await h.refresh();
       expect(h.starts()).toEqual(['line-a']);
       expect(h.store.getTodo(h.job)?.state).toBe('blocked');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
+
+  test('only a breakdown job blocked by a failure is up for restart', async () => {
+    const h = breakdownSetup();
+    try {
+      rankOnly('line-a');
+      await h.refresh();
+      const job = h.store.getTodo(h.job)!;
+      const ready = { ready: true as const, revision: 'design-head' };
+      const waiting = { ...job, state: 'blocked' as const, blockedBy: 'waiting' as const };
+      const failed = { ...job, state: 'blocked' as const, blockedBy: 'failure' as const };
+      expect(decidePlanBreakdown(ready, [waiting]).restart).toEqual([]);
+      expect(decidePlanBreakdown(ready, [failed]).restart).toEqual([failed]);
     } finally {
       clearModelsCache();
       h.db.close();
