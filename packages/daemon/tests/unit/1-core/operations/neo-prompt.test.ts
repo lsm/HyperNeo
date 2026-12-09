@@ -66,7 +66,7 @@ describe('root Neo system prompt', () => {
       'When a finished todo needs follow-up work, add the follow-up as a dependent todo',
       'Run a step the human already authorized',
       'Ask with neo.question.ask only when the step needs new authority from the human or you cannot tell',
-      'If the human says a step must wait for something, use neo.todo.wait; if they want to decide later, use neo.todo.hold with decision true',
+      'If the human says a step must wait for something, use neo.todo.wait; if they want to decide later, wait on the card that asks them',
       'For a step with no instruction, give it one or remove it; for one with no target, do it yourself or give it a target',
     ])
       expect(NEO_ROOT_TURN_END).toContain(line);

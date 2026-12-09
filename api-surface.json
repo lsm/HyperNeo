@@ -55705,10 +55705,6 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
-          "decision": {
-            "description": "Ask the human to start, resume or remove this step.",
-            "type": "boolean"
-          },
           "humanMessage": {
             "description": "Id of the human message that asked to pause or resume this step.",
             "format": "uuid",

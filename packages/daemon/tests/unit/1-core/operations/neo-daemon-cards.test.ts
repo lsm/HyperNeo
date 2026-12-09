@@ -8,7 +8,6 @@ import {
   neoStartRetryDue,
   planNeoDaemonCardActions,
   planNeoDaemonCardPrune,
-  planNeoHoldCard,
 } from '../../../../src/lib/neo/daemon-cards.ts';
 import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/question-answer-delivery.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -109,48 +108,6 @@ describe('planNeoDaemonCardActions', () => {
   });
 });
 
-describe('planNeoHoldCard', () => {
-  test('an unstarted todo gets a hold card, a running one a pause card, each in Neo’s words', () => {
-    expect(
-      planNeoHoldCard(
-        held({ state: 'todo', blockedBy: null }),
-        [],
-        'Ship the release now, or wait for the launch review?'
-      )
-    ).toEqual({
-      value: expect.objectContaining({
-        cause: 'hold',
-        todos: ['a'],
-        todoId: 'a',
-        options: ['Start', 'Remove'],
-        text: 'Ship the release now, or wait for the launch review?',
-      }),
-    });
-    expect(
-      planNeoHoldCard(
-        held({ state: 'doing', blockedBy: null, startedAt: 1 }),
-        [],
-        'Keep migrating the database tonight?'
-      )
-    ).toEqual({
-      value: expect.objectContaining({
-        cause: 'pause',
-        options: ['Resume', 'Remove'],
-        text: 'Keep migrating the database tonight?',
-      }),
-    });
-  });
-
-  test('a finished todo, or one an open card already covers, is refused', () => {
-    expect(planNeoHoldCard(held({ state: 'done', blockedBy: null }), [], 'x')).toEqual({
-      reason: expect.stringContaining('not_holdable'),
-    });
-    expect(
-      planNeoHoldCard(held({ state: 'todo', blockedBy: null }), [card({ todos: ['a'] })], 'x')
-    ).toEqual({ reason: expect.stringContaining('already_waiting') });
-  });
-});
-
 describe('planNeoDaemonCardPrune for hold and pause cards', () => {
   test('the hold card retires when its todo starts or settles some other way', () => {
     const hold = card({ cause: 'hold', todos: ['a'] });
@@ -186,9 +143,8 @@ describe('neoDaemonCardCodes', () => {
 
   test('a hold card in Neo’s words keeps its text and localizes only its options', () => {
     const waiting = held({ state: 'todo', blockedReason: null });
-    const draft = planNeoHoldCard(waiting, [], 'Wait for the launch?');
-    if (!('value' in draft)) throw new Error(draft.reason);
-    expect(neoDaemonCardCodes({ ...draft.value, todos: ['a'], cause: 'hold' }, [waiting])).toEqual({
+    const draft = { ...neoDaemonCardDraft(NEO_HOLD, [waiting]), text: 'Wait for the launch?' };
+    expect(neoDaemonCardCodes({ ...draft, todos: ['a'], cause: 'hold' }, [waiting])).toEqual({
       optionCodes: [
         { code: 'question.daemonStart', params: {} },
         { code: 'question.daemonRemove', params: {} },
