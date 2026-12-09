@@ -7,9 +7,11 @@ import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
 import { openHumanCard } from '../../human-card.ts';
 import {
+  CODING_MERGE_SIGNOFF,
   codingMergeSigned,
   codingMergeSignoffCard,
   codingMergeSignoffId,
+  codingMergeSignoffWaiting,
 } from './merge-signoff.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
 import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
@@ -131,14 +133,15 @@ export function createCodingPack(deps: {
     if (!scopes.length || new Set(scopes.map(({ askId }) => askId)).size !== 1) return false;
     const store = new NeoMatterRepository(deps.database());
     const id = codingMergeSignoffId(key, facts.head);
-    if (!store.getQuestion(id))
-      openHumanCard(
-        store,
-        id,
-        scopes[0].askId,
-        codingMergeSignoffCard(key, facts, scopes[0]),
-        Date.now()
-      );
+    const card = store.getQuestion(id);
+    if (card) return codingMergeSignoffWaiting(card);
+    openHumanCard(
+      store,
+      id,
+      scopes[0].askId,
+      codingMergeSignoffCard(key, facts, scopes[0]),
+      Date.now()
+    );
     return true;
   };
   const mergeSweep = createCodingDaemonMergeSweep(
@@ -251,7 +254,8 @@ export function createCodingPack(deps: {
   };
   return {
     ...CODING_PACK_BRIEF,
-    buttonOnlyCard: ({ id }) => readHomeGithubProposal(deps.database())?.question_id === id,
+    buttonOnlyCard: ({ id, cause }) =>
+      cause === CODING_MERGE_SIGNOFF || readHomeGithubProposal(deps.database())?.question_id === id,
     cardPolicy: (request) => codingMergeCardPolicy(deps.todoPrs, request),
     readMergeFacts: readCodingDaemonMergeFacts,
     decideMerge: decideCodingDaemonMerge,

@@ -53,3 +53,7 @@ export const codingMergeSigned = (
   card.state === 'answered' &&
   card.answeredBy === 'button' &&
   [card.answer].flat().join() === MERGE;
+
+export const codingMergeSignoffWaiting = (
+  card: Pick<NeoQuestion, 'cause' | 'state' | 'answeredBy' | 'answer'>
+) => card.state === 'open' || codingMergeSigned(card);

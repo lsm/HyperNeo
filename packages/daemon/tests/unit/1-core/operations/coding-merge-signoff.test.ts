@@ -7,6 +7,7 @@ import {
   codingMergeNeedsOnlySignoff,
   codingMergeSigned,
   codingMergeSignoffCard,
+  codingMergeSignoffWaiting,
 } from '../../../../src/lib/neo/packs/coding/merge-signoff.ts';
 
 const head = 'a'.repeat(40);
@@ -66,6 +67,23 @@ describe('the coding merge sign-off card', () => {
     expect(codingMergeSigned({ ...card, answeredBy: 'chat' })).toBe(false);
     expect(codingMergeSigned({ ...card, state: 'retired' })).toBe(false);
     expect(codingMergeSigned(null)).toBe(false);
+  });
+
+  test('a card that is neither open nor signed no longer holds the merge silently', () => {
+    const card = { cause: CODING_MERGE_SIGNOFF, answer: null, answeredBy: null } as const;
+    expect(codingMergeSignoffWaiting({ ...card, state: 'open' })).toBe(true);
+    expect(
+      codingMergeSignoffWaiting({
+        ...card,
+        state: 'answered',
+        answeredBy: 'button',
+        answer: 'Merge',
+      })
+    ).toBe(true);
+    expect(
+      codingMergeSignoffWaiting({ ...card, state: 'answered', answeredBy: 'chat', answer: 'ok' })
+    ).toBe(false);
+    expect(codingMergeSignoffWaiting({ ...card, state: 'retired' })).toBe(false);
   });
 
   const tracking = (signoffCard: boolean, current = head) => ({
