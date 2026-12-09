@@ -9,7 +9,8 @@ The proof drives the production scheduler before and after 03:00 Eastern and
 observes native SDK turns. It reads the date-keyed morning reports over the
 public WebSocket operation and retains their full Markdown files. It covers a
 normal day, an empty day, a failed filing that rolls back before retry, a daemon
-restart during a turn, a scoped refusal of a second publication, and a retry
+restart during a turn, structured refusal when root Neo tries to file for a
+child, refusal of a second publication, and a retry
 limit after two turns end without filing. A synthetic database trigger fails
 child creation so the proof can verify that the next scheduled attempt still
 files once. It checks the nightly brief separately by comparing the original

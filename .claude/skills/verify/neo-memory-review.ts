@@ -9,6 +9,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
+import { StreamableHTTPClientTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/streamableHttp.js';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -401,6 +403,30 @@ try {
     .listSessions()
     .find((session) => session.id.startsWith('neo:nightly:') && session.status === 'active');
   assert(interrupted);
+  const grant = await daemon.app.sessionManager.grantOperationMcp(root);
+  const rootMcp = new Client({ name: 'nightly-review-proof', version: '1' });
+  try {
+    await rootMcp.connect(
+      new StreamableHTTPClientTransport(new URL(grant.endpoint), {
+        requestInit: { headers: { Authorization: `Bearer ${grant.bearer}` } },
+      })
+    );
+    const reply = await rootMcp.callTool({
+      name: 'invoke',
+      arguments: {
+        name: 'memory.review.done',
+        input: { summaries: {}, details: 'Root cannot file.' },
+      },
+    });
+    assert(Array.isArray(reply.content) && reply.content[0]?.type === 'text');
+    assert.deepEqual(JSON.parse(reply.content[0].text), {
+      accepted: false,
+      reason: 'no_pending_review',
+    });
+    assert.equal((await reader()).length, 3);
+  } finally {
+    await rootMcp.close();
+  }
   const restartBrief = briefs.at(-1);
   const closing = daemon.close();
   release?.();
@@ -421,7 +447,10 @@ try {
   const beforeCap = briefs.length;
   for (const [index, at] of [cappedDay, cappedDay + quarter].entries()) {
     await tick(at);
-    await waitFor('Unfiled review did not get a native turn', () => briefs.length > beforeCap + index);
+    await waitFor(
+      'Unfiled review did not get a native turn',
+      () => briefs.length > beforeCap + index
+    );
     await waitFor('Unfiled review did not retire', () => !activeChild());
   }
   await tick(cappedDay + 2 * quarter, 'skipped_not_due');
