@@ -11,6 +11,7 @@ import {
   codingMergeSigned,
   codingMergeSignoffCard,
   codingMergeSignoffId,
+  codingMergeSignoffHeldBack,
   codingMergeSignoffWaiting,
 } from './merge-signoff.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
@@ -140,6 +141,8 @@ export function createCodingPack(deps: {
     const id = codingMergeSignoffId(key, facts.head);
     const card = store.getQuestion(id);
     if (card) return codingMergeSignoffWaiting(card);
+    const todos = scopes.flatMap(({ todoId }) => store.getTodo(todoId) ?? []);
+    if (codingMergeSignoffHeldBack(key, todos, store.listQuestions(scopes[0].askId))) return false;
     openHumanCard(
       store,
       id,
