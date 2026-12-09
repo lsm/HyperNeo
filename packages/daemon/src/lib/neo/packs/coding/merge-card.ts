@@ -6,6 +6,7 @@ import { runCodingGh } from './ledger-quota.ts';
 import { codingApprovalUrl } from './pr-approved.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
 import { codingPrKey } from './pr-key.ts';
+import { CODING_MERGE_SIGNOFF } from './merge-signoff.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
 import { z } from 'zod';
 
@@ -31,8 +32,9 @@ function mergeCardCheck(question: NeoQuestion) {
     return undefined;
 
   const exactHead =
-    [NEO_CARD_BUTTON_ONLY, NEO_BUTTON_ONLY, NEO_PLAN_SIGNOFF].includes(question.cause ?? '') &&
-    Object.hasOwn(check.params, 'head');
+    [NEO_CARD_BUTTON_ONLY, NEO_BUTTON_ONLY, NEO_PLAN_SIGNOFF, CODING_MERGE_SIGNOFF].includes(
+      question.cause ?? ''
+    ) && Object.hasOwn(check.params, 'head');
   const legacyApproval =
     question.cause === NEO_BUTTON_ONLY &&
     question.askId !== undefined &&
@@ -116,7 +118,12 @@ export function codingMergeCardPolicy(
     CodingTodoPrRepository,
     'mergeCardReceipts' | 'hasMergeCardTracking' | 'stageFacts'
   > &
-    Partial<Pick<CodingTodoPrRepository, 'planUrls' | 'plansForPr' | 'planPrMerged'>>,
+    Partial<
+      Pick<
+        CodingTodoPrRepository,
+        'planUrls' | 'plansForPr' | 'planPrMerged' | 'hasMergeSignoffCard'
+      >
+    >,
   request: NeoCardPolicyRequest
 ): NeoCardPolicyDecision | null {
   if (request.kind === 'planSignoff') {
@@ -148,6 +155,10 @@ export function codingMergeCardPolicy(
     const identity = isMergeCheck(retireWhen) && mergeConfirmation(retireWhen);
     if (!identity) return missingIdentity;
     if (tracking.plansForPr?.(identity.url).length) return reject('plan_signoff_is_daemon_owned');
+    if (tracking.hasMergeSignoffCard?.(identity.url, identity.head))
+      return reject(
+        'merge_signoff_is_daemon_owned: the daemon already asked the human to sign this head. Point at that card instead of asking again.'
+      );
     const receipts = tracking.mergeCardReceipts(identity.url, identity.head);
     if (receipts.length || tracking.hasMergeCardTracking(identity.url))
       return uniqueScope(receipts);
@@ -159,7 +170,9 @@ export function codingMergeCardPolicy(
   const check = mergeCardCheck(question);
   if (!check) return null;
   if (request.kind === 'discard')
-    return question.cause === NEO_PLAN_SIGNOFF ? null : { kind: 'discard' };
+    return question.cause === NEO_PLAN_SIGNOFF || question.cause === CODING_MERGE_SIGNOFF
+      ? null
+      : { kind: 'discard' };
   const identity = mergeConfirmation(check);
   if (!identity) return request.kind === 'answer' ? missingIdentity : null;
   if (question.sessionId !== undefined)

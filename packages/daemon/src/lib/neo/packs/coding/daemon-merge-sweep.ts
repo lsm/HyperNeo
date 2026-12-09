@@ -38,6 +38,7 @@ import {
   decideCodingDaemonMerge,
 } from './daemon-merge-gates.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
+import { codingMergeNeedsOnlySignoff } from './merge-signoff.ts';
 
 const log = new Logger('CodingDaemonMerge');
 const CODING_MERGE_REREAD_MS = 600_000;
@@ -82,7 +83,14 @@ export function createCodingDaemonMergeSweep(
   database: () => Database,
   ledger: CodingPrLedgerRepository,
   events: CodingPrEventRepository,
-  delivery: Pick<CodingSweepDeps, 'tell' | 'human'> & { attend: CodingAttend },
+  delivery: Pick<CodingSweepDeps, 'tell' | 'human'> & {
+    attend: CodingAttend;
+    signoff?: (
+      url: string,
+      facts: Extract<Observed['facts'], { ok: true }>,
+      policy: CodingMergePolicy
+    ) => boolean;
+  },
   spawn: SpawnFn = spawnProcess,
   planConsent?: (url: string, head: string) => boolean | 'withdrawn' | undefined
 ) {
@@ -472,6 +480,13 @@ export function createCodingDaemonMergeSweep(
           candidate.reviewHolds
         )
       ) {
+        const consented = withConsent({ ...candidate, facts: current }).facts;
+        if (
+          consented.ok &&
+          codingMergeNeedsOnlySignoff(consented, candidate.policy) &&
+          delivery.signoff?.(candidate.url, consented, candidate.policy)
+        )
+          continue;
         const notified = await attend(
           'coding.merge_held',
           candidate,
