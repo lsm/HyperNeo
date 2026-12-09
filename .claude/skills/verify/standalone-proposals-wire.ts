@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { NeoAsk, NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+const run = resolve(process.argv.at(-1)!);
+const data = join(run, 'data');
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, data);
+assert(!existsSync(data));
+mkdirSync(join(run, 'evidence'));
+writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 2\n', { mode: 0o700 });
+
+const app = await createDaemonApp({
+  config: {
+    ...getConfig({ host: '127.0.0.1', port: 0, dbPath: join(data, 'daemon.db') }),
+    disableWorktrees: true,
+  },
+  verbose: false,
+});
+const sessionId = `neo:${crypto.randomUUID()}`;
+const hub = new MessageHub({ defaultSessionId: 'global' });
+const transport = new WebSocketClientTransport({
+  createSocket: createLocalSocket,
+  url: `ws://127.0.0.1:${app.server.port}/ws`,
+  autoReconnect: false,
+});
+hub.registerTransport(transport);
+const evidence: unknown[] = [];
+type Reply = {
+  ok: boolean;
+  reason?: string;
+  proposal?: { questionId: string };
+  matter?: NeoAsk;
+  question?: NeoQuestion;
+  standaloneQuestions?: NeoQuestion[];
+  todoAsks?: { ask: NeoAsk }[];
+};
+const human = async (name: string, input: unknown) => {
+  const reply = await hub.request<Reply & { value?: Reply }>('operation.invoke', { name, input });
+  return reply.value ?? reply;
+};
+const mcp = createOperationMcpHandler(
+  () => app.sessionManager.getOperationRegistry(),
+  () => ({ role: 'neo', sessionId })
+);
+const neo = async (name: string, input: unknown): Promise<Reply> => {
+  const reply = await mcp({ name, input });
+  assert(!reply.isError, JSON.stringify(reply));
+  return JSON.parse((reply.content[0] as { text: string }).text);
+};
+
+const propose = (title: string, request: string, replaces?: string) =>
+  neo('neo.matter.propose', { title, request, replaces, sourcePlan: null, yesLabel: 'Start', noLabel: 'Skip' });
+const answer = (questionId: string, choice: 'yes' | 'no') =>
+  human('neo.question.answer', { questionId, answer: choice });
+const snapshot = async () => {
+  const result = await human('neo.snapshot', {});
+  assert.equal(result.ok, true, JSON.stringify(result));
+  return result;
+};
+
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  assert.notEqual(app.server.port, 8399);
+  const now = new Date().toISOString();
+  await app.db.createSession({
+    id: sessionId,
+    title: 'Synthetic proposals',
+    workspacePath: run,
+    createdAt: now,
+    lastActiveAt: now,
+    status: 'active',
+    config: { queryMode: 'manual' },
+    metadata: {
+      messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0,
+    },
+  });
+  const db = app.db.getDatabase();
+  new NeoRepository(db).reserveBinding({ sessionId, kind: 'neo', projectId: null });
+  app.db.updateGlobalSettings({ language: 'en' });
+  await transport.initialize();
+  const store = new NeoAskTodoRepository(db);
+  const title = 'Review the fix';
+  const request = 'Review https://github.com/synthetic/proof/pull/7';
+  const first = await propose(title, request);
+  const before = await snapshot();
+  evidence.push({ first, before });
+  assert.equal(first.ok, true);
+  const id = first.proposal?.questionId;
+  assert(id, 'The tool must return a proposal card before opening a matter');
+  assert.equal(first.matter, undefined);
+  assert.deepEqual(before.todoAsks ?? [], []);
+  assert.equal(before.standaloneQuestions?.find((card) => card.id === id)?.yesLabel, 'Start');
+  const retry = await propose(title, request);
+  assert.equal(retry.proposal?.questionId, id);
+  const competitor = await propose('Deploy the fix', 'Deploy synthetic/proof#7');
+  assert.match(competitor.reason ?? '', /^ask_open:/);
+  assert(competitor.reason?.includes(id));
+
+  const messageId = crypto.randomUUID();
+  assert.equal((await human('neo.message.send', {
+    sessionId, requestId: messageId, content: 'yes', replyTo: { kind: 'question', id },
+  })).ok, true);
+  const recorded = await neo('neo.question.recordReply', { questionId: id, messageId, answer: 'yes' });
+  assert.match(recorded.reason ?? '', /^button_required:/);
+  assert((await snapshot()).standaloneQuestions?.some((card) => card.id === id));
+
+  const changed = await propose(title, `${request} after CI passes.`, id);
+  const replacementId = changed.proposal?.questionId;
+  assert(replacementId && replacementId !== id);
+  const afterReplace = await snapshot();
+  assert.deepEqual(afterReplace.standaloneQuestions?.map((card) => card.id), [replacementId]);
+  assert.match((await answer(id, 'yes')).reason ?? '', /^question_closed:/);
+  const yes = await answer(replacementId, 'yes');
+  assert.equal(yes.question?.answer, 'yes');
+  assert.equal(yes.question?.askId, undefined);
+  const opened = await snapshot();
+  assert.equal(opened.todoAsks?.length, 1);
+  assert.equal(opened.todoAsks?.[0]?.ask.title, title);
+  assert.equal(opened.todoAsks?.[0]?.ask.request, `${request} after CI passes.`);
+  assert.equal((await answer(replacementId, 'yes')).ok, false);
+  assert.equal((await propose(title, request)).matter?.id, opened.todoAsks?.[0]?.ask.id);
+
+  const staleTitle = 'Check the report';
+  const stale = await propose(staleTitle, 'Review the report.');
+  const staleId = stale.proposal?.questionId;
+  assert(staleId);
+  store.openMatter({
+    id: crypto.randomUUID(), sessionId, title: staleTitle, projectId: null,
+    request: 'The human opened this work separately.', originMessageId: null, createdAt: Date.now(),
+  });
+  const beforeStale = await snapshot();
+  const staleYes = await answer(staleId, 'yes');
+  assert.match(staleYes.reason ?? '', /^proposal_stale: ask_open:/);
+  assert((await snapshot()).standaloneQuestions?.some((card) => card.id === staleId));
+  const no = await answer(staleId, 'no');
+  assert.equal(no.question?.answer, 'no');
+  const final = await snapshot();
+  assert.deepEqual(final.todoAsks?.map(({ ask }) => ask), beforeStale.todoAsks?.map(({ ask }) => ask));
+  assert(!final.standaloneQuestions?.some((card) => card.id === staleId));
+  evidence.push({ retry, competitor, recorded, afterReplace, yes, opened, staleYes, no, final });
+  console.log('PASS: zero matters before approval; retry reused the card; a competing key and chat approval were refused.');
+  console.log('PASS: replacement retired the old card; yes created one matter; stale yes kept the card open; no changed no matter.');
+} finally {
+  try {
+    await transport.close();
+    hub.cleanup();
+    await app.cleanup();
+  } finally {
+    writeFileSync(join(run, 'evidence/standalone-proposals-wire.json'), JSON.stringify(evidence, null, 2));
+  }
+}
