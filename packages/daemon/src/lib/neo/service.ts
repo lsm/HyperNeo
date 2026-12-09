@@ -515,6 +515,10 @@ export class NeoService {
       },
       create: (params) => this.sessions.createSession(params),
       jobQueue: () => this.db.getJobQueueRepo(),
+      children: (parentId) => this.db.listChildSessions(parentId),
+      close: async (id) => {
+        await this.db.updateSession(id, { status: 'ended' });
+      },
       record: async (told) => {
         if (told.length) await this.runDbOp(neoAttentionRecordTold, told);
       },

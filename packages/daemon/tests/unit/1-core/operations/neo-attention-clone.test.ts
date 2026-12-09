@@ -59,7 +59,13 @@ describe('createNeoAttentionClone', () => {
         .all() as { sessionId: string; origin: string; text: string }[]
     ).map((row) => ({ ...row }));
   let recorded: unknown[][];
+  let closed: string[];
+  let leftovers: Session[];
   const deps = {
+    children: (parentId: string) => (parentId === neo.id ? leftovers : []),
+    close: async (sessionId: string) => {
+      closed.push(sessionId);
+    },
     record: async (rows: unknown[]) => {
       recorded.push(rows);
     },
@@ -87,6 +93,8 @@ describe('createNeoAttentionClone', () => {
     created = [];
     stopped = [];
     recorded = [];
+    closed = [];
+    leftovers = [];
     db = new Database(':memory:');
     createTables(db);
     runMigrations(db, () => {});
@@ -231,6 +239,7 @@ describe('createNeoAttentionClone', () => {
     clone.observe(id, 'processing');
     clone.observe(id, 'idle');
     clone.observe(id, 'idle');
+    await vi.advanceTimersByTimeAsync(0);
     expect(recorded).toEqual([told]);
     expect(clone.state()).toEqual({ running: true, held: new Set(['k1']) });
     finishRecord();
@@ -251,5 +260,36 @@ describe('createNeoAttentionClone', () => {
     expect(stopped).toEqual([id]);
     expect(recorded).toEqual([told]);
     expect(briefs().filter((row) => row.sessionId === neo.id)).toHaveLength(1);
+  });
+
+  test('a rate-limit pause mid-turn keeps the clone and its items', async () => {
+    const clone = createNeoAttentionClone(deps);
+    await clone.start(batch);
+    const id = created[0].sessionId!;
+    clone.observe(id, 'processing');
+    clone.observe(id, 'rate_limit_cooldown');
+    clone.observe(id, 'waiting_for_input');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(clone.state()).toEqual({ running: true, held: new Set(['k1']) });
+    expect(recorded).toEqual([]);
+    clone.observe(id, 'processing');
+    clone.observe(id, 'idle');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(clone.state().running).toBe(false);
+    expect(closed).toEqual([id]);
+  });
+
+  test('retires a clone left over from a restart before starting a fresh one', async () => {
+    leftovers = [
+      { id: 'neo:clone:old', status: 'active' },
+      { id: 'neo:clone:done', status: 'ended' },
+      { id: 'plain-child', status: 'active' },
+    ] as Session[];
+    const clone = createNeoAttentionClone(deps);
+    await clone.start(batch);
+    expect(stopped).toEqual(['neo:clone:old']);
+    expect(closed).toEqual(['neo:clone:old']);
+    expect(created).toHaveLength(1);
+    expect(clone.state().running).toBe(true);
   });
 });

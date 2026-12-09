@@ -9,7 +9,9 @@ export function neoCloneParent(
   sessionId: string
 ): string | null {
   if (!sessionId.startsWith(NEO_CLONE_PREFIX) || !db) return null;
-  const parent = db.getSession(sessionId)?.parentSessionId;
+  const clone = db.getSession(sessionId);
+  if (!clone || clone.status === 'ended' || clone.status === 'archived') return null;
+  const parent = clone.parentSessionId;
   return parent && neoCoordinatorBinding(db, parent) ? parent : null;
 }
 

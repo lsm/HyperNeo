@@ -249,6 +249,8 @@ describe('Neo MVP', () => {
     expect(neoCloneParent(real, 'neo:clone:other')).toBeNull();
     expect(neoCloneParent(real, 'plain-child')).toBeNull();
     expect(neoCloneParent(real, neo)).toBeNull();
+    await real.updateSession('neo:clone:one', { status: 'ended' });
+    expect(neoCloneParent(real, 'neo:clone:one')).toBeNull();
   });
 
   test('real operation pipeline saves with revision protection and reuses durable contexts', async () => {
