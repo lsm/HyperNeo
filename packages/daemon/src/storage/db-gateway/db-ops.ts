@@ -207,7 +207,6 @@ import {
   recordWorkDeliveryOutcome,
 } from '../repositories/work-delivery-input-repository.ts';
 import {
-  dropQueuedDeliveries,
   readQueuedDeliveries,
   retargetWorkDeliveryInput,
 } from '../repositories/work-turn-todo-worker.ts';
@@ -461,7 +460,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     recordWorkDeliveryOutcome,
     retargetWorkDeliveryInput,
     readQueuedDeliveries,
-    dropQueuedDeliveries,
     recordWorkTurns,
     readWorkTurnCursor,
     readCatchUpWorkers,

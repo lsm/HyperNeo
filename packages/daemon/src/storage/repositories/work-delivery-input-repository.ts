@@ -80,16 +80,17 @@ export const recordWorkDeliveryOutcome = defineDbOp({
   mode: 'write',
   run: (
     db: Database,
-    { id, outcome, now }: { id: string; outcome: Outcome; now: number },
+    input: { id: string; outcome: Outcome; now: number; replacesQueued?: true },
     changes
   ) => {
+    const { id, outcome, now, replacesQueued } = input;
     const delivered = 'ref' in outcome;
     const updated = db
       .prepare(`UPDATE work_delivery_inputs SET outcome = ?, observed_at = ?,
         change_seq = CASE WHEN ? THEN
           (SELECT COALESCE(MAX(change_seq), 0) + 1 FROM work_delivery_inputs) END
-      WHERE id = ? AND outcome IS NULL`)
-      .run(JSON.stringify(outcome), now, delivered ? 1 : 0, id);
+      WHERE id = ? AND (outcome IS NULL OR (? AND json_extract(outcome, '$.delivery.delivered') = 0))`)
+      .run(JSON.stringify(outcome), now, delivered ? 1 : 0, id, replacesQueued ? 1 : 0);
     if (updated.changes !== 1)
       throw new Error('Delivery input is missing or already acknowledged.');
     if (delivered) changes.notifyChange('work_delivery_inputs');

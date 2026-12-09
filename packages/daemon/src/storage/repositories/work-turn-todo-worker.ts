@@ -97,37 +97,18 @@ export function retargetDeliveryInput(db: Database, id: string, ref: WorkRef | n
   return gatewayFor(db).run(retargetWorkDeliveryInput, { id, ref });
 }
 
-const QUEUED_ON = `FROM work_delivery_inputs WHERE json_extract(outcome, '$.ref.adapter') = ?1
-  AND json_extract(outcome, '$.ref.id') = ?2 AND json_extract(outcome, '$.ref.daemon') IS ?3
-  AND json_extract(outcome, '$.delivery.delivered') = 0
-  AND json_extract(outcome, '$.delivery.clientMessageId') IN (SELECT value FROM json_each(?4))`;
-
-type QueuedOn = { ref: WorkRef; clientMessageIds: readonly string[] };
-const queuedOn = ({ ref, clientMessageIds }: QueuedOn) => [
-  ref.adapter,
-  ref.id,
-  ref.daemon ?? null,
-  JSON.stringify(clientMessageIds),
-];
-
 export const readQueuedDeliveries = defineDbOp({
   name: 'work.deliveryInput.queued',
   mode: 'read',
-  run: (db: Database, input: QueuedOn) =>
-    (
-      db
-        .prepare(`SELECT json_extract(outcome, '$.delivery.clientMessageId') AS id ${QUEUED_ON}`)
-        .all(...queuedOn(input)) as { id: string }[]
-    ).map((row) => row.id),
-});
-
-export const dropQueuedDeliveries = defineDbOp({
-  name: 'work.deliveryInput.dropQueued',
-  mode: 'write',
-  run: (db: Database, input: QueuedOn & { detail: string; now: number }) => {
-    db.prepare(`UPDATE work_delivery_inputs SET observed_at = ?5, outcome = json_object(
-        'failure', 'not_delivered: ' || ?6, 'reason', 'not_delivered',
-        'clientMessageId', json_extract(outcome, '$.delivery.clientMessageId'), 'notSent', json('true'))
-      WHERE rowid IN (SELECT rowid ${QUEUED_ON})`).run(...queuedOn(input), input.now, input.detail);
-  },
+  run: (db: Database, { ref, clientMessageIds }: { ref: WorkRef; clientMessageIds: string[] }) =>
+    db
+      .prepare(`SELECT id, json_extract(outcome, '$.delivery.clientMessageId') AS clientMessageId
+        FROM work_delivery_inputs WHERE json_extract(outcome, '$.ref.adapter') = ?1
+          AND json_extract(outcome, '$.ref.id') = ?2 AND json_extract(outcome, '$.ref.daemon') IS ?3
+          AND json_extract(outcome, '$.delivery.delivered') = 0
+          AND json_extract(outcome, '$.delivery.clientMessageId') IN (SELECT value FROM json_each(?4))`)
+      .all(ref.adapter, ref.id, ref.daemon ?? null, JSON.stringify(clientMessageIds)) as {
+      id: string;
+      clientMessageId: string;
+    }[],
 });

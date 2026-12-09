@@ -7,11 +7,11 @@ import {
   queueCodexMessage,
 } from '../../../../src/lib/drivers/codex-desktop-adapter';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
-import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository';
 import {
-  dropQueuedDeliveries,
-  readQueuedDeliveries,
-} from '../../../../src/storage/repositories/work-turn-todo-worker';
+  recordWorkDeliveryOutcome,
+  WorkDeliveryInputRepository,
+} from '../../../../src/storage/repositories/work-delivery-input-repository';
+import { readQueuedDeliveries } from '../../../../src/storage/repositories/work-turn-todo-worker';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -103,21 +103,19 @@ describe('a Codex follow-up after a stop', () => {
       },
       appServer: async () => server,
       queuedInputs: {
-        owned: async (id: string, clientMessageIds: readonly string[]) =>
-          new Set(
-            await gatewayFor(db!).run(readQueuedDeliveries, {
-              ref: { adapter: 'codex-desktop', id },
-              clientMessageIds,
-            })
-          ),
-        drop: (id: string, clientMessageId: string, detail: string) =>
-          gatewayFor(db!).run(dropQueuedDeliveries, {
+        read: (id, clientMessageIds) =>
+          gatewayFor(db!).run(readQueuedDeliveries, {
             ref: { adapter: 'codex-desktop', id },
-            clientMessageIds: [clientMessageId],
-            detail,
-            now: 3,
+            clientMessageIds,
           }),
-      },
+        drop: (id, { reason, detail, clientMessageId }) =>
+          gatewayFor(db!).run(recordWorkDeliveryOutcome, {
+            id,
+            outcome: { failure: `${reason}: ${detail}`, reason, clientMessageId, notSent: true },
+            now: 3,
+            replacesQueued: true,
+          }),
+      } satisfies CodexDesktopAdapterDeps['queuedInputs'],
     } as unknown as CodexDesktopAdapterDeps;
     const detail = {
       thread: {

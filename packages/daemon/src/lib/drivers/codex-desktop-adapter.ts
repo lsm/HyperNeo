@@ -189,8 +189,11 @@ export interface CodexDesktopAdapterDeps {
   searchChats?: (text: string) => Promise<readonly WorkChatMatch[]>;
   liveRequests?: Pick<CodexLiveRequests, 'facts' | 'reconcile'>;
   queuedInputs?: {
-    owned(threadId: string, clientMessageIds: readonly string[]): Promise<ReadonlySet<string>>;
-    drop(threadId: string, clientMessageId: string, detail: string): Promise<void>;
+    read(
+      threadId: string,
+      clientMessageIds: string[]
+    ): Promise<{ id: string; clientMessageId: string }[]>;
+    drop(id: string, outcome: Rejected & { clientMessageId: string }): Promise<void>;
   };
 }
 
@@ -1215,12 +1218,16 @@ async function clearStoppedCodexQueue(
   if ('value' in turn) return { value: false };
   const held = await readCodexQueue(server, threadId);
   const ids = held.map((item) => item.clientUserMessageId);
-  const owned = ids.length ? await deps.queuedInputs?.owned(threadId, ids) : undefined;
-  if (ids.some((id) => !owned?.has(id)))
+  const inputs = (ids.length && (await deps.queuedInputs?.read(threadId, ids))) || [];
+  const receipts = new Map(inputs.map((input) => [input.clientMessageId, input.id]));
+  if (ids.some((id) => !receipts.has(id)))
     return { reason: reject('not_delivered', CODEX_OTHERS_HELD, true) };
-  for (const item of held)
-    if (await deleteCodexQueued(server, threadId, item.id))
-      await deps.queuedInputs?.drop(threadId, item.clientUserMessageId, CODEX_STOPPED_BEFORE_RUN);
+  for (const { id, clientUserMessageId: clientMessageId } of held)
+    if (await deleteCodexQueued(server, threadId, id))
+      await deps.queuedInputs?.drop(receipts.get(clientMessageId)!, {
+        ...reject('not_delivered', CODEX_STOPPED_BEFORE_RUN, true),
+        clientMessageId,
+      });
   return { value: true };
 }
 

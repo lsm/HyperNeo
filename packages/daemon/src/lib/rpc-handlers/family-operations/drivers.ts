@@ -72,9 +72,11 @@ import { planSessionReuse, shouldOpenReuseQuestion } from '../../neo/session-reu
 import { neoMatterInputReads } from '../../../storage/repositories/neo-matter-input-worker.ts';
 import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
 import { Logger } from '../../logger.ts';
-import { WorkDeliveryInputRepository } from '../../../storage/repositories/work-delivery-input-repository.ts';
 import {
-  dropQueuedDeliveries,
+  recordWorkDeliveryOutcome,
+  WorkDeliveryInputRepository,
+} from '../../../storage/repositories/work-delivery-input-repository.ts';
+import {
   readQueuedDeliveries,
   retargetDeliveryInput,
 } from '../../../storage/repositories/work-turn-todo-worker.ts';
@@ -823,19 +825,17 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       () => syncSessions('codex-desktop'),
       () => (codexLive = startCodexLiveRequests(recoverCodexAppServer)),
       {
-        owned: async (id, clientMessageIds) =>
-          new Set(
-            await gatewayFor(db()).run(readQueuedDeliveries, {
-              ref: { adapter: 'codex-desktop', id },
-              clientMessageIds,
-            })
-          ),
-        drop: (id, clientMessageId, detail) =>
-          gatewayFor(db()).run(dropQueuedDeliveries, {
+        read: (id, clientMessageIds) =>
+          gatewayFor(db()).run(readQueuedDeliveries, {
             ref: { adapter: 'codex-desktop', id },
-            clientMessageIds: [clientMessageId],
-            detail,
+            clientMessageIds,
+          }),
+        drop: (id, { reason, detail, clientMessageId }) =>
+          gatewayFor(db()).run(recordWorkDeliveryOutcome, {
+            id,
+            outcome: { failure: `${reason}: ${detail}`, reason, clientMessageId, notSent: true },
             now: Date.now(),
+            replacesQueued: true,
           }),
       }
     ).map(gate);
