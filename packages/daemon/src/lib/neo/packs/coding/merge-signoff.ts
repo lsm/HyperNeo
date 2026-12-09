@@ -85,7 +85,7 @@ export const planCodingMergeSignoff = (
 export const codingMergeSignoffHeldBack = (
   url: string,
   todos: readonly Pick<NeoTodo, 'id' | 'state' | 'blockedBy' | 'wait'>[],
-  cards: readonly Pick<NeoQuestion, 'state' | 'todoId' | 'todos' | 'retireWhen'>[]
+  cards: readonly Pick<NeoQuestion, 'cause' | 'state' | 'todoId' | 'todos' | 'retireWhen'>[]
 ) =>
   todos.some(
     (todo) =>
@@ -95,6 +95,7 @@ export const codingMergeSignoffHeldBack = (
   cards.some(
     (card) =>
       card.state === 'open' &&
+      card.cause !== CODING_MERGE_SIGNOFF &&
       (asksAbout(card, url) ||
         todos.some((todo) => card.todoId === todo.id || card.todos.includes(todo.id)))
   );

@@ -145,7 +145,7 @@ describe('the coding merge sign-off card', () => {
   test('holds the card back while the step waits or already asks about the pull request', () => {
     type Step = Pick<NeoTodo, 'id' | 'state' | 'blockedBy' | 'wait'>;
     const doing = { id: 't1', state: 'doing' } as Step;
-    type Card = Pick<NeoQuestion, 'state' | 'todoId' | 'todos' | 'retireWhen'>;
+    type Card = Pick<NeoQuestion, 'cause' | 'state' | 'todoId' | 'todos' | 'retireWhen'>;
     const card = { state: 'open', todos: [] as string[] } as Card;
     expect(codingMergeSignoffHeldBack(url, [doing], [])).toBe(false);
     expect(
@@ -178,6 +178,19 @@ describe('the coding merge sign-off card', () => {
         url,
         [doing],
         [{ ...card, state: 'answered', todoId: 't1' } as Card]
+      )
+    ).toBe(false);
+    const previous = codingMergeSignoffCard(
+      url,
+      { ...facts, head: 'b'.repeat(40) },
+      { todoId: 't1' },
+      policy
+    );
+    expect(
+      codingMergeSignoffHeldBack(
+        url,
+        [doing],
+        [{ ...previous, state: 'open', todoId: 't1', todos: [] } as Card]
       )
     ).toBe(false);
   });
