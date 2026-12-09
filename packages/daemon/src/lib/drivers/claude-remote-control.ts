@@ -444,6 +444,19 @@ async function openHelper(
   }
   const live = await waitUntilLive(record.cliSessionId, deps);
   if (!live) {
+    if (
+      deps.processCap !== undefined &&
+      hasHelperSlot(records, records, liveSessions, deps.processCap)
+    ) {
+      failedDesktopHelpers.get(deps)?.add(record.sessionId);
+      createdHelpers.delete(deps);
+      return {
+        reason: reject(
+          'not_delivered',
+          `Claude Code Desktop did not open ${record.title} although it has a free slot. HyperNeo replaces this helper on the next try.`
+        ),
+      };
+    }
     return {
       reason: reject(
         'not_delivered',
