@@ -64,13 +64,14 @@ CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);`);
 codexState.prepare("INSERT INTO threads VALUES ('synthetic', 'Synthetic', '', '', ?, 'desktop', 0, ?, ?, 'never')")
   .run(home, finishedAt, rollout);
 codexState.close();
-const codexLine = (text: string, kind: string) => JSON.stringify({
+const codexLine = (text: string, kind?: string) => JSON.stringify({
   type: 'response_item', timestamp: new Date(finishedAt + 60_000).toISOString(),
   payload: { type: 'message', role: 'user', id: crypto.randomUUID(), content: [{ type: 'input_text', text }],
-    internal_chat_message_metadata_passthrough: { content_item_metadata: [{ provenance: { type: kind } }] } },
+    ...(kind ? { internal_chat_message_metadata_passthrough: { content_item_metadata: [{ provenance: { type: kind } }] } } : {}) },
 });
 const codexDaemonLines = [
   codexLine('Synthetic hook context', 'harness'),
+  codexLine('Neo routed this to you: do it here.'),
   codexLine('Synthetic peer message\n[HyperNeo agent input]', 'user'),
 ];
 writeFileSync(rollout, codexDaemonLines.join('\n') + '\n');
@@ -142,24 +143,29 @@ try {
   observed.hyperneo = [hyperneoQuiet.humanInputSince, hyperneoTyped.humanInputSince];
 
   observed.before = (await status(entries[1].id)).recentInputs?.map(({ human }) => human);
-  const refresh = raw.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending' RETURNING id").get(Date.now()) as { id: string } | null;
-  assert(refresh);
-  const state = () => (raw.prepare('SELECT status FROM job_queue WHERE id = ?').get(refresh.id) as { status: string }).status;
-  const deadline = Date.now() + 90_000;
-  while (state() !== 'completed' && Date.now() < deadline) await Bun.sleep(200);
-  assert.equal(state(), 'completed');
+  const refresh = async () => {
+    const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
+    const deadline = Date.now() + 90_000;
+    while (app.jobQueue.getJob(job.id)?.status !== 'completed' && Date.now() < deadline) await Bun.sleep(200);
+    assert.equal(app.jobQueue.getJob(job.id)?.status, 'completed');
+  };
+  await refresh();
   const archived = (await Promise.all(entries.map(({ id }) => status(id)))).map((value) => !!value.archived);
   observed.archived = Object.fromEntries(cases.map((key, index) => [key, archived[index]]));
   const nativeEvents = readFileSync(join(evidence, 'native-events.jsonl'), 'utf8')
     .trim().split('\n').map((line) => JSON.parse(line) as { kind: string; target?: string });
   observed.typedDuringHelperStart = nativeEvents.filter(({ kind, target }) => kind === 'typed-during-helper-start' && target === raceId).length;
   observed.automaticHelperArchiveRequests = nativeEvents.filter(({ kind }) => kind === 'archive').length;
+  const unreadable = entries.find(({ title }) => title === 'unreadable')!;
+  writeFileSync(join(transcripts, `${unreadable.id}.jsonl`), JSON.stringify(input(finishedAt + 60_000, 'peer')) + '\n');
+  await refresh();
+  observed.archivedAfterTranscriptRecovery = !!(await status(unreadable.id)).archived;
   const manual = await rpc<Result<{ archived: boolean }>>('neo.session.archive', { ref: ref(entries[1].id) });
   observed.manualArchive = manual.ok && !!(await status(entries[1].id)).archived;
   console.log(JSON.stringify(observed));
   assert.deepEqual(observed, {
     codex: [false, true], hyperneo: [false, true], before: [false, true], archived: { race: false, typed: false, quiet: true, unreadable: false, retry: false },
-    typedDuringHelperStart: 1, automaticHelperArchiveRequests: 1, manualArchive: true,
+    typedDuringHelperStart: 1, automaticHelperArchiveRequests: 1, archivedAfterTranscriptRecovery: true, manualArchive: true,
   });
 } finally {
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify(observed, null, 2));
