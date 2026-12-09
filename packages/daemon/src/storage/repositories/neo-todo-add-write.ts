@@ -10,7 +10,7 @@ import {
   neoTodoDependencyRefusal,
   planNeoTodoDependencies,
 } from '../../lib/neo/todo-dependencies.ts';
-import { requireNeoTodoAddAsk } from '../../lib/neo/todo-add-operation.ts';
+import { requireNeoTodoAddAsk } from '../../lib/neo/proposal.ts';
 import {
   type ResolvedNeoTodoDraft,
   neoTodoBindRefusal,

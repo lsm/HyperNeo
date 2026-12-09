@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { neoSourcePlanRefusal } from './source-plan.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
-import { hasPendingTodoDecision } from './proposal.ts';
+import { hasPendingTodoDecision, requireNeoTodoAddAsk } from './proposal.ts';
 import type { FallbackModelEntry } from '@hyperneo/shared';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type {
@@ -44,11 +44,7 @@ import {
   type NeoTodoPolicyScope,
   type NeoTodoRepositoryDraft,
 } from './pack-contract.ts';
-import {
-  type NeoTodoDestination,
-  requireNeoTodoAddAsk,
-  wireNeoTodoAdd,
-} from './todo-add-operation.ts';
+import { type NeoTodoDestination, wireNeoTodoAdd } from './todo-add-operation.ts';
 import {
   readNeoTodoCompletion,
   requireNeoTodoMayFinish,

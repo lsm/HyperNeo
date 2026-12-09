@@ -38,6 +38,21 @@ export function requireAcceptedAsk(
   return { reason: { ok: false, reason: notAcceptedReason(pendingProposal ? proposal : null) } };
 }
 
+export function requireNeoTodoAddAsk(
+  ask: NeoAsk | null,
+  byAskId = false
+): { value: NeoAsk } | { reason: { ok: false; reason: string } } {
+  if (!ask) return { reason: { ok: false, reason: 'not_found: no such ask.' } };
+  if (ask.status !== 'open')
+    return {
+      reason: {
+        ok: false,
+        reason: `ask_settled: this ask is ${ask.status}; the todo was not added. ${byAskId ? 'Pass the human message input without askId to open a new ask, or use' : 'Use'} neo.matter.propose with a new title.`,
+      },
+    };
+  return { value: ask };
+}
+
 export function notAcceptedReason(proposal: NeoQuestion | null): string {
   return proposal?.state === 'open'
     ? `ask_not_accepted: the human has not said yes on this ask's card (question ${proposal.id}). Wait for that answer; do not open another card asking for approval.`

@@ -1,7 +1,6 @@
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
+import { proposalQuestionId, requireAcceptedAsk, requireNeoTodoAddAsk } from './proposal.ts';
 import { neoSourcePlanAfter } from './source-plan.ts';
-import { requireNeoTodoAddAsk } from './todo-add-operation.ts';
 import { neoTodoAfterRefusal } from './todo-dependencies.ts';
 import { neoPlanRefusal, neoRecordedPlanFacts } from './todo-follow-up.ts';
 

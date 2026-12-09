@@ -1,4 +1,4 @@
-import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
+import { proposalQuestionId, requireAcceptedAsk, requireNeoTodoAddAsk } from './proposal.ts';
 import type { NeoAsk, NeoDesktopApp, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { type DesktopAppName, resolveDesktopApps } from '../desktop/app-scope.ts';
 import { isLocalDesktopStart, withoutDesktopWorkerEffort } from '../desktop/worker-profile.ts';
@@ -66,21 +66,6 @@ function planTodoWorker(
     models
   );
   return 'reason' in target ? target : { value: { ...input, target: target.value } };
-}
-
-export function requireNeoTodoAddAsk(
-  ask: NeoAsk | null,
-  byAskId = false
-): { value: NeoAsk } | { reason: { ok: false; reason: string } } {
-  if (!ask) return { reason: { ok: false, reason: 'not_found: no such ask.' } };
-  if (ask.status !== 'open')
-    return {
-      reason: {
-        ok: false,
-        reason: `ask_settled: this ask is ${ask.status}; the todo was not added. ${byAskId ? 'Pass the human message input without askId to open a new ask, or use' : 'Use'} neo.matter.propose with a new title.`,
-      },
-    };
-  return { value: ask };
 }
 
 async function neoTodoDesktopScope(
