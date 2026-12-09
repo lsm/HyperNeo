@@ -35,6 +35,7 @@ rec.cancel.mockImplementation(async () => {
 vi.mock('../../lib/voice/voice-recorder-store.ts', () => ({
   isVoiceRecordingSupported: () => true,
   voiceRecorderStore: {
+    onBlocks: () => {},
     isRecording: {
       get value() {
         return rec.isRecording;
