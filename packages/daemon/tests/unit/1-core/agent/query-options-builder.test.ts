@@ -3019,11 +3019,10 @@ describe('QueryOptionsBuilder', () => {
         const build = (status: 'active' | 'ended') =>
           new QueryOptionsBuilder({
             ...mockContext,
-            db: {
-              ...mockContext.db!,
+            db: Object.assign({}, mockContext.db!, {
               getDatabase: () => sqlite,
               getSession: (id: string) => (id === clone.id ? { ...clone, status } : null),
-            },
+            }),
           }).build();
         const live = await build('active');
         expect(live.disallowedTools).toEqual(neoSecretReadRules());
