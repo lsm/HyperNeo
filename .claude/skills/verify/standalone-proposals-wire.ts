@@ -189,6 +189,27 @@ try {
   assert(sameTitle?.some(({ ask }) => ask.originMessageId === null));
   evidence.push({ separate, sameTitle });
   console.log('PASS: a same-title session request stayed open and the approved proposal opened separate work.');
+  if (process.argv.includes('--desktop-app')) {
+    const input = { title: 'Inspect the calculator', request: 'Check a calculation?', sourcePlan: null };
+    const desktopApps = ['com.apple.calculator'];
+    const original = await neo('neo.matter.propose', input);
+    const originalId = original.proposal?.questionId;
+    assert(originalId);
+    const changedScope = await neo('neo.matter.propose', { ...input, desktopApps });
+    assert.match(changedScope.reason ?? '', /^desktop_apps_need_new_card:/);
+    const replacement = await neo('neo.matter.propose', { ...input, desktopApps, replaces: originalId });
+    const replacementId = replacement.proposal?.questionId;
+    assert(replacementId && replacementId !== originalId);
+    const visible = (await snapshot()).standaloneQuestions?.find(({ id }) => id === replacementId);
+    assert.match(visible?.text ?? '', /Calculator.*worker and its model will see everything/);
+    const retry = await neo('neo.matter.propose', { ...input, desktopApps });
+    assert.equal(retry.proposal?.questionId, replacementId);
+    assert.equal((await answer(replacementId, 'yes')).ok, true);
+    const approved = await neo('neo.matter.propose', input);
+    assert.deepEqual(approved.matter?.desktopApps?.map(({ bundleId }) => bundleId), desktopApps);
+    evidence.push({ changedScope, replacement, visible, retry, approved });
+    console.log('PASS: changing apps requires a new card; the replacement discloses and retains the approved app.');
+  }
   if (process.argv.includes('--web')) await verifyBrowser();
   evidence.push({ retry, competitor, recorded, afterReplace, yes, opened, staleYes, no, final });
   console.log('PASS: zero matters before approval; retry reused the card; a competing key and chat approval were refused.');
