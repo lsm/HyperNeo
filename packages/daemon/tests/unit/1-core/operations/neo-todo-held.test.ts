@@ -278,6 +278,24 @@ describe('a held todo', () => {
     expect(w.events.filter((kind) => kind === 'todo.wait_ended')).toHaveLength(1);
   });
 
+  test('refresh ends a passed time wait without a todo lookup on the main connection', async () => {
+    const w = (current = world());
+    const timed = w.add('timed');
+    await w.holdWith(
+      { todoId: timed, reason: 'Quota resets.', reviewAt: 1 },
+      false,
+      'neo.todo.wait'
+    );
+    w.store.getCheckable = () => {
+      throw new Error('main-connection todo lookup');
+    };
+    await w.runner.refresh((_message, error) => {
+      throw error;
+    });
+    expect(w.started).toContain(timed);
+    expect(w.events.filter((kind) => kind === 'todo.wait_ended')).toHaveLength(1);
+  });
+
   test('is never started, by plan advancement or by an explicit start, until it is released', async () => {
     const w = (current = world());
     const first = w.add('first');
