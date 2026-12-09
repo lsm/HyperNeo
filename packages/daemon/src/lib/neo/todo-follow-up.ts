@@ -89,6 +89,9 @@ export function neoPlanSubject(todo: NeoTodo, steps: readonly NeoTodo[], revisio
     : { revision, scope, fingerprint: neoPlanFingerprint(steps, scope) };
 }
 
+export const hasPlanSubject = ({ subject }: Pick<NeoQuestion, 'subject'>) =>
+  !!subject && 'revision' in subject;
+
 export function matchesPlanSubject(
   subject: NonNullable<NeoQuestion['subject']>,
   current?: NeoPlanSubject | null

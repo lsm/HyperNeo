@@ -249,9 +249,11 @@ export type NeoHomeConflictSubject = {
   excerpt: string;
 };
 
+export type NeoPackCardSubject = { params: Record<string, string> };
+
 export type NeoQuestion = NeoQuestionOwner & {
   answerProvenance?: NeoAnswerProvenance;
-  subject?: NeoPlanSubject | NeoHomeConflictSubject;
+  subject?: NeoPlanSubject | NeoHomeConflictSubject | NeoPackCardSubject;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
   retireWhen?: NeoTodoCheck;
   sourceSession?: NeoQuestionSource;

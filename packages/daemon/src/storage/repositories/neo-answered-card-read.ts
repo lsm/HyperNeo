@@ -9,7 +9,7 @@ const MATTER_FAMILY_IN_CONVERSATION = `FROM neo_matters a
     OR substr(COALESCE(parent.session_id, a.session_id), 1, 4) <> 'neo:')`;
 
 export const NEO_RECENT_ANSWERS = `SELECT q.id, q.matter_id AS askId, q.todo_id AS todoId, q.kind, q.text, q.options, q.todos,
-    q.cause, q.yes_label AS yesLabel, q.no_label AS noLabel, q.answer,
+    q.cause, q.subject_json AS subject, q.yes_label AS yesLabel, q.no_label AS noLabel, q.answer,
     q.answered_at AS answeredAt, q.answered_by AS answeredBy
   FROM neo_questions q
   WHERE q.answered_by IS NOT NULL AND q.answered_at IS NOT NULL
@@ -22,6 +22,7 @@ type RecentAnswerRow = Pick<
 > &
   Pick<NeoAnsweredCard, 'kind' | 'answeredAt' | 'answeredBy'> & {
     options: string | null;
+    subject: string | null;
     todos: string;
     answer: string | null;
   };

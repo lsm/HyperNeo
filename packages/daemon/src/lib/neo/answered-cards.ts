@@ -78,6 +78,7 @@ type AnsweredQuestion = Pick<
   | 'yesLabel'
   | 'noLabel'
   | 'cause'
+  | 'subject'
   | 'todos'
   | 'options'
   | 'answer'
@@ -86,11 +87,12 @@ type AnsweredQuestion = Pick<
 
 export function previewNeoAnsweredCard(
   question: AnsweredQuestion,
-  todos: readonly NeoTodo[]
+  todos: readonly NeoTodo[],
+  packs?: Parameters<typeof neoSystemCardCodes>[2]
 ): NeoAnsweredCard {
   const { id, askId, text, yesLabel, noLabel, kind, answeredBy, answeredAt, options } = question;
   const answers = question.answer === null ? [] : [question.answer].flat();
-  const coded = kind === 'choice' ? neoSystemCardCodes(question, todos) : {};
+  const coded = kind === 'choice' ? neoSystemCardCodes(question, todos, packs) : {};
   const { optionCodes } = coded;
   const textCodes = /\r?\n/.test(text) ? undefined : coded.textCodes;
   const picked = answers.slice(0, 5).map((answer) => {
