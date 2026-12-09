@@ -1,148 +1,444 @@
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
-import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { SessionScheduleRepository } from '../../../packages/daemon/src/storage/repositories/session-schedule-repository.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import type { NeoPublication } from '../../../packages/shared/src/types/neo-publication.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 assert(!existsSync(join(run, 'data')));
-mkdirSync(join(run, 'evidence'));
+const evidence = join(run, 'evidence');
+mkdirSync(evidence);
 copyFileSync(join(import.meta.dir, 'gh-stub.sh'), join(run, 'bin/gh'));
 chmodSync(join(run, 'bin/gh'), 0o755);
 
-const app = await createDaemonApp({
+const checks: string[] = [];
+const briefs: string[] = [];
+const completionResults: string[] = [];
+const modelRequests: { model: string; nightly: boolean; tools: string[] }[] = [];
+const model = 'claude-haiku-4-5-20251001';
+let mode: 'file' | 'hold' = 'file';
+let release: (() => void) | undefined;
+const mock = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path === '/v1/models')
+      return Response.json({
+        data: [
+          { id: model, type: 'model', display_name: 'Haiku', created_at: '2025-10-01T00:00:00Z' },
+        ],
+        has_more: false,
+      });
+    if (path.endsWith('/count_tokens')) return Response.json({ input_tokens: 100 });
+    if (path !== '/v1/messages') return new Response(null, { status: 200 });
+    const body = (await req.json()) as {
+      stream: boolean;
+      model: string;
+      messages: { role: string; content: unknown }[];
+      tools?: { name: string }[];
+    };
+    const text = (content: unknown) =>
+      typeof content === 'string'
+        ? content
+        : Array.isArray(content)
+          ? content.map((block) => block.text ?? '').join('\n')
+          : '';
+    const brief = body.messages
+      .map((message) => text(message.content))
+      .map(
+        (content) => /Nightly review window:[\s\S]*?Leave empty categories out\./.exec(content)?.[0]
+      )
+      .find(Boolean);
+    modelRequests.push({
+      model: body.model,
+      nightly: !!brief,
+      tools: body.tools?.map((tool) => tool.name) ?? [],
+    });
+    const transcript = JSON.stringify(body.messages);
+    const name = body.tools?.find((tool) =>
+      tool.name.endsWith('hyperneo-operations__invoke')
+    )?.name;
+    const tool = (name: string, input: unknown) => ({
+      type: 'tool_use',
+      id: `toolu_${crypto.randomUUID()}`,
+      name,
+      input,
+    });
+    let block: ReturnType<typeof tool> | { type: 'text'; text: string } = {
+      type: 'text',
+      text: 'Turn settled.',
+    };
+    if (brief && body.tools?.length) {
+      if (!body.messages.some((message) => message.role === 'assistant')) briefs.push(brief);
+      if (mode === 'hold')
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      const finished = body.messages.some(
+        (message) =>
+          message.role === 'assistant' &&
+          JSON.stringify(message.content).includes('memory.review.done')
+      );
+      if (mode === 'file' && !finished) {
+        if (!name)
+          block = tool('ToolSearch', {
+            query: 'select:mcp__hyperneo-operations__invoke',
+            max_results: 1,
+          });
+        else if (
+          !body.messages.some(
+            (message) =>
+              message.role === 'assistant' &&
+              JSON.stringify(message.content).includes('neo.publication.publish')
+          )
+        )
+          block = tool(name, {
+            name: 'neo.publication.publish',
+            input: { requestId: 'extra', text: 'Unexpected extra post' },
+          });
+        else {
+          assert.match(transcript, /avatar_required/);
+          block = tool(name, {
+            name: 'memory.review.done',
+            input: {
+              summaries: brief.includes('Finished fixture') ? { done: 'Finished fixture' } : {},
+              details: 'Synthetic full report.',
+            },
+          });
+        }
+      } else if (finished) {
+        completionResults.push(JSON.stringify(body.messages.at(-1)?.content));
+      }
+    }
+    const usage = { input_tokens: 100, output_tokens: 10 };
+    const message = {
+      id: `msg_${crypto.randomUUID()}`,
+      type: 'message',
+      role: 'assistant',
+      model: body.model,
+      content: [block],
+      stop_reason: block.type === 'tool_use' ? 'tool_use' : 'end_turn',
+      stop_sequence: null,
+      usage,
+    };
+    if (!body.stream) return Response.json(message);
+    const events = [
+      [
+        'message_start',
+        { type: 'message_start', message: { ...message, content: [], stop_reason: null } },
+      ],
+      [
+        'content_block_start',
+        {
+          type: 'content_block_start',
+          index: 0,
+          content_block: 'input' in block ? { ...block, input: {} } : { type: 'text', text: '' },
+        },
+      ],
+      [
+        'content_block_delta',
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta:
+            'input' in block
+              ? { type: 'input_json_delta', partial_json: JSON.stringify(block.input) }
+              : { type: 'text_delta', text: block.text },
+        },
+      ],
+      ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+      [
+        'message_delta',
+        {
+          type: 'message_delta',
+          delta: { stop_reason: message.stop_reason, stop_sequence: null },
+          usage,
+        },
+      ],
+      ['message_stop', { type: 'message_stop' }],
+    ];
+    return new Response(
+      events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''),
+      { headers: { 'content-type': 'text/event-stream' } }
+    );
+  },
+});
+process.env.HYPERNEO_USE_DEV_PROXY = '1';
+process.env.VERIFY_MOCK_PORT = String(mock.port);
+const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
+const { getConfig } = await import('../../../packages/daemon/src/config.ts');
+const { refreshModels, getAvailableModels } = await import(
+  '../../../packages/daemon/src/lib/model-service.ts'
+);
+const clock = Date.now;
+const first = Date.parse('2031-12-03T08:00:00Z');
+const quarter = 15 * 60_000;
+const day = 24 * 60 * 60_000;
+let now = first - 2 * quarter;
+Date.now = () => now;
+const conversation = crypto.randomUUID();
+const root = `neo:${conversation}`;
+const options = {
   config: {
-    ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
+    ...getConfig({
+      port: 0,
+      host: '127.0.0.1',
+      dbPath: join(run, 'data/daemon.db'),
+      workspaceRoot: run,
+    }),
     disableWorktrees: true,
   },
   verbose: false,
-});
-const originalNow = Date.now;
-const evidence: unknown[] = [];
-try {
-  assert(app.server.port > 0 && app.server.port !== 8399);
+};
+const boot = async () => {
+  const app = await createDaemonApp(options);
   await app.spaceRuntimeService?.ready();
-  await app.jobProcessor.stop();
-  const db = app.db.getDatabase();
-  const conversation = crypto.randomUUID();
-  const root = `neo:${conversation}`;
-  const first = Date.parse('2031-12-03T08:00:00Z');
-  const interval = 15 * 60_000;
-  const day = 24 * 60 * 60_000;
-  let now = first - 2 * interval;
-  Date.now = () => now;
-  await app.db.createSession({
-    id: root,
-    title: 'Synthetic Neo',
-    workspacePath: run,
-    createdAt: new Date(now).toISOString(),
-    lastActiveAt: new Date(now).toISOString(),
-    status: 'active',
-    config: { queryMode: 'manual' },
-    metadata: {
-      messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0,
-    },
+  assert(app.server.port > 0 && app.server.port !== 8399);
+  const hub = new MessageHub({ defaultSessionId: 'global' });
+  const transport = new WebSocketClientTransport({
+    url: `ws://127.0.0.1:${app.server.port}/ws`,
+    autoReconnect: false,
+    createSocket: (url) =>
+      new WebSocket(url, { headers: { authorization: `Bearer ${readLocalCredential()}` } }),
   });
-  assert(new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null }));
-  await app.internalEventBus.publish('neo.changed', {});
+  hub.registerTransport(transport);
+  await transport.initialize();
+  const db = app.db.getDatabase();
   const schedules = new SessionScheduleRepository(db);
-  const schedule = () => {
-    const row = schedules.getBySource('memory_review', root);
-    assert(row?.note);
-    return { row, note: JSON.parse(row.note) };
+  return {
+    app,
+    hub,
+    db,
+    schedule: () => schedules.getBySource('memory_review', root),
+    close: async () => {
+      await transport.close();
+      hub.cleanup();
+      await app.cleanup();
+    },
   };
-  const turns = () => db.prepare(`SELECT json_extract(sdk_message, '$.message.content') AS message FROM sdk_messages
-    WHERE session_id = ? AND message_type = 'user' AND sdk_message LIKE '%Nightly review: tidy memories%'
-    ORDER BY seq`).all(root) as { message: string }[];
-  const check = async (at: number, expected: string, count: number) => {
-    now = at;
-    const jobId = schedule().row.pendingJobId;
-    assert(jobId);
-    assert.equal(db.prepare("UPDATE job_queue SET run_at = 0 WHERE id = ? AND status = 'pending'").run(jobId).changes, 1);
-    let claimed = 0;
-    for (let i = 0; i < 3; i++) {
-      claimed += await app.jobProcessor.tick();
-      await app.jobProcessor.stop();
+};
+
+let daemon = await boot();
+const waitFor = async (label: string, condition: () => unknown) => {
+  const deadline = clock() + 20_000;
+  while (clock() < deadline) {
+    const value = condition();
+    if (value) return value;
+    daemon.db
+      .prepare(`UPDATE job_queue SET run_at = 0 WHERE status = 'pending'
+      AND ((queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') LIKE 'neo:nightly:%')
+        OR (queue = 'message_delivery' AND json_extract(payload, '$.sessionId') LIKE 'neo:nightly:%'))`)
+      .run();
+    await daemon.app.jobProcessor.tick();
+    await Bun.sleep(50);
+  }
+  assert.fail(label);
+};
+const tick = async (at: number, expected = 'fired') => {
+  now = at;
+  const pending = daemon.schedule()?.pendingJobId;
+  assert(pending);
+  daemon.db
+    .prepare("UPDATE job_queue SET run_at = 0 WHERE id = ? AND status = 'pending'")
+    .run(pending);
+  await daemon.app.jobProcessor.tick();
+  await waitFor('Scheduler did not settle', () => daemon.schedule()?.pendingJobId !== pending);
+  assert.equal(daemon.schedule()?.lastOutcome, expected);
+};
+const reader = async () => {
+  const page = await daemon.hub.request<{ ok: boolean; items: NeoPublication[] }>(
+    'operation.invoke',
+    {
+      name: 'neo.publication.read',
+      input: { conversationId: conversation, after: 0, limit: 100 },
     }
-    const { row, note } = schedule();
-    const messages = turns();
-    evidence.push({ claimed, expected, outcome: row.lastOutcome, persistedTurns: messages.length, note });
-    assert.equal(row.lastOutcome, expected);
-    assert.equal(messages.length, count);
-    return { note, text: messages.at(-1)?.message ?? '' };
-  };
+  );
+  assert(page.ok);
+  return page.items.map((item) => item.shortText);
+};
+const file = (date: string) =>
+  join(run, 'data', 'Neo', 'morning-reviews', conversation, `${date}.md`);
+const settled = async (date: string) => {
+  await waitFor(
+    `Report ${date} was not published`,
+    () =>
+      existsSync(file(date)) &&
+      daemon.db
+        .prepare('SELECT 1 FROM neo_publications WHERE conversation_id = ? AND payload_json LIKE ?')
+        .get(conversation, `%${date}%`)
+  );
+  const reports = await reader();
+  assert.equal(reports.filter((report) => report?.includes(date)).length, 1);
+  const report = reports.find((report) => report?.includes(date));
+  assert.match(report!, /anthropic.*same model as Neo|anthropic.*different model from Neo/);
+  const requested = modelRequests.findLast((request) => request.nightly && request.tools.length);
+  const chosen = /anthropic \/ ([^ ]+) \(/.exec(report ?? '')?.[1];
+  assert(
+    chosen &&
+      requested &&
+      (requested.model === chosen ||
+        ['sonnet', 'opus', 'haiku'].some(
+          (alias) => alias === chosen && requested.model.includes(alias)
+        )),
+    `Reported model ${chosen} did not match SDK request ${requested?.model}`
+  );
+  assert.match(readFileSync(file(date), 'utf8'), /Synthetic full report/);
+  copyFileSync(file(date), join(evidence, `${date}.md`));
+  return report!;
+};
 
-  const inputs = new NeoConversationAskRepository(db);
-  for (let i = 1; i <= 2; i++) {
-    const id = crypto.randomUUID();
-    assert(inputs.append({
-      conversationId: conversation, requestId: id, askOrigin: { sessionId: root, messageId: id },
-      content: `Synthetic human message ${i}`,
-    }).accepted);
-  }
-  db.prepare(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
-    VALUES ('fixture', ?, 'Synthetic work', '', 'open', ?, ?)`).run(root, now, now);
-  const todo = db.prepare(`INSERT INTO neo_todos
-    (id, matter_id, position, title, state, done_when, instruction, created_at, updated_at, finished_at)
-    VALUES (?, 'fixture', ?, ?, 'done', '', '', ?, ?, ?)`);
-  const addTodo = (i: number) => todo.run(`todo-${i}`, i, `Finished fixture ${i}`, now, now, now);
-  addTodo(1);
-  addTodo(2);
-  db.prepare(`INSERT INTO neo_questions
-    (id, session_id, text, kind, state, answer, answered_by, created_at, answered_at)
-    VALUES ('card', ?, 'Keep this setting?', 'reply', 'answered', '"Keep it"', 'button', ?, ?)`)
+try {
+  await daemon.hub.request('providers.create', {
+    params: {
+      providerId: 'anthropic',
+      displayName: 'Loopback',
+      kind: 'built_in',
+      authType: 'api_key',
+      isEnabled: true,
+      isDefault: true,
+      sortOrder: 0,
+    },
+    credentials: { apiKey: 'sk-devproxy-test-key' },
+  });
+  await refreshModels();
+  assert(
+    getAvailableModels().some(
+      (candidate) => candidate.provider === 'anthropic' && candidate.available
+    ),
+    'Loopback model missing from the catalog'
+  );
+  await daemon.app.sessionManager.createSession({
+    sessionId: root,
+    title: 'Synthetic Neo',
+    config: { provider: 'anthropic', model, queryMode: 'manual', settingSources: [] },
+  });
+  assert(
+    new NeoRepository(daemon.db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null })
+  );
+  const askId = crypto.randomUUID();
+  assert(
+    new NeoConversationAskRepository(daemon.db).append({
+      conversationId: conversation,
+      requestId: askId,
+      askOrigin: { sessionId: root, messageId: askId },
+      content: 'Synthetic human request',
+    }).accepted
+  );
+  daemon.db
+    .prepare('UPDATE neo_conversation_asks SET created_at = ? WHERE conversation_id = ?')
+    .run(new Date(now).toISOString(), conversation);
+  daemon.db
+    .prepare(
+      "INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at) VALUES ('fixture', ?, 'Synthetic work', '', 'open', ?, ?)"
+    )
     .run(root, now, now);
+  daemon.db
+    .prepare(
+      "INSERT INTO neo_todos (id, matter_id, position, title, state, done_when, instruction, created_at, updated_at, finished_at) VALUES ('fixture', 'fixture', 0, 'Finished fixture', 'done', '', '', ?, ?, ?)"
+    )
+    .run(now, now, now);
+  await daemon.app.internalEventBus.publish('neo.changed', {});
+  await tick(first - quarter, 'skipped_not_due');
+  await tick(first);
+  assert.match(await settled('2031-12-03'), /Done — Finished fixture/);
+  assert(briefs.some((brief) => brief.includes('Synthetic human request')));
+  assert.equal(
+    daemon.db
+      .prepare(
+        "SELECT count(*) AS count FROM operation_refusals WHERE operation = 'neo.publication.publish' AND session_id LIKE 'neo:nightly:%'"
+      )
+      .get()?.count,
+    1
+  );
+  assert.equal((await reader()).length, 1);
+  checks.push('Normal day and extra publishing denied');
 
-  await check(first - interval, 'skipped_not_due', 0);
-  const firstReview = await check(first, 'fired', 1);
-  assert.match(firstReview.text, /Synthetic human message 2/);
-  assert.match(firstReview.text, /Finished fixture 2/);
-  assert.match(firstReview.text, /Keep this setting\?.*Keep it/);
-  assert.equal(firstReview.note.lastRunAt, null);
-  assert.equal(firstReview.note.lastAskSequence, 0);
-  assert.deepEqual(firstReview.note.pending, { lastRunAt: first, lastAskSequence: 2 });
+  await tick(first + day);
+  assert.equal((await settled('2031-12-04')).match(/ — None/g)?.length, 5);
+  assert(!briefs.at(-1)?.includes('Finished fixture'));
+  checks.push('Empty day publishes all five empty categories');
 
-  const done = async (sessionId: string) => {
-    const handler = createOperationMcpHandler(
-      () => app.sessionManager.getOperationRegistry(),
-      () => ({ role: 'neo', sessionId })
-    );
-    return JSON.parse((await handler({ name: 'memory.review.done' })).content[0].text);
-  };
-  const denied = await done('neo:not-root');
-  assert.equal(denied.accepted, false);
-  assert.match(denied.reason, /^memory_not_authorized\b/);
-  assert.deepEqual(schedule().note, firstReview.note);
-  assert.deepEqual(await done(root), { accepted: true });
-  const completed = { ...firstReview.note, ...firstReview.note.pending, pending: null };
-  assert.deepEqual(schedule().note, completed);
-  evidence.push({ completion: completed, unauthorizedReason: denied.reason });
+  mkdirSync(file('2031-12-05'));
+  const failedCount = briefs.length;
+  await tick(first + 2 * day);
+  await waitFor('Failed review did not get a native turn', () => briefs.length > failedCount);
+  const failedBrief = briefs.at(-1);
+  const activeChild = () =>
+    daemon.app.sessionManager
+      .listSessions()
+      .find((session) => session.id.startsWith('neo:nightly:') && session.status === 'active');
+  await waitFor('Failed review did not retire', () => !activeChild());
+  assert.equal((await reader()).length, 2);
+  assert.match(completionResults.at(-1) ?? '', /EISDIR|internal|failed/i);
+  rmdirSync(file('2031-12-05'));
+  await tick(first + 2 * day + quarter);
+  await settled('2031-12-05');
+  assert.equal(briefs.at(-1), failedBrief);
+  await tick(first + 2 * day + 2 * quarter, 'skipped_not_due');
+  assert.equal((await reader()).length, 3);
+  checks.push('Failed filing rolled back and retried the same brief to publish once');
 
-  now = first + 1;
-  for (let i = 3; i <= 7; i++) addTodo(i);
-  await check(first + interval, 'skipped_not_due', 1);
-  const second = await check(first + day, 'fired', 2);
-  assert.match(second.text, /Finished todos since the last review \(5\)/);
-  assert.match(second.text, /Finished fixture 7/);
-  assert.doesNotMatch(second.text, /Keep this setting|Finished fixture 2|Synthetic human message/);
-  assert.deepEqual(second.note.pending, { lastRunAt: first + day, lastAskSequence: 2 });
-  const retried = await check(first + 2 * day, 'fired', 3);
-  assert.equal(retried.note.lastRunAt, first);
-  assert.equal(retried.note.pending.lastRunAt, first + 2 * day);
-  assert.equal(retried.text, second.text);
-  console.log('Passed 5 scheduler checks. Persisted 3 review turns. One MCP completion advanced the cutoff.');
+  mode = 'hold';
+  await tick(first + 3 * day);
+  await waitFor('Restart fixture did not enter the native model turn', () => release);
+  const interrupted = daemon.app.sessionManager
+    .listSessions()
+    .find((session) => session.id.startsWith('neo:nightly:') && session.status === 'active');
+  assert(interrupted);
+  const restartBrief = briefs.at(-1);
+  const closing = daemon.close();
+  release?.();
+  await closing;
+  daemon = await boot();
+  assert.equal(daemon.app.db.getSession(interrupted.id)?.status, 'ended');
+  await refreshModels();
+  mode = 'file';
+  await tick(first + 3 * day + quarter);
+  await settled('2031-12-06');
+  assert.equal(briefs.at(-1), restartBrief);
+  assert.equal((await reader()).length, 4);
+  checks.push(
+    'Daemon restart retired the interrupted child, retried the same brief and published once'
+  );
+  console.log(
+    `PASS ${checks.length} scheduler scenarios, four daily reports and four full Markdown files.`
+  );
 } finally {
-  Date.now = originalNow;
-  try {
-    await app.cleanup();
-  } finally {
-    writeFileSync(join(run, 'evidence', 'nightly-review.json'), JSON.stringify(evidence, null, 2));
-  }
+  release?.();
+  Date.now = clock;
+  const jobs = daemon.db
+    .prepare(
+      "SELECT queue, status, error, run_at FROM job_queue WHERE queue IN ('mailbox','sessionSchedule.fire', 'message_delivery') ORDER BY created_at"
+    )
+    .all();
+  const sessions = daemon.app.sessionManager
+    .listSessions()
+    .map(({ title, status, processingState, lastError }) => ({
+      title,
+      status,
+      processingState,
+      lastError,
+    }));
+  await daemon.close();
+  await mock.stop(true);
+  writeFileSync(
+    join(evidence, 'scheduler-review.json'),
+    JSON.stringify({ checks, briefs, modelRequests, completionResults, sessions, jobs }, null, 2)
+  );
 }

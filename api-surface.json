@@ -23186,14 +23186,48 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "default": {},
-        "properties": {},
+        "properties": {
+          "details": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "summaries": {
+            "additionalProperties": false,
+            "properties": {
+              "couldNotMove": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "done": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "moved": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "stillStuck": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "suspicious": {
+                "maxLength": 500,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "summaries",
+          "details"
+        ],
         "type": "object"
       },
       "name": "memory.review.done",
       "resultSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "oneOf": [
+        "anyOf": [
           {
             "additionalProperties": false,
             "properties": {
@@ -23215,10 +23249,7 @@
                 "type": "boolean"
               },
               "reason": {
-                "enum": [
-                  "memory_not_authorized",
-                  "no_pending_review"
-                ],
+                "const": "no_pending_review",
                 "type": "string"
               }
             },
