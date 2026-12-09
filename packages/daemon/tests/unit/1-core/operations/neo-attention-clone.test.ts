@@ -125,4 +125,29 @@ describe('createNeoAttentionClone', () => {
     await clone.start(batch);
     expect(created).toHaveLength(2);
   });
+
+  test('stops a created clone whose brief fails and returns its items', async () => {
+    const failures: unknown[] = [];
+    const clone = createNeoAttentionClone({
+      ...deps,
+      jobQueue: () => {
+        throw new Error('queue unavailable');
+      },
+      failed: (error) => failures.push(error),
+    });
+    await clone.start(batch);
+    expect(created).toHaveLength(1);
+    expect(failures).toHaveLength(1);
+    expect(stopped).toEqual([created[0].sessionId]);
+    expect(clone.state()).toEqual({ running: false, held: new Set() });
+  });
+
+  test('stops a running clone when the daemon shuts down', async () => {
+    const clone = createNeoAttentionClone(deps);
+    await clone.start(batch);
+    clone.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stopped).toEqual([created[0].sessionId]);
+    expect(clone.state().running).toBe(false);
+  });
 });

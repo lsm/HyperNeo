@@ -229,6 +229,17 @@ describe('spoken replies separate from publications', () => {
     expect(speech.prepareInput('ordinary', ordinary)).toBe(ordinary);
   });
 
+  test('refuses speech from a Neo clone acting as the Neo session', async () => {
+    await listen();
+    const refused = await call(
+      'say',
+      { requestId: 'clone', text: 'hello' },
+      { ...neo, cloneSessionId: 'neo:clone:one' }
+    );
+    expect(refused).toMatchObject({ ok: false, reason: 'neo_speech_not_available' });
+    expect((await say('real')).ok).toBe(true);
+  });
+
   test('successful speech returns model guidance through MCP without repeating the utterance', async () => {
     await listen();
     const handler = createOperationMcpHandler(registry, () => neo);

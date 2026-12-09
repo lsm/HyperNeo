@@ -33,18 +33,16 @@ export function createNeoAttentionClone(deps: {
     clearTimeout(current.timer);
     current = undefined;
   };
+  const halt = (sessionId: string) =>
+    deps
+      .stop(sessionId)
+      .catch(deps.failed)
+      .finally(() => release(sessionId));
   const claim = (batch: NeoCloneBatch): { value: Claim } | { reason: null } => {
     const neo = deps.neo();
     if (current || !neo) return { reason: null };
     const sessionId = `${NEO_CLONE_PREFIX}${crypto.randomUUID()}`;
-    const timer = setTimeout(
-      () =>
-        void deps
-          .stop(sessionId)
-          .catch(deps.failed)
-          .finally(() => release(sessionId)),
-      NEO_CLONE_LIMIT
-    );
+    const timer = setTimeout(() => void halt(sessionId), NEO_CLONE_LIMIT);
     current = { sessionId, keys: new Set(batch.keys), working: false, timer };
     return { value: { neo, sessionId, batch } };
   };
@@ -103,7 +101,7 @@ export function createNeoAttentionClone(deps: {
           return current?.sessionId;
         }
       );
-      if (sessionId) release(sessionId);
+      if (sessionId) await halt(sessionId);
     },
     observe(sessionId: string, status: string | undefined) {
       if (current?.sessionId !== sessionId || !status) return;
@@ -111,7 +109,7 @@ export function createNeoAttentionClone(deps: {
       else if (current.working) release(sessionId);
     },
     dispose() {
-      if (current) release(current.sessionId);
+      if (current) void halt(current.sessionId);
     },
   };
 }
