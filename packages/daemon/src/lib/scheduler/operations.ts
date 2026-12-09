@@ -92,7 +92,6 @@ export function requireSelfWakeCadence(
 
 const CODEX_DESKTOP_SENDER = 'codex-desktop:';
 
-/** The work a self-wake wakes: a HyperNeo session, or the Codex Desktop thread named by its sender. */
 export function selfWakeTarget(sessionId: string): SessionSchedule['target'] {
   return sessionId.startsWith(CODEX_DESKTOP_SENDER) &&
     sessionId.length > CODEX_DESKTOP_SENDER.length
