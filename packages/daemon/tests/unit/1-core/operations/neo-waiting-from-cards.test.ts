@@ -1,3 +1,4 @@
+import { NEO_HOLD, NEO_PAUSE, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import type { MessageHub } from '@hyperneo/shared';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { z } from 'zod';
@@ -485,16 +486,19 @@ test.each([
   '$choice on a $cause card dispatches the step (chat=$chat)',
   async ({ cause, choice, started, message, chat }) => {
     addStep(started);
-    expect(
-      await invoke('neo.todo.hold', {
+    const held = service.todos.getTodo(todoId)!;
+    service.todos.askQuestion(
+      crypto.randomUUID(),
+      'ask',
+      {
+        ...neoDaemonCardDraft(cause === 'hold' ? NEO_HOLD : NEO_PAUSE, [held]),
+        text: 'Wait for the release window.',
         todoId,
-        decision: true,
-        reason: 'Wait for the release window.',
-      })
-    ).toMatchObject({ value: { ok: true } });
+      },
+      2
+    );
     const card = service.todos.listQuestions('ask').find((question) => question.state === 'open');
     expect(card).toMatchObject({ cause, options: [choice, 'Remove'] });
-    if (started) expect(workerStatus).toBe('stopped');
     expect(received).toEqual([]);
 
     if (chat) {

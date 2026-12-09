@@ -9,7 +9,7 @@ import {
   readNeoReply,
 } from '../../../../src/lib/neo/intake.ts';
 import { nextStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
-import { planNeoHoldCard } from '../../../../src/lib/neo/daemon-cards.ts';
+import { NEO_PAUSE, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { neoTodoCovered } from '../../../../src/lib/neo/todo-state.ts';
 import { prepareCodingTodoStorage } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -573,9 +573,16 @@ describe('neo.message.send replyTo', () => {
 
   test('a chat remark leaves a Resume/Remove card open', async () => {
     const todo = runningTodo();
-    const plan = planNeoHoldCard(todo, [], 'Should this step go on?');
-    if ('reason' in plan) throw new Error(plan.reason);
-    store.askQuestion('hold', 'ask', plan.value, 1);
+    store.askQuestion(
+      'hold',
+      'ask',
+      {
+        ...neoDaemonCardDraft(NEO_PAUSE, [todo]),
+        text: 'Should this step go on?',
+        todoId: todo.id,
+      },
+      1
+    );
     await send(crypto.randomUUID(), remark, { kind: 'question', id: 'hold' });
     expect(store.getQuestion('hold')).toMatchObject({ state: 'open', answer: null });
     expect(notices()).toEqual([]);

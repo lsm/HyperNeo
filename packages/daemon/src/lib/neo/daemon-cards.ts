@@ -1,7 +1,7 @@
 import type { NeoQuestion, NeoStatusCode, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoStatusLine } from './status-codes.ts';
-import { isNeoCardWait, neoQuestionCoversTodo, neoTodoCovered } from './todo-state.ts';
+import { isNeoCardWait, neoQuestionCoversTodo } from './todo-state.ts';
 
 export const NEO_HOLD = 'hold';
 export const NEO_PAUSE = 'pause';
@@ -188,21 +188,6 @@ export function planNeoDaemonCardActions(
       message: 'The human resumed this step. Carry on where you stopped.',
     },
   }));
-}
-
-export function planNeoHoldCard(
-  todo: Covered,
-  cards: readonly Pick<NeoQuestion, 'state' | 'todos'>[],
-  question: string
-): { value: NeoQuestionDraft } | { reason: string } {
-  const cause = todo.startedAt === null ? NEO_HOLD : NEO_PAUSE;
-  if (!covers[cause](todo))
-    return {
-      reason: `not_holdable: only a todo that is waiting to start or running can be held; this one is ${todo.state}.`,
-    };
-  if (neoTodoCovered(todo, cards))
-    return { reason: 'already_waiting: this todo already waits on an open card; answer that one.' };
-  return { value: { ...neoDaemonCardDraft(cause, [todo]), text: question, todoId: todo.id } };
 }
 
 export const neoTodoHeldBy = (

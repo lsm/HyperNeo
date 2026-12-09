@@ -17,7 +17,6 @@ import { z } from 'zod';
 import { NeoTopicPick } from './matter-topic.ts';
 import type {
   NeoAskTodoRepository,
-  NeoQuestionDraft,
   NeoTodoPatch,
 } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
@@ -30,8 +29,6 @@ import { isLocalUser } from '../operations/caller.ts';
 import { getDataDir } from '../data-dir.ts';
 import { type DesktopAppName, DesktopAppsSchema } from '../desktop/app-scope.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
-import { planNeoHoldCard } from './daemon-cards.ts';
-import { openHumanCard } from './human-card.ts';
 import {
   canonicalNeoTarget,
   NeoTodoAddTargetSchema,
@@ -426,7 +423,6 @@ const Hold = z.object({
     .uuid()
     .optional()
     .describe('Id of the human message that asked to pause or resume this step.'),
-  decision: z.boolean().optional().describe('Ask the human to start, resume or remove this step.'),
 });
 
 const Wait = z.object({
@@ -502,11 +498,11 @@ export const neoTodoResumesWorker = (
   !answered(receipt.todo);
 
 export function admitNeoTodoHold(
-  input: Pick<z.infer<typeof Hold>, 'decision' | 'humanMessage' | 'reason'>,
+  input: Pick<z.infer<typeof Hold>, 'humanMessage'>,
   holder: NeoTodoHolder,
   cited: boolean
 ): string | null {
-  if ((input.decision === true && input.reason !== null) || holder === 'human') return null;
+  if (holder === 'human') return null;
   if (input.humanMessage === undefined)
     return 'hold_is_human: only the human pauses or resumes a step. Pass humanMessage, the id of their message that asked for it. To wait for a condition or a time, use neo.todo.wait.';
   return cited
@@ -1123,73 +1119,38 @@ export function createNeoTodoOperations(
           input.humanMessage !== undefined && inputs.input(caller, input.humanMessage) !== null
         );
         if (refused) return fail(refused);
-        if (input.reason === null || input.decision !== true)
-          return {
-            value: {
-              kind: 'edit' as const,
-              request: { todoId: input.todoId, hold: input.reason },
-            },
-          };
-        const todo = todos.getTodo(input.todoId);
-        if (!todo) return requireNeoOpenTodo(todo, null);
-        const admitted = admit(todos.getMatter(todo.askId), todo);
-        if ('reason' in admitted) return { reason: await present(admitted.reason) };
-        const plan = planNeoHoldCard(todo, todos.todoCards(todo), input.reason);
-        return 'reason' in plan
-          ? fail(plan.reason)
-          : { value: { kind: 'card' as const, todo, draft: plan.value } };
+        return { value: { todoId: input.todoId, hold: input.reason } };
       },
       ['input', 'caller'],
       'result:outcome'
     )
     .pipe(
-      async (
-        plan:
-          | { kind: 'edit'; request: Parameters<WriteNeoTodoPause>[0] }
-          | { kind: 'card'; todo: NeoTodo; draft: NeoQuestionDraft },
-        caller: OperationCaller
-      ) => {
-        if (plan.kind === 'edit') {
-          const released = await pause(plan.request, caller);
-          if (
-            !released.ok ||
-            !neoTodoResumesWorker(
-              plan.request,
-              released,
-              (todo) =>
-                neoTodoCovered(todo, todos.todoCards(todo)) ||
-                todos.questionAnswers.pending().some((route) => route.todoId === todo.id)
-            )
+      async (request: Parameters<WriteNeoTodoPause>[0], caller: OperationCaller) => {
+        const released = await pause(request, caller);
+        if (
+          !released.ok ||
+          !neoTodoResumesWorker(
+            request,
+            released,
+            (todo) =>
+              neoTodoCovered(todo, todos.todoCards(todo)) ||
+              todos.questionAnswers.pending().some((route) => route.todoId === todo.id)
           )
-            return released;
-          const resumed = await proceed(
-            { todoId: plan.request.todoId, message: NEO_TODO_RESUMED },
-            caller
-          );
-          return resumed.ok
-            ? resumed
-            : {
-                ...released,
-                records: [
-                  ...(released.records ?? []),
-                  `resume_not_sent: the hold is released, the worker was not sent on: ${resumed.reason}`,
-                ],
-              };
-        }
-        const { todo, draft } = plan;
-        const failed = todo.startedAt === null ? null : await controls.stop(todo);
-        if (failed)
-          return {
-            ok: false as const,
-            reason: `${failed}; the todo is unchanged, its session may still run.`,
-          };
-        const card = openHumanCard(todos, crypto.randomUUID(), todo.askId, draft, Date.now());
-        await controls.advance();
-        return present({
-          ok: true as const,
-          todo: todos.getTodo(todo.id) ?? todo,
-          records: [`held: card ${card.id} holds it until the human answers.`],
-        });
+        )
+          return released;
+        const resumed = await proceed(
+          { todoId: request.todoId, message: NEO_TODO_RESUMED },
+          caller
+        );
+        return resumed.ok
+          ? resumed
+          : {
+              ...released,
+              records: [
+                ...(released.records ?? []),
+                `resume_not_sent: the hold is released, the worker was not sent on: ${resumed.reason}`,
+              ],
+            };
       },
       ['outcome', 'caller'],
       'outcome'
