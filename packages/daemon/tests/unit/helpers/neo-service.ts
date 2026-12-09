@@ -46,6 +46,7 @@ export function createNeoStepSweep(
     held: () => [],
     runDbOp: run,
     now: () => now,
+    clone: { state: () => ({ running: false, held: new Set() }), start: async () => {} },
     failed: (error) => {
       throw error;
     },

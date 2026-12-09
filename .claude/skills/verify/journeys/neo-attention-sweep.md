@@ -47,8 +47,14 @@ zero prior tells and the report after the repeat interval shows one prior tell.
 An empty sweep prunes inactive step history after 48 hours and retains live
 held steps and records for other kinds.
 
-A stalled todo appears once in P3 on the first sweep, repeats at four hours
-with one prior tell, and stays quiet for the rest of the episode. Refreshing
+A stalled todo appears once in P3 on the first sweep. Its second reminder, at
+four hours, goes to a fresh clone of Neo: Neo's round shows it under P4 as "A
+clone is handling this", and a `neo:clone:` child session of Neo gets one brief
+with the item and one prior tell. The clone's config drops the chat publish
+tool and keeps the card tool. The helper ends each clone with a synthetic
+processing-then-idle signal, which unlocks its items. The same handoff happens
+for the failed step's and the corrected step's second reminders. The stall then
+stays quiet for the rest of the episode. Refreshing
 the worker does not enqueue a standalone reminder. An open card covering a
 stall keeps it out of the round. Progress clears the stall and a later stall
 starts with zero prior tells. After two tells and a day with no progress, one
@@ -79,5 +85,5 @@ same receipt.
 The delivery teardown also removes a pending legacy note. A subsequent sweep
 cannot deliver the cancelled content.
 
-This does not show the round being consumed by a model turn, the pack `waiting`
+This does not show the round or the clone brief being consumed by a model turn, the 30-minute clone stop, the pack `waiting`
 answer on a real pull request, or status from an external driver.

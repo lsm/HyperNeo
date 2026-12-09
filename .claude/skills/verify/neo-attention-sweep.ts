@@ -12,6 +12,7 @@ import { NeoWakeQueueRepository } from '../../../packages/daemon/src/storage/rep
 import { sdkDeliveryTeardown } from '../../../packages/daemon/src/storage/repositories/sdk-message-transactions.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+import { neoReadTools } from '../../../packages/daemon/src/lib/neo/session-config.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -83,7 +84,7 @@ try {
     new Date(at).toISOString(),
     new Date(at).toISOString(),
     'active',
-    JSON.stringify({ queryMode: 'manual' }),
+    JSON.stringify({ queryMode: 'manual', allowedTools: neoReadTools().allowedTools }),
     '{}'
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
@@ -166,6 +167,34 @@ try {
         .all(root) as { text: string }[]
     ).map((row) => String(row.text));
   const isList = (text: string) => text.startsWith('# Neo attention round');
+  const clones = () =>
+    db.prepare("SELECT id, parent_id AS parent FROM sessions WHERE id LIKE 'neo:clone:%' ORDER BY created_at, rowid")
+      .all() as { id: string; parent: string }[];
+  const briefOf = (id: string) =>
+    (db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS text FROM job_queue
+      WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?`).all(id) as { text: string }[])
+      .map(({ text }) => String(text));
+  const finishClones = async () => {
+    for (const { id } of clones()) {
+      await events.publish('session.updated', { sessionId: id, processingState: { status: 'processing' } });
+      await events.publish('session.updated', { sessionId: id, processingState: { status: 'idle' } });
+    }
+  };
+  const handedToClone = async (todo: string) => {
+    const clone = clones().at(-1)!;
+    assert.equal(clone?.parent, root, 'the clone is a child of Neo');
+    const brief = briefOf(clone.id);
+    assert.equal(brief.length, 1, 'the clone gets one brief');
+    assert.match(brief[0]!, /You are a clone of Neo/);
+    assert(brief[0]!.includes(`(${todo})`), 'the brief carries the stuck item');
+    assert.match(brief[0]!, /told 1 time before this round/);
+    const config = JSON.parse((db.prepare('SELECT config FROM sessions WHERE id = ?').get(clone.id) as { config: string }).config);
+    assert(!config.allowedTools.some((tool: string) => tool.endsWith('__neo_publish')), 'no chat publish tool');
+    assert(config.allowedTools.some((tool: string) => tool.endsWith('__neo_question')), 'cards stay available');
+    (evidence.checks as unknown[]).push({ name: `clone for ${todo}`, clone, brief: brief[0] });
+    await finishClones();
+    return clone.id;
+  };
   const sweep = async (name: string, hours: number) => {
     const before = mailbox().length;
     clock = at + hours * HOUR;
@@ -173,6 +202,7 @@ try {
     await service!.sweepPacks();
     await service!.sweepPacks();
     assert.equal(stepReads - previousReads, 2, 'each sweep shares one step snapshot with the round');
+    await finishClones();
     const fresh = mailbox().slice(before);
     const told = { lists: fresh.filter(isList), wakes: fresh.filter((text) => !isList(text)) };
     (evidence.checks as unknown[]).push({ name, hours, ...told });
@@ -188,6 +218,9 @@ try {
   const second = await sweep('two sweeps an hour later', 1);
   assert.equal(second.lists.length, 1, 'the unchanged list returns after 30 minutes');
   assert.equal(second.wakes.length, 0);
+  assert(second.lists[0]!.includes('A clone is handling this: Todo "failed-step"'), 'Neo sees the handoff on its second reminder');
+  assert.equal(clones().length, 1, 'one clone for the second reminder');
+  await handedToClone('failed-step');
   todos.updateTodo(todos.getTodo('failed-step')!, { state: 'done', finishedAt: clock }, clock);
   const third = await sweep('after Neo finished the failed todo', 4);
   assert(!third.lists.some((text) => text.includes('(failed-step)')), 'a done step leaves the list');
@@ -224,9 +257,10 @@ try {
     const told = await sweep(name, hours);
     assert.equal(told.lists.length, 1);
     assert.equal(told.wakes.length, 0);
-    const line = told.lists[0]!.split('\n').find((line) => line.startsWith(entry('active-plan')));
-    assert.equal(line?.split(' (told')[0], `${entry('active-plan')}${reason}`);
-    assert(told.lists[0]!.includes(`${entry('design-only')}it is ready and the daemon cannot start it (`));
+    const list = told.lists[0]!.replaceAll('- A clone is handling this: ', '- ');
+    const line = list.split('\n').find((line) => line.startsWith(entry('active-plan')));
+    assert.equal(line?.split(/ \((?:told|since) /)[0], `${entry('active-plan')}${reason}`);
+    assert(list.includes(`${entry('design-only')}it is ready and the daemon cannot start it (`));
   };
   await planLine('plan has no steps', 7, 'the plan is missing implementation steps');
   add('build-step', { dependsOn: ['active-plan'] }, clock);
@@ -386,7 +420,8 @@ try {
   await service.sweepPacks();
   const repeated = mailbox().slice(beforeRepeat).flatMap((text) => text.split('\n'))
     .find((line) => line.includes(`(${corrected}):`));
-  assert.match(repeated ?? '', /told 1 time before this round/, 'the earlier episode advances its repeat count');
+  assert.match(repeated ?? '', /A clone is handling this/, 'the earlier episode reaches its second reminder');
+  await handedToClone(corrected);
   (evidence.checks as unknown[]).push({ name: 'earlier scanned episode', correctedRounds, repeated });
 
   const stalled = 'stalled-scan';
@@ -409,6 +444,7 @@ try {
     const before = mailbox().length;
     await service!.sweepPacks();
     await service!.sweepPacks();
+    await finishClones();
     const fresh = mailbox().slice(before);
     assert(fresh.every((text) => !text.includes(coveredStall)), 'an open card covers the stall');
     return fresh.flatMap((text) => text.split('\n')).filter((line) => line.includes(`(${stalled})`));
@@ -422,7 +458,8 @@ try {
   assert(mailbox().slice(beforeRefresh).every((text) => !text.includes('of 3; the todo stays visible')));
   const lastStall = await stallLines(stallSince + 4 * HOUR);
   assert.equal(lastStall.length, 1);
-  assert.match(lastStall[0]!, /told 1 time before this round/);
+  assert.match(lastStall[0]!, /A clone is handling this: Todo "stalled-scan" \(stalled-scan\) is still stalled/);
+  await handedToClone(stalled);
   assert.deepEqual(await stallLines(stallSince + 8 * HOUR), []);
   clock += HOUR;
   todoSessions.create(stalled, { verb: 'send', ref: worker });
@@ -437,6 +474,7 @@ try {
   assert.match(newStall[0]!, /told 0 times before this round/);
   const restartedAt = clock;
   await stallLines(restartedAt + 4 * HOUR);
+  await handedToClone(stalled);
   const stallCards = () => todos.listQuestions('ask')
     .filter((card) => card.cause === `neo_turn_overdue:${stalled}`);
   await stallLines(restartedAt + 24 * HOUR - 1);

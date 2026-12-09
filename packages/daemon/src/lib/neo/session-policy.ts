@@ -2,6 +2,22 @@ import { neoCompactPercentFor, type Session } from '@hyperneo/shared';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
 
+export const NEO_CLONE_PREFIX = 'neo:clone:';
+
+export function neoCloneParent(
+  db: Pick<Database, 'getDatabase'> | undefined,
+  sessionId: string
+): string | null {
+  if (!sessionId.startsWith(NEO_CLONE_PREFIX) || !db) return null;
+  const row = db
+    .getDatabase()
+    .prepare(
+      "SELECT b.session_id AS id FROM sessions s JOIN neo_session_bindings b ON b.session_id = s.parent_id AND b.kind = 'neo' WHERE s.id = ?"
+    )
+    .get(sessionId) as { id: string } | null;
+  return row?.id ?? null;
+}
+
 export function neoCoordinatorBinding(
   db: Pick<Database, 'getDatabase'> | undefined,
   sessionId: string

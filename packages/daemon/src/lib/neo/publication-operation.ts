@@ -137,6 +137,7 @@ export function requirePublicationProducer(
   isSpeaker: (sessionId: string) => boolean = (id) => id === root?.sessionId
 ): { value: Producer } | { reason: Rejection } {
   return caller.source === 'mcp' &&
+    !caller.cloneSessionId &&
     binding &&
     binding.sessionId === caller.sessionId &&
     isMainNeoBinding(root) &&

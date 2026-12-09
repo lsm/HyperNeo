@@ -111,6 +111,7 @@ describe('the Neo attention round and one-day card', () => {
       busy: () => true,
       held: () => [],
       now: () => T0,
+      clone: { state: () => ({ running: false, held: new Set() }), start: async () => {} },
       runDbOp: run,
       failed: (error) => {
         throw error;

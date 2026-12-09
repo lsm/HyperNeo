@@ -176,6 +176,7 @@ import type { NeoPack, NeoPackBrief, NeoPackRuntime, NeoTodoCheckPeer } from './
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
+import { createNeoAttentionClone } from './attention/clone.ts';
 import { createNeoAttentionRound } from './attention/round.ts';
 import { neoHumanQueue } from './human-queue.ts';
 import { driverHealthEvents } from '../drivers/driver-health.ts';
@@ -240,6 +241,7 @@ export class NeoService {
   readonly todoSessions: NeoTodoSessionRepository;
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
+  private readonly attentionClone: ReturnType<typeof createNeoAttentionClone>;
   private readonly attentionRound: ReturnType<typeof createNeoAttentionRound>;
   private readonly sweepAttention: (now: number) => Promise<void>;
   readonly runDbOp: RunDbOp;
@@ -505,8 +507,23 @@ export class NeoService {
       const todo = subject.type === 'todo' ? this.todos.getTodo(subject.id) : null;
       return !!todo && neoTodoCovered(todo, this.todos.todoCards(todo));
     };
+    this.attentionClone = createNeoAttentionClone({
+      neo: () => {
+        const id = this.defaultSessionId();
+        return id ? this.db.getSession(id) : null;
+      },
+      create: (params) => this.sessions.createSession(params),
+      brief: (id, from, text) =>
+        this.enqueueDelivery(id, `neo-clone-brief:${id}`, text, from, false),
+      stop: async (id) => {
+        this.log.warn(`Neo clone ${id} ran past 30 minutes; stopping it`);
+        await (await this.sessions.getSessionForControl(id))?.handleInterrupt();
+      },
+      failed: (error) => this.log.warn('Neo clone failed', error),
+    });
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
+      clone: this.attentionClone,
       turns: neoTurnEffects(this.todos, this.runDbOp),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionId(),
@@ -663,6 +680,7 @@ export class NeoService {
       'session.updated',
       async ({ sessionId, processingState, session }) => {
         const status = processingState?.status;
+        this.attentionClone.observe(sessionId, status);
         const bound = status || session?.status ? this.repo.getBindingBySession(sessionId) : null;
         if (bound?.kind === 'neo') {
           this.noteWorking();
@@ -916,6 +934,7 @@ export class NeoService {
     this.triggerDeliveryRetryAt.clear();
     if (this.watching) await this.watching;
     await this.attentionRound.drain();
+    this.attentionClone.dispose();
     await this.sessionWatcher.flushSessionNoticeGroup();
     await this.speech.dispose();
   }
