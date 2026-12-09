@@ -46,7 +46,10 @@ for (const [name, code] of [['gh', 1], ['ps', 0]]) {
 }
 
 const scope = join(home, 'Library/Application Support/Claude/claude-code-sessions/synthetic/account');
-function setSession(id: string, patch: { pid?: number; remoteActive?: boolean }) {
+function setSession(
+  id: string,
+  patch: { pid?: number; remoteActive?: boolean; status?: string; waitingFor?: string }
+) {
   const statePath = join(evidence, 'native-sessions.json');
   const sessions: { id: string; pid: number }[] = JSON.parse(readFileSync(statePath, 'utf8'));
   Object.assign(sessions.find((session) => session.id === id)!, patch);
@@ -113,7 +116,10 @@ try {
         sessionId: 'global',
         version: '1.0.0',
         timestamp: new Date().toISOString(),
-        data: { name, input: name === 'neo.session.follow' ? { session: work } : { ref: work } },
+        data: {
+          name,
+          input: name === 'neo.open' ? {} : name === 'neo.session.follow' ? { session: work } : { ref: work },
+        },
       }));
     });
   const before = await rpc<Result<WorkDetail>>('work.status');
@@ -225,6 +231,39 @@ try {
   assert.equal(refusals.length, 1);
   assert.equal(approvals.length, 0);
   assert.equal(record(target).remoteControlUserEnabled, true);
+
+  const pending = seed('Worker behind an approval', 'Pending Remote Control', 'running');
+  const pendingRef = { ...ref, id: `local_${pending}` };
+  const { sessionId: neo } = await rpc<{ sessionId: string }>('neo.open');
+  assert(neo);
+  const beforeApproval = readEvents().length;
+  setSession(replacementId, { status: 'waiting', waitingFor: 'archive_session approval' });
+  const blocked = await rpc<Result<unknown>>('work.remoteControl', pendingRef);
+  assert(!blocked.ok && blocked.reason === 'not_delivered' &&
+    blocked.detail.includes('archive_session approval'), JSON.stringify(blocked));
+  const followBlocked = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', pendingRef);
+  assert.equal(followBlocked.ok, false);
+  assert.match(followBlocked.detail, /archive_session approval/);
+  assert.equal(readEvents().length, beforeApproval, 'No helper requests while approval is pending');
+  const notices = app.db.getJobQueueRepo().listActiveByPayload(
+    'neo_notes',
+    { 'to.sessionId': neo, 'neoAttention.subject.type': 'desktop-helper' },
+    ['pending', 'processing', 'completed']
+  );
+  assert.equal(notices.length, 1);
+  assert.match(JSON.stringify(notices[0]?.payload), /Blocked.*archive_session approval/);
+  setSession(replacementId, { status: 'idle', waitingFor: '' });
+  let recovered: Result<WorkDetail> | undefined;
+  const deadline = Date.now() + 25_000;
+  do {
+    await Bun.sleep(250);
+    recovered = await rpc<Result<WorkDetail>>('work.status', pendingRef);
+  } while (!(recovered.ok && recovered.value.remoteControl === 'on') && Date.now() < deadline);
+  assert(recovered.ok && recovered.value.remoteControl === 'on', JSON.stringify(recovered));
+  assert.equal(readEvents().slice(beforeApproval).filter(
+    (event) => event.kind === 'rc-request' && event.target === pending
+  ).length, 1);
+  console.log('Pending approval returned its tool name. The helper stayed quiet, then enabled Remote Control once on idle.');
 } finally {
   socket.close();
   await app.cleanup();
