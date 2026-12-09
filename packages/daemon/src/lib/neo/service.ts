@@ -4,7 +4,7 @@ import { hasClaudeDesktopLinkHold } from '../drivers/claude-desktop-link-hold.ts
 import { neoInputWords } from './input-matter.ts';
 import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
-import { rankAvailableLines } from './plan-check.ts';
+import { planBreakdownLine, rankAvailableLines } from './plan-check.ts';
 import { getAvailableModels } from '../model-service.ts';
 import {
   neoPlanCheckReads,
@@ -1412,6 +1412,7 @@ export class NeoService {
           plan.updatedAt,
           ref,
           drafts,
+          await planBreakdownLine(packs, ask.projectId),
           Date.now()
         );
         if (!stored) return reject('breakdown_changed_or_steps_exist');

@@ -39,8 +39,7 @@ import { neoSyncedWorkers, neoWorkerStatusDue } from './worker-status-gate.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
-import { createNeoPlanChecker, rankAvailableLines } from './plan-check.ts';
-import { getAvailableModels } from '../model-service.ts';
+import { createNeoPlanChecker, planBreakdownLine } from './plan-check.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type {
   NeoAskTodoRepository,
@@ -2487,20 +2486,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             );
         }
         if (!add || !plan) return;
-        const line = (
-          await rankAvailableLines(
-            'plan-breakdown',
-            getAvailableModels(),
-            enabledPacks(),
-            null,
-            store.getMatter(plan.askId)?.projectId
-          )
-        ).ranked[0]?.line;
-        const identity = line && {
-          provider: line.provider,
-          model: line.model,
-          effort: line.effort,
-        };
         const context = breakdownPolicy(plan, enabledPacks())?.breakdownBrief?.(plan, add);
         const instruction = `${context ?? plan.evidence ?? ''}\nDraft the implementation steps. Use report (or message.send to the assigning Neo) with kind done and steps: [{title, instruction, doneWhen, check, after}]. From Bash use hyperneo send <neo> --breakdown '<steps JSON>' "Drafted implementation steps". Use at most 20 steps. Use check: {pack, kind, params} and up to 20 zero-based indexes in after. The daemon attaches each step to the plan. Stop after drafting.`;
         if (
@@ -2510,7 +2495,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             add,
             plan.updatedAt,
             instruction,
-            identity ?? {},
+            await planBreakdownLine(enabledPacks(), store.getMatter(plan.askId)?.projectId),
             Date.now()
           )
         )

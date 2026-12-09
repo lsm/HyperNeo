@@ -38,6 +38,16 @@ export async function rankAvailableLines(
   );
 }
 
+export async function planBreakdownLine(
+  packs: readonly NeoPack[],
+  projectId: string | null | undefined
+) {
+  const line = (
+    await rankAvailableLines('plan-breakdown', getAvailableModels(), packs, null, projectId)
+  ).ranked[0]?.line;
+  return line ? { provider: line.provider, model: line.model, effort: line.effort } : {};
+}
+
 type CheckFacts = PlanFacts & { subject: NeoPlanSubject };
 const unavailable = { accepted: false, reason: 'plan_check_unavailable' } as const;
 

@@ -1070,13 +1070,14 @@ export class NeoMatterRepository {
   ) => boolean;
 
   recordBreakdown = (superpipe({})('neo.db.record-plan-breakdown') as PipelineAPI)
-    .input(['jobId', 'expectedPlanAt', 'sender', 'steps', 'now'])
+    .input(['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now'])
     .pipe(
       (
         jobId: string,
         expectedPlanAt: number,
         sender: WorkRef,
         steps: ReportedPlanSteps,
+        identity: BreakdownIdentity,
         now: number
       ) =>
         steps.length > 0 &&
@@ -1103,7 +1104,7 @@ export class NeoMatterRepository {
               now,
               neoTodoRepository({ check, named }, policies, scope)
             );
-            sessions.create(id, { verb: 'start', adapter: 'hyperneo' }, false);
+            sessions.create(id, { verb: 'start', adapter: 'hyperneo', ...identity }, false);
           }
           this.updateTodo(
             job,
@@ -1112,7 +1113,7 @@ export class NeoMatterRepository {
           );
           return true;
         }),
-      ['jobId', 'expectedPlanAt', 'sender', 'steps', 'now'],
+      ['jobId', 'expectedPlanAt', 'sender', 'steps', 'identity', 'now'],
       'recorded'
     )
     .pipe((recorded: boolean) => this.notifyBreakdownChanges(recorded, true), 'recorded', 'changed')
@@ -1121,6 +1122,7 @@ export class NeoMatterRepository {
     expectedPlanAt: number,
     sender: WorkRef,
     steps: ReportedPlanSteps,
+    identity: BreakdownIdentity,
     now: number
   ) => boolean;
 

@@ -8,6 +8,7 @@ import { codingSessionAssignmentReads } from '../../../packages/daemon/src/lib/n
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTrackerMirrorRepository } from '../../../packages/daemon/src/storage/repositories/neo-tracker-mirror.ts';
 import { setModelsCache } from '../../../packages/daemon/src/lib/model-service.ts';
+import { workStartConfiguration } from '../../../packages/daemon/src/lib/drivers/start-configuration.ts';
 import { seedPrOwner } from './seed-pr-owner.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
@@ -369,7 +370,7 @@ try{
  } else if (planBreakdown) {
    rejectSignoff = false;
    neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
-   const starts: { id: string; message: string; role: unknown }[] = [];
+   const starts: { id: string; message: string; role: unknown; identity: unknown[] }[] = [];
    let checkAttempt = '';
    const model = 'claude-sonnet-4-6';
    const seedChecker = () => {
@@ -385,7 +386,12 @@ try{
    app.sessionManager.setOperationRegistryProvider(() => createOperationRegistry(original.entries.map((entry) => {
      if (entry.name === 'work.start') return { ...entry, execute: async (input: Record<string, unknown>, caller) => {
        const id = String(input.todoId);
-       starts.push({ id, message: String(input.message), role: input.role });
+       const gated = workStartConfiguration.requireIdentity(
+         { ...input, adapter: String(input.adapter) } as Parameters<typeof workStartConfiguration.requireIdentity>[0],
+         { configurable: true });
+       if (planSignoff && 'ok' in gated) return gated;
+       starts.push({ id, message: String(input.message), role: input.role,
+         identity: [input.provider, input.model, input.effort] });
        if (input.role === 'check') {
          assert(caller.planCheckAttempt);
          checkAttempt = caller.planCheckAttempt;
@@ -471,6 +477,7 @@ try{
    assert.equal(job.state, 'doing', JSON.stringify(job));
    assert.deepEqual(starts.map(({ id }) => id), [job.id]);
    assert.match(starts[0].message, new RegExp(head));
+   if (planSignoff) assert.deepEqual(starts[0].identity, ['anthropic', model, 'medium']);
    await refresh();
    assert.deepEqual((await read()).map(({ id }) => id), before.map(({ id }) => id));
    const draft = { title: 'Build expiry', instruction: 'Preserve cache keys', doneWhen: 'Expiry is implemented',
@@ -624,7 +631,7 @@ try{
      for (const [name, input] of [
        ['neo.todo.edit', { todoId: build.id, title: 'Replace checked step' }],
        ['neo.todo.remove', { todoId: 'breakdown-plan', reason: 'Test withdrawal' }],
-       ['neo.todo.add', { askId: 'breakdown-ask', title: 'Unsigned work', instruction: 'Build new work', check: draft.check, after: ['breakdown-plan'], plan: false }],
+       ['neo.todo.add', { askId: 'breakdown-ask', title: 'Unsigned work', instruction: 'Build new work', check: draft.check, after: ['breakdown-plan'], plan: false, named: { workKind: 'coding.write' }, estimate: { files: 1, lines: 10, testLines: 10, by: 'neo' } }],
      ] as const) {
        const frozen = await agent(name, input);
        assert(frozen.kind === 'completed', JSON.stringify(frozen));
@@ -640,6 +647,7 @@ try{
      assert.equal(finished.find(({ id }) => id === build.id)?.state, 'doing');
      assert.equal(finished.find(({ id }) => id === verify.id)?.state, 'todo');
      assert.deepEqual(starts.map(({ id }) => id), [job.id, replaced.id, 'breakdown-plan', build.id]);
+     assert.deepEqual(starts.at(-1)!.identity, ['anthropic', model, 'medium']);
      evidence.planSignoff = { answer: signed, merge: mergeCalls()[0], started: build.id, checker: checkAttempt, liveCardsBeforeSigning: current.length };
    } else {
      assert.equal(starts.length, 2);
