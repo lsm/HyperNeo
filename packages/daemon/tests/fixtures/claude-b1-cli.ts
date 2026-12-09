@@ -172,6 +172,17 @@ if (process.argv.includes('--bg')) {
   save();
   log({ kind: 'import', id: s.id, mode: s.permissionMode });
 } else if (process.argv.includes('--session-id')) {
+  if (fault().startsWith('type-on-helper-start:') && flag('-n').startsWith('desktop-helper-')) {
+    const target = sessions.find((session) => session.id === fault().split(':')[1])!;
+    append(target, {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      turnOrigin: 'human',
+      origin: { kind: 'human' },
+      message: { content: 'Synthetic input while the helper starts' },
+    });
+    log({ kind: 'typed-during-helper-start', target: target.id });
+  }
   if (fault() === 'fail-helper-prepare' && flag('-n').startsWith('desktop-helper-')) {
     log({ kind: 'prepare-refused' });
     process.stderr.write('Synthetic replacement could not start');

@@ -1,0 +1,16 @@
+# Keep finished workers with newer human input
+
+Run the isolated daemon with a synthetic Claude Desktop helper and transcript files.
+
+```sh
+bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
+  .claude/skills/verify/todo-release-human-input.ts verify
+```
+
+The real driver refresh should archive only the worker with no human input after
+finish. A worker with newer typed input stays open, including on a retry of a
+failed archive. The fixture also adds human input while the Desktop helper
+starts and omits another worker's transcript. Both sessions must stay open.
+Check the public work status and the helper's archive count in `observed.json`.
+The explicit human archive must still succeed. The synthetic helper stands in
+for the native application. This journey makes no live Desktop changes.
