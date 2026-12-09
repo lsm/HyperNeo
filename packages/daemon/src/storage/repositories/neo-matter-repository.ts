@@ -2015,7 +2015,7 @@ export class NeoMatterRepository {
 
   prunePlanSignoff(question: NeoQuestion, now: number): boolean {
     const current = this.getQuestion(question.id);
-    if (!current?.subject || current.state !== 'open') return false;
+    if (!current || !hasPlanSubject(current) || current.state !== 'open') return false;
     NeoMatterRepository.pruneOpenQuestion(this, current, now);
     return this.getQuestion(current.id)?.state === 'retired';
   }
