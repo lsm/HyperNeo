@@ -1,0 +1,103 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import {
+  createTables,
+  runMigrations,
+} from '../../../packages/daemon/src/storage/schema/index.ts';
+import { createCodingPackTables } from '../../../packages/daemon/src/lib/neo/packs/coding/schema/coding-tables.ts';
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
+
+const PRS = 1150;
+const OPEN = 35;
+const SESSIONS = 750;
+const TURNS = 60_000;
+const MENTIONING_TURNS = 5_000;
+const DELIVERIES = 30_000;
+const TODOS = 9_000;
+const BOUND_TODOS = 1_200;
+const LOCK_BUDGET_MS = 250;
+
+const run = process.argv.at(-1)!;
+const path = join(run, 'ledger.db');
+const db = new Database(path);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL');
+runMigrations(db, () => {});
+createTables(db);
+createCodingPackTables(db);
+
+const prUrl = (number: number) => `https://github.com/example/repo/pull/${number}`;
+const refKey = (index: number) => JSON.stringify({ adapter: 'hyperneo', id: `worker-${index}` });
+db.transaction(() => {
+  const pr = db.prepare(`INSERT INTO pack_coding_pr_ledger
+    (repo, number, title, branch, head, state, state_since, read_at, created_at)
+    VALUES ('example/repo', ?, 'Change', 'work', 'head', ?, 1, 1, ?)`);
+  for (let i = 0; i < PRS; i++)
+    pr.run(i + 1, i >= PRS - OPEN ? 'waiting_review' : 'merged', i * 10 + 5);
+  const turn = db.prepare(`INSERT INTO work_turns
+    (ref, id, started_at, ended_at, ended, inputs, urls, final_urls, complete, cursor)
+    VALUES (?, ?, ?, ?, 'success', ?, ?, ?, 1, ?)`);
+  const link = db.prepare(
+    'INSERT OR IGNORE INTO work_turn_urls (url, ref, turn_id) VALUES (?, ?, ?)'
+  );
+  for (let i = 0; i < TURNS; i++) {
+    const ref = refKey(i % SESSIONS);
+    const urls =
+      i < MENTIONING_TURNS ? [prUrl(1 + (i % PRS)), prUrl(1 + ((i * 7) % PRS))] : [];
+    for (const url of urls) link.run(url.replace('https://', ''), ref, `turn-${i}`);
+    turn.run(
+      ref,
+      `turn-${i}`,
+      i * 10,
+      i * 10 + 9,
+      JSON.stringify([`input-${i}`]),
+      JSON.stringify(urls),
+      JSON.stringify(urls.slice(0, 1)),
+      JSON.stringify({ seq: i })
+    );
+  }
+  const delivery = db.prepare(`INSERT INTO work_delivery_inputs
+    (id, todo_id, origin_session_id, target, message, accepted_at, deadline_at)
+    VALUES (?, NULL, 'neo', ?, ?, ?, ?)`);
+  for (let i = 0; i < DELIVERIES; i++)
+    delivery.run(
+      `delivery-${i}`,
+      JSON.stringify({ verb: 'send', ref: JSON.parse(refKey(i % SESSIONS)) }),
+      'm'.repeat(600),
+      i,
+      i + 1
+    );
+  db.prepare(`INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at)
+    VALUES ('ask', 'neo', 'Ask', 'Request', 1, 1)`).run();
+  const todo = db.prepare(`INSERT INTO neo_todos
+    (id, matter_id, position, title, done_when, check_json, state, report, created_at, updated_at)
+    VALUES (?, 'ask', ?, 'Change', 'Merged', ?, 'done', ?, 1, 1)`);
+  const bound = db.prepare('INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES (?, ?, ?)');
+  const fact = db.prepare(`INSERT INTO pack_facts (todo_id, pack, key, value_json)
+    VALUES (?, 'core', 'worker_reuse', '{"compactions":[]}')`);
+  for (let i = 0; i < TODOS; i++) {
+    const check = { pack: 'coding', kind: 'pr_merged', params: { urls: [prUrl(PRS + i)] } };
+    todo.run(`todo-${i}`, i, JSON.stringify(check), 'r'.repeat(900));
+    if (i >= BOUND_TODOS) continue;
+    const ref = JSON.parse(refKey(i % SESSIONS));
+    bound.run(`todo-${i}`, JSON.stringify({ verb: 'send', ref }), JSON.stringify(ref));
+    fact.run(`todo-${i}`);
+  }
+})();
+
+const ledger = new CodingPrLedgerRepository(db);
+const started = performance.now();
+db.transaction(() => ledger.assignOwners(), 'immediate')();
+const lockMs = Math.round(performance.now() - started);
+const owned = db
+  .prepare('SELECT count(*) AS n FROM pack_coding_pr_ledger WHERE owner IS NOT NULL')
+  .get() as { n: number };
+const evidence = { prs: PRS, turns: TURNS, deliveries: DELIVERIES, owned: owned.n, lockMs };
+mkdirSync(join(run, 'evidence'), { recursive: true });
+writeFileSync(join(run, 'evidence', 'ledger-owner-lock.json'), JSON.stringify(evidence, null, 2));
+console.log(JSON.stringify(evidence));
+db.close();
+if (owned.n !== PRS) throw new Error(`FAIL: ${owned.n} of ${PRS} pull requests got an owner`);
+if (lockMs > LOCK_BUDGET_MS)
+  throw new Error(`FAIL: the write lock was held for ${lockMs} ms, budget ${LOCK_BUDGET_MS} ms`);
+console.log('PASS: every pull request got its owner within the write lock budget');
