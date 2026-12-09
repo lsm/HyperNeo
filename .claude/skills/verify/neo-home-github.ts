@@ -56,6 +56,7 @@ await writeFile(`${run}/home/.gitconfig`, '[user]\n name = Verify Neo\n email = 
 const sessionId = (await rpc('neo.open')).sessionId;
 const askId = crypto.randomUUID();
 const db = new Database(`${run}/data/daemon.db`);
+db.exec('PRAGMA busy_timeout = 10000');
 db.query("INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES (?,?,'Synthetic GitHub home','Review a private home remote','open',?,?)").run(askId, sessionId, Date.now(), Date.now());
 db.close();
 await rpc('neo.home.init');
@@ -82,6 +83,10 @@ assert.equal(proposed.status, 'proposed');
 const questionId = proposed.questionId;
 evidence.question = await rpc('neo.question.get', { questionId });
 assert.deepEqual((await rpc('neo.snapshot')).todoAsks.flatMap((ask: { questions: { id: string; options: string[] }[] }) => ask.questions).find((q: { id: string }) => q.id === questionId)?.options, ['Create private repo', 'Keep local']);
+if (phase === 'web') {
+  console.log('READY: run neo-home-github-web.mjs for the open card.');
+  process.exit(0);
+}
 evidence.missing = await rpc('neo.home.github', { questionId: 'unknown' });
 evidence.open = await rpc('neo.home.github', { questionId });
 assert.equal((evidence.missing as {ok:boolean}).ok, false);

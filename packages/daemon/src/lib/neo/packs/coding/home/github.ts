@@ -7,7 +7,8 @@ import { neoFolderPath } from '../../../folder.ts';
 import type { NeoService } from '../../../service.ts';
 import { NeoHomeRepository } from './repository.ts';
 import { readHomeGithubProposal } from './github-proposal.ts';
-import { applyOrKeepCard, humanPickedApply, openHumanCard } from '../../../human-card.ts';
+import { humanPickedApply, openHumanCard } from '../../../human-card.ts';
+import { homeRepositoryCard, homeRepositoryText } from './github-card.ts';
 
 const Input = z.union([
   z.object({ askId: z.string().min(1) }).strict(),
@@ -43,8 +44,6 @@ export function createNeoHomeGithubOperation(
           questionId: row.question_id,
           repository: row.repository,
         };
-  const text = (repository: string) =>
-    `Create private GitHub repository ${repository} and push this Neo home's committed curated history? Coordinator transcripts stay ignored. No keeps this home local.`;
   const boundQuestion = (row: ReturnType<typeof prior>) => {
     if (!row?.question_id || !row.repository) return null;
     const card = service.todos.getQuestion(row.question_id);
@@ -52,7 +51,7 @@ export function createNeoHomeGithubOperation(
     return card &&
       sessionId &&
       card.text === row.question_text &&
-      card.text === text(row.repository) &&
+      card.text === homeRepositoryText(row.repository) &&
       service.todos.getMatter(card.askId)?.sessionId === sessionId
       ? card
       : null;
@@ -128,17 +127,11 @@ export function createNeoHomeGithubOperation(
             } else {
               const repository = `${owner.text}/neo-home`;
               const questionId = crypto.randomUUID();
-              const body = text(repository);
-              openHumanCard(
-                service.todos,
-                questionId,
-                input.askId,
-                applyOrKeepCard(body, 'Create private repo', 'Keep local'),
-                Date.now()
-              );
+              const card = homeRepositoryCard(repository);
+              openHumanCard(service.todos, questionId, input.askId, card, Date.now());
               db.prepare(
                 "INSERT INTO neo_home_github (id,question_id,repository,question_text,state) VALUES (?,?,?,?,'proposed')"
-              ).run(1, questionId, repository, body);
+              ).run(1, questionId, repository, card.text);
             }
             return receipt(prior()!);
           }, 'immediate')();

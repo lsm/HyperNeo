@@ -1,5 +1,6 @@
 import { codingPrKey } from './pr-key.ts';
 import { createCodingIssueTracker, planCodingIssueHome } from './issue-tracker.ts';
+import { codingSystemCards } from './home/github-card.ts';
 import { readHomeGithubProposal } from './home/github-proposal.ts';
 import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
@@ -266,6 +267,7 @@ export function createCodingPack(deps: {
   };
   return {
     ...CODING_PACK_BRIEF,
+    systemCards: codingSystemCards,
     buttonOnlyCard: ({ id, cause }) =>
       cause === CODING_MERGE_SIGNOFF || readHomeGithubProposal(deps.database())?.question_id === id,
     cardPolicy: (request) => codingMergeCardPolicy(deps.todoPrs, request),

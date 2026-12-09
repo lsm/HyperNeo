@@ -1,5 +1,11 @@
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
-import type { NeoAsk, NeoQuestion, NeoTodo, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
+import type {
+  NeoAsk,
+  NeoQuestion,
+  NeoStatusCode,
+  NeoTodo,
+  NeoTodoCheck,
+} from '@hyperneo/shared/types/neo-ask';
 import type { NeoDriverTarget, NeoTodoAddTarget, NeoTodoTarget } from './driver-work.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { WorkExecutionPreparation } from '../drivers/start-preparation.ts';
@@ -210,6 +216,7 @@ export type NeoTodoWorkAccount = {
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   readWorkAccounts?(todos: readonly NeoTodo[]): Promise<ReadonlyMap<string, NeoTodoWorkAccount>>;
   buttonOnlyCard?(question: NeoQuestion): boolean;
+  readonly systemCards?: NeoSystemCards;
   cardPolicy?(request: NeoCardPolicyRequest): NeoCardPolicyDecision | null;
   forgetRepositories?(repos: readonly string[]): void;
   operations?: readonly NeoPackOperation[];
@@ -271,6 +278,15 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
 }
 
 export type NeoExecutionPreparation = WorkExecutionPreparation;
+
+export type NeoSystemCard = Pick<
+  NeoQuestion,
+  'cause' | 'text' | 'todos' | 'options' | 'todoId' | 'subject'
+>;
+export type NeoSystemCardCodes = { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] };
+export type NeoSystemCards = Readonly<
+  Record<string, { codes(card: NeoSystemCard, family: readonly NeoTodo[]): NeoSystemCardCodes }>
+>;
 
 export interface NeoPackRuntime {
   packs: NeoPack[];

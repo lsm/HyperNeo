@@ -281,7 +281,7 @@ export function projectNeoMatterEntries(
           return {
             ...question,
             optionLabels: neoOptionLabels(question.options),
-            ...neoSystemCardCodes(question, allTodos),
+            ...neoSystemCardCodes(question, allTodos, packs),
           };
         return question;
       }),

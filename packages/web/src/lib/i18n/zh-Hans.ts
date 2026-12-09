@@ -477,6 +477,9 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.homeKeepLocal': '保留本地',
   'question.homeUseRemote': '用远端',
   'question.homeReviewTogether': '一起看看',
+  'question.homeRepository':
+    '要创建私有 GitHub 仓库 {repository}，并推送这个 Neo 主目录里已提交的整理记录吗？协调者的对话记录仍会被忽略。选“保留本地”就只留在本机。',
+  'question.homeRepositoryCreate': '创建私有仓库',
   'question.daemonRemove': '移除',
   'session.back': '回到 Neo',
   'session.chat': '{title} 会话',

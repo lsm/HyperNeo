@@ -486,6 +486,9 @@ export const en = {
   'question.homeKeepLocal': 'Keep local',
   'question.homeUseRemote': 'Use remote',
   'question.homeReviewTogether': 'Review together',
+  'question.homeRepository':
+    "Create private GitHub repository {repository} and push this Neo home's committed curated history? Coordinator transcripts stay ignored. No keeps this home local.",
+  'question.homeRepositoryCreate': 'Create private repo',
   'question.daemonRemove': 'Remove',
   'session.back': 'Back to Neo',
   'session.chat': '{title} chat',

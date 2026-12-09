@@ -1,19 +1,18 @@
-import type { NeoQuestion, NeoStatusCode, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_CODEX_SETUP, codexSetupCodes } from '../drivers/codex-setup-question.ts';
 import { NEO_HOME_CONFLICT, homeConflictCodes } from './home/conflict-binding.ts';
+import type {
+  NeoPack,
+  NeoSystemCard,
+  NeoSystemCardCodes,
+  NeoSystemCards,
+} from './pack-contract.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCodes } from './plan-design-scope.ts';
 import { neoPlanSignoffCodes } from './plan-signoff-text.ts';
 import { NEO_RULE_PROPOSAL, neoRuleProposalCodes } from './rule-proposal-text.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 
-type Card = Pick<NeoQuestion, 'cause' | 'text' | 'todos' | 'options' | 'todoId' | 'subject'>;
-type Codes = { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] };
-
-interface NeoSystemCardKind {
-  codes(card: Card, family: readonly NeoTodo[]): Codes;
-}
-
-const NEO_SYSTEM_CARDS: Readonly<Record<string, NeoSystemCardKind>> = {
+const NEO_SYSTEM_CARDS: NeoSystemCards = {
   [NEO_CODEX_SETUP]: { codes: codexSetupCodes },
   [NEO_HOME_CONFLICT]: { codes: homeConflictCodes },
   [NEO_PLAN_DESIGN_SCOPE]: { codes: neoDesignScopeCodes },
@@ -21,8 +20,17 @@ const NEO_SYSTEM_CARDS: Readonly<Record<string, NeoSystemCardKind>> = {
   [NEO_RULE_PROPOSAL]: { codes: neoRuleProposalCodes },
 };
 
-export const neoSystemCardKind = (cause: string | null | undefined) =>
-  cause && Object.hasOwn(NEO_SYSTEM_CARDS, cause) ? NEO_SYSTEM_CARDS[cause] : null;
+type PackCards = readonly Pick<NeoPack, 'systemCards'>[];
 
-export const neoSystemCardCodes = (card: Card, family: readonly NeoTodo[]): Codes =>
-  neoSystemCardKind(card.cause)?.codes(card, family) ?? {};
+export const neoSystemCardKind = (cause: string | null | undefined, packs: PackCards = []) =>
+  cause
+    ? ([NEO_SYSTEM_CARDS, ...packs.map(({ systemCards }) => systemCards ?? {})].find((cards) =>
+        Object.hasOwn(cards, cause)
+      )?.[cause] ?? null)
+    : null;
+
+export const neoSystemCardCodes = (
+  card: NeoSystemCard,
+  family: readonly NeoTodo[],
+  packs: PackCards = []
+): NeoSystemCardCodes => neoSystemCardKind(card.cause, packs)?.codes(card, family) ?? {};

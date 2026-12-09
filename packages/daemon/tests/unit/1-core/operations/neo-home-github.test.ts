@@ -7,6 +7,9 @@ import { join } from 'node:path';
 import { createNeoHomeGithubOperation } from '../../../../src/lib/neo/packs/coding/home/github.ts';
 import { NeoHomeRepository } from '../../../../src/lib/neo/packs/coding/home/repository.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
+import { createQuestionRetirement } from '../../../../src/lib/neo/question-retirement.ts';
+import { neoSystemCardPacks } from '../../../../src/lib/neo/packs/system-cards.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createOperationRegistry,
@@ -247,6 +250,28 @@ describe('Neo private GitHub home proposal', () => {
       }
     }
   );
+  test('carries codes for the human language while open and after the answer', async () => {
+    const textCodes = [
+      { code: 'question.homeRepository', params: { repository: 'fixture-owner/neo-home' } },
+    ];
+    const { questionId } = await call({ askId: 'ask' });
+    await createQuestionRetirement(todos, () => [])(todos.getQuestion(questionId)!, null, 1);
+    const card = todos.getQuestion(questionId)!;
+    expect(card.state).toBe('open');
+    expect(neoSystemCardCodes(card, [], neoSystemCardPacks)).toEqual({
+      textCodes,
+      optionCodes: [
+        { code: 'question.homeRepositoryCreate', params: {} },
+        { code: 'question.homeKeepLocal', params: {} },
+      ],
+    });
+    await answer(questionId);
+    const recent = todos
+      .snapshot(null, 50, false, undefined, [], { id: 'root', readAnswers: true })
+      .answeredCards?.find((record) => record.questionId === questionId);
+    expect(recent?.textCodes).toEqual(textCodes);
+    expect(recent?.picked[0]?.code).toEqual({ code: 'question.homeRepositoryCreate', params: {} });
+  });
   test('asks once and creates/pushes only the human-approved bound private repository', async () => {
     const proposed = await call({ askId: 'ask' });
     expect(proposed).toMatchObject({

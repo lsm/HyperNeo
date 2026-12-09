@@ -1,4 +1,4 @@
-import { neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
+import { hasPlanSubject, neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 import { readNeoConversationMatterIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
@@ -35,6 +35,7 @@ import { neoTodoRepository, type NeoTodoJudgement } from '../../lib/neo/pack-con
 import { TodoEstimate } from '../../lib/neo/todo-work.ts';
 import { neoBreakdownHead, neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
 import { neoPlanSubject, neoRecordedPlanFacts } from '../../lib/neo/todo-follow-up.ts';
+import { neoSystemCardPacks } from '../../lib/neo/packs/system-cards.ts';
 import { neoTodoStorage } from '../../lib/neo/packs/todo-storage.ts';
 import {
   type NeoQuestionPrune,
@@ -533,8 +534,9 @@ export class NeoMatterRepository {
 
   private recentAnswers(root: string | null) {
     const rows = readNeoRecentAnswerRows(this.db, root);
-    const questions = rows.reverse().map(({ todoId, ...row }) => ({
+    const questions = rows.reverse().map(({ todoId, subject, ...row }) => ({
       ...row,
+      ...(subject ? { subject: JSON.parse(subject) as NeoQuestion['subject'] } : {}),
       ...(todoId ? { todoId } : {}),
       options: parsed<string[]>(row.options),
       answer: parsed<NeoQuestionAnswer>(row.answer),
@@ -549,7 +551,7 @@ export class NeoMatterRepository {
       ),
     ];
     const todos = todoIds.length ? this.getTodos(todoIds) : [];
-    return questions.map((question) => previewNeoAnsweredCard(question, todos));
+    return questions.map((question) => previewNeoAnsweredCard(question, todos, neoSystemCardPacks));
   }
 
   planContext(withUnanswered = false) {
@@ -1747,7 +1749,7 @@ export class NeoMatterRepository {
   ): NeoQuestion | null | string {
     if (
       question.askId === undefined ||
-      (!question.subject && question.cause !== NEO_PLAN_DESIGN_SCOPE)
+      (!hasPlanSubject(question) && question.cause !== NEO_PLAN_DESIGN_SCOPE)
     )
       return this.writeQuestionAnswer(
         question,
@@ -1765,7 +1767,7 @@ export class NeoMatterRepository {
       if (!current?.askId || current.state !== 'open' || (requireUnheld && current.heldAt != null))
         return null;
       const family = this.listFamilyTodos(current.askId);
-      if (current.subject) {
+      if (hasPlanSubject(current)) {
         if (by !== 'button') return 'button_required: the human must use the card button.';
         const plan = current.todoId && this.getCheckable(current.todoId);
         if (!plan || plan.blockedBy === 'failure') return 'question_closed: the plan ended.';
