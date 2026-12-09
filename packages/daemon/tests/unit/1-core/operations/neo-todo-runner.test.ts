@@ -3931,13 +3931,15 @@ describe('a worker turn cut off by a daemon restart', () => {
       queued
         ? async (todoId, message, origin, target) => {
             queue.push(message);
-            return h.sessions.inputs.accept(
+            const id = await h.sessions.inputs.accept(
               todoId,
               origin,
               { verb: 'send', ref: target! },
               message,
               Date.now()
             );
+            await h.sessions.inputs.recordOutcome(id, { ref: target! }, Date.now());
+            return id;
           }
         : undefined
     );
@@ -3995,15 +3997,19 @@ describe('a worker turn cut off by a daemon restart', () => {
     h.db.close();
   });
 
-  test('is left alone when Neo already sent it on', async () => {
+  test.each([
+    ['Neo already sent it on', 3_000, true],
+    ['an earlier message still waits for it', 1_500, false],
+  ])('is left alone when %s', async (_name, acceptedAt, delivered) => {
     const h = doing();
-    await h.sessions.inputs.accept(
+    const id = await h.sessions.inputs.accept(
       h.todo.id,
       'neo',
       { verb: 'send', ref: desktop },
       'Go on',
-      3_000
+      acceptedAt
     );
+    if (delivered) await h.sessions.inputs.recordOutcome(id, { ref: desktop }, acceptedAt);
     h.setStatus(cut(2_000));
     await h.runner.refresh(() => {});
     expect(h.messages()).toEqual([]);
