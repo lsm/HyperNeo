@@ -76,9 +76,10 @@ try {
   await page.screenshot({ path: `${run}/evidence/track-ended.png` });
   await wait(async () => (await call('stats')).held, 'The ended track must finish the clip');
   result.asr = await call('stats');
-  result.statusInToolbar = await form
-    .locator('.neo-composer-toolbar [data-testid=voice-transcribing]')
-    .isVisible();
+  result.statusInRow = await form
+    .locator('[data-testid=voice-transcribing]')
+    .evaluate((status) => !status.closest('.bottom-full'));
+  result.toolsHidden = !(await form.locator('.neo-composer-tools').isVisible());
   await page.screenshot({ path: `${run}/evidence/transcribing.png` });
   await call('release');
   await form.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
@@ -91,7 +92,8 @@ try {
   await page.screenshot({ path: `${run}/evidence/draft.png` });
   result.pass =
     result.tracks > 0 &&
-    result.statusInToolbar &&
+    result.statusInRow &&
+    result.toolsHidden &&
     result.asr.received === 1 &&
     result.asr.bytes > 0 &&
     result.draft === 'Typed first\nSpoken before the mic went away' &&
