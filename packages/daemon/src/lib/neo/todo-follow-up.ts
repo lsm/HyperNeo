@@ -359,11 +359,16 @@ export function neoPlanFrozen(
     )
       continue;
     const next = updated.get(plan.id);
+    const steps = livePlanSteps(plan.id, before);
     const live = new Set(livePlanSteps(plan.id, after).map(({ id }) => id));
     const retained =
       plan.state === 'done'
-        ? before.filter((step) => live.has(step.id))
-        : livePlanSteps(plan.id, before);
+        ? before.filter(
+            (step) =>
+              live.has(step.id) ||
+              (steps.includes(step) && updated.get(step.id)?.state !== 'removed')
+          )
+        : steps;
     if (
       !next ||
       (next.state === 'removed' && plan.state !== 'done') ||

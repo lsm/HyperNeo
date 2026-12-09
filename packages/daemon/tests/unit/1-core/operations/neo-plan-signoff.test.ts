@@ -163,6 +163,7 @@ describe('neoPlanFrozen', () => {
     expect(neoPlanFrozen([done, step, detached], [done, step, attached], [card])).toContain(ref);
     expect(neoPlanFrozen([done, remove], [done, step], [card])).toBeNull();
     expect(neoPlanFrozen([done, remove], [done, edit], [card])).toContain(ref);
+    expect(neoPlanFrozen([done, step], [done, { ...step, dependsOn: [] }], [card])).toContain(ref);
     const failed = { ...plan, state: 'blocked' as const, blockedBy: 'failure' as const };
     expect(neoPlanFrozen([failed, step], [failed, edit], [card])).toBeNull();
   });
