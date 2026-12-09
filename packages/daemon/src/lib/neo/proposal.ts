@@ -44,3 +44,65 @@ export function notAcceptedReason(proposal: NeoQuestion | null): string {
 
 export const proposalCardRecord = (questionId: string) =>
   `proposal_card: the human now sees a yes/no card for this ask (question ${questionId}). Add todos after the human answers yes; do not open another card asking for approval.`;
+
+export type NeoMatterProposalDraft = Pick<
+  NeoAsk,
+  'projectId' | 'title' | 'topic' | 'request' | 'desktopApps'
+> & { goalId: string | null; sourcePlan: string | null };
+
+type ProposalCandidate = {
+  id: string;
+  title: string;
+  goalId: string | null;
+  key: string | null;
+};
+
+export function planNeoProposalYes(
+  facts: {
+    projectExists: boolean;
+    goalExists: boolean;
+    matterKey: string | null;
+    openMatters: readonly ProposalCandidate[];
+    pendingProposals: readonly ProposalCandidate[];
+  },
+  draft: NeoMatterProposalDraft & { questionId: string; sessionId: string }
+) {
+  const {
+    questionId,
+    sessionId,
+    projectId,
+    goalId,
+    title,
+    topic,
+    request,
+    sourcePlan,
+    desktopApps,
+  } = draft;
+  if (projectId && !facts.projectExists)
+    return { reason: `proposal_stale: unknown_project: no project ${projectId}.` };
+  if (goalId && !facts.goalExists)
+    return { reason: `proposal_stale: goal_not_found: no goal ${goalId}.` };
+  const conflicts = (candidate: ProposalCandidate) =>
+    (candidate.title === title && candidate.goalId === goalId) ||
+    (facts.matterKey !== null && candidate.key === facts.matterKey);
+  const conflict =
+    facts.openMatters.find(conflicts) ??
+    facts.pendingProposals.find((candidate) => candidate.id !== questionId && conflicts(candidate));
+  if (conflict)
+    return {
+      reason: `proposal_stale: ask_open: "${conflict.title}" (${conflict.id}) is already open.`,
+    };
+  return {
+    value: {
+      sessionId,
+      projectId,
+      goalId,
+      title,
+      topic,
+      request,
+      sourcePlan,
+      ...(desktopApps ? { desktopApps } : {}),
+      originMessageId: null,
+    },
+  };
+}

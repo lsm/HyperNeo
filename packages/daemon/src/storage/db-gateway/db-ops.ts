@@ -18,6 +18,10 @@ import {
   neoMatterInputReads,
   neoMatterInputWrites,
 } from '../repositories/neo-matter-input-worker.ts';
+import {
+  neoMatterProposalReads,
+  neoMatterProposalWrites,
+} from '../repositories/neo-matter-proposal-worker.ts';
 import { neoTrackerReads, neoTrackerWrites } from '../repositories/neo-tracker-mirror.ts';
 import { gitHubWatchPollingWrite } from '../repositories/github-watch-polling-write.ts';
 import { gitHubWatchedConfigWrite } from '../repositories/github-watched-config-write.ts';
@@ -357,6 +361,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoTodoDesktopControlWrite,
     codingTodoPrReads,
     neoMatterInputReads,
+    neoMatterProposalReads,
+    neoMatterProposalWrites,
     neoMatterInputWrites,
     neoTodoReads,
     neoTrackerReads,
