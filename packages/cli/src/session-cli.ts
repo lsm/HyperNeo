@@ -146,7 +146,33 @@ export function planSessionCommand(
     return { value: { name: 'device.revoke', input: { deviceId: rest[0] } } };
   if (command === 'question' && target && !rest.length)
     return { value: { name: 'neo.question.get', input: { questionId: target } } };
+  if (command === 'wake') return planWakeCommand(target, rest, now);
   return { reason: SESSION_CLI_USAGE };
+}
+
+export function planWakeCommand(
+  mode: string | undefined,
+  rest: string[],
+  now: number
+): { value: { name: string; input: unknown } } | { reason: string } {
+  if (mode === 'list' && !rest.length) return { value: { name: 'schedule.self.list', input: {} } };
+  if (mode === 'delete' && rest.length === 1 && rest[0])
+    return { value: { name: 'schedule.self.delete', input: { scheduleId: rest[0] } } };
+  const [minutes, ...words] = rest;
+  const note = words.join(' ').trim();
+  if ((mode !== 'in' && mode !== 'every') || !/^\d{1,6}$/.test(minutes ?? '') || !note)
+    return { reason: SESSION_CLI_USAGE };
+  const ms = Number(minutes) * 60_000;
+  if (ms < 60_000) return { reason: 'hyperneo wake: <minutes> must be at least 1.' };
+  return {
+    value: {
+      name: 'schedule.self.create',
+      input: {
+        cadence: mode === 'in' ? { kind: 'once', at: now + ms } : { kind: 'every', everyMs: ms },
+        note,
+      },
+    },
+  };
 }
 
 const USAGE_FLAGS: Record<string, (value: string) => boolean> = {
@@ -256,7 +282,7 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
       : null);
   if (!sender) {
     console.error(
-      'hyperneo send: no sender. Pass --from <session-id>, or run it inside a HyperNeo, Codex, Claude Code, Copilot or Cursor session (HYPERNEO_SESSION_ID, CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, COPILOT_AGENT_SESSION_ID or CURSOR_CONVERSATION_ID).'
+      `hyperneo ${args[0] ?? 'send'}: no sender. ${args[0] === 'send' ? 'Pass --from <session-id>, or run' : 'Run'} it inside a HyperNeo, Codex, Claude Code, Copilot or Cursor session (HYPERNEO_SESSION_ID, CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, COPILOT_AGENT_SESSION_ID or CURSOR_CONVERSATION_ID).`
     );
     return 1;
   }

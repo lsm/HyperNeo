@@ -17,7 +17,8 @@ import type { NeoPack } from './pack-contract.ts';
 
 const NEO_PLAN_CHECK_DEADLINE_MS = 30 * 60_000;
 
-export async function rankPlanCheckAlternates(
+export async function rankAvailableLines(
+  kind: string,
   models: ReturnType<typeof getAvailableModels>,
   packs: readonly NeoPack[],
   model: string | null | undefined,
@@ -25,7 +26,7 @@ export async function rankPlanCheckAlternates(
 ) {
   return chooseLine(
     packs,
-    'plan-check',
+    kind,
     models
       .filter(({ available, id }) => available && id !== model)
       .map(({ id, provider, effortLevels }) => ({
@@ -35,6 +36,16 @@ export async function rankPlanCheckAlternates(
       })),
     { projectId: projectId ?? undefined }
   );
+}
+
+export async function planBreakdownLine(
+  packs: readonly NeoPack[],
+  projectId: string | null | undefined
+) {
+  const line = (
+    await rankAvailableLines('plan-breakdown', getAvailableModels(), packs, null, projectId)
+  ).ranked[0]?.line;
+  return line?.effort ? { provider: line.provider, model: line.model, effort: line.effort } : null;
 }
 
 type CheckFacts = PlanFacts & { subject: NeoPlanSubject };
@@ -143,7 +154,8 @@ export function createNeoPlanChecker(
             args: [todo.id],
           })) as ReturnType<InstanceType<typeof neoPlanCheckReads.Repository>['doer']>;
           const models = getAvailableModels();
-          const alternate = await rankPlanCheckAlternates(
+          const alternate = await rankAvailableLines(
+            'plan-check',
             models,
             packs(),
             doer?.model,

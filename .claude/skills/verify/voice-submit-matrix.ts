@@ -151,7 +151,7 @@ try {
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0 },
   } as const;
   await app.db.createSession(session);
-  if (phase === 'capture-readiness' || phase === 'track-ended') {
+  if (['capture-readiness', 'track-ended', 'live-resume'].includes(phase)) {
     for (const [index, id] of sessionIds.entries())
       await app.db.createSession({
         ...session,

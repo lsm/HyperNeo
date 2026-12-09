@@ -39,7 +39,7 @@ import { neoSyncedWorkers, neoWorkerStatusDue } from './worker-status-gate.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoWork } from '@hyperneo/shared/types/neo-context';
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
-import { createNeoPlanChecker } from './plan-check.ts';
+import { createNeoPlanChecker, planBreakdownLine } from './plan-check.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type {
   NeoAskTodoRepository,
@@ -2488,8 +2488,21 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (!add || !plan) return;
         const context = breakdownPolicy(plan, enabledPacks())?.breakdownBrief?.(plan, add);
         const instruction = `${context ?? plan.evidence ?? ''}\nDraft the implementation steps. Use report (or message.send to the assigning Neo) with kind done and steps: [{title, instruction, doneWhen, check, after}]. From Bash use hyperneo send <neo> --breakdown '<steps JSON>' "Drafted implementation steps". Use at most 20 steps. Use check: {pack, kind, params} and up to 20 zero-based indexes in after. The daemon attaches each step to the plan. Stop after drafting.`;
+        const line = await planBreakdownLine(
+          enabledPacks(),
+          store.getMatter(plan.askId)?.projectId
+        );
         if (
-          await store.write('queueBreakdown', plan.id, add, plan.updatedAt, instruction, Date.now())
+          line &&
+          (await store.write(
+            'queueBreakdown',
+            plan.id,
+            add,
+            plan.updatedAt,
+            instruction,
+            line,
+            Date.now()
+          ))
         )
           deps.changed();
       },

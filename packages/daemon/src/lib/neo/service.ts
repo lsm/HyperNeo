@@ -4,7 +4,7 @@ import { hasClaudeDesktopLinkHold } from '../drivers/claude-desktop-link-hold.ts
 import { neoInputWords } from './input-matter.ts';
 import type { NeoTurnEntry } from './attention/turn-list.ts';
 import { registerNeoTurnContext } from './turn-context.ts';
-import { rankPlanCheckAlternates } from './plan-check.ts';
+import { planBreakdownLine, rankAvailableLines } from './plan-check.ts';
 import { getAvailableModels } from '../model-service.ts';
 import {
   neoPlanCheckReads,
@@ -1345,7 +1345,8 @@ export class NeoService {
         const { todo, delivery, doer } = scope;
         const ranking =
           todo && delivery?.model && (!doer || doer.model)
-            ? await rankPlanCheckAlternates(
+            ? await rankAvailableLines(
+                'plan-check',
                 getAvailableModels(),
                 this.packs(),
                 doer?.model,
@@ -1427,12 +1428,15 @@ export class NeoService {
           drafts.push(admitted.value);
           peers.push({ ...admitted.value, state: 'todo' });
         }
+        const line = await planBreakdownLine(packs, ask.projectId);
+        if (!line) return reject('breakdown_model_unavailable');
         const stored = await this.todos.write(
           'recordBreakdown',
           job.id,
           plan.updatedAt,
           ref,
           drafts,
+          line,
           Date.now()
         );
         if (!stored) return reject('breakdown_changed_or_steps_exist');

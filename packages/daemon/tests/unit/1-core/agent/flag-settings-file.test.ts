@@ -92,6 +92,24 @@ describe('SDK flag settings file', () => {
     expect(existsSync(live)).toBe(true);
     expect(existsSync(unrelated)).toBe(true);
   });
+
+  it('keeps its directories in an own folder and never scans the shared temp root', () => {
+    const shared = newRoot();
+    const foreign = join(shared, 'hyperneo-settings-999999999-abc');
+    mkdirSync(foreign);
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = shared;
+    try {
+      const options: Options = { settings: { env: { ANTHROPIC_API_KEY: SECRET } } };
+      createFlagSettingsFileWriter()(options, 'a');
+      expect(dirname(dirname(options.settings as string))).toBe(join(shared, 'hyperneo-settings'));
+      expect(statSync(join(shared, 'hyperneo-settings')).mode & 0o777).toBe(0o700);
+      expect(existsSync(foreign)).toBe(true);
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+  });
 });
 
 describe('buildFlagSettings', () => {
