@@ -538,7 +538,7 @@ export interface ClaudeTranscriptEntry {
   attachment?: unknown;
   effort?: unknown;
   perTurnEffort?: unknown;
-  message?: { content?: unknown; model?: unknown };
+  message?: { content?: unknown; model?: unknown; stop_reason?: unknown };
   isApiErrorMessage?: unknown;
   error?: unknown;
 }
@@ -881,7 +881,7 @@ export function claudeRelayedInput(
 }
 
 export function claudeTurnEnded(entry: ClaudeTranscriptEntry): boolean {
-  const stop = (entry.message as { stop_reason?: unknown } | undefined)?.stop_reason;
+  const stop = entry.message?.stop_reason;
   return typeof stop === 'string' && stop !== 'tool_use';
 }
 
@@ -916,6 +916,14 @@ export function claudeReceiptTurn(
     if (!entry) return index === window.length - 1 ? undefined : [];
     if (entry.isSidechain === true || entry.type === 'attachment') continue;
     if (claudeInputText(entry) !== null) return rows;
+    const content = entry.message?.content;
+    if (
+      entry.type === 'assistant' &&
+      Array.isArray(content) &&
+      content.length > 0 &&
+      content.every((block) => block?.type === 'thinking' || block?.type === 'redacted_thinking')
+    )
+      continue;
     rows.push(entry);
     if (entry.type === 'assistant' && claudeTurnEnded(entry)) return rows;
   }

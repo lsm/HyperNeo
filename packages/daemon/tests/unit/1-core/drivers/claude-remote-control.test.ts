@@ -1083,14 +1083,25 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         writeFileSync(path, `${JSON.stringify({ type: 'user', isCompactSummary: true })}\n`);
         return path;
       };
-      const reply = (path: string, message: string, inputId: string) => {
+      const reply = (path: string, message: string, inputId: string, split = false) => {
         const entries: Record<string, unknown>[] = [
           { type: 'user', uuid: inputId, message: { content: message } },
         ];
         if (message === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF) {
+          if (split)
+            entries.push({
+              type: 'assistant',
+              message: {
+                content: [{ type: 'thinking', thinking: 'Reviewed.' }],
+                stop_reason: 'end_turn',
+              },
+            });
           entries.push({
             type: 'assistant',
-            message: { content: [{ type: 'text', text: 'ready' }], stop_reason: 'end_turn' },
+            message: {
+              content: [{ type: 'text', text: split ? 'ready.' : 'ready' }],
+              stop_reason: 'end_turn',
+            },
           });
         } else if (message.includes('mcp__ccd_session_mgmt__get_session')) {
           entries.push(
@@ -1123,7 +1134,10 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
             { type: 'assistant', message: { stop_reason: 'end_turn' } }
           );
         }
+        const final =
+          split && message === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF ? entries.pop() : null;
         appendFileSync(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''));
+        return final ? () => appendFileSync(path, `${JSON.stringify(final)}\n`) : undefined;
       };
       const freeing = (sent: Array<[string, string]>) => {
         const send = inbox(sent);
@@ -1211,45 +1225,64 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         expect(spawned).toEqual([]);
       });
 
-      test('checks a live link through the compacted helper during replacement cooldown', async () => {
-        full({ t1: { lastActivityAt: 0 } });
-        const path = compact();
-        const sent: string[] = [];
-        const base = deps();
-        const driver = {
-          ...base,
-          processCap: 3,
-          spawn: ((args, options) => ({
-            ...base.spawn(args, options),
-            exited: Promise.resolve(1),
-          })) as ClaudeDesktopAdapterDeps['spawn'],
-          sendInbox: async (sessionId: string, message: string) => {
-            expect(sessionId).toBe('cli-rc');
-            sent.push(message);
-            const inputId = `input-${sent.length}`;
-            reply(path, message, inputId);
-            return {
-              ok: true as const,
-              value: { delivered: true, receipt: { executionId: sessionId, inputId } },
-            };
-          },
-        };
-        const follow = () => runClaudeRemoteControlEnsure(target, driver, new Map(), context);
-        expect(await follow()).toMatchObject({
-          ok: false,
-          detail: expect.stringContaining('Could not create'),
-        });
-        expect(await follow()).toEqual({
-          state: 'on',
-          url: 'https://claude.ai/code/session_01Abc',
-          delivered: false,
-        });
-        expect(sent).toEqual([
-          CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
-          expect.stringContaining('mcp__ccd_session_mgmt__get_session'),
-        ]);
-        expect(spawned).toHaveLength(1);
+      test('uses the last free slot for the stopped target instead of a replacement helper', async () => {
+        full({ human: { lastActivityAt: 0 } });
+        compact();
+        const sent: Array<[string, string]> = [];
+        expect(await run(sent, 3, [])).toEqual({ ok: true, value: { delivered: true } });
+        expect(spawned).toEqual([]);
+        expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc', 'cli-rc']);
       });
+
+      test.each([false, true])(
+        'checks a live link after a replacement stays stopped (split reply: %s)',
+        async (split) => {
+          full({ t1: { lastActivityAt: 0 } });
+          const path = compact();
+          const sent: string[] = [];
+          const base = deps();
+          let finishReply: (() => void) | undefined;
+          const driver: ClaudeDesktopAdapterDeps = {
+            ...base,
+            processCap: 3,
+            spawn: (args, options) => {
+              const child = base.spawn(args, options);
+              live = live.filter(({ sessionId }) => sessionId !== 'new-rc');
+              return child;
+            },
+            sleep: async (ms) => {
+              await base.sleep(ms);
+              finishReply?.();
+              finishReply = undefined;
+            },
+            sendInbox: async (sessionId: string, message: string) => {
+              expect(sessionId).toBe('cli-rc');
+              sent.push(message);
+              const inputId = `input-${sent.length}`;
+              if (message !== CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF)
+                expect(finishReply).toBeUndefined();
+              finishReply = reply(path, message, inputId, split);
+              return {
+                ok: true as const,
+                value: { delivered: true, receipt: { executionId: sessionId, inputId } },
+              };
+            },
+          };
+          const follow = () => runClaudeRemoteControlEnsure(target, driver, new Map(), context);
+          const initial = await follow();
+          const result = split ? await follow() : initial;
+          expect(result).toEqual({
+            state: 'on',
+            url: 'https://claude.ai/code/session_01Abc',
+            delivered: false,
+          });
+          expect(sent.slice(-2)).toEqual([
+            CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
+            expect.stringContaining('mcp__ccd_session_mgmt__get_session'),
+          ]);
+          expect(spawned.filter(({ args }) => args.includes('--desktop'))).toHaveLength(1);
+        }
+      );
 
       test('names the sessions holding the slots and touches nothing when none may be freed', async () => {
         full({ human: { lastActivityAt: 0 }, named: { lastActivityAt: 0 } });
