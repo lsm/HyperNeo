@@ -16,6 +16,7 @@ import {
 import type { Result, WorkDetail } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { spawnProcess } from '../../../packages/daemon/src/lib/runtime-spawn/index.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
 
 const run = process.argv.at(-1)!;
@@ -238,8 +239,26 @@ try {
   const pendingRef = { ...ref, id: `local_${pending}` };
   const retiredWhileWaiting = seed('Worker archived during approval', 'Pending Remote Control', 'running');
   const retiredRef = { ...ref, id: `local_${retiredWhileWaiting}` };
+  const busyWhileWaiting = seed('Worker outside Desktop during approval', 'Pending Remote Control', 'running');
+  const busyRef = { ...ref, id: `local_${busyWhileWaiting}` };
+  const sessions: { id: string; pid: number }[] = JSON.parse(
+    readFileSync(join(evidence, 'native-sessions.json'), 'utf8')
+  );
+  const busyRegistration = join(home, '.claude', 'sessions',
+    `${sessions.find(({ id }) => id === busyWhileWaiting)!.pid}.json`);
+  const desktopRegistration = readFileSync(busyRegistration, 'utf8');
   const { sessionId: neo } = await rpc<{ sessionId: string }>('neo.open');
   assert(neo);
+  const cards = new NeoAskTodoRepository(app.db.getDatabase());
+  cards.openMatter({
+    id: 'approval-replay-card', sessionId: neo, projectId: null, originMessageId: null,
+    title: 'Follow the busy worker', request: 'Keep following while the worker changes owners',
+    createdAt: Date.now(),
+  });
+  cards.askQuestion('approval-replay-question', 'approval-replay-card', {
+    kind: 'reply', text: 'Keep this card open',
+    sourceSession: { ...busyRef, name: 'Busy worker', label: 'Busy worker', provider: 'Claude', link: null },
+  }, Date.now());
   writeFileSync(join(evidence, 'fault'), 'count-approval-probes');
   setSession(replacementId, { status: 'waiting', waitingFor: 'archive_session approval' });
   const archiveBlocked = await rpc<Result<unknown>>('neo.session.archive', pendingRef);
@@ -262,6 +281,8 @@ try {
   assert.match(followBlocked.detail, /archive_session approval/);
   const retiredBlocked = await rpc<Result<unknown>>('work.remoteControl', retiredRef);
   assert(!retiredBlocked.ok && retiredBlocked.detail.includes('archive_session approval'));
+  const busyBlocked = await rpc<Result<unknown>>('work.remoteControl', busyRef);
+  assert(!busyBlocked.ok && busyBlocked.detail.includes('archive_session approval'));
   await Bun.sleep(2_250);
   assert.equal(readEvents().length, beforeApproval, 'No helper requests while approval is pending');
   const notices = app.db.getJobQueueRepo().listActiveByPayload(
@@ -272,7 +293,7 @@ try {
   assert.equal(notices.length, 1);
   assert.match(JSON.stringify(notices[0]?.payload), /Blocked.*archive_session approval/);
   await new Promise<void>((resolve, reject) => {
-    const pendingIds = new Set([pendingRef.id, retiredRef.id]);
+    const pendingIds = new Set([pendingRef.id, retiredRef.id, busyRef.id]);
     const receive = (event: MessageEvent) => {
       const frame = JSON.parse(String(event.data));
       if (frame.method !== 'neo.session.link.changed' ||
@@ -289,6 +310,9 @@ try {
     writeFileSync(join(scope, `local_${retiredWhileWaiting}.json`), JSON.stringify({
       ...record(retiredWhileWaiting), isArchived: true,
     }));
+    writeFileSync(busyRegistration, JSON.stringify({
+      ...JSON.parse(desktopRegistration), entrypoint: 'sdk-cli',
+    }));
     setSession(replacementId, { status: 'idle', waitingFor: '' });
   });
   const recovered = await rpc<Result<WorkDetail>>('work.status', pendingRef);
@@ -302,6 +326,32 @@ try {
   assert.equal(failedRecovery.remoteControl, 'refused');
   assert.match(failedRecovery.remoteControlDetail, /is archived/);
   assert.equal(failedRecovery.link, null);
+  const busyRecovery = await rpc<{ remoteControl: string; remoteControlDetail: string; link: string | null }>(
+    'neo.session.link', busyRef
+  );
+  assert.equal(busyRecovery.remoteControl, 'connecting', JSON.stringify(busyRecovery));
+  assert.match(busyRecovery.remoteControlDetail, /running a turn outside Claude Desktop/);
+  const retried = new Promise<void>((resolve, reject) => {
+    const receive = (event: MessageEvent) => {
+      const frame = JSON.parse(String(event.data));
+      if (frame.method !== 'neo.session.link.changed' || frame.data?.id !== busyRef.id) return;
+      clearTimeout(timer);
+      socket.removeEventListener('message', receive);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      socket.removeEventListener('message', receive);
+      reject(new Error('The linked worker did not retry after the outside turn'));
+    }, 75_000);
+    socket.addEventListener('message', receive);
+  });
+  writeFileSync(busyRegistration, desktopRegistration);
+  await retried;
+  const retriedStatus = await rpc<Result<WorkDetail>>('work.status', busyRef);
+  assert(retriedStatus.ok && retriedStatus.value.remoteControl === 'on', JSON.stringify(retriedStatus));
+  const busyEnables = readEvents().filter(({ kind, target }) => kind === 'rc-request' && target === busyWhileWaiting).length;
+  assert.equal(busyEnables, 1);
+  console.log(JSON.stringify({ replayBlocker: 'outside-turn', linkRetry: 'on', busyEnables }));
   console.log('Archive-only approval probes: 0. A worker archived while waiting published its new refusal reason.');
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
 
