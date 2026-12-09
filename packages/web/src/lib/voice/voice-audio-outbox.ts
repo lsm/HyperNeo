@@ -14,6 +14,7 @@ import {
   listVoiceRecords,
   putVoiceRecord,
   type VoiceCaptureBlock,
+  VOICE_RECORD_MAX_AGE_MS,
   type VoiceRecordEntry,
 } from './voice-audio-store.ts';
 import { bytesToBase64, wavFromPcm16 } from '../wav.ts';
@@ -322,6 +323,7 @@ export function planVoiceCaptureRecovery(
     if (parts.some((part) => now - part.writtenAt < VOICE_CAPTURE_ABANDONED_MS)) continue;
     recovery.captureIds.push(captureId);
     const ordered = parts.toSorted((a, b) => a.seq - b.seq);
+    if (now - ordered[0].writtenAt >= VOICE_RECORD_MAX_AGE_MS) continue;
     const pcm = new Uint8Array(ordered.reduce((total, part) => total + part.pcm.byteLength, 0));
     let offset = 0;
     let peak = 0;
@@ -508,9 +510,11 @@ let cleanupAutoFlush: (() => void) | null = null;
 
 export function startVoiceAudioOutboxFlush(): void {
   if (cleanupAutoFlush) return;
-  void recoverAbandonedVoiceCaptures(voiceRecorderStore.liveCaptureId(), Date.now()).finally(
-    refreshPendingVoiceAudio
-  );
+  void recoverAbandonedVoiceCaptures(voiceRecorderStore.liveCaptureId(), Date.now())
+    .then((recovered) => {
+      if (recovered > 0) void flushPendingVoiceAudio();
+    })
+    .finally(refreshPendingVoiceAudio);
   cleanupAutoFlush = effect(() => {
     if (connectionState.value === 'connected') {
       setTimeout(() => void flushPendingVoiceAudio(), FLUSH_DELAY_MS);

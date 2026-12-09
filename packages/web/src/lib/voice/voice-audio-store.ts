@@ -30,7 +30,7 @@ const DB_VERSION = 2;
 const STORE_NAME = 'records';
 const CAPTURE_STORE = 'captures';
 const MAX_AUDIO_RECORDS = 5;
-const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const VOICE_RECORD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 const mirror = new Map<string, VoiceRecordEntry>();
 const tombstones = new Set<string>();
@@ -169,7 +169,7 @@ function heldVoiceRecord(entry: VoiceRecordEntry): boolean {
 }
 
 function keepVoiceRecord(entry: VoiceRecordEntry, now = Date.now()): boolean {
-  return heldVoiceRecord(entry) || now - entry.createdAt < MAX_AGE_MS;
+  return heldVoiceRecord(entry) || now - entry.createdAt < VOICE_RECORD_MAX_AGE_MS;
 }
 
 function planDoom(rows: unknown[]): DoomPlan {

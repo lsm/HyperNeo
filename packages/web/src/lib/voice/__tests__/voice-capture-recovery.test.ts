@@ -17,6 +17,7 @@ import {
   getVoiceRecord,
   listVoiceCaptureBlocks,
   resetVoiceAudioStore,
+  VOICE_RECORD_MAX_AGE_MS,
 } from '../voice-audio-store.ts';
 
 const NOW = 1_000_000;
@@ -53,6 +54,13 @@ describe('planVoiceCaptureRecovery', () => {
     ],
     ['a silent abandoned capture', [block('a', 1, [0, 1])], null, [], ['a']],
     ['an abandoned capture', [block('a', 1, [9000])], null, ['a'], ['a']],
+    [
+      'a capture past the record retention',
+      [block('a', 1, [9000], NOW - VOICE_RECORD_MAX_AGE_MS)],
+      null,
+      [],
+      ['a'],
+    ],
   ])('handles %s', (_name, blocks, live, recovered, removed) => {
     const plan = planVoiceCaptureRecovery(blocks, live, NOW);
     expect(plan.entries.map((entry) => entry.id)).toEqual(recovered);
