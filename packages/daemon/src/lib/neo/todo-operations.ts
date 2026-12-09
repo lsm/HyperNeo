@@ -497,11 +497,11 @@ export const neoTodoResumesWorker = (
 ) => request.hold === null && receipt.ok && receipt.todo?.blockedReason === NEO_TODO_HOLD_RELEASED;
 
 export function admitNeoTodoHold(
-  input: Pick<z.infer<typeof Hold>, 'decision' | 'humanMessage'>,
+  input: Pick<z.infer<typeof Hold>, 'decision' | 'humanMessage' | 'reason'>,
   holder: NeoTodoHolder,
   cited: boolean
 ): string | null {
-  if (input.decision === true || holder === 'human') return null;
+  if ((input.decision === true && input.reason !== null) || holder === 'human') return null;
   if (input.humanMessage === undefined)
     return 'hold_is_human: only the human pauses or resumes a step. Pass humanMessage, the id of their message that asked for it. To wait for a condition or a time, use neo.todo.wait.';
   return cited
