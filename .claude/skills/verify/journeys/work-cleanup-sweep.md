@@ -17,7 +17,9 @@ The helper creates an isolated daemon and a synthetic Git repository with a loca
 bare origin. It stops background jobs, creates archived clean and unsaved sessions
 and an active session, and calls `work.cleanup.sweep` over the real owner RPC.
 An archived session without a worker-start marker keeps its worktree. A finished
-todo's worker is archived and fenced, and its legacy checkout remains. Unmarked,
+todo's quiet worker is archived and fenced, and its legacy checkout remains. A
+finished worker with newer human input remains active through both the owner RPC
+and the hourly sweep, even after todo release records that it was kept. Unmarked,
 unsaved, active and ownerless folders also stay. Human Codex and Claude folders are excluded from the receipt. The attention
 entry records a cleanup digest, and a second sweep is safe.
 It then runs the registered cleanup job and observes exactly one pending next

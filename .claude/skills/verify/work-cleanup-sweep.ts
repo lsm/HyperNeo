@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
@@ -42,17 +43,19 @@ try {
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const trees: Record<string, string> = {};
   let todoWorker = '';
-  for (const key of ['clean', 'unsaved', 'live', 'todo']) {
+  let humanWorker = '';
+  for (const key of ['clean', 'unsaved', 'live', 'todo', 'human']) {
     const id = crypto.randomUUID();
     const tree = await app.sessionManager.getWorktreeManager().createWorktree({ sessionId: id, repoPath: source });
     assert.ok(tree);
     trees[key] = tree.worktreePath;
     await app.db.createSession({ id, title: `Sweep ${key}`, workspacePath: tree.worktreePath, worktree: tree,
-      createdAt: now, lastActiveAt: now, status: key === 'live' || key === 'todo' ? 'active' : 'archived',
+      createdAt: now, lastActiveAt: now, status: key === 'clean' || key === 'unsaved' ? 'archived' : 'active',
       config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
       metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
-    if (key === 'todo' || key === 'unsaved') recordWorkerStarted(raw, { adapter: 'hyperneo', id });
+    if (key !== 'clean' && key !== 'live') recordWorkerStarted(raw, { adapter: 'hyperneo', id });
     if (key === 'todo') todoWorker = id;
+    if (key === 'human') humanWorker = id;
   }
   const todos = new NeoAskTodoRepository(raw);
   const ask = todos.openMatter({ id: 'sweep-ask', sessionId: root, projectId: null, originMessageId: null,
@@ -61,6 +64,17 @@ try {
   new NeoTodoSessionRepository(raw).create(todo.id, { verb: 'start', adapter: 'hyperneo' });
   raw.prepare('UPDATE neo_todo_sessions SET ref = ? WHERE todo_id = ?').run(JSON.stringify({ adapter: 'hyperneo', id: todoWorker }), todo.id);
   todos.updateTodo(todo, { state: 'done', finishedAt: Date.now() }, Date.now());
+  const humanSessions = new NeoTodoSessionRepository(raw);
+  const protectedTodo = todos.addTodo('sweep-human-todo', ask.id, { title: 'Finished worker with human input', doneWhen: 'Done', instruction: null, named: null, check: null }, Date.now());
+  humanSessions.create(protectedTodo.id, { verb: 'start', adapter: 'hyperneo' });
+  humanSessions.recordRef(protectedTodo.id, { adapter: 'hyperneo', id: humanWorker });
+  const finishedAt = Date.now() - 1_000;
+  todos.updateTodo(protectedTodo, { state: 'done', finishedAt }, finishedAt);
+  assert(await app.db.saveSDKMessage(humanWorker, {
+    uuid: crypto.randomUUID(), type: 'user', inputKind: 'human', parent_tool_use_id: null,
+    message: { role: 'user', content: 'Synthetic human follow-up after finish' },
+  } as SDKMessage));
+  humanSessions.recordReleased(protectedTodo.id, { kept: 'human_input' });
   const retainedEvidence = [
     join(run, 'data/work/evidence', workerWorkKey(trees.todo), 'result.md'), todoEvidenceFile(todo.id),
   ];
@@ -103,6 +117,11 @@ try {
   assert.equal(existsSync(trees.todo), true, JSON.stringify(evidence.first));
   assert(raw.prepare('SELECT released_at FROM work_started_sessions WHERE id = ?').get(todoWorker));
   assert.equal(app.db.getSession(todoWorker)?.status, 'archived');
+  evidence.finishedWorkerStatus = app.db.getSession(todoWorker)?.status;
+  evidence.humanWorkerStatus = app.db.getSession(humanWorker)?.status;
+  assert.equal(evidence.humanWorkerStatus, 'active', 'cleanup must keep the worker with newer human input');
+  assert(existsSync(trees.human));
+
   for (const path of [trees.unsaved, trees.live, unknown, humanCodex, humanClaude]) assert(existsSync(path), path);
   const receipt = JSON.stringify(evidence.first);
   assert(Object.entries(first.reply.kept).some(([reason, kept]) => reason.includes('changes') && kept.includes(trees.unsaved)), receipt);
@@ -122,6 +141,8 @@ try {
   const scheduledJob = app.jobQueue.getJob(job.id);
   evidence.scheduledJob = scheduledJob;
   assert(scheduledJob?.status === 'completed');
+  evidence.humanWorkerAfterHourlySweep = app.db.getSession(humanWorker)?.status;
+  assert.equal(evidence.humanWorkerAfterHourlySweep, 'active');
   const { startedAt, completedAt } = scheduledJob;
   assert(startedAt !== null && completedAt !== null);
   const next = app.jobQueue.listJobs({ queue: 'work.cleanup.sweep', status: 'pending' });
