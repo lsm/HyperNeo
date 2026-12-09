@@ -24,10 +24,5 @@ export function videoContainerType(bytes: Uint8Array): 'video/mp4' | 'video/quic
 }
 
 export function matchingVideoType(bytes: Uint8Array, path: string) {
-  const type = videoContainerType(bytes);
-  const extension = videoExtension(path);
-  return (extension === 'mp4' && type === 'video/mp4') ||
-    (extension === 'mov' && type === 'video/quicktime')
-    ? type
-    : null;
+  return videoExtension(path) ? videoContainerType(bytes) : null;
 }

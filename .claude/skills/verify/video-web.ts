@@ -264,15 +264,12 @@ try {
       refs,
       paths,
       publicationId,
-      pairCodes: [1280, 390].map(
-        () =>
-          new DevicePairingRepository(db).createCode(
-            'human',
-            'Video proof browser',
-            true,
-            Date.now()
-          ).code
-      ),
+      pairCode: new DevicePairingRepository(db).createCode(
+        'human',
+        'Video proof browser',
+        true,
+        Date.now()
+      ).code,
     })
   );
   const child = Bun.spawn(
