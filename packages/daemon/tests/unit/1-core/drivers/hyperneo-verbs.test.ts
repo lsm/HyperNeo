@@ -1,3 +1,4 @@
+import { runMigration360 } from '../../../../src/storage/schema/m360-workspace-projects';
 import { MessageQueue } from '../../../../src/lib/agent/message-queue';
 import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-operations';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
@@ -337,7 +338,8 @@ describe('hyperneo adapter send and status', () => {
   });
 
   test('prefix discovery finds older sessions before history limits', async () => {
-    db.exec('CREATE TABLE workspace_history (path TEXT, last_used_at INTEGER)');
+    db.exec('CREATE TABLE workspace_history (path TEXT PRIMARY KEY, last_used_at INTEGER)');
+    runMigration360(db);
     const insert = db.prepare(
       "INSERT INTO sessions (id,title,workspace_path,status,last_active_at,type) VALUES (?, 'Synthetic', '/focus/dolmen', 'archived', ?, 'worker')"
     );
