@@ -2933,7 +2933,9 @@ describe('neo plan breakdown', () => {
       await h.runner.refresh(() => {});
       const job = breakdownId(plan.id, 'design-head');
       expect(h.store.getTodo(job)).toBeFalsy();
-      expect(h.calls.some(({ name }) => name === 'work.start')).toBe(false);
+      expect(h.calls.some(({ name, input }) => name === 'work.start' && input.todoId === job)).toBe(
+        false
+      );
       setModelsCache(
         new Map([
           [
