@@ -15,12 +15,10 @@ for legacy cards, including the Coding pack's home repository proposal. It also
 checks the goal confirmation cause. Numbered replies, exact options and free
 words all leave an ordinary choice open. Neo can record a clear answer for that
 card and receives the exact words back, with the same text stored as provenance.
-On a hold card, Remove requires the button and a recorded Start releases the hold.
 The helper also seeds historical chat answers on saved rule and setting
 proposals and calls their apply operations. Both refuse pending chat
 approvals and acknowledge already-applied decisions without rewriting current
-settings. The real driver refresh consumes a historical chat Remove without
-removing the todo.
+settings.
 
 The standalone fixture also verifies that only its owning Neo can retire it,
 that a hold survives a refused retirement, and that both receipts carry the

@@ -1,3 +1,4 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import type { Session } from '../../../packages/shared/src/mod.ts';
@@ -164,13 +165,12 @@ async function verifyDesktopStart() {
   const ask = new NeoAskTodoRepository(sql);
   const desktopTodo = async (title: string, identity: Record<string, string> | null = {}) => {
     const opened = await fromNeo('neo.matter.propose', { title, sourcePlan: null, request: `${title}?`, desktopApps: ['com.apple.calculator'] });
-    assert(opened.ok, JSON.stringify(opened));
-    const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
-      name: 'neo.question.answer', input: { questionId: ask.listQuestions(opened.matter.id)[0]!.id, answer: 'yes' },
-    });
-    assert(answered.ok, JSON.stringify(answered));
+    const matter = await approveStandaloneProposal(ask, opened, (questionId) =>
+      hub.request<{ ok: boolean }>('operation.invoke', {
+        name: 'neo.question.answer', input: { questionId, answer: 'yes' },
+      }));
     return fromNeo('neo.todo.add', {
-      askId: opened.matter.id, title, plan: false, after: [], instruction: `Desktop model journey instruction: ${title}.`, desktopApps: ['com.apple.calculator'],
+      askId: matter.id, title, plan: false, after: [], instruction: `Desktop model journey instruction: ${title}.`, desktopApps: ['com.apple.calculator'],
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'done') } },
       ...(identity ? { target: { verb: 'start', adapter: 'hyperneo', ...identity } } : {}),
     });

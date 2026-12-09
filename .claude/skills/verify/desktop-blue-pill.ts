@@ -1,3 +1,4 @@
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -200,13 +201,12 @@ try {
   const target = { verb: 'start', adapter: 'hyperneo', ...modelConfig, effort: 'medium', place: { machine: hostname(), folder: run, name: 'Synthetic workspace' } };
   const startTodo = async (title: string, instruction: string, desktopApps?: string[]) => {
     const ask = await fromNeo('neo.matter.propose', { title, sourcePlan: null, request: instruction, ...(desktopApps ? { desktopApps } : {}) });
-    assert(ask.ok, JSON.stringify(ask));
-    const answered = await hub.request<{ ok: boolean }>('operation.invoke', {
-      name: 'neo.question.answer', input: { questionId: asks.listQuestions(ask.matter.id)[0]!.id, answer: 'yes' },
-    });
-    assert(answered.ok, JSON.stringify(answered));
+    const matter = await approveStandaloneProposal(asks, ask, (questionId) =>
+      hub.request<{ ok: boolean }>('operation.invoke', {
+        name: 'neo.question.answer', input: { questionId, answer: 'yes' },
+      }));
     const added = await fromNeo('neo.todo.add', {
-      askId: ask.matter.id, title, instruction, plan: false, after: [], target,
+      askId: matter.id, title, instruction, plan: false, after: [], target,
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'never') } },
       ...(desktopApps ? { desktopApps } : {}),
     });

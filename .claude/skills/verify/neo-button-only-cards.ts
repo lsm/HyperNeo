@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { codexSetupQuestion } from '../../../packages/daemon/src/lib/drivers/codex-setup-question.ts';
-import { NEO_HOLD, neoDaemonCardDraft } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
 import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
-import { NEO_DRIVER_REFRESH } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 import { reportHomeConflict } from '../../../packages/daemon/src/lib/neo/home/conflicts.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
@@ -252,26 +249,6 @@ try {
   assert.equal(source?.viaName, 'Neo');
   assert.equal(source?.where, messageId);
   assert.equal(source?.at, Date.parse(source?.when ?? ''));
-  const todo = store.addTodo('synthetic-held-step', askId, {
-    title: 'Prepare synthetic work', doneWhen: 'Prepared', instruction: 'Prepare it', check: null, named: null,
-  }, Date.now());
-  const heldCard = 'synthetic-hold';
-  store.askQuestion(heldCard, askId, { ...neoDaemonCardDraft(NEO_HOLD, [todo]), text: 'Start the synthetic step?', todoId: todo.id }, Date.now());
-  assert.equal(store.getTodo(todo.id)?.state, 'blocked');
-  const holdMessageId = crypto.randomUUID();
-  assert.equal((await send(heldCard, holdMessageId, 'Start it now')).ok, true);
-  const remove = await neo('neo.question.recordReply', {
-    questionId: heldCard, messageId: holdMessageId, answer: 'Remove',
-  });
-  assert.match(remove.reason ?? '', /^button_required:/);
-  assert.equal(store.getQuestion(heldCard)?.state, 'open');
-  const start = await neo('neo.question.recordReply', {
-    questionId: heldCard, messageId: holdMessageId, answer: 'Start',
-  });
-  assert.deepEqual(start, { ok: true, answer: ['Start'], words: 'Start it now' });
-  const started = store.getTodo(todo.id);
-  assert.equal(started?.blockedBy, null);
-  evidence.push({ name: 'hold', remove, start, started });
 
   const pendingRule = await neo('neo.rule.ask', {
     requestId: 'historical-rule',
@@ -306,22 +283,8 @@ try {
   assert(!app.db.getGlobalSettings().neo?.standingRules?.includes('Historical chat cannot save this rule.'));
   assert(!db.prepare("SELECT 1 FROM neo_pack_preferences WHERE scope_key='synthetic/legacy'").get());
 
-  const pendingTodo = store.addTodo('synthetic-legacy-removal', askId, {
-    title: 'Keep pending synthetic work', doneWhen: 'Work survives refresh', instruction: 'Keep it', check: null, named: null,
-  }, Date.now());
-  const pendingCard = store.askQuestion('legacy-daemon-removal', askId, { ...neoDaemonCardDraft(NEO_HOLD, [pendingTodo]), text: 'Start the pending synthetic step?', todoId: pendingTodo.id }, Date.now());
-  seedHistoricalAnswer(pendingCard.id, 'Remove');
-  app.jobQueue.enqueue({ queue: NEO_DRIVER_REFRESH, payload: { scope: 'neo' } });
-  const refreshDeadline = performance.now() + 10_000;
-  while (!store.getQuestion(pendingCard.id)?.actionsAppliedAt) {
-    assert(performance.now() < refreshDeadline, 'Driver refresh did not consume the historical action');
-    await delay(25);
-  }
-  const kept = await human('neo.todo.read', { todoId: pendingTodo.id });
-  assert(kept.ok && kept.todo && ['todo', 'doing', 'blocked'].includes(kept.todo.state));
-  evidence.push({ name: 'legacy Remove', kept });
   console.log(`PASS: ${Object.keys(cases).length} cards kept their buttons; ordinary chat stayed open until Neo recorded its answer and exact words.`);
-  console.log('PASS: historical chat applied neither a standing rule nor a pack setting, acknowledged previously applied proposals without replay, and kept the todo on refresh.');
+  console.log('PASS: historical chat applied neither a standing rule nor a pack setting, and acknowledged previously applied proposals without replay.');
 } finally {
   try {
     await transport.close();

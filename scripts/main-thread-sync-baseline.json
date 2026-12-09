@@ -640,7 +640,7 @@
     "db": 2
   },
   "packages/daemon/src/storage/repositories/neo-matter-repository.ts": {
-    "db": 92
+    "db": 90
   },
   "packages/daemon/src/storage/repositories/neo-matter-settlement.ts": {
     "db": 12

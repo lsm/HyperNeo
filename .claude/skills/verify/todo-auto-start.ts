@@ -9,7 +9,6 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
-import { NEO_HOLD, neoDaemonCardDraft } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 
@@ -242,7 +241,7 @@ try {
     assert.deepEqual(open(first), []);
     assert.deepEqual([state(first, one.id), state(first, two.id), state(first, three.id)], ['doing', 'todo', 'todo']);
     assert.equal(starts(), 1);
-    store.askQuestion('synthetic-hold', held.askId, { ...neoDaemonCardDraft(NEO_HOLD, [store.getTodo(held.id)!]), text: 'Human paused this step.', todoId: held.id }, Date.now());
+    store.askQuestion('synthetic-hold', held.askId, { text: 'Human paused this step.', kind: 'choice' as const, options: ['Go on', 'Stop'], multiple: false, noLabel: null, yesLabel: null, todos: [held.id], todoId: held.id }, Date.now());
     const unapproved = seedUnapproved(one.askId);
     app!.db.getDatabase().prepare('UPDATE neo_todos SET approved_at = NULL WHERE id = ?').run(unapproved.id);
     const unrelated = reply(one.askId);

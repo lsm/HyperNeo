@@ -1,4 +1,4 @@
-import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
+import { stepCardDraft } from '../../helpers/step-card.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
@@ -286,7 +286,7 @@ describe('bind an already running worker without dispatch', () => {
         'hold',
         current.askId,
         {
-          ...neoDaemonCardDraft(NEO_HOLD, [current]),
+          ...stepCardDraft([current]),
           text: 'The human said wait.',
           todoId: current.id,
         },
@@ -295,8 +295,6 @@ describe('bind an already running worker without dispatch', () => {
       expect(store.todoCards(store.getTodo(todo.id)!)).toMatchObject([
         {
           state: 'open',
-          cause: 'hold',
-          options: ['Start', 'Remove'],
           text: 'The human said wait.',
         },
       ]);

@@ -196,6 +196,10 @@ publication gate reads both trailers on each outgoing commit and refuses
 the push unless each named card was answered by button, naming the
 commit.
 
+> Changed later: the hold and pause card kinds were deleted, so the daemon
+> card `Remove`, the hold card Start and `planNeoDaemonCardActions` below no
+> longer exist. Only the human pauses a step, without a card.
+
 On other cards, an answer that removes work (`Remove` on a daemon card,
 `Remove these` on a removed-prerequisite card) is button-only too, at
 both ends. New: `recordReply` refuses it, and the effects require

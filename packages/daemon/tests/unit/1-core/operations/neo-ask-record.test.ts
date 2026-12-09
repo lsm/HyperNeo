@@ -28,6 +28,10 @@ const turn = (_messageId: string, _human = true): OperationCaller => ({
 
 type Receipt = { ok: true; matter: NeoAsk; todos: NeoTodo[] } | { ok: false; reason: string };
 
+type ProposalReceipt =
+  | { ok: true; proposal: { questionId: string } }
+  | { ok: false; reason: string };
+
 function setup(language?: 'en' | 'zh-Hans') {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
@@ -77,11 +81,11 @@ function setup(language?: 'en' | 'zh-Hans') {
       { gateway: gatewayFor(db), changed: () => {}, language: () => language }
     ).map((op) => [op.name, op])
   );
-  const call = async (name: string, input: unknown, caller: OperationCaller) =>
+  const call = async <T = Receipt>(name: string, input: unknown, caller: OperationCaller) =>
     (await ops[name].execute(
       ops[name].inputSchema.parse(withTodoOperationWork(name, input)),
       caller
-    )) as Receipt;
+    )) as T;
   const legacyCall = async (name: string, input: unknown, caller: OperationCaller) => {
     const draft = input as {
       title?: string;
@@ -114,12 +118,19 @@ function setup(language?: 'en' | 'zh-Hans') {
     }
     return call(name, input, caller);
   };
+  const approve = (proposal: ProposalReceipt) => {
+    if (!proposal.ok) throw new Error(proposal.reason);
+    const card = store.getQuestion(proposal.proposal.questionId)!;
+    store.answerQuestion(card, 'yes', 'button', Date.now());
+    return store.getMatter(store.matterProposals.getMatterProposal(card.id)!.matterId!)!;
+  };
   return {
     db,
     store,
     goals,
     sessions,
     call,
+    approve,
     legacyCall,
     started,
     stopped,
@@ -197,7 +208,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
 
   test('a proposal opens a human decision card and refuses todos until approved', async () => {
     const { call, store } = setup();
-    const result = await call(
+    const result = await call<ProposalReceipt>(
       'neo.matter.propose',
       {
         sourcePlan: null,
@@ -208,7 +219,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     );
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.reason);
-    expect(store.listQuestions(result.matter.id)).toMatchObject([
+    expect([store.getQuestion(result.proposal.questionId)]).toMatchObject([
       { state: 'open', kind: 'yesno', yesLabel: null, noLabel: null },
     ]);
     const retry = await call('neo.matter.propose', opening, turn('retry'));
@@ -217,7 +228,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
 
   test('a proposal card shows its source plan or that there is none', async () => {
     const { call, store } = setup();
-    const linked = await call(
+    const linked = await call<ProposalReceipt>(
       'neo.matter.propose',
       {
         title: 'Ship the plan',
@@ -226,25 +237,26 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       },
       turn('linked')
     );
-    const none = await call(
+    const none = await call<ProposalReceipt>(
       'neo.matter.propose',
       { title: 'Tidy up', request: 'Tidy the folder', sourcePlan: null },
       turn('none')
     );
     if (!linked.ok || !none.ok) throw new Error('proposal refused');
-    expect(store.getMatter(linked.matter.id)?.sourcePlan).toBe('https://example.test/plan');
-    expect(store.listQuestions(linked.matter.id)[0]?.text).toBe(
+    expect(store.getQuestion(linked.proposal.questionId)?.text).toBe(
       'Carry out the plan\n\nSource plan: https://example.test/plan'
     );
-    expect(store.listQuestions(none.matter.id)[0]?.text).toBe('Tidy the folder\n\nNo source plan.');
+    expect(store.getQuestion(none.proposal.questionId)?.text).toBe(
+      'Tidy the folder\n\nNo source plan.'
+    );
     const permalink = `https://github.com/example/project/blob/${'a1'.repeat(20)}/plan.md`;
-    const pinned = await call(
+    const pinned = await call<ProposalReceipt>(
       'neo.matter.propose',
       { title: 'Pinned plan', request: 'Carry out the pinned plan', sourcePlan: permalink },
       turn('pinned')
     );
     if (!pinned.ok) throw new Error(pinned.reason);
-    expect(store.listQuestions(pinned.matter.id)[0]?.text).toBe(
+    expect(store.getQuestion(pinned.proposal.questionId)?.text).toBe(
       `Carry out the pinned plan\n\nSource plan: ${permalink}`
     );
     expect(
@@ -264,7 +276,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
         { ...again, sourcePlan: 'https://example.test/plan' },
         turn('linked')
       )
-    ).toMatchObject({ ok: true, matter: { id: linked.matter.id } });
+    ).toMatchObject({ ok: true, proposal: linked.proposal });
     await expect(
       call(
         'neo.matter.propose',
@@ -291,7 +303,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
 
   test('a proposal card shows the button labels Neo wrote', async () => {
     const { call, store } = setup();
-    const result = await call(
+    const result = await call<ProposalReceipt>(
       'neo.matter.propose',
       {
         sourcePlan: null,
@@ -303,14 +315,14 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       turn('labels')
     );
     if (!result.ok) throw new Error(result.reason);
-    expect(store.listQuestions(result.matter.id)).toMatchObject([
+    expect([store.getQuestion(result.proposal.questionId)]).toMatchObject([
       { kind: 'yesno', yesLabel: '发出去', noLabel: '先不做' },
     ]);
   });
 
   test('a proposal card lists the system names of the apps and the ask keeps them', async () => {
-    const { call, store } = setup();
-    const result = await call(
+    const { call, store, approve } = setup();
+    const result = await call<ProposalReceipt>(
       'neo.matter.propose',
       {
         sourcePlan: null,
@@ -321,12 +333,13 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       turn('apps')
     );
     if (!result.ok) throw new Error(result.reason);
+    const matter = approve(result);
     const chrome = { bundleId: 'com.google.Chrome', name: 'Google Chrome', seen: 'all' as const };
-    expect(store.getMatter(result.matter.id)).toMatchObject({
+    expect(store.getMatter(matter.id)).toMatchObject({
       request: 'Find the March invoice',
       desktopApps: [chrome],
     });
-    expect(store.listQuestions(result.matter.id)).toMatchObject([
+    expect([store.getQuestion(result.proposal.questionId)]).toMatchObject([
       {
         text: 'Find the March invoice\n\nNo source plan.\n\n🖥 Google Chrome, 1Password. The worker and its model will see everything these apps show, on every page.',
       },
@@ -356,33 +369,32 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       turn('apps-unknown')
     );
     expect(unknown).toMatchObject({ ok: false, reason: expect.stringContaining('app_not_found') });
-    expect(store.getMatter(result.matter.id)?.desktopApps).toEqual([chrome]);
+    expect(store.getMatter(matter.id)?.desktopApps).toEqual([chrome]);
   });
 
   test('a settled proposal retry records that no new todo was added', async () => {
-    const { call, store } = setup();
+    const { call, store, approve } = setup();
     const input = {
       title: 'Settled proposal',
       sourcePlan: null,
       request: 'Review the finished work',
     };
-    const opened = await call('neo.matter.propose', input, turn('proposal'));
-    if (!opened.ok) throw new Error(opened.reason);
-    const question = store.listQuestions(opened.matter.id)[0];
-    store.answerQuestion(question, 'yes', 'button', 2);
+    const matter = approve(
+      await call<ProposalReceipt>('neo.matter.propose', input, turn('proposal'))
+    );
     store.openMatter({
-      ...opened.matter,
+      ...matter,
       id: 'settled-proposal-child',
-      parentId: opened.matter.id,
+      parentId: matter.id,
     });
-    store.settleMatter(store.getMatter(opened.matter.id)!, 'done', 'Finished', 3);
+    store.settleMatter(store.getMatter(matter.id)!, 'done', 'Finished', 3);
     const retry = await call(
       'neo.matter.propose',
       { ...input, todos: opening.todos },
       turn('retry')
     );
     expect(retry).toMatchObject({ ok: true, records: [expect.stringContaining('ask_settled:')] });
-    expect(store.listTodos(opened.matter.id)).toEqual([]);
+    expect(store.listTodos(matter.id)).toEqual([]);
   });
   test('ask retries read each repository scope once and refresh facts on the next operation', async () => {
     const { db, legacyCall: call, store } = setup();
@@ -667,18 +679,18 @@ describe('neo.matter.propose and neo.matter.settle', () => {
 
   test('refuses recording by a worker, another Neo, or on an unfocused or settled ask', async () => {
     const h = setup();
-    const opened = await h.legacyCall(
+    const proposal = await h.call<ProposalReceipt>(
       'neo.matter.propose',
       { sourcePlan: null, title: 'Discussion', request: 'Choose a direction' },
       turn('m1')
     );
-    if (!opened.ok) throw new Error(opened.reason);
-    const input = { matterId: opened.matter.id, outcome: 'Claimed approval' };
+    const matter = h.approve(proposal);
+    const input = { matterId: matter.id, outcome: 'Claimed approval' };
     expect(await h.legacyCall('neo.matter.outcome', input, turn('m2'))).toMatchObject({
       ok: false,
     });
     h.store.focusMatter(
-      opened.matter.id,
+      matter.id,
       {
         adapter: 'hyperneo',
         id: 'discussion',
@@ -695,12 +707,12 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       { source: 'rpc', principal: 'local' },
     ] as OperationCaller[])
       expect(await h.legacyCall('neo.matter.outcome', input, caller)).toMatchObject({ ok: false });
-    expect(h.store.getMatter(opened.matter.id)?.outcome).toBeNull();
-    h.store.settleMatter(h.store.getMatter(opened.matter.id)!, 'done', 'Finished', 3);
+    expect(h.store.getMatter(matter.id)?.outcome).toBeNull();
+    h.store.settleMatter(h.store.getMatter(matter.id)!, 'done', 'Finished', 3);
     expect(await h.legacyCall('neo.matter.outcome', input, turn('m3'))).toMatchObject({
       ok: false,
     });
-    expect(h.store.getMatter(opened.matter.id)?.outcome).toBe('Finished');
+    expect(h.store.getMatter(matter.id)?.outcome).toBe('Finished');
   });
 
   test('an ask links any existing goal; retries and repo splits retain that goal', async () => {
@@ -727,7 +739,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       matter: { id: result.matter.id },
     });
     const independent = await call('neo.matter.propose', { ...opening, todos: [] }, turn('m1'));
-    expect(independent.ok && independent.matter.id).not.toBe(result.matter.id);
+    expect(independent).toMatchObject({ ok: true, proposal: { questionId: expect.any(String) } });
     const child = store.openMatter({
       ...result.matter,
       id: 'historical-child',
@@ -958,65 +970,75 @@ describe('requireMatterSession and requireNeoMatterGoal', () => {
 describe('ask topics', () => {
   test('neo.matter.propose records a trimmed topic and leaves it null when omitted', async () => {
     const h = setup();
-    const labelled = await h.call(
-      'neo.matter.propose',
-      { sourcePlan: null, title: 'Screen time', request: 'Limit the tablet', topic: '  家长控制 ' },
-      turn('m1')
+    const labelled = h.approve(
+      await h.call<ProposalReceipt>(
+        'neo.matter.propose',
+        {
+          sourcePlan: null,
+          title: 'Screen time',
+          request: 'Limit the tablet',
+          topic: '  家长控制 ',
+        },
+        turn('m1')
+      )
     );
-    const plain = await h.call(
-      'neo.matter.propose',
-      { sourcePlan: null, title: 'Inbox', request: 'Sort the inbox' },
-      turn('m2')
+    const plain = h.approve(
+      await h.call<ProposalReceipt>(
+        'neo.matter.propose',
+        { sourcePlan: null, title: 'Inbox', request: 'Sort the inbox' },
+        turn('m2')
+      )
     );
-    if (!labelled.ok || !plain.ok) throw new Error('open refused');
-    expect(labelled.matter.topic).toBe('家长控制');
-    expect(plain.matter.topic).toBeNull();
-    expect(h.store.getMatter(labelled.matter.id)?.topic).toBe('家长控制');
+    expect(labelled.topic).toBe('家长控制');
+    expect(plain.topic).toBeNull();
+    expect(h.store.getMatter(labelled.id)?.topic).toBe('家长控制');
     for (const topic of ['', '   ', 'Thirteen char'])
       expect(() => h.ops['neo.matter.propose'].inputSchema.parse({ ...opening, topic })).toThrow();
   });
 
   test('neo.matter.topic sets and changes an open ask topic and refuses a settled ask', async () => {
     const h = setup();
-    const opened = await h.call(
-      'neo.matter.propose',
-      { sourcePlan: null, title: 'Apply', request: 'Apply to universities' },
-      turn('m1')
+    const opened = h.approve(
+      await h.call<ProposalReceipt>(
+        'neo.matter.propose',
+        { sourcePlan: null, title: 'Apply', request: 'Apply to universities' },
+        turn('m1')
+      )
     );
-    if (!opened.ok) throw new Error(opened.reason);
     const set = await h.call(
       'neo.matter.topic',
-      { matterId: opened.matter.id, topic: ' 大学申请 ' },
+      { matterId: opened.id, topic: ' 大学申请 ' },
       turn('m2')
     );
-    expect(set).toMatchObject({ ok: true, matter: { id: opened.matter.id, topic: '大学申请' } });
-    await h.call('neo.matter.topic', { matterId: opened.matter.id, topic: 'OAP' }, turn('m3'));
-    expect(h.store.getMatter(opened.matter.id)?.topic).toBe('OAP');
+    expect(set).toMatchObject({ ok: true, matter: { id: opened.id, topic: '大学申请' } });
+    await h.call('neo.matter.topic', { matterId: opened.id, topic: 'OAP' }, turn('m3'));
+    expect(h.store.getMatter(opened.id)?.topic).toBe('OAP');
     expect(
       await h.call(
         'neo.matter.topic',
-        { matterId: opened.matter.id, topic: 'Mail' },
+        { matterId: opened.id, topic: 'Mail' },
         { source: 'mcp', role: 'neo', sessionId: 'neo-other' }
       )
     ).toMatchObject({ ok: false });
-    h.store.settleMatter(h.store.getMatter(opened.matter.id)!, 'done', 'Sent', 4);
+    h.store.settleMatter(h.store.getMatter(opened.id)!, 'done', 'Sent', 4);
     expect(
-      await h.call('neo.matter.topic', { matterId: opened.matter.id, topic: '邮件' }, turn('m4'))
+      await h.call('neo.matter.topic', { matterId: opened.id, topic: '邮件' }, turn('m4'))
     ).toEqual({ ok: false, reason: 'ask_settled: this ask is done.' });
-    expect(h.store.getMatter(opened.matter.id)?.topic).toBe('OAP');
+    expect(h.store.getMatter(opened.id)?.topic).toBe('OAP');
     expect(h.ops['neo.matter.topic'].policy?.roles).toEqual(['neo']);
   });
 
   test('neo.topic.merge rewrites every ask picked under the old name and drops it from the list', async () => {
     const h = setup();
     const open = async (topic: string, id: string) => {
-      const opened = await h.call(
-        'neo.matter.propose',
-        { sourcePlan: null, title: id, request: id, topic },
-        turn(id)
+      const opened = h.approve(
+        await h.call<ProposalReceipt>(
+          'neo.matter.propose',
+          { sourcePlan: null, title: id, request: id, topic },
+          turn(id)
+        )
       );
-      if (!opened.ok) throw new Error(opened.reason);
-      return opened.matter;
+      return opened;
     };
     const kids = await open('Kids', 'm1');
     const lower = await open('k ids', 'm2');
