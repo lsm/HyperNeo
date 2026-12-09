@@ -282,9 +282,14 @@ describe('a held todo', () => {
     const w = (current = world());
     const timed = w.add('timed');
     await w.holdWith(
-      { todoId: timed, reason: 'Quota resets.', reviewAt: 1 },
+      { todoId: timed, reason: 'Quota resets.', reviewAt: Date.now() + 60_000 },
       false,
       'neo.todo.wait'
+    );
+    w.store.updateTodo(
+      w.todo(timed),
+      { wait: { ...w.todo(timed).wait!, reviewAt: 1 } },
+      Date.now()
     );
     w.store.getCheckable = () => {
       throw new Error('main-connection todo lookup');

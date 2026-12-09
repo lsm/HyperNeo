@@ -437,6 +437,11 @@ export function neoTodoStateEvent(todo: NeoTodo, wasCardWait = false): NeoAttent
   };
 }
 
+const neoRefreshableWait = (todo: NeoTodo | null) =>
+  todo?.blockedBy === 'waiting' && todo.wait && !todo.wait.driverLimit
+    ? { value: todo.wait }
+    : { reason: null };
+
 export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const note = (
     kind: string,
@@ -1462,7 +1467,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         (result?.done && !result.failed
           ? { state: 'done' as const, evidence: result.evidence }
           : null);
-      const live = store.getCheckable(todo.id);
+      const live = await store.read('getCheckable', todo.id);
       if (!live?.check || !sameNeoTodoCheck(todo, live)) continue;
       if (neoTodoFailed(live) && completion?.state !== 'done') continue;
       const next = completion
@@ -1478,10 +1483,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     deps.changed();
   };
 
-  const refreshWait = async (id: string) => {
-    const todo = store.getCheckable(id);
-    const wait = todo?.wait;
-    if (todo?.blockedBy !== 'waiting' || !wait || wait.driverLimit) return;
+  const endWait = async (id: string, todo: NeoTodo, wait: NonNullable<NeoTodo['wait']>) => {
     const condition = wait.until;
     const due = wait.reviewAt !== undefined && Date.now() >= wait.reviewAt;
     const result = condition
@@ -1525,6 +1527,12 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       );
     }
   };
+  const refreshWait = (superpipe({})('neo.todo.refresh-wait') as PipelineAPI)
+    .input(['todoId'])
+    .pipe((todoId: string) => store.read('getCheckable', todoId), 'todoId', 'todo')
+    .pipe(neoRefreshableWait, 'todo', 'result:wait')
+    .pipe(endWait, ['todoId', 'todo', 'wait'], 'ended')
+    .endAsync('ended') as (todoId: string) => Promise<void>;
 
   const observe = async (id: string, outcome: OperationOutcome, ref: WorkRef) => {
     const todo = store.getTodo(id);

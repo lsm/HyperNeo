@@ -2031,6 +2031,7 @@ export const neoTodoReads = defineRepositoryOp(
     'getQuestion',
     'standaloneQuestions',
     'getTodo',
+    'getCheckable',
     'getMatter',
     'openQuestionChecks',
     'snapshot',
