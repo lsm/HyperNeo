@@ -122,7 +122,7 @@ try {
   for (;;) {
     const status = app.jobQueue.getJob(job.id)?.status;
     if (status === 'completed') break;
-    assert(status === 'pending' || status === 'running', `sync job ${status}`);
+    assert(status === 'pending' || status === 'processing', `sync job ${status}`);
     assert(performance.now() < deadline, 'session sync did not complete');
     await settle();
   }

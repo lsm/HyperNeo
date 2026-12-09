@@ -1,3 +1,4 @@
+import { hyperneoAdapterReads } from '../repositories/hyperneo-adapter-reads.ts';
 import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
@@ -444,6 +445,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     recordWorkTurns,
     readWorkTurnCursor,
     readCatchUpWorkers,
+    hyperneoAdapterReads,
     neoAnswerDeliveryReads,
     neoProjectAliasReads,
     neoWakeReads,

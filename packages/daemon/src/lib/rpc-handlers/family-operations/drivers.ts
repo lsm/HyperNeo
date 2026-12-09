@@ -145,11 +145,11 @@ import {
   WORK_ACTIVITY_CHANNEL,
 } from '../../drivers/work-activity.ts';
 import { createReadWorkOperation } from '../../drivers/read-operation.ts';
+import { readHyperneoSession } from '../../../storage/repositories/hyperneo-adapter-reads.ts';
 import {
   createHyperneoAdapter,
   compactHyperneoWorker,
   hyperneoSessionFact,
-  readHyperneoSession,
   type HyperneoSessionControl,
 } from '../../drivers/hyperneo-adapter.ts';
 import type { PlaceGroup, WorkAdapter, WorkRef, WorkSessionFact } from '../../drivers/types.ts';
@@ -886,7 +886,6 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       readTurnFacts: (sessionId, cursor, limit) =>
         context.deps.db.readHyperneoTurnFactsAsync(sessionId, cursor, limit),
       prepareExecution,
-      projects: () => context.deps.db.workspaceHistory.projects(),
       db,
       machine,
       searchChats: ownChats,

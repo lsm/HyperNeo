@@ -13,7 +13,8 @@ import {
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
 import { readDriverOutcome, type DriverSent } from '../../lib/neo/driver-work.ts';
-import { hyperneoSessionBusy, readHyperneoSession } from '../../lib/drivers/hyperneo-adapter.ts';
+import { hyperneoSessionBusy } from '../../lib/drivers/hyperneo-adapter.ts';
+import { readHyperneoSession } from './hyperneo-adapter-reads.ts';
 
 export type WorkerInput = {
   message: string;
