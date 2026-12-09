@@ -73,6 +73,10 @@ describe('createNeoAttentionClone', () => {
     createTables(db);
     runMigrations(db, () => {});
     gateway = new DbGateway(':memory:', db);
+    db.prepare(
+      `INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)
+      VALUES (?, 'Neo', 'general', '/neo', ?, ?, 'active', '{}', '{}')`
+    ).run(neo.id, new Date(0).toISOString(), new Date(0).toISOString());
   });
 
   afterEach(async () => {
@@ -102,7 +106,7 @@ describe('createNeoAttentionClone', () => {
     expect(clone.state()).toEqual({ running: true, held: new Set(['k1']) });
   });
 
-  test('unlocks its items when the clone finishes its turn', async () => {
+  test('unlocks its items without a return when the clone finishes its turn', async () => {
     const clone = createNeoAttentionClone(deps);
     await clone.start(batch);
     const id = created[0].sessionId!;
@@ -115,6 +119,7 @@ describe('createNeoAttentionClone', () => {
     expect(clone.state()).toEqual({ running: false, held: new Set() });
     await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
     expect(stopped).toEqual([]);
+    expect(briefs().filter((row) => row.sessionId === neo.id)).toEqual([]);
   });
 
   test('stops a clone after 30 minutes and returns its items', async () => {
@@ -126,24 +131,38 @@ describe('createNeoAttentionClone', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(stopped).toEqual([created[0].sessionId]);
     expect(clone.state().running).toBe(false);
+    expect(briefs().filter((row) => row.sessionId === neo.id)).toEqual([
+      {
+        sessionId: neo.id,
+        origin: renderAddress({ kind: 'session', sessionId: created[0].sessionId! }),
+        text: expect.stringMatching(/did not finish[\s\S]*still stalled/),
+      },
+    ]);
     await clone.start(batch);
     expect(created).toHaveLength(2);
   });
 
-  test('stops a created clone whose brief fails and returns its items', async () => {
+  test('stops a clone that fails to start and returns its items to Neo', async () => {
     const failures: unknown[] = [];
     const clone = createNeoAttentionClone({
       ...deps,
-      jobQueue: () => {
-        throw new Error('queue unavailable');
+      create: async (params: CreateSessionParams) => {
+        created.push(params);
+        throw new Error('create failed');
       },
       failed: (error) => failures.push(error),
     });
     await clone.start(batch);
-    expect(created).toHaveLength(1);
     expect(failures).toHaveLength(1);
     expect(stopped).toEqual([created[0].sessionId]);
     expect(clone.state()).toEqual({ running: false, held: new Set() });
+    expect(briefs()).toEqual([
+      {
+        sessionId: neo.id,
+        origin: renderAddress({ kind: 'session', sessionId: created[0].sessionId! }),
+        text: expect.stringMatching(/did not finish[\s\S]*still stalled/),
+      },
+    ]);
   });
 
   test('stops a running clone when the daemon shuts down', async () => {

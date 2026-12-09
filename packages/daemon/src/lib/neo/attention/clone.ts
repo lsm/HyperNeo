@@ -1,5 +1,5 @@
 import type { Session, SessionConfig } from '@hyperneo/shared';
-import { fillPrompt, NEO_ATTENTION_CLONE } from '@hyperneo/prompts';
+import { fillPrompt, NEO_ATTENTION_CLONE, NEO_ATTENTION_CLONE_RETURN } from '@hyperneo/prompts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { JobQueueRepository } from '../../../storage/repositories/job-queue-repository.ts';
 import { renderAddress } from '../../mailbox/address.ts';
@@ -19,6 +19,8 @@ const withoutPublish = (config: SessionConfig): SessionConfig => ({
 
 type Running = {
   sessionId: string;
+  neoId: string;
+  text: string;
   keys: ReadonlySet<string>;
   working: boolean;
   timer: ReturnType<typeof setTimeout>;
@@ -33,22 +35,52 @@ export function createNeoAttentionClone(deps: {
   jobQueue(): JobQueueRepository;
 }) {
   let current: Running | undefined;
+  const send = async (to: string, from: string, uuid: string, content: string) => {
+    const outcome = await handoffPromptToMailbox({
+      to: renderAddress({ kind: 'session', sessionId: to }),
+      origin: renderAddress({ kind: 'session', sessionId: from }),
+      messageUuid: uuid,
+      message: {
+        type: 'user',
+        message: { role: 'user', content },
+        parent_tool_use_id: null,
+        inputKind: 'system',
+      },
+      deliveryMode: 'immediate',
+      jobQueue: deps.jobQueue(),
+    });
+    if (outcome.kind === 'rejected') throw new Error(outcome.reason);
+  };
   const release = (sessionId: string) => {
     if (current?.sessionId !== sessionId) return;
     clearTimeout(current.timer);
     current = undefined;
   };
-  const halt = (sessionId: string) =>
-    deps
-      .stop(sessionId)
-      .catch(deps.failed)
-      .finally(() => release(sessionId));
+  const halt = async (sessionId: string) => {
+    const running = current?.sessionId === sessionId ? current : undefined;
+    await deps.stop(sessionId).catch(deps.failed);
+    release(sessionId);
+    if (!running) return;
+    await send(
+      running.neoId,
+      sessionId,
+      `neo-clone-return:${sessionId}`,
+      fillPrompt(NEO_ATTENTION_CLONE_RETURN, { round: running.text })
+    ).catch(deps.failed);
+  };
   const claim = (batch: NeoCloneBatch): { value: Claim } | { reason: null } => {
     const neo = deps.neo();
     if (current || !neo) return { reason: null };
     const sessionId = `${NEO_CLONE_PREFIX}${crypto.randomUUID()}`;
     const timer = setTimeout(() => void halt(sessionId), NEO_CLONE_LIMIT);
-    current = { sessionId, keys: new Set(batch.keys), working: false, timer };
+    current = {
+      sessionId,
+      neoId: neo.id,
+      text: batch.text,
+      keys: new Set(batch.keys),
+      working: false,
+      timer,
+    };
     return { value: { neo, sessionId, batch } };
   };
   const start = (superpipe({})('neo.attention.clone.start') as PipelineAPI)
@@ -70,23 +102,12 @@ export function createNeoAttentionClone(deps: {
     )
     .pipe(
       async ({ neo, sessionId, batch }: Claim) => {
-        const outcome = await handoffPromptToMailbox({
-          to: renderAddress({ kind: 'session', sessionId }),
-          origin: renderAddress({ kind: 'session', sessionId: neo.id }),
-          messageUuid: `neo-clone-brief:${sessionId}`,
-          message: {
-            type: 'user',
-            message: {
-              role: 'user',
-              content: fillPrompt(NEO_ATTENTION_CLONE, { round: batch.text }),
-            },
-            parent_tool_use_id: null,
-            inputKind: 'system',
-          },
-          deliveryMode: 'immediate',
-          jobQueue: deps.jobQueue(),
-        });
-        if (outcome.kind === 'rejected') throw new Error(outcome.reason);
+        await send(
+          sessionId,
+          neo.id,
+          `neo-clone-brief:${sessionId}`,
+          fillPrompt(NEO_ATTENTION_CLONE, { round: batch.text })
+        );
         return null;
       },
       ['clone', 'created'],
