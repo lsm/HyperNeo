@@ -11,8 +11,10 @@ todos whose check passes. Then it closes. Neo keeps talking with the human and k
 decision.
 
 - A matter the helper works on is locked as a whole, so the two never act on it together.
-- The helper leaves Neo one sentence per item. Today's clone finishes and tells Neo nothing.
-- If the helper fails or the daemon restarts, unfinished items go back to Neo.
+- The helper leaves Neo one sentence per item, written as each one ends. Today's clone finishes
+  and tells Neo nothing.
+- If the helper runs out of time, fails or lets items go, only the unfinished ones go back in
+  the queue. The next round sends them out again, to Neo or a fresh helper.
 
 ## Why
 
@@ -71,7 +73,7 @@ operation and four others:
 - `neo.helper.report`: say how an item ended (new, below).
 
 Everything else is refused, including `neo.question.ask`, which today's clone can use. When an
-item needs a decision, the helper hands it back.
+item needs a decision, the helper hands it to Neo.
 
 The helper keeps Neo's shell, because it reads pull requests there. The daemon cannot see what
 a shell command does, so "no merges or releases from the shell" is a prompt rule only. Today's
@@ -86,9 +88,11 @@ The daemon keeps one table in memory: matter → Neo or helper.
 
 1. **The helper gets only free matters.** Neo has a matter from the moment a round names it, or
    Neo reads or changes it, until that turn ends. The helper never takes one of those.
-2. **While the helper has a matter, its other chores wait.** They are not sent to Neo.
-3. **Neo and the human always win.** When either changes the matter, or a P1 arrives for it, the
-   matter is Neo's. The helper's next change to it is refused with "Neo has taken this back".
+2. **While the helper has a matter, nothing about it goes out.** Neither Neo nor another helper
+   gets its items, old or new. They wait until the helper is done with it or lets it go.
+3. **Neo and the human can end the hold.** It ends when either changes the matter, or when
+   something urgent (P1) arrives for it, such as a worker's question. Only then does Neo get the
+   matter's items. The helper's next change there is refused with "Neo has taken this back".
 4. **Changes to one matter run one at a time.** If the helper's change is already running, Neo's
    waits for it to finish, then is checked against the new state as usual.
 
@@ -103,28 +107,43 @@ looks up the todo that session is working on.
 
 ## How Neo learns what it did
 
-For each todo, the helper calls `neo.helper.report` with the todo, `handled` or `returned`, and
-one sentence. In one transaction the daemon marks that todo's waiting items as dealt with and
-stores the sentence as a progress line (P2) for Neo's next round:
+As each item ends, the helper calls `neo.helper.report` with the todo, how it ended and one
+sentence. The daemon stores the sentence and closes the item in one transaction, so a helper
+that dies halfway still leaves its finished work known, and finished items are never sent again.
+
+| How it ended | What Neo gets |
+|---|---|
+| `handled` | the sentence, with its next round, without being woken for it (P4) |
+| `needs_neo`, because it takes a decision | the sentence and the original item, as progress (P2) |
+
+For example:
 
 > Helper: "Fix login retry": the review asked for two changes, so I sent the worker back to make them.
 >
-> Helper, back to you: "Pick a chart library": the worker wants a choice between two. Original: …
+> Helper, for you to decide: "Pick a chart library": the worker wants a choice between two. Original: …
 
-Lines collect, so Neo reads one short message rather than each report. A returned line carries
-the original item, so nothing is lost. These lines are not chores and never go to a helper. When
-every item of a matter is reported, the matter is free again.
+If the human asks before that round, Neo still knows: reading a todo or matter shows who holds it
+and any helper sentence Neo has not received yet. These lines are not chores and never go to a
+helper. When every item of a matter has ended, the matter is free again.
 
-If Neo took a matter back midway, the helper's sentence is still delivered, and the original
-items also go to Neo.
+If Neo took a matter back midway, the helper's sentence is still delivered.
 
-## Failure and restart
+## Unfinished items, failure and restart
+
+A helper gets 15 minutes instead of today's 30. Measured runs took about a minute, and items
+wait while it runs. When it ends for any reason, every item it has not reported goes back in the
+queue with its original time, and a round runs at once. With 10 items and 3 reported, 7 go back.
+
+That round treats those 7 like any others: a fresh helper takes them if Neo is behind,
+otherwise Neo does. The new helper is told that an earlier one had them and to read the todo
+before acting. An item that came back unfinished twice goes to Neo, so it cannot circle between
+helpers. The daemon keeps that count in memory beside the lock.
 
 | What happens | Result |
 |---|---|
-| The helper cannot start, errors, runs 30 minutes, or ends without reporting an item | the daemon closes it and writes the "back to you" line for each unreported item |
-| The daemon stops normally | same |
-| The daemon crashes | reported items are done; the rest were never marked, so they are still waiting. The lock table is empty |
+| the helper runs out of time, errors, cannot start or ends early | the daemon stops it, then puts its unreported items back in the queue |
+| the daemon stops normally | same |
+| the daemon crashes | unreported items were never closed, so they are still in the queue; the lock and the count start empty |
 
 One gap is fixed first. From reading the code, after a crash the daemon may resume a clone's cut
 turn while the same items also go back to Neo. This was not reproduced. The daemon will close
@@ -150,7 +169,7 @@ counters.
 
 - **Keep it** if the busy row above got faster, in both the median and the slowest 10%, and no
   worker got an instruction from both for the same event.
-- **Change the threshold** if the helper mostly returns items, or runs far more than 35 times a
+- **Change the threshold** if the helper mostly passes items to Neo, or runs far more than 35 times a
   day.
 - **Remove it** if busy replies did not get faster. That is a revert of step 5; the lock and the
   report still serve stuck todos.
@@ -173,9 +192,10 @@ Each step is one PR from `dev` and works alone. Order matters.
    Estimate: 8 files, 150 lines, 220 test lines.
 4. **Wire: `neo.helper.report`.** The operation, its transaction (extends
    `neo.attention.recordClone`) and the new prompts. The "A clone is handling this" line, the
-   silent finish and the separate return message are deleted. The helper loses
-   `neo.question.ask`, since it can now hand an item back.
-   Estimate: 10 files, 190 lines, 240 test lines.
+   silent finish and the separate return message are deleted. Unreported items go back in the
+   queue, and the second return goes to Neo. The helper loses `neo.question.ask`, since it can now
+   pass an item to Neo.
+   Estimate: 10 files, 210 lines, 280 test lines.
 5. **Wire: the threshold.** Kinds say whether they are chores; `planNeoRound` hands over the
    backlog; storing a chore and the 5-minute mark can start a round.
    Estimate: 8 files, 120 lines, 200 test lines.
@@ -188,13 +208,15 @@ Each step is one PR from `dev` and works alone. Order matters.
 | a sixth arrives while Neo is in a long turn | the helper starts at once, without waiting for Neo |
 | one chore has waited 5 minutes | the helper starts |
 | 8 chores wait; 3 are on the matter Neo is working on | the helper gets the other 5 |
-| the helper has a matter; a second report arrives for it | it waits, and neither Neo nor a second helper sees it yet |
-| the helper has a matter; its worker reports a failure | Neo gets it at once; the helper's next change there is refused |
+| the helper has a matter; a second report arrives for it | it waits; neither Neo nor another helper gets it until the helper is done |
+| the helper has a matter; its worker reports a failure | the hold ends and Neo gets it at once; the helper's next change there is refused |
 | Neo continues a worker while the helper has that matter | Neo's message goes; the helper sends nothing more there |
 | the helper asks the human, adds a step or sends to a worker directly | refused by the daemon |
-| the helper marks a todo with no check done | refused; it hands the item back |
-| the helper reports 3 of 5 items, then the daemon crashes | Neo gets 3 sentences; the other 2 are waiting again; the old helper does not resume |
-| the helper runs 30 minutes | it closes, and each unreported item reaches Neo once |
+| the helper marks a todo with no check done | refused; it passes the item to Neo |
+| the helper reports 3 of 10 items, then runs out of time | Neo gets 3 sentences; the other 7 go out once in the next round, to a fresh helper or Neo; the 3 are not sent again |
+| the same, but the daemon crashes | same, and the old helper does not resume |
+| an item came back unfinished from two helpers | the next round sends it to Neo |
+| the human asks about an item the helper just finished, before any round | Neo reads the todo and sees the helper's sentence |
 
 ## Not in this design
 
