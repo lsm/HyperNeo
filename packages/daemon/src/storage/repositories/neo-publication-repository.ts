@@ -78,12 +78,12 @@ function findCardReply(
   return db
     .prepare(`SELECT ${columns} FROM neo_publications WHERE conversation_id = ?
       AND (json_extract(payload_json, '$.cardReply.mutationId') = ? OR
-        (json_extract(payload_json, '$.cardReply.askId') = ? AND
+        (json_extract(payload_json, '$.cardReply.askId') IS ? AND
          json_extract(payload_json, '$.cardReply.sourceMessageIds') = ?)) ORDER BY sequence LIMIT 1`)
     .get(
       conversationId,
       reply.mutationId,
-      reply.askId,
+      reply.askId ?? null,
       JSON.stringify(reply.sourceMessageIds)
     ) as Row | null;
 }
@@ -130,19 +130,31 @@ function appendImmutable(
       const { card: _card, ...fields } = draft;
       input = { card: card.value, ...fields };
     }
-    if (input.cardReply) {
+    const { cardReply } = input;
+    if (cardReply) {
       const target = db
-        .prepare('SELECT matter_id FROM neo_questions WHERE id = ?')
-        .get(input.cardReply.questionId) as { matter_id: string } | null;
-      if (target?.matter_id !== input.cardReply.askId)
+        .prepare('SELECT matter_id, session_id FROM neo_questions WHERE id = ?')
+        .get(cardReply.questionId) as {
+        matter_id: string | null;
+        session_id: string | null;
+      } | null;
+      const { askId } = cardReply;
+      if (
+        !target ||
+        (askId === undefined
+          ? target.matter_id !== null || !target.session_id
+          : target.matter_id !== askId)
+      )
         return { accepted: false, reason: 'invalid_publication' };
-      const prior = findCardReply(db, input.conversationId, input.cardReply);
+      const prior = findCardReply(db, input.conversationId, cardReply);
       if (prior) {
         const current = decode(prior);
+        const previousReply = current.cardReply;
         if (
-          current.cardReply?.askId !== input.cardReply.askId ||
-          JSON.stringify(current.cardReply.sourceMessageIds) !==
-            JSON.stringify(input.cardReply.sourceMessageIds)
+          !previousReply ||
+          previousReply.askId !== cardReply.askId ||
+          JSON.stringify(previousReply.sourceMessageIds) !==
+            JSON.stringify(cardReply.sourceMessageIds)
         )
           return { accepted: false, reason: 'publication_conflict' };
         const receipt =
@@ -151,8 +163,8 @@ function appendImmutable(
             : current.revisions?.find(
                 (revision) =>
                   revision.revisionId === input.publicationId ||
-                  (input.cardReply!.mutationId !== current.cardReply!.mutationId &&
-                    revision.revisionId === input.cardReply!.mutationId)
+                  (cardReply.mutationId !== previousReply.mutationId &&
+                    revision.revisionId === cardReply.mutationId)
               );
         if (receipt) {
           if (
@@ -175,7 +187,7 @@ function appendImmutable(
         const revisions = [...(current.revisions ?? [])];
         for (const revisionId of new Set([
           current.revisionId ?? current.publicationId,
-          current.cardReply.mutationId,
+          previousReply.mutationId,
         ])) {
           if (revisions.some((revision) => revision.revisionId === revisionId)) continue;
           revisions.push({
@@ -198,7 +210,7 @@ function appendImmutable(
           links: input.links,
           session: input.session,
           card: input.card,
-          cardReply: input.cardReply,
+          cardReply,
           revisionId: input.publicationId,
           revisions,
         };

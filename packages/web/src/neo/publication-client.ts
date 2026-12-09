@@ -213,7 +213,7 @@ function publication(value: unknown, page: Cursor): NeoPublication | null {
       !cardReply.sourceMessageIds.length ||
       cardReply.sourceMessageIds.length > 100 ||
       !cardReply.sourceMessageIds.every((id) => typeof id === 'string' && uuid.test(id)) ||
-      !text(cardReply.askId, 160) ||
+      (cardReply.askId !== undefined && !text(cardReply.askId, 160)) ||
       !text(cardReply.questionId, 160) ||
       typeof cardReply.mutationId !== 'string' ||
       !uuid.test(cardReply.mutationId))

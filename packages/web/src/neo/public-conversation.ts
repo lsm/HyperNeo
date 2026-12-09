@@ -9,6 +9,7 @@ import type { NeoSessionNoticeGroup } from '@hyperneo/shared/types/neo-snapshot'
 import type { NeoConversationWake } from '@hyperneo/shared/types/neo-wake';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAskItem } from './conversation-ask-client.ts';
+import type { SearchQuestion } from './standalone-search-question.ts';
 import type { NeoAskState } from './useNeoConversationAsks.ts';
 import { type NeoPublicationState, publicationConversationId } from './useNeoPublications.ts';
 
@@ -291,10 +292,15 @@ export const resolveNeoCardReply = (superpipe({})('neo-card-reply-target') as Pi
   entries: readonly NeoAskEntry[]
 ) => { askId: string; questionId: string } | 'unavailable';
 
+type CardReplyCache = {
+  open: readonly NeoQuestionEntry[];
+  read: ReadonlyMap<string, SearchQuestion>;
+};
+
 export type NeoCardReplyLine = {
   title: string;
   outcome: 'answered' | 'held' | 'withdrawn' | null;
-  question: NeoQuestionEntry | null;
+  question: (SearchQuestion & { answeredBy?: NeoQuestionEntry['answeredBy'] }) | null;
   todos: NeoAskEntry['todos'];
 };
 
@@ -320,11 +326,31 @@ export function neoPublicationCardReference(publication: NeoPublication) {
   return publication.card ?? publication.cardReply;
 }
 
+function standaloneReplyTarget(id: string, { open, read }: CardReplyCache) {
+  const seen = new Set<string>();
+  for (;;) {
+    const live = open.find((question) => question.id === id);
+    if (live) return { id, live, stored: undefined };
+    const stored = read.get(id);
+    if (!stored?.replacedBy || stored.state === 'open' || seen.has(id)) return { id, live, stored };
+    seen.add(id);
+    id = stored.replacedBy;
+  }
+}
+
 function cardReplyTarget(
   reference: NeoPublicationCard | NeoCardReply,
   open: readonly NeoAskEntry[],
-  read: ReadonlyMap<string, NeoAskEntry>
+  read: ReadonlyMap<string, NeoAskEntry>,
+  standalone: CardReplyCache
 ) {
+  if (reference.askId === undefined) {
+    return {
+      ...standaloneReplyTarget(reference.questionId, standalone),
+      snapshot: undefined,
+      cached: undefined,
+    };
+  }
   const snapshot = open.find(
     (item) =>
       item.ask.id === reference.askId && (item.inConversation || 'sourceMessageIds' in reference)
@@ -342,14 +368,18 @@ function cardReplyTarget(
 
 export type NeoPublicationCardDisplay =
   | { display: 'buttons' | 'chip'; title: string; question: NeoQuestionEntry }
-  | { display: 'result'; line: NeoCardReplyLine & { question: NeoQuestionEntry } };
+  | {
+      display: 'result';
+      line: NeoCardReplyLine & { question: NonNullable<NeoCardReplyLine['question']> };
+    };
 
 export type NeoPublicationCardLine = NeoCardReplyLine | NeoPublicationCardDisplay;
 
 export function neoCardReplyLines(
   entries: readonly NeoPublicEntry[],
   open: readonly NeoAskEntry[],
-  read: ReadonlyMap<string, NeoAskEntry>
+  read: ReadonlyMap<string, NeoAskEntry>,
+  standalone: CardReplyCache = { open: [], read: new Map() }
 ): Map<string, NeoPublicationCardLine | null> {
   const lines = new Map<string, NeoPublicationCardLine | null>();
   const shown = new Set<string>();
@@ -367,21 +397,20 @@ export function neoCardReplyLines(
     .sort((a, b) => b.publication.sequence - a.publication.sequence);
   for (const { publication, reference } of references) {
     const { publicationId, card } = publication;
-    const target = cardReplyTarget(reference, open, read);
+    const target = cardReplyTarget(reference, open, read, standalone);
     const row = questionRows.get(target.id);
     const older = shown.has(target.id);
     shown.add(target.id);
     lines.set(publicationId, null);
     if (
-      card &&
-      target.snapshot &&
+      (card || reference.askId === undefined) &&
       target.live?.state === 'open' &&
       !target.live.heldAt &&
       row !== 'answer'
     ) {
       lines.set(publicationId, {
         display: older ? 'chip' : 'buttons',
-        title: target.snapshot.ask.title,
+        title: target.snapshot?.ask.title ?? target.live.text,
         question: target.live,
       });
       continue;
@@ -418,18 +447,22 @@ export function neoCardReplyLines(
 export function neoCardReplyReads(
   entries: readonly NeoPublicEntry[],
   open: readonly NeoAskEntry[],
-  read: ReadonlyMap<string, NeoAskEntry>
-): string[] {
-  return [
-    ...new Set(
-      entries.flatMap((entry) => {
-        if (entry.kind !== 'publication') return [];
-        const reference = neoPublicationCardReference(entry.publication);
-        if (!reference || read.has(reference.askId)) return [];
-        return cardReplyTarget(reference, open, read).live ? [] : [reference.askId];
-      })
-    ),
-  ];
+  read: ReadonlyMap<string, NeoAskEntry>,
+  standalone: CardReplyCache
+) {
+  const asks = new Set<string>();
+  const questions = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind !== 'publication') continue;
+    const reference = neoPublicationCardReference(entry.publication);
+    if (!reference) continue;
+    const target = cardReplyTarget(reference, open, read, standalone);
+    if (target.live) continue;
+    if (reference.askId === undefined) {
+      if (!target.stored) questions.add(target.id);
+    } else if (!target.cached) asks.add(reference.askId);
+  }
+  return { asks, questions };
 }
 
 export function neoCardAsksLeftOpen(

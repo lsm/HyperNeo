@@ -120,7 +120,12 @@ function ChoiceOptionText({
   );
 }
 
-export function neoQuestionAnswerLabel(question: NeoQuestionEntry, todos: readonly NeoTodoEntry[]) {
+export function neoQuestionAnswerLabel(
+  question: Pick<NeoQuestionEntry, 'answer' | 'kind' | 'yesLabel' | 'noLabel'> & {
+    answeredBy?: NeoQuestionEntry['answeredBy'];
+  },
+  todos: readonly NeoTodoEntry[]
+) {
   const answer = question.answer;
   if (answer === null) return '';
   if (question.kind === 'yesno' && question.answeredBy === 'button')

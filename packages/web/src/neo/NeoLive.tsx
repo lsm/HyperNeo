@@ -101,7 +101,9 @@ import { NeoPreviewResize } from './NeoPreviewResize.tsx';
 import { neoQuestionText } from './todo-status.ts';
 import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
 
+import { readSearchQuestion } from './standalone-search-question.ts';
 const NO_ASKS: NeoAskEntry[] = [];
+const NO_QUESTIONS: NeoQuestionEntry[] = [];
 const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
 
 async function loadNeoAskDetails(input: string | NeoWorkSelector): Promise<NeoAskEntry> {
@@ -333,7 +335,9 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const cardReplyLines = useNeoCardReplyLines(
     publicConversation?.entries ?? NO_ASKS_ENTRIES,
     view?.todoAsks ?? NO_ASKS,
-    loadNeoAskDetails
+    loadNeoAskDetails,
+    view?.standaloneQuestions ?? NO_QUESTIONS,
+    async (id) => readSearchQuestion(id, await connectionManager.getHub())
   );
   const replyLabels = new Map(
     workEntries.flatMap((entry) => [
