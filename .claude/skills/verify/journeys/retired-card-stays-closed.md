@@ -19,8 +19,8 @@ on the step. Over public RPC:
 - A worker status refresh retires the relay for a turn question that has gone
   away. After the relay is answered, an unrelated card on the same step stays open.
 - `neo.todo.remove` closes the card with the todo; no card follows.
-- When removing a worker fails, Neo gets one refusal after the answered card
-  releases the step. The helper injects the refusal at the remove operation.
+- When removing a paused step fails, Neo gets one refusal after the answered
+  pause card releases the step. The helper injects the refusal at the remove operation.
 - A `neo.todo.continue` the synthetic worker has yet to admit leaves its card
   waiting. Explicit retirement closes it. The worker question answer delivery
   journey covers a continue that reaches the SDK.
