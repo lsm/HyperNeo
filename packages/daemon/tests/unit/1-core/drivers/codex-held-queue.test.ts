@@ -28,7 +28,16 @@ describe('a Codex follow-up after a stop', () => {
     root = '';
   });
 
-  async function fixture(held: string[], options: { busy?: boolean; refuseStart?: boolean } = {}) {
+  async function fixture(
+    held: string[],
+    options: {
+      busy?: boolean;
+      refuseStart?: boolean;
+      deleteFaults?: Record<string, ('refused' | 'lost-reply')[]>;
+      dropFaults?: Record<string, number>;
+      beforeDrop?: (clientMessageId: string) => void;
+    } = {}
+  ) {
     root = mkdtempSync(join(tmpdir(), 'codex-held-queue-'));
     mkdirSync(join(root, '.git'));
     db = new Database(join(root, 'daemon.db'));
@@ -81,8 +90,11 @@ describe('a Codex follow-up after a stop', () => {
           return { queuedSubmission: item };
         }
         if (method === 'thread/queue/delete') {
+          const fault = options.deleteFaults?.[String(params.queuedSubmissionId)]?.shift();
+          if (fault === 'refused') throw new Error('delete refused');
           const at = queue.findIndex((item) => item.id === params.queuedSubmissionId);
           if (at >= 0) queue.splice(at, 1);
+          if (fault === 'lost-reply') throw new Error('delete reply lost');
           return { deleted: at >= 0 };
         }
         if (method === 'thread/queue/start') {
@@ -108,13 +120,19 @@ describe('a Codex follow-up after a stop', () => {
             ref: { adapter: 'codex-desktop', id },
             clientMessageIds,
           }),
-        drop: (id, { reason, detail, clientMessageId }) =>
-          gatewayFor(db!).run(recordWorkDeliveryOutcome, {
+        drop: async (id, { reason, detail, clientMessageId, notSent }) => {
+          options.beforeDrop?.(clientMessageId);
+          if (options.dropFaults?.[clientMessageId]) {
+            options.dropFaults[clientMessageId] -= 1;
+            throw new Error('database unavailable');
+          }
+          await gatewayFor(db!).run(recordWorkDeliveryOutcome, {
             id,
-            outcome: { failure: `${reason}: ${detail}`, reason, clientMessageId, notSent: true },
+            outcome: { failure: `${reason}: ${detail}`, reason, clientMessageId, notSent },
             now: 3,
             replacesQueued: true,
-          }),
+          });
+        },
       } satisfies CodexDesktopAdapterDeps['queuedInputs'],
     } as unknown as CodexDesktopAdapterDeps;
     const detail = {
@@ -153,6 +171,68 @@ describe('a Codex follow-up after a stop', () => {
         clientMessageId: id,
         notSent: true,
       });
+  });
+
+  test('clears the rest and says which message is still held when one cannot be removed', async () => {
+    const f = await fixture(['daemon-1', 'daemon-2', 'daemon-3'], {
+      deleteFaults: { 'q-daemon-2': ['refused', 'refused'] },
+    });
+    const sent = await f.send();
+    expect(sent).toMatchObject({ ok: false, reason: 'not_delivered', notSent: true });
+    const { detail } = sent as { detail: string };
+    expect(detail).toContain('daemon-2 may still be held');
+    expect(detail).not.toContain('daemon-1');
+    expect(detail).not.toContain('daemon-3');
+    expect(f.started).toEqual([]);
+    expect(f.queue.map((item) => item.clientUserMessageId)).toEqual(['daemon-2']);
+    expect(f.receipt('daemon-2')).toMatchObject({ delivery: { delivered: false } });
+    for (const id of ['daemon-1', 'daemon-3'])
+      expect(f.receipt(id)).toMatchObject({ reason: 'not_delivered', notSent: true });
+
+    expect(await f.send()).toMatchObject({ ok: true, value: { startedTurnId: 'turn-1' } });
+    expect(f.started).toEqual(['follow-up']);
+    expect(f.receipt('daemon-2')).toMatchObject({ reason: 'not_delivered', notSent: true });
+  });
+
+  test('does not promise a message never ran when the reply to its removal was lost', async () => {
+    const f = await fixture(['daemon-1', 'daemon-2'], {
+      deleteFaults: { 'q-daemon-1': ['lost-reply'] },
+    });
+    expect(await f.send()).toMatchObject({ ok: true, value: { startedTurnId: 'turn-1' } });
+    expect(f.started).toEqual(['follow-up']);
+    const unsure = f.receipt('daemon-1') as { failure: string; notSent?: true };
+    expect(unsure.failure).toContain('cannot confirm');
+    expect(unsure.notSent).toBeUndefined();
+    expect(f.receipt('daemon-2')).toMatchObject({ notSent: true });
+  });
+
+  test('keeps an outcome recorded while clearing and still starts the follow-up', async () => {
+    const recorded = { ref, delivery: { delivered: true, clientMessageId: 'daemon-1' } };
+    const f = await fixture(['daemon-1', 'daemon-2'], {
+      beforeDrop: (id) => {
+        if (id === 'daemon-1')
+          db!
+            .prepare(`UPDATE work_delivery_inputs SET outcome = ?
+              WHERE json_extract(outcome, '$.delivery.clientMessageId') = 'daemon-1'`)
+            .run(JSON.stringify(recorded));
+      },
+    });
+    expect(await f.send()).toMatchObject({ ok: true, value: { startedTurnId: 'turn-1' } });
+    expect(f.receipt('daemon-1')).toEqual(recorded as never);
+    expect(f.receipt('daemon-2')).toMatchObject({ notSent: true });
+  });
+
+  test('names a cleared message whose receipt could not be updated', async () => {
+    const f = await fixture(['daemon-1', 'daemon-2', 'daemon-3'], {
+      dropFaults: { 'daemon-1': 2, 'daemon-3': 1 },
+    });
+    const sent = await f.send();
+    expect(sent).toMatchObject({ ok: false, reason: 'not_delivered', notSent: true });
+    expect((sent as { detail: string }).detail).toContain('daemon-1 has left the Codex queue');
+    expect(f.started).toEqual([]);
+    expect(f.queue).toEqual([]);
+    for (const id of ['daemon-2', 'daemon-3'])
+      expect(f.receipt(id)).toMatchObject({ reason: 'not_delivered', notSent: true });
   });
 
   test('starts the follow-up when nothing older is held', async () => {

@@ -830,10 +830,10 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
             ref: { adapter: 'codex-desktop', id },
             clientMessageIds,
           }),
-        drop: (id, { reason, detail, clientMessageId }) =>
+        drop: (id, { reason, detail, clientMessageId, notSent }) =>
           gatewayFor(db()).run(recordWorkDeliveryOutcome, {
             id,
-            outcome: { failure: `${reason}: ${detail}`, reason, clientMessageId, notSent: true },
+            outcome: { failure: `${reason}: ${detail}`, reason, clientMessageId, notSent },
             now: Date.now(),
             replacesQueued: true,
           }),

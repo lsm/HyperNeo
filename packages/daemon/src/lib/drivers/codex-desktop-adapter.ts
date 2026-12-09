@@ -1182,6 +1182,8 @@ const CODEX_OTHERS_HELD =
   'The Codex thread is stopped with held messages HyperNeo has no receipt for, such as ones typed by the human. Starting a turn would run them too, so nothing was sent. Send or clear them in Codex first.';
 const CODEX_STOPPED_BEFORE_RUN =
   'The Codex turn was stopped before this message ran, and a later message took its place. Send it again if it is still needed.';
+const CODEX_REMOVAL_UNSURE =
+  'The Codex turn was stopped while this message was queued, and it has left the queue. HyperNeo cannot confirm whether it ran, so check the thread before sending it again.';
 
 async function readCodexQueue(server: CodexAppServer, threadId: string) {
   const items: { id: string; clientUserMessageId: string }[] = [];
@@ -1209,6 +1211,36 @@ async function deleteCodexQueued(
     .parse(await server.call('thread/queue/delete', { threadId, queuedSubmissionId })).deleted;
 }
 
+async function dropCodexHeld(
+  server: CodexAppServer,
+  threadId: string,
+  held: { id: string; clientUserMessageId: string },
+  inputId: string,
+  deps: CodexDesktopAdapterDeps
+): Promise<string[]> {
+  const clientMessageId = held.clientUserMessageId;
+  const remove = () => deleteCodexQueued(server, threadId, held.id);
+  let outcome = reject('not_delivered', CODEX_STOPPED_BEFORE_RUN, true);
+  try {
+    const removed = await remove().catch(async () => {
+      if (!(await remove())) outcome = reject('not_delivered', CODEX_REMOVAL_UNSURE);
+      return true;
+    });
+    if (!removed) return [];
+  } catch (error) {
+    return [`Message ${clientMessageId} may still be held: ${String(error)}.`];
+  }
+  const drop = async () => deps.queuedInputs?.drop(inputId, { ...outcome, clientMessageId });
+  try {
+    await drop().catch(drop);
+    return [];
+  } catch (error) {
+    return [
+      `Message ${clientMessageId} has left the Codex queue, but its receipt still says queued: ${String(error)}.`,
+    ];
+  }
+}
+
 async function clearStoppedCodexQueue(
   server: CodexAppServer,
   threadId: string,
@@ -1222,13 +1254,21 @@ async function clearStoppedCodexQueue(
   const receipts = new Map(inputs.map((input) => [input.clientMessageId, input.id]));
   if (ids.some((id) => !receipts.has(id)))
     return { reason: reject('not_delivered', CODEX_OTHERS_HELD, true) };
-  for (const { id, clientUserMessageId: clientMessageId } of held)
-    if (await deleteCodexQueued(server, threadId, id))
-      await deps.queuedInputs?.drop(receipts.get(clientMessageId)!, {
-        ...reject('not_delivered', CODEX_STOPPED_BEFORE_RUN, true),
-        clientMessageId,
-      });
-  return { value: true };
+  const problems = await Promise.all(
+    held.map((item) =>
+      dropCodexHeld(server, threadId, item, receipts.get(item.clientUserMessageId)!, deps)
+    )
+  );
+  const detail = problems.flat().join(' ');
+  return detail
+    ? {
+        reason: reject(
+          'not_delivered',
+          `This message was not sent, because older messages on the stopped Codex thread were not all cleared. ${detail}`,
+          true
+        ),
+      }
+    : { value: true };
 }
 
 async function startCodexQueued(

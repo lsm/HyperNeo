@@ -91,7 +91,7 @@ export const recordWorkDeliveryOutcome = defineDbOp({
           (SELECT COALESCE(MAX(change_seq), 0) + 1 FROM work_delivery_inputs) END
       WHERE id = ? AND (outcome IS NULL OR (? AND json_extract(outcome, '$.delivery.delivered') = 0))`)
       .run(JSON.stringify(outcome), now, delivered ? 1 : 0, id, replacesQueued ? 1 : 0);
-    if (updated.changes !== 1)
+    if (updated.changes !== 1 && !replacesQueued)
       throw new Error('Delivery input is missing or already acknowledged.');
     if (delivered) changes.notifyChange('work_delivery_inputs');
   },
