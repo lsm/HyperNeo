@@ -51,8 +51,9 @@ export function createFlagSettingsFileWriter(root: string = join(tmpdir(), 'hype
     if (!content) return undefined;
     if (!dir) {
       removeAbandonedDirs(root);
-      dir = join(root, `hyperneo-settings-${process.pid}-${randomUUID()}`);
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const created = join(root, `hyperneo-settings-${process.pid}-${randomUUID()}`);
+      mkdirSync(created, { recursive: true, mode: 0o700 });
+      dir = created;
     }
     const path = join(dir, `${sessionId.replace(/[^\w-]/g, '_')}-${randomUUID()}.json`);
     writeFileSync(path, JSON.stringify(content), { mode: 0o600 });
