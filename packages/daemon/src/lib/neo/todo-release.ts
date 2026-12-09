@@ -13,7 +13,8 @@ import {
 } from '../drivers/work-placement.ts';
 import type { Result, WorkAdapter, WorkDetail, WorkRef, WorkSummary } from '../drivers/types.ts';
 import { workerWorkKey, workerWorkLocations } from '../work-locations.ts';
-import type { OperationOutcome } from '../operations/invoke.ts';
+import type { OperationFailure, OperationOutcome } from '../operations/invoke.ts';
+import { errorMessage } from '../utils/error-message.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import {
   neoWorkerKey,
@@ -177,12 +178,15 @@ async function readWorkerReleaseStatus(
     daemon,
     'work.status',
     since === undefined ? { ref } : { ref, since }
-  ).catch((error: unknown) => {
+  ).catch((error: unknown): OperationFailure => {
     if (since === undefined) throw error;
-    return null;
+    return { kind: 'failed', code: 'execution_failed', message: errorMessage(error) };
   });
-  const status = outcome?.kind === 'completed' ? (outcome.value as Result<WorkDetail>) : null;
-  const refused = since === undefined ? null : archiveInputRefusal(status);
+  const status = outcome.kind === 'completed' ? (outcome.value as Result<WorkDetail>) : null;
+  const refused =
+    since === undefined
+      ? null
+      : archiveInputRefusal(status, outcome.kind === 'failed' ? outcome.message : undefined);
   if (refused)
     return refused.reason === 'human_input'
       ? { reason: { kept: 'human_input' } }
@@ -334,7 +338,7 @@ export async function releaseNeoTodoWorkers(
       const outcome = await releaseWorker(row, invoke, sessions, workerCompact, now, wake).catch(
         (error: unknown): Pending => ({
           code: 'error',
-          pending: error instanceof Error ? error.message : String(error),
+          pending: errorMessage(error),
         })
       );
       if ('kept' in outcome && outcome.kept === 'kept_for_reuse') {

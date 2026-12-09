@@ -1,6 +1,7 @@
 import { protectWorktree, recordWorktreeKeep } from '../work-cleanup/protection.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
 import { Logger } from '../logger.ts';
+import { errorMessage } from '../utils/error-message.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoAsk, NeoQuestion } from '@hyperneo/shared/types/neo-ask';
@@ -115,14 +116,20 @@ const readStartedByUs = (
     ? gatewayFor(raw).call(workStartedSessionReads, 'startedByUs', ref)
     : true;
 
-export function archiveInputRefusal(status: Result<WorkDetail> | null): Rejected | null {
+export function archiveInputRefusal(
+  status: Result<WorkDetail> | null,
+  failure?: string
+): Rejected | null {
   const humanInput = status?.ok ? status.value.humanInputSince : undefined;
   if (humanInput === false) return null;
   return humanInput === true
     ? reject('human_input', 'The session has human input since the todo finished.')
     : reject(
         'input_unverified',
-        'The session transcript could not be checked since the todo finished.'
+        failure ??
+          (status?.ok === false
+            ? status.detail
+            : 'The session transcript could not be checked since the todo finished.')
       );
 }
 
@@ -160,7 +167,12 @@ async function archiveSession(
               'archiveInputSince',
               ref
             );
-            const observed = since === null ? null : await status?.(ref, since).catch(() => null);
+            const observed =
+              since === null
+                ? null
+                : await status?.(ref, since).catch((error: unknown) =>
+                    reject('input_unverified', errorMessage(error))
+                  );
             return archiveInputRefusal(observed ?? null) ?? admit();
           }
         : undefined;
