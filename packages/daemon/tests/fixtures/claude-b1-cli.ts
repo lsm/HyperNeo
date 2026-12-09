@@ -120,6 +120,7 @@ if (process.argv.includes('--bg')) {
   log({ kind: 'background', args: process.argv.slice(2) });
   process.stdout.write(`backgrounded · ${id.slice(0, 8)} · ${flag('-n')}\n`);
 } else if (process.argv.includes('agents')) {
+  if (fault() === 'count-approval-probes') log({ kind: 'agents-probe' });
   process.stdout.write(
     JSON.stringify(
       sessions
