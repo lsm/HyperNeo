@@ -11,6 +11,7 @@ import { withCodingWorkerStartBrief } from '../../../../src/lib/neo/packs/coding
 import { createComputerUsePack } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
 import { createDelegationPack } from '../../../../src/lib/neo/packs/delegation/pack.ts';
 import { createPackPreferenceOperations } from '../../../../src/lib/neo/preference-operations.ts';
+import type { WorkRef } from '../../../../src/lib/drivers/types.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
 import { NEO_PACK_CODING_WORKER_RULES, NEO_WORK_BLOCKER } from '@hyperneo/prompts';
 import { createNeoQuestionAnswerDelivery } from '../../../../src/lib/neo/question-answer-delivery.ts';
@@ -197,7 +198,7 @@ function setup(
     told.push(String(event.facts.text));
     toldKeys.push(event.kind);
   };
-  const runner = createNeoTodoRunner({
+  const runnerDeps: Parameters<typeof createNeoTodoRunner>[0] = {
     memories: recall,
     limits: () => ({ running: 99, perGroup: 99 }),
     write: gatewayFor(db).run.bind(gatewayFor(db)),
@@ -229,7 +230,8 @@ function setup(
     attend,
 
     changed: () => {},
-  });
+  };
+  const runner = createNeoTodoRunner(runnerDeps);
   const add = (
     check: NeoTodo['check'] = null,
     instruction: string | null = 'Build the rows.',
@@ -266,6 +268,7 @@ function setup(
     store,
     sessions,
     runner,
+    restart: () => createNeoTodoRunner(runnerDeps),
     calls,
     told,
     toldKeys,
@@ -3908,6 +3911,134 @@ describe('blocked todos', () => {
       expect.stringContaining('is blocked: No progress for 2 hours'),
       'Todo "Rows" is done: #1 merged',
     ]);
+  });
+});
+
+describe('a worker turn cut off by a daemon restart', () => {
+  const desktop = { adapter: 'claude-desktop', id: 'local_w' };
+  const cut = (turnCutAt: number | null | undefined) => ({
+    ok: true,
+    value: { status: 'done', lastActivityAt: 2_000, turnCutAt },
+  });
+
+  function doing(queued = true, worker: WorkRef = desktop) {
+    const queue: string[] = [];
+    const h = setup(
+      null,
+      ':memory:',
+      undefined,
+      undefined,
+      queued
+        ? async (todoId, message, origin, target) => {
+            queue.push(message);
+            return h.sessions.inputs.accept(
+              todoId,
+              origin,
+              { verb: 'send', ref: target! },
+              message,
+              Date.now()
+            );
+          }
+        : undefined
+    );
+    const todo = h.add(null, 'Build the rows.', 'claude-desktop');
+    h.sessions.recordRef(todo.id, worker, 1_000);
+    h.store.updateTodo(todo, { state: 'doing', startedAt: Date.now() }, 1_000);
+    const messages = () => [
+      ...queue,
+      ...h.calls
+        .filter(({ name }) => name === 'work.send')
+        .map(({ input }) => String(input.message)),
+    ];
+    return { ...h, todo, messages };
+  }
+
+  test.each([
+    ['this daemon', true, desktop],
+    ['a paired daemon', false, { ...desktop, daemon: 'mini' }],
+  ])('is continued once on %s, also after more restarts', async (_name, queued, worker) => {
+    const h = doing(queued, worker);
+    h.setStatus(cut(2_000));
+    await h.runner.refresh(() => {});
+    await h.restart().refresh(() => {});
+    await h.restart().refresh(() => {});
+    expect(h.messages()).toEqual([expect.stringContaining('cut off by a daemon restart')]);
+    expect(h.messages()[0]).toContain('worktree');
+    h.setStatus(cut(Date.now() + 60_000));
+    await h.restart().refresh(() => {});
+    expect(h.messages()).toHaveLength(2);
+    h.db.close();
+  });
+
+  test('gets one message from overlapping refreshes', async () => {
+    const h = doing();
+    h.setStatus(cut(2_000));
+    await Promise.all([h.runner.refresh(() => {}), h.runner.refresh(() => {})]);
+    expect(h.messages()).toHaveLength(1);
+    h.db.close();
+  });
+
+  test('is continued once its state can be read', async () => {
+    const h = doing();
+    h.db
+      .prepare(
+        `INSERT INTO work_sessions (adapter, id, name, status, last_activity_at, updated_at)
+         VALUES ('claude-desktop', 'local_w', 'Worker', 'done', 2000, 2000)`
+      )
+      .run();
+    h.setStatus(cut(null));
+    await h.runner.refresh(() => {});
+    expect(h.messages()).toEqual([]);
+    h.setStatus(cut(2_000));
+    await h.runner.refresh(() => {});
+    expect(h.messages()).toHaveLength(1);
+    h.db.close();
+  });
+
+  test('is left alone when Neo already sent it on', async () => {
+    const h = doing();
+    await h.sessions.inputs.accept(
+      h.todo.id,
+      'neo',
+      { verb: 'send', ref: desktop },
+      'Go on',
+      3_000
+    );
+    h.setStatus(cut(2_000));
+    await h.runner.refresh(() => {});
+    expect(h.messages()).toEqual([]);
+    h.db.close();
+  });
+
+  test.each([
+    ['paused', { state: 'blocked', blockedBy: 'held', blockedReason: 'Paused' }],
+    ['waiting', { state: 'blocked', blockedBy: 'waiting', wait: { since: 1 } }],
+    ['done', { state: 'done', evidence: 'Merged', finishedAt: 2 }],
+    ['removed', { state: 'removed', finishedAt: 2 }],
+  ] as const)('is left alone when its todo is %s', async (_name, patch) => {
+    const h = doing();
+    h.store.updateTodo(h.store.getTodo(h.todo.id)!, patch, 2_500);
+    h.setStatus(cut(2_000));
+    await h.runner.refresh(() => {});
+    expect(h.messages()).toEqual([]);
+    h.db.close();
+  });
+
+  test('is left alone while a card covers its todo', async () => {
+    const h = doing();
+    coverTodo(h.store, h.todo);
+    h.setStatus(cut(2_000));
+    await h.runner.refresh(() => {});
+    expect(h.messages()).toEqual([]);
+    h.db.close();
+  });
+
+  test('is not assumed when the turn finished normally', async () => {
+    const h = doing();
+    h.setStatus(cut(undefined));
+    await h.runner.refresh(() => {});
+    expect(h.messages()).toEqual([]);
+    h.db.close();
   });
 });
 
