@@ -16,8 +16,10 @@ stop control must stay hidden, and the mic must show a cancellable spinner.
 The second start connects the source, checks the waveform readiness delay,
 then stops into the draft under CPU and network throttling. The synthetic ASR
 holds the final reply. During that wait the waveform must disappear and the
-mic must start another capture. Releasing the previous reply must leave the
-new recording running. The waveform must fill 25 bars, or the full row if narrower, in 650 ms even
+mic must stay locked behind a disabled Transcribing button, except in the
+offline cases, where the saved recording resends in the background and leaves
+the mic free. Once the reply is
+released the mic must start another capture. The waveform must fill 25 bars, or the full row if narrower, in 650 ms even
 when animation callbacks are spaced 50 ms apart.
 
 Check the screenshots, `capture-readiness.json` and an exit code of 0. The

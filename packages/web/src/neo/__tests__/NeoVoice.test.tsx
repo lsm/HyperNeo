@@ -52,6 +52,7 @@ vi.mock('../../lib/voice/voice-audio-outbox.ts', () => {
     pendingVoiceAudioRecords: records,
     refreshPendingVoiceAudio: vi.fn(),
     beginInteractiveVoiceSubmit: vi.fn(),
+    cancelVoiceTranscription: vi.fn(async () => null),
     endInteractiveVoiceSubmit: vi.fn(),
     markVoiceAudioBusy: vi.fn(),
     unmarkVoiceAudioBusy: vi.fn(),
@@ -310,8 +311,13 @@ describe('Neo voice', () => {
       await waitFor(() => expect(onPhase).toHaveBeenLastCalledWith(phase));
       expect(stop.isConnected).toBe(false);
       expect(screen.getByTestId('voice-transcribing')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Start voice input' })).toBeNull();
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Transcribing' }).disabled).toBe(
+        true
+      );
       finish({ kind: 'silent-recording' });
       await waitFor(() => expect(onPhase).toHaveBeenLastCalledWith('idle'));
+      expect(screen.queryByRole('button', { name: 'Transcribing' })).toBeNull();
     }
   );
 

@@ -9,7 +9,6 @@ import {
   disconnectAwareVoiceDelay,
   VOICE_DISCONNECTED_HANDOFF,
 } from '../lib/voice/voice-reconnect.ts';
-import { connectionManager } from '../lib/connection-manager.ts';
 import {
   deleteVoiceRecord,
   putVoiceRecord,
@@ -17,6 +16,7 @@ import {
 } from '../lib/voice/voice-audio-store.ts';
 import {
   beginInteractiveVoiceSubmit,
+  cancelVoiceTranscription,
   endInteractiveVoiceSubmit,
   markVoiceAudioBusy,
   unmarkVoiceAudioBusy,
@@ -81,11 +81,11 @@ export function NeoVoice({
     delivering: boolean;
     live?: VoiceLiveStream | null;
   };
-  const pending = useRef(new Map<string, VoiceTask>());
+  const current = useRef<VoiceTask>();
   const [background, setBackground] = useState<VoiceTask>();
   const updateBackground = () => {
-    const last = Array.from(pending.current.values()).at(-1);
-    if (mounted.current) setBackground(last && { ...last });
+    const task = current.current;
+    if (mounted.current) setBackground(task && { ...task });
   };
   const mounted = useRef(true);
   const recorder = useVoiceRecorder(sessionId, { autoAdopt: false });
@@ -144,6 +144,7 @@ export function NeoVoice({
   }, []);
 
   async function start() {
+    if (current.current) return;
     recordingDraft.current = captureDraft();
     onPreviewCapture?.();
     const stream = new VoiceLiveStream();
@@ -173,7 +174,7 @@ export function NeoVoice({
   }
 
   async function transcribe(intent: 'draft' | 'send' = 'draft', entry?: VoiceRecordEntry) {
-    if (entry && isVoiceAudioBusy(entry.id)) return;
+    if (current.current || (entry && isVoiceAudioBusy(entry.id))) return;
     const id = entry?.id ?? generateUUID();
     let persisted: () => void = () => {};
     const task: VoiceTask = {
@@ -186,7 +187,7 @@ export function NeoVoice({
       }),
       live: entry ? null : takeLive(),
     };
-    pending.current.set(id, task);
+    current.current = task;
     updateBackground();
     markVoiceAudioBusy(id);
     beginInteractiveVoiceSubmit();
@@ -255,7 +256,7 @@ export function NeoVoice({
           } else {
             const append =
               sessionIdRef.current === sessionId ? delivery.current.onTranscript : onTranscript;
-            pending.current.delete(id);
+            current.current = undefined;
             updateBackground();
             append(result.outcome.transcript);
             await deleteVoiceRecord(result.recordId);
@@ -277,7 +278,10 @@ export function NeoVoice({
     } finally {
       persisted();
       if (!task.cancelled) {
-        if (pending.current.delete(id)) updateBackground();
+        if (current.current === task) {
+          current.current = undefined;
+          updateBackground();
+        }
         endInteractiveVoiceSubmit();
         unmarkVoiceAudioBusy(id);
       }
@@ -298,16 +302,10 @@ export function NeoVoice({
     try {
       await task.persisted;
       if (task.upgrade) await task.upgrade;
-      await deleteVoiceRecord(task.id);
-      try {
-        const hub = connectionManager.getHubIfConnected();
-        if (hub) await hub.request('voice.transcribe.cancel', { transcriptionId: task.id });
-      } catch (error) {
-        if (mounted.current)
-          onError(error instanceof Error ? error.message : 'Could not stop server transcription.');
-      }
+      const failure = await cancelVoiceTranscription(task.id);
+      if (failure && mounted.current) onError(failure);
     } finally {
-      pending.current.delete(task.id);
+      if (current.current === task) current.current = undefined;
       updateBackground();
       endInteractiveVoiceSubmit();
       unmarkVoiceAudioBusy(task.id);
@@ -325,7 +323,7 @@ export function NeoVoice({
       void transcribe(intent);
       return true;
     }
-    const task = Array.from(pending.current.values()).at(-1);
+    const task = current.current;
     if (!task || intent !== 'send') return false;
     if (!task.cancelled && task.intent !== 'send') {
       task.intent = 'send';
@@ -345,39 +343,38 @@ export function NeoVoice({
   if (!enabled && !active && !background && !records.length) return null;
   return (
     <>
-      {(records.length > 0 || (!active && background)) && (
+      {records.length > 0 && (
         <div class="absolute bottom-full left-0 right-0 mb-2 flex flex-col items-end gap-2">
-          {records.length > 0 && (
-            <PendingVoiceAudioTray
-              className="w-full"
-              records={records}
-              resendingId={background?.id ?? null}
-              isBusy={(id) => !connected || active || isVoiceAudioBusy(id)}
-              onResend={(entry) => void transcribe(entry.intent ?? 'draft', entry)}
-              onDelete={(entry) => {
-                void deleteVoiceRecord(entry.id).then(refreshPendingVoiceAudio);
-              }}
-            />
-          )}
-          {!active && background && (
-            <span class="flex items-center gap-1 rounded-full bg-bg px-2 text-xs text-fg-muted shadow-composer">
-              <span role="status" data-testid="voice-transcribing">
-                {t('composer.transcribing')}
-              </span>
-              <button
-                type="button"
-                class="h-8 w-8 disabled:opacity-40"
-                disabled={background.delivering}
-                aria-label="Cancel transcription"
-                onClick={() => {
-                  const task = pending.current.get(background.id);
-                  if (task) void cancelTranscription(task);
-                }}
-              >
-                ×
-              </button>
-            </span>
-          )}
+          <PendingVoiceAudioTray
+            className="w-full"
+            records={records}
+            resendingId={background?.id ?? null}
+            isBusy={(id) => !connected || active || !!background || isVoiceAudioBusy(id)}
+            onResend={(entry) => void transcribe(entry.intent ?? 'draft', entry)}
+            onDelete={(entry) => {
+              void deleteVoiceRecord(entry.id).then(refreshPendingVoiceAudio);
+            }}
+          />
+        </div>
+      )}
+      {!active && background && (
+        <div class="flex min-w-0 flex-1 items-center gap-2 text-sm text-fg-muted">
+          <button
+            type="button"
+            class="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:text-fg disabled:opacity-40"
+            disabled={background.delivering}
+            aria-label="Cancel transcription"
+            onClick={() => {
+              const task = current.current;
+              if (task) void cancelTranscription(task);
+            }}
+          >
+            ×
+          </button>
+          <Spinner className="shrink-0 motion-reduce:animate-none" />
+          <span role="status" data-testid="voice-transcribing" class="min-w-0 truncate">
+            {t('composer.transcribing')}
+          </span>
         </div>
       )}
       {recorder.isRecording && !recorder.isStarting ? (
@@ -402,6 +399,18 @@ export function NeoVoice({
             </span>
           </button>
         </div>
+      ) : background ? (
+        <button
+          type="button"
+          class="neo-composer-turn-control grid h-11 w-11 shrink-0 place-items-center opacity-35"
+          disabled
+          aria-label="Transcribing"
+          title="Transcribing — you can record again when it finishes"
+        >
+          <span class="grid h-8 w-10 place-items-center rounded-control bg-fill-strong text-fg-muted">
+            <NeoIcon name="stop" class="!h-3.5 !w-3.5" />
+          </span>
+        </button>
       ) : (
         (enabled || recorder.isStarting) && (
           <Button

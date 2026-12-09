@@ -221,9 +221,16 @@ try {
       assert.equal(result.asr.route, live ? 'streaming' : 'batch');
       assert(result.asr.bytes >= 8_044, 'ASR must receive captured audio');
       await page.screenshot({ path: `${run}/evidence/${name}-transcribing.png` });
-      result.micAvailable = (await start.count()) === 1 && (await start.isEnabled());
+      const locked = form.getByRole('button', { name: 'Transcribing', exact: true });
+      result.micLocked = (await start.count()) === 0 && (await locked.isDisabled());
       result.waveformVisible = (await form.getByTestId('voice-recording-panel').count()) !== 0;
-      assert(result.micAvailable, 'The mic must unlock while transcription is held');
+      assert.equal(
+        result.micLocked,
+        !offline,
+        offline
+          ? 'A saved recording resent in the background must leave the mic free'
+          : 'The mic must stay locked while its transcription is held'
+      );
       assert(!result.waveformVisible, 'Stop must remove the waveform');
       const before = await call('observed');
       if (sendDraft) {
@@ -258,12 +265,12 @@ try {
           window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 50);
           window.cancelAnimationFrame = clearTimeout;
         });
+        await call('release');
+        await start.waitFor();
         await press(start);
         await page.waitForFunction(() => typeof window.releaseCapture === 'function');
         await page.evaluate(() => window.releaseCapture());
         await bars.waitFor();
-        assert((await call('stats')).held, 'A new recording must run while transcription is held');
-        await call('release');
         await page.waitForTimeout(650);
         const cadence = await bars.locator('div').evaluateAll((columns) => ({
           available: columns.length,
@@ -276,7 +283,7 @@ try {
           'Waveform must advance by elapsed time at 20 frames per second'
         );
         await page.screenshot({ path: `${run}/evidence/${name}-recording-again.png` });
-        assert(await bars.isVisible(), 'The previous transcript must leave capture running');
+        assert(await bars.isVisible(), 'The new recording must keep running');
         await press(form.getByRole('button', { name: 'Cancel recording', exact: true }));
       }
       if (!send || sendDraft) {
