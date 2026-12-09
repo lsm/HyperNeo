@@ -77,6 +77,7 @@ import {
   type NeoSessionNotice,
 } from './session-watch.ts';
 import { findNeoSessionNotice } from './session-track.ts';
+import { neoSystemCardCodes } from './system-cards.ts';
 import { createNeoQuestionOperations, StandaloneQuestionSchema } from './question-operations.ts';
 import type { NeoInputReads } from './input-matter.ts';
 import {
@@ -669,8 +670,11 @@ export function createNeoOperations(
       ? (service.repo.projectMerges.resolve(requested) ?? requested)
       : undefined;
     const detailed = caller.source === 'rpc';
-    const standaloneQuestions = (await service.todos.read('standaloneQuestions')).map((question) =>
-      projectNeoCardActions(question, service.installedPacks())
+    const standaloneQuestions = (await service.todos.read('standaloneQuestions')).map(
+      (question) => ({
+        ...projectNeoCardActions(question, service.installedPacks()),
+        ...(question.kind === 'choice' ? neoSystemCardCodes(question, []) : {}),
+      })
     );
     const humanQueue = detailed ? await service.humanQueue(standaloneQuestions) : null;
     const conversationId = detailed

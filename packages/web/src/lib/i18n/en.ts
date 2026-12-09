@@ -475,6 +475,10 @@ export const en = {
   'question.ruleChange': 'Change your standing rules?{changes}',
   'question.ruleApply': 'Apply these rule changes',
   'question.ruleKeep': 'Keep current rules',
+  'question.codexSetup':
+    'HyperNeo can share the Codex app server. Setup restarts Codex Desktop and may restart its managed server. Restarting Desktop interrupts any work in its private server. HyperNeo waits for managed turns, but a turn started from Desktop or phone during the cutover may still be interrupted. Set up the shared server?',
+  'question.codexSetupApprove': 'Set up Codex',
+  'question.codexSetupKeep': 'Keep current setup',
   'question.daemonRemove': 'Remove',
   'question.held': '{steps} is on hold: {reason}. Start it, or remove it?',
   'question.paused': '{steps} is paused: {reason}. Resume it, or remove it?',

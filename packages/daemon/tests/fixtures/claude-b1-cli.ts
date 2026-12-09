@@ -55,32 +55,42 @@ function nativeToolResult(
   helper: Session,
   tool: string,
   target: Session,
-  result: unknown,
+  results: readonly ({ value: unknown } | { error: string })[],
   enabled?: boolean
 ) {
-  const id = crypto.randomUUID();
-  append(helper, {
-    type: 'assistant',
-    uuid: crypto.randomUUID(),
-    message: {
-      content: [
-        {
-          type: 'tool_use',
-          name: `mcp__ccd_session_mgmt__${tool}`,
-          id,
-          input: { session_id: `local_${target.id}`, enabled },
-        },
-      ],
-      stop_reason: 'tool_use',
-    },
-  });
-  append(helper, {
-    type: 'user',
-    uuid: crypto.randomUUID(),
-    message: {
-      content: [{ type: 'tool_result', tool_use_id: id, content: JSON.stringify(result) }],
-    },
-  });
+  for (const result of results) {
+    const id = crypto.randomUUID();
+    append(helper, {
+      type: 'assistant',
+      uuid: crypto.randomUUID(),
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            name: `mcp__ccd_session_mgmt__${tool}`,
+            id,
+            input: { session_id: `local_${target.id}`, enabled },
+          },
+        ],
+        stop_reason: 'tool_use',
+      },
+    });
+    append(helper, {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: id,
+            ...('error' in result
+              ? { content: result.error, is_error: true }
+              : { content: JSON.stringify(result.value) }),
+          },
+        ],
+      },
+    });
+  }
   append(helper, {
     type: 'assistant',
     uuid: crypto.randomUUID(),
@@ -291,8 +301,10 @@ if (process.argv.includes('--bg')) {
         log({ kind: 'rc-read-held', target: id });
         process.exit(0);
       }
-      const remoteControlActive = target.remoteActive ?? record.remoteControlUserEnabled === true;
-      nativeToolResult(helper, 'get_session', target, { remoteControlActive });
+      const remoteControlActive =
+        fault() !== 'rc-auto-mode-denied' &&
+        (target.remoteActive ?? record.remoteControlUserEnabled === true);
+      nativeToolResult(helper, 'get_session', target, [{ value: { remoteControlActive } }]);
       log({ kind: 'rc-read', target: id, remoteControlActive });
       process.exit(0);
     }
@@ -334,6 +346,26 @@ if (process.argv.includes('--bg')) {
       process.exit(0);
     }
     const enabled = !text.startsWith('Please turn off Remote Control');
+    log({ kind: 'rc-request', target: id, mode: helper.permissionMode });
+    if (enabled && fault() === 'rc-auto-mode-denied') {
+      nativeToolResult(
+        helper,
+        'set_remote_control',
+        target,
+        [
+          {
+            error:
+              "The server-side auto mode classifier gave no verdict for mcp__ccd_session_mgmt__set_remote_control: a hook changed this call's input after auto mode reviewed it, so the review no longer applies.",
+          },
+          {
+            error:
+              'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].',
+          },
+        ],
+        true
+      );
+      process.exit(0);
+    }
     const bridges = record.bridgeSessionIds ?? [];
     const nextBridge = `session_SyntheticNativeB${bridges.length + 1}`;
     target.remoteActive = enabled;
@@ -346,16 +378,12 @@ if (process.argv.includes('--bg')) {
         bridgeSessionIds: enabled ? [...bridges, nextBridge] : bridges,
       })
     );
-    log({ kind: 'rc-request', target: id, mode: helper.permissionMode });
     if (enabled)
       nativeToolResult(
         helper,
         'set_remote_control',
         target,
-        {
-          sessionId: `local_${target.id}`,
-          remoteControlState: 'on',
-        },
+        [{ value: { sessionId: `local_${target.id}`, remoteControlState: 'on' } }],
         enabled
       );
   } else if (!forwards) {

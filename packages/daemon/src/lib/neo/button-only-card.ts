@@ -3,6 +3,7 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import { NEO_DAEMON_CAUSES } from './daemon-cards.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
+import { NEO_CODEX_SETUP } from '../drivers/codex-setup-question.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { neoFolderPath } from './folder.ts';
 import { homeConflictBinding } from './home/conflict-binding.ts';
@@ -15,6 +16,7 @@ export const NEO_CARD_BUTTON_ONLY = 'card-button-only';
 
 const hasButtonOnlyBinding = (question: NeoQuestion, homeRoot: string) =>
   question.cause === NEO_BUTTON_ONLY ||
+  question.cause === NEO_CODEX_SETUP ||
   question.cause === NEO_CARD_BUTTON_ONLY ||
   question.cause === NEO_GOAL_CONFIRM ||
   question.cause === NEO_PLAN_DESIGN_SCOPE ||

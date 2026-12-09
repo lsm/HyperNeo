@@ -36,7 +36,11 @@ const NativeSwitch = z.object({
 });
 
 export type ClaudeRemoteControlRead = 'on' | 'off' | 'unavailable';
-export type ClaudeRemoteControlSwitch = 'accepted' | 'refused' | 'unavailable';
+export type ClaudeRemoteControlSwitch =
+  | 'accepted'
+  | 'refused'
+  | 'permission_denied'
+  | 'unavailable';
 type Receipt = WorkDelivery['receipt'];
 type Helper = ClaudeDesktopRecord & { cliSessionId: string };
 
@@ -98,6 +102,12 @@ function nativeSwitch(
   const result = nativeResult(rows, SET_REMOTE_CONTROL, targetId);
   if (!result) return 'unavailable';
   if (result.error) {
+    if (
+      result.text.startsWith(
+        'Permission for this action was denied by the Claude Code auto mode classifier.'
+      )
+    )
+      return 'permission_denied';
     const refused =
       result.text.startsWith(`Remote Control for session ${targetId} (`) &&
       result.text.endsWith(

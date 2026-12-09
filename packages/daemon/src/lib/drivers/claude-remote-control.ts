@@ -930,6 +930,11 @@ async function ensureNativeRemoteControl(
       if (!sent.ok) return sent;
       delivered = sent.value.delivered;
       switched = await awaitClaudeRemoteControlSwitch(sent, record, target.sessionId, deps);
+      if (switched === 'permission_denied')
+        return reject(
+          'not_delivered',
+          "Claude's auto mode denied the request to turn on Remote Control. You can allow set_remote_control in Claude's permission settings or turn Remote Control on in Claude Desktop."
+        );
     } else {
       await deps.sleep(next.readAfterMs);
       native = await read();
