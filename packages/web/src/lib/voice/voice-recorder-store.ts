@@ -1,8 +1,10 @@
 import { signal } from '@preact/signals';
-import { VOICE_MAX_AUDIO_BYTES } from '@hyperneo/shared';
-import { bytesToBase64, downsampleChunks, encodeWav } from '../wav.ts';
+import { generateUUID, VOICE_MAX_AUDIO_BYTES } from '@hyperneo/shared';
+import { bytesToBase64, downsampleChunks, encodePcm16, encodeWav } from '../wav.ts';
+import { appendVoiceCaptureBlock, deleteVoiceCapture } from './voice-audio-store.ts';
 
 const TARGET_SAMPLE_RATE = 16_000;
+const CAPTURE_BLOCK_MS = 250;
 const MAX_RECORDING_MS = 240_000;
 const CAPTURE_READY_MS = 250;
 
@@ -31,8 +33,9 @@ class VoiceRecorderStore {
   private source: MediaStreamAudioSourceNode | null = null;
   private node: RecorderNode | null = null;
   private analyser: AnalyserNode | null = null;
-  private chunks: Float32Array[] = [];
-  private sampleRate: number = TARGET_SAMPLE_RATE;
+  private frames: Float32Array[] = [];
+  private flushBlock: () => void = () => {};
+  private captureId: string | null = null;
   private smoothedLevel = 0;
   private starting = false;
   private stopping = false;
@@ -66,7 +69,8 @@ class VoiceRecorderStore {
     this.recordingTaskId.value = ownerTaskId ?? null;
     this.recordingCursor.value = cursor ?? null;
     const generation = ++this.startGeneration;
-    this.chunks = [];
+    this.frames = [];
+    this.flushBlock = () => {};
     const discarded = () => this.startGeneration !== generation;
     const teardownDiscarded = async (
       context: AudioContext | null,
@@ -125,7 +129,24 @@ class VoiceRecorderStore {
       this.analyser = analyser;
       this.smoothedLevel = 0;
 
-      const chunks: Float32Array[] = [];
+      const frames: Float32Array[] = [];
+      const captureId = generateUUID();
+      const blockSamples = Math.ceil((CAPTURE_BLOCK_MS / 1000) * context.sampleRate);
+      let block: Float32Array[] = [];
+      let blockLength = 0;
+      const flushBlock = () => {
+        if (!blockLength) return;
+        const mono = downsampleChunks(block, blockLength, context.sampleRate, TARGET_SAMPLE_RATE);
+        block = [];
+        blockLength = 0;
+        void appendVoiceCaptureBlock({
+          captureId,
+          seq: frames.push(mono),
+          sessionId: ownerSessionId,
+          writtenAt: Date.now(),
+          pcm: encodePcm16(mono),
+        });
+      };
 
       const maxDataSamples = Math.floor(((VOICE_MAX_AUDIO_BYTES - 44) / 2) * 0.92);
       const maxContextSamples = Math.floor(
@@ -147,7 +168,9 @@ class VoiceRecorderStore {
 
       const collect = (data: Float32Array) => {
         if (discarded() || this.stoppedByLimit) return;
-        chunks.push(data);
+        block.push(data);
+        blockLength += data.length;
+        if (blockLength >= blockSamples) flushBlock();
         totalSamples += data.length;
         if (this.isStarting.value) {
           liveSamples = tracks.some((track) => track.muted) ? 0 : liveSamples + data.length;
@@ -188,8 +211,9 @@ class VoiceRecorderStore {
       source.connect(node);
       node.connect(context.destination);
 
-      this.chunks = chunks;
-      this.sampleRate = context.sampleRate;
+      this.frames = frames;
+      this.flushBlock = flushBlock;
+      this.captureId = captureId;
       this.maxDurationTimer = setTimeout(hitLimit, MAX_RECORDING_MS);
       const onTrackEnded = () => {
         if (this.stoppedByLimit) return;
@@ -236,7 +260,9 @@ class VoiceRecorderStore {
     this.isRecording.value = false;
     this.isStarting.value = false;
     this.stopping = true;
-    const chunks = this.chunks;
+    this.flushBlock();
+    const frames = this.frames;
+    const captureId = this.captureId;
     try {
       await this.teardown();
       this.recordingOwnerId.value = null;
@@ -248,9 +274,9 @@ class VoiceRecorderStore {
       this.stopping = false;
     }
 
-    const totalSamples = chunks.reduce((total, chunk) => total + chunk.length, 0);
-    const mono = downsampleChunks(chunks, totalSamples, this.sampleRate, TARGET_SAMPLE_RATE);
-    this.chunks = [];
+    const totalSamples = frames.reduce((total, frame) => total + frame.length, 0);
+    const mono = downsampleChunks(frames, totalSamples, TARGET_SAMPLE_RATE, TARGET_SAMPLE_RATE);
+    this.forgetCapture(captureId);
     let peakLevel = 0;
     for (let i = 0; i < mono.length; i++) {
       const a = Math.abs(mono[i]);
@@ -264,7 +290,7 @@ class VoiceRecorderStore {
     this.startGeneration += 1;
     this.starting = false;
     this.isStarting.value = false;
-    this.chunks = [];
+    this.forgetCapture(this.captureId);
     this.stoppedByLimit = false;
     this.durationLimitHit.value = false;
     this.isRecording.value = false;
@@ -287,6 +313,17 @@ class VoiceRecorderStore {
     this.recordingOwnerId.value = ownerId;
     return true;
   };
+
+  private forgetCapture(captureId: string | null): void {
+    if (captureId === this.captureId) {
+      this.frames = [];
+      this.flushBlock = () => {};
+      this.captureId = null;
+    }
+    if (captureId) void deleteVoiceCapture(captureId);
+  }
+
+  readonly liveCaptureId = (): string | null => this.captureId;
 
   private readonly teardown = (): Promise<void> => {
     if (!this.teardownPromise) {
