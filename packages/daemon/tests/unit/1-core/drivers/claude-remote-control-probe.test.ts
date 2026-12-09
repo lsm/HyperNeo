@@ -51,13 +51,12 @@ describe('claudeRemoteControlRead', () => {
   test('reads a request Desktop queued into the helper turn already running', () => {
     const {
       receipt,
-      rows: [input, ...response],
+      rows: [, ...response],
     } = turns.off;
     const queued = {
       type: 'attachment',
       uuid: 'desktop-attachment',
       isSidechain: false,
-      timestamp: input.timestamp,
       attachment: {
         type: 'queued_command',
         isMeta: true,

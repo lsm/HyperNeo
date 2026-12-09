@@ -165,13 +165,21 @@ const ensureDeps: ClaudeDesktopAdapterDeps = {
     const receipt =
       'receipt' in capture ? capture.receipt : { executionId: id, inputId: capture.inputId };
     const [input, ...rest] = capture.rows;
-    const peerInput = {
-      ...input,
-      uuid: `desktop-${receipt.inputId}`,
-      isMeta: true,
-      turnOrigin: 'peer',
-      origin: { kind: 'peer', msg_id: receipt.inputId, body: message },
-    };
+    const origin = { kind: 'peer', msg_id: receipt.inputId, body: message };
+    const peerInput =
+      name === 'off'
+        ? {
+            type: 'attachment',
+            uuid: `desktop-${receipt.inputId}`,
+            attachment: { type: 'queued_command', isMeta: true, origin },
+          }
+        : {
+            ...input,
+            uuid: `desktop-${receipt.inputId}`,
+            isMeta: true,
+            turnOrigin: 'peer',
+            origin,
+          };
     writeRows(
       [{ type: 'queue-operation', operation: 'enqueue', content: message }, peerInput, ...rest],
       'a'
