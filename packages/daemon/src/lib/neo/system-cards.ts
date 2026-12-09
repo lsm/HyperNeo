@@ -1,11 +1,12 @@
 import type { NeoQuestion, NeoStatusCode, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_CODEX_SETUP, codexSetupCodes } from '../drivers/codex-setup-question.ts';
+import { NEO_HOME_CONFLICT, homeConflictCodes } from './home/conflict-binding.ts';
 import { NEO_PLAN_DESIGN_SCOPE, neoDesignScopeCodes } from './plan-design-scope.ts';
 import { neoPlanSignoffCodes } from './plan-signoff-text.ts';
 import { NEO_RULE_PROPOSAL, neoRuleProposalCodes } from './rule-proposal-text.ts';
 import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 
-type Card = Pick<NeoQuestion, 'cause' | 'text' | 'todos' | 'options' | 'todoId'>;
+type Card = Pick<NeoQuestion, 'cause' | 'text' | 'todos' | 'options' | 'todoId' | 'subject'>;
 type Codes = { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] };
 
 interface NeoSystemCardKind {
@@ -14,6 +15,7 @@ interface NeoSystemCardKind {
 
 const NEO_SYSTEM_CARDS: Readonly<Record<string, NeoSystemCardKind>> = {
   [NEO_CODEX_SETUP]: { codes: codexSetupCodes },
+  [NEO_HOME_CONFLICT]: { codes: homeConflictCodes },
   [NEO_PLAN_DESIGN_SCOPE]: { codes: neoDesignScopeCodes },
   [NEO_PLAN_SIGNOFF]: { codes: neoPlanSignoffCodes },
   [NEO_RULE_PROPOSAL]: { codes: neoRuleProposalCodes },

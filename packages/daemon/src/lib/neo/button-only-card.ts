@@ -4,8 +4,7 @@ import { NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import { NEO_CODEX_SETUP } from '../drivers/codex-setup-question.ts';
 import { neoDerivedId } from './derived-id.ts';
-import { neoFolderPath } from './folder.ts';
-import { homeConflictBinding } from './home/conflict-binding.ts';
+import { NEO_HOME_CONFLICT } from './home/conflict-binding.ts';
 import type { NeoPack } from './pack-contract.ts';
 import { isHumanWorkDecision } from './proposal.ts';
 
@@ -13,7 +12,7 @@ export const NEO_GOAL_CONFIRM = 'goal-confirm';
 export const NEO_BUTTON_ONLY = 'button-only';
 export const NEO_CARD_BUTTON_ONLY = 'card-button-only';
 
-const hasButtonOnlyBinding = (question: NeoQuestion, homeRoot: string) =>
+const hasButtonOnlyBinding = (question: NeoQuestion) =>
   question.cause === NEO_BUTTON_ONLY ||
   question.cause === NEO_CODEX_SETUP ||
   question.cause === NEO_CARD_BUTTON_ONLY ||
@@ -23,8 +22,8 @@ const hasButtonOnlyBinding = (question: NeoQuestion, homeRoot: string) =>
   !!question.archive ||
   !!question.action ||
   !!question.confirm ||
-  question.askId === neoDerivedId(`codex-setup:${question.id}`) ||
-  !!homeConflictBinding(question, homeRoot);
+  question.cause === NEO_HOME_CONFLICT ||
+  question.askId === neoDerivedId(`codex-setup:${question.id}`);
 
 export function isNeoButtonOnlyCard(
   question: NeoQuestion,
@@ -32,7 +31,7 @@ export function isNeoButtonOnlyCard(
   packs: readonly NeoPack[] = []
 ): boolean {
   return (
-    hasButtonOnlyBinding(question, neoFolderPath()) ||
+    hasButtonOnlyBinding(question) ||
     isHumanWorkDecision(
       question,
       !!question.sessionId && !!store.matterProposals.getMatterProposal(question.id)

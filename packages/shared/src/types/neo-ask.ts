@@ -241,9 +241,17 @@ export interface NeoQuestionAction {
   outcome?: NeoQuestionActionOutcome;
 }
 
+export type NeoHomeConflictSubject = {
+  local: string;
+  remote: string;
+  paths: string[];
+  diverged: boolean;
+  excerpt: string;
+};
+
 export type NeoQuestion = NeoQuestionOwner & {
   answerProvenance?: NeoAnswerProvenance;
-  subject?: NeoPlanSubject;
+  subject?: NeoPlanSubject | NeoHomeConflictSubject;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
   retireWhen?: NeoTodoCheck;
   sourceSession?: NeoQuestionSource;

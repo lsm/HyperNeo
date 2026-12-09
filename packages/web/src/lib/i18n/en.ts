@@ -479,6 +479,13 @@ export const en = {
     'HyperNeo can share the Codex app server. Setup restarts Codex Desktop and may restart its managed server. Restarting Desktop interrupts any work in its private server. HyperNeo waits for managed turns, but a turn started from Desktop or phone during the cutover may still be interrupted. Set up the shared server?',
   'question.codexSetupApprove': 'Set up Codex',
   'question.codexSetupKeep': 'Keep current setup',
+  'question.homeConflict':
+    'Home sync conflict: {paths}\n\nLocal → remote (excerpt):\n\n````````diff\n{excerpt}\n````````\n\nWhich version should we use? View full report before choosing. Your answer records a choice; it does not apply a change by itself. Ask Neo to save the chosen version; protected documents require separate confirmation.',
+  'question.homeHistoryConflict':
+    'Home sync history conflict: {paths}\n\nLocal → remote (excerpt):\n\n````````diff\n{excerpt}\n````````\n\nWhich version should we use? View full report before choosing. Your answer records a choice; it does not apply a change by itself. Ask Neo to save the chosen version; protected documents require separate confirmation.',
+  'question.homeKeepLocal': 'Keep local',
+  'question.homeUseRemote': 'Use remote',
+  'question.homeReviewTogether': 'Review together',
   'question.daemonRemove': 'Remove',
   'session.back': 'Back to Neo',
   'session.chat': '{title} chat',
