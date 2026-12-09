@@ -444,6 +444,12 @@ try {
   mode = 'skip';
   const cappedDay = first + 4 * day;
   const beforeCap = briefs.length;
+  const missedActivityAt = cappedDay - 1;
+  daemon.db
+    .prepare(`INSERT INTO neo_todos
+    (id, matter_id, position, title, state, done_when, instruction, created_at, updated_at, finished_at)
+    VALUES ('missed-fixture', 'fixture', 1, 'Missed-window completion', 'done', '', '', ?, ?, ?)`)
+    .run(missedActivityAt, missedActivityAt, missedActivityAt);
   for (const [index, at] of [cappedDay, cappedDay + quarter].entries()) {
     await tick(at);
     await waitFor(
@@ -459,8 +465,15 @@ try {
   mode = 'file';
   await tick(cappedDay + day);
   await settled('2031-12-08');
+  assert.match(briefs.at(-1) ?? '', /Unreviewed earlier activity[\s\S]*Missed-window completion/);
+  assert.match(
+    readFileSync(file('2031-12-08'), 'utf8'),
+    /Window: 2031-12-07 at 03:00 to 2031-12-08 at 03:00 Eastern/
+  );
   assert.equal((await reader()).length, 5);
-  checks.push('Two unfiled turns stop retries until the next review window');
+  checks.push(
+    'Two unfiled turns stop retries, and their evidence reaches the next date separately'
+  );
   const failedLaunchDay = cappedDay + 2 * day;
   daemon.db.exec(`CREATE TRIGGER proof_nightly_launch_failure BEFORE INSERT ON sessions
     WHEN NEW.id LIKE 'neo:nightly:%'
@@ -473,6 +486,7 @@ try {
   }
   await tick(failedLaunchDay + quarter);
   await settled('2031-12-09');
+  assert.doesNotMatch(briefs.at(-1) ?? '', /Missed-window completion/);
   assert.equal((await reader()).length, 6);
   checks.push('A child creation failure leaves the cadence armed and the retry files once');
   console.log(
