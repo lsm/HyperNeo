@@ -23186,14 +23186,48 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "default": {},
-        "properties": {},
+        "properties": {
+          "details": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "summaries": {
+            "additionalProperties": false,
+            "properties": {
+              "couldNotMove": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "done": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "moved": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "stillStuck": {
+                "maxLength": 500,
+                "type": "string"
+              },
+              "suspicious": {
+                "maxLength": 500,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "summaries",
+          "details"
+        ],
         "type": "object"
       },
       "name": "memory.review.done",
       "resultSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "oneOf": [
+        "anyOf": [
           {
             "additionalProperties": false,
             "properties": {
@@ -23215,10 +23249,7 @@
                 "type": "boolean"
               },
               "reason": {
-                "enum": [
-                  "memory_not_authorized",
-                  "no_pending_review"
-                ],
+                "const": "no_pending_review",
                 "type": "string"
               }
             },
@@ -27260,7 +27291,6 @@
                               },
                               "required": [
                                 "sourceMessageIds",
-                                "askId",
                                 "questionId",
                                 "mutationId"
                               ],
@@ -40529,7 +40559,6 @@
             },
             "required": [
               "sourceMessageIds",
-              "askId",
               "questionId",
               "mutationId"
             ],
@@ -40890,7 +40919,6 @@
                     },
                     "required": [
                       "sourceMessageIds",
-                      "askId",
                       "questionId",
                       "mutationId"
                     ],
@@ -41547,7 +41575,6 @@
                       },
                       "required": [
                         "sourceMessageIds",
-                        "askId",
                         "questionId",
                         "mutationId"
                       ],
@@ -45224,6 +45251,43 @@
                     ],
                     "type": "string"
                   },
+                  "multiple": {
+                    "type": "boolean"
+                  },
+                  "noLabel": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "optionDetails": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "options": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "replacedBy": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "replyTo": {
                     "items": {
                       "format": "uuid",
@@ -45341,6 +45405,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "yesLabel": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -45348,6 +45418,11 @@
                   "text",
                   "kind",
                   "state",
+                  "replacedBy",
+                  "options",
+                  "multiple",
+                  "yesLabel",
+                  "noLabel",
                   "answer",
                   "answeredAt",
                   "retiredReason"

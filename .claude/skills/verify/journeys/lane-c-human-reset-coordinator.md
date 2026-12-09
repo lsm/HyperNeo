@@ -38,6 +38,11 @@ including the card lookup in the write transaction. Reset notices omit the
 card fields and bypass that lookup. The 144-line reset/receipt subtree retains
 its existing hashes.
 
+Standalone card replies bring the audited append subtree to 544 lines. The
+append transaction validates the question's session ownership when the reply has
+no matter ID, and the revision lookup matches absent matter IDs. Reset notices
+carry no card reply and still skip this branch.
+
 Self-check cached/new main SQL denial, then run registered reset/read commands in
 a fresh daemon. Verify real CLI history and public neo.publication.read. Exercise
 the coordinator with a successful write, then lose its committed reply and refuse

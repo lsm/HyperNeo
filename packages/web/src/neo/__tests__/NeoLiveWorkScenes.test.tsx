@@ -1120,6 +1120,84 @@ function mountCard(state: NeoQuestionEntry['state'] = 'open', replacement = fals
   return view;
 }
 
+it.each(['yesno', 'choice'] as const)(
+  'follows a standalone replacement and reloads the closed %s card',
+  async (kind) => {
+    locale.value = 'en';
+    const { model } = mountCard('retired');
+    const entry = model.value.viewPublicConversation!.entries[0];
+    if (entry.kind !== 'publication') throw new Error('Expected a publication');
+    const publication = entry.publication;
+    const { askId: _askId, ...cardReply } = publication.cardReply!;
+    const entries: NeoPublicEntry[] = [{ ...entry, publication: { ...publication, cardReply } }];
+    const question: Extract<NeoQuestionEntry, { sessionId: string }> = {
+      ...model.value.snapshot.todoAsks[0].questions[0],
+      askId: undefined,
+      sessionId: root,
+      id: 'q2',
+      kind,
+      state: 'open',
+      yesLabel: 'Run the check',
+    };
+    const { answeredBy: _answeredBy, ...projection } = question;
+    const closed = {
+      ...projection,
+      state: 'answered',
+      answer: kind === 'yesno' ? 'yes' : ['Approve'],
+    };
+    let answered = false;
+    const request = vi.fn(
+      async (_method: string, { name, input }: { name: string; input: { questionId: string } }) => {
+        if (name !== 'neo.question.get') return { schedules: [] };
+        if (input.questionId === 'q1')
+          return {
+            ok: true,
+            question: { ...question, id: 'q1', state: 'retired', replacedBy: 'q2' },
+          };
+        return { ok: true, question: answered ? closed : question };
+      }
+    );
+    vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    function show(standaloneQuestions: (typeof question)[]) {
+      act(() => {
+        model.value = {
+          ...model.value,
+          snapshot: {
+            ...model.value.snapshot,
+            todoAsks: [],
+            ...({ standaloneQuestions } satisfies Partial<NeoSnapshot>),
+          },
+          viewPublicConversation: {
+            ...model.value.viewPublicConversation!,
+            entries,
+          },
+        };
+      });
+    }
+    show([]);
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        'operation.invoke',
+        expect.objectContaining({ name: 'neo.question.get', input: { questionId: 'q2' } })
+      )
+    );
+    show([question]);
+    const row = await waitFor(() => {
+      const row = document.querySelector<HTMLElement>('[data-chat-question="q2"]');
+      expect(row).toBeTruthy();
+      return row!;
+    });
+    expect(
+      within(row).getByRole('button', { name: kind === 'yesno' ? 'Run the check' : /Approve/ })
+    ).toBeTruthy();
+    answered = true;
+    show([]);
+    expect(
+      await screen.findByText(kind === 'yesno' ? 'You chose: Run the check' : 'You chose: Approve')
+    ).toBeTruthy();
+  }
+);
+
 const openChatCard = () =>
   fireEvent.click(
     within(document.querySelector<HTMLElement>('[data-chat-question]')!).getByRole('button', {

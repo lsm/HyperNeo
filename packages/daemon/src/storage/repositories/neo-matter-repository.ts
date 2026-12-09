@@ -685,7 +685,7 @@ export class NeoMatterRepository {
           links: [],
           cardReply: {
             sourceMessageIds: [...new Set(context.sourceMessageIds)].sort(),
-            askId: question.askId,
+            ...(question.askId === undefined ? {} : { askId: question.askId }),
             questionId: question.id,
             mutationId,
           },

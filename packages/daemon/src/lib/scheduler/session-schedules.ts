@@ -15,6 +15,7 @@ import { SESSION_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 import { isValidCronExpression } from './cron-utils.ts';
 import { nextScheduleRun, requireNextRun } from './session-schedule-cadence.ts';
 import { decideWaitProbe } from '../neo/wait-probe.ts';
+import type { ScheduleFireDeps } from './session-schedule-fire.ts';
 import { workerInputReads } from '../../storage/repositories/worker-input-worker.ts';
 
 export type ScheduleWakeUpdate = { previousNote: string | null; note: string; title: string };
@@ -22,6 +23,7 @@ export type ScheduleWakeUpdate = { previousNote: string | null; note: string; ti
 export interface ScheduleSource {
   kind: string;
   alwaysFire?: boolean;
+  deliver?: ScheduleFireDeps['deliver'];
   label?(id: string): string | null;
   dailyRunLimit?(id: string): number | null;
   facts(id: string): Promise<

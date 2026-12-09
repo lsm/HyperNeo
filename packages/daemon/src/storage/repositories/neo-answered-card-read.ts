@@ -109,5 +109,19 @@ export function readNeoReviewActivity(
       })
       .join(', '),
   }));
-  return { todos, cards };
+  const attention = db
+    .prepare(`SELECT t.title, t.state, a.kind, a.times, a.since
+    FROM neo_turn_told a JOIN neo_todos t ON t.id = a.id
+    WHERE a.subject_type IN ('todo', 'step') AND a.since <= ?3
+      AND (a.told_at > ?2 OR t.state IN ('waiting', 'doing'))
+      AND t.matter_id IN (SELECT a.id ${MATTER_FAMILY_IN_CONVERSATION})
+    ORDER BY a.told_at DESC, a.kind, a.id LIMIT 100`)
+    .all(root, since, through);
+  const refusals = db
+    .prepare(`SELECT r.operation, r.reason, r.at
+    FROM operation_refusals r JOIN sessions s ON s.id = r.session_id
+    WHERE (s.id = ?1 OR s.parent_id = ?1) AND r.at > ?2 AND r.at <= ?3 AND r.accepted = 0
+    ORDER BY r.at DESC, r.rowid DESC LIMIT 100`)
+    .all(root, since, through);
+  return { todos, cards, attention, refusals };
 }
