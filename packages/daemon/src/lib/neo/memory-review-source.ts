@@ -14,7 +14,13 @@ import { sdkFallbackProviders } from '../agent/session-engine.ts';
 import { Logger } from '../logger.ts';
 import { getAvailableModels } from '../model-service.ts';
 import { getProviderRegistry } from '../providers/registry.ts';
-import { buildNeoMemoryReview, type ReviewMemory } from './memory-review.ts';
+import {
+  buildNeoMemoryReview,
+  memoryReviewDate,
+  memoryReviewStart,
+  renderReviewActivity,
+  type ReviewMemory,
+} from './memory-review.ts';
 import { nightlyChildId } from './nightly-child.ts';
 import {
   buildNightlyReport,
@@ -29,7 +35,13 @@ const log = new Logger('neo-nightly-review');
 
 type Selection = NonNullable<ReturnType<typeof selectNightlyModel>>;
 type Window = ReturnType<typeof nightlyReviewWindow>;
-type Attempt = { runId: string; window: Window; selection: Selection; retry?: boolean };
+type Attempt = {
+  runId: string;
+  window: Window;
+  selection: Selection;
+  retry?: boolean;
+  earlierFrom?: number;
+};
 type Note = { completedOn?: string; attempt?: Attempt };
 const readNote = (note: string | null): Note => (note?.startsWith('{') ? JSON.parse(note) : {});
 
@@ -95,6 +107,18 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
         conversation,
         ...window,
       });
+      const coveredThrough = note.completedOn
+        ? memoryReviewStart(new Date(`${note.completedOn}T00:00:00Z`))
+        : (attempt?.earlierFrom ?? attempt?.window.from ?? window.from);
+      const earlier =
+        coveredThrough < window.from
+          ? await db.gateway.run(readNightlyEvidence, {
+              root: id,
+              conversation,
+              from: coveredThrough,
+              until: window.from,
+            })
+          : null;
       const brief = buildNeoMemoryReview(
         asks,
         await deps.memories(),
@@ -111,6 +135,7 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
           window,
           selection,
           retry: attempt?.window.date === window.date,
+          earlierFrom: earlier ? coveredThrough : undefined,
         },
       };
       return {
@@ -121,6 +146,14 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
           'Use the attention clone rules: move clear, independently verifiable work, respect existing decisions, and send a card when the human must decide. Look for false waits, invented check evidence and repeated removal and recreation. Cite recorded evidence and label uncertainty.',
           `Recorded attention conditions and current task states (verify before acting): ${JSON.stringify(activity.attention)}`,
           `Recorded operation refusals (investigate before classifying): ${JSON.stringify(activity.refusals)}`,
+          ...(earlier
+            ? [
+                `Unreviewed earlier activity: ${new Date(coveredThrough).toISOString()} through ${new Date(window.from).toISOString()} (exclusive).`,
+                'Use this evidence for the backstop and memory. Record earlier findings in the full details and keep the morning summary categories scoped to the nightly review window.',
+                renderReviewActivity(earlier.asks, earlier.activity, 'from missed windows'),
+                `Recorded earlier operation refusals: ${JSON.stringify(earlier.activity.refusals)}`,
+              ]
+            : []),
           brief,
         ].join('\n\n'),
         wakeUpdate: { previousNote: schedule.note, note: JSON.stringify(next), title: LABEL },
@@ -225,12 +258,20 @@ export function createMemoryReviewDoneOperation({
         }
       ) => {
         const { schedule, attempt, conversation } = run;
+        const { earlierFrom, window } = attempt;
+        const details =
+          earlierFrom === undefined
+            ? input.details
+            : [
+                `Earlier unreviewed activity was carried forward from ${memoryReviewDate(new Date(earlierFrom))} at 03:00 to ${memoryReviewDate(new Date(window.from))} at 03:00 Eastern.`,
+                input.details,
+              ].join('\n\n');
         const report = buildNightlyReport(
           conversation,
           attempt.window,
           attempt.selection,
           input.summaries,
-          input.details
+          details
         );
         const filed = await db.gateway.run(fileNightlyReview, {
           scheduleId: schedule.id,

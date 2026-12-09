@@ -58,13 +58,33 @@ function reviewMessages(asks: readonly ReviewAsk[]): string[] {
   });
 }
 
+export function renderReviewActivity(
+  asks: readonly ReviewAsk[],
+  activity: Activity,
+  scope: string
+): string {
+  const messages = reviewMessages(asks);
+  return [
+    `Human messages ${scope} (${messages.length}):`,
+    ...messages,
+    '',
+    `Finished todos ${scope} (${activity.todos.length}):`,
+    ...activity.todos.map((todo) => `- ${todo.title} (${todo.endState})`),
+    '',
+    `Answered cards ${scope} (${activity.cards.length}):`,
+    ...activity.cards.map(
+      (card) =>
+        `- [${memoryReviewDate(new Date(card.answeredAt))}] ${card.question} — ${card.answer}`
+    ),
+  ].join('\n');
+}
+
 export function buildNeoMemoryReview(
   asks: readonly ReviewAsk[],
   memories: readonly ReviewMemory[],
   rules: string,
   nightly: Activity
 ): string {
-  const messages = reviewMessages(asks);
   const existing =
     memories.length <= FULL_LIST_LIMIT
       ? [
@@ -88,17 +108,7 @@ export function buildNeoMemoryReview(
     '',
     ...existing,
     '',
-    `Human messages in the review window (${messages.length}):`,
-    ...messages,
-    '',
-    `Finished todos in the review window (${nightly.todos.length}):`,
-    ...nightly.todos.map((todo) => `- ${todo.title} (${todo.endState})`),
-    '',
-    `Answered cards in the review window (${nightly.cards.length}):`,
-    ...nightly.cards.map(
-      (card) =>
-        `- [${memoryReviewDate(new Date(card.answeredAt))}] ${card.question} — ${card.answer}`
-    ),
+    renderReviewActivity(asks, nightly, 'in the review window'),
     '',
     'Call memory.review.done with summaries and full details to file this review. Leave empty categories out.',
   ].join('\n');
