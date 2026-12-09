@@ -138,7 +138,8 @@ export function NeoComposer({
   const noNetwork = agentState.status === 'rate_limit_cooldown' && agentState.reason === 'network';
   const waitingLine = forSession ? null : neoWaitingLine(agentState);
   const attention = !!store.error.value || noNetwork || !!waitingLine;
-  const collapsed = !focused && !preferencesOpen && !draft && !needsDraft && !attention;
+  const collapsed =
+    !focused && !preferencesOpen && !draft && !needsDraft && !attention && !transcribingVoice;
   const pressedPointers = useRef(new Set<number>());
   const collapsePending = useRef(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
