@@ -41,6 +41,14 @@ const drawer = (connection: 'connected' | 'disconnected' = 'connected') =>
   );
 
 describe('NeoDrawer', () => {
+  it('offers a phone setup entry and explains when this address cannot reach a phone', () => {
+    invoke.mockResolvedValue({ ok: true, pending: [] });
+    drawer();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a phone' }));
+    expect(screen.getByText(/open HyperNeo on its HTTPS address/i)).toBeTruthy();
+    expect(screen.queryByRole('img', { name: /scan/i })).toBeNull();
+  });
+
   it('sets the server-wide language, says when the server refuses it, and clears that on reopen', async () => {
     invoke.mockResolvedValue({ ok: true, pending: [] });
     applyLanguage('system');
