@@ -134,7 +134,7 @@ try {
   const scheduledNotes = cleanupNotes.all().length - manualNotes;
   evidence.digests = { manual: manualNotes, scheduled: scheduledNotes };
   assert.equal(scheduledNotes, 0, 'a scheduled sweep with no removals queues no cleanup digest');
-  const diskJob = requestWorkCleanupSweep(app.jobQueue);
+  const diskJob = await requestWorkCleanupSweep(app.jobQueue);
   assert(diskJob);
   await app.jobProcessor.tick();
   await app.jobProcessor.stop();
