@@ -518,6 +518,7 @@ export class NeoService {
       children: (parentId) => this.db.listChildSessions(parentId),
       close: async (id) => {
         await this.db.updateSession(id, { status: 'ended' });
+        await this.sessions.interruptInMemorySession(id);
       },
       record: async (told) => {
         if (told.length) await this.runDbOp(neoAttentionRecordTold, told);
