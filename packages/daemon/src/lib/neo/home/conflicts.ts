@@ -1,10 +1,17 @@
+import type { NeoHomeConflictSubject } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoDerivedId } from '../derived-id.ts';
 import { openHumanCard } from '../human-card.ts';
-import { homeConflictBinding, recordedHomeChoice } from './conflict-binding.ts';
+import {
+  HOME_CONFLICT_OPTIONS,
+  NEO_HOME_CONFLICT,
+  homeConflictBinding,
+  homeConflictText,
+  recordedHomeChoice,
+} from './conflict-binding.ts';
 import type { HomeSavePlan } from './save.ts';
 
-export type HomeConflict = { id: string; text: string; document: string };
+export type HomeConflict = { id: string; subject: NeoHomeConflictSubject; document: string };
 export type HomeFailure = {
   ok: false;
   reason: string;
@@ -35,10 +42,12 @@ export function reportHomeConflict<T extends { ok: boolean }>(
       questionId,
       { sessionId },
       {
-        text: conflict.text,
+        text: homeConflictText(conflict.subject),
         document: conflict.document,
+        subject: conflict.subject,
+        cause: NEO_HOME_CONFLICT,
         kind: 'choice',
-        options: ['Keep local', 'Use remote', 'Review together'],
+        options: HOME_CONFLICT_OPTIONS,
         multiple: false,
         noLabel: null,
         yesLabel: null,
@@ -75,7 +84,7 @@ export function requireHomeChoice(
       },
     };
   const bound = homeConflictBinding(question, root);
-  if (!bound || !question.document?.includes(`File: ${JSON.stringify(input.path)}\n`))
+  if (!bound || !bound.paths.includes(input.path))
     return {
       reason: {
         ok: false,

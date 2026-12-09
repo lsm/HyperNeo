@@ -767,6 +767,15 @@ export class NeoMatterRepository {
     return gatewayFor(this.db).call(neoMatterInputReads, 'matterOwner', sessionId, messageId);
   }
 
+  findMatterByOrigin(sessionId: string, originMessageId: string): Promise<NeoAsk | null> {
+    return gatewayFor(this.db).call(
+      neoMatterInputReads,
+      'findMatterByOrigin',
+      sessionId,
+      originMessageId
+    );
+  }
+
   async claimNeoInputMatter(input: NeoMatterInputClaim): Promise<string | { reason: string }> {
     const owner = await gatewayFor(this.db).call(
       neoMatterInputWrites,

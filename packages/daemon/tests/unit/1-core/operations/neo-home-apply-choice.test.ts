@@ -209,6 +209,25 @@ describe('Human-recorded conflict version saves', () => {
     expect(result.reason).toContain('question does not bind');
     expect(await state()).toEqual(before);
   });
+  test('does not bind a conflict card by its document text alone', async () => {
+    const { question } = await conflict();
+    db.getDatabase()
+      .prepare('UPDATE neo_questions SET subject_json = NULL WHERE id = ?')
+      .run(question.id);
+    await approve(question.id);
+    const before = await state();
+    const result = await call('neo.home.save', {
+      path: 'notes.md',
+      content: remoteText,
+      message: 'Apply choice',
+      conflictQuestionId: question.id,
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('question does not bind'),
+    });
+    expect(await state()).toEqual(before);
+  });
   test.each(['Keep local', 'Use remote'])(
     'refuses a historical chat answer recording the scalar %s',
     async (answer) => {

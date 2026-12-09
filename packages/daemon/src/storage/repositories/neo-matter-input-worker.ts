@@ -105,6 +105,15 @@ class NeoMatterInputs {
     return row?.matterId ?? null;
   }
 
+  findMatterByOrigin(sessionId: string, originMessageId: string) {
+    const row = this.db
+      .prepare(
+        'SELECT id FROM neo_matters WHERE session_id = ? AND origin_message_id = ? ORDER BY created_at, id LIMIT 1'
+      )
+      .get(sessionId, originMessageId) as { id: string } | null;
+    return new NeoMatterRepository(this.db).getMatter(row?.id);
+  }
+
   claimNeoInputMatter(input: NeoMatterInputClaim): string | { reason: string } {
     const store = new NeoMatterRepository(this.db);
     const owner =
@@ -155,7 +164,13 @@ export const neoMatterInputReads = defineRepositoryOp(
   'neo.matterInputs.read',
   'read',
   NeoMatterInputs,
-  ['matterOwner', 'sessionReuseFacts', 'sessionReuseQuestionState', 'latestHumanContent']
+  [
+    'matterOwner',
+    'findMatterByOrigin',
+    'sessionReuseFacts',
+    'sessionReuseQuestionState',
+    'latestHumanContent',
+  ]
 );
 export const neoMatterInputWrites = defineRepositoryOp(
   'neo.matterInputs.write',

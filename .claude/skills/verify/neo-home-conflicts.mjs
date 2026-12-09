@@ -8,9 +8,10 @@ assert.notEqual(port, '8399');
 const evidence = JSON.parse(readFileSync(`${run}/evidence/neo-home-conflicts.json`, 'utf8'));
 const document = evidence.questions[0].document;
 const base = `http://127.0.0.1:${port}`;
-const pair = JSON.parse(execFileSync('bun', [
-  '.claude/skills/verify/rpc.ts', 'device.pair.create', '{"kind":"human"}',
+const rpc = (name, input) => JSON.parse(execFileSync('bun', [
+  '.claude/skills/verify/rpc.ts', name, JSON.stringify(input),
 ], { encoding: 'utf8', env: { ...process.env, VERIFY_PORT: port, HYPERNEO_DATA_DIR: `${run}/data` } })).reply;
+const pair = rpc('device.pair.create', { kind: 'human' });
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}) });
 const results = [];
@@ -90,11 +91,27 @@ try {
   results.push({ width, bounds, diff, fullTextExact: true, markupLiteral: true, answerControlsEnabled: true });
   await page.close();
  }
+ rpc('rpc:settings.global.update', { updates: { language: 'zh-Hans' } });
+ const zh = await browser.newPage({ storageState, viewport: { width: 1280, height: 1000 }, locale: 'en-US' });
+ await zh.goto(`${base}/neo`);
+ const zhCard = zh.locator('[data-human-queue]').locator(`[data-ask-question="${evidence.questionId}"]`);
+ await zhCard.locator('p').filter({ hasText: '主目录同步冲突：' }).waitFor();
+ await zhCard.locator('pre code').waitFor();
+ const zhText = await zhCard.innerText();
+ writeFileSync(`${run}/evidence/card-zh-Hans.txt`, zhText);
+ assert(zhText.includes('"direction.md"') && zhText.includes('Other machine choice'));
+ assert(!zhText.includes('Home sync conflict'));
+ assert(await zhCard.getByRole('button', { name: /保留本地$/ }).isEnabled());
+ assert(await zhCard.getByRole('button', { name: /用远端$/ }).isEnabled());
+ await zh.screenshot({ path: `${run}/evidence/conflict-card-zh-Hans.png`, fullPage: true });
+ await zh.close();
+ rpc('rpc:settings.global.update', { updates: { language: 'en' } });
+ results.push({ language: 'zh-Hans', cardText: 'translated', options: 'translated' });
  writeFileSync(`${run}/evidence/neo-home-conflicts-web.json`, JSON.stringify(results, null, 2));
- for (const { width, diff } of results) {
+ for (const { width, diff } of results.filter((result) => result.width)) {
   assert.equal(diff.firstLine, 'diff --git a/direction.md b/direction.md');
   assert.equal(diff.filenameFits, true, `${width}px: the diff filename is clipped`);
   assert.equal(diff.overlaps, false, `${width}px: Copy code overlaps the diff header`);
  }
- console.log('PASS: actual /neo question and full-version document at desktop and phone widths.');
+ console.log('PASS: actual /neo question and full-version document at desktop and phone widths, and the card in Chinese.');
 } finally { await browser.close(); }
