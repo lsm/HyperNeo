@@ -56,6 +56,26 @@ describe('neoQuestionText', () => {
     expect(neoQuestionOption({ options: ['Ship'] }, 'Ship')).toBe('Ship');
   });
 
+  it('renders a setting card in each language whichever language it was stored in', () => {
+    const setting = (en: string, zh: string) => ({ code: 'question.setting', params: { en, zh } });
+    const en = 'Apply these settings?\n\n- Set “Merge policy” to “Human approval”.';
+    const zh = '应用这些设置？\n\n- 把「合并规则」设为「人工批准」。';
+    const card = {
+      text: zh,
+      textCodes: [setting(en, zh)],
+      options: ['应用这些设置', '保留当前设置'],
+      optionCodes: [
+        setting('Apply these settings', '应用这些设置'),
+        setting('Keep current settings', '保留当前设置'),
+      ],
+    };
+    expect(neoQuestionText(card)).toBe(en);
+    expect(neoQuestionOption(card, '保留当前设置')).toBe('Keep current settings');
+    locale.value = 'zh-Hans';
+    expect(neoQuestionText(card)).toBe(zh);
+    expect(neoQuestionOption(card, '应用这些设置')).toBe('应用这些设置');
+  });
+
   it('keeps questions Neo wrote itself verbatim', () => {
     locale.value = 'zh-Hans';
     expect(neoQuestionText({ text: 'Which repo should I use?' })).toBe('Which repo should I use?');
