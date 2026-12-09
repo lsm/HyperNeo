@@ -37356,6 +37356,31 @@
                         "null"
                       ]
                     },
+                    "optionCodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "optionDetails": {
                       "additionalProperties": {
                         "type": "string"
@@ -37501,6 +37526,31 @@
                     },
                     "text": {
                       "type": "string"
+                    },
+                    "textCodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "todoId": {
                       "type": [
@@ -43066,6 +43116,31 @@
                           "null"
                         ]
                       },
+                      "optionCodes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "params"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "optionDetails": {
                         "additionalProperties": {
                           "type": "string"
@@ -43211,6 +43286,31 @@
                       },
                       "text": {
                         "type": "string"
+                      },
+                      "textCodes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "params"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
                       },
                       "todoId": {
                         "type": [
@@ -46444,6 +46544,31 @@
                           "null"
                         ]
                       },
+                      "optionCodes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "params"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "optionDetails": {
                         "additionalProperties": {
                           "type": "string"
@@ -46589,6 +46714,31 @@
                       },
                       "text": {
                         "type": "string"
+                      },
+                      "textCodes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "params"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
                       },
                       "todoId": {
                         "type": [
@@ -47906,6 +48056,31 @@
                           "null"
                         ]
                       },
+                      "optionCodes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "params"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "optionDetails": {
                         "additionalProperties": {
                           "type": "string"
@@ -48051,6 +48226,31 @@
                       },
                       "text": {
                         "type": "string"
+                      },
+                      "textCodes": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "code": {
+                              "type": "string"
+                            },
+                            "params": {
+                              "additionalProperties": {
+                                "type": "string"
+                              },
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "params"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
                       },
                       "todoId": {
                         "type": [
@@ -50608,6 +50808,31 @@
                         "null"
                       ]
                     },
+                    "optionCodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "optionDetails": {
                       "additionalProperties": {
                         "type": "string"
@@ -50753,6 +50978,31 @@
                     },
                     "text": {
                       "type": "string"
+                    },
+                    "textCodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
                     },
                     "todoId": {
                       "type": [
@@ -55744,10 +55994,6 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
-          "decision": {
-            "description": "Ask the human to start, resume or remove this step.",
-            "type": "boolean"
-          },
           "humanMessage": {
             "description": "Id of the human message that asked to pause or resume this step.",
             "format": "uuid",

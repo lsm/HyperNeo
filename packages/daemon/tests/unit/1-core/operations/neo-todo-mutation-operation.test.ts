@@ -368,42 +368,6 @@ describe('Writer-backed todo operation activation', () => {
     expect('todos' in result).toBe(false);
   });
 
-  test('hold opens a hold card; pausing a running todo stops its worker first', async () => {
-    expect(
-      await call('neo.todo.hold', { todoId: 'peer', reason: 'Human said wait.', decision: true })
-    ).toMatchObject({ ok: true, todo: { id: 'peer', state: 'blocked', blockedBy: 'waiting' } });
-    expect(store.todoCards(store.getTodo('peer')!)).toMatchObject([
-      {
-        state: 'open',
-        cause: 'hold',
-        text: 'Human said wait.',
-      },
-    ]);
-    expect(order).toEqual([]);
-    store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
-    stopFailure = 'stop_failed: the driver refused';
-    expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Pause it.', decision: true })
-    ).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining('stop_failed'),
-    });
-    const firstCards = () =>
-      store.todoCards(store.getTodo('first')!).filter((card) => card.todos.includes('first'));
-    expect(firstCards()).toEqual([]);
-    stopFailure = null;
-    expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Pause it.', decision: true })
-    ).toMatchObject({
-      ok: true,
-      todo: { id: 'first', state: 'blocked', blockedBy: 'waiting' },
-    });
-    expect(firstCards()).toMatchObject([
-      { state: 'open', cause: 'pause', options: ['Resume', 'Remove'] },
-    ]);
-    expect(order).toEqual(['stop', 'stop']);
-  });
-
   test('a wait stops a running worker without asking a question, and ends explicitly', async () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
     stopFailure = 'stop_failed';

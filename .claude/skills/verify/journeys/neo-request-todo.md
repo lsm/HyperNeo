@@ -57,6 +57,6 @@ exactly ten minutes on its tenth deferral, then delivered once after the delay.
 Another reply already at the cap sends one notice to Neo with the rate-limit
 reason and queues no further attempt.
 
-Pass includes `work_on_request_ask=refused`. A remote requester is
-covered by unit tests with a stubbed attached-daemon forwarder. This does not show a model turn
-or the sender session processing the reply.
+Pass includes `work_on_request_ask=refused`. Run the
+[paired inbox journey](paired-claude-inbox-reply.md#closing-a-request-from-a-paired-worker)
+to check delivery to a remote requester. These checks use synthetic inboxes.

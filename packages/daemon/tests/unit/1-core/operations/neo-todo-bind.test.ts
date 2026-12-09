@@ -1,3 +1,4 @@
+import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
@@ -280,13 +281,17 @@ describe('bind an already running worker without dispatch', () => {
       ).rejects.toThrow('wait is its own operation: use neo.todo.wait');
       expect(store.getTodo(todo.id)?.blockedBy).not.toBe('waiting');
       expect(store.getTodo(todo.id)?.blockedBy).not.toBe('held');
-      const held = await invoke('neo.todo.hold', {
-        todoId: todo.id,
-        reason: 'The human said wait.',
-        decision: true,
-      });
-      expect(held.ok).toBe(true);
-      expect(store.getTodo(todo.id)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
+      const current = store.getTodo(todo.id)!;
+      store.askQuestion(
+        'hold',
+        current.askId,
+        {
+          ...neoDaemonCardDraft(NEO_HOLD, [current]),
+          text: 'The human said wait.',
+          todoId: current.id,
+        },
+        Date.now()
+      );
       expect(store.todoCards(store.getTodo(todo.id)!)).toMatchObject([
         {
           state: 'open',
@@ -295,12 +300,6 @@ describe('bind an already running worker without dispatch', () => {
           text: 'The human said wait.',
         },
       ]);
-      expect(
-        await invoke('neo.todo.hold', { todoId: todo.id, reason: 'Again.', decision: true })
-      ).toMatchObject({
-        ok: false,
-        reason: expect.stringContaining('already_waiting'),
-      });
       expect(await invoke('neo.todo.hold', { todoId: todo.id, reason: null })).toMatchObject({
         ok: false,
       });

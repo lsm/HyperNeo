@@ -1091,14 +1091,16 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     },
     noticeReply: (ref: WorkRef, sessionId: string) => {
       const localSender = ref.adapter === 'hyperneo' ? ref.id : `${ref.adapter}:${ref.id}`;
-      const sender = ref.daemon
-        ? renderRemoteAddress({
-            kind: 'remote-session',
-            daemonId: ref.daemon,
-            sessionId: localSender,
-          })
-        : localSender;
-      return new NeoSessionMessageRepository(db()).sentTo(sender, sessionId);
+      const messages = new NeoSessionMessageRepository(db());
+      if (!ref.daemon) return messages.sentTo(localSender, sessionId);
+      const sentFrom = (daemonId: string) =>
+        messages.sentTo(
+          renderRemoteAddress({ kind: 'remote-session', daemonId, sessionId: localSender }),
+          sessionId
+        );
+      if (sentFrom(ref.daemon)) return true;
+      const alternate = remoteDaemons.alternateSessionHost(ref.daemon);
+      return alternate !== undefined && sentFrom(alternate);
     },
     isOpenTodo: (todoId: string, sessionId: string) => {
       const store = new NeoAskTodoRepository(db());

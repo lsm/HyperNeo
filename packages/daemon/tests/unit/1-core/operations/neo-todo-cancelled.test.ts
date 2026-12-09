@@ -1,3 +1,4 @@
+import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
@@ -247,12 +248,15 @@ describe('cancelled prerequisites', () => {
           { state: 'blocked', blockedBy: 'failure', blockedReason: 'Synthetic check failed.' },
           Date.now()
         );
-      if (mode === 'held')
-        await invoke('neo.todo.hold', {
-          todoId: dependent.id,
-          reason: 'Human said wait.',
-          decision: true,
-        });
+      if (mode === 'held') {
+        const held = store.getTodo(dependent.id)!;
+        store.askQuestion(
+          'hold',
+          held.askId,
+          { ...neoDaemonCardDraft(NEO_HOLD, [held]), text: 'Human said wait.', todoId: held.id },
+          Date.now()
+        );
+      }
       expect(
         await invoke('neo.todo.remove', {
           todoId: cancelled.id,

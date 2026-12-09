@@ -1,3 +1,4 @@
+import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -231,7 +232,13 @@ describe('todo automatic start', () => {
         todos: [step('X', []), { ...step('B', [0]), ...work }],
       });
       const [x, b] = opened.todos;
-      await invoke('neo.todo.hold', { todoId: b.id, reason: 'Human said wait.', decision: true });
+      const held = store.getTodo(b.id)!;
+      store.askQuestion(
+        'hold',
+        held.askId,
+        { ...neoDaemonCardDraft(NEO_HOLD, [held]), text: 'Human said wait.', todoId: held.id },
+        Date.now()
+      );
       const unrelated = reply(x.matterId);
       store.updateTodo(store.getTodo(x.id)!, { state: 'done' }, Date.now());
       store.answerQuestion(unrelated, 'The next one', 'button', Date.now());

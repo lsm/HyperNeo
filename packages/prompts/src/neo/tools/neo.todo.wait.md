@@ -7,4 +7,4 @@ Make a todo wait; a running worker stops. Supply until, reviewAt or probe; they 
 - reviewAt alone: an epoch time in milliseconds up to 30 days ahead, after which the todo resumes, for example a quota reset.
 - probe {every, ask}, alone or added to until, only when a started local Codex Desktop or Claude Desktop worker alone can observe the condition. every is 1–240 minutes; ask is a read-only check that reports only when the condition is met. Probes stop at reviewAt (by default one hour or four intervals, whichever is longer); then replan or set a new wait. On a report, check that the wait is still current before ending it.
 
-reason is what the human sees the step waiting for, so name that thing; pass reason null to stop waiting. For an unstarted step prefer after on neo.todo.edit. When the step needs the human, use neo.todo.hold with decision true or neo.question.ask.
+reason is what the human sees the step waiting for, so name that thing; pass reason null to stop waiting. For an unstarted step prefer after on neo.todo.edit. When the step needs the human, ask with neo.question.ask linked to it, or wait on a card that already asks them.
