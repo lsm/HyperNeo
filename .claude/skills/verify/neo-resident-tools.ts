@@ -12,6 +12,8 @@ import { operationsCapabilityContribution } from '../../../packages/daemon/src/l
 import { createOperationRegistry, defineOperation } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { z } from '../../../packages/daemon/node_modules/zod/index.js';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -30,7 +32,8 @@ try {
   await app.jobProcessor.stop();
   const registry = app.sessionManager.getOperationRegistry();
   const rpc = createOperationRpcHandler(registry, () => ({}));
-  const root = await rpc({ name: 'neo.open', input: {} }, { messageId: 'proof', sessionId: 'global', method: 'operation.invoke', timestamp: 'proof' });
+  const rpcContext = { messageId: 'proof', sessionId: 'global', method: 'operation.invoke', timestamp: 'proof' };
+  const root = await rpc({ name: 'neo.open', input: {} }, rpcContext);
   assert(root.sessionId);
   const server = createOperationMcpServer(registry, () => ({ role: 'neo', sessionId: root.sessionId }), undefined, 'neo');
   const client = new Client({ name: 'resident-proof', version: '1' });
@@ -72,10 +75,16 @@ try {
       input: { title: 'Resident proof', request: 'Check resident routing', sourcePlan: null },
     });
     assert.equal(opened.isError, false, JSON.stringify(opened.value));
-    assert.equal(opened.value.ok, true);
-    const matterId = (opened.value.matter as { id: string }).id;
+    const { ok, proposal } = opened.value as { ok: boolean; proposal: { questionId: string } };
+    assert.equal(ok, true);
+    assert(!('matter' in opened.value));
     assert(!('ask' in opened.value));
-    const read = await invoke('neo.matter.read', { matterId });
+    const matter = await approveStandaloneProposal(
+      new NeoAskTodoRepository(app.db.getDatabase()),
+      { ok, proposal },
+      (questionId) => rpc({ name: 'neo.question.answer', input: { questionId, answer: 'yes' } }, rpcContext)
+    );
+    const read = await invoke('neo.matter.read', { matterId: matter.id });
     assert.equal(read.value.ok, true);
     assert.equal((read.value.entry as { matter: { title: string } }).matter.title, 'Resident proof');
     const verbs = ['read', 'history', 'doneTodos', 'propose', 'outcome', 'topic', 'settle', 'search'];
