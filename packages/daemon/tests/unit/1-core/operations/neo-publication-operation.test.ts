@@ -65,6 +65,7 @@ describe('Neo publication without runtime input attribution', () => {
     runMigration496(mailbox.db);
     runMigration515(mailbox.db);
     mailbox.db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
+    mailbox.db.exec('ALTER TABLE neo_questions ADD COLUMN session_id TEXT');
     mailbox.db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
     const repo = new NeoRepository(mailbox.db);
     mailbox.db.prepare('INSERT INTO sessions(id) VALUES (?)').run(root.sessionId);

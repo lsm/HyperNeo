@@ -27291,7 +27291,6 @@
                               },
                               "required": [
                                 "sourceMessageIds",
-                                "askId",
                                 "questionId",
                                 "mutationId"
                               ],
@@ -40560,7 +40559,6 @@
             },
             "required": [
               "sourceMessageIds",
-              "askId",
               "questionId",
               "mutationId"
             ],
@@ -40921,7 +40919,6 @@
                     },
                     "required": [
                       "sourceMessageIds",
-                      "askId",
                       "questionId",
                       "mutationId"
                     ],
@@ -41578,7 +41575,6 @@
                       },
                       "required": [
                         "sourceMessageIds",
-                        "askId",
                         "questionId",
                         "mutationId"
                       ],
@@ -45255,6 +45251,43 @@
                     ],
                     "type": "string"
                   },
+                  "multiple": {
+                    "type": "boolean"
+                  },
+                  "noLabel": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "optionDetails": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "options": {
+                    "anyOf": [
+                      {
+                        "items": {
+                          "type": "string"
+                        },
+                        "type": "array"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "replacedBy": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "replyTo": {
                     "items": {
                       "format": "uuid",
@@ -45372,6 +45405,12 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "yesLabel": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -45379,6 +45418,11 @@
                   "text",
                   "kind",
                   "state",
+                  "replacedBy",
+                  "options",
+                  "multiple",
+                  "yesLabel",
+                  "noLabel",
                   "answer",
                   "answeredAt",
                   "retiredReason"
