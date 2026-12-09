@@ -73,8 +73,9 @@ checks read pending proposals as well as open matters:
 card has a `neo_matter_proposals` row and the answer is yes, the answer write
 (`answerQuestion`, one transaction) also:
 
-1. reads the facts again: the project and goal still exist, no open matter or pending proposal
-   of the session has the same title and goal or the same matter key;
+1. reads the facts again: the project and goal still exist, no open matter or other pending
+   proposal of the session has the same title and goal or the same matter key. The card being
+   answered is left out of that set;
 2. calls one pure decision, `planNeoProposalYes(facts, draft)`, which returns the matter to
    open or a refusal;
 3. on a refusal, rolls back: the card stays open, the answer returns
@@ -114,6 +115,10 @@ the new card and row are written and the old card is retired with `replaced_by` 
 card (`retireQuestion` as today). An answered card, a card of another session or any other
 kind of card is refused as today.
 
+Inside that transaction the duplicate checks above leave out the card being replaced, so a
+changed proposal may keep its title and key; any other open matter or pending proposal with
+the same title or key still returns or refuses as above.
+
 ## 2. Neo's own question stands alone
 
 In the `neo.question.ask` pipeline, when `resolveNeoInputMatter` would open a matter
@@ -148,12 +153,15 @@ Each is off fresh `dev`, runs `bun run system-map impact --diff` and is usable w
 
 1. **Build:** migration for `neo_matter_proposals` and `neo_questions.input_message_id`;
    repository reads and writes; `planNeoProposalYes` with table tests (missing project, missing
-   goal, same title, same key, clean draft). Nothing calls it yet.
+   goal, another proposal or open matter with the same title or key, a clean yes where the
+   only match is the card itself). Nothing calls it yet.
    Estimate: 5 files, 140 lines, 160 test lines.
 2. **Wire proposals:** the propose pipeline opens the standalone card and row, `replaces`,
    the yes and no in `answerQuestion`, `isHumanWorkDecision`, the answered note, the result
    union and the `neo.matter.propose` prompt. Tests: yes opens exactly one matter, a stale yes
-   rolls back, no writes nothing, a chat reply is refused, a retry returns the same card.
+   rolls back, no writes nothing, a chat reply is refused, a retry returns the same card, a
+   changed proposal with the same title and key replaces its card, and a competing proposal
+   still refuses.
    Estimate: 7 files, 190 lines, 260 test lines.
 3. **Wire Neo's standalone question:** the standalone branch in `neo.question.ask`, the
    served-message column write, the `card_reply` text and the prompt. Tests: an unbound input
