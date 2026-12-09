@@ -48,7 +48,10 @@ export function decidePlanBreakdown(ready: NeoPlanReadiness | null, jobs: readon
   return {
     remove,
     add: remove.length === jobs.length ? revision : null,
-    restart: jobs.filter((job) => revision && !remove.includes(job) && job.state === 'blocked'),
+    restart: jobs.filter(
+      (job) =>
+        revision && !remove.includes(job) && job.state === 'blocked' && job.blockedBy === 'failure'
+    ),
   };
 }
 export type PlanBreakdownDecision = ReturnType<typeof decidePlanBreakdown>;
