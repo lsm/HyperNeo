@@ -20,6 +20,8 @@ Approval recovery runs on the worker's owning daemon. Its link-change event
 refreshes cards connected to that daemon. A card on another daemon can keep the
 approval reason until a reconnect or another Follow reads the current owner
 state.
+If replay hits a temporary blocker, the owner can use the existing linked
+retry while a paired daemon's link hold is active.
 
 Keep `observed.json` and a zero wrapper exit code. This journey exercises the
 source reader and retry scheduler through the real daemon operation router with

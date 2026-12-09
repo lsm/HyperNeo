@@ -34,6 +34,9 @@ blocked report and the helper receives no request while waiting. Return the
 helper to idle and expect one native enable request and `work.status` to show
 `on` without another Follow. A second queued worker is archived during the
 wait. Its link refresh reports the archive reason once replay finishes.
+A linked worker starts an outside turn during the approval. Replay reports
+that reason with state `connecting`. Restore Desktop ownership and expect the
+normal linked retry to turn Remote Control on without another Follow.
 
 Hold a native read after the helper starts replaying a queued request. Stop the
 isolated daemon while the read is pending. Expect shutdown to finish within

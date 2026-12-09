@@ -10,6 +10,7 @@ import type { NeoPack } from '../../neo/pack-contract.ts';
 import type { WorkAdapter, WorkRef } from '../../drivers/types.ts';
 import type { DaemonAdapterHost } from '../../extensions/contract.ts';
 import type { Session, Space } from '@hyperneo/shared';
+import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
 import type { AgentSession } from '../../agent/agent-session.ts';
 import type { OperationCallerRole } from '../../operations/registry.ts';
 
@@ -33,7 +34,7 @@ export interface FamilyOperationContext {
   readonly startupTasks?: Promise<void>[];
   readonly defaultNeoSession?: () => string | undefined;
   readonly neoChanged?: () => void;
-  readonly neoSessionLinkChanged?: (ref: WorkRef) => void;
+  readonly neoSessionLinkChanged?: (ref: WorkRef, state: RemoteControlState) => void;
   readonly ensureNeo?: () => Promise<string>;
   readonly neoPacks: () => readonly NeoPack[];
   readonly extensionAdapters?: (host: DaemonAdapterHost) => readonly WorkAdapter[];

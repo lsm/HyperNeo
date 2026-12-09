@@ -5,7 +5,10 @@ import { workerIdentity, workerEngine } from '@hyperneo/shared/types/worker-iden
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { FindWorkResultSchema } from '../drivers/find-operation.ts';
-import { RemoteControlWorkValueSchema } from '../drivers/remote-control-state.ts';
+import {
+  isRetryableRemoteControlFailure,
+  RemoteControlWorkValueSchema,
+} from '../drivers/remote-control-state.ts';
 import { WorkSummarySchema, type WorkRef } from '../drivers/types.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import { neoSafeSessionLink } from '../../storage/repositories/neo-todo-session-repository.ts';
@@ -121,7 +124,11 @@ async function checkedRemoteControl(
   const refused = Refused.safeParse(outcome.value).data;
   if (refused?.reason === 'unreachable')
     return withheld('Could not reach the daemon that owns this session.', ref);
-  if (refused) return withheld(refused.detail, refused.reason === 'busy' ? ref : undefined);
+  if (refused)
+    return withheld(
+      refused.detail,
+      isRetryableRemoteControlFailure(refused.reason) ? ref : undefined
+    );
   const ensured = Checked.safeParse(outcome.value).data?.value;
   if (!ensured || !('state' in ensured))
     return { remoteControl: 'connecting' as const, link: null };

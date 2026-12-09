@@ -38,7 +38,10 @@ import type {
   WorkDelivery,
   WorkSummary,
 } from './types.ts';
-import type { RemoteControlWorkValue } from './remote-control-state.ts';
+import {
+  isRetryableRemoteControlFailure,
+  type RemoteControlWorkValue,
+} from './remote-control-state.ts';
 import {
   awaitClaudeRemoteControlSwitch,
   probeClaudeRemoteControl,
@@ -1162,8 +1165,11 @@ export function withCheckedClaudeRemoteControl(
     const value = await runClaudeRemoteControlEnsure(target, deps, cache, context);
     signal.throwIfAborted();
     if ('ok' in value) {
-      states.delete(target.sessionId);
       const { [approvalPending]: waiting, ...failure } = value;
+      states.set(target.sessionId, {
+        state: isRetryableRemoteControlFailure(failure.reason) ? 'connecting' : 'refused',
+        detail: failure.detail,
+      });
       if (waiting) pending.set(target.sessionId, { target, context });
       else {
         pending.delete(target.sessionId);
@@ -1196,15 +1202,16 @@ export function withCheckedClaudeRemoteControl(
           if (signal.aborted) return;
           if (result.ok) recordFollowed(deps, id);
           else if (pending.has(id)) continue;
-          else states.set(id, { state: 'refused', detail: result.detail });
-          deps.remoteControlChanged?.(id);
         } catch (error) {
           if (signal.aborted) return;
           log.warn(`Could not resume Remote Control for ${id}`, error);
-          const detail = error instanceof Error ? error.message : String(error);
-          states.set(id, { state: 'refused', detail });
-          deps.remoteControlChanged?.(id);
+          states.set(id, {
+            state: 'connecting',
+            detail: 'Could not check Remote Control for this session.',
+          });
         }
+        const state = states.get(id)?.state;
+        if (state) deps.remoteControlChanged?.(id, state);
       }
     })()
       .catch((error) => {
