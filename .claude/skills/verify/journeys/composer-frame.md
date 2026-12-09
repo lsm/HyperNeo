@@ -82,7 +82,8 @@ For transcription progress, run `composer-transcribing.sh 19346` through the sam
 wrapper on a designated test host. The ASR fixture takes an optional fourth
 argument in milliseconds; this journey delays final output by four seconds.
 Both themes and widths must show a separate Transcribing status, remove the
-recording panel and make the mic available while the reply is pending. Retain eight screenshots and transcribing.json. The shared default
+recording panel and lock the mic behind a disabled Transcribing button
+while the reply is pending. Retain eight screenshots and transcribing.json. The shared default
 ASR has no delay; a preview can use five seconds without changing app timing.
 The browser waits for the recording timer to advance before stopping, so the
 fixture captures enough samples to reach transcription.

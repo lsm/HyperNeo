@@ -37,10 +37,11 @@ try {
     const status = page.getByTestId('voice-transcribing');
     await status.waitFor();
     assert.equal(await bars.count(), 0);
-    assert(await page.getByRole('button', { name: 'Start voice input', exact: true }).isEnabled());
+    assert.equal(await page.getByRole('button', { name: 'Start voice input', exact: true }).count(), 0);
+    assert(await page.getByRole('button', { name: 'Transcribing', exact: true }).isDisabled());
     await page.screenshot({ path: `${run}/evidence/classic-${theme}-${width}.png` });
     await status.waitFor({ state: 'hidden' });
-    receipts.push({ surface: 'classic', theme, width, redBars: true, filledCancel: true, micAvailable: true, waveformHidden: true });
+    receipts.push({ surface: 'classic', theme, width, redBars: true, filledCancel: true, micLocked: true, waveformHidden: true });
     await context.close();
   }
   assert(rpc('rpc:settings.global.update', { updates: { language: 'zh-Hans' } }).success);

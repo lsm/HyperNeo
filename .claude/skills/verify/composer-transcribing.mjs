@@ -34,17 +34,17 @@ try {
       await label.waitFor();
       assert.equal(await label.innerText(), 'Transcribing…');
       assert.equal(await form.getByTestId('voice-recording-panel').count(), 0);
-      const mic = form.getByRole('button', { name: 'Start voice input', exact: true });
-      assert(await mic.isEnabled());
+      assert.equal(await form.getByRole('button', { name: 'Start voice input', exact: true }).count(), 0);
+      assert(await form.getByRole('button', { name: 'Transcribing', exact: true }).isDisabled());
       assert(await form.getByRole('button', { name: 'Cancel transcription', exact: true }).isEnabled());
       await page.screenshot({ path: `${run}/evidence/${theme}-${width}-${intent}-transcribing.png` });
-      receipts.push({ theme, width, intent, micAvailable: true, waveformHidden: true });
+      receipts.push({ theme, width, intent, micLocked: true, waveformHidden: true });
       await label.waitFor({ state: 'hidden' });
       if (intent === 'draft') assert((await input.inputValue()).includes('Preview transcript.'));
     }
     await context.close();
   }
-  console.log(`PASS: ${receipts.length} transcription states; separate progress and available microphone`);
+  console.log(`PASS: ${receipts.length} transcription states; separate progress and locked microphone`);
 } catch (error) {
   if (currentPage && !currentPage.isClosed()) {
     await currentPage.screenshot({ path: `${run}/evidence/failure.png` });
