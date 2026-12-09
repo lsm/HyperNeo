@@ -38,7 +38,10 @@ Never run `bun test` from the repo root. Pre-commit checks lint, format, types a
 ## Every change
 
 - Preserve idioms; make surgical changes, no unrelated cleanup.
+- Fix the root cause. Find the first wrong decision and change it there; do not add a guard where the symptom shows. Removing a mechanism beats adding one.
 - Use ONE direct superpipe pipeline per daemon/web business path, named for its operation. Mix decisions, transforms and effects ([ADR 0004](docs/adr/0004-superpipe-pipelines.md)).
+- One path per outcome. Each pipeline does one thing, and no second path, pipeline or special case does the same thing. Pipelines may share pure functions.
+- Replace, never run side by side. When a new mechanism replaces an old one, the old one stops deciding when the new one is wired, and is then deleted. Never keep both deciding with special cases to keep them in step.
 - Record each fact once. Derive from the tables that already hold it instead of adding columns or tables that duplicate it.
 - Keep authorization and autonomy checks in handlers and admission gates, never prompts.
 - `bun run check` must pass. It runs format, lint, types, knip and the repo guards; each guard names what to fix.
