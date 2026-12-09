@@ -31,7 +31,7 @@ const briefs: string[] = [];
 const completionResults: string[] = [];
 const modelRequests: { model: string; nightly: boolean; tools: string[] }[] = [];
 const model = 'claude-haiku-4-5-20251001';
-let mode: 'file' | 'hold' = 'file';
+let mode: 'file' | 'hold' | 'skip' = 'file';
 let release: (() => void) | undefined;
 const mock = Bun.serve({
   hostname: '127.0.0.1',
@@ -416,8 +416,25 @@ try {
   checks.push(
     'Daemon restart retired the interrupted child, retried the same brief and published once'
   );
+  mode = 'skip';
+  const cappedDay = first + 4 * day;
+  const beforeCap = briefs.length;
+  for (const [index, at] of [cappedDay, cappedDay + quarter].entries()) {
+    await tick(at);
+    await waitFor('Unfiled review did not get a native turn', () => briefs.length > beforeCap + index);
+    await waitFor('Unfiled review did not retire', () => !activeChild());
+  }
+  await tick(cappedDay + 2 * quarter, 'skipped_not_due');
+  await tick(cappedDay + 3 * quarter, 'skipped_not_due');
+  assert.equal(briefs.length, beforeCap + 2);
+  assert.equal((await reader()).length, 4);
+  mode = 'file';
+  await tick(cappedDay + day);
+  await settled('2031-12-08');
+  assert.equal((await reader()).length, 5);
+  checks.push('Two unfiled turns stop retries until the next review window');
   console.log(
-    `PASS ${checks.length} scheduler scenarios, four daily reports and four full Markdown files.`
+    `PASS ${checks.length} scheduler scenarios, five daily reports and five full Markdown files.`
   );
 } finally {
   release?.();
