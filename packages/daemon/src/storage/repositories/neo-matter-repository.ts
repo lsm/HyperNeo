@@ -214,7 +214,7 @@ const TODO_SELECT = `SELECT id, matter_id AS askId, position, title, done_when A
   plan, delivery_scope AS deliveryScope, plan_check_json AS planCheckJson,
   breakdown_json AS breakdownJson FROM neo_todos`;
 
-type BreakdownIdentity = { provider?: string; model?: string; effort?: string };
+type BreakdownIdentity = { provider: string; model: string; effort: string };
 type ReportedPlanSteps = readonly (Pick<
   NeoTodoDraft,
   'title' | 'instruction' | 'doneWhen' | 'check' | 'named' | 'dependsOn'

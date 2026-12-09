@@ -45,7 +45,7 @@ export async function planBreakdownLine(
   const line = (
     await rankAvailableLines('plan-breakdown', getAvailableModels(), packs, null, projectId)
   ).ranked[0]?.line;
-  return line ? { provider: line.provider, model: line.model, effort: line.effort } : {};
+  return line?.effort ? { provider: line.provider, model: line.model, effort: line.effort } : null;
 }
 
 type CheckFacts = PlanFacts & { subject: NeoPlanSubject };

@@ -2919,6 +2919,49 @@ describe('neo plan breakdown', () => {
       h.db.close();
     }
   });
+  test('with no available line the daemon queues no drafting todo and queues it once a line returns', async () => {
+    const h = setup();
+    setModelsCache(new Map([['global', []]]));
+    try {
+      h.packs[0].todos!.plan = {
+        ready: async () => ({ ready: true, revision: 'design-head' }),
+        consentNeeded: () => false,
+        breakdownBrief: () => 'Read the design.',
+      };
+      const plan = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+      h.db.prepare('UPDATE neo_todos SET plan = 1 WHERE id = ?').run(plan.id);
+      await h.runner.refresh(() => {});
+      const job = breakdownId(plan.id, 'design-head');
+      expect(h.store.getTodo(job)).toBeFalsy();
+      expect(h.calls.some(({ name }) => name === 'work.start')).toBe(false);
+      setModelsCache(
+        new Map([
+          [
+            'global',
+            [
+              {
+                id: 'claude-sonnet-4-5',
+                name: 'Sonnet',
+                alias: 'sonnet',
+                family: 'sonnet',
+                provider: 'anthropic',
+                contextWindow: 200000,
+                description: '',
+                releaseDate: '2026-01-01',
+                available: true,
+                effortLevels: ['medium'],
+              },
+            ],
+          ],
+        ])
+      );
+      await h.runner.refresh(() => {});
+      expect(h.store.getTodo(job)?.title).toBe('Draft implementation steps');
+    } finally {
+      clearModelsCache();
+      h.db.close();
+    }
+  });
 });
 
 describe('neo todo runner follow-ups', () => {

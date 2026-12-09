@@ -1406,13 +1406,15 @@ export class NeoService {
           drafts.push(admitted.value);
           peers.push({ ...admitted.value, state: 'todo' });
         }
+        const line = await planBreakdownLine(packs, ask.projectId);
+        if (!line) return reject('breakdown_model_unavailable');
         const stored = await this.todos.write(
           'recordBreakdown',
           job.id,
           plan.updatedAt,
           ref,
           drafts,
-          await planBreakdownLine(packs, ask.projectId),
+          line,
           Date.now()
         );
         if (!stored) return reject('breakdown_changed_or_steps_exist');
