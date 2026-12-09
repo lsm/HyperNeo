@@ -1140,8 +1140,10 @@ export function withCheckedClaudeRemoteControl(
   adapter: WorkAdapter,
   deps: ClaudeDesktopAdapterDeps,
   wake: typeof runClaudeDesktopWake = runClaudeDesktopWake,
-  cleanup?: (() => Promise<void>)[]
+  cleanup?: (() => Promise<void>)[],
+  shutdown = new AbortController()
 ): WorkAdapter {
+  const { signal } = shutdown;
   const states = new Map<string, { state: RemoteControlState; detail?: string }>();
   const pending = new Map<
     string,
@@ -1156,7 +1158,9 @@ export function withCheckedClaudeRemoteControl(
     cache: ClaudeRecordCache,
     context?: WorkCallContext
   ): Promise<Result<RemoteControlWorkValue>> => {
+    signal.throwIfAborted();
     const value = await runClaudeRemoteControlEnsure(target, deps, cache, context);
+    signal.throwIfAborted();
     if ('ok' in value) {
       states.delete(target.sessionId);
       const { [approvalPending]: waiting, ...failure } = value;
@@ -1173,26 +1177,29 @@ export function withCheckedClaudeRemoteControl(
   };
   let recovery: Promise<void> | undefined;
   const timer = setInterval(() => {
-    if (!pending.size || recovery) return;
+    if (signal.aborted || !pending.size || recovery) return;
     const waiting = waitingHelpers.get(deps);
     recovery = (async () => {
       const live = await probeLiveClaudeSessions({
         liveSessions: deps.liveSessionsListed ?? deps.liveSessions,
       });
-      if ('reason' in live) return;
+      if (signal.aborted || 'reason' in live) return;
       const helper = live.value.find((entry) => entry.sessionId === waiting);
       if (helper && helper.status !== 'idle') return;
       if (waitingHelpers.get(deps) !== waiting) return;
       waitingHelpers.delete(deps);
       for (const [id, { target, context }] of Array.from(pending)) {
+        if (signal.aborted) return;
         if (!pending.delete(id)) continue;
         try {
           const result = await request(target, deps, new Map(), context);
+          if (signal.aborted) return;
           if (result.ok) recordFollowed(deps, id);
           else if (pending.has(id)) continue;
           else states.set(id, { state: 'refused', detail: result.detail });
           deps.remoteControlChanged?.(id);
         } catch (error) {
+          if (signal.aborted) return;
           log.warn(`Could not resume Remote Control for ${id}`, error);
           const detail = error instanceof Error ? error.message : String(error);
           states.set(id, { state: 'refused', detail });
@@ -1200,16 +1207,18 @@ export function withCheckedClaudeRemoteControl(
         }
       }
     })()
-      .catch((error) => log.warn('Could not resume pending Remote Control requests', error))
+      .catch((error) => {
+        if (!signal.aborted) log.warn('Could not resume pending Remote Control requests', error);
+      })
       .finally(() => {
         recovery = undefined;
       });
   }, 2_000);
   timer.unref();
   cleanup?.push(async () => {
+    shutdown.abort();
     clearInterval(timer);
     pending.clear();
-    await recovery;
   });
   const project = <T extends WorkSummary>(value: T): T => ({
     ...value,
