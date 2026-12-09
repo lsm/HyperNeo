@@ -83,7 +83,7 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
   breakdown_changed_or_steps_exist:
     'The job or plan changed while the draft was being recorded, or the plan already has steps. Read the current matter before submitting again.',
   breakdown_model_unavailable:
-    'No usable model is available to start the drafted steps. Submit the steps again once a model is available.',
+    'No usable model is available to start the breakdown or its drafted steps. Try again once a model is available.',
   breakdown_design_not_ready:
     'This breakdown can start once the design is ready at the job’s recorded revision. Wait for the scheduler to recheck it.',
   design_pr_unobserved:
