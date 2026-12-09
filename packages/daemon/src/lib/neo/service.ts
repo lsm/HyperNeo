@@ -28,6 +28,7 @@ import {
   neoMatterTodosVersion,
 } from '../../storage/repositories/neo-matter-settlement.ts';
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
+import { neoAnswerDeliveryReads } from '../../storage/repositories/neo-refresh-reads.ts';
 import { applyWorkerCardAction } from './worker-card-action.ts';
 import { wakeFailedHyperneoSession } from './query-failure.ts';
 import type { UUID } from 'node:crypto';
@@ -2047,7 +2048,8 @@ export class NeoService {
           prepareWorkerAction(action, id, () =>
             this.workerActionScope(todoId, sourceSession?.daemon ? undefined : sourceSession?.id)
           )
-        )
+        ),
+      (id) => this.runDbOp(neoAnswerDeliveryReads, { questionId: id })
     )(questionId).catch(warn);
     if (questionId) await this.todoRunner.advance().catch(warn);
     if (questionId)

@@ -21,10 +21,11 @@ import { readNeoMessageStatuses, type NeoMessageStatusPresenter } from './messag
 import { WorkerIdentitySchema, WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { createNeoRuleQuestions } from './rule-questions.ts';
 import { createPackPreferenceQuestions } from './preference-questions.ts';
+import { NeoConversationWakeSchema } from '../../storage/repositories/neo-conversation-wake-repository.ts';
 import {
-  NeoConversationWakeRepository,
-  NeoConversationWakeSchema,
-} from '../../storage/repositories/neo-conversation-wake-repository.ts';
+  neoProjectAliasReads,
+  neoWakeReads,
+} from '../../storage/repositories/neo-refresh-reads.ts';
 import { NeoWorkingSessionSchema, readNeoWorking } from './working.ts';
 import { hostname } from 'node:os';
 import { isNeoPlumbingFolder, neoProjectFolders } from './project-mirror.ts';
@@ -767,6 +768,10 @@ export function createNeoOperations(
     }
     const all = service.repo.listProjects();
     const projects = all.filter((item) => !scope || item.id === scope);
+    const aliasesById = await service.runDbOp(neoProjectAliasReads, {
+      projects: all,
+      ids: projects.map((item) => item.id),
+    });
     const repositories = service.repo.repositories();
     const groups = await Promise.all(
       latestNeoSessionNoticeGroups(service.sessionNoticeGroups).map(async (group) => {
@@ -791,7 +796,7 @@ export function createNeoOperations(
           }
         : {}),
       projects: projects.map((item) => {
-        const aliases = service.repo.workspaceAliases(item.id, all);
+        const aliases = aliasesById[item.id] ?? [];
         const folders = neoProjectFolders(aliases);
         return {
           ...item,
@@ -805,10 +810,10 @@ export function createNeoOperations(
       sessionNoticeGroups: groups,
       ...(caller.source === 'rpc'
         ? {
-            wakes: new NeoConversationWakeRepository(service.db.getDatabase()).latest(
-              conversationId ?? '',
-              NEO_SESSION_MESSAGES_SHOWN
-            ),
+            wakes: await service.runDbOp(neoWakeReads, {
+              conversationId: conversationId ?? '',
+              limit: NEO_SESSION_MESSAGES_SHOWN,
+            }),
           }
         : {}),
       mutedSessions: service.db.getGlobalSettings?.().neo?.mutedSessions ?? [],

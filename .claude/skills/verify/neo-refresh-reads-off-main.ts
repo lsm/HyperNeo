@@ -58,6 +58,9 @@ try {
     'proof-project',
     'repo:synthetic/proof'
   );
+  repo.saveProject({ id: 'proof-child', title: 'Child', summary: 'Child', context: '' }, 0);
+  assert.deepEqual(repo.moveProject('proof-child', 'proof-project', 1), { ok: true });
+  db.exec("UPDATE neo_concerns SET epic_url = 'https://github.com/synthetic/proof/issues/' || rowid");
 
   const waitCell = new Int32Array(new SharedArrayBuffer(4));
   const prepare = db.prepare.bind(db);
@@ -102,14 +105,18 @@ try {
     });
     evidence.snapshotLagMs = stop();
     const value = snapshot.value ?? snapshot;
-    evidence.snapshotProject = value.projects?.find((item: { id: string }) => item.id === 'proof-project');
+    evidence.snapshotAliases = Object.fromEntries(
+      value.projects.map((item: { id: string; workspaceAliases?: string[] }) => [item.id, item.workspaceAliases])
+    );
     evidence.snapshotWakes = value.wakes;
   } finally {
     db.prepare = prepare;
   }
   evidence.mainReads = mainReads;
   assert.deepEqual(evidence.snapshotWakes, [], 'the snapshot still lists wake history');
-  assert(evidence.snapshotProject, 'the snapshot still lists the project');
+  const aliases = evidence.snapshotAliases as Record<string, string[]>;
+  assert(aliases['proof-project']?.includes('repo:synthetic/proof'), 'the snapshot lists the project aliases');
+  assert.deepEqual(aliases['proof-child'], aliases['proof-project'], 'a child project inherits its parent aliases');
   assert.deepEqual(mainReads, { answers: 0, aliases: 0, wakes: 0 }, 'refresh and snapshot reads must stay off the event loop');
   assert((evidence.refreshLagMs as number) < 1000, 'driver refresh must keep the event loop responsive');
   assert((evidence.snapshotLagMs as number) < 1000, 'neo.snapshot must keep the event loop responsive');

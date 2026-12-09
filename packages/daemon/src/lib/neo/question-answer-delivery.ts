@@ -3,6 +3,10 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
+import {
+  readAnswerDelivery,
+  type AnswerDeliveryReads,
+} from '../../storage/repositories/neo-refresh-reads.ts';
 import { WorkDeliverySchema } from '../drivers/types.ts';
 import { driverWorkCaller } from './driver-work.ts';
 import { WorkStatusResultSchema } from '../drivers/work-operations.ts';
@@ -63,13 +67,34 @@ export function planNeoArchiveCardActions(card: NeoQuestion) {
     : [];
 }
 
+const unappliedDaemonCards = (cards: AnswerDeliveryReads['cards']) =>
+  cards.flatMap((card) =>
+    card?.state === 'answered' &&
+    !card.actionsAppliedAt &&
+    (NEO_DAEMON_CAUSES.includes(card.cause ?? '') || card.archive)
+      ? [card.id]
+      : []
+  );
+
+const routeStep = (card: NeoQuestion | null, questionId?: string) =>
+  card?.action
+    ? questionId
+      ? ('skip' as const)
+      : ('worker' as const)
+    : !card || !neoDaemonCardChoice(card)
+      ? ('deliver' as const)
+      : ('card-action' as const);
+
 export function createNeoQuestionAnswerDelivery(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   invoke: NeoTodoRunnerDeps['invoke'],
   tell: NeoService['deliverForward'],
   warn: (error: unknown) => void,
-  applyWorkerAction?: (card: NeoQuestion) => Promise<void>
+  applyWorkerAction?: (card: NeoQuestion) => Promise<void>,
+  read: (questionId?: string) => AnswerDeliveryReads | Promise<AnswerDeliveryReads> = (
+    questionId
+  ) => readAnswerDelivery(store, questionId)
 ) {
   const scope = (route: Route) => {
     const todo = store.getTodo(route.todoId);
@@ -294,23 +319,9 @@ export function createNeoQuestionAnswerDelivery(
     return pending;
   };
   return async (questionId?: string) => {
-    const cards = questionId
-      ? [store.getQuestion(questionId)]
-      : [
-          ...store.listCheckable().flatMap((todo) => store.todoCards(todo)),
-          ...store.unappliedArchiveCards(),
-        ];
+    const { cards, pending } = await read(questionId);
     if (questionId && cards[0]?.action) await applyWorker(cards[0]);
-    const unapplied = new Map(
-      cards.flatMap((card) =>
-        card?.state === 'answered' &&
-        !card.actionsAppliedAt &&
-        (NEO_DAEMON_CAUSES.includes(card.cause ?? '') || card.archive)
-          ? [[card.id, card] as const]
-          : []
-      )
-    );
-    for (const { id } of unapplied.values()) {
+    for (const id of new Set(unappliedDaemonCards(cards))) {
       if (applyingCards.has(id)) continue;
       applyingCards.add(id);
       try {
@@ -321,14 +332,11 @@ export function createNeoQuestionAnswerDelivery(
         applyingCards.delete(id);
       }
     }
-    for (const route of store.questionAnswers.pending(questionId)) {
-      const card = store.getQuestion(route.questionId);
-      if (card?.action) {
-        if (!questionId) await applyWorker(card);
-        continue;
-      }
-      if (!card || !neoDaemonCardChoice(card)) await deliver(route).catch(warn);
-      else if (store.getTodo(route.todoId)?.state !== 'blocked')
+    for (const { route, card } of pending) {
+      const step = routeStep(card, questionId);
+      if (step === 'worker') await applyWorker(card!);
+      else if (step === 'deliver') await deliver(route).catch(warn);
+      else if (step === 'card-action' && store.getTodo(route.todoId)?.state !== 'blocked')
         store.questionAnswers.accept(route.id, 'card-action', Date.now());
     }
   };
