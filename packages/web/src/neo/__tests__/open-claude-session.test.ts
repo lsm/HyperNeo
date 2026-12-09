@@ -38,9 +38,14 @@ describe('openCheckedClaudeSession', () => {
     [{ ...source, link: null }, 'on'],
     [{ ...source, adapter: 'codex-desktop' }, 'unavailable'],
     [{ ok: false }, 'unavailable'],
+    [{ ok: false, detail: 'Claude Desktop is waiting for archive approval.' }, 'unavailable'],
   ] as const)('closes the unused tab for %j', async (followed, state) => {
     const { tab } = reserveTab();
-    expect(await openCheckedClaudeSession(async () => followed)).toEqual({ state, opened: false });
+    expect(await openCheckedClaudeSession(async () => followed)).toEqual({
+      state,
+      opened: false,
+      ...('detail' in followed && { detail: followed.detail }),
+    });
     expect(tab.location.replace).not.toHaveBeenCalled();
     expect(tab.close).toHaveBeenCalledOnce();
   });

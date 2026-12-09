@@ -120,6 +120,7 @@ if (process.argv.includes('--bg')) {
   log({ kind: 'background', args: process.argv.slice(2) });
   process.stdout.write(`backgrounded · ${id.slice(0, 8)} · ${flag('-n')}\n`);
 } else if (process.argv.includes('agents')) {
+  if (fault() === 'count-approval-probes') log({ kind: 'agents-probe' });
   process.stdout.write(
     JSON.stringify(
       sessions
@@ -238,6 +239,10 @@ if (process.argv.includes('--bg')) {
     const target = sessions.find((s) => s.id === id)!;
     const record = JSON.parse(readFileSync(recordPath(target), 'utf8'));
     if (text.startsWith('Call only the native Desktop tool mcp__ccd_session_mgmt__get_session')) {
+      if (fault() === `hold-rc-read:${id}`) {
+        log({ kind: 'rc-read-held', target: id });
+        process.exit(0);
+      }
       const remoteControlActive = target.remoteActive ?? record.remoteControlUserEnabled === true;
       nativeToolResult(helper, 'get_session', target, { remoteControlActive });
       log({ kind: 'rc-read', target: id, remoteControlActive });

@@ -34,7 +34,7 @@ finish before activation. A source read shows the last state without a bridge UR
 Each Desktop Open click calls `neo.session.follow`, which checks the worker on
 its owner daemon. A browser reserves one blank tab and opens the returned URL
 in it when the check confirms `on`. Other states close the tab. The button
-shows `connecting` until a recheck can confirm the result. An isolated run checks
+shows the reason when an activation attempt fails. An isolated run checks
 both operations are registered and that missing sessions are refused without
 any helper request:
 
@@ -58,7 +58,7 @@ archive refusal leaves Remote Control on without an off request.
 does not run. Desktop runs at most `max(6, floor(RAM / 3 GiB))` sessions and
 only pauses idle ones without Remote Control. When every slot is held, the
 plan archives a released HyperNeo worker if one is eligible. Otherwise the
-request returns `connecting` and existing links stay on.
+request reports why no slot is free and existing links stay on.
 Sessions the human named, opened or started
 are never picked. Read-only plan against this Mac (DB opened read-only; the
 optional third argument lowers the cap to see the refusal):
@@ -77,5 +77,6 @@ free slot` in `tests/unit/1-core/drivers/claude-remote-control.test.ts`.
 `claude-remote-control-ensure` checks the receipt-bound native read, asks the
 helper to enable Remote Control once if off, and checks again after five and
 twenty seconds if necessary. It returns the current bridge URL only with a
-confirmed `on` result. Linked sessions that stay `connecting` retry after one,
-two, five and ten minutes, then every ten minutes while still linked.
+confirmed `on` result. Linked sessions blocked by capacity or a turn outside
+Desktop retry while still linked. Requests blocked by the helper's approval
+resume automatically when the helper returns to idle.

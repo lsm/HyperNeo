@@ -11,3 +11,7 @@ export const RemoteControlWorkValueSchema = z.union([
 ]);
 
 export type RemoteControlWorkValue = z.infer<typeof RemoteControlWorkValueSchema>;
+
+export function isRetryableRemoteControlFailure(reason: string): boolean {
+  return reason === 'busy' || reason === 'unreachable';
+}

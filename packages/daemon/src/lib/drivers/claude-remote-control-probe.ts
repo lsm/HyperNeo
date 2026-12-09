@@ -10,7 +10,7 @@ import {
   claudeReceiptTurn,
   sendClaudeMessage,
 } from './claude-desktop-adapter.ts';
-import type { Result, WorkCallContext, WorkDelivery } from './types.ts';
+import type { Rejected, Result, WorkCallContext, WorkDelivery } from './types.ts';
 
 const GET_SESSION = 'mcp__ccd_session_mgmt__get_session';
 const SET_REMOTE_CONTROL = 'mcp__ccd_session_mgmt__set_remote_control';
@@ -152,17 +152,24 @@ export const probeClaudeRemoteControl = (
   .pipe(sendClaudeMessage, ['helper', 'liveSessions', 'message', 'deps', 'context'], 'sent')
   .pipe(
     (sent: Result<WorkDelivery>, helper: Helper, deps: ClaudeDesktopAdapterDeps) =>
-      sent.ok && sent.value.delivered
-        ? awaitClaudeReceiptTurn(helper, sent.value.receipt, deps)
-        : [],
+      !sent.ok
+        ? sent
+        : sent.value.delivered
+          ? awaitClaudeReceiptTurn(helper, sent.value.receipt, deps)
+          : [],
     ['sent', 'helper', 'deps'],
     'rows'
   )
-  .pipe(nativeRead, ['rows', 'targetId'], 'state')
+  .pipe(
+    (rows: readonly ClaudeTranscriptEntry[] | Rejected, targetId: string) =>
+      'ok' in rows ? rows : nativeRead(rows, targetId),
+    ['rows', 'targetId'],
+    'state'
+  )
   .endAsync('state') as (
   helper: Helper,
   liveSessions: readonly ClaudeLiveSession[],
   targetId: string,
   deps: ClaudeDesktopAdapterDeps,
   context?: WorkCallContext
-) => Promise<ClaudeRemoteControlRead>;
+) => Promise<ClaudeRemoteControlRead | Rejected>;
