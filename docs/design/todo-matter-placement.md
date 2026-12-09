@@ -138,7 +138,8 @@ destination matter. No cross-matter `depends_on` is written; the request line is
 
 ### Inside the write
 
-A todo is written by `commitAdd` (`storage/repositories/neo-todo-add-write.ts`) or by the
+A todo is written by `commitAdd` (`storage/repositories/neo-matter-repository.ts`, which runs
+`neoTodoAddWrites` in `storage/repositories/neo-todo-add-write.ts`) or by the
 fallback `recordNeoTodo` (`lib/neo/todo-operations.ts`), both reached from
 `recordNeoTodoAdmission`. Each runs `planNeoTodoPlacement` again first, on facts read in its
 own write, with the original `after`, and reruns `requireAcceptedAsk` on the destination. If
