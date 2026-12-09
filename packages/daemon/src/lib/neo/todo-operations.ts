@@ -493,8 +493,13 @@ const NEO_TODO_RESUMED = 'The human resumed this step. Carry on where you stoppe
 
 export const neoTodoResumesWorker = (
   request: { hold?: string | null },
-  receipt: TodoReceipt | Rejection
-) => request.hold === null && receipt.ok && receipt.todo?.blockedReason === NEO_TODO_HOLD_RELEASED;
+  receipt: TodoReceipt | Rejection,
+  answered: (todo: NeoTodo) => boolean
+) =>
+  request.hold === null &&
+  receipt.ok &&
+  receipt.todo?.blockedReason === NEO_TODO_HOLD_RELEASED &&
+  !answered(receipt.todo);
 
 export function admitNeoTodoHold(
   input: Pick<z.infer<typeof Hold>, 'decision' | 'humanMessage' | 'reason'>,
@@ -1146,7 +1151,17 @@ export function createNeoTodoOperations(
       ) => {
         if (plan.kind === 'edit') {
           const released = await pause(plan.request, caller);
-          if (!neoTodoResumesWorker(plan.request, released) || !released.ok) return released;
+          if (
+            !released.ok ||
+            !neoTodoResumesWorker(
+              plan.request,
+              released,
+              (todo) =>
+                neoTodoCovered(todo, todos.todoCards(todo)) ||
+                todos.questionAnswers.pending().some((route) => route.todoId === todo.id)
+            )
+          )
+            return released;
           const resumed = await proceed(
             { todoId: plan.request.todoId, message: NEO_TODO_RESUMED },
             caller
