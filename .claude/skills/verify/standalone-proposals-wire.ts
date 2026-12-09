@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import type { NeoAsk, NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { recordNeoRequestTodo } from '../../../packages/daemon/src/lib/neo/request-todo.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
@@ -171,6 +172,23 @@ try {
   const final = await snapshot();
   assert.deepEqual(final.todoAsks?.map(({ ask }) => ask), beforeStale.todoAsks?.map(({ ask }) => ask));
   assert(!final.standaloneQuestions?.some((card) => card.id === staleId));
+
+  const sessionTitle = 'Update the guide';
+  const sessionMessage = crypto.randomUUID();
+  recordNeoRequestTodo(store, {
+    incident: sessionMessage, neoSession: sessionId, sender: 'synthetic-worker',
+    text: sessionTitle, messageId: sessionMessage, now: Date.now(),
+  });
+  const separate = await propose(sessionTitle, 'Update the guide with the new examples?');
+  const separateId = separate.proposal?.questionId;
+  assert(separateId, 'A session request with the same title must still get a separate proposal');
+  assert.equal((await answer(separateId, 'yes')).ok, true);
+  const sameTitle = (await snapshot()).todoAsks?.filter(({ ask }) => ask.title === sessionTitle);
+  assert.equal(sameTitle?.length, 2);
+  assert(sameTitle?.some(({ ask }) => ask.originMessageId === sessionMessage));
+  assert(sameTitle?.some(({ ask }) => ask.originMessageId === null));
+  evidence.push({ separate, sameTitle });
+  console.log('PASS: a same-title session request stayed open and the approved proposal opened separate work.');
   if (process.argv.includes('--web')) await verifyBrowser();
   evidence.push({ retry, competitor, recorded, afterReplace, yes, opened, staleYes, no, final });
   console.log('PASS: zero matters before approval; retry reused the card; a competing key and chat approval were refused.');
