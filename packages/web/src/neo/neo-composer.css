@@ -66,8 +66,17 @@
   clip-path: inset(50%);
 }
 
+.neo-composer-input.is-collapsed.is-transcribing > textarea {
+  display: none;
+}
+
+.neo-composer-input.is-collapsed.is-transcribing .neo-composer-actions {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
 .neo-composer-input.is-recording .neo-composer-tools,
-.neo-composer-input.is-focused.is-transcribing .neo-composer-tools {
+.neo-composer-input.is-transcribing .neo-composer-tools {
   display: none;
 }
 
