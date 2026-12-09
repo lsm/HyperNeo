@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNeoHomeOperations } from '../../../../src/lib/neo/home/operations.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import { NeoHomeRepository } from '../../../../src/lib/neo/packs/coding/home/repository.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
@@ -225,6 +226,26 @@ describe('Home sync conflict questions', () => {
     expect(question.document).toContain(localHead);
     expect(question.document).toContain(remoteHead);
     expect(question.kind).toBe('choice');
+    expect(question).toMatchObject({
+      cause: 'home-conflict',
+      subject: { local: localHead, remote: remoteHead, paths: ['direction.md'], diverged: false },
+    });
+    expect(neoSystemCardCodes(question, [])).toEqual({
+      textCodes: [
+        {
+          code: 'question.homeConflict',
+          params: {
+            paths: '"direction.md"',
+            excerpt: expect.stringContaining('Other machine choice'),
+          },
+        },
+      ],
+      optionCodes: [
+        { code: 'question.homeKeepLocal', params: {} },
+        { code: 'question.homeUseRemote', params: {} },
+        { code: 'question.homeReviewTogether', params: {} },
+      ],
+    });
     expect(await readFile(join(root, 'direction.md'), 'utf8')).toBe(local);
     expect(await git(root, 'rev-parse', 'HEAD')).toBe(localHead);
     expect(await git(root, 'status', '--porcelain')).toBe('');
