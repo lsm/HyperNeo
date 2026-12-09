@@ -1,7 +1,6 @@
 import { neoToolDescription } from '@hyperneo/prompts';
 import { coreTodoPolicy } from './core-todo-checks.ts';
 import { planNeoTodoDraft, type NeoTodoPolicy } from './todo-operations.ts';
-import { isNeoTodoStalledCard } from './todo-state.ts';
 import { openHumanCard, replaceHumanCard, requireHumanCard } from './human-card.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
@@ -252,7 +251,6 @@ export function createNeoWorkerQuestionWriter(
           const open = store
             .listQuestions(todo.askId)
             .filter((q) => q.todoId === todo.id && q.state === 'open');
-          const others = open.filter((q) => !isNeoTodoStalledCard(q.text));
           const inChinese = input.language === 'zh-Hans';
           const action = input.action && { ...input.action, ...(snapshot && { snapshot }) };
           const { text, options } = action
@@ -269,7 +267,7 @@ export function createNeoWorkerQuestionWriter(
               ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
               : input.report;
           const existing =
-            others.find(
+            open.find(
               (q) =>
                 q.text === text &&
                 q.document === document &&
@@ -281,8 +279,8 @@ export function createNeoWorkerQuestionWriter(
                     q.sourceSession.daemon === source.daemon
                   : store.questionAnswers.list(q.id).some((route) => route.todoId === todo.id))
             ) ?? null;
-          if (!existing && others.length) {
-            rejection = `card_open: card ${others[0].id} is already open on this todo; wait for its answer.`;
+          if (!existing && open.length) {
+            rejection = `card_open: card ${open[0].id} is already open on this todo; wait for its answer.`;
             return null;
           }
           const allowed =
@@ -293,8 +291,6 @@ export function createNeoWorkerQuestionWriter(
             rejection = allowed.reason.reason;
             return null;
           }
-          for (const stalled of open.filter((q) => isNeoTodoStalledCard(q.text)))
-            store.retireQuestion(stalled, 'its worker asked its own question', null, Date.now());
           const card =
             existing ??
             openHumanCard(

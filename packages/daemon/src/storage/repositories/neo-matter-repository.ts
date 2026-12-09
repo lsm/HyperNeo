@@ -2,12 +2,7 @@ import { neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 import { readNeoConversationMatterIds, readNeoRecentAnswerRows } from './neo-answered-card-read.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
-import {
-  NEO_REMOVED_PREREQUISITE,
-  neoPlanStepLoss,
-  neoTodosAfterWrites,
-  planNeoRemovedPrerequisiteAnswer,
-} from '../../lib/neo/todo-removal.ts';
+import { neoPlanStepLoss, neoTodosAfterWrites } from '../../lib/neo/todo-removal.ts';
 import {
   NEO_PLAN_DESIGN_SCOPE,
   planNeoDesignScopeAnswer,
@@ -1732,9 +1727,7 @@ export class NeoMatterRepository {
   ): NeoQuestion | null | string {
     if (
       question.askId === undefined ||
-      (!question.subject &&
-        question.cause !== NEO_REMOVED_PREREQUISITE &&
-        question.cause !== NEO_PLAN_DESIGN_SCOPE)
+      (!question.subject && question.cause !== NEO_PLAN_DESIGN_SCOPE)
     )
       return this.answerQuestion(
         question,
@@ -1757,10 +1750,7 @@ export class NeoMatterRepository {
         if (!plan || plan.blockedBy === 'failure') return 'question_closed: the plan ended.';
         if (this.prunePlanSignoff(current, now)) return 'question_closed: the plan changed.';
       }
-      const effects = [
-        ...planNeoRemovedPrerequisiteAnswer(current, family, answer, by, now),
-        ...planNeoDesignScopeAnswer(current, family, answer, by),
-      ];
+      const effects = planNeoDesignScopeAnswer(current, family, answer, by);
       return (
         this.planFreeze(family, neoTodosAfterWrites(family, effects)) ??
         neoPlanStepLoss(
@@ -1929,14 +1919,6 @@ export class NeoMatterRepository {
     return this.listQuestionsForMatters(ask.parentId ? [ask.parentId, ask.id] : [ask.id]);
   }
 
-  familyQuestions(matterId: string): AttachedQuestion[] {
-    const root = this.getMatter(matterId)?.parentId ?? matterId;
-    return this.listQuestionsForMatters([
-      root,
-      ...this.listChildMatters(root).map((matter) => matter.id),
-    ]);
-  }
-
   todoCards(todo: Pick<NeoTodo, 'askId'>): AttachedQuestion[] {
     const ask = this.getMatter(todo.askId);
     return ask ? this.gateQuestions(ask) : [];
@@ -2034,11 +2016,7 @@ export class NeoMatterRepository {
           AND gone.state = 'removed')`)
       .all() as { id: string }[];
     return candidates.flatMap(({ id }) =>
-      neoTodosAwaitingNeoDecision(
-        this.listFamilyTodos(id),
-        this.getMatter(id),
-        this.familyQuestions(id)
-      )
+      neoTodosAwaitingNeoDecision(this.listFamilyTodos(id), this.getMatter(id))
     );
   }
 

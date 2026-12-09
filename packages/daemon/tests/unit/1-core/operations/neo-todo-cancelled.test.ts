@@ -145,9 +145,7 @@ const complete = (runner: ReturnType<typeof createNeoTodoRunner>, todo: NeoTodo)
 const asked = (store: NeoAskTodoRepository, todo: Pick<NeoTodo, 'id'>) =>
   store
     .listQuestions(store.getTodo(todo.id)!.askId)
-    .find(
-      (q) => q.state === 'open' && q.cause === 'removed_prerequisite' && q.todos.includes(todo.id)
-    );
+    .find((q) => q.state === 'open' && q.todos.includes(todo.id));
 
 const decide = (
   invoke: (name: string, input: unknown) => Promise<unknown>,

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { NEO_WORKER_BLOCKER, neoDaemonCardDraft } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
+import { NEO_PAUSE, neoDaemonCardDraft } from '../../../packages/daemon/src/lib/neo/daemon-cards.ts';
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -168,7 +168,7 @@ try {
 
     await blocked('refusal');
     const refusalTodo = service.todos.getTodo('todo-refusal')!;
-    const refusalCard = service.todos.askQuestion('refusal-card', 'refusal', neoDaemonCardDraft(NEO_WORKER_BLOCKER, [refusalTodo]), Date.now());
+    const refusalCard = service.todos.askQuestion('refusal-card', 'refusal', neoDaemonCardDraft(NEO_PAUSE, [refusalTodo]), Date.now());
     const registry = app.sessionManager.getOperationRegistry();
     const refusal = 'stop_failed: synthetic worker did not stop';
     const refusingRegistry = createOperationRegistry(registry.entries.map((entry) => entry.name === 'neo.todo.remove'
@@ -183,7 +183,7 @@ try {
       const notices = app.db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': root });
       const refused = notices.filter(({ payload }) => JSON.stringify(payload).includes(refusal));
       assert.equal(refused.length, 1, 'Neo receives one refusal after the card wait ends');
-      report.cases.push({ case: 'A refused worker-card action tells Neo', reply: brief(accepted), notice: refused[0].payload });
+      report.cases.push({ case: 'A refused pause-card action tells Neo', reply: brief(accepted), notice: refused[0].payload });
     } finally {
       app.sessionManager.setOperationRegistryProvider(() => registry);
     }

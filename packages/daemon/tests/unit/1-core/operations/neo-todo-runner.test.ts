@@ -26,7 +26,6 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { workerEngine, workerIdentity } from '@hyperneo/shared/types/worker-identity';
-import { NEO_WORKER_BLOCKER, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
@@ -59,7 +58,7 @@ import { sessionSender } from '../../../../src/lib/messaging/message-send.ts';
 import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-service.ts';
 import { breakdownId, decidePlanBreakdown } from '../../../../src/lib/neo/plan-breakdown.ts';
 
-const legacyBlockerCard = (
+const blockerCard = (
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
   todoId: string
@@ -76,7 +75,12 @@ const legacyBlockerCard = (
     crypto.randomUUID(),
     todo.askId,
     {
-      ...neoDaemonCardDraft(NEO_WORKER_BLOCKER, [todo]),
+      text: `"${todo.title}" is blocked. Which host should it use?`,
+      kind: 'reply',
+      options: null,
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
       todoId,
       document: todo.report,
       sourceSession: source,
@@ -4992,7 +4996,7 @@ describe('worker blocker ownership', () => {
       });
       await h.runner.refresh(() => {});
       clock.mockReturnValue(start + 60 * 60_000);
-      const card = legacyBlockerCard(h.store, h.sessions, todo.id);
+      const card = blockerCard(h.store, h.sessions, todo.id);
       h.store.answerQuestion(card, 'Use the staging host', 'chat', Date.now());
       const sent: unknown[] = [];
       const deliver = (up: boolean) =>
@@ -5021,61 +5025,6 @@ describe('worker blocker ownership', () => {
       h.db.close();
     }
   });
-
-  test.each([
-    ['Mark done', 'neo.todo.done'],
-    ['Remove', 'neo.todo.remove'],
-  ])(
-    'after a restart, a blocker card still open from before, answered %s, runs its action once and never reaches the worker',
-    async (answer, action) => {
-      const h = setup(false);
-      const clock = vi.spyOn(Date, 'now');
-      try {
-        const todo = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
-        await h.runner.start(todo.id);
-        const start = Date.now() + 100;
-        clock.mockReturnValue(start);
-        h.setStatus({
-          ok: true,
-          value: {
-            status: 'done',
-            lastActivityAt: start,
-            turnEnds: [{ id: 'restart', at: start, message: 'Blocked (needs_human): Ship it?' }],
-          },
-        });
-        await h.runner.refresh(() => {});
-        clock.mockReturnValue(start + 60 * 60_000);
-        const card = legacyBlockerCard(h.store, h.sessions, todo.id);
-        h.store.answerQuestion(card, [answer], 'button', Date.now());
-        const calls: string[] = [];
-        const sweep = () =>
-          createNeoQuestionAnswerDelivery(
-            h.store,
-            h.sessions,
-            async (_caller, name) => {
-              calls.push(name);
-              h.db
-                .prepare('UPDATE neo_todos SET state = ?, blocked_by = NULL WHERE id = ?')
-                .run(name === 'neo.todo.done' ? 'done' : 'removed', todo.id);
-              return completed({ ok: true, value: { ok: true } });
-            },
-            async () => {},
-            (error) => {
-              throw error;
-            }
-          )();
-        await sweep();
-        await sweep();
-        expect(calls).toEqual([action]);
-        expect(h.store.questionAnswers.list(card.id).map((route) => route.state)).toEqual([
-          'accepted',
-        ]);
-      } finally {
-        clock.mockRestore();
-        h.db.close();
-      }
-    }
-  );
 
   test('does not re-ask while an answered card cannot reach the worker', async () => {
     const h = setup(false);

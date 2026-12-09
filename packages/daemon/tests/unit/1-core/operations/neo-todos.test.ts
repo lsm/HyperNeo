@@ -9,7 +9,7 @@ import {
 } from '../../../../src/lib/neo/todo-operations.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
-import { NEO_HUMAN_STEP, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
+import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
 import { openHumanCard } from '../../../../src/lib/neo/human-card.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
@@ -318,7 +318,7 @@ describe('neo.todo operations', () => {
     expect(stopped).toEqual([]);
   });
 
-  test('refuses to finish a human step while a daemon card from before still waits, and keeps it', async () => {
+  test('refuses to finish a human step while a hold card still waits, and keeps it', async () => {
     const { db, call, repo } = setup();
     db.prepare(
       "INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES ('neo-a','Neo','/tmp','2026-11-13T00:00:00Z','2026-11-13T00:00:00Z','active','{}','{}')"
@@ -339,7 +339,7 @@ describe('neo.todo operations', () => {
       repo,
       'legacy-step',
       'ask',
-      { ...neoDaemonCardDraft(NEO_HUMAN_STEP, [added.todo]), todoId: added.todo.id },
+      { ...neoDaemonCardDraft(NEO_HOLD, [added.todo]), todoId: added.todo.id },
       Date.now()
     );
     expect(card.state).toBe('open');

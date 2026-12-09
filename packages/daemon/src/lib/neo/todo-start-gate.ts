@@ -20,7 +20,6 @@ import {
   neoAskPlanGap,
   samePlanSteps,
 } from './todo-follow-up.ts';
-import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
 
 export const NEO_TODO_NOT_APPROVED = 'not_approved: the human has not approved this step.';
 
@@ -105,16 +104,6 @@ export function planNeoQuestionPrune(
   )
     return { value: { retire: 'plan steps changed' } };
   if (
-    question.cause === NEO_REMOVED_PREREQUISITE &&
-    !family.some(
-      (todo) =>
-        question.todos.includes(todo.id) &&
-        todo.startedAt === null &&
-        !['done', 'removed'].includes(todo.state)
-    )
-  )
-    return { value: { retire: 'nothing left to decide' } };
-  if (
     question.cause?.startsWith(NEO_TURN_OVERDUE) &&
     !family.some(
       (todo) =>
@@ -136,18 +125,8 @@ export function planNeoQuestionPrune(
   return { reason: 'unchanged' };
 }
 
-export const neoTodosAwaitingNeoDecision = (
-  family: readonly NeoTodo[],
-  ask: NeoAsk | null,
-  questions: readonly NeoQuestion[]
-) =>
+export const neoTodosAwaitingNeoDecision = (family: readonly NeoTodo[], ask: NeoAsk | null) =>
   family.filter(
     (todo) =>
-      ask?.status === 'open' &&
-      todo.askId === ask.id &&
-      neoTodoCancellationPending(todo, family) &&
-      !questions.some(
-        (q) =>
-          q.state === 'open' && q.cause === NEO_REMOVED_PREREQUISITE && q.todos.includes(todo.id)
-      )
+      ask?.status === 'open' && todo.askId === ask.id && neoTodoCancellationPending(todo, family)
   );

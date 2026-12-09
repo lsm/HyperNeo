@@ -1,10 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import {
-  NEO_REMOVED_PREREQUISITE,
-  planNeoRemovedPrerequisiteAnswer,
-  planNeoTodoRemoval,
-} from '../../../../src/lib/neo/todo-removal.ts';
+import { planNeoTodoRemoval } from '../../../../src/lib/neo/todo-removal.ts';
 
 type Row = Pick<
   NeoTodo,
@@ -83,88 +79,5 @@ describe('planNeoTodoRemoval', () => {
 
   test('a todo nothing waits for is removed with no writes', () => {
     expect(planNeoTodoRemoval(family[3], family, {}, 9)).toEqual({ writes: [] });
-  });
-});
-
-describe('planNeoRemovedPrerequisiteAnswer', () => {
-  const family = [
-    step('a', [], { state: 'removed' }),
-    step('b', ['a', 'x']),
-    step('c', ['b']),
-    step('x', []),
-    step('other', ['a']),
-  ];
-  const card = { cause: NEO_REMOVED_PREREQUISITE, todos: ['b', 'a'] };
-
-  test('Continue drops the removed edge of the todos the card covers, and only theirs', () => {
-    expect(
-      brief({ writes: planNeoRemovedPrerequisiteAnswer(card, family, ['Continue'], 'chat', 9) })
-    ).toEqual({ b: { dependsOn: ['x'] } });
-  });
-
-  test('Continue keeps an edge to a prerequisite removed after the card was asked', () => {
-    const later = [
-      step('a', [], { state: 'removed' }),
-      step('b', [], { state: 'removed' }),
-      step('c', ['a', 'b']),
-    ];
-    const aboutA = { cause: NEO_REMOVED_PREREQUISITE, todos: ['c', 'a'] };
-    expect(
-      brief({ writes: planNeoRemovedPrerequisiteAnswer(aboutA, later, ['Continue'], 'chat', 9) })
-    ).toEqual({ c: { dependsOn: ['b'] } });
-  });
-
-  test('Remove these removes them and the unstarted steps behind them', () => {
-    const gone = {
-      state: 'removed',
-      reason: 'The human removed it after its prerequisite was removed.',
-      finishedAt: 9,
-    };
-    expect(
-      brief({
-        writes: planNeoRemovedPrerequisiteAnswer(card, family, ['Remove these'], 'button', 9),
-      })
-    ).toEqual({ b: gone, c: gone });
-    expect(planNeoRemovedPrerequisiteAnswer(card, family, ['Remove these'], 'chat', 9)).toEqual([]);
-  });
-
-  test('Continue drops the edge and leaves a check hold in place', () => {
-    const blocked = [
-      step('a', [], { state: 'removed' }),
-      step('b', ['a'], { state: 'blocked', blockedBy: 'check' }),
-    ];
-    expect(
-      brief({ writes: planNeoRemovedPrerequisiteAnswer(card, blocked, ['Continue'], 'chat', 9) })
-    ).toEqual({ b: { dependsOn: [] } });
-    expect(
-      brief(
-        planNeoTodoRemoval(
-          step('a', []),
-          [step('a', []), blocked[1]],
-          { dependents: 'continue' },
-          9
-        )
-      )
-    ).toEqual({ b: { dependsOn: [] } });
-  });
-
-  test('Remove these still removes a todo whose edge was dropped while the card was open', () => {
-    const dropped = [step('a', [], { state: 'removed' }), step('b', [])];
-    expect(
-      Object.keys(
-        brief({
-          writes: planNeoRemovedPrerequisiteAnswer(card, dropped, ['Remove these'], 'button', 9),
-        })
-      )
-    ).toEqual(['b']);
-  });
-
-  test('a free reply, or a card about something else, changes nothing', () => {
-    expect(
-      planNeoRemovedPrerequisiteAnswer(card, family, 'Do the other thing first', 'chat', 9)
-    ).toEqual([]);
-    expect(
-      planNeoRemovedPrerequisiteAnswer({ todos: ['b'] }, family, ['Continue'], 'chat', 9)
-    ).toEqual([]);
   });
 });
