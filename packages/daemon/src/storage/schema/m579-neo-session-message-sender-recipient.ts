@@ -8,7 +8,7 @@ export const runMigration579 = (
   .pipe(
     (db: Database) =>
       db.exec(`CREATE INDEX IF NOT EXISTS idx_neo_session_messages_sender_recipient
-      ON neo_session_messages(from_session, to_session)`),
+      ON neo_session_messages(to_session, from_session)`),
     'db',
     'done'
   )

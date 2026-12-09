@@ -14,4 +14,5 @@ It then checks a matching sender and a different recipient and sends an allowed
 notice. Evidence contains the plan, lookup and operation times, and the refusal.
 Use `baseline` before the index exists; `verify` requires each lookup to finish
 within 15 ms. Times are local measurements, not proof of the cause of a
-production storage delay.
+production storage delay. Also run the human history latency journey to confirm
+that the new index does not displace the worker-batch history index.
