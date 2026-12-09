@@ -17,7 +17,6 @@ import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import type { NeoPack } from './pack-contract.ts';
-import { neoTodoHeldBy } from './daemon-cards.ts';
 import { neoSystemCardCodes } from './system-cards.ts';
 import {
   NeoStatusCodesSchema,
@@ -63,8 +62,7 @@ const coded = (code: keyof typeof NEO_TODO_STATUS_EN, params: Record<string, str
 export function neoTodoStatusLine(
   todo: NeoTodo,
   todos: readonly NeoTodo[],
-  packLine: NeoStatusLine | null,
-  cards: readonly Pick<NeoQuestion, 'state' | 'cause' | 'todos'>[] = []
+  packLine: NeoStatusLine | null
 ): NeoStatusLine {
   if (todo.state === 'removed') {
     const title = todos.find((other) => other.id === todo.replacedBy)?.title;
@@ -74,8 +72,7 @@ export function neoTodoStatusLine(
         : coded('todo.replaced', { title });
     return todo.reason ? neoTextStatus(todo.reason) : coded('todo.removed');
   }
-  if (neoTodoHeldBy(todo, cards) || (todo.state === 'blocked' && todo.blockedBy === 'held'))
-    return coded('todo.held');
+  if (todo.state === 'blocked' && todo.blockedBy === 'held') return coded('todo.held');
   if (todo.state === 'blocked' && todo.blockedBy === 'waiting') {
     const waiting = coded('todo.waitingOn', { reason: todo.blockedReason ?? '' });
     const wait = todo.wait;
@@ -242,8 +239,7 @@ function projectNeoTodoEntries(
   shown: readonly NeoTodo[],
   todos: readonly NeoTodo[],
   links: ReturnType<NeoTodoSessionRepository['readLinksForTodos']>,
-  packs: readonly NeoPack[],
-  cards: readonly NeoQuestion[]
+  packs: readonly NeoPack[]
 ): NeoTodoEntry[] {
   return shown.map((todo) => ({
     ...todo,
@@ -258,8 +254,7 @@ function projectNeoTodoEntries(
     ...neoTodoStatusLine(
       todo,
       todos,
-      packs.find((pack) => pack.id === todo.check?.pack)?.todos?.statusLine(todo) ?? null,
-      cards
+      packs.find((pack) => pack.id === todo.check?.pack)?.todos?.statusLine(todo) ?? null
     ),
     ...(links.get(todo.id) ?? { worker: null, link: null, remoteLink: null }),
   }));
@@ -278,7 +273,7 @@ export function projectNeoMatterEntries(
     return {
       ask: matter,
       state: neoMatterEntryState(matter, todos, questions, allQuestions),
-      todos: projectNeoTodoEntries(neoTodoListOrder(todos), todos, links, packs, questions),
+      todos: projectNeoTodoEntries(neoTodoListOrder(todos), todos, links, packs),
       doneCount: todos.filter((todo) => todo.state === 'done').length,
       questions: questions.map((card) => {
         const question = projectNeoCardActions(card, packs);
@@ -406,7 +401,7 @@ export function createNeoDoneTodosOperations(
         facts: ReturnType<NeoMatterRepository['doneTodoFacts']>
       ): DonePage => ({
         ok: true,
-        todos: projectNeoTodoEntries(paged.page, todos, facts.links, packs(), []),
+        todos: projectNeoTodoEntries(paged.page, todos, facts.links, packs()),
         doneCount: paged.doneCount,
         nextOffset: paged.nextOffset,
       }),

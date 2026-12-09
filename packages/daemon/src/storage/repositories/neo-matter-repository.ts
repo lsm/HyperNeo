@@ -1961,10 +1961,7 @@ export class NeoMatterRepository {
     )
     .pipe(
       (store: NeoMatterRepository, question: NeoQuestion, plan: NeoQuestionPrune, now: number) => {
-        const changed =
-          plan.retire !== undefined
-            ? store.retireQuestion(question, plan.retire, null, now)
-            : store.rewriteCard(question, plan, now);
+        const changed = store.retireQuestion(question, plan.retire, null, now);
         if (changed) store.questionsPruned?.();
       },
       ['store', 'question', 'plan', 'now'],
@@ -1986,25 +1983,6 @@ export class NeoMatterRepository {
       'pruned'
     )
     .end('pruned') as (store: NeoMatterRepository, askId: string, now: number) => void;
-
-  private rewriteCard(
-    question: NeoQuestion,
-    plan: Exclude<NeoQuestionPrune, { retire: string }>,
-    now: number
-  ): boolean {
-    this.inTransaction(() => {
-      this.db
-        .prepare(
-          'UPDATE neo_questions SET todos = ?, text = ?, state = ?, retired_reason = ? WHERE id = ?'
-        )
-        .run(JSON.stringify(plan.kept), plan.text, plan.state, plan.retiredReason, question.id);
-      this.recomputeCardSteps(
-        question.todos.filter((id) => !plan.kept.includes(id)),
-        now
-      );
-    });
-    return true;
-  }
 
   listAwaitingNeoDecision(): NeoTodo[] {
     const candidates = this.db

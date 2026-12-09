@@ -9,7 +9,7 @@ import {
   readNeoReply,
 } from '../../../../src/lib/neo/intake.ts';
 import { nextStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
-import { NEO_PAUSE, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
+import { stepCardDraft } from '../../helpers/step-card.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { neoTodoCovered } from '../../../../src/lib/neo/todo-state.ts';
 import { prepareCodingTodoStorage } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -577,7 +577,7 @@ describe('neo.message.send replyTo', () => {
       'hold',
       'ask',
       {
-        ...neoDaemonCardDraft(NEO_PAUSE, [todo]),
+        ...stepCardDraft([todo]),
         text: 'Should this step go on?',
         todoId: todo.id,
       },

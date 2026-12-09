@@ -1,4 +1,4 @@
-import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
+import { stepCardDraft } from '../../helpers/step-card.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -236,7 +236,7 @@ describe('todo automatic start', () => {
       store.askQuestion(
         'hold',
         held.askId,
-        { ...neoDaemonCardDraft(NEO_HOLD, [held]), text: 'Human said wait.', todoId: held.id },
+        { ...stepCardDraft([held]), text: 'Human said wait.', todoId: held.id },
         Date.now()
       );
       const unrelated = reply(x.matterId);
@@ -246,7 +246,7 @@ describe('todo automatic start', () => {
       expect(store.getTodo(b.id)).toMatchObject({ startedAt: null });
       expect(
         store.todoCards(store.getTodo(b.id)!).filter((card) => card.state === 'open')
-      ).toMatchObject([{ cause: 'hold', todos: [b.id] }]);
+      ).toMatchObject([{ id: 'hold', todos: [b.id] }]);
       expect(sent).toHaveLength(0);
     } finally {
       db.close();

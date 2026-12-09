@@ -37,24 +37,22 @@ describe('neoTodoStatus', () => {
 });
 
 describe('neoQuestionText', () => {
-  it('renders a daemon card and its buttons in each language', () => {
+  it('renders a system card and its buttons in each language', () => {
     const card = {
-      text: '"Deploy" is paused: waiting on a review. Resume it, or remove it?',
-      textCodes: [
-        { code: 'question.paused', params: { steps: '"Deploy"', reason: 'waiting on a review' } },
-      ],
-      options: ['Resume', 'Remove'],
+      text: 'Change your standing rules?\n+ Reply in English',
+      textCodes: [{ code: 'question.ruleChange', params: { changes: '\n+ Reply in English' } }],
+      options: ['Apply these rule changes', 'Keep current rules'],
       optionCodes: [
-        { code: 'question.daemonResume', params: {} },
-        { code: 'question.daemonRemove', params: {} },
+        { code: 'question.ruleApply', params: {} },
+        { code: 'question.ruleKeep', params: {} },
       ],
     };
     expect(neoQuestionText(card)).toBe(card.text);
-    expect(neoQuestionOption(card, 'Remove')).toBe('Remove');
+    expect(neoQuestionOption(card, 'Keep current rules')).toBe('Keep current rules');
     locale.value = 'zh-Hans';
-    expect(neoQuestionText(card)).toBe('"Deploy" 暂停了：waiting on a review。继续，还是移除？');
-    expect(neoQuestionOption(card, 'Resume')).toBe('继续');
-    expect(neoQuestionOption(card, 'Remove')).toBe('移除');
+    expect(neoQuestionText(card)).toBe('修改你的常设规则？\n+ Reply in English');
+    expect(neoQuestionOption(card, 'Apply these rule changes')).toBe('应用这些规则修改');
+    expect(neoQuestionOption(card, 'Keep current rules')).toBe('保留当前规则');
     expect(neoQuestionOption({ options: ['Ship'] }, 'Ship')).toBe('Ship');
   });
 

@@ -1,4 +1,4 @@
-import { NEO_HOLD, neoDaemonCardDraft } from '../../../../src/lib/neo/daemon-cards.ts';
+import { stepCardDraft } from '../../helpers/step-card.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
@@ -253,7 +253,7 @@ describe('cancelled prerequisites', () => {
         store.askQuestion(
           'hold',
           held.askId,
-          { ...neoDaemonCardDraft(NEO_HOLD, [held]), text: 'Human said wait.', todoId: held.id },
+          { ...stepCardDraft([held]), text: 'Human said wait.', todoId: held.id },
           Date.now()
         );
       }
@@ -287,9 +287,9 @@ describe('cancelled prerequisites', () => {
       if (mode === 'held') {
         const hold = store
           .listQuestions(dependent.matterId)
-          .find((q) => q.state === 'open' && q.cause === 'hold');
+          .find((q) => q.state === 'open' && q.id === 'hold');
         expect(hold).toMatchObject({ todos: [dependent.id] });
-        store.answerQuestion(hold!, 'Start', 'button', Date.now());
+        store.answerQuestion(hold!, 'Go on', 'button', Date.now());
       }
       await runner.refresh(() => {});
       await runner.refresh(() => {});

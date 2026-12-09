@@ -37,11 +37,7 @@ import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { StagedWorkerQuestion, TurnQuestionStage } from '../work-queue/follow-through.ts';
-import {
-  isNeoButtonOnlyAnswer,
-  isNeoButtonOnlyCard,
-  NEO_CARD_BUTTON_ONLY,
-} from './button-only-card.ts';
+import { isNeoButtonOnlyCard, NEO_CARD_BUTTON_ONLY } from './button-only-card.ts';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import { neoAskText } from './intake.ts';
 import type { NeoCardPolicyDecision, NeoPack } from './pack-contract.ts';
@@ -491,7 +487,6 @@ function planRecordedReply(
   const words = neoAskText(message.content, '\n');
   const useWords = question.kind === 'reply' || (question.kind === 'choice' && routed);
   const answer = useWords ? words : input.answer;
-  if (useWords && isNeoButtonOnlyAnswer(question, words)) return buttonRequired();
   if (
     !words.trim() ||
     answer === undefined ||
@@ -1502,11 +1497,9 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      (question: NeoQuestion, input: RecordReply) =>
-        buttonOnlyCard(question) || isNeoButtonOnlyAnswer(question, input.answer)
-          ? buttonRequired()
-          : { value: question },
-      ['outcome', 'input'],
+      (question: NeoQuestion) =>
+        buttonOnlyCard(question) ? buttonRequired() : { value: question },
+      'outcome',
       'result:outcome'
     )
     .pipe(
