@@ -3,6 +3,7 @@ import { coreTodoPolicy } from './core-todo-checks.ts';
 import { planNeoTodoDraft, type NeoTodoPolicy } from './todo-operations.ts';
 import { openHumanCard, replaceHumanCard, requireHumanCard } from './human-card.ts';
 import { neoDerivedId } from './derived-id.ts';
+import { NeoStatusCodesSchema } from './status-codes.ts';
 import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
 import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
@@ -595,6 +596,8 @@ export const NeoQuestionSchema = z.object({
 
 export const StandaloneQuestionSchema = NeoQuestionSchema.omit({ askId: true }).extend({
   sessionId: z.string(),
+  textCodes: NeoStatusCodesSchema,
+  optionCodes: NeoStatusCodesSchema,
 });
 
 const QuestionReadResult = z.union([
