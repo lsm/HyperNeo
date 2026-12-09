@@ -125,6 +125,12 @@ describe('hyperneo send, question and build', () => {
       await runSessionCommand(['send', 'neo-root', 'hi'], { HYPERNEO_SESSION_DOOR: '/nowhere' })
     ).toBe(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('hyperneo send: no sender'));
+    expect(
+      await runSessionCommand(['wake', 'in', '2', 'x'], { HYPERNEO_SESSION_DOOR: '/nowhere' })
+    ).toBe(1);
+    expect(error).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^hyperneo wake: no sender\. Run it inside/)
+    );
     error.mockRestore();
   });
 
@@ -323,5 +329,42 @@ describe('hyperneo usage', () => {
     for (const days of ['Infinity', '1e9', '0', '-1', 'abc'])
       expect(planSessionCommand(['usage', '--days', days], 'cli', now)).toHaveProperty('reason');
     expect(planSessionCommand(['usage', '--verbose'], 'cli', now)).toHaveProperty('reason');
+  });
+});
+
+describe('hyperneo wake', () => {
+  const now = Date.parse('2026-12-08T12:00:00.000Z');
+  const sender = 'codex-desktop:thread-1';
+  test('in books a one-time wake and every a repeating one, in minutes', () => {
+    expect(planSessionCommand(['wake', 'in', '2', 'Check', 'the', 'PR.'], sender, now)).toEqual({
+      value: {
+        name: 'schedule.self.create',
+        input: { cadence: { kind: 'once', at: now + 120_000 }, note: 'Check the PR.' },
+      },
+    });
+    expect(planSessionCommand(['wake', 'every', '5', 'Check.'], sender, now)).toEqual({
+      value: {
+        name: 'schedule.self.create',
+        input: { cadence: { kind: 'every', everyMs: 300_000 }, note: 'Check.' },
+      },
+    });
+  });
+  test('list and delete reach the self-wake operations', () => {
+    expect(planSessionCommand(['wake', 'list'], sender, now)).toEqual({
+      value: { name: 'schedule.self.list', input: {} },
+    });
+    expect(planSessionCommand(['wake', 'delete', 's-1'], sender, now)).toEqual({
+      value: { name: 'schedule.self.delete', input: { scheduleId: 's-1' } },
+    });
+  });
+  test('zero minutes, a missing note or an unknown mode is refused', () => {
+    for (const args of [
+      ['wake', 'in', '0', 'x'],
+      ['wake', 'in', '2'],
+      ['wake', 'in', '1.5', 'x'],
+      ['wake', 'at', '2', 'x'],
+      ['wake'],
+    ])
+      expect(planSessionCommand(args, sender, now)).toHaveProperty('reason');
   });
 });
