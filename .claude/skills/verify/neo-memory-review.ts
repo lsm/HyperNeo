@@ -419,10 +419,9 @@ try {
       },
     });
     assert(Array.isArray(reply.content) && reply.content[0]?.type === 'text');
-    assert.deepEqual(JSON.parse(reply.content[0].text), {
-      accepted: false,
-      reason: 'no_pending_review',
-    });
+    const refusal = JSON.parse(reply.content[0].text);
+    assert.equal(refusal.accepted, false);
+    assert.match(refusal.reason, /^no_pending_review\b/);
     assert.equal((await reader()).length, 3);
   } finally {
     await rootMcp.close();

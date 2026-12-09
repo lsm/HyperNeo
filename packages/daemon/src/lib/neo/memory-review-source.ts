@@ -243,9 +243,9 @@ export function createMemoryReviewDoneOperation({
         return filed ? Accepted : Denied;
       },
       ['input', 'run'],
-      'receipt'
+      'run'
     )
-    .endAsync('receipt') as (
+    .endAsync('run') as (
     input: z.infer<typeof Report>,
     caller: OperationCaller
   ) => Promise<z.infer<typeof Result>>;
