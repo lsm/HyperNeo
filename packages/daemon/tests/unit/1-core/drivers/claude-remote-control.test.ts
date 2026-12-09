@@ -636,6 +636,32 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(imports()[1].args[imports()[1].args.indexOf('--resume') + 1]).toBe(id);
   });
 
+  test('a helper Desktop will not open while it has a free slot is replaced after ten minutes', async () => {
+    write(record('old', { title: desktopHelperTitle('cli-old'), cwd: '/Users/test' }));
+    let now = 0;
+    const base = deps();
+    const openDeps: ClaudeDesktopAdapterDeps = {
+      ...base,
+      processCap: 6,
+      now: () => now,
+      sleep: async (ms) => {
+        now += ms;
+      },
+      spawn: (args, options) => {
+        const child = base.spawn(args, options);
+        live = live.filter((session) => session.sessionId !== 'cli-old');
+        return child;
+      },
+    };
+    expect(await openCurrentDesktopHelper(openDeps)).toMatchObject({
+      reason: { reason: 'not_delivered' },
+    });
+    now += 10 * 60_000;
+    expect(await openCurrentDesktopHelper(openDeps)).toMatchObject({
+      value: { record: { sessionId: 'local_new-rc' } },
+    });
+  });
+
   test.each(['auto', 'default', 'acceptEdits', 'bypassPermissions'])(
     'a live %s target receives directly using fresh mode without a helper',
     async (mode) => {
