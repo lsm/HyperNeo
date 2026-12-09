@@ -1029,7 +1029,7 @@
                   },
                   "undelivered": {
                     "const": true,
-                    "description": "An earlier event reported this message as queued, but it was not delivered.",
+                    "description": "An earlier event reported this message as queued. It has left the queue without a confirmed delivery.",
                     "type": "boolean"
                   }
                 },
@@ -70507,7 +70507,7 @@
                     },
                     "undelivered": {
                       "const": true,
-                      "description": "An earlier event reported this message as queued, but it was not delivered.",
+                      "description": "An earlier event reported this message as queued. It has left the queue without a confirmed delivery.",
                       "type": "boolean"
                     }
                   },

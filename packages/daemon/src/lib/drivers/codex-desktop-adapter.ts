@@ -1220,13 +1220,11 @@ async function dropCodexHeld(
 ): Promise<string[]> {
   const clientMessageId = held.clientUserMessageId;
   const remove = () => deleteCodexQueued(server, threadId, held.id);
-  let outcome = reject('not_delivered', CODEX_STOPPED_BEFORE_RUN, true);
+  let outcome: Rejected;
   try {
-    const removed = await remove().catch(async () => {
-      if (!(await remove())) outcome = reject('not_delivered', CODEX_REMOVAL_UNSURE);
-      return true;
-    });
-    if (!removed) return [];
+    outcome = (await remove().catch(remove))
+      ? reject('not_delivered', CODEX_STOPPED_BEFORE_RUN, true)
+      : reject('not_delivered', CODEX_REMOVAL_UNSURE);
   } catch (error) {
     return [`Message ${clientMessageId} may still be held: ${String(error)}.`];
   }

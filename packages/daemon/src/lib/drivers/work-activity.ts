@@ -94,7 +94,9 @@ const WorkMessageEventSchema = z.object({
   undelivered: z
     .literal(true)
     .optional()
-    .describe('An earlier event reported this message as queued, but it was not delivered.'),
+    .describe(
+      'An earlier event reported this message as queued. It has left the queue without a confirmed delivery.'
+    ),
   text: z.string(),
 });
 

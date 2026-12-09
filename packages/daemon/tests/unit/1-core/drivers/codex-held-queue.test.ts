@@ -35,7 +35,7 @@ describe('a Codex follow-up after a stop', () => {
     options: {
       busy?: boolean;
       refuseStart?: boolean;
-      deleteFaults?: Record<string, ('refused' | 'lost-reply')[]>;
+      deleteFaults?: Record<string, ('refused' | 'lost-reply' | 'already-gone')[]>;
       dropFaults?: Record<string, number>;
       beforeDrop?: (clientMessageId: string) => void;
     } = {}
@@ -96,6 +96,7 @@ describe('a Codex follow-up after a stop', () => {
           const at = queue.findIndex((item) => item.id === params.queuedSubmissionId);
           if (at >= 0) queue.splice(at, 1);
           if (fault === 'lost-reply') throw new Error('delete reply lost');
+          if (fault === 'already-gone') return { deleted: false };
           return { deleted: at >= 0 };
         }
         if (method === 'thread/queue/start') {
@@ -195,9 +196,12 @@ describe('a Codex follow-up after a stop', () => {
     expect(f.receipt('daemon-2')).toMatchObject({ reason: 'not_delivered', notSent: true });
   });
 
-  test('does not promise a message never ran when the reply to its removal was lost', async () => {
+  test.each([
+    ['the reply to its removal was lost', 'lost-reply'],
+    ['another client already removed it', 'already-gone'],
+  ] as const)('does not promise a message never ran when %s', async (_why, fault) => {
     const f = await fixture(['daemon-1', 'daemon-2'], {
-      deleteFaults: { 'q-daemon-1': ['lost-reply'] },
+      deleteFaults: { 'q-daemon-1': [fault] },
     });
     expect(await f.send()).toMatchObject({ ok: true, value: { startedTurnId: 'turn-1' } });
     expect(f.started).toEqual(['follow-up']);
