@@ -24,11 +24,14 @@ mock.module('node:fs', () => delayedFeedSync(nativeFs, delay));
 mock.module('node:fs/promises', () => delayedFeedAsync(nativePromises, delay));
 const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
+const { createLocalSocket } = await import(
+  '../../../packages/daemon/src/lib/pairing/local-credential.ts'
+);
 const { runCodexFeed, codexFeedSource } = await import(
   '../../../packages/daemon/src/lib/drivers/codex-feed.ts'
 );
 const { runClaudeFeed } = await import('../../../packages/daemon/src/lib/drivers/claude-feed.ts');
-const { pruneVanishedFeeds } = await import(
+const { pruneWorkFeed } = await import(
   '../../../packages/daemon/src/lib/drivers/work-feed.ts'
 );
 const { readWorkFeedOffsets, saveWorkFeedChunk } = await import(
@@ -75,7 +78,7 @@ const app = await createDaemonApp({
   verbose: false,
 });
 const db = app.db.getDatabase();
-const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+const ws = createLocalSocket(`ws://127.0.0.1:${port}/ws`);
 const pending = new Map<string, (data: unknown) => void>();
 const rpc = (method: string) =>
   new Promise<{ data: unknown; ms: number }>((done, fail) => {
@@ -147,15 +150,15 @@ try {
   await measure('claude listing', claude, 'list', () =>
     runClaudeFeed(app.jobQueue, db, claude, Date.now())
   );
-  const beforePrune = [...readWorkFeedOffsets(db)];
+  const beforePrune = [...(await readWorkFeedOffsets(db))];
   await measure('retained path prune', codexPath, 'prune', () =>
-    pruneVanishedFeeds(db, codex, codexFeedSource)
+    pruneWorkFeed(db, codex, codexFeedSource, new Map(beforePrune))
   );
-  assert.deepEqual([...readWorkFeedOffsets(db)], beforePrune);
+  assert.deepEqual([...(await readWorkFeedOffsets(db))], beforePrune);
   const old = join(claude, 'project/old.jsonl');
   fs.writeFileSync(old, transcript.replaceAll('claude-u1', 'claude-old'));
   fs.utimesSync(old, 1, 1);
-  saveWorkFeedChunk(db, 'claude', '', [], old, { offset: 0, size: -1, mtime: 1000 });
+  await saveWorkFeedChunk(db, 'claude', '', [], old, { offset: 0, size: -1, mtime: 1000 });
   await measure('unfinished known path', old, 'known', () =>
     runClaudeFeed(app.jobQueue, db, claude, Date.now())
   );
@@ -173,7 +176,7 @@ try {
       body: 'synthetic codex request',
     },
   ]);
-  const offsets = [...readWorkFeedOffsets(db)].map(([path, offset]) => {
+  const offsets = [...(await readWorkFeedOffsets(db))].map(([path, offset]) => {
     assert.equal(offset.offset, fs.statSync(path).size);
     assert.equal(offset.size, fs.statSync(path).size);
     assert.equal(offset.mtime, Math.floor(fs.statSync(path).mtimeMs));

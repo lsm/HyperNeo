@@ -34,7 +34,7 @@ try {
     const path = join(run, `home/.claude/projects/synthetic/${id}.jsonl`);
     const content = JSON.stringify({ type: 'user', cwd: '/synthetic/history', uuid: `${id}-input`, timestamp: new Date(at).toISOString(), message: { content: text } }) + '\n';
     writeFileSync(path, content);
-    saveWorkFeedChunk(db, 'claude', text, [{ sourceId: `${id}-input`, messageId: `${id}-input`, sessionId: id, role: 'user', text, at }], path, { size: Buffer.byteLength(content), offset: Buffer.byteLength(content), mtime: at });
+    await saveWorkFeedChunk(db, 'claude', text, [{ sourceId: `${id}-input`, messageId: `${id}-input`, sessionId: id, role: 'user', text, at }], path, { size: Buffer.byteLength(content), offset: Buffer.byteLength(content), mtime: at });
   }
   const root = 'neo:10000000-0000-4000-8000-000000008120';
   db.prepare(`INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
