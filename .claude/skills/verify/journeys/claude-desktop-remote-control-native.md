@@ -72,6 +72,11 @@ TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.
   /absolute/fresh/evidence-directory .claude/skills/verify/claude-desktop-compacted-helper.ts
 ```
 
+First follow a running worker at capacity. The helper sees a hook correction
+and then an Auto Mode denial from the native switch tool. Expect a refusal
+that names Auto Mode, explains the permission and manual Desktop options,
+withholds the retained link, and sends one switch request with no follow-up read.
+
 Follow a stopped worker at capacity. The live helper completes the full brief
 before it archives a released worker, wakes the target, and confirms the link.
 Free one synthetic slot and follow another stopped worker. The worker takes
@@ -79,8 +84,8 @@ that slot, and the helper stays live. Free a slot and follow a running worker
 while Desktop imports the replacement but leaves it stopped. The same Follow
 call completes through the live helper. Follow again during cooldown with a
 thinking row and a `ready.` text row, both marked `end_turn`.
-Expect four Follow links, four completed briefs, one archive, one stopped
-replacement import, and exit code zero. The fixture simulates native Desktop.
+Expect four Follow links, five completed briefs, one archive, one stopped
+replacement import, one Auto Mode refusal, and exit code zero. The fixture simulates native Desktop.
 A real phone connection requires a separate live check.
 
 ## Exercise the checked Open action in Chromium
