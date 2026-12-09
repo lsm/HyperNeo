@@ -15,7 +15,7 @@ export const neoCharCount = (value: string): number => [...value].length;
 
 export interface NeoCardReply {
   readonly sourceMessageIds: readonly string[];
-  readonly askId: string;
+  readonly askId?: string;
   readonly questionId: string;
   readonly mutationId: string;
 }

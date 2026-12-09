@@ -434,14 +434,16 @@ function ChatQuestionRow({
           />
         </div>
       )}
-      <button
-        type="button"
-        class="block w-full break-words text-left text-sm font-medium text-fg hover:underline focus-visible:outline-accent"
-        disabled={!onOpenCard}
-        onClick={onOpenCard}
-      >
-        {title}
-      </button>
+      {(onOpenCard || title !== question.text) && (
+        <button
+          type="button"
+          class="block w-full break-words text-left text-sm font-medium text-fg hover:underline focus-visible:outline-accent"
+          disabled={!onOpenCard}
+          onClick={onOpenCard}
+        >
+          {title}
+        </button>
+      )}
       <QuestionBox
         question={question}
         anchored={false}
@@ -504,10 +506,24 @@ function CardReplyLine({
   onOpen?: () => void;
 }) {
   const question = line.question;
+  const answer =
+    question &&
+    neoQuestionAnswerLabel(
+      {
+        ...question,
+        answeredBy:
+          'answeredBy' in question
+            ? question.answeredBy
+            : question.answerProvenance
+              ? 'chat'
+              : 'button',
+      },
+      line.todos
+    );
   const asked = t('chat.cardReplyAsked', { title: line.title.split('\n')[0].slice(0, 120) });
   const outcome =
-    line.outcome === 'answered' && question
-      ? t('chat.cardReplyChose', { answer: neoQuestionAnswerLabel(question, line.todos) })
+    line.outcome === 'answered' && answer !== null
+      ? t('chat.cardReplyChose', { answer })
       : line.outcome === 'held'
         ? t('chat.cardReplyHeld')
         : line.outcome === 'withdrawn'
@@ -542,8 +558,8 @@ function PublicationCard({
   onSeek: (messageId: string) => void;
   onOpenWork?: (anchor: string) => void;
 }) {
-  const question = card.display === 'result' ? card.line.question : card.question;
-  const onOpen = onOpenWork && (() => onOpenWork(`neo-ref-question-${question.id}`));
+  const { id } = card.display === 'result' ? card.line.question : card.question;
+  const onOpen = onOpenWork && (() => onOpenWork(`neo-ref-question-${id}`));
   if (card.display === 'result') return <CardReplyLine line={card.line} onOpen={onOpen} />;
   if (card.display === 'chip')
     return (
@@ -560,7 +576,7 @@ function PublicationCard({
   return actions ? (
     <ChatQuestionRow
       title={card.title}
-      question={question}
+      question={card.question}
       actions={actions}
       onOpenCard={onOpen}
       labels={labels}
@@ -1244,6 +1260,13 @@ export function NeoPublicConversation({
               'data-message-ref': publicationId,
               id: neoMessageAnchor(conversationId, `publication-${publicationId}`),
             };
+            if (line && 'display' in line) {
+              return (
+                <div key={entry.key} {...ref}>
+                  <PublicationCard card={line} actions={questions} labels={labels} onSeek={seek} />
+                </div>
+              );
+            }
             return line === null ? (
               <div key={entry.key} {...ref} class="!mt-0" />
             ) : (
@@ -1251,7 +1274,7 @@ export function NeoPublicConversation({
                 key={entry.key}
                 anchor={ref}
                 line={
-                  line && !('display' in line)
+                  line
                     ? line
                     : {
                         title: neoCardReplyTitle(entry.publication),

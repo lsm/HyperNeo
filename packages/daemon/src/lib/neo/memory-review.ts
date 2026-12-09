@@ -1,4 +1,3 @@
-import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import { neoInputText } from './plan-context.ts';
@@ -7,15 +6,8 @@ export type ReviewAsk = Pick<NeoConversationAsk, 'sequence' | 'content'> &
   Partial<Pick<NeoConversationAsk, 'createdAt'>>;
 export type ReviewTodo = { title: string; endState: string; finishedAt: number };
 export type ReviewCard = { question: string; answer: string; answeredAt: number };
-export type NightlyReviewInputs = {
-  lastRunAt: number | null;
-  lastTryOn: string | null;
-  todos: readonly ReviewTodo[];
-  cards: readonly ReviewCard[];
-};
 export type ReviewMemory = Pick<NeoMemory, 'key' | 'content'>;
-type ReviewWindow = { due: 'nightly'; upTo: number };
-type NeoMemoryReview = ReviewWindow & { message: string };
+type Activity = { todos: readonly ReviewTodo[]; cards: readonly ReviewCard[] };
 
 const NIGHTLY_HOUR = 3;
 const EASTERN = 'America/New_York';
@@ -24,7 +16,6 @@ const easternHourFormat = new Intl.DateTimeFormat('en-US', {
   hour: 'numeric',
   hourCycle: 'h23',
 });
-const NIGHTLY_INPUT_MINIMUM = 5;
 const easternDateFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: EASTERN,
   year: 'numeric',
@@ -36,10 +27,6 @@ const FULL_LIST_LIMIT = 200;
 
 export function withoutReferences(text: string): string {
   return text.replace(/<reference\b[^>]*>[\s\S]*?<\/reference>/g, '').trim();
-}
-
-export function isMemoryReviewHour(now: Date): boolean {
-  return Number(easternHourFormat.format(now)) === NIGHTLY_HOUR;
 }
 
 export function memoryReviewStart(utcDate: Date): number {
@@ -71,17 +58,32 @@ function reviewMessages(asks: readonly ReviewAsk[]): string[] {
   });
 }
 
-type AdmittedReview = {
-  window: ReviewWindow;
-  messages: string[];
-  nightly: { todos: readonly ReviewTodo[]; cards: readonly ReviewCard[] };
-};
+export function renderReviewActivity(
+  asks: readonly ReviewAsk[],
+  activity: Activity,
+  scope: string
+): string {
+  const messages = reviewMessages(asks);
+  return [
+    `Human messages ${scope} (${messages.length}):`,
+    ...messages,
+    '',
+    `Finished todos ${scope} (${activity.todos.length}):`,
+    ...activity.todos.map((todo) => `- ${todo.title} (${todo.endState})`),
+    '',
+    `Answered cards ${scope} (${activity.cards.length}):`,
+    ...activity.cards.map(
+      (card) =>
+        `- [${memoryReviewDate(new Date(card.answeredAt))}] ${card.question} — ${card.answer}`
+    ),
+  ].join('\n');
+}
 
-function renderReviewMessage(
-  messages: readonly string[],
+export function buildNeoMemoryReview(
+  asks: readonly ReviewAsk[],
   memories: readonly ReviewMemory[],
   rules: string,
-  nightly: AdmittedReview['nightly']
+  nightly: Activity
 ): string {
   const existing =
     memories.length <= FULL_LIST_LIMIT
@@ -93,7 +95,7 @@ function renderReviewMessage(
           `There are ${memories.length} memories. Run memory.search for each candidate before saving.`,
         ];
   return [
-    'Nightly review: tidy memories and review standing rules using the inputs below.',
+    'After the backstop, tidy memories and review standing rules using the inputs below.',
     '- Merge duplicate memories under one key. Condense long entries, correct or delete stale entries with memory.delete, and save new durable lessons with memory.save.',
     '- Save only a durable preference, decision, constraint or lesson. Test: would it still guide a decision in 30 days on a different task?',
     '- Never save PR or issue numbers, todo progress, one-off dates or worker output. Do not save a standing rule again as a memory.',
@@ -106,61 +108,8 @@ function renderReviewMessage(
     '',
     ...existing,
     '',
-    `Human messages since the last review (${messages.length}):`,
-    ...messages,
+    renderReviewActivity(asks, nightly, 'in the review window'),
     '',
-    `Finished todos since the last review (${nightly.todos.length}):`,
-    ...nightly.todos.map((todo) => `- ${todo.title} (${todo.endState})`),
-    '',
-    `Answered cards since the last review (${nightly.cards.length}):`,
-    ...nightly.cards.map(
-      (card) =>
-        `- [${memoryReviewDate(new Date(card.answeredAt))}] ${card.question} — ${card.answer}`
-    ),
-    '',
-    'Call memory.review.done with no input when the review is complete.',
+    'Call memory.review.done with summaries and full details to file this review. Leave empty categories out.',
   ].join('\n');
 }
-
-function admitReview(
-  asks: readonly ReviewAsk[],
-  cursor: number,
-  now: Date,
-  nightly: NightlyReviewInputs
-): { value: AdmittedReview } | { reason: 'not_due' } {
-  if (!isMemoryReviewHour(now) || nightly.lastTryOn === memoryReviewDate(now)) {
-    return { reason: 'not_due' };
-  }
-  const waiting = asks.filter((ask) => ask.sequence > cursor);
-  const cutoff = nightly.lastRunAt ?? Number.NEGATIVE_INFINITY;
-  const todos = nightly.todos.filter((todo) => todo.finishedAt > cutoff);
-  const cards = nightly.cards.filter((card) => card.answeredAt > cutoff);
-  const messages = reviewMessages(waiting);
-  if (messages.length + todos.length + cards.length < NIGHTLY_INPUT_MINIMUM) {
-    return { reason: 'not_due' };
-  }
-  const upTo = waiting.reduce((latest, ask) => Math.max(latest, ask.sequence), cursor);
-  return { value: { window: { due: 'nightly', upTo }, messages, nightly: { todos, cards } } };
-}
-
-export const buildNeoMemoryReview = (superpipe({})('memory.review.build') as PipelineAPI)
-  .input(['asks', 'cursor', 'memories', 'rules', 'now', 'nightly'])
-  .pipe(admitReview, ['asks', 'cursor', 'now', 'nightly'], 'result:review')
-  .pipe(
-    (review: AdmittedReview, memories: readonly ReviewMemory[], rules: string) => ({
-      value: {
-        ...review.window,
-        message: renderReviewMessage(review.messages, memories, rules, review.nightly),
-      },
-    }),
-    ['review', 'memories', 'rules'],
-    'result:review'
-  )
-  .end('review') as (
-  asks: readonly ReviewAsk[],
-  cursor: number,
-  memories: readonly ReviewMemory[],
-  rules: string,
-  now: Date,
-  nightly: NightlyReviewInputs
-) => NeoMemoryReview | 'not_due';

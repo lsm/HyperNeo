@@ -5,7 +5,21 @@ import { invokeOperation } from '../lib/operations.ts';
 
 export type SearchQuestion = Pick<
   NeoQuestion,
-  'id' | 'text' | 'state' | 'answer' | 'retiredReason' | 'document'
+  | 'id'
+  | 'text'
+  | 'kind'
+  | 'state'
+  | 'answer'
+  | 'answerProvenance'
+  | 'retiredReason'
+  | 'document'
+  | 'replacedBy'
+  | 'options'
+  | 'optionDetails'
+  | 'multiple'
+  | 'yesLabel'
+  | 'noLabel'
+  | 'heldAt'
 >;
 type ReadResult = { ok: true; question: SearchQuestion } | { ok: false; reason: string };
 

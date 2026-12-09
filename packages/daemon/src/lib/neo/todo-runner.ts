@@ -79,6 +79,7 @@ import {
   readDriverOutcome,
   readDriverSendBaseline,
   readDriverSent,
+  readDriverTurnCut,
   readDriverTurnEnds,
   withWorkGoal,
 } from './driver-work.ts';
@@ -88,7 +89,7 @@ import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-w
 import type { NeoAttentionEvent } from './attention/decide.ts';
 import { neoPackWaiting } from './attention/sweep.ts';
 import { sameNeoTodoCheck } from './todo-completion.ts';
-import { canNudgeWorker, decideNeoTodoNudge, planNudge } from './nudge.ts';
+import { canNudgeWorker, decideNeoTodoNudge, mayContinueCutTurn, planNudge } from './nudge.ts';
 import {
   isNeoTodoWorkerWait,
   neoReservedWorkerWait,
@@ -371,6 +372,9 @@ const neoTodoHandoff = (todo: Pick<NeoTodo, 'title' | 'doneWhen'>) =>
 export function neoTodoIdleReminder(todo: Pick<NeoTodo, 'title' | 'doneWhen'>, minutes: number) {
   return `Todo "${todo.title}" is not done yet (done when: ${todo.doneWhen}), and your session has been stopped for ${minutes} min. Continue it, or report what blocks you.`;
 }
+
+export const NEO_TODO_CUT_TURN =
+  'Your last turn was cut off by a daemon restart. Check your worktree for what it already did, then carry on with the todo from there.';
 
 export function planNeoTodoFailure(todo: NeoTodo, reason: string): NeoTodoPatch | null {
   return planNeoTodoBlocked(todo, 'failure', reason, NEO_TODO_FAILURE_NEXT);
@@ -1373,6 +1377,28 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     return { outcome, live, stopped, ended };
   };
 
+  const continuingCuts = new Set<string>();
+  const continueCut = (superpipe({})('neo.todo.continue-cut-turn') as PipelineAPI)
+    .input(['todoId', 'ref', 'cutAt'])
+    .pipe((todoId: string) => sessions.read('nudgeFacts', todoId), 'todoId', 'facts')
+    .pipe(
+      (facts: NudgeFacts | null, ref: WorkRef, cutAt: number) =>
+        facts &&
+        neoWorkerKey(facts.ref) === neoWorkerKey(ref) &&
+        mayContinueCutTurn(facts, sessions.inputs.list(ref), cutAt)
+          ? { value: facts.todo.id }
+          : { reason: null },
+      ['facts', 'ref', 'cutAt'],
+      'result:continued'
+    )
+    .pipe((todoId: string) => proceed(todoId, NEO_TODO_CUT_TURN), 'continued', 'continued')
+    .endAsync('continued') as (todoId: string, ref: WorkRef, cutAt: number) => Promise<unknown>;
+  const continueCutTurn = async (todoId: string, ref: WorkRef, cutAt: number) => {
+    if (continuingCuts.has(todoId)) return;
+    continuingCuts.add(todoId);
+    await continueCut(todoId, ref, cutAt).finally(() => continuingCuts.delete(todoId));
+  };
+
   const settleDeps = (
     ask: NeoAsk,
     wasCardWait: boolean,
@@ -1395,8 +1421,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ...(receipt ? { receipt } : {}),
         })
       );
-      if (ended === 'stale') refuse();
+      const cutAt = readDriverTurnCut(outcome);
+      if (ended === 'stale' || cutAt === null) refuse();
       else await observe(card.id, outcome, ref);
+      if (cutAt) await continueCutTurn(card.id, ref, cutAt);
       return outcome;
     },
     recordProgress: (id, progress, now) =>

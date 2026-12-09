@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { vi } from 'vitest';
 import { neoReadAccess } from '../../../../src/lib/neo/read-access.ts';
 
@@ -63,6 +63,15 @@ test('a missing token leaves gh unauthenticated in an isolated config directory'
     ENV: '/dev/null',
     GH_PROMPT_DISABLED: '1',
   });
+});
+
+test('a Neo session temp folder can go on PATH without splitting it', async () => {
+  const first = await neoReadAccess('neo:synthetic-first', '/synthetic/Neo');
+  const second = await neoReadAccess('neo:synthetic-second', '/synthetic/Neo');
+  roots.push(first.env.TMPDIR, second.env.TMPDIR);
+  expect(relative(tmpdir(), first.env.TMPDIR)).not.toContain(':');
+  expect(existsSync(first.env.GH_CONFIG_DIR)).toBe(true);
+  expect(second.env.TMPDIR).not.toBe(first.env.TMPDIR);
 });
 
 test('the runtime token provider can be swapped and unavailable providers stay unauthenticated', async () => {

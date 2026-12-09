@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { readTurnUrls } from '../../storage/hyperneo-turn-facts-read.ts';
 import {
   assistantText,
+  CLAUDE_INTERRUPTED,
   claudeInputText,
   claudeNativeFingerprint,
   claudeTurnEnded,
@@ -40,8 +41,6 @@ const openTurn = (): Turn => ({
 });
 
 const rowTime = (row: Row) => (typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : NaN);
-
-const INTERRUPTED = '[Request interrupted by user';
 
 function inputIds(row: Row): string[] {
   if (row.type === 'queue-operation')
@@ -136,7 +135,7 @@ export async function readClaudeTurnFacts(
         turn.complete = false;
         continue;
       }
-      if (claudeInputText(row)?.startsWith(INTERRUPTED)) {
+      if (claudeInputText(row)?.startsWith(CLAUDE_INTERRUPTED)) {
         end = { row, offset, interrupted: true };
         continue;
       }

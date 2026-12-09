@@ -25,6 +25,18 @@ export function canNudgeWorker({ todo, ask, ref }: NudgeWorker): boolean {
   return todo.state === 'doing' && ask.status === 'open' && !isNeoFocusedWorker(ask, ref);
 }
 
+export function mayContinueCutTurn(
+  facts: Pick<NudgeFacts, 'todo' | 'ask' | 'ref' | 'cards'>,
+  inputs: readonly { acceptedAt: number; outcome: unknown }[],
+  cutAt: number
+): boolean {
+  return (
+    canNudgeWorker(facts) &&
+    !neoTodoCovered(facts.todo, facts.cards) &&
+    !inputs.some((input) => input.acceptedAt > cutAt || input.outcome === null)
+  );
+}
+
 export function decideNeoTodoNudge(
   facts: NudgeFacts,
   live: { status: WorkStatus; lastActivityAt: number; lastReplyAt?: number },

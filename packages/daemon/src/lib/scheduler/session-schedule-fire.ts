@@ -162,7 +162,19 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const occurrence =
           schedule.cadence.kind === 'once' ? schedule.cadence.at : schedule.nextRunAt;
         const messageId = `schedule:${schedule.id}:${occurrence}`;
-        const delivery = await deps.deliver(schedule, messageId, text, expiresAt, wakeUpdate);
+        const deliver = scheduler.source(schedule.sourceKind)?.deliver;
+        const bound =
+          !deliver ||
+          scheduler.repo.applyWakeNoteUpdate(
+            schedule.id,
+            wakeUpdate && {
+              ...wakeUpdate,
+              pendingJobId: schedule.pendingJobId,
+            }
+          );
+        const delivery = bound
+          ? await (deliver ?? deps.deliver)(schedule, messageId, text, expiresAt, wakeUpdate)
+          : 'unconfirmed';
         if (delivery === 'target_gone') return finish(schedule, 'target_gone').reason;
         if (delivery === 'unconfirmed')
           return {

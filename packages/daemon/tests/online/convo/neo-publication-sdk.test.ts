@@ -1001,7 +1001,10 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     QueryOptionsBuilder.prototype.build = build;
     await transport?.close();
     await daemon?.cleanup();
-    await rm(join(tmpdir(), 'hyperneo-neo', root), { recursive: true, force: true });
+    await rm(join(tmpdir(), 'hyperneo-neo', root.replaceAll(':', '-')), {
+      recursive: true,
+      force: true,
+    });
     await new Promise<void>((resolve, reject) =>
       fixture.close((cause) => (cause ? reject(cause) : resolve()))
     );

@@ -310,6 +310,13 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
     .describe(
       'Whether the transcript shows human input at or after since. Omitted when that interval could not be checked.'
     ),
+  turnCutAt: z
+    .number()
+    .nullable()
+    .optional()
+    .describe(
+      'When the last turn was cut off by a restart of the daemon that ran it. Null while that cannot be told from a running turn.'
+    ),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
   exchangeCut: z.boolean().optional(),
   linkedPrs: z

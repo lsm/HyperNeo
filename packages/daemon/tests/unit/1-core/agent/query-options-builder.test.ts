@@ -3028,7 +3028,9 @@ describe('QueryOptionsBuilder', () => {
         expect(live.disallowedTools).toEqual(neoSecretReadRules());
         expect(live.allowedTools).toContain('mcp__hyperneo-operations__neo_todo');
         expect(live.allowedTools).not.toContain('mcp__hyperneo-operations__neo_publish');
-        expect(live.env?.TMPDIR).toBe(join(tmpdir(), 'hyperneo-neo', clone.id));
+        expect(live.env?.TMPDIR).toBe(
+          join(tmpdir(), 'hyperneo-neo', clone.id.replaceAll(':', '-'))
+        );
         expect((await build('ended')).disallowedTools).toBeUndefined();
       } finally {
         sqlite.close();

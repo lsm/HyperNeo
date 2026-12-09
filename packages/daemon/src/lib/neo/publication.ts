@@ -67,7 +67,7 @@ export const NeoPublicationObject = z
     cardReply: z
       .object({
         sourceMessageIds: z.array(z.uuid()).min(1).max(100),
-        askId: text(160),
+        askId: text(160).optional(),
         questionId: text(160),
         mutationId: z.uuid(),
       })
