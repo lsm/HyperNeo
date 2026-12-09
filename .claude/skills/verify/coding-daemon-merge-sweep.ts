@@ -32,7 +32,8 @@ import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/pac
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const crossModel = process.argv.includes('cross-model');
-const planSignoff = process.argv.includes('plan-signoff');
+const legacyBreakdown = process.argv.includes('plan-breakdown-continue');
+const planSignoff = process.argv.includes('plan-signoff') || legacyBreakdown;
 const prematureMerge = process.argv.includes('plan-premature-merge');
 const withdrawnPlan = process.argv.includes('plan-withdrawn');
 const planBreakdown = planSignoff || prematureMerge || withdrawnPlan || process.argv.includes('plan-breakdown');
@@ -468,6 +469,27 @@ try{
      assert.match(designCard.text, /No implementation follows/);
    }
    db.prepare("UPDATE neo_todos SET delivery_scope='implementation' WHERE id='breakdown-plan'").run();
+   if (legacyBreakdown) {
+     const plan = neo.todos.getCheckable('breakdown-plan');
+     assert(plan);
+     assert(await neo.todos.write('queueBreakdown', 'breakdown-plan', head, plan.updatedAt,
+       `Draft the implementation steps at ${head}.`, { provider: 'anthropic', model, effort: 'medium' }, Date.now()));
+     const [queued] = (await read()).filter(({ id }) => id !== 'breakdown-plan');
+     assert(queued);
+     db.prepare('UPDATE neo_todo_sessions SET target = ? WHERE todo_id = ?')
+       .run(JSON.stringify({ verb: 'start', adapter: 'hyperneo' }), queued.id);
+     neo.todos.updateTodo(neo.todos.getTodo(queued.id)!, { state: 'blocked', blockedBy: 'failure',
+       blockedReason: 'Could not start: identity_required: name provider, model and effort for new work (missing: provider, model, effort)' }, Date.now());
+     await refresh();
+     await refresh();
+     const blocked = (await read()).filter(({ id }) => id !== 'breakdown-plan');
+     assert.deepEqual(blocked.map(({ id, state }) => [id, state]), [[queued.id, 'blocked']], 'no new job without a design push');
+     assert.deepEqual(starts, []);
+     const continued = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.todo.continue',
+       { todoId: queued.id }, { source: 'mcp', role: 'neo', sessionId: root });
+     assert(continued.kind === 'completed' && continued.value.ok, JSON.stringify(continued));
+     evidence.legacyBreakdown = { job: queued.id, blockedBefore: blocked[0].blockedReason, continued: continued.value.ok };
+   }
    await refresh();
    const before = await read();
    evidence.readyPlanTodos = before;

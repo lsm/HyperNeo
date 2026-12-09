@@ -25,6 +25,12 @@ signed step must both start on the ranked catalog line.
 Keep the proof log, JSON receipt and wrapper exit status. The receipt must show
 the isolated listener closed after cleanup.
 
+Use `plan-breakdown-continue` instead of `plan-signoff` for a breakdown job
+queued before jobs named a line: its start target has no provider, model or
+effort and it is blocked on `identity_required`. The daemon must not queue a
+second job for the same head. `neo.todo.continue` must start it on the ranked
+line, and the rest of the sign-off flow then runs as above.
+
 Run the two hold cases through the same helper by using `plan-premature-merge`
 and `plan-withdrawn` instead of `plan-signoff`. A design that merges outside
 the sign-off flow fails the plan, retires its card and starts no work. Withdrawing
