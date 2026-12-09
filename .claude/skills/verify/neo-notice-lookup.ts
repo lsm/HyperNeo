@@ -50,7 +50,10 @@ try {
   const evidence = { count, plan, timings, operationMs, denied, allowed };
   writeFileSync(join(run, 'evidence/notice-lookup.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify(evidence));
-  if (mode === 'verify') assert(Math.max(...timings) < 15, 'Absent sender lookup exceeded 15 ms');
+  if (mode === 'verify') {
+    assert.match(JSON.stringify(plan), /idx_neo_session_messages_sender_recipient/);
+    assert(Math.max(...timings) < 15, 'Absent sender lookup exceeded 15 ms');
+  }
 } finally {
   await app.cleanup();
 }
