@@ -4,10 +4,19 @@ import type { NeoPack } from './pack-contract.ts';
 
 export const proposalQuestionId = (askId: string) => neoDerivedId(`neo-proposal:${askId}`);
 
+export const NEO_MATTER_PROPOSAL = 'matter-proposal';
+
+export const isMatterProposal = (question: NeoQuestion) =>
+  question.askId !== undefined &&
+  (question.id === proposalQuestionId(question.askId) || question.cause === NEO_MATTER_PROPOSAL);
+
 export const isHumanWorkDecision = (question: NeoQuestion, hasProposal = false) =>
-  hasProposal ||
-  (question.askId !== undefined && question.id === proposalQuestionId(question.askId)) ||
-  question.cause === 'relay-session-proposal';
+  hasProposal || isMatterProposal(question) || question.cause === 'relay-session-proposal';
+
+export const currentMatterProposal = (askId: string, questions: readonly NeoQuestion[]) =>
+  questions.find(
+    (question) => question.askId === askId && !question.replacedBy && isMatterProposal(question)
+  ) ?? null;
 
 export const hasPendingTodoDecision = (questions: readonly NeoQuestion[], todoId: string) =>
   questions.some(
@@ -17,10 +26,10 @@ export const hasPendingTodoDecision = (questions: readonly NeoQuestion[], todoId
 
 export function requireAcceptedAsk(
   ask: NeoAsk,
-  proposal: NeoQuestion | null,
   questions: readonly NeoQuestion[],
   todos: readonly NeoTodo[]
 ): { value: NeoAsk } | { reason: { ok: false; reason: string } } {
+  const proposal = currentMatterProposal(ask.id, questions);
   const pendingProposal =
     proposal &&
     (proposal.state !== 'answered' ||

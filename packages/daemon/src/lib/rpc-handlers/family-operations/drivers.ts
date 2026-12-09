@@ -11,7 +11,7 @@ import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
 import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
 import { qualifyRemoteOrigin, renderRemoteAddress } from '../../mailbox/address.ts';
 import { WORK_HANDOFF_ATTENTION } from '../../mailbox/entry.ts';
-import { proposalQuestionId, requireAcceptedAsk } from '../../neo/proposal.ts';
+import { requireAcceptedAsk } from '../../neo/proposal.ts';
 import { NeoSessionMessageRepository } from '../../../storage/repositories/neo-session-message-repository.ts';
 import {
   NeoTodoSessionRepository,
@@ -1078,15 +1078,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         !['todo', 'doing', 'blocked'].includes(todo.state)
       )
         return false;
-      const questions = store.listQuestions(ask.id);
       return (
-        'value' in
-        requireAcceptedAsk(
-          ask,
-          questions.find((question) => question.id === proposalQuestionId(ask.id)) ?? null,
-          questions,
-          store.listTodos(ask.id)
-        )
+        'value' in requireAcceptedAsk(ask, store.listQuestions(ask.id), store.listTodos(ask.id))
       );
     },
     noticeReply: (ref: WorkRef, sessionId: string) => {

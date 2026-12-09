@@ -21,7 +21,7 @@ const card = (state: NeoQuestion['state']): NeoQuestion =>
 describe('approval hints', () => {
   test('a pending proposal names the open card and says not to ask again', () => {
     const open = card('open');
-    const result = requireAcceptedAsk(ask, open, [open], []);
+    const result = requireAcceptedAsk(ask, [open], []);
     const reason = 'reason' in result ? result.reason.reason : '';
     expect(reason).toStartWith('ask_not_accepted:');
     expect(reason).toContain(open.id);
@@ -30,7 +30,7 @@ describe('approval hints', () => {
 
   test('without an open proposal card the refusal stays generic', () => {
     const retired = card('retired');
-    const result = requireAcceptedAsk(ask, retired, [retired], []);
+    const result = requireAcceptedAsk(ask, [retired], []);
     expect('reason' in result ? result.reason.reason : '').toBe(
       'ask_not_accepted: human approval is required before starting work.'
     );

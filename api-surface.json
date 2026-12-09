@@ -31208,471 +31208,499 @@
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "desktopApps": {
-            "description": "Bundle ids of the apps on this Mac the work will drive. The card lists their names; after yes, each todo you add may claim some of them in its own desktopApps.",
-            "items": {
-              "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
-              "type": "string"
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "replaces": {
+                "description": "The open proposal card to replace.",
+                "minLength": 1,
+                "type": "string"
+              },
+              "replyTo": {
+                "description": "The id of a human chat message replying to that card.",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "request": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              }
             },
-            "maxItems": 5,
-            "minItems": 1,
-            "type": "array"
-          },
-          "goalId": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "noLabel": {
-            "maxLength": 24,
-            "minLength": 1,
-            "type": "string"
-          },
-          "projectId": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "replaces": {
-            "description": "An open proposal card from this session to replace.",
-            "minLength": 1,
-            "type": "string"
-          },
-          "request": {
-            "maxLength": 4000,
-            "minLength": 1,
-            "type": "string"
-          },
-          "sourcePlan": {
-            "anyOf": [
-              {
-                "maxLength": 300,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "required": [
+              "replaces",
+              "request"
             ],
-            "description": "Required. A link (at most 300 characters) for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it and counts it toward its 400 characters. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after."
+            "type": "object"
           },
-          "title": {
-            "maxLength": 200,
-            "minLength": 1,
-            "type": "string"
-          },
-          "todos": {
-            "default": [],
-            "items": {
-              "properties": {
-                "after": {
-                  "description": "Required. The earlier steps of this ask this todo waits for: indexes of earlier todos in the same neo.matter.propose call, or todo ids. [] means it waits for nothing. The daemon starts each step once everything it waits for is done.",
-                  "items": {
-                    "anyOf": [
-                      {
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      {
-                        "maximum": 9007199254740991,
-                        "minimum": 0,
-                        "type": "integer"
-                      }
-                    ]
-                  },
-                  "maxItems": 20,
-                  "type": "array"
+          {
+            "properties": {
+              "desktopApps": {
+                "description": "Bundle ids of the apps on this Mac the work will drive. The card lists their names; after yes, each todo you add may claim some of them in its own desktopApps.",
+                "items": {
+                  "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
+                  "type": "string"
                 },
-                "check": {
+                "maxItems": 5,
+                "minItems": 1,
+                "type": "array"
+              },
+              "goalId": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "noLabel": {
+                "maxLength": 24,
+                "minLength": 1,
+                "type": "string"
+              },
+              "projectId": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "replaces": {
+                "not": {}
+              },
+              "request": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "sourcePlan": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Required. A link (at most 300 characters) for a plan written elsewhere that this ask carries out, or null when there is none. The card shows it and counts it toward its 400 characters. With a source plan, the first todo is a plan todo whose evidence is that plan, and every other todo lists it in after."
+              },
+              "title": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "todos": {
+                "default": [],
+                "items": {
                   "properties": {
-                    "kind": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "pack": {
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    "params": {
-                      "additionalProperties": {},
-                      "default": {},
-                      "propertyNames": {
-                        "type": "string"
+                    "after": {
+                      "description": "Required. The earlier steps of this ask this todo waits for: indexes of earlier todos in the same neo.matter.propose call, or todo ids. [] means it waits for nothing. The daemon starts each step once everything it waits for is done.",
+                      "items": {
+                        "anyOf": [
+                          {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        ]
                       },
-                      "type": "object"
-                    }
-                  },
-                  "required": [
-                    "pack",
-                    "kind"
-                  ],
-                  "type": "object"
-                },
-                "estimate": {
-                  "anyOf": [
-                    {
-                      "additionalProperties": false,
+                      "maxItems": 20,
+                      "type": "array"
+                    },
+                    "check": {
                       "properties": {
-                        "by": {
-                          "enum": [
-                            "design",
-                            "neo"
-                          ],
+                        "kind": {
+                          "minLength": 1,
                           "type": "string"
                         },
-                        "files": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
+                        "pack": {
+                          "minLength": 1,
+                          "type": "string"
                         },
-                        "lines": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
-                        "testLines": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
+                        "params": {
+                          "additionalProperties": {},
+                          "default": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
                         }
                       },
                       "required": [
-                        "files",
-                        "lines",
-                        "testLines",
-                        "by"
+                        "pack",
+                        "kind"
                       ],
                       "type": "object"
                     },
-                    {
-                      "additionalProperties": false,
-                      "properties": {
-                        "by": {
-                          "enum": [
-                            "design",
-                            "neo"
-                          ],
-                          "type": "string"
-                        },
-                        "steps": {
-                          "maximum": 9007199254740991,
-                          "minimum": 0,
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "steps",
-                        "by"
-                      ],
-                      "type": "object"
-                    }
-                  ]
-                },
-                "instruction": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "named": {
-                  "anyOf": [
-                    {
-                      "additionalProperties": {},
-                      "propertyNames": {
-                        "type": "string"
-                      },
-                      "type": "object"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null
-                },
-                "plan": {
-                  "description": "Required. True when this todo writes a design or a work plan; its steps list it in after, and it completes after a plan check and the human sign-off. An ask that carries out a plan written elsewhere starts with a plan todo whose evidence is that plan.",
-                  "type": "boolean"
-                },
-                "priority": {
-                  "default": "normal",
-                  "enum": [
-                    "low",
-                    "normal",
-                    "high",
-                    "urgent"
-                  ],
-                  "type": "string"
-                },
-                "producesFollowUp": {
-                  "description": "True when research, inventory or other work yields follow-up todos. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id].",
-                  "type": "boolean"
-                },
-                "target": {
-                  "oneOf": [
-                    {
-                      "properties": {
-                        "adapter": {
-                          "maxLength": 80,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "copilotClient": {
-                          "enum": [
-                            "auto",
-                            "desktop",
-                            "cli"
-                          ],
-                          "type": "string"
-                        },
-                        "createFolder": {
-                          "type": "boolean"
-                        },
-                        "effort": {
-                          "maxLength": 100,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "model": {
-                          "maxLength": 200,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "name": {
-                          "maxLength": 80,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "place": {
+                    "estimate": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
                           "properties": {
-                            "codeIdentity": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
                               "type": "string"
                             },
-                            "daemon": {
+                            "files": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "testLines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "files",
+                            "lines",
+                            "testLines",
+                            "by"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "steps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "steps",
+                            "by"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "instruction": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "named": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "plan": {
+                      "description": "Required. True when this todo writes a design or a work plan; its steps list it in after, and it completes after a plan check and the human sign-off. An ask that carries out a plan written elsewhere starts with a plan todo whose evidence is that plan.",
+                      "type": "boolean"
+                    },
+                    "priority": {
+                      "default": "normal",
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ],
+                      "type": "string"
+                    },
+                    "producesFollowUp": {
+                      "description": "True when research, inventory or other work yields follow-up todos. Once it finishes, its ask cannot settle done until a later todo exists (unstarted is fine). Add each follow-up with after: [this todo's id].",
+                      "type": "boolean"
+                    },
+                    "target": {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "adapter": {
+                              "maxLength": 80,
                               "minLength": 1,
                               "type": "string"
                             },
-                            "folder": {
+                            "copilotClient": {
+                              "enum": [
+                                "auto",
+                                "desktop",
+                                "cli"
+                              ],
                               "type": "string"
                             },
-                            "machine": {
+                            "createFolder": {
+                              "type": "boolean"
+                            },
+                            "effort": {
+                              "maxLength": 100,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "model": {
+                              "maxLength": 200,
+                              "minLength": 1,
                               "type": "string"
                             },
                             "name": {
+                              "maxLength": 80,
+                              "minLength": 1,
                               "type": "string"
                             },
-                            "remotes": {
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": "array"
-                            },
-                            "repoName": {
-                              "type": "string"
-                            },
-                            "spaceId": {
-                              "type": "string"
-                            },
-                            "toolProject": {
+                            "place": {
                               "properties": {
-                                "id": {
+                                "codeIdentity": {
+                                  "type": "string"
+                                },
+                                "daemon": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "folder": {
+                                  "type": "string"
+                                },
+                                "machine": {
                                   "type": "string"
                                 },
                                 "name": {
                                   "type": "string"
+                                },
+                                "remotes": {
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "type": "array"
+                                },
+                                "repoName": {
+                                  "type": "string"
+                                },
+                                "spaceId": {
+                                  "type": "string"
+                                },
+                                "toolProject": {
+                                  "properties": {
+                                    "id": {
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "name"
+                                  ],
+                                  "type": "object"
                                 }
                               },
                               "required": [
-                                "id",
+                                "machine",
                                 "name"
                               ],
                               "type": "object"
+                            },
+                            "preparationParameters": {
+                              "additionalProperties": {
+                                "$ref": "#/$defs/__schema0"
+                              },
+                              "description": "Parameters for the linked ask pack preparation stage.",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "provider": {
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "sandbox": {
+                              "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
+                              "type": "boolean"
+                            },
+                            "sessionTitle": {
+                              "description": "For a Codex start, set a generic sessionTitle, never the task title. When omitted, the driver assigns the next free generic project name.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "verb": {
+                              "const": "start",
+                              "type": "string"
                             }
                           },
                           "required": [
-                            "machine",
-                            "name"
+                            "verb",
+                            "adapter"
                           ],
                           "type": "object"
                         },
-                        "preparationParameters": {
-                          "additionalProperties": {
-                            "$ref": "#/$defs/__schema0"
-                          },
-                          "description": "Parameters for the linked ask pack preparation stage.",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "provider": {
-                          "maxLength": 200,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "sandbox": {
-                          "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
-                          "type": "boolean"
-                        },
-                        "sessionTitle": {
-                          "description": "For a Codex start, set a generic sessionTitle, never the task title. When omitted, the driver assigns the next free generic project name.",
-                          "maxLength": 200,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "verb": {
-                          "const": "start",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "verb",
-                        "adapter"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "effort": {
-                          "maxLength": 100,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "model": {
-                          "maxLength": 200,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "preparationParameters": {
-                          "additionalProperties": {
-                            "$ref": "#/$defs/__schema0"
-                          },
-                          "description": "Parameters for the linked ask pack preparation stage.",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "type": "object"
-                        },
-                        "provider": {
-                          "maxLength": 200,
-                          "minLength": 1,
-                          "type": "string"
-                        },
-                        "ref": {
+                        {
                           "properties": {
-                            "adapter": {
+                            "effort": {
+                              "maxLength": 100,
                               "minLength": 1,
                               "type": "string"
                             },
-                            "daemon": {
+                            "model": {
+                              "maxLength": 200,
                               "minLength": 1,
                               "type": "string"
                             },
-                            "id": {
+                            "preparationParameters": {
+                              "additionalProperties": {
+                                "$ref": "#/$defs/__schema0"
+                              },
+                              "description": "Parameters for the linked ask pack preparation stage.",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            },
+                            "provider": {
+                              "maxLength": 200,
                               "minLength": 1,
+                              "type": "string"
+                            },
+                            "ref": {
+                              "properties": {
+                                "adapter": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "daemon": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "adapter",
+                                "id"
+                              ],
+                              "type": "object"
+                            },
+                            "sandbox": {
+                              "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
+                              "type": "boolean"
+                            },
+                            "verb": {
+                              "const": "send",
                               "type": "string"
                             }
                           },
                           "required": [
-                            "adapter",
-                            "id"
+                            "verb",
+                            "ref"
                           ],
                           "type": "object"
                         },
-                        "sandbox": {
-                          "description": "Ask for the OS worker sandbox (writes limited to the work folder), e.g. for untrusted or external code. Applies when the human set the worker sandbox to on-demand.",
-                          "type": "boolean"
-                        },
-                        "verb": {
-                          "const": "send",
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "verb",
-                        "ref"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "ref": {
+                        {
                           "properties": {
-                            "adapter": {
-                              "minLength": 1,
-                              "type": "string"
+                            "ref": {
+                              "properties": {
+                                "adapter": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "daemon": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "adapter",
+                                "id"
+                              ],
+                              "type": "object"
                             },
-                            "daemon": {
-                              "minLength": 1,
-                              "type": "string"
-                            },
-                            "id": {
-                              "minLength": 1,
+                            "verb": {
+                              "const": "bind",
                               "type": "string"
                             }
                           },
                           "required": [
-                            "adapter",
-                            "id"
+                            "verb",
+                            "ref"
                           ],
                           "type": "object"
-                        },
-                        "verb": {
-                          "const": "bind",
-                          "type": "string"
                         }
-                      },
-                      "required": [
-                        "verb",
-                        "ref"
-                      ],
-                      "type": "object"
+                      ]
+                    },
+                    "title": {
+                      "minLength": 1,
+                      "type": "string"
                     }
-                  ]
+                  },
+                  "required": [
+                    "title",
+                    "check",
+                    "instruction",
+                    "plan",
+                    "after"
+                  ],
+                  "type": "object"
                 },
-                "title": {
-                  "minLength": 1,
-                  "type": "string"
-                }
+                "maxItems": 20,
+                "type": "array"
               },
-              "required": [
-                "title",
-                "check",
-                "instruction",
-                "plan",
-                "after"
-              ],
-              "type": "object"
+              "topic": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "yesLabel": {
+                "maxLength": 24,
+                "minLength": 1,
+                "type": "string"
+              }
             },
-            "maxItems": 20,
-            "type": "array"
-          },
-          "topic": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "yesLabel": {
-            "maxLength": 24,
-            "minLength": 1,
-            "type": "string"
+            "required": [
+              "title",
+              "request",
+              "sourcePlan"
+            ],
+            "type": "object"
           }
-        },
-        "required": [
-          "title",
-          "request",
-          "sourcePlan"
-        ],
-        "type": "object"
+        ]
       },
       "name": "neo.matter.propose",
       "resultSchema": {

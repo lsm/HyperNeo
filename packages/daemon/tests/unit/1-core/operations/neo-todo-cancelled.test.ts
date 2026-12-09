@@ -668,7 +668,6 @@ describe('unfinished prerequisites of a started step', () => {
       expect(
         requireAcceptedAsk(
           store.getMatter(todo.askId)!,
-          null,
           store.listQuestions(todo.askId),
           store.listTodos(todo.askId)
         )

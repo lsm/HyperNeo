@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pairMessageCopyBrowser } from './neo-whole-message-copy-web.mjs';
 
 const [port, daemonPort, run] = process.argv.slice(2);
-const { declined, approved } = JSON.parse(readFileSync(join(run, 'browser-cards.json'), 'utf8'));
+const { declined, approved, superseded } = JSON.parse(readFileSync(join(run, 'browser-cards.json'), 'utf8'));
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({
   headless: true,
@@ -27,6 +27,9 @@ try {
   try {
     await no.waitFor({ timeout: 15000 });
     await yes.waitFor({ timeout: 15000 });
+    await card(approved).getByText('Review the December notes?', { exact: false }).first().waitFor();
+    await card(approved).getByRole('button', { name: 'Skip', exact: true }).waitFor();
+    assert.equal(await card(superseded).count(), 0);
     await page.screenshot({ path: join(run, 'evidence/proposals-before.png'), animations: 'disabled' });
     await no.click();
     await no.waitFor({ state: 'hidden' });

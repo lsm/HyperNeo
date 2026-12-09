@@ -956,6 +956,10 @@ export function createNeoOperations(
       return conversationId ? service.publications.get(conversationId, id) : null;
     },
   };
+  const readReply = (messageId: string) => {
+    const conversationId = service.repo.conversationId();
+    return conversationId ? service.asks.find(conversationId, messageId) : null;
+  };
   const todoControls: NeoTodoControls = {
     enabledPacks: () => service.packs(),
     userFolder: service.userFolder,
@@ -1141,6 +1145,7 @@ export function createNeoOperations(
         gateway: mutationGateway,
         changed: () => service.notifyChanged(),
         language: () => service.db.getGlobalSettings().language,
+        readReply,
       }
     ),
     ...createNeoQuestionOperations(
@@ -1187,10 +1192,7 @@ export function createNeoOperations(
           : service.relaySessionQuestion(input, caller.sessionId, Date.now()),
       () => service.db.getGlobalSettings().language,
       service.buttonOnlyCard,
-      (messageId) => {
-        const conversationId = service.repo.conversationId();
-        return conversationId ? service.asks.find(conversationId, messageId) : null;
-      },
+      readReply,
       (source) => service.warmLinkedSession(source)
     ),
     defineOperation({

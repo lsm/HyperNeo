@@ -1,4 +1,4 @@
-import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
+import { requireAcceptedAsk } from './proposal.ts';
 import type { NeoAsk, NeoDesktopApp, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { type DesktopAppName, resolveDesktopApps } from '../desktop/app-scope.ts';
 import { isLocalDesktopStart, withoutDesktopWorkerEffort } from '../desktop/worker-profile.ts';
@@ -216,13 +216,7 @@ export function wireNeoTodoAdd(
       }: {
         ask: NeoAsk;
         facts: Awaited<ReturnType<NeoAskTodoRepository['matterFacts']>>;
-      }) =>
-        requireAcceptedAsk(
-          ask,
-          facts.questions.find((question) => question.id === proposalQuestionId(ask.id)) ?? null,
-          facts.questions,
-          facts.todos
-        ),
+      }) => requireAcceptedAsk(ask, facts.questions, facts.todos),
       'facts',
       'result:outcome'
     )

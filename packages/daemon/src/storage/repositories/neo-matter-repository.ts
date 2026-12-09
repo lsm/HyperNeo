@@ -7,11 +7,7 @@ import {
   NEO_PLAN_DESIGN_SCOPE,
   planNeoDesignScopeAnswer,
 } from '../../lib/neo/plan-design-scope.ts';
-import {
-  planNeoProposalYes,
-  proposalQuestionId,
-  type NeoMatterKey,
-} from '../../lib/neo/proposal.ts';
+import { planNeoProposalYes, isMatterProposal, type NeoMatterKey } from '../../lib/neo/proposal.ts';
 import { queueNeoRequestReply, queueNeoRequestSettledReply } from '../../lib/neo/request-todo.ts';
 import type {
   NeoAnswerProvenance,
@@ -730,9 +726,13 @@ export class NeoMatterRepository {
     this.setOpenMatter(id, 'focused_session_json', JSON.stringify(source), now);
   }
 
+  reviseMatterRequest(id: string, request: string, now: number): void {
+    this.setOpenMatter(id, 'request', request, now);
+  }
+
   private setOpenMatter(
     id: string,
-    column: 'goal_id' | 'focused_session_json',
+    column: 'goal_id' | 'focused_session_json' | 'request',
     value: string,
     now: number
   ): boolean {
@@ -1838,18 +1838,17 @@ export class NeoMatterRepository {
         return answered;
       }
       if (answered) {
-        const isProposal =
-          question.askId !== undefined && question.id === proposalQuestionId(question.askId);
-        if (isProposal && answer === 'no') {
-          const ask = this.getMatter(question.askId);
+        const proposalMatterId = isMatterProposal(question) ? question.askId : undefined;
+        if (proposalMatterId && answer === 'no') {
+          const ask = this.getMatter(proposalMatterId);
           if (ask?.status === 'open')
             this.settleMatter(ask, 'dropped', 'The human declined the proposal.', now);
         }
-        if (isProposal && answer !== 'no')
+        if (proposalMatterId && answer !== 'no')
           queueHeldGoalStepSubmits(
             new JobQueueRepository(this.db),
             this.db,
-            this.getMatter(question.askId)
+            this.getMatter(proposalMatterId)
           );
         for (const { todo, patch } of effects)
           this.commitState(todo.id, patch, now, { state: 'no_opinion' }, false);

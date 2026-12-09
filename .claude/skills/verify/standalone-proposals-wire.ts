@@ -61,8 +61,15 @@ const neo = async (name: string, input: unknown): Promise<Reply> => {
   return JSON.parse((reply.content[0] as { text: string }).text);
 };
 
-const propose = (title: string, request: string, replaces?: string) =>
-  neo('neo.matter.propose', { title, request, replaces, sourcePlan: null, yesLabel: 'Start', noLabel: 'Skip' });
+const propose = (title: string, request: string) =>
+  neo('neo.matter.propose', { title, request, sourcePlan: null, yesLabel: 'Start', noLabel: 'Skip' });
+async function replyToCard(id: string, content: string) {
+  const requestId = crypto.randomUUID();
+  assert.equal((await human('neo.message.send', {
+    sessionId, requestId, content, replyTo: { kind: 'question', id },
+  })).ok, true);
+  return requestId;
+}
 const answer = (questionId: string, choice: 'yes' | 'no') =>
   human('neo.question.answer', { questionId, answer: choice });
 const snapshot = async () => {
@@ -79,17 +86,25 @@ const verifyBrowser = async () => {
   const declined = await propose('Organize drafts', 'Organize the draft files?');
   const approved = await propose('Review notes', 'Review the notes?');
   assert(declined.proposal && approved.proposal);
+  const superseded = approved.proposal.questionId;
+  const replyTo = await replyToCard(superseded, 'Only the December notes.');
+  const revised = await neo('neo.matter.propose', {
+    replaces: superseded, replyTo, request: 'Review the December notes?',
+  });
+  assert(revised.proposal);
   const before = await snapshot();
   const browserTitles = ['Organize drafts', 'Review notes'];
   assert(!before.todoAsks?.some(({ ask }) => browserTitles.includes(ask.title)));
-  writeFileSync(join(run, 'browser-cards.json'), JSON.stringify({ declined: declined.proposal.questionId, approved: approved.proposal.questionId }));
+  writeFileSync(join(run, 'browser-cards.json'), JSON.stringify({ declined: declined.proposal.questionId, approved: revised.proposal.questionId, superseded }));
   await verifyAnsweredCardsWeb(app, run, 'en', 'standalone', pairing.code, 'standalone-proposals-wire-web.mjs');
   const after = await snapshot();
   assert.deepEqual(
     after.todoAsks?.filter(({ ask }) => browserTitles.includes(ask.title)).map(({ ask }) => ask.title),
     ['Review notes']
   );
-  console.log('PASS: paired web UI displayed both standalone cards and their labels. Skip removed its card. Start created one matter.');
+  const opened = await propose('Review notes', 'Review the December notes?');
+  assert.equal(opened.matter?.request, 'Review the December notes?');
+  console.log('PASS: paired web UI showed the revision and original labels. Start opened one matter with the revised request.');
 };
 
 try {
@@ -131,19 +146,26 @@ try {
   assert.match(competitor.reason ?? '', /^ask_open:/);
   assert(competitor.reason?.includes(id));
 
-  const messageId = crypto.randomUUID();
-  assert.equal((await human('neo.message.send', {
-    sessionId, requestId: messageId, content: 'yes', replyTo: { kind: 'question', id },
-  })).ok, true);
+  const revisedRequest = `${request} after CI passes.`;
+  const withoutReply = await neo('neo.matter.propose', { replaces: id, request: revisedRequest });
+  assert.match(withoutReply.reason ?? '', /^human_decision_required:/);
+  const messageId = await replyToCard(id, 'Wait for CI to pass first.');
   const recorded = await neo('neo.question.recordReply', { questionId: id, messageId, answer: 'yes' });
   assert.match(recorded.reason ?? '', /^button_required:/);
   assert((await snapshot()).standaloneQuestions?.some((card) => card.id === id));
 
-  const changed = await propose(title, `${request} after CI passes.`, id);
+  const changed = await neo('neo.matter.propose', { replaces: id, replyTo: messageId, request: revisedRequest });
   const replacementId = changed.proposal?.questionId;
   assert(replacementId && replacementId !== id);
   const afterReplace = await snapshot();
   assert.deepEqual(afterReplace.standaloneQuestions?.map((card) => card.id), [replacementId]);
+  assert.deepEqual(afterReplace.todoAsks ?? [], []);
+  const replacement = afterReplace.standaloneQuestions?.[0];
+  assert.equal(replacement?.kind, 'yesno');
+  assert.equal(replacement?.yesLabel, 'Start');
+  assert.equal(replacement?.noLabel, 'Skip');
+  assert.match(replacement?.text ?? '', /^Review .* after CI passes\./);
+  assert.equal((await human('neo.question.get', { questionId: id })).question?.state, 'retired');
   assert.match((await answer(id, 'yes')).reason ?? '', /^question_closed:/);
   const yes = await answer(replacementId, 'yes');
   assert.equal(yes.question?.answer, 'yes');
@@ -194,12 +216,13 @@ try {
   if (process.argv.includes('--desktop-app')) {
     const input = { title: 'Inspect the calculator', request: 'Check a calculation?', sourcePlan: null };
     const desktopApps = ['com.apple.calculator'];
-    const original = await neo('neo.matter.propose', input);
+    const original = await neo('neo.matter.propose', { ...input, desktopApps });
     const originalId = original.proposal?.questionId;
     assert(originalId);
-    const changedScope = await neo('neo.matter.propose', { ...input, desktopApps });
+    const changedScope = await neo('neo.matter.propose', { ...input, desktopApps: ['com.apple.finder'] });
     assert.match(changedScope.reason ?? '', /^desktop_apps_need_new_card:/);
-    const replacement = await neo('neo.matter.propose', { ...input, desktopApps, replaces: originalId });
+    const replyTo = await replyToCard(originalId, 'Check the total only.');
+    const replacement = await neo('neo.matter.propose', { replaces: originalId, replyTo, request: 'Check the total?' });
     const replacementId = replacement.proposal?.questionId;
     assert(replacementId && replacementId !== originalId);
     const visible = (await snapshot()).standaloneQuestions?.find(({ id }) => id === replacementId);
@@ -210,7 +233,7 @@ try {
     const approved = await neo('neo.matter.propose', input);
     assert.deepEqual(approved.matter?.desktopApps?.map(({ bundleId }) => bundleId), desktopApps);
     evidence.push({ changedScope, replacement, visible, retry, approved });
-    console.log('PASS: changing apps requires a new card; the replacement discloses and retains the approved app.');
+    console.log('PASS: the replacement discloses the same app and approval retains it.');
   }
   if (process.argv.includes('--web')) await verifyBrowser();
   evidence.push({ retry, competitor, recorded, afterReplace, yes, opened, staleYes, no, final });
