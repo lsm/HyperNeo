@@ -1146,9 +1146,20 @@ export function createNeoTodoOperations(
       ) => {
         if (plan.kind === 'edit') {
           const released = await pause(plan.request, caller);
-          return neoTodoResumesWorker(plan.request, released)
-            ? proceed({ todoId: plan.request.todoId, message: NEO_TODO_RESUMED }, caller)
-            : released;
+          if (!neoTodoResumesWorker(plan.request, released) || !released.ok) return released;
+          const resumed = await proceed(
+            { todoId: plan.request.todoId, message: NEO_TODO_RESUMED },
+            caller
+          );
+          return resumed.ok
+            ? resumed
+            : {
+                ...released,
+                records: [
+                  ...(released.records ?? []),
+                  `resume_not_sent: the hold is released, the worker was not sent on: ${resumed.reason}`,
+                ],
+              };
         }
         const { todo, draft } = plan;
         const failed = todo.startedAt === null ? null : await controls.stop(todo);
