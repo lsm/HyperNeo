@@ -1,3 +1,4 @@
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { existsSync, realpathSync } from 'node:fs';
 import { lstat, readdir, realpath, rm, statfs } from 'node:fs/promises';
 import {
@@ -64,7 +65,7 @@ async function children(root: string, errors: Set<string>): Promise<string[]> {
 }
 
 export function createWorkCleanupRuntime(context: FamilyOperationContext) {
-  const { db, jobQueue, jobProcessor, sessionManager, config } = context.deps;
+  const { db, jobProcessor, sessionManager, config } = context.deps;
   const invoke = (name: string, input: Record<string, unknown>) =>
     invokeOperation(sessionManager.getOperationRegistry(), name, input, caller);
   const readOwners = (refs?: WorkRef[], folder?: string, finished?: readonly WorkRef[]) =>
@@ -458,22 +459,23 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
     Awaited<ReturnType<typeof sweepWorkCleanup>> | { accepted: false; reason: 'human_or_neo_only' }
   >;
   const queue = WORK_CLEANUP_QUEUE;
-  const schedule = () =>
-    jobQueue.enqueueUniquePending({
+  const schedule = async () => {
+    await db.gateway.call(jobEnqueueWrites, 'enqueueUniquePending', {
       queue,
       payload: {},
       matchPayload: {},
       activeStatuses: ['pending'],
       runAt: Date.now() + SWEEP_INTERVAL_MS,
     });
+  };
   jobProcessor.register(queue, async (job) => {
     try {
       return await sweep(undefined, job.payload.reason === 'disk');
     } finally {
-      schedule();
+      await schedule();
     }
   });
-  if (process.env.NODE_ENV !== 'test') schedule();
+  if (process.env.NODE_ENV !== 'test') context.startupTasks?.push(schedule());
   return defineOperation({
     name: 'work.cleanup.sweep',
     description: 'Remove finished workers’ saved worktrees and tell Neo what was kept.',

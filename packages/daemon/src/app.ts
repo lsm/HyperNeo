@@ -1,3 +1,4 @@
+import { scheduleUniqueJob } from './storage/repositories/job-enqueue-writes.ts';
 import type { NeoAttentionEvent } from './lib/neo/attention/decide.ts';
 import { NEO_FRONT_INFERENCE } from './lib/job-queue-constants.ts';
 import { NEO_DRIVER_REFRESH } from './lib/neo/driver-refresh.ts';
@@ -1836,23 +1837,17 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       logInfo('[Daemon] OAuth refresh scheduler skipped: test daemon without the human login');
     }
 
-    const pendingCleanup = jobQueue.listJobs({
-      queue: JOB_QUEUE_CLEANUP,
-      status: 'pending',
-      limit: 1,
-    });
-    if (pendingCleanup.length === 0) {
-      jobQueue.enqueue({ queue: JOB_QUEUE_CLEANUP, payload: {}, runAt: Date.now() });
+    if (await scheduleUniqueJob(jobQueue, JOB_QUEUE_CLEANUP, Date.now())) {
       logInfo('[Daemon] Enqueued initial job_queue.cleanup job');
     }
     if (spaceEnabled) {
-      enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
+      await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
       logInfo('[Daemon] Ensured initial memory_consolidation job');
     }
-    enqueueMailboxExpireIfMissing(jobQueue, Date.now());
+    await enqueueMailboxExpireIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial mailbox.expire job');
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_TEST_USAGE_INGEST === '1')
-      scheduleUsageIngest(jobQueue, Date.now());
+      await scheduleUsageIngest(jobQueue, Date.now());
     await extensions.start();
     jobProcessor.start();
     logInfo('[Daemon] Job queue processor started');

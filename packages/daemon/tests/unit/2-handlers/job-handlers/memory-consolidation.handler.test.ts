@@ -168,8 +168,8 @@ describe('createMemoryConsolidationHandler', () => {
   });
 
   it('does not enqueue duplicate pending memory consolidation jobs', async () => {
-    enqueueMemoryConsolidationIfMissing(jobQueue, Date.now() + 1_000);
-    enqueueMemoryConsolidationIfMissing(jobQueue, Date.now() + 2_000);
+    await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now() + 1_000);
+    await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now() + 2_000);
 
     const pending = jobQueue.listJobs({
       queue: MEMORY_CONSOLIDATION,

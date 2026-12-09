@@ -90,7 +90,8 @@ try {
       await new Promise((resume) => setTimeout(resume, 20));
     }
     evidence.jobs = jobs.map(({ id }) => repo.getJob(id));
-    evidence.successors = jobs.map(({ queue }) => repo.listJobs({ queue, status: 'pending' }));
+    const successors = jobs.map(({ queue }) => repo.listJobs({ queue, status: 'pending' }));
+    evidence.successors = successors;
     for (const { id, queue, payload } of jobs) {
       assert.equal(repo.getJob(id)?.status, 'completed', queue);
       const pending = repo.listJobs({ queue, status: 'pending' });
@@ -112,8 +113,11 @@ try {
     const diskJobs = repo.listJobs({ queue: 'work.cleanup.sweep', status: 'pending' });
     assert.equal(diskJobs.length, 2);
     assert.equal(diskJobs.filter(({ payload }) => payload.reason === 'disk').length, 1);
-    for (const { queue } of jobs.filter(({ queue }) => queue !== 'work.cleanup.sweep'))
-      assert.equal(repo.listJobs({ queue, status: 'pending' }).length, 1, queue);
+    for (const [index, { queue }] of jobs.entries()) {
+      const pending = repo.listJobs({ queue, status: 'pending' })
+        .filter(({ payload }) => payload.reason !== 'disk');
+      assert.deepEqual(pending, successors[index], queue);
+    }
     evidence.diskSuccessors = diskJobs.filter(({ payload }) => payload.reason === 'disk').length;
     await hub.request('system.health', {});
     evidence.healthRpcCalls = 2;
