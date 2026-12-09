@@ -123,6 +123,7 @@ export function NeoComposer({
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const coarsePointer = useCoarsePointer();
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle');
+  const [liveText, setLiveText] = useState('');
   const voiceBusy = voicePhase !== 'idle';
   const showVoiceRecording = voicePhase === 'recording' || voicePhase === 'working';
   const recordingVoice = voicePhase === 'recording';
@@ -137,7 +138,8 @@ export function NeoComposer({
   const noNetwork = agentState.status === 'rate_limit_cooldown' && agentState.reason === 'network';
   const waitingLine = forSession ? null : neoWaitingLine(agentState);
   const attention = !!store.error.value || noNetwork || !!waitingLine;
-  const collapsed = !focused && !preferencesOpen && !draft && !needsDraft && !attention;
+  const collapsed =
+    !focused && !preferencesOpen && !draft && !needsDraft && !attention && !liveText;
   const pressedPointers = useRef(new Set<number>());
   const collapsePending = useRef(false);
   const collapseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -472,6 +474,7 @@ export function NeoComposer({
           start={draft.length}
           end={draft.length}
           transcribing={false}
+          interim={liveText}
           newLine
           hint={listening ? t('composer.listening') : undefined}
           minHeightPx={idleHeight.current || undefined}
@@ -587,6 +590,7 @@ export function NeoComposer({
               onSendHandle={registerFinishVoice}
               onError={onError}
               onPhase={setVoicePhase}
+              onLiveText={setLiveText}
             />
           </div>
           {showStop && (

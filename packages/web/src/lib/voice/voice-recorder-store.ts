@@ -35,6 +35,7 @@ class VoiceRecorderStore {
   private analyser: AnalyserNode | null = null;
   private frames: Float32Array[] = [];
   private flushBlock: () => void = () => {};
+  private blockListener: ((pcm: Uint8Array) => void) | null = null;
   private captureId: string | null = null;
   private smoothedLevel = 0;
   private starting = false;
@@ -139,12 +140,14 @@ class VoiceRecorderStore {
         const mono = downsampleChunks(block, blockLength, context.sampleRate, TARGET_SAMPLE_RATE);
         block = [];
         blockLength = 0;
+        const pcm = encodePcm16(mono);
+        this.blockListener?.(pcm);
         void appendVoiceCaptureBlock({
           captureId,
           seq: frames.push(mono),
           sessionId: ownerSessionId,
           writtenAt: Date.now(),
-          pcm: encodePcm16(mono),
+          pcm,
         });
       };
 
@@ -324,6 +327,10 @@ class VoiceRecorderStore {
   }
 
   readonly liveCaptureId = (): string | null => this.captureId;
+
+  readonly onBlocks = (listener: ((pcm: Uint8Array) => void) | null): void => {
+    this.blockListener = listener;
+  };
 
   private readonly teardown = (): Promise<void> => {
     if (!this.teardownPromise) {
