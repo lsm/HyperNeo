@@ -445,10 +445,7 @@ export function createNeoMatterRecordOperations(
                   reason: 'human_decision_required: replace only an open proposal card.',
                 };
             }
-            const open = store.listOpenMatters().filter((ask) => ask.sessionId === sessionId);
-            const existing = open.find(
-              (ask) => ask.title === input.title && (ask.goalId ?? null) === goalId
-            );
+            const existing = store.findMatter(sessionId, origin, input.title, goalId);
             if (existing) return { ok: true, ask: existing, todos: family(existing) };
             const pending = allPending.filter(({ questionId }) => questionId !== replaced?.id);
             const same = pending.find(
@@ -464,7 +461,7 @@ export function createNeoMatterRecordOperations(
             const taken = neoMatterKeyRefusal(
               { ...input, projectId },
               [
-                ...open,
+                ...store.listOpenMatters().filter((ask) => ask.sessionId === sessionId),
                 ...pending.map((item) => ({ ...item, id: item.questionId, proposal: true })),
               ],
               policies

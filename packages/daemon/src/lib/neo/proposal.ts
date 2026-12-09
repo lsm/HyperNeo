@@ -66,6 +66,7 @@ type ProposalCandidate = {
   title: string;
   goalId: string | null;
   key: string | null;
+  originMessageId?: string | null;
 };
 
 export function planNeoProposalYes(
@@ -94,7 +95,9 @@ export function planNeoProposalYes(
   if (goalId && !facts.goalExists)
     return { reason: `proposal_stale: goal_not_found: no goal ${goalId}.` };
   const conflicts = (candidate: ProposalCandidate) =>
-    (candidate.title === title && candidate.goalId === goalId) ||
+    (candidate.originMessageId == null &&
+      candidate.title === title &&
+      candidate.goalId === goalId) ||
     (facts.matterKey !== null && candidate.key === facts.matterKey);
   const conflict =
     facts.openMatters.find(conflicts) ??
