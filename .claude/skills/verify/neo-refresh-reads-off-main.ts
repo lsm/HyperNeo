@@ -24,10 +24,11 @@ assert.notEqual(app.server.port, 8399);
 const evidence: Record<string, unknown> = {};
 const shapes = {
   answers: 'worker_answers_json IS NOT NULL',
+  cards: "archive_json IS NOT NULL AND state = 'answered'",
   aliases: 'FROM neo_project_workspaces WHERE project_id = ?',
   wakes: 'FROM session_schedule_wakes',
 } as const;
-const mainReads = { answers: 0, aliases: 0, wakes: 0 };
+const mainReads = { answers: 0, cards: 0, aliases: 0, wakes: 0 };
 let ws: WebSocket | undefined;
 const lag = () => {
   let max = 0;
@@ -117,7 +118,7 @@ try {
   const aliases = evidence.snapshotAliases as Record<string, string[]>;
   assert(aliases['proof-project']?.includes('repo:synthetic/proof'), 'the snapshot lists the project aliases');
   assert.deepEqual(aliases['proof-child'], aliases['proof-project'], 'a child project inherits its parent aliases');
-  assert.deepEqual(mainReads, { answers: 0, aliases: 0, wakes: 0 }, 'refresh and snapshot reads must stay off the event loop');
+  assert.deepEqual(mainReads, { answers: 0, cards: 0, aliases: 0, wakes: 0 }, 'refresh and snapshot reads must stay off the event loop');
   assert((evidence.refreshLagMs as number) < 1000, 'driver refresh must keep the event loop responsive');
   assert((evidence.snapshotLagMs as number) < 1000, 'neo.snapshot must keep the event loop responsive');
   console.log('neo refresh reads off main: PASS');
