@@ -135,8 +135,8 @@ describe('createNeoAttentionClone', () => {
     expect(clone.state().running).toBe(true);
     expect(recorded).toEqual([]);
     clone.observe(id, 'idle');
-    expect(clone.state()).toEqual({ running: false, held: new Set() });
     await vi.advanceTimersByTimeAsync(0);
+    expect(clone.state()).toEqual({ running: false, held: new Set() });
     expect(recorded).toEqual([told]);
     await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
     expect(stopped).toEqual([]);
@@ -195,5 +195,46 @@ describe('createNeoAttentionClone', () => {
     await clone.dispose();
     expect(stopped).toEqual([created[0].sessionId]);
     expect(clone.state().running).toBe(false);
+  });
+
+  test('a timed-out clone whose stop fires idle mid-turn still returns its items', async () => {
+    const holder: { clone?: ReturnType<typeof createNeoAttentionClone> } = {};
+    const clone = createNeoAttentionClone({
+      ...deps,
+      stop: async (sessionId: string) => {
+        stopped.push(sessionId);
+        holder.clone?.observe(sessionId, 'idle');
+      },
+    });
+    holder.clone = clone;
+    await clone.start(batch);
+    const id = created[0].sessionId!;
+    clone.observe(id, 'processing');
+    await vi.advanceTimersByTimeAsync(NEO_CLONE_LIMIT);
+    expect(stopped).toEqual([id]);
+    expect(recorded).toEqual([told]);
+    expect(briefs().filter((row) => row.sessionId === neo.id)).toHaveLength(1);
+  });
+
+  test('keeps its items held until the tell is recorded', async () => {
+    let finishRecord = () => {};
+    const clone = createNeoAttentionClone({
+      ...deps,
+      record: (rows: unknown[]) =>
+        new Promise<void>((resolve) => {
+          recorded.push(rows);
+          finishRecord = resolve;
+        }),
+    });
+    await clone.start(batch);
+    const id = created[0].sessionId!;
+    clone.observe(id, 'processing');
+    clone.observe(id, 'idle');
+    clone.observe(id, 'idle');
+    expect(recorded).toEqual([told]);
+    expect(clone.state()).toEqual({ running: true, held: new Set(['k1']) });
+    finishRecord();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(clone.state()).toEqual({ running: false, held: new Set() });
   });
 });

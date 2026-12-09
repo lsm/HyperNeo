@@ -24,6 +24,7 @@ type Running = {
   keys: ReadonlySet<string>;
   told: NeoRoundTold[];
   working: boolean;
+  ending: boolean;
   timer: ReturnType<typeof setTimeout>;
 };
 type Claim = { neo: Session; sessionId: string; batch: NeoCloneBatch };
@@ -53,19 +54,26 @@ export function createNeoAttentionClone(deps: {
     });
     if (outcome.kind === 'rejected') throw new Error(outcome.reason);
   };
-  const release = async (sessionId: string) => {
-    const running = current?.sessionId === sessionId ? current : undefined;
+  const end = (sessionId: string) => {
+    const running = current?.sessionId === sessionId && !current.ending ? current : undefined;
     if (!running) return;
+    running.ending = true;
     clearTimeout(running.timer);
-    current = undefined;
-    await deps.record(running.told).catch(deps.failed);
     return running;
   };
+  const release = async (running: Running) => {
+    await deps.record(running.told).catch(deps.failed);
+    if (current === running) current = undefined;
+  };
+  const finish = async (sessionId: string) => {
+    const running = end(sessionId);
+    if (running) await release(running);
+  };
   const halt = async (sessionId: string) => {
-    if (current?.sessionId !== sessionId) return;
-    await deps.stop(sessionId).catch(deps.failed);
-    const running = await release(sessionId);
+    const running = end(sessionId);
     if (!running) return;
+    await deps.stop(sessionId).catch(deps.failed);
+    await release(running);
     await send(
       running.neoId,
       sessionId,
@@ -85,6 +93,7 @@ export function createNeoAttentionClone(deps: {
       keys: new Set(batch.keys),
       told: batch.told,
       working: false,
+      ending: false,
       timer,
     };
     return { value: { neo, sessionId, batch } };
@@ -135,7 +144,7 @@ export function createNeoAttentionClone(deps: {
     observe(sessionId: string, status: string | undefined) {
       if (current?.sessionId !== sessionId || !status) return;
       if (status !== 'idle') current.working = true;
-      else if (current.working) void release(sessionId);
+      else if (current.working) void finish(sessionId);
     },
     async dispose() {
       if (current) await halt(current.sessionId);
