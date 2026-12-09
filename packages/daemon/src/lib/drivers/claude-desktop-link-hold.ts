@@ -21,6 +21,10 @@ type Reason = Extract<Result, { ok: false }>['reason'];
 const refuse = (reason: Reason) => ({ reason: { ok: false as const, reason } });
 const holdsByGateway = new WeakMap<DbGateway, Map<string, number>>();
 
+export function hasClaudeDesktopLinkHold(gateway: DbGateway, id: string, now: number): boolean {
+  return (holdsByGateway.get(gateway)?.get(id) ?? 0) > now;
+}
+
 function recordHold(holds: Map<string, number>, input: Input, now: number): Result {
   const until = Math.min(input.until, now + MAX_HOLD_MS);
   if (until <= now) return { ok: false, reason: 'expired' };

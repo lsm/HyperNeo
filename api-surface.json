@@ -27488,6 +27488,9 @@
                                                 "type": "boolean"
                                               }
                                             ]
+                                          },
+                                          "remoteControlDetail": {
+                                            "type": "string"
                                           }
                                         },
                                         "required": [
@@ -27575,6 +27578,9 @@
                                           "type": "boolean"
                                         }
                                       ]
+                                    },
+                                    "remoteControlDetail": {
+                                      "type": "string"
                                     }
                                   },
                                   "required": [
@@ -29124,6 +29130,9 @@
                                   "type": "boolean"
                                 }
                               ]
+                            },
+                            "remoteControlDetail": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -29849,6 +29858,9 @@
                                     "type": "boolean"
                                   }
                                 ]
+                              },
+                              "remoteControlDetail": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -30602,6 +30614,9 @@
                             "type": "boolean"
                           }
                         ]
+                      },
+                      "remoteControlDetail": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -31748,6 +31763,9 @@
                             "type": "boolean"
                           }
                         ]
+                      },
+                      "remoteControlDetail": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -32422,6 +32440,9 @@
                                 "type": "boolean"
                               }
                             ]
+                          },
+                          "remoteControlDetail": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -33147,6 +33168,9 @@
                                   "type": "boolean"
                                 }
                               ]
+                            },
+                            "remoteControlDetail": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -34061,6 +34085,9 @@
                             "type": "boolean"
                           }
                         ]
+                      },
+                      "remoteControlDetail": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -34729,6 +34756,9 @@
                             "type": "boolean"
                           }
                         ]
+                      },
+                      "remoteControlDetail": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -37407,6 +37437,9 @@
                               "type": "boolean"
                             }
                           ]
+                        },
+                        "remoteControlDetail": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -37589,6 +37622,9 @@
                                   "type": "boolean"
                                 }
                               ]
+                            },
+                            "remoteControlDetail": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -38320,6 +38356,9 @@
                                     "type": "boolean"
                                   }
                                 ]
+                              },
+                              "remoteControlDetail": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -40988,6 +41027,9 @@
                                       "type": "boolean"
                                     }
                                   ]
+                                },
+                                "remoteControlDetail": {
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -41075,6 +41117,9 @@
                                 "type": "boolean"
                               }
                             ]
+                          },
+                          "remoteControlDetail": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -41641,6 +41686,9 @@
                                         "type": "boolean"
                                       }
                                     ]
+                                  },
+                                  "remoteControlDetail": {
+                                    "type": "string"
                                   }
                                 },
                                 "required": [
@@ -41728,6 +41776,9 @@
                                   "type": "boolean"
                                 }
                               ]
+                            },
+                            "remoteControlDetail": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -42443,6 +42494,9 @@
                                 "type": "boolean"
                               }
                             ]
+                          },
+                          "remoteControlDetail": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -43093,6 +43147,9 @@
                                 "type": "boolean"
                               }
                             ]
+                          },
+                          "remoteControlDetail": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -44476,6 +44533,9 @@
                             "type": "boolean"
                           }
                         ]
+                      },
+                      "remoteControlDetail": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -44759,6 +44819,9 @@
                               "type": "boolean"
                             }
                           ]
+                        },
+                        "remoteControlDetail": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -45108,6 +45171,9 @@
                             "type": "boolean"
                           }
                         ]
+                      },
+                      "remoteControlDetail": {
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -45806,6 +45872,9 @@
                                 "type": "boolean"
                               }
                             ]
+                          },
+                          "remoteControlDetail": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -46456,6 +46525,9 @@
                                 "type": "boolean"
                               }
                             ]
+                          },
+                          "remoteControlDetail": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -47262,6 +47334,9 @@
                                 "type": "boolean"
                               }
                             ]
+                          },
+                          "remoteControlDetail": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -47912,6 +47987,9 @@
                                 "type": "boolean"
                               }
                             ]
+                          },
+                          "remoteControlDetail": {
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -48503,6 +48581,9 @@
                     "type": "boolean"
                   }
                 ]
+              },
+              "remoteControlDetail": {
+                "type": "string"
               }
             },
             "required": [
@@ -48626,6 +48707,9 @@
                         "type": "boolean"
                       }
                     ]
+                  },
+                  "remoteControlDetail": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -50605,6 +50689,9 @@
                               "type": "boolean"
                             }
                           ]
+                        },
+                        "remoteControlDetail": {
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -50787,6 +50874,9 @@
                                   "type": "boolean"
                                 }
                               ]
+                            },
+                            "remoteControlDetail": {
+                              "type": "string"
                             }
                           },
                           "required": [
@@ -51518,6 +51608,9 @@
                                     "type": "boolean"
                                   }
                                 ]
+                              },
+                              "remoteControlDetail": {
+                                "type": "string"
                               }
                             },
                             "required": [
@@ -70858,6 +70951,9 @@
                           }
                         ]
                       },
+                      "remoteControlDetail": {
+                        "type": "string"
+                      },
                       "remoteLink": {
                         "type": "string"
                       },
@@ -73474,6 +73570,9 @@
                       }
                     ]
                   },
+                  "remoteControlDetail": {
+                    "type": "string"
+                  },
                   "remoteLink": {
                     "type": "string"
                   },
@@ -74166,6 +74265,9 @@
                         "type": "boolean"
                       }
                     ]
+                  },
+                  "remoteControlDetail": {
+                    "type": "string"
                   },
                   "remoteLink": {
                     "type": "string"

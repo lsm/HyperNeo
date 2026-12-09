@@ -169,6 +169,8 @@ export interface ClaudeDesktopAdapterDeps {
   trustedWorker?: (sessionId: string) => Promise<boolean>;
   processCap?: number;
   slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
+  helperBlocked?: (id: string, detail: string, since: number) => Promise<void>;
+  remoteControlChanged?: (id: string, state: RemoteControlState) => void;
   usageLimited?: DriverLimitRecorder;
 }
 
@@ -2072,3 +2074,4 @@ async function archiveClaudeSession(
   const worktree = await cleanup();
   return { ok: true, value: { archived: true, ...(worktree ? { worktree } : {}) } };
 }
+import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';

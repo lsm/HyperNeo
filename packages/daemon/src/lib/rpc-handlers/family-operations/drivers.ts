@@ -59,7 +59,6 @@ import {
 } from '../../drivers/worker-directories.ts';
 import { ensureCodexDesktopProject } from '../../drivers/codex-desktop-project.ts';
 import { neoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
-import { sleep } from '../../utils/sleep.ts';
 import { withdrawOwnedInput } from '../../drivers/owned-input-withdrawal.ts';
 import { readWorkInput } from '../../../storage/work-input.ts';
 import {
@@ -80,6 +79,7 @@ import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { codexStatePath } from '../../../storage/codex-desktop-read.ts';
 import { homedir, hostname, totalmem } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { WorkChatKind, WorkChatMatch } from '../../../storage/work-chat-search.ts';
 import {
   workStartedSessionReads,
@@ -515,42 +515,68 @@ function claudeDesktopAdapters(
   readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
   trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
   slotWorkers: NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>,
-  usageLimited: DriverLimitRecorder
+  usageLimited: DriverLimitRecorder,
+  context: FamilyOperationContext
 ): WorkAdapter[] {
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
+  const shutdown = new AbortController();
+  const { signal } = shutdown;
+  const live = sharedLiveSessions(spawnProcess);
+  const whileRunning =
+    <Args extends unknown[], Value>(effect: (...args: Args) => Value) =>
+    (...args: Args): Value => {
+      signal.throwIfAborted();
+      return effect(...args);
+    };
   const deps: ClaudeDesktopAdapterDeps = {
     usageLimited,
     readInput,
     mods: mods?.ready,
     sessionsDir,
     readRecords,
-    sendInbox: inbox?.send,
+    sendInbox: inbox && whileRunning(inbox.send),
     admitInbox: inbox?.admit,
     prepareExecution,
     projectsDir: join(homedir(), '.claude', 'projects'),
     machine: hostname(),
-    liveSessions: sharedLiveSessions(spawnProcess).fresh,
-    liveSessionsListed: sharedLiveSessions(spawnProcess).listed,
-    spawn: spawnProcess,
+    liveSessions: whileRunning(live.fresh),
+    liveSessionsListed: whileRunning(live.listed),
+    spawn: whileRunning(spawnProcess),
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
     homeDir: homedir(),
     gitCheckout: readGitCheckout,
     newId: () => crypto.randomUUID(),
-    sleep,
+    sleep: (ms) => delay(ms, undefined, { signal }),
     now: Date.now,
     searchChats: (text) => searchChats(text, ['claude']),
     permissionMode,
     trustedWorker,
     processCap: Math.max(6, Math.floor(totalmem() / 3 / 1024 ** 3)),
-    slotWorkers,
+    slotWorkers: whileRunning(slotWorkers),
+    helperBlocked: async (id, detail, since) => {
+      if (signal.aborted) return;
+      await context.neoAttention?.({
+        kind: 'worker.report',
+        subject: { type: 'desktop-helper', id },
+        since,
+        facts: {
+          kind: 'blocked',
+          text: `Blocked: ${detail} Check the approval card in Claude Desktop. Pending Remote Control requests can resume once the helper is idle.`,
+        },
+      });
+    },
+    remoteControlChanged: (id, state) =>
+      context.neoSessionLinkChanged?.({ adapter: 'claude-desktop', id }, state),
   };
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target) => runClaudeHelperArchive(target, deps),
     unarchiveInApp: (target) => runClaudeHelperUnarchive(target, deps),
   });
-  return [withCheckedClaudeRemoteControl(adapter, deps)];
+  return [
+    withCheckedClaudeRemoteControl(adapter, deps, undefined, context.driverCleanup, shutdown),
+  ];
 }
 
 function copilotAdapters(
@@ -763,7 +789,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       }),
     async () =>
       context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop'),
-    usageLimited
+    usageLimited,
+    context
   );
   context.driverCleanup?.push(
     startCuChecker(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)

@@ -7,11 +7,14 @@ import { hasNativeSessionLinkOpener, openNativeSessionLink } from '../lib/runtim
 
 type FollowedSession =
   | { adapter: string; link: string | null; remoteControl?: RemoteControlState | boolean }
-  | { ok: false };
+  | { ok: false; detail?: string };
 
-export async function openCheckedClaudeSession(
-  follow: () => Promise<FollowedSession>
-): Promise<{ state: RemoteControlState | 'unavailable'; opened: boolean; popupBlocked?: true }> {
+export async function openCheckedClaudeSession(follow: () => Promise<FollowedSession>): Promise<{
+  state: RemoteControlState | 'unavailable';
+  opened: boolean;
+  popupBlocked?: true;
+  detail?: string;
+}> {
   const native = hasNativeSessionLinkOpener();
   let state: RemoteControlState | 'unavailable' = 'unavailable';
   let tab: Window | null = null;
@@ -22,6 +25,7 @@ export async function openCheckedClaudeSession(
       if (tab) tab.opener = null;
     }
     const result = await follow();
+    if ('ok' in result && result.detail) return { state, opened, detail: result.detail };
     if ('adapter' in result && result.adapter === 'claude-desktop')
       state =
         REMOTE_CONTROL_STATES.find((candidate) => candidate === result.remoteControl) ??
