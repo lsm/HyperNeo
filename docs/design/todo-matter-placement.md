@@ -1,0 +1,163 @@
+# Where a Neo todo goes
+
+Status: proposal, 2026-12-09. Design only. Redoes the placement design of #12313 on top of
+[matters-and-questions.md](matters-and-questions.md) and
+[standalone-proposals.md](standalone-proposals.md). Paths without a prefix are under
+`packages/daemon/src/`.
+
+## Why
+
+Neo puts its own next steps into a matter the human already approved, because that needs no
+card and a new matter needs a proposal. `neo.todo.add` with `askId` and no `input` resolves
+that matter unchanged (`resolveNeoInputMatter`, `lib/neo/input-matter.ts`), and
+`requireNeoTodoAddAsk` (`lib/neo/todo-add-operation.ts`) only checks that it is open.
+Nothing checks that the todo belongs there, so one matter collects unrelated work. In real
+use one gathered over 200 todos in four days.
+
+The human decided on 2026-12-03: Neo does the obvious next step without a card, each matter
+is its own card, matters stay flat, and the names stay.
+
+## What the earlier designs already give
+
+Standalone proposals make a matter exist only once the human agreed to work: a button yes on
+a proposal, a human message, or a goal. So "may this step start new work?" no longer needs
+the chain walk of the first #12313 draft. A step authorizes new work when its matter:
+
+- is owned by the caller's session;
+- is not dropped;
+- passes `requireAcceptedAsk` (`lib/neo/proposal.ts`). That already refuses a matter with an
+  unanswered or chat-answered proposal left from before the upgrade, a pending session
+  relay, and a matter holding a session-request reply todo.
+
+A matter opened by placement passes all three, because its step passed them when it opened.
+Dropping the first matter later does not take back a follow-up matter already opened; the
+human drops that one too if they want.
+
+## The decision
+
+One pure function, `planNeoTodoPlacement(request, facts, now)`, returns `join <matterId>`,
+`open`, or `refuse <reason>`. It runs only for `neo.todo.add` from Neo's own session
+(`role: 'neo'`, no `input`) and for `neo.matter.propose` todos into an existing cardless
+matter from Neo. Everything else keeps its path:
+
+| Caller                                                   | Path                                  |
+| -------------------------------------------------------- | ------------------------------------- |
+| any caller with `input`                                  | unchanged: `planNeoInputMatter`       |
+| goal sink (`source: 'internal'`, `lib/neo/goal-sink.ts`) | unchanged: the goal's matter          |
+| Neo, no `input`                                          | placement                             |
+| `neo.matter.propose` todos from another role             | refuse `not_owned`                    |
+| anything else with no `input`, such as a local RPC call  | refuse `input_required` (a narrowing) |
+
+A step is **live** when its matter is open and the step is unfinished, finished within the
+last 24 hours, a `produces_follow_up` todo with no successor yet, or the done plan todo of a
+matter with a source plan (`lib/neo/source-plan.ts` requires later todos to name it). A step
+**ran** when it is `done` and has `started_at`, or has no target.
+
+Rows apply in order; the first match wins.
+
+| Case                                                                  | Result                                                          |
+| --------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `after` names an unknown, removed or repeated todo                    | refuse, as today (`neoTodoAfterRefusal`)                        |
+| the named matter, or a prerequisite's matter, has another owner       | refuse `not_owned`                                              |
+| `askId` given, no step of it is `done`, `after` empty or inside it    | join                                                            |
+| `askId` given, every live prerequisite is in it and at least one is   | join                                                            |
+| `askId` given, otherwise                                              | refuse `not_in_matter`: name the step it continues, or omit it  |
+| no `askId`, empty `after`                                             | refuse `proposal_required`: use `neo.matter.propose`            |
+| no `askId`, all live prerequisites in one matter and at least one     | join that matter                                                |
+| no `askId`, live prerequisites in more than one matter                | refuse `after_spans_matters`                                    |
+| no `askId`, none live, prerequisites in more than one project         | refuse `after_spans_projects`                                   |
+| no `askId`, none live, every prerequisite ran and authorizes (above)  | open, or join by the origin key below                           |
+| no `askId`, none live, otherwise                                      | refuse `not_authorized`                                         |
+| the result is open and the draft has `desktopApps`                    | refuse `proposal_required`: desktop apps need a card            |
+
+A join is then checked by every refusal that runs today, in today's order
+(`source_plan_fixed`, `requireNeoTodoAddAsk`, `requireAcceptedAsk`, desktop scope, pack draft
+checks). So placement only picks a matter or refuses; it never admits what the same call with
+that `askId` would refuse today.
+
+The first `askId` row keeps today's flow: after a yes or a human message, Neo adds all the
+matter's steps before any finishes, even after the runner claimed the first.
+
+### Opening a matter
+
+A matter opened by placement takes the project and topic of its first prerequisite's matter,
+the todo's title, a request line naming the steps it follows, and `origin_message_id`
+`todo:<id>` of its smallest prerequisite id. A new repository read finds a matter by
+`(session_id, origin_message_id)` over every status (the existing `findMatter` skips dropped
+and most settled ones):
+
+- an open matter with that origin: join it;
+- a settled one: refuse `follow_up_settled`;
+- none, but an open matter of this session has the same matter key (`neoMatterKeyRefusal`,
+  the check `neo.matter.propose` makes): join that one;
+- none: open.
+
+So all followers of one step share one matter, and one pull request never gets two.
+
+Finished prerequisites in other matters are dropped from the draft's `after` after the
+original list passed the checks above, since `neoTodoAfterRefusal` reads only the
+destination matter. No cross-matter `depends_on` is written; the request line is the link.
+
+### Inside the write
+
+A todo is written by `commitAdd` (`storage/repositories/neo-todo-add-write.ts`) or by the
+fallback `recordNeoTodo` (`lib/neo/todo-operations.ts`), both reached from
+`recordNeoTodoAdmission`. Each runs `planNeoTodoPlacement` again first, on facts read in its
+own write, with the original `after`, and reruns `requireAcceptedAsk` on the destination. If
+the decision differs from the pipeline's, it refuses `placement_changed` and writes nothing.
+The fallback route gets one transaction around the decision, the matter open, the insert and
+the bind. Binding and sending use the matter the write returns.
+
+## Prompts
+
+- `root.md` today says "For a plain follow-up to an open matter you own, also pass its
+  askId". It changes to: Neo's own follow-up names the step it continues in `after`; `askId`
+  is for a new matter's first steps, or with a human message.
+- `neo.todo.add.md`: the placement refusals and the new-matter case.
+- `neo.matter.propose.md`: propose work that follows no approved step, or needs desktop apps
+  or an outside effect.
+
+## Slices
+
+Each is off fresh `dev` and runs `bun run system-map impact --diff`.
+
+1. **Build:** `planNeoTodoPlacement`, its facts type and the origin lookup read, with a table
+   test row per row above plus: add, claim, add on one matter; a step finished two days ago;
+   the 24-hour boundary; a dropped matter; a legacy matter with an unanswered proposal; a
+   research todo with and without a successor; two followers listing the same steps in
+   different orders. Nothing calls it.
+   Estimate: 3 files, 140 lines, 240 test lines.
+2. **Wire the writes:** the decision inside `commitAdd` and `recordNeoTodo`, the origin-keyed
+   open, `placement_changed`, and the committed matter returned for binding. Race tests on
+   each route: the matter settles, or another follower opens the origin matter, before the
+   insert.
+   Estimate: 4 files, 120 lines, 200 test lines.
+3. **Wire the stage:** placement in `neo.todo.add` before `resolveNeoInputMatter` and in the
+   `neo.matter.propose` todo loop; the `Add` refinement that needs `askId` or `input` moves
+   into that stage; prompts; verify setup that adds todos by RPC with `askId` and no `input`
+   moves to MCP under the fixture's bound Neo session. Parity tests for the input path, the
+   goal sink and the propose loop.
+   Estimate: 7 files, 90 lines, 180 test lines.
+
+## Acceptance
+
+- Neo adds a todo whose `after` names an unfinished step of matter A: it joins A, no card.
+- Neo adds a todo whose only prerequisite finished two days ago: a new matter opens in the
+  same project with no card, and its request names that step.
+- A second follower of that step joins the same new matter; after it settles, another is
+  refused `follow_up_settled`.
+- Neo passes `askId` of a matter with a finished step and `after` naming nothing in it:
+  refused `not_in_matter`.
+- After a yes, Neo adds the matter's steps with `askId` and empty `after`: accepted.
+- Empty `after`, no `askId`, no `input`: refused `proposal_required`.
+- A prerequisite in a dropped matter, in a legacy matter with an unanswered proposal, or in a
+  matter holding a session-request reply: refused `not_authorized`.
+- A step with a target that never started cannot open a matter; a done step with no target
+  can.
+- A follower whose new matter would name a pull request that already has an open matter of
+  this session joins that matter.
+- Another session's matter or step: refused `not_owned`. A local RPC call with no `input`:
+  refused `input_required`.
+- The matter settles between the pipeline and the write: nothing is inserted or bound, on
+  both routes.
+- Goal steps still land in the goal's matter.
