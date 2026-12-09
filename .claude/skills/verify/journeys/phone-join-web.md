@@ -21,3 +21,7 @@ swift .claude/skills/verify/phone-join-decode.swift /absolute/screenshot-directo
 
 The decoded link must contain the synthetic HTTPS origin from the same run. The QR has no
 credential. The daemon, browser and synthetic proxy stop on exit.
+
+The address-only `join` link is a separate, unversioned contract from the
+existing `pair2` ticket. A phone scanner for this contract is delivered
+separately; this proof does not establish compatibility with existing scanners.
