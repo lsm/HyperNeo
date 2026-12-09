@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
+import { withPlanCheckSender } from '../messaging/session-reply.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
 import {
   type ClaudeDesktopAdapterDeps,
@@ -1100,7 +1101,13 @@ export function withClaudeRemoteControl(
               harness: adapter.id,
             })
           : startRequest.message;
-        const delivery = await wake(target, message, deps, context);
+        const { adapter: harness, id } = started.value.ref;
+        const delivery = await wake(
+          target,
+          withPlanCheckSender(message, `${harness}:${id}`),
+          deps,
+          context
+        );
         if (!delivery.ok)
           return {
             ...delivery,

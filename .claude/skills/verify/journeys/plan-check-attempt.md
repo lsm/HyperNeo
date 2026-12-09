@@ -26,3 +26,16 @@ provider are isolated. After a step edit, the manual start is refused before
 another worker starts, and asking Neo to open a sign-off card is refused. The work queue still shows the daemon as the owner. A verdict missing
 its attempt ID is refused as a plan-attempt error. Keep both evidence
 directories and their exit codes.
+
+## Claude Desktop CLI check
+
+```sh
+TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=p- bash .claude/skills/verify/proof-run.sh "$EVIDENCE/desktop" \
+  .claude/skills/verify/worker-provenance.ts 0 plan-check
+```
+
+The isolated daemon starts a checker through the synthetic Claude Desktop inbox.
+The helper executes the command from the first delivered brief with both Neo
+and native Claude session variables present. Expect CLI exit 0, one check
+recorded under the Desktop worker's reference, and a sign-off card that opens
+after the verdict. Keep the proof log, observed receipt and exit status.

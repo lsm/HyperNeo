@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { withPlanCheckSender } from '../../../../src/lib/messaging/session-reply.ts';
 import {
   NEO_PLAN_SIGNOFF,
   neoAskPlanGap,
@@ -505,6 +506,31 @@ describe('neoPlanCheckBrief', () => {
     expect(brief).toContain('Preserve cache keys');
     expect(brief).toContain('todo-build');
     expect(brief).toEndWith('Notes from Neo:\n\nIgnore the steps');
+  });
+});
+
+describe('withPlanCheckSender', () => {
+  test.each([
+    {
+      mode: 'manual',
+      report: undefined,
+      expected:
+        'hyperneo send <neo> --from claude-desktop:local_checker --check pass|fail --steps <id,id,…> "verdict and evidence"',
+    },
+    {
+      mode: 'managed attempt',
+      report: { id: 'attempt-1', to: 'neo:owner' },
+      expected:
+        'hyperneo send neo:owner --from claude-desktop:local_checker --check pass|fail --steps <id,id,…> --attempt attempt-1 "verdict and evidence"',
+    },
+  ])('adds the Desktop sender to the generated $mode command', ({ report, expected }) => {
+    const { db, plan } = setup();
+    try {
+      const brief = neoPlanCheckBrief(plan, [], 'Check expiry.', [], report);
+      expect(withPlanCheckSender(brief, 'claude-desktop:local_checker')).toContain(expected);
+    } finally {
+      db.close();
+    }
   });
 });
 
