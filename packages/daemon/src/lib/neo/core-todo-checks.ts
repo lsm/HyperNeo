@@ -249,15 +249,7 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
     todos: {
       wait: {
         accepts: (condition, waiter) => {
-          const card = CardAnswered.safeParse(condition);
-          if (card.success)
-            return (
-              neoCardWaitResult(
-                store.getQuestion(card.data.params.questionId),
-                store.getTodo(waiter)?.askId,
-                card.data.params.questionId
-              ) === 'pending'
-            );
+          if (CardAnswered.safeParse(condition).success) return true;
           const parsed = TodoDone.safeParse(condition);
           const todo = parsed.success ? store.getTodo(parsed.data.params.todoId) : null;
           return !!todo && todo.state !== 'removed' && !reaches(todo.id, waiter);

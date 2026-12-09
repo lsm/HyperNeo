@@ -281,7 +281,13 @@ test('card_answered waits on an open card of the matter until the human answers 
   };
   const card = store.askQuestion('card', 'ask', draft, 1);
   expect(wait.accepts(until('card'), 'todo')).toBe(true);
-  expect(wait.accepts(until('missing'), 'todo')).toBe(false);
+  expect(wait.accepts(until('missing'), 'todo')).toBe(true);
+  expect(wait.accepts({ pack: 'core', kind: 'card_answered', params: {} }, 'todo')).toBe(false);
+  expect(await wait.read(until('missing'), 'todo')).toEqual({
+    url: 'card missing',
+    merged: false,
+    reason: 'is not a card of this matter',
+  });
   expect(await wait.read(until('card'), 'todo')).toBe('pending');
   store.answerQuestion(card, 'West', 'chat', 2);
   expect(await wait.read(until('card'), 'todo')).toEqual({
@@ -289,7 +295,6 @@ test('card_answered waits on an open card of the matter until the human answers 
     merged: true,
     event: 'was answered',
   });
-  expect(wait.accepts(until('card'), 'todo')).toBe(false);
 });
 
 test('a card wait ends without an answer once the card is withdrawn', () => {
