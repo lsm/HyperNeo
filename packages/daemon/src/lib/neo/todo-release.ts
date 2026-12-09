@@ -53,8 +53,7 @@ type Kept = {
     | 'sent_to_existing'
     | 'not_started_by_us'
     | 'kept_for_reuse'
-    | 'human_input'
-    | 'input_unverified';
+    | 'human_input';
 };
 type ReuseFacts = Awaited<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
 type Pending = {
@@ -62,6 +61,7 @@ type Pending = {
   code:
     | 'archive_refused'
     | 'archive_not_delivered'
+    | 'input_unverified'
     | 'worktree_in_use'
     | 'worktree_unverified'
     | 'error';
@@ -177,7 +177,7 @@ async function readWorkerReleaseStatus(
   ref: WorkRef,
   row: FinishedWorker,
   invoke: Invoke
-): Promise<{ value: { ref: WorkRef; folder?: string } } | { reason: Kept }> {
+): Promise<{ value: { ref: WorkRef; folder?: string } } | { reason: Kept | Pending }> {
   const since = releaseInputCutoff(ref, row);
   const outcome = await invoke(
     daemon,
@@ -190,9 +190,9 @@ async function readWorkerReleaseStatus(
   const status = outcome?.kind === 'completed' ? (outcome.value as Result<WorkDetail>) : null;
   const refused = since === undefined ? null : archiveInputRefusal(status);
   if (refused)
-    return {
-      reason: { kept: refused.reason === 'human_input' ? 'human_input' : 'input_unverified' },
-    };
+    return refused.reason === 'human_input'
+      ? { reason: { kept: 'human_input' } }
+      : { reason: { code: 'input_unverified', pending: refused.detail } };
   const directory = status?.ok ? status.value.execution?.directory : undefined;
   return { value: { ref, folder: directory && existsSync(directory) ? directory : undefined } };
 }
@@ -223,7 +223,9 @@ export function readNeoTodoArchive(
               ? 'worktree_unverified'
               : result?.reason === 'not_delivered'
                 ? 'archive_not_delivered'
-                : 'archive_refused',
+                : result?.reason === 'input_unverified'
+                  ? 'input_unverified'
+                  : 'archive_refused',
           pending:
             [result?.reason, result?.detail, kept, result?.value?.worktree?.directory]
               .filter(Boolean)
@@ -289,7 +291,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
       });
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
-      if (reason === 'human_input' || reason === 'input_unverified') {
+      if (reason === 'human_input') {
         const kept: Kept = { kept: reason };
         return { reason: kept };
       }

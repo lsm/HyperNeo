@@ -545,7 +545,11 @@ function codexHumanInput(payload: Record<string, unknown>, text: string): boolea
     return parts.some(
       ({ provenance }) => provenance?.type !== 'agents_md' && provenance?.type !== 'harness'
     );
-  return !INJECTED_INPUT.test(text) && !text.startsWith('# AGENTS.md instructions');
+  return (
+    !INJECTED_INPUT.test(text) &&
+    !text.includes('Neo routed this to you:') &&
+    !text.startsWith('# AGENTS.md instructions')
+  );
 }
 
 export function codexRecentInputs(lines: readonly string[], since?: number): WorkInput[] {
