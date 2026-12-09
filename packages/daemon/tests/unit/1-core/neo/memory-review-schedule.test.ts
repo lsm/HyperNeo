@@ -1,13 +1,21 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { mkdir, mkdtemp, readFile, rm, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
+  createMemoryReviewDoneOperation,
   ensureMemoryReview,
   memoryReviewSource,
 } from '../../../../src/lib/neo/memory-review-source';
+import { nightlyChildId } from '../../../../src/lib/neo/nightly-child';
+import { nightlyReviewWindow } from '../../../../src/lib/neo/nightly-review-builders';
+import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
 import { createScheduleDelivery } from '../../../../src/lib/scheduler/session-schedule-delivery';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
 import type { SessionManager } from '../../../../src/lib/session/session-manager';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
+import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository';
 import { createTestDb, createTestSession } from '../../../helpers/database';
 
 const conversation = crypto.randomUUID();
@@ -72,4 +80,52 @@ test('the review schedule keeps its note after root Neo is archived and reopened
   expect(after).toMatchObject({ status: 'active', note: before.note });
   expect(after.pendingJobId).not.toBeNull();
   expect(await due()).toEqual({ outcome: 'skipped_not_due' });
+});
+
+test('only the dispatched child can file the morning report, once', async () => {
+  const { deps, scheduler } = setup();
+  const reportFolder = await mkdtemp(join(tmpdir(), 'nightly-filing-'));
+  try {
+    const window = nightlyReviewWindow(new Date(now));
+    const attempt = {
+      runId: crypto.randomUUID(),
+      window,
+      selection: { model: 'sonnet', provider: 'anthropic', reason: 'same_model' },
+    };
+    const schedule = scheduler.repo.getBySource('memory_review', neo)!;
+    const pending = JSON.stringify({ attempt });
+    expect(scheduler.repo.replaceNote(schedule.id, schedule.note, pending)).toBe(true);
+    const registry = createOperationRegistry([
+      createMemoryReviewDoneOperation({ ...deps, reportFolder }),
+    ]);
+    const finish = (cloneSessionId?: string) =>
+      invokeOperation(
+        registry,
+        'memory.review.done',
+        { summaries: { done: 'Finished the review' }, details: 'Full review evidence' },
+        { role: 'neo', source: 'mcp', sessionId: neo, cloneSessionId }
+      );
+    const denied = { kind: 'completed', value: { accepted: false, reason: 'no_pending_review' } };
+    const reports = new NeoPublicationRepository(db.getDatabase());
+    const file = join(reportFolder, conversation, `${window.date}.md`);
+    const child = nightlyChildId(neo, attempt.runId);
+    expect(await finish()).toEqual(denied);
+    expect(await finish(nightlyChildId(neo, crypto.randomUUID()))).toEqual(denied);
+    expect(reports.list(conversation)).toEqual([]);
+
+    await mkdir(file, { recursive: true });
+    expect(await finish(child)).toMatchObject({ kind: 'failed', code: 'execution_failed' });
+    expect(scheduler.repo.get(schedule.id)?.note).toBe(pending);
+    expect(reports.list(conversation)).toEqual([]);
+
+    await rmdir(file);
+    expect(await finish(child)).toEqual({ kind: 'completed', value: { accepted: true } });
+    expect(await finish(child)).toEqual(denied);
+    expect(reports.list(conversation)).toMatchObject([
+      { shortText: expect.stringContaining('Done — Finished the review') },
+    ]);
+    expect(await readFile(file, 'utf8')).toContain('Full review evidence');
+  } finally {
+    await rm(reportFolder, { recursive: true, force: true });
+  }
 });

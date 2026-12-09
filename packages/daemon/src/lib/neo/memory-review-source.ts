@@ -13,7 +13,6 @@ import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { sdkFallbackProviders } from '../agent/session-engine.ts';
 import { getAvailableModels } from '../model-service.ts';
 import { getProviderRegistry } from '../providers/registry.ts';
-import { neoFolderPath } from './folder.ts';
 import { buildNeoMemoryReview, type ReviewMemory } from './memory-review.ts';
 import { nightlyChildId } from './nightly-child.ts';
 import {
@@ -28,7 +27,7 @@ const LABEL = 'Neo nightly review';
 
 type Selection = NonNullable<ReturnType<typeof selectNightlyModel>>;
 type Window = ReturnType<typeof nightlyReviewWindow>;
-type Attempt = { runId: string; window: Window; selection: Selection };
+type Attempt = { runId: string; window: Window; selection: Selection; retry?: boolean };
 type Note = { completedOn?: string; attempt?: Attempt };
 const readNote = (note: string | null): Note => (note?.startsWith('{') ? JSON.parse(note) : {});
 
@@ -80,6 +79,7 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
       const note = readNote(schedule.note);
       if (note.completedOn === window.date) return 'not_due';
       const attempt = note.attempt;
+      if (attempt?.window.date === window.date && attempt.retry) return 'not_due';
       if (attempt) {
         const child = db.getSession(nightlyChildId(id, attempt.runId));
         if (child && !sessionUnavailable(child.status)) return 'not_due';
@@ -104,7 +104,12 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
       );
       const next = {
         completedOn: note.completedOn,
-        attempt: { runId: crypto.randomUUID(), window, selection },
+        attempt: {
+          runId: crypto.randomUUID(),
+          window,
+          selection,
+          retry: attempt?.window.date === window.date,
+        },
       };
       return {
         digest: window.date,
@@ -176,7 +181,12 @@ const Result = z.union([
   z.object({ accepted: z.literal(false), reason: z.literal('no_pending_review') }),
 ]);
 
-export function createMemoryReviewDoneOperation({ db, scheduler, notify }: MemoryReviewDeps) {
+export function createMemoryReviewDoneOperation({
+  db,
+  scheduler,
+  notify,
+  reportFolder,
+}: Pick<MemoryReviewDeps, 'db' | 'scheduler' | 'notify'> & { reportFolder: string }) {
   const done = (superpipe({})('memory.review.done') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -219,7 +229,7 @@ export function createMemoryReviewDoneOperation({ db, scheduler, notify }: Memor
           scheduleId: schedule.id,
           previousNote: schedule.note,
           attempt,
-          directory: join(neoFolderPath(), 'morning-reviews', conversation),
+          directory: join(reportFolder, conversation),
           report,
         });
         if (filed) notify(conversation);

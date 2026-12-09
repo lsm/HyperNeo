@@ -569,7 +569,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ...(space?.familyOperations(boundFamilyContext) ?? []),
     ...deps.extensions.operations(),
     createDaemonExtensionsOperation(deps.extensions),
-    createMemoryReviewDoneOperation(memoryReview),
+    createMemoryReviewDoneOperation({
+      ...memoryReview,
+      reportFolder: join(neoFolderPath(), 'morning-reviews'),
+    }),
     ...createNeoOperations(
       neoService,
       codingProjectIdentity,
