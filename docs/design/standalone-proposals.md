@@ -153,10 +153,19 @@ and the web resolves the card through it. A standalone card has none, so:
   in `findCardReply` compares `askId` with `IS`, so a reply without one matches only another
   standalone reply for the same source messages and becomes its revision, as two cards for one
   ask do today.
-- Web: `cardReplyTarget` resolves a reply without `askId` by question ID, from the snapshot's
-  `standaloneQuestions` while the card is open and otherwise from one `neo.question.get` read,
-  cached by question ID; `neoCardReplyReads` returns those question IDs. The reply line shows
-  the card's buttons or outcome as it does for an attached card.
+- Read contract: `neo.question.get` today returns a narrow projection without `replacedBy`,
+  `options`, `optionDetails`, `multiple`, `yesLabel` or `noLabel`. Its result adds those six
+  read-only fields, so a closed card can be followed and its answer shown with its labels.
+- Web: `cardReplyTarget` resolves a reply without `askId` by question ID. An open card comes
+  from the snapshot's `standaloneQuestions`; any other card comes from `neo.question.get`,
+  cached by question ID. It follows `replacedBy` from card to card, as `currentCardQuestion`
+  does, stopping at an open card, a card with no replacement, or an ID already seen, and reads
+  each card on the way that it does not hold yet. `neoCardReplyReads` returns those question
+  IDs. The line then renders the found card with today's attached-card rules, so a yes/no
+  answer shows its custom label and a choice answer its option labels.
+- Invalidation: like `neoCardAsksLeftOpen` for asks, a question ID that was in
+  `standaloneQuestions` and is no longer there is dropped from the cache and read again, so an
+  answer, retirement or replacement after the first read is never shown stale.
 - Phone: it reads the same publication shape. Its parser must accept a `cardReply` without
   `askId` and open the card by question ID, before slice 4 ships; until then it drops only
   these publications, as the web parser would.
@@ -188,12 +197,14 @@ Each is off fresh `dev`, runs `bun run system-map impact --diff` and is usable w
    still refuses.
    Estimate: 7 files, 190 lines, 260 test lines.
 3. **Build the standalone card-reply publication:** optional `askId` in the shared type,
-   schema, append check, `findCardReply`, `writeCardReply`, the web parser and resolver, and the
-   question loader `NeoLive` passes to `useNeoCardReplyLines`.
+   schema, append check, `findCardReply`, `writeCardReply`, the `neo.question.get` result, the web
+   parser and resolver, and the question loader `NeoLive` passes to `useNeoCardReplyLines`.
    Nothing writes one yet. Tests: an append without `askId` is accepted only for a standalone
    card, a retried mutation returns the same publication, a second card for the same messages
-   revises it, and the web shows the open card's buttons and the answered outcome.
-   Estimate: 8 files, 100 lines, 170 test lines.
+   revises it, `neo.question.get` returns the six added fields, and the web shows the open
+   card's buttons, follows a replaced card to its replacement, shows a custom yes/no label and
+   a choice answer's labels, and re-reads a card that leaves the open list.
+   Estimate: 9 files, 120 lines, 220 test lines.
 4. **Wire Neo's standalone question:** the standalone branch in `neo.question.ask`, the
    served-message column write, the `card_reply` text and the prompt. Tests: an unbound input
    opens no matter, a draft with `todoId` or `sourcePlan` still does, the reply publication
