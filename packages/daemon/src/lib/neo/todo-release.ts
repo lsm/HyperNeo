@@ -70,6 +70,7 @@ type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const NOT_DELIVERED_RETRY_MS = 10 * 60_000;
+const HUMAN_INPUT_ADAPTERS = new Set(['claude-desktop', 'codex-desktop', 'hyperneo']);
 const daemon: OperationCaller = {
   source: 'internal',
   role: 'neo',
@@ -149,7 +150,10 @@ async function archiveProbeSessions(
     if ('reason' in checked) continue;
     await sessions.write('recordProbe', probe, row.todoId);
     const archived = readProbeArchive(
-      await invoke(daemon, 'neo.session.archive', { ref: probe, finishedAt: row.finishedAt })
+      await invoke(daemon, 'neo.session.archive', {
+        ref: probe,
+        finishedAt: releaseInputCutoff(probe, row),
+      })
     );
     if ('reason' in archived) return archived;
   }
@@ -165,16 +169,26 @@ function readProbeArchive(
     : readNeoTodoArchive(outcome);
 }
 
+function releaseInputCutoff(ref: WorkRef, row: FinishedWorker): number | undefined {
+  return HUMAN_INPUT_ADAPTERS.has(ref.adapter) ? row.finishedAt : undefined;
+}
+
 async function readWorkerReleaseStatus(
   ref: WorkRef,
   row: FinishedWorker,
   invoke: Invoke
 ): Promise<{ value: { ref: WorkRef; folder?: string } } | { reason: Kept }> {
-  const outcome = await invoke(daemon, 'work.status', { ref, since: row.finishedAt }).catch(
-    () => null
-  );
+  const since = releaseInputCutoff(ref, row);
+  const outcome = await invoke(
+    daemon,
+    'work.status',
+    since === undefined ? { ref } : { ref, since }
+  ).catch((error: unknown) => {
+    if (since === undefined) throw error;
+    return null;
+  });
   const status = outcome?.kind === 'completed' ? (outcome.value as Result<WorkDetail>) : null;
-  const refused = archiveInputRefusal(status);
+  const refused = since === undefined ? null : archiveInputRefusal(status);
   if (refused)
     return {
       reason: { kept: refused.reason === 'human_input' ? 'human_input' : 'input_unverified' },
@@ -271,7 +285,7 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
     async (ref: WorkRef, row: FinishedWorker, invoke: Invoke) => {
       const outcome = await invoke(daemon, 'neo.session.archive', {
         ref,
-        finishedAt: row.finishedAt,
+        finishedAt: releaseInputCutoff(ref, row),
       });
       const reason =
         outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
