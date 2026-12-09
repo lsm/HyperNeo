@@ -54,6 +54,14 @@ export function withOwnReplySender(message: string, sender: string): string {
     : `${message.slice(0, end)} --from ${shellArgument(sender)}${CLI_SUFFIX}`;
 }
 
+export function withPlanCheckSender(message: string, sender: string): string {
+  return message.replace(
+    /^(From Bash use hyperneo send \S+) (--check pass\|fail --steps )/m,
+    (_command, target: string, check: string) =>
+      `${target} --from ${shellArgument(sender)} ${check}`
+  );
+}
+
 function shellArgument(value: string): string {
   return /^[A-Za-z0-9_:./%-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
