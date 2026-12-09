@@ -213,6 +213,18 @@ try {
   assert.deepEqual(afterDisconnect.map(({ kind }) => kind), ['rc-read', 'rc-request', 'rc-read']);
   assert.deepEqual(record(target).bridgeSessionIds, ['session_SyntheticNativeB1', 'session_SyntheticNativeB2']);
   console.log('Same-process disconnect: 2 fresh reads, 1 switch, old bridge retained, new bridge returned.');
+
+  const beforeArchiveRefusal = readEvents().length;
+  writeFileSync(join(evidence, 'fault'), `refuse-live-archive:${target}`);
+  const archiveRefusal = await rpc<Result<{ archived: boolean }>>('neo.session.archive');
+  assert(!archiveRefusal.ok && archiveRefusal.reason === 'not_delivered');
+  const archiveEvents = readEvents().slice(beforeArchiveRefusal);
+  const refusals = archiveEvents.filter((event) => event.kind === 'archive-refused');
+  const approvals = archiveEvents.filter((event) => event.kind === 'rc-off-approval');
+  console.log(`Live archive refusals: ${refusals.length}. Remote Control off approvals requested: ${approvals.length}.`);
+  assert.equal(refusals.length, 1);
+  assert.equal(approvals.length, 0);
+  assert.equal(record(target).remoteControlUserEnabled, true);
 } finally {
   socket.close();
   await app.cleanup();

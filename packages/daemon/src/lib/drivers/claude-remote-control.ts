@@ -51,16 +51,10 @@ const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${DESKTOP_HELPER_VERSION}-`;
 const log = new Logger('claude-remote-control');
 const HELPER_ARCHIVE_RESEND_MS = 10 * 60_000;
 const HELPER_OPEN_RETRY_MS = 10 * 60_000;
-const IDLE_OFF_MS = 30 * 60_000;
-const IDLE_SWEEP_MS = 5 * 60_000;
 const SLOT_RECENT_MS = 10 * 60_000;
 const SLOT_POLLS = 15;
 const RC_ON_ATTEMPTS = 2;
 const followedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
-const offAskedAt = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, number>>();
-const nothingToTurnOff = {
-  reason: { ok: true as const, value: { requested: 0 } },
-};
 
 export interface RemoteControlTarget {
   sessionId: string;
@@ -119,17 +113,9 @@ function readyHelper(record: RcToggle['record'], liveSessions: readonly ClaudeLi
     : { value: { record, liveSessions } };
 }
 
-function remoteControlOptedOut(
-  record: ClaudeDesktopRecord,
-  turnedOff: ReadonlyMap<string, number>
-) {
-  return record.remoteControlUserEnabled === false && !turnedOff.has(record.sessionId);
-}
-
 export function requireDisconnectedTarget(
   target: RemoteControlTarget,
-  records: readonly ClaudeDesktopRecord[],
-  turnedOff: ReadonlyMap<string, number> = new Map()
+  records: readonly ClaudeDesktopRecord[]
 ): Gate<RemoteControlTarget> {
   if (
     isDesktopHelper({ title: target.title, cliSessionId: target.sessionId.slice('local_'.length) })
@@ -141,7 +127,7 @@ export function requireDisconnectedTarget(
       reason: reject('not_found', `${target.sessionId} is not a Claude Desktop session.`),
     };
   if (isDesktopHelper(record)) return alreadySet;
-  if (remoteControlOptedOut(record, turnedOff)) return alreadySet;
+  if (record.remoteControlUserEnabled === false) return alreadySet;
   if (claudeRemoteLink(record)) return alreadySet;
   return { value: target };
 }
@@ -478,7 +464,6 @@ export function sendRcToggleRequest(
   context?: WorkCallContext
 ): Promise<Result<WorkDelivery>> {
   const message = fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, {
-    state: 'on',
     sessionId: target.sessionId,
     title: target.title,
   });
@@ -578,7 +563,6 @@ async function runInDesktop(
 }
 
 type SlotWorker = Awaited<ReturnType<NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>>>[number];
-type SlotFree = { archive: boolean; target: RemoteControlTarget };
 
 const lastSeen = (record: ClaudeDesktopRecord, followed: ReadonlyMap<string, number>) =>
   Math.max(record.lastActivityAt, record.lastFocusedAt ?? 0, followed.get(record.sessionId) ?? 0);
@@ -618,7 +602,7 @@ export function planDesktopSlot(
   followed: ReadonlyMap<string, number>,
   now: number,
   cap: number | undefined
-): Gate<SlotFree[]> {
+): Gate<RemoteControlTarget[]> {
   const running = liveSessions
     .filter((session) => session.owner === 'desktop')
     .map((session) => ({
@@ -640,22 +624,15 @@ export function planDesktopSlot(
   const free = held
     .flatMap(({ session, record }) => {
       const worker = workers.find((candidate) => candidate.id === record?.sessionId);
-      return worker && !worker.named && freeable(record, session, followed, now)
-        ? [{ record, released: worker.released }]
+      return worker?.released && !worker.named && freeable(record, session, followed, now)
+        ? [record]
         : [];
     })
-    .sort(
-      (a, b) =>
-        Number(b.released) - Number(a.released) ||
-        lastSeen(a.record, followed) - lastSeen(b.record, followed)
-    )
+    .sort((a, b) => lastSeen(a, followed) - lastSeen(b, followed))
     .slice(0, short);
   if (helperRuns && free.length === short)
     return {
-      value: free.map(({ record, released }) => ({
-        archive: released,
-        target: { sessionId: record.sessionId, title: record.title },
-      })),
+      value: free.map(({ sessionId, title }) => ({ sessionId, title })),
     };
   const names = held.map(
     ({ session, record }) => record?.title ?? session.name ?? session.sessionId
@@ -663,7 +640,7 @@ export function planDesktopSlot(
   return {
     reason: reject(
       'not_delivered',
-      `Claude Desktop runs at most ${cap} sessions and has no free slot for ${target.title}. ${helperRuns ? 'HyperNeo may not free one: the human named or recently opened them, or they are not HyperNeo workers.' : `${HELPER_NAME} is not running to free one.`} Sessions holding slots: ${names.join(', ')}. Close one or turn its Remote Control off, then ask again.`
+      `Claude Desktop runs at most ${cap} sessions and has no free slot for ${target.title}. ${helperRuns ? 'HyperNeo could not find enough released workers eligible for archive.' : `${HELPER_NAME} is not running to free one.`} Sessions holding slots: ${names.join(', ')}. Close a session in Claude Desktop, then ask again.`
     ),
   };
 }
@@ -674,13 +651,12 @@ export function planClaudeRemoteControl(
   liveSessions: readonly ClaudeLiveSession[],
   workers: readonly SlotWorker[],
   followed: ReadonlyMap<string, number>,
-  turnedOff: ReadonlyMap<string, number>,
   now: number,
   cap?: number
-): { state: 'off' | 'connecting' } | { freeSlots: SlotFree[]; wake: boolean } {
+): { state: 'off' | 'connecting' } | { freeSlots: RemoteControlTarget[]; wake: boolean } {
   const record = records.find((candidate) => candidate.sessionId === target.sessionId);
   if (!record?.cliSessionId || record.isArchived) return { state: 'connecting' };
-  if (isDesktopHelper(record) || remoteControlOptedOut(record, turnedOff)) return { state: 'off' };
+  if (isDesktopHelper(record) || record.remoteControlUserEnabled === false) return { state: 'off' };
   const owner = requireNoOutsideTurn(target, records, liveSessions);
   if ('reason' in owner) return { state: 'connecting' };
   const slots = planDesktopSlot(target, records, liveSessions, workers, followed, now, cap);
@@ -718,7 +694,7 @@ async function awaitRecord(
 }
 
 export async function freeDesktopSlots(
-  free: readonly SlotFree[],
+  free: readonly RemoteControlTarget[],
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps,
   context?: WorkCallContext
@@ -726,37 +702,21 @@ export async function freeDesktopSlots(
   if (!free.length) return { value: liveSessions };
   const helper = await openCurrentDesktopHelper(deps, undefined, context);
   if ('reason' in helper) return helper;
-  const asked = offAskedAt.get(deps) ?? new Map<string, number>();
-  offAskedAt.set(deps, asked);
-  for (const { archive, target } of free) {
+  for (const target of free) {
     const fresh = (await loadClaudeDesktopRecords(deps, new Map())).find(
       (record) => record.sessionId === target.sessionId
     );
     const live = await deps.liveSessions().catch((): readonly ClaudeLiveSession[] => []);
     const session = live.find((candidate) => candidate.sessionId === fresh?.cliSessionId);
     if (!freeable(fresh, session, followedAt.get(deps) ?? new Map(), deps.now())) continue;
-    if (!archive) asked.set(target.sessionId, deps.now());
-    const message = archive
-      ? fillPrompt(CLAUDE_DESKTOP_HELPER_ARCHIVE_REQUEST, { ...target })
-      : fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, { state: 'off', ...target });
-    const sent = await sendClaudeMessage(
-      helper.value.record,
-      helper.value.liveSessions,
-      message,
-      deps,
-      context
-    );
+    const sent = await sendHelperArchiveRequest(helper.value, target, deps, context);
     if (!sent.ok) return { reason: sent };
-    const freed = await awaitRecord(
-      target.sessionId,
-      (record) => (archive ? !!record.isArchived : record.remoteControlUserEnabled === false),
-      deps
-    );
+    const freed = await awaitRecord(target.sessionId, (record) => !!record.isArchived, deps);
     if (!freed)
       return {
         reason: reject(
           'not_delivered',
-          `${HELPER_NAME} was asked to ${archive ? 'archive' : 'turn Remote Control off for'} ${target.title} to free a Claude Desktop slot, but Desktop has not done it yet.`
+          `${HELPER_NAME} was asked to archive ${target.title} to free a Claude Desktop slot, but Desktop has not done it yet.`
         ),
       };
   }
@@ -832,7 +792,6 @@ export const ensureRemoteControl = (superpipe({})('claude-remote-control-ensure'
         sessions,
         workers ?? [],
         followedAt.get(deps) ?? new Map(),
-        offAskedAt.get(deps) ?? new Map(),
         deps.now(),
         deps.processCap
       );
@@ -895,12 +854,7 @@ export const runClaudeRemoteControlRequest = (
 )
   .input(['target', 'deps', 'cache', 'context'])
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
-  .pipe(
-    (deps: ClaudeDesktopAdapterDeps) => offAskedAt.get(deps) ?? new Map<string, number>(),
-    'deps',
-    'turnedOff'
-  )
-  .pipe(requireDisconnectedTarget, ['target', 'records', 'turnedOff'], 'result:outcome')
+  .pipe(requireDisconnectedTarget, ['target', 'records'], 'result:outcome')
   .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
   .pipe(requireNoOutsideTurn, ['target', 'records', 'outcome'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'probed')
@@ -1159,142 +1113,4 @@ export function withCheckedClaudeRemoteControl(
         : result;
     }
   );
-}
-
-const holdsRemoteControl = (record: ClaudeDesktopRecord) =>
-  !record.isArchived &&
-  record.remoteControlUserEnabled === true &&
-  !!claudeRemoteLink(record) &&
-  !isDesktopHelper(record) &&
-  record.titleSource !== 'user';
-
-function requireRemoteControlRecords(
-  records: readonly ClaudeDesktopRecord[]
-): typeof nothingToTurnOff | { value: readonly ClaudeDesktopRecord[] } {
-  return records.some(holdsRemoteControl) ? { value: records } : nothingToTurnOff;
-}
-
-export function pickIdleRemoteControl(
-  records: readonly ClaudeDesktopRecord[],
-  liveSessions: readonly ClaudeLiveSession[],
-  followed: ReadonlyMap<string, number>,
-  now: number,
-  asked: ReadonlyMap<string, number> = new Map()
-): RemoteControlTarget[] {
-  return records
-    .filter((record) => {
-      if (!holdsRemoteControl(record)) return false;
-      if (now - (asked.get(record.sessionId) ?? -Infinity) < IDLE_OFF_MS) return false;
-      const live = liveSessions.find((session) => session.sessionId === record.cliSessionId);
-      if (live?.owner !== 'desktop' || live.status !== 'idle') return false;
-      const seen = Math.max(
-        record.lastActivityAt,
-        record.lastFocusedAt ?? 0,
-        followed.get(record.sessionId) ?? 0
-      );
-      return now - seen >= IDLE_OFF_MS;
-    })
-    .map((record) => ({ sessionId: record.sessionId, title: record.title }));
-}
-
-async function sendRemoteControlOff(
-  helper: {
-    record: RcToggle['record'];
-    liveSessions: readonly ClaudeLiveSession[];
-  },
-  targets: readonly RemoteControlTarget[],
-  deps: ClaudeDesktopAdapterDeps
-): Promise<Result<{ requested: number }>> {
-  let requested = 0;
-  const asked = offAskedAt.get(deps) ?? new Map<string, number>();
-  offAskedAt.set(deps, asked);
-  const records = await loadClaudeDesktopRecords(deps, new Map());
-  const live = await deps.liveSessions().catch((): readonly ClaudeLiveSession[] => []);
-  for (const target of targets) {
-    const still = pickIdleRemoteControl(
-      records.filter((record) => record.sessionId === target.sessionId),
-      live,
-      followedAt.get(deps) ?? new Map(),
-      deps.now(),
-      asked
-    );
-    if (!still.length || (await deps.linkedSession?.(target.sessionId, deps.now()))) continue;
-    const message = fillPrompt(CLAUDE_RC_TOGGLE_REQUEST, {
-      state: 'off',
-      sessionId: target.sessionId,
-      title: target.title,
-    });
-    const sent = await sendClaudeMessage(helper.record, helper.liveSessions, message, deps);
-    asked.set(target.sessionId, deps.now());
-    if (sent.ok) requested++;
-    else log.warn(`Remote Control off for ${target.sessionId} not sent: ${sent.detail}`);
-  }
-  return { ok: true, value: { requested } };
-}
-
-export const runClaudeRemoteControlIdleOff = (
-  superpipe({})('claude-remote-control-idle-off') as PipelineAPI
-)
-  .input(['deps'])
-  .pipe(
-    (deps: ClaudeDesktopAdapterDeps) => loadClaudeDesktopRecords(deps, new Map()),
-    'deps',
-    'records'
-  )
-  .pipe(requireRemoteControlRecords, 'records', 'result:outcome')
-  .pipe(probeLiveClaudeSessions, 'deps', 'result:outcome')
-  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'liveSessions')
-  .pipe(
-    async (
-      records: readonly ClaudeDesktopRecord[],
-      liveSessions: readonly ClaudeLiveSession[],
-      deps: ClaudeDesktopAdapterDeps
-    ) => {
-      const idle = pickIdleRemoteControl(
-        records,
-        liveSessions,
-        followedAt.get(deps) ?? new Map(),
-        deps.now(),
-        offAskedAt.get(deps)
-      );
-      const eligible = await Promise.all(
-        idle.map(
-          async ({ sessionId }) =>
-            (await deps.trustedWorker?.(sessionId)) &&
-            !(await deps.linkedSession?.(sessionId, deps.now()))
-        )
-      );
-      const targets = idle.filter((_, index) => eligible[index]);
-      return targets.length ? { value: targets } : nothingToTurnOff;
-    },
-    ['records', 'liveSessions', 'deps'],
-    'result:outcome'
-  )
-  .pipe((targets: readonly RemoteControlTarget[]) => targets, 'outcome', 'targets')
-  .pipe(openLifecycleHelper, 'deps', 'result:outcome')
-  .pipe(sendRemoteControlOff, ['outcome', 'targets', 'deps'], 'outcome')
-  .endAsync('outcome') as (
-  deps: ClaudeDesktopAdapterDeps
-) => Promise<Result<{ requested: number }>>;
-
-export function startClaudeRemoteControlIdleSweep(
-  deps: ClaudeDesktopAdapterDeps
-): () => Promise<void> {
-  if (process.env.NODE_ENV === 'test') return async () => {};
-  let running = false;
-  const sweep = () => {
-    if (running) return;
-    running = true;
-    void runClaudeRemoteControlIdleOff(deps)
-      .then((outcome) => {
-        if (!outcome.ok) log.warn(`Idle Remote Control sweep skipped: ${outcome.detail}`);
-      })
-      .catch((error: unknown) => log.warn(`Idle Remote Control sweep failed: ${String(error)}`))
-      .finally(() => {
-        running = false;
-      });
-  };
-  const timer = setInterval(sweep, IDLE_SWEEP_MS);
-  timer.unref?.();
-  return async () => clearInterval(timer);
 }

@@ -118,13 +118,9 @@ import {
 import {
   runClaudeHelperArchive,
   runClaudeHelperUnarchive,
-  startClaudeRemoteControlIdleSweep,
   withCheckedClaudeRemoteControl,
 } from '../../drivers/claude-remote-control.ts';
-import {
-  createClaudeDesktopLinkHoldOperation,
-  isClaudeDesktopLinkProtected,
-} from '../../drivers/claude-desktop-link-hold.ts';
+import { createClaudeDesktopLinkHoldOperation } from '../../drivers/claude-desktop-link-hold.ts';
 import {
   connectCodexAppServer,
   connectRecoveredCodexAppServer,
@@ -518,9 +514,7 @@ function claudeDesktopAdapters(
   readInput: NonNullable<ClaudeDesktopAdapterDeps['readInput']>,
   readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
   trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
-  linkedSession: NonNullable<ClaudeDesktopAdapterDeps['linkedSession']>,
   slotWorkers: NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>,
-  cleanup: (() => Promise<void>)[] | undefined,
   usageLimited: DriverLimitRecorder
 ): WorkAdapter[] {
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
@@ -548,11 +542,9 @@ function claudeDesktopAdapters(
     searchChats: (text) => searchChats(text, ['claude']),
     permissionMode,
     trustedWorker,
-    linkedSession,
     processCap: Math.max(6, Math.floor(totalmem() / 3 / 1024 ** 3)),
     slotWorkers,
   };
-  cleanup?.push(startClaudeRemoteControlIdleSweep(deps));
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target) => runClaudeHelperArchive(target, deps),
@@ -769,10 +761,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
         adapter: 'claude-desktop',
         id,
       }),
-    (id, now) => isClaudeDesktopLinkProtected(context.deps.db.gateway, id, now),
     async () =>
       context.deps.db.gateway.call(workStartedSessionReads, 'slotWorkers', 'claude-desktop'),
-    context.driverCleanup,
     usageLimited
   );
   context.driverCleanup?.push(
