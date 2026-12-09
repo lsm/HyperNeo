@@ -4,6 +4,8 @@ import { hasDependencyCycle } from '../work-queue/dependency-graph.ts';
 import { neoDerivedId } from './derived-id.ts';
 import type { NeoPack, NeoPlanReadiness } from './pack-contract.ts';
 import { livePlanSteps } from './todo-follow-up.ts';
+import { NEO_AUTOMATIC_RETRIES } from './daemon-cards.ts';
+import type { NeoDriverTargetCard } from '../../storage/repositories/neo-driver-session-rows.ts';
 
 const text = z.string().trim().min(1);
 export const PlanBreakdownSteps = z
@@ -44,6 +46,30 @@ export function decidePlanBreakdown(ready: NeoPlanReadiness | null, jobs: readon
     revision ? job.breakdown?.revision !== revision : !ready || 'terminal' in ready
   );
   return { remove, add: remove.length === jobs.length ? revision : null };
+}
+
+const BREAKDOWN_LINE_RESTARTS = 2;
+type BreakdownLine = { provider: string; model: string; effort: string };
+
+export function restartBreakdown(
+  job: Pick<NeoTodo, 'state' | 'blockedBy'>,
+  session: Pick<NeoDriverTargetCard, 'target' | 'ref' | 'retries' | 'startInterrupted'> | null,
+  line: BreakdownLine
+) {
+  const target = session?.target;
+  return (
+    job.state === 'blocked' &&
+    job.blockedBy === 'failure' &&
+    !!session &&
+    !session.ref &&
+    !session.startInterrupted &&
+    session.retries >= NEO_AUTOMATIC_RETRIES &&
+    session.retries < NEO_AUTOMATIC_RETRIES + BREAKDOWN_LINE_RESTARTS &&
+    target?.verb === 'start' &&
+    (target.provider !== line.provider ||
+      target.model !== line.model ||
+      target.effort !== line.effort)
+  );
 }
 
 export function planBreakdownSteps(jobId: string, planId: string, steps: PlanBreakdownSteps) {
