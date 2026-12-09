@@ -68,6 +68,8 @@ import {
 import { AttachmentPreview } from './AttachmentPreview.tsx';
 import { InputActionsMenu } from './InputActionsMenu.tsx';
 import { InputTextarea } from './InputTextarea.tsx';
+import { VoiceLiveStream } from '../lib/voice/voice-live-stream.ts';
+import { voiceRecorderStore } from '../lib/voice/voice-recorder-store.ts';
 import { VoiceWaveform } from './voice/VoiceWaveform.tsx';
 import { Spinner } from './ui/Spinner.tsx';
 import { PendingVoiceAudioTray } from './voice/PendingVoiceAudioTray.tsx';
@@ -292,7 +294,21 @@ export default function MessageInput({
     persisted: Promise<void>;
     cancelled: boolean;
     delivering: boolean;
+    live: VoiceLiveStream | null;
   } | null>(null);
+  const live = useRef<VoiceLiveStream | null>(null);
+  const takeLive = useCallback(() => {
+    const stream = live.current;
+    live.current = null;
+    return stream;
+  }, []);
+  const dropLive = useCallback(() => {
+    const stream = takeLive();
+    if (!stream) return;
+    voiceRecorderStore.offBlocks(stream.push);
+    void stream.cancel();
+  }, [takeLive]);
+  useEffect(() => dropLive, [dropLive]);
   const [resendingVoiceRecordId, setResendingVoiceRecordId] = useState<string | null>(null);
   const voiceRecorder = useVoiceRecorder(sessionId);
   const voiceSettings = globalSettings.value?.voice;
@@ -490,16 +506,19 @@ export default function MessageInput({
         lastCursorRef.current = textarea.selectionStart ?? textarea.value.length;
         lastSelectionEndRef.current = textarea.selectionEnd ?? lastCursorRef.current;
       }
+      const stream = new VoiceLiveStream();
+      if (voiceRecorderStore.onBlocks(stream.push)) live.current = stream;
       try {
         await voiceRecorder.start({
           start: lastCursorRef.current,
           end: lastSelectionEndRef.current,
         });
       } catch (error) {
+        if (live.current === stream) dropLive();
         toast.error(error instanceof Error ? error.message : 'Voice input failed to start');
       }
     }
-  }, [voiceRecorder, voiceSupported, sessionId, transcribing, resendingVoiceRecordId]);
+  }, [voiceRecorder, voiceSupported, sessionId, transcribing, resendingVoiceRecordId, dropLive]);
 
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
@@ -714,6 +733,7 @@ export default function MessageInput({
         mode,
         cancelled: false,
         delivering: false,
+        live: takeLive(),
         persisted: new Promise<void>((resolve) => {
           persisted = resolve;
         }),
@@ -722,7 +742,11 @@ export default function MessageInput({
       markVoiceAudioBusy(recordId);
       beginInteractiveVoiceSubmit();
       try {
-        const stoppedRecording = await voiceRecorder.stop();
+        const stoppedRecording = await voiceRecorder.stop().catch((error: unknown) => {
+          void task.live?.cancel();
+          throw error;
+        });
+        if (task.live) voiceRecorderStore.offBlocks(task.live.push);
         if (stoppedRecording.hitDurationLimit) {
           toast.info('Voice recording stopped at 4 minutes — transcribing…');
         }
@@ -742,7 +766,9 @@ export default function MessageInput({
             transcribe: async (recording) => {
               if (task.cancelled) return { text: '' };
               try {
-                const result = await requestVoiceTranscription(recording, recordId);
+                const streamed = await task.live?.finish();
+                if (task.cancelled) return { text: '' };
+                const result = streamed ?? (await requestVoiceTranscription(recording, recordId));
                 return task.cancelled ? { text: '' } : result;
               } catch (error) {
                 if (task.cancelled) return { text: '' };
@@ -789,6 +815,7 @@ export default function MessageInput({
       sessionId,
       transcribing,
       resendingVoiceRecordId,
+      takeLive,
     ]
   );
 
@@ -796,6 +823,7 @@ export default function MessageInput({
     const task = transcribing.peek();
     if (!task || task.cancelled || task.delivering) return;
     task.cancelled = true;
+    void task.live?.cancel();
     try {
       await task.persisted;
       const failure = await cancelVoiceTranscription(task.id);
@@ -810,8 +838,9 @@ export default function MessageInput({
 
   const cancelRecording = useCallback(() => {
     recordingSessionRef.current = null;
+    dropLive();
     void voiceRecorder.cancel();
-  }, [voiceRecorder]);
+  }, [voiceRecorder, dropLive]);
 
   const handleVoiceClick = useCallback(() => {
     void startRecording();
@@ -1388,6 +1417,9 @@ export default function MessageInput({
                       end: lastSelectionEndRef.current,
                     })
                   : undefined
+              }
+              recordingInterim={
+                voiceRecorder.isRecording ? (live.current?.text.value ?? '') : undefined
               }
               recordingBody={
                 showRecordingControls ? (

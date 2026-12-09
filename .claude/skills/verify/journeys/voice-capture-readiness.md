@@ -23,8 +23,8 @@ released the mic must start another capture. The waveform must fill 25 bars, or 
 when animation callbacks are spaced 50 ms apart.
 
 Check the screenshots, `capture-readiness.json` and an exit code of 0. The
-Stop cases verify that capture uploads no audio before stop, except that the
-Neo composer streams live audio when a live provider is set, and check that the
+Stop cases verify that capture uploads no audio before stop, except that both
+composers stream live audio when a live provider is set, and check that the
 transcript lands in the draft. A Neo Send case checks one
 durable send. Two cases disconnect the app gateway during capture, verify that
 stop saves the recording, then reconnect and wait for transcription recovery.
