@@ -679,18 +679,18 @@ describe('neo.matter.propose and neo.matter.settle', () => {
 
   test('refuses recording by a worker, another Neo, or on an unfocused or settled ask', async () => {
     const h = setup();
-    const opened = await h.legacyCall(
+    const proposal = await h.call<ProposalReceipt>(
       'neo.matter.propose',
       { sourcePlan: null, title: 'Discussion', request: 'Choose a direction' },
       turn('m1')
     );
-    if (!opened.ok) throw new Error(opened.reason);
-    const input = { matterId: opened.matter.id, outcome: 'Claimed approval' };
+    const matter = h.approve(proposal);
+    const input = { matterId: matter.id, outcome: 'Claimed approval' };
     expect(await h.legacyCall('neo.matter.outcome', input, turn('m2'))).toMatchObject({
       ok: false,
     });
     h.store.focusMatter(
-      opened.matter.id,
+      matter.id,
       {
         adapter: 'hyperneo',
         id: 'discussion',
@@ -707,12 +707,12 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       { source: 'rpc', principal: 'local' },
     ] as OperationCaller[])
       expect(await h.legacyCall('neo.matter.outcome', input, caller)).toMatchObject({ ok: false });
-    expect(h.store.getMatter(opened.matter.id)?.outcome).toBeNull();
-    h.store.settleMatter(h.store.getMatter(opened.matter.id)!, 'done', 'Finished', 3);
+    expect(h.store.getMatter(matter.id)?.outcome).toBeNull();
+    h.store.settleMatter(h.store.getMatter(matter.id)!, 'done', 'Finished', 3);
     expect(await h.legacyCall('neo.matter.outcome', input, turn('m3'))).toMatchObject({
       ok: false,
     });
-    expect(h.store.getMatter(opened.matter.id)?.outcome).toBe('Finished');
+    expect(h.store.getMatter(matter.id)?.outcome).toBe('Finished');
   });
 
   test('an ask links any existing goal; retries and repo splits retain that goal', async () => {
