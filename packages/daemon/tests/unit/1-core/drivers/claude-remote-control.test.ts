@@ -1134,7 +1134,10 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
             { type: 'assistant', message: { stop_reason: 'end_turn' } }
           );
         }
+        const final =
+          split && message === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF ? entries.pop() : null;
         appendFileSync(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''));
+        return final ? () => appendFileSync(path, `${JSON.stringify(final)}\n`) : undefined;
       };
       const freeing = (sent: Array<[string, string]>) => {
         const send = inbox(sent);
@@ -1238,19 +1241,27 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
           const path = compact();
           const sent: string[] = [];
           const base = deps();
-          const driver = {
+          let finishReply: (() => void) | undefined;
+          const driver: ClaudeDesktopAdapterDeps = {
             ...base,
             processCap: 3,
-            spawn: ((args, options) => {
+            spawn: (args, options) => {
               const child = base.spawn(args, options);
               live = live.filter(({ sessionId }) => sessionId !== 'new-rc');
               return child;
-            }) as ClaudeDesktopAdapterDeps['spawn'],
+            },
+            sleep: async (ms) => {
+              await base.sleep(ms);
+              finishReply?.();
+              finishReply = undefined;
+            },
             sendInbox: async (sessionId: string, message: string) => {
               expect(sessionId).toBe('cli-rc');
               sent.push(message);
               const inputId = `input-${sent.length}`;
-              reply(path, message, inputId, split);
+              if (message !== CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF)
+                expect(finishReply).toBeUndefined();
+              finishReply = reply(path, message, inputId, split);
               return {
                 ok: true as const,
                 value: { delivered: true, receipt: { executionId: sessionId, inputId } },
