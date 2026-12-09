@@ -677,7 +677,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       .catch((error) => log.warn('Neo default session not opened', error));
   }
   void neoService.recover();
-  scheduleDriverRefresh(deps.jobQueue);
+  await scheduleDriverRefresh(deps.jobQueue);
   deps.jobProcessor.register(NEO_PACK_SWEEP, () => sweepNeoPacks(deps.jobQueue, neoService));
   deps.jobProcessor.register(NEO_REQUEST_REPLY, (job) => neoService.deliverRequestReply(job));
   deps.jobProcessor.register(NEO_GOAL_STEP_REPORT, (job) =>
@@ -690,7 +690,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       invokeOperation(deps.sessionManager.getOperationRegistry(), name, input, caller)
     )
   );
-  schedulePackSweep(deps.jobQueue, 0);
+  await schedulePackSweep(deps.jobQueue, 0);
   const reorganizeTopics = createNeoProjectsReorganizer(
     neoReorganizeRuntime(neoService, codingProjectIdentity)
   );
@@ -707,7 +707,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       wake: (key, text) => neoService.wakeNeo(key, text),
     })
   );
-  scheduleNeoNightlyReorganize(deps.jobQueue, Date.now() + NEO_REORGANIZE_IDLE_MS, null);
+  await scheduleNeoNightlyReorganize(deps.jobQueue, Date.now() + NEO_REORGANIZE_IDLE_MS, null);
   deps.jobProcessor.register(WORK_TURN_EMBED, () =>
     runTurnEmbedding(deps.jobQueue, deps.db, deps.db.getEmbedder())
   );
@@ -741,7 +741,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     };
   });
   if (process.env.NODE_ENV !== 'test') {
-    scheduleTurnEmbedding(deps.jobQueue);
+    await scheduleTurnEmbedding(deps.jobQueue);
     await scheduleCodexFeed(deps.jobQueue);
     await scheduleClaudeFeed(deps.jobQueue);
   }

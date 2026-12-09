@@ -1,3 +1,4 @@
+import { scheduleUniqueJob } from '../../storage/repositories/job-enqueue-writes.ts';
 import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { AgentMemoryRepository } from '../../storage/repositories/agent-memory-repository.ts';
 import { MEMORY_CONSOLIDATION } from '../job-queue-constants.ts';
@@ -10,20 +11,17 @@ export function createMemoryConsolidationHandler(
 ) {
   return async (job: Job): Promise<Record<string, unknown>> => {
     const nextRunAt = Date.now() + NEXT_RUN_DELAY_MS;
-    if (jobQueue) enqueueMemoryConsolidationIfMissing(jobQueue, nextRunAt);
+    if (jobQueue) await enqueueMemoryConsolidationIfMissing(jobQueue, nextRunAt);
     const result = memoryRepo.consolidate(buildConsolidationOptions(job.payload));
     return { ...result, nextRunAt };
   };
 }
 
-export function enqueueMemoryConsolidationIfMissing(
+export async function enqueueMemoryConsolidationIfMissing(
   jobQueue: JobQueueRepository,
   runAt = Date.now()
-): void {
-  const pending = jobQueue.listJobs({ queue: MEMORY_CONSOLIDATION, status: 'pending', limit: 1 });
-  if (pending.length === 0) {
-    jobQueue.enqueue({ queue: MEMORY_CONSOLIDATION, payload: {}, runAt });
-  }
+): Promise<void> {
+  await scheduleUniqueJob(jobQueue, MEMORY_CONSOLIDATION, runAt);
 }
 
 function buildConsolidationOptions(payload: Record<string, unknown>) {

@@ -1,3 +1,4 @@
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { open, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -138,8 +139,8 @@ export async function ingestUsage(
   return read;
 }
 
-export function scheduleUsageIngest(queue: JobQueueRepository, runAt = Date.now() + 60_000) {
-  queue.enqueueUniquePending({
+export async function scheduleUsageIngest(queue: JobQueueRepository, runAt = Date.now() + 60_000) {
+  await gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
     queue: USAGE_INGEST,
     payload: {},
     matchPayload: {},
@@ -155,7 +156,7 @@ export const runUsageIngest = (superpipe({})('usage-ingest') as PipelineAPI)
       try {
         return await ingestUsage(queue.db, roots, signal);
       } finally {
-        scheduleUsageIngest(queue);
+        await scheduleUsageIngest(queue);
       }
     },
     ['queue', 'roots', 'signal'],

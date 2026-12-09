@@ -1,11 +1,13 @@
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { NeoService } from './service.ts';
 
 export const NEO_DRIVER_REFRESH = 'neo.work.driver.refresh';
 
-export function scheduleDriverRefresh(queue: JobQueueRepository): void {
-  queue.enqueueUniquePending({
+export async function scheduleDriverRefresh(queue: JobQueueRepository): Promise<void> {
+  await gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
     queue: NEO_DRIVER_REFRESH,
     payload: { scope: 'neo' },
     matchPayload: { scope: 'neo' },
