@@ -44,6 +44,10 @@ const TODO_COLUMNS = [
   'depends_on',
 ].join(', ');
 
+const BOUND_WORKER = "json_array(json_extract(s.ref, '$.adapter'), json_extract(s.ref, '$.id'))";
+const workerKeys = (refs: string) =>
+  `(SELECT json_array(json_extract(value, '$.adapter'), json_extract(value, '$.id')) FROM json_each(${refs}))`;
+
 class WorkCleanupRepository {
   constructor(private db: Database) {}
 
@@ -60,7 +64,7 @@ class WorkCleanupRepository {
   }[] {
     const selected = refs ? JSON.stringify(refs) : null;
     const removed = `WITH removed AS MATERIALIZED (
-      SELECT json_extract(s.ref, '$.adapter') AS adapter, json_extract(s.ref, '$.id') AS id
+      SELECT ${BOUND_WORKER} AS worker
       FROM neo_todo_sessions s JOIN pack_facts f ON f.todo_id = s.todo_id
       WHERE f.pack = 'core' AND f.key = 'released'
         AND json_extract(s.ref, '$.daemon') IS NULL
@@ -69,22 +73,21 @@ class WorkCleanupRepository {
     )`;
     const bindings = this.db
       .prepare(`${removed} SELECT s.ref, t.state, t.id AS todoId,
-        EXISTS (SELECT 1 FROM neo_todo_sessions peer JOIN neo_todos live ON live.id = peer.todo_id
+        ${BOUND_WORKER} IN (
+          SELECT json_array(COALESCE(json_extract(peer.ref, '$.adapter'), json_extract(peer.target, '$.ref.adapter')),
+            COALESCE(json_extract(peer.ref, '$.id'), json_extract(peer.target, '$.ref.id')))
+          FROM neo_todo_sessions peer JOIN neo_todos live ON live.id = peer.todo_id
           WHERE (live.state IN ('todo', 'doing', 'blocked')
               OR (EXISTS (SELECT 1 FROM pack_facts k WHERE k.todo_id = peer.todo_id AND k.pack = 'core' AND k.key = 'release_kept')
                 AND NOT EXISTS (SELECT 1 FROM pack_facts r WHERE r.todo_id = peer.todo_id AND r.pack = 'core' AND r.key = 'released')))
-            AND COALESCE(json_extract(peer.ref, '$.adapter'), json_extract(peer.target, '$.ref.adapter')) = json_extract(s.ref, '$.adapter')
-            AND COALESCE(json_extract(peer.ref, '$.id'), json_extract(peer.target, '$.ref.id')) = json_extract(s.ref, '$.id')
             AND COALESCE(json_extract(peer.ref, '$.daemon'), json_extract(peer.target, '$.ref.daemon')) IS NULL
         ) AS live
       FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
       WHERE s.ref IS NOT NULL AND json_extract(s.ref, '$.daemon') IS NULL
-        AND NOT EXISTS (SELECT 1 FROM removed WHERE removed.adapter = json_extract(s.ref, '$.adapter') AND removed.id = json_extract(s.ref, '$.id'))
+        AND ${BOUND_WORKER} NOT IN (SELECT worker FROM removed)
         AND json_extract(s.target, '$.verb') = 'start'
         AND COALESCE(json_extract(s.target, '$.name'), '') = ''
-        AND (?1 IS NULL OR EXISTS (SELECT 1 FROM json_each(?1) requested
-          WHERE json_extract(requested.value, '$.adapter') = json_extract(s.ref, '$.adapter')
-            AND json_extract(requested.value, '$.id') = json_extract(s.ref, '$.id')))`)
+        AND (?1 IS NULL OR ${BOUND_WORKER} IN ${workerKeys('?1')})`)
       .all(selected) as {
       ref: string;
       state: NeoTodo['state'];
@@ -105,7 +108,7 @@ class WorkCleanupRepository {
       .prepare(`${removed} SELECT id, status, COALESCE(worktree_path, workspace_path) AS path,
       main_repo_path AS repo FROM sessions WHERE (worktree_path IS NOT NULL
           OR ?2 IS NOT NULL AND status != 'archived')
-        AND NOT EXISTS (SELECT 1 FROM removed WHERE removed.adapter = 'hyperneo' AND removed.id = sessions.id)
+        AND json_array('hyperneo', sessions.id) NOT IN (SELECT worker FROM removed)
         AND (?1 IS NULL OR COALESCE(worktree_path, workspace_path) = ?2
           OR ?2 IS NOT NULL AND status != 'archived' OR EXISTS (SELECT 1 FROM json_each(?1) requested
           WHERE json_extract(requested.value, '$.adapter') = 'hyperneo'
@@ -119,15 +122,11 @@ class WorkCleanupRepository {
     const settled = this.db
       .prepare(`SELECT adapter, id, folder, archived_at IS NOT NULL AS wasArchived FROM work_started_sessions w
       WHERE kind = 'worker' AND machine = ?1 AND folder IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM json_each(?2) current
-        WHERE json_extract(current.value, '$.adapter') = w.adapter AND json_extract(current.value, '$.id') = w.id)
+      AND json_array(w.adapter, w.id) NOT IN ${workerKeys('?2')}
       AND ((archived_at IS NOT NULL AND (w.adapter <> 'hyperneo' OR EXISTS (
           SELECT 1 FROM sessions s WHERE s.id = w.id AND s.status = 'archived'
-        ))) OR EXISTS (SELECT 1 FROM json_each(?3) f
-        WHERE json_extract(f.value, '$.adapter') = w.adapter AND json_extract(f.value, '$.id') = w.id))
-      AND (?4 IS NULL OR w.folder = ?5 OR EXISTS (SELECT 1 FROM json_each(?4) requested
-        WHERE json_extract(requested.value, '$.adapter') = w.adapter
-        AND json_extract(requested.value, '$.id') = w.id))`)
+        ))) OR json_array(w.adapter, w.id) IN ${workerKeys('?3')})
+      AND (?4 IS NULL OR w.folder = ?5 OR json_array(w.adapter, w.id) IN ${workerKeys('?4')})`)
       .all(
         hostname(),
         JSON.stringify(owned.map(({ ref }) => ref)),
