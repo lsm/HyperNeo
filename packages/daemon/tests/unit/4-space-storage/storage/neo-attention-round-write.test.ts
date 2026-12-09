@@ -6,7 +6,10 @@ import { createMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
 import { planNeoRound } from '../../../../src/lib/neo/attention/round-plan.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
-import { neoAttentionCommitRound } from '../../../../src/storage/repositories/neo-attention-round-write.ts';
+import {
+  neoAttentionCommitRound,
+  neoAttentionRecordClone,
+} from '../../../../src/storage/repositories/neo-attention-round-write.ts';
 import {
   NeoWakeQueueRepository,
   readHeldNeoNotes,
@@ -214,5 +217,28 @@ describe('neo.attention.commitRound', () => {
     expect(jobs.getJob(row.version.jobId)).toMatchObject({ status: 'completed' });
     expect(jobs.submissionReceipt(row.noteKey, 'v1')).toBe(true);
     expect(jobs.submissionReceipt(row.producerKey, row.id)).toEqual({ kind: 'consumed' });
+  });
+
+  describe('neo.attention.recordClone', () => {
+    it('consumes the notes a clone held and records its tell when the clone ends', async () => {
+      const row = hold('Handed note');
+      const stale = hold('Changed note');
+      const tell = { kind: 'todo.stalled', subject, since: 10, times: 2, toldAt: now };
+      await gateway.run(neoAttentionRecordClone, {
+        told: [tell],
+        consume: [
+          { id: row.id, version: row.version },
+          { id: stale.id, version: { ...stale.version, payloadHash: 'old' } },
+        ],
+        now,
+      });
+      expect(jobs.getJob(row.version.jobId)).toMatchObject({ status: 'completed' });
+      expect(jobs.submissionReceipt(row.producerKey, row.id)).toEqual({ kind: 'consumed' });
+      expect(jobs.getJob(stale.version.jobId)).toMatchObject({ status: 'pending' });
+      expect(told()).toEqual([
+        expect.objectContaining({ kind: 'todo.stalled', id: 'release', times: 2 }),
+      ]);
+      expect(mailbox()).toEqual([]);
+    });
   });
 });

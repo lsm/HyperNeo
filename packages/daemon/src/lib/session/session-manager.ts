@@ -1,5 +1,5 @@
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
-import { neoCoordinatorBinding } from '../neo/session-policy.ts';
+import { neoCloneParent, neoCoordinatorBinding } from '../neo/session-policy.ts';
 import type { OperationRegistry, OperationRegistryProvider } from '../operations/registry.ts';
 import { PLAIN_SESSION_SCOPE, type CallerScopeResolver } from '../operations/caller.ts';
 import type { ScopeContribution } from '../briefings/contribution.ts';
@@ -523,6 +523,8 @@ export class SessionManager {
 
   resolveCallerScope(sessionId: string) {
     if (neoCoordinatorBinding(this.db, sessionId)) return { role: 'neo' as const };
+    const neo = neoCloneParent(this.db, sessionId);
+    if (neo) return { role: 'neo' as const, sessionId: neo, cloneSessionId: sessionId };
     if (this.db.isOpenGoalRoundSession(sessionId)) return { role: 'goal_round' as const };
     return this.callerScopeResolver(sessionId);
   }

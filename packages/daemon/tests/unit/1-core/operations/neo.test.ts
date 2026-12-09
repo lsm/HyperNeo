@@ -15,7 +15,7 @@ import {
 } from '../../../../src/lib/internal-event-bus.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import { createNeoOperations } from '../../helpers/neo-service.ts';
-import { neoCoordinatorBinding } from '../../../../src/lib/neo/session-policy.ts';
+import { neoCloneParent, neoCoordinatorBinding } from '../../../../src/lib/neo/session-policy.ts';
 import { neoFolderPath } from '../../../../src/lib/neo/folder.ts';
 import {
   createOperationRegistry,
@@ -38,6 +38,7 @@ const project = {
 
 describe('Neo MVP', () => {
   let sqlite: SQLite;
+  let real: Database;
   let service: ReturnType<typeof createNeoService>;
   let db: Database;
   let sessions: SessionManager;
@@ -53,7 +54,7 @@ describe('Neo MVP', () => {
   let published: unknown[];
 
   beforeEach(async () => {
-    const real = await createTestDb();
+    real = await createTestDb();
     sqlite = real.getDatabase();
     await real.createSession(createTestSession('ordinary'));
     created = [];
@@ -233,6 +234,23 @@ describe('Neo MVP', () => {
     expect(await service.open()).toBe(ids[0]);
     expect(neoCoordinatorBinding(db, ids[0])?.kind).toBe('neo');
     expect(neoCoordinatorBinding(db, 'ordinary')).toBeNull();
+  });
+
+  test('a daemon clone of Neo acts as Neo; other children and clones of other sessions do not', async () => {
+    const neo = await service.open();
+    const child = (id: string, parent: string) =>
+      sqlite.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(parent, id);
+    for (const id of ['neo:clone:one', 'neo:clone:other', 'plain-child'])
+      await real.createSession(createTestSession(id));
+    child('neo:clone:one', neo);
+    child('neo:clone:other', 'ordinary');
+    child('plain-child', neo);
+    expect(neoCloneParent(real, 'neo:clone:one')).toBe(neo);
+    expect(neoCloneParent(real, 'neo:clone:other')).toBeNull();
+    expect(neoCloneParent(real, 'plain-child')).toBeNull();
+    expect(neoCloneParent(real, neo)).toBeNull();
+    await real.updateSession('neo:clone:one', { status: 'ended' });
+    expect(neoCloneParent(real, 'neo:clone:one')).toBeNull();
   });
 
   test('real operation pipeline saves with revision protection and reuses durable contexts', async () => {

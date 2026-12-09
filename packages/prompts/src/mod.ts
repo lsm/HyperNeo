@@ -102,6 +102,10 @@ import mdevolutionEpisodeJudge from './evolution/episode-judge.md' with { type: 
 import mdprovidersCodexProbeInstructions from './providers/codex-probe-instructions.md' with {
   type: 'text',
 };
+import mdneoSystemAttentionClone from './neo/system/attention-clone.md' with { type: 'text' };
+import mdneoSystemAttentionCloneReturn from './neo/system/attention-clone-return.md' with {
+  type: 'text',
+};
 import mdsessionCloneBrief from './session/clone-brief.md' with { type: 'text' };
 import mdspaceScopeBriefing from './space/scope/briefing.md' with { type: 'text' };
 import mdspaceScopeRoleAgent from './space/scope/role-agent.md' with { type: 'text' };
@@ -448,6 +452,8 @@ const registry: Record<string, string> = {
   'agents/default-instructions.md': mdagentsDefaultInstructions,
   'evolution/episode-judge.md': mdevolutionEpisodeJudge,
   'providers/codex-probe-instructions.md': mdprovidersCodexProbeInstructions,
+  'neo/system/attention-clone.md': mdneoSystemAttentionClone,
+  'neo/system/attention-clone-return.md': mdneoSystemAttentionCloneReturn,
   'session/clone-brief.md': mdsessionCloneBrief,
   'space/scope/briefing.md': mdspaceScopeBriefing,
   'space/scope/role-agent.md': mdspaceScopeRoleAgent,
@@ -599,6 +605,8 @@ export const {
   AGENT_DEFAULT_INSTRUCTIONS,
   EVOLUTION_EPISODE_JUDGE_PROMPT,
   CODEX_PROBE_INSTRUCTIONS,
+  NEO_ATTENTION_CLONE,
+  NEO_ATTENTION_CLONE_RETURN,
   SESSION_CLONE_BRIEF,
   SPACE_SCOPE_BRIEFING,
   SPACE_SCOPE_ROLE_AGENT,

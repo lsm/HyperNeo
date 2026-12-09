@@ -224,4 +224,66 @@ describe('planNeoRound', () => {
       planNeoRound(rows, [condition], [told(condition, 2)], idle, since + 24 * HOUR).message?.uuid
     ).not.toBe(first?.uuid);
   });
+
+  test('a stuck item on its second reminder goes to a clone, and Neo only gets a record line', () => {
+    const stalled = scanned('todo.stalled', { text: 'Todo "Release" is still stalled' });
+    const free = { running: false, held: new Set<string>() };
+    const first = planNeoRound([], [stalled], [], idle, since, free);
+    expect(first.clone).toBeUndefined();
+    expect(first.message?.text).toContain('## P3');
+
+    const due = since + 4 * HOUR;
+    const second = planNeoRound([], [stalled], first.told, idle, due, free);
+    expect(second.clone?.text).toMatch(/## P3[\s\S]*still stalled \(told 1 time before/);
+    expect(second.message?.text).toMatch(/## P4[\s\S]*A clone is handling this: Todo "Release"/);
+    expect(second.message?.text).not.toContain('## P3');
+    expect(second.told).toEqual([]);
+    expect(second.clone?.told).toEqual([told(stalled, 2, due)]);
+
+    const restarted = planNeoRound([], [stalled], first.told, idle, due + HOUR, free);
+    expect(restarted.clone?.keys).toEqual(second.clone?.keys);
+
+    const third = planNeoRound([], [stalled], second.clone!.told, idle, due + 48 * HOUR, free);
+    expect(third.clone).toBeUndefined();
+
+    const other = scanned('todo.stalled', {
+      subject: { type: 'todo', id: 'other' },
+      text: 'Todo "Other" is still stalled',
+    });
+    const otherSecond = planNeoRound([], [other], [told(other, 1)], idle, due, free);
+    expect(otherSecond.clone?.keys).not.toEqual(second.clone?.keys);
+    expect(otherSecond.message?.uuid).not.toBe(second.message?.uuid);
+  });
+
+  test('a handed held note stays pending for the clone, its items are skipped, and new second reminders wait', () => {
+    const changes = { kind: 'todo.blocked', repeats: true };
+    const history = [told(scanned('todo.blocked'), 1)];
+    const free = { running: false, held: new Set<string>() };
+    const handed = planNeoRound(
+      [held('still blocked', 3, changes)],
+      [],
+      history,
+      idle,
+      since,
+      free
+    );
+    expect(handed.consume).toEqual([]);
+    expect(handed.clone?.consume.map(({ id }) => id)).toEqual(['still blocked']);
+    const keys = new Set(handed.clone?.keys);
+    expect(keys.size).toBe(1);
+
+    const later = held('blocked again', 3, changes);
+    const holding = planNeoRound([later], [], history, idle, since, { running: true, held: keys });
+    expect(holding).toEqual({ consume: [], told: [], message: null });
+
+    const other = held('other blocker', 3, { ...changes, subject: { type: 'todo', id: 'other' } });
+    const otherHistory = [{ ...history[0], subject: other.subject }];
+    const waiting = planNeoRound([other], [], otherHistory, idle, since, {
+      running: true,
+      held: keys,
+    });
+    expect(waiting).toEqual({ consume: [], told: [], message: null });
+    const after = planNeoRound([other], [], otherHistory, idle, since, free);
+    expect(after.clone?.text).toContain('other blocker');
+  });
 });

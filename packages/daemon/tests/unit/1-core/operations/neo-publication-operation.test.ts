@@ -428,6 +428,15 @@ describe('Neo publication without runtime input attribution', () => {
     }
   );
 
+  test('refuses a Neo clone acting as the Neo session', async () => {
+    const clone = { ...caller, cloneSessionId: 'neo:clone:one' };
+    expect(await publish(draft, clone)).toMatchObject({
+      accepted: false,
+      reason: 'avatar_required',
+    });
+    expect(ledger.list(conversationId)).toHaveLength(0);
+  });
+
   test('refuses a human transport even with the Neo session id', async () => {
     expect(await publish(draft, { ...caller, source: 'rpc' })).toMatchObject({ accepted: false });
   });

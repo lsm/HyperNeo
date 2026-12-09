@@ -27,6 +27,9 @@ export type ScannedNeoAttention = AttentionLine & { ladder?: NeoAttentionKind['l
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
 type Trigger = { busy: boolean; settled: boolean; p1?: boolean };
+type CloneState = { running: boolean; held: ReadonlySet<string> };
+export type NeoCloneRecord = { told: NeoRoundTold[]; consume: HeldVersion[] };
+export type NeoCloneBatch = NeoCloneRecord & { text: string; keys: string[] };
 type RoundLine = Condition & {
   level: Level;
   text: string;
@@ -45,6 +48,7 @@ type RoundPlan = {
     workerReports?: string[];
     legacyNotes?: true;
   } | null;
+  clone?: NeoCloneBatch;
 };
 
 const BUSY_GRACE = 30 * 60_000;
@@ -166,15 +170,17 @@ function planRound(
   told: readonly NeoRoundTold[],
   trigger: Trigger,
   now: number,
-  stepOnly = false
+  stepOnly = false,
+  clone?: CloneState
 ): RoundPlan {
-  const ordered = sortBy(rows, (row) => JSON.stringify(heldIdentity(row)));
+  const free = (item: Condition) => !clone?.held.has(conditionKey(item));
+  const ordered = sortBy(rows.filter(free), (row) => JSON.stringify(heldIdentity(row)));
   const dropped = new Set(ordered.filter(covered));
   const pending = ordered.filter((row) => !dropped.has(row));
   const urgent = new Set(pending.filter((row) => row.level === 1).map(attentionSubject));
   const included = pending.filter((row) => row.level !== 3 || !urgent.has(attentionSubject(row)));
   const history = new Map(told.map((item) => [conditionKey(item), item]));
-  const due = sortBy(scanned, conditionKey).flatMap((item) => {
+  const due = sortBy(scanned.filter(free), conditionKey).flatMap((item) => {
     if (covered(item) || urgent.has(attentionSubject(item))) return [];
     const previous = history.get(conditionKey(item));
     const dueSince = dueAt(item, previous);
@@ -202,34 +208,67 @@ function planRound(
     : stepOnly
       ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
       : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
-  const { text, shown, content } = renderNeoRound(candidates);
+  const second = (line: RoundLine) => !!clone && line.level === 3 && line.timesBefore === 1;
+  const noted = new Map<RoundLine, RoundLine>();
+  const lines = candidates.flatMap((line) => {
+    if (!second(line)) return [line];
+    if (clone?.running) return [];
+    const note = { ...line, level: 4 as const, text: `A clone is handling this: ${line.text}` };
+    noted.set(note, line);
+    return [note];
+  });
+  const rendered = renderNeoRound(lines);
+  const { text, content } = rendered;
+  const shown = new Set([...rendered.shown].map((line) => noted.get(line) ?? line));
+  const handed = [...rendered.shown].flatMap((line) => noted.get(line) ?? []);
   const delivered = heldLines.filter(({ line }) => shown.has(line));
   const consumed = new Set([...dropped, ...delivered.map(({ row }) => row)]);
-  const consume = ordered
-    .filter((row) => consumed.has(row))
-    .map(({ id, version }) => ({ id, version }));
+  const toClone = new Set(
+    delivered.filter(({ line }) => handed.includes(line)).map(({ row }) => row)
+  );
+  const versions = (keep: (row: HeldNeoAttention) => boolean) =>
+    ordered.filter(keep).map(({ id, version }) => ({ id, version }));
+  const consume = versions((row) => consumed.has(row) && !toClone.has(row));
+  const cloneConsume = versions((row) => toClone.has(row));
+  const tell = (counted: ({ line: RoundLine } | { row: HeldNeoAttention; line: RoundLine })[]) => {
+    const updates = new Map<string, NeoRoundTold>();
+    for (const item of counted) {
+      const { line } = item;
+      const { kind, subject, since, timesBefore } = line;
+      const key = conditionKey(line);
+      const previous = updates.get(key) ?? history.get(key);
+      if ('row' in item && previous && previous.since > since) continue;
+      updates.set(key, { kind, subject, since, times: (timesBefore ?? 0) + 1, toldAt: now });
+    }
+    return sortBy([...updates.values()], conditionKey);
+  };
+  const withNeo = (item: { line: RoundLine }) => !handed.includes(item.line);
   const counted = [
     ...delivered.filter(({ row }) => row.repeats),
     ...due.filter(({ line }) => shown.has(line)),
   ];
-  const updates = new Map<string, NeoRoundTold>();
-  for (const item of counted) {
-    const { line } = item;
-    const { kind, subject, since, timesBefore } = line;
-    const key = conditionKey(line);
-    const previous = updates.get(key) ?? history.get(key);
-    if ('row' in item && previous && previous.since > since) continue;
-    updates.set(key, { kind, subject, since, times: (timesBefore ?? 0) + 1, toldAt: now });
-  }
-  const bumps = sortBy([...updates.values()], conditionKey);
+  const bumps = tell(counted.filter(withNeo));
+  const cloneTold = tell(counted.filter((item) => !withNeo(item)));
   if (!shown.size) return { consume, told: [], message: null };
   const uuid = neoDerivedId(
-    JSON.stringify(['neo-attention-round', consume.map(heldIdentity), bumps.map(toldIdentity)])
+    JSON.stringify([
+      'neo-attention-round',
+      [...consume, ...cloneConsume].map(heldIdentity),
+      [...bumps, ...cloneTold].map(toldIdentity),
+    ])
   );
   const workerReports = delivered.flatMap(({ row }) => (row.workerReport ? [row.id] : []));
   return {
     consume,
     told: bumps,
+    ...(handed.length && {
+      clone: {
+        text: renderNeoRound(handed).text,
+        keys: handed.map(conditionKey),
+        told: cloneTold,
+        consume: cloneConsume,
+      },
+    }),
     message: {
       uuid,
       text,
@@ -245,12 +284,14 @@ export const planNeoRound = (
   scanned: readonly ScannedNeoAttention[],
   told: readonly NeoRoundTold[],
   trigger: Trigger,
-  now: number
-) => planRound(rows, scanned, told, trigger, now);
+  now: number,
+  clone?: CloneState
+) => planRound(rows, scanned, told, trigger, now, false, clone);
 
 export const planNeoStepRound = (
   scanned: readonly ScannedNeoAttention[],
   told: readonly NeoRoundTold[],
   trigger: Trigger,
-  now: number
-) => planRound([], scanned, told, trigger, now, true);
+  now: number,
+  clone?: CloneState
+) => planRound([], scanned, told, trigger, now, true, clone);

@@ -22,6 +22,7 @@ export interface OperationCaller {
   readonly principal?: string;
   readonly device?: Readonly<UpgradeIdentity>;
   readonly sessionId?: string;
+  readonly cloneSessionId?: string;
   readonly spaceId?: string;
   readonly role?: OperationCallerRole;
   readonly profile?: SessionToolProfile;

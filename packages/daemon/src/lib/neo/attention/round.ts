@@ -13,6 +13,7 @@ import type { NeoPack } from '../pack-contract.ts';
 import { NEO_ATTENTION_KINDS } from './decide.ts';
 import {
   type HeldNeoAttention,
+  type NeoCloneBatch,
   type NeoRoundTold,
   planNeoRound,
   planNeoStepRound,
@@ -33,6 +34,10 @@ type Facts = {
   attentionHistory: NeoRoundTold[];
 };
 type Target = { sessionId: string; busy: boolean; legacyOnly: boolean };
+type Clone = {
+  state(): { running: boolean; held: ReadonlySet<string> };
+  start(batch: NeoCloneBatch): Promise<void>;
+};
 type Kind = 'sweep' | 'settled' | 'p1';
 
 const INACTIVE_HISTORY_RETENTION = 48 * 60 * 60_000;
@@ -71,9 +76,10 @@ const scanStalls = (steps: readonly NeoStepRow[]): Stall[] =>
 
 function planSteps(
   { entries, stalls, steps, history, held, attentionHistory }: Facts,
-  { busy }: Target,
+  { busy, legacyOnly }: Target,
   settled: boolean,
-  now: number
+  now: number,
+  clone: Clone
 ) {
   const scanned = [
     ...stalls.map(({ condition }) => condition),
@@ -91,9 +97,10 @@ function planSteps(
     .filter(({ id, toldAt }) => !live.has(id) && toldAt <= now - INACTIVE_HISTORY_RETENTION)
     .map(({ id }) => id);
   const trigger = { busy, settled };
+  const cloneState = legacyOnly ? undefined : clone.state();
   const plan = held.length
-    ? planNeoRound(held, scanned, told, trigger, now)
-    : planNeoStepRound(scanned, told, trigger, now);
+    ? planNeoRound(held, scanned, told, trigger, now, cloneState)
+    : planNeoStepRound(scanned, told, trigger, now, cloneState);
   return { plan, inactive };
 }
 
@@ -157,6 +164,7 @@ export function createNeoAttentionRound(deps: {
   runDbOp: RunDbOp;
   now(): number;
   failed(error: unknown): void;
+  clone: Clone;
 }) {
   const readSteps = async (now: number): Promise<NeoStepSnapshot> => {
     const facts = await deps.sessions.read('neoStepFacts', { includeFinishedAsks: true });
@@ -198,7 +206,12 @@ export function createNeoAttentionRound(deps: {
       ['now', 'target', 'snapshot'],
       'facts'
     )
-    .pipe(planSteps, ['facts', 'target', 'settled', 'now'], 'plan')
+    .pipe(
+      (facts: Facts, target: Target, settled: boolean, now: number) =>
+        planSteps(facts, target, settled, now, deps.clone),
+      ['facts', 'target', 'settled', 'now'],
+      'plan'
+    )
     .pipe(boundLegacyRound, ['plan', 'target'], 'plan')
     .pipe(planRoundCards, ['facts', 'now'], 'cards')
     .pipe(
@@ -211,14 +224,16 @@ export function createNeoAttentionRound(deps: {
         const opened = due.length ? deps.turns.opened(due) : new Set<string>();
         for (const entry of due)
           if (!opened.has(entry.id)) deps.turns.escalate(entry, now, lastTold.get(entry.id));
-        if (plan.message || plan.consume.length || inactive.length)
-          return deps.runDbOp(neoAttentionCommitRound, {
-            sessionId,
-            now,
-            plan,
-            inactiveSteps: inactive,
-            deliveryMode: deps.busy(sessionId) ? 'defer' : 'immediate',
-          });
+        if (!plan.message && !plan.consume.length && !inactive.length) return;
+        const committed = await deps.runDbOp(neoAttentionCommitRound, {
+          sessionId,
+          now,
+          plan,
+          inactiveSteps: inactive,
+          deliveryMode: deps.busy(sessionId) ? 'defer' : 'immediate',
+        });
+        if (plan.clone && committed.kind !== 'stale') await deps.clone.start(plan.clone);
+        return committed;
       },
       ['plan', 'cards', 'target', 'now'],
       'committed'

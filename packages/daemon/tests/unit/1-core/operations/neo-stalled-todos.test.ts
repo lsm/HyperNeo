@@ -90,7 +90,7 @@ const stallRounds = () =>
     .map((note) => String(note.message.message.content))
     .filter((text) => text.includes('## P3 · Stuck'));
 
-test('the round owns stalls in a busy ask and repeats them only at four hours', async () => {
+test('the round owns stalls in a busy ask and hands the four-hour repeat to a clone', async () => {
   add('stuck');
   await service.sweepPacks();
   await service.sweepPacks();
@@ -104,11 +104,16 @@ test('the round owns stalls in a busy ask and repeats them only at four hours', 
   expect(notes()).toHaveLength(1);
   clock++;
   await service.sweepPacks();
-  expect(stallRounds()).toHaveLength(2);
-  expect(stallRounds()[1]).toContain('Todo "stuck" (stuck) is still stalled (told 1 time');
+  expect(notes()).toHaveLength(3);
+  expect(String(notes()[1].message.message.content)).toMatch(
+    /## P4[\s\S]*A clone is handling this: Todo "stuck" \(stuck\) is still stalled/
+  );
+  expect(String(notes()[2].message.message.content)).toMatch(
+    /clone \(分身\)[\s\S]*did not finish[\s\S]*Todo "stuck" \(stuck\) is still stalled \(told 1 time/
+  );
   clock += 4 * hour;
   await service.sweepPacks();
-  expect(notes()).toHaveLength(2);
+  expect(notes()).toHaveLength(3);
   expect(service.todos.getTodo('stuck')?.blockedBy).toBe('stalled');
 });
 

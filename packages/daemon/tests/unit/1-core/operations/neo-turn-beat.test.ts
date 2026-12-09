@@ -1,3 +1,4 @@
+import { neoAttentionRecordClone } from '../../../../src/storage/repositories/neo-attention-round-write.ts';
 import { createNeoStepSweep } from '../../helpers/neo-service.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createNeoAttentionRound } from '../../../../src/lib/neo/attention/round.ts';
@@ -111,6 +112,12 @@ describe('the Neo attention round and one-day card', () => {
       busy: () => true,
       held: () => [],
       now: () => T0,
+      clone: {
+        state: () => ({ running: false, held: new Set() }),
+        start: async (batch) => {
+          await run(neoAttentionRecordClone, { ...batch, now: T0 });
+        },
+      },
       runDbOp: run,
       failed: (error) => {
         throw error;
