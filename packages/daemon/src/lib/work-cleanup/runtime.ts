@@ -372,7 +372,11 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         const projects = await db.gateway.call(workCleanupReads, 'reclaimedProjects');
         for (let offset = 0; offset < projects.length; offset += 4)
           await Promise.allSettled(
-            projects.slice(offset, offset + 4).map(prunePublishedWorkerHistory)
+            projects.slice(offset, offset + 4).map(async ({ project, historyVersion }) => {
+              const pinsRemain = await prunePublishedWorkerHistory(project);
+              if (!pinsRemain && historyVersion !== null)
+                await db.gateway.call(workCleanupWrites, 'clearHistory', project, historyVersion);
+            })
           );
         const after = await statfs(data);
         const now = Date.now();

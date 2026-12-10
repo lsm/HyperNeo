@@ -14,9 +14,11 @@ after archive. The Claude worktree has daemon-generated settings, `FETCH_HEAD`
 and `CLAUDE_BASE`. A commit and an annotated tag object referenced only by
 `FETCH_HEAD` stay pinned after removal. The sweep drops the commit pin when a
 published branch reaches it, then drops the tag pin after the exact tag object
-is published. Each receipt records the checkout and its observed presence.
+is published. It clears the repository's tracking marker after the last pin
+is removed. Each receipt records the checkout and its observed presence.
 
-The sweep keeps a reopened Codex worker's checkout. Archive keeps the Claude
+The sweep reports the checkout as live after a Codex worker is archived and
+then reopened. Archive keeps the Claude
 checkout if its start record lacks the path or Codex state cannot be read.
 Archive keeps the Codex checkout while another Claude chat uses it and when
 Claude's session records cannot be read. An absent Claude sessions directory

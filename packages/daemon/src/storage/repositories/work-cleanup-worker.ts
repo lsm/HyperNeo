@@ -289,18 +289,32 @@ class WorkCleanupRepository {
     ).map(({ path }) => path);
   }
 
-  reclaimedProjects(): string[] {
-    return (
-      this.db
-        .prepare(`SELECT DISTINCT CASE WHEN json_valid(s.metadata) THEN
+  reclaimedProjects(): { project: string; historyVersion: number | null }[] {
+    return this.db
+      .prepare(`SELECT project, MAX(historyVersion) AS historyVersion FROM (
+        SELECT CASE WHEN json_valid(s.metadata) THEN
       CASE WHEN json_extract(s.metadata, '$.exclusiveWorkspaceReleased') = 1
         AND json_extract(s.metadata, '$.worktreeCleanup.removed') = 1
-        THEN json_extract(s.metadata, '$.archivedWorktree.mainRepoPath') END END AS project
+        THEN json_extract(s.metadata, '$.archivedWorktree.mainRepoPath') END END AS project,
+        NULL AS historyVersion
       FROM sessions s JOIN work_started_sessions w ON w.adapter = 'hyperneo' AND w.id = s.id
       WHERE s.status = 'archived' AND w.exclusive_workspace IS NOT NULL AND project IS NOT NULL
-      UNION SELECT substr(key, 9) AS project FROM work_cleanup_gone WHERE key GLOB 'history:*'`)
-        .all() as { project: string }[]
-    ).map(({ project }) => project);
+      UNION ALL SELECT substr(key, 9), gone_at FROM work_cleanup_gone WHERE key GLOB 'history:*'
+      ) GROUP BY project`)
+      .all() as { project: string; historyVersion: number | null }[];
+  }
+
+  recordHistory(project: string, version: number): void {
+    this.db
+      .prepare(`INSERT INTO work_cleanup_gone (key, gone_at) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET gone_at = excluded.gone_at`)
+      .run(`history:${project}`, version);
+  }
+
+  clearHistory(project: string, version: number): void {
+    this.db
+      .prepare('DELETE FROM work_cleanup_gone WHERE key = ? AND gone_at = ?')
+      .run(`history:${project}`, version);
   }
 
   gone(): { key: string; goneAt: number }[] {
@@ -355,5 +369,5 @@ export const workCleanupWrites = defineRepositoryOp(
   'work.cleanup.writes',
   'write',
   WorkCleanupRepository,
-  ['markGone', 'forgetGone']
+  ['markGone', 'forgetGone', 'recordHistory', 'clearHistory']
 );

@@ -355,8 +355,8 @@ async function headIsPushed(directory: string, head: string): Promise<boolean> {
   return false;
 }
 
-export async function prunePublishedWorkerHistory(project: string): Promise<void> {
-  if (!isAbsolute(project)) return;
+export async function prunePublishedWorkerHistory(project: string): Promise<boolean> {
+  if (!isAbsolute(project)) return true;
   const git = remoteVerificationGit(project);
   const rows = await git.raw([
     'for-each-ref',
@@ -373,15 +373,14 @@ export async function prunePublishedWorkerHistory(project: string): Promise<void
       ? [{ ref, oid, type, desktop }]
       : [];
   });
+  let desktopPins = pins.filter(({ desktop }) => desktop).length;
+  if (!pins.length) return false;
   if (
-    !pins.length ||
     process.env.GIT_GRAFT_FILE ||
     existsSync((await git.revparse(['--path-format=absolute', '--git-path', 'info/grafts'])).trim())
   )
-    return;
-  const patterns = pins.some(({ desktop }) => desktop)
-    ? ['refs/heads/*', 'refs/tags/*']
-    : ['refs/heads/*'];
+    return desktopPins > 0;
+  const patterns = desktopPins ? ['refs/heads/*', 'refs/tags/*'] : ['refs/heads/*'];
   const refs = await git.raw(['ls-remote', '--refs', '--', 'origin', ...patterns]);
   const advertised = refs.split('\n').map((line) => line.split('\t'));
   const published = new Set(advertised.map(([oid]) => oid));
@@ -400,9 +399,12 @@ export async function prunePublishedWorkerHistory(project: string): Promise<void
       (type === 'commit' &&
         tips.length &&
         !(await git.raw(['rev-list', '--max-count=1', oid, '--not', ...tips])).trim())
-    )
+    ) {
       await git.raw(['update-ref', '--no-deref', '-d', ref, oid]);
+      if (desktop) desktopPins--;
+    }
   }
+  return desktopPins > 0;
 }
 
 type DesktopCheckout = { checkout: string; recordHistory?: (repository: string) => Promise<void> };
@@ -492,11 +494,14 @@ async function readExclusiveCleanup(
   const historyType = desktop ? 'object' : 'commit';
   const pinOwner = desktop ? `desktop-${workerWorkKey(canonical)}` : basename(canonical);
   const pins = [...history].filter((oid) => !published || oid !== head || branch?.commits.has(oid));
-  if (desktop && pins.length) await claim.recordHistory?.(project ?? common);
-  for (const oid of pins) {
-    if ((await git.revparse(['--verify', `${oid}^{${historyType}}`])).trim() !== oid)
-      return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
-    await git.raw(['update-ref', `${KEPT_REF_PREFIX}${pinOwner}/${oid}`, oid]);
+  try {
+    for (const oid of pins) {
+      if ((await git.revparse(['--verify', `${oid}^{${historyType}}`])).trim() !== oid)
+        return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
+      await git.raw(['update-ref', `${KEPT_REF_PREFIX}${pinOwner}/${oid}`, oid]);
+    }
+  } finally {
+    if (desktop && pins.length) await claim.recordHistory?.(project ?? common);
   }
   return {
     value: {

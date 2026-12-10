@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type { Database } from '../../storage/database.ts';
 import {
   workCleanupReads,
@@ -30,4 +31,4 @@ export async function recordWorktreeKeep(db: Database, worktree?: WorkArchived['
 }
 
 export const recordWorktreeHistory = (db: Database, repository: string) =>
-  db.gateway.call(workCleanupWrites, 'markGone', `history:${repository}`, Date.now());
+  db.gateway.call(workCleanupWrites, 'recordHistory', repository, randomInt(2 ** 48 - 1));
