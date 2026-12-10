@@ -19,6 +19,7 @@ import {
   statusWithoutClaudeSettings,
 } from './worktree-cleanup-facts.ts';
 import { exclusiveWorkerRoot } from './exclusive-worker-workspace.ts';
+import { workerWorkKey } from '../work-locations.ts';
 
 const log = new Logger('work-placement');
 const execFileAsync = promisify(execFile);
@@ -363,9 +364,14 @@ export async function prunePublishedWorkerHistory(project: string): Promise<void
     KEPT_REF_PREFIX,
   ]);
   const pins = rows.split('\n').flatMap((line) => {
-    const [ref, commit, type, symbolic] = line.split('\t');
-    const match = ref.match(/^refs\/hyperneo\/kept\/[0-9a-f-]{36}\/([0-9a-f]{40})$/);
-    return match && type === 'commit' && !symbolic && match[1] === commit ? [{ ref, commit }] : [];
+    const [ref, oid, type, symbolic] = line.split('\t');
+    const match = ref.match(
+      /^refs\/hyperneo\/kept\/(desktop-hn-[0-9a-f]{12}|[0-9a-f-]{36})\/([0-9a-f]{40})$/
+    );
+    const desktop = match?.[1].startsWith('desktop-');
+    return match && !symbolic && match[2] === oid && (desktop || type === 'commit')
+      ? [{ ref, oid, type, desktop }]
+      : [];
   });
   if (
     !pins.length ||
@@ -373,27 +379,37 @@ export async function prunePublishedWorkerHistory(project: string): Promise<void
     existsSync((await git.revparse(['--path-format=absolute', '--git-path', 'info/grafts'])).trim())
   )
     return;
-  const refs = await git.raw(['ls-remote', '--refs', '--', 'origin', 'refs/heads/*']);
+  const patterns = pins.some(({ desktop }) => desktop)
+    ? ['refs/heads/*', 'refs/tags/*']
+    : ['refs/heads/*'];
+  const refs = await git.raw(['ls-remote', '--refs', '--', 'origin', ...patterns]);
+  const advertised = refs.split('\n').map((line) => line.split('\t'));
+  const published = new Set(advertised.map(([oid]) => oid));
   const tips = [
     ...new Set(
-      refs.split('\n').flatMap((line) => {
-        const [commit, ref] = line.split('\t');
-        return ref?.startsWith('refs/heads/') && /^[0-9a-f]{40}$/.test(commit) ? [commit] : [];
-      })
+      advertised.flatMap(([oid, ref]) =>
+        ref?.startsWith('refs/heads/') && /^[0-9a-f]{40}$/.test(oid) ? [oid] : []
+      )
     ),
   ];
-  if (!tips.length) return;
-  await fetchVerificationTips(git, 'origin', tips);
-  for (const { ref, commit } of pins) {
-    if (!(await git.raw(['rev-list', '--max-count=1', commit, '--not', ...tips])).trim())
-      await git.raw(['update-ref', '--no-deref', '-d', ref, commit]);
+  if (tips.length && pins.some(({ type }) => type === 'commit'))
+    await fetchVerificationTips(git, 'origin', tips);
+  for (const { ref, oid, type, desktop } of pins) {
+    if (
+      (desktop && published.has(oid)) ||
+      (type === 'commit' &&
+        tips.length &&
+        !(await git.raw(['rev-list', '--max-count=1', oid, '--not', ...tips])).trim())
+    )
+      await git.raw(['update-ref', '--no-deref', '-d', ref, oid]);
   }
 }
 
+type DesktopCheckout = { checkout: string; recordHistory?: (repository: string) => Promise<void> };
 export type WorktreeProtection = (
   directory: string,
   project?: string
-) => Promise<string | { checkout: string } | undefined>;
+) => Promise<string | DesktopCheckout | undefined>;
 type ExclusiveWorkspace = { folder: string; identity: string };
 type CleanupOptions = { protection?: WorktreeProtection; exclusive?: ExclusiveWorkspace };
 type VerifiedCleanupFacts = CleanupFacts & { remove?: () => Promise<Cleanup> };
@@ -415,12 +431,12 @@ async function readExclusiveCleanup(
   git: SimpleGit,
   common: string,
   own: string,
-  claim: ExclusiveWorkspace | string,
+  claim: ExclusiveWorkspace | DesktopCheckout,
   protection: WorktreeProtection,
   project?: string
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
   const root = exclusiveWorkerRoot();
-  const desktop = typeof claim === 'string';
+  const desktop = 'checkout' in claim;
   const identity = desktop ? directoryIdentity(directory) : claim.identity;
   const adminParent = join(common, 'worktrees');
   const adminIdentity = directoryIdentity(own);
@@ -435,7 +451,7 @@ async function readExclusiveCleanup(
     realpathSync(readFileSync(adminLink, 'utf8').trim()) === checkoutLink;
   if (
     (desktop
-      ? !isAbsolute(claim) || canonical !== (await realpath(claim))
+      ? !isAbsolute(claim.checkout) || canonical !== (await realpath(claim.checkout))
       : canonical !== claim.folder ||
         !directoryIdentity(root) ||
         dirname(canonical) !== realpathSync(root)) ||
@@ -474,11 +490,13 @@ async function readExclusiveCleanup(
     : await headIsPushed(canonical, head).catch(() => false);
   if (desktop && !published) return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
   const historyType = desktop ? 'object' : 'commit';
-  for (const oid of history) {
-    if (published && oid === head && !branch?.commits.has(oid)) continue;
+  const pinOwner = desktop ? `desktop-${workerWorkKey(canonical)}` : basename(canonical);
+  const pins = [...history].filter((oid) => !published || oid !== head || branch?.commits.has(oid));
+  if (desktop && pins.length) await claim.recordHistory?.(project ?? common);
+  for (const oid of pins) {
     if ((await git.revparse(['--verify', `${oid}^{${historyType}}`])).trim() !== oid)
       return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
-    await git.raw(['update-ref', `${KEPT_REF_PREFIX}${basename(canonical)}/${oid}`, oid]);
+    await git.raw(['update-ref', `${KEPT_REF_PREFIX}${pinOwner}/${oid}`, oid]);
   }
   return {
     value: {
@@ -554,7 +572,7 @@ async function readCleanupFacts(
   const project = cloneSource ?? (basename(common) === '.git' ? dirname(common) : undefined);
   const protectedReason = await options.protection?.(directory, project);
   if (typeof protectedReason === 'string') return { reason: kept(directory, protectedReason) };
-  const claim = options.exclusive ?? protectedReason?.checkout;
+  const claim = options.exclusive ?? protectedReason;
   if (claim && options.protection && !clone)
     return readExclusiveCleanup(
       directory,

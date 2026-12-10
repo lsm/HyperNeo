@@ -297,7 +297,8 @@ class WorkCleanupRepository {
         AND json_extract(s.metadata, '$.worktreeCleanup.removed') = 1
         THEN json_extract(s.metadata, '$.archivedWorktree.mainRepoPath') END END AS project
       FROM sessions s JOIN work_started_sessions w ON w.adapter = 'hyperneo' AND w.id = s.id
-      WHERE s.status = 'archived' AND w.exclusive_workspace IS NOT NULL AND project IS NOT NULL`)
+      WHERE s.status = 'archived' AND w.exclusive_workspace IS NOT NULL AND project IS NOT NULL
+      UNION SELECT substr(key, 9) AS project FROM work_cleanup_gone WHERE key GLOB 'history:*'`)
         .all() as { project: string }[]
     ).map(({ project }) => project);
   }

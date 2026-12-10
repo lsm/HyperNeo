@@ -1,4 +1,8 @@
-import { protectWorktree, recordWorktreeKeep } from '../work-cleanup/protection.ts';
+import {
+  protectWorktree,
+  recordWorktreeHistory,
+  recordWorktreeKeep,
+} from '../work-cleanup/protection.ts';
 import { realpath } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { neoToolDescription } from '@hyperneo/prompts';
@@ -233,7 +237,10 @@ async function archiveSession(
       async (directory, project) =>
         (await protect(directory, project)) ??
         (checkout
-          ? ((await checkOpenWorktreeSessions(directory, ref, deps.adapters(true))) ?? { checkout })
+          ? ((await checkOpenWorktreeSessions(directory, ref, deps.adapters(true))) ?? {
+              checkout,
+              recordHistory: (repository: string) => recordWorktreeHistory(deps.db, repository),
+            })
           : undefined),
       isRelease(caller) && started ? admitRelated : undefined,
       checkInput

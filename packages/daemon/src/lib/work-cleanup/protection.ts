@@ -28,3 +28,6 @@ export async function recordWorktreeKeep(db: Database, worktree?: WorkArchived['
   if (worktree?.reason && worktreeKeepMarker(worktree.reason))
     await db.gateway.call(workCleanupWrites, 'markGone', `keep:${worktree.directory}`, Date.now());
 }
+
+export const recordWorktreeHistory = (db: Database, repository: string) =>
+  db.gateway.call(workCleanupWrites, 'markGone', `history:${repository}`, Date.now());
