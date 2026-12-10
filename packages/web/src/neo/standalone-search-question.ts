@@ -1,10 +1,10 @@
 import type { MessageHub } from '@hyperneo/shared';
-import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { invokeOperation } from '../lib/operations.ts';
 
 export type SearchQuestion = Pick<
-  NeoQuestion,
+  NeoQuestionEntry,
   | 'id'
   | 'text'
   | 'kind'
@@ -16,6 +16,7 @@ export type SearchQuestion = Pick<
   | 'replacedBy'
   | 'options'
   | 'optionDetails'
+  | 'optionCodes'
   | 'multiple'
   | 'yesLabel'
   | 'noLabel'

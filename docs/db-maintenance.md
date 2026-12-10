@@ -120,13 +120,13 @@ connection consider **all** tables (a plain `PRAGMA optimize` only considers tab
 connection itself has queried, so it can leave existing stale `sqlite_stat1` rows alone —
 verified: after 15x row growth on a fresh connection, plain left the stats at the old
 count while `0x10002` refreshed them), and bit `0x00002` runs `ANALYZE` on tables that
-are missing stats or whose row counts changed roughly 10-fold. ANALYZE samples a bounded
-number of rows, so this stays fast even on multi-million-row tables.
+are missing stats or whose row counts changed roughly 10-fold. It samples the rows it
+compares but still counts every index in full, so allow for that on large tables.
 
-The daemon refreshes every table's row counts in its hourly cleanup job, with a sampled
-`ANALYZE` per table, so this manual step only matters right after a VACUUM. Open
-connections keep the counts they loaded; the rest of the daemon uses the new ones after
-its next restart.
+The daemon never refreshes these counts itself. Even with `analysis_limit`, `ANALYZE` walks
+every index of a table in full to count it (or the whole table when it has no index) and
+holds the write lock meanwhile, which takes many seconds on a large table. Run this step
+while the daemon is stopped: after a VACUUM, or when plans look bad.
 
 A full `ANALYZE` is **not** part of the routine: on the 3.69 M-row production clone it
 ran for minutes without completing. Only run it if query plans remain bad after
@@ -210,8 +210,7 @@ every boot, checkpoint, and page-cache warm-up paying the dead-pages tax.
    and fails closed when it was.
 
 `sqlite_stat1` cannot be created or copied into a fresh database (the name is reserved), so
-the rebuilt DB starts without planner statistics. The daemon's hourly cleanup job
-rebuilds them; if plans look bad immediately after a swap, run the
+the rebuilt DB starts without planner statistics and the daemon does not rebuild them. Run the
 one-shot `PRAGMA optimize=0x10002` from step 5 of the VACUUM procedure above.
 
 A caveat on `auto_vacuum = INCREMENTAL`: it does **not** shrink the file by itself. Deletes
@@ -323,10 +322,8 @@ after a future batch of rewrite migrations leaves a large freelist again.
   **without running `VACUUM`**: the freelist pages a rewrite leaves behind are dead weight the
   daemon never shrinks on its own, so run the offline VACUUM procedure above when the file's
   high-water mark matters. Future table rewrites must use this declaration.
-- **Stats:** the hourly cleanup job runs `ANALYZE` on one table at a time in the write
-  worker, sampling at most 1,000 rows per index
-  (`packages/daemon/src/storage/repositories/table-statistics-worker.ts`). `PRAGMA optimize`
-  is not used: it skips tables that grew less than about tenfold.
+- **Stats:** the daemon does not refresh them, because `ANALYZE` holds the write lock while it
+  reads whole indexes. Use the offline step 5 above.
 - **WAL growth:** SQLite's default auto-checkpoint keeps the WAL bounded during operation,
   and clean shutdown truncates it.
 - **Space reuse:** free pages left by ordinary deletes are reused for future writes before the

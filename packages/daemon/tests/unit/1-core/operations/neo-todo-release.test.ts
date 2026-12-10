@@ -93,6 +93,12 @@ function setup() {
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
+  const sent: { ref: WorkRef; message: string }[] = [];
+  let send: () => unknown = () => ({
+    ok: true,
+    value: { delivered: false, inputId: crypto.randomUUID() },
+  });
+  let archivedInApp = false;
   const told = new Map<string, string>();
   let found: unknown = { places: [], unreachable: [] };
   let tellFailures = 0;
@@ -125,6 +131,10 @@ function setup() {
           lastActivityAt: 1,
         },
       });
+    if (name === 'work.send' && input.notice) {
+      sent.push({ ref: input.ref as WorkRef, message: input.message as string });
+      return completed(send());
+    }
     if (name === 'work.send') {
       events.push(`send ${(input.ref as typeof worker).id}`);
       return completed({
@@ -145,6 +155,7 @@ function setup() {
           ref: input.ref,
           execution: { directory: folder, machine: 'laptop' },
           humanInputSince: false,
+          ...(archivedInApp ? { archived: true } : {}),
         },
       });
     return completed(null);
@@ -216,6 +227,13 @@ function setup() {
       cacheUntil = next;
     },
     notices,
+    sent,
+    setSend: (next: typeof send) => {
+      send = next;
+    },
+    archiveInApp: () => {
+      archivedInApp = true;
+    },
     failTell: (times: number) => {
       tellFailures = times;
     },
@@ -1019,6 +1037,138 @@ describe('neo todo runner refresh reports a pending release', () => {
       expect(h.archived).toEqual([worker]);
       expect(h.released()).toEqual([{ todo_id: todo.id }]);
     } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('neo todo runner refresh asks a worker to clean the folder it left dirty', () => {
+  const dirty = () => ({
+    ok: false,
+    reason: 'worker_folder_dirty',
+    detail: '2 files left: code.txt, notes.txt',
+  });
+  const DAY = 24 * 60 * 60 * 1000;
+
+  test('tells the worker and Neo once, then archives when the folder is clean', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.setArchive(dirty);
+      await h.refresh();
+      expect(h.sent).toHaveLength(1);
+      expect(h.sent[0].ref).toEqual(worker);
+      expect(h.sent[0].message).toContain('2 files left: code.txt, notes.txt');
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain(todo.id);
+      expect(h.notices[0]).toContain('2 files left: code.txt, notes.txt');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+      clock.mockReturnValue(now + 60_000);
+      await h.refresh();
+      h.setArchive(dirty);
+      clock.mockReturnValue(now + 2 * DAY);
+      await h.refresh();
+      expect(h.archived).toHaveLength(3);
+      expect(h.sent).toHaveLength(1);
+      expect(h.notices).toHaveLength(1);
+      expect(h.released()).toEqual([]);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      clock.mockReturnValue(now + 3 * DAY);
+      await h.refresh();
+      expect(h.released()).toEqual([{ todo_id: todo.id }]);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('asks a worker that finished several todos only once', async () => {
+    const h = setup();
+    try {
+      for (let n = 0; n < 3; n++) await h.finishTodo(h.add(started));
+      h.setArchive(dirty);
+      await h.refresh();
+      await h.refresh();
+      expect(h.sent).toHaveLength(1);
+      expect(h.notices).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('asks even when Neo already heard the worker was pending for 24 hours', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+      await h.refresh();
+      clock.mockReturnValue(now + DAY);
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      h.setArchive(dirty);
+      clock.mockReturnValue(now + 2 * DAY);
+      await h.refresh();
+      expect(h.sent).toHaveLength(1);
+      expect(h.notices).toHaveLength(2);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('asks the worker of a removed todo', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.start(todo.id);
+      h.store.updateTodo(h.store.getTodo(todo.id)!, { state: 'removed' }, Date.now());
+      h.setArchive(dirty);
+      await h.refresh();
+      expect(h.sent).toHaveLength(1);
+      expect(h.notices).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('only tells Neo about a worker already archived in its own app', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      h.archiveInApp();
+      h.setArchive(dirty);
+      await h.refresh();
+      expect(h.sent).toEqual([]);
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain('already archived');
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('asks again on a later refresh when the message was refused', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(dirty);
+      h.setSend(() => ({ ok: false, reason: 'unreachable', detail: 'app closed' }));
+      await h.refresh();
+      h.setSend(() => ({ ok: true, value: { delivered: false, inputId: 'queued' } }));
+      clock.mockReturnValue(now + DAY);
+      await h.refresh();
+      clock.mockReturnValue(now + 2 * DAY);
+      await h.refresh();
+      expect(h.sent).toHaveLength(2);
+      expect(h.notices).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });

@@ -90,3 +90,8 @@ cannot deliver the cancelled content.
 
 This does not show the round or the clone brief being consumed by a model turn, the 30-minute clone stop, the pack `waiting`
 answer on a real pull request, or status from an external driver.
+
+A matter named in a round stays with Neo until Neo's turn ends, so the script
+ends that turn before it expects a second reminder to go to a clone. A matter
+also stays with Neo when the same round tells Neo anything else about it, so the
+earlier episode has its own matter.

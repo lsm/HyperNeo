@@ -21,8 +21,9 @@ export async function settleConvoInput(
   if (owner?.owner === 'neo') return { delivered: true, outcome: 'handed_off' };
   const ask = await service.asks.read('find', conversationId, messageId);
   if (!ask) return { delivered: false };
-  const sdk = service.db.getSDKMessageRepo();
-  const status = sdk.getUserSendStatus(ask.askOrigin.sessionId, messageId);
+  const sendStatus = (id: string) =>
+    service.db.gateway.call(neoFrontInputReads, 'sendStatus', ask.askOrigin.sessionId, id);
+  const status = await sendStatus(messageId);
   if (status === 'consumed') return { delivered: true, outcome: 'handed_off' };
   const deadline = Date.parse(ask.createdAt) + SETTLEMENT_TIMEOUT_MS;
   const pending = async () => {
@@ -50,10 +51,12 @@ export async function settleConvoInput(
       ? { messageIds: [messageId] }
       : null);
   if (!terminal) return pending();
-  const deliveries = terminal.messageIds.map((id) => ({
-    id,
-    status: id === messageId ? status : sdk.getUserSendStatus(ask.askOrigin.sessionId, id),
-  }));
+  const deliveries = await Promise.all(
+    terminal.messageIds.map(async (id) => ({
+      id,
+      status: id === messageId ? status : await sendStatus(id),
+    }))
+  );
   if (deliveries.some(({ status }) => status && status !== 'consumed' && status !== 'failed'))
     return pending();
   const ids = deliveries.filter(({ status }) => status !== 'consumed').map(({ id }) => id);

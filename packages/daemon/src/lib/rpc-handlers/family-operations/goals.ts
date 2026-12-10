@@ -54,6 +54,7 @@ export function registerSessionGoalOperations(
     runNeoGoalNeedsHuman(job, {
       store: asks,
       rounds,
+      steps,
       goals,
       neoSession: async () => context.defaultNeoSession?.() ?? context.ensureNeo?.(),
     })

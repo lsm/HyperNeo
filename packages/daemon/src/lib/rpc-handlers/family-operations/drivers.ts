@@ -525,6 +525,7 @@ function claudeDesktopAdapters(
   readInput: NonNullable<ClaudeDesktopAdapterDeps['readInput']>,
   readRecords: NonNullable<ClaudeDesktopAdapterDeps['readRecords']>,
   trustedWorker: NonNullable<ClaudeDesktopAdapterDeps['trustedWorker']>,
+  startedIdentity: NonNullable<ClaudeDesktopAdapterDeps['startedIdentity']>,
   slotWorkers: NonNullable<ClaudeDesktopAdapterDeps['slotWorkers']>,
   usageLimited: DriverLimitRecorder,
   context: FamilyOperationContext
@@ -563,6 +564,7 @@ function claudeDesktopAdapters(
     searchChats: (text) => searchChats(text, ['claude']),
     permissionMode,
     trustedWorker,
+    startedIdentity,
     processCap: Math.max(6, Math.floor(totalmem() / 3 / 1024 ** 3)),
     slotWorkers: whileRunning(slotWorkers),
     helperBlocked: async (id, detail, since) => {
@@ -797,6 +799,11 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     (sessionsDir) => context.deps.db.readClaudeRecordsAsync(sessionsDir),
     (id) =>
       context.deps.db.gateway.call(workStartedSessionReads, 'trustedWorker', {
+        adapter: 'claude-desktop',
+        id,
+      }),
+    (id) =>
+      context.deps.db.gateway.call(workStartedSessionReads, 'startedIdentity', {
         adapter: 'claude-desktop',
         id,
       }),

@@ -14,6 +14,8 @@ export const ClaudeDesktopRecordSchema = z.object({
   lastActivityAt: z.number().default(0),
   lastFocusedAt: z.number().optional().catch(undefined),
   permissionMode: z.string().optional(),
+  model: z.string().optional().catch(undefined),
+  effort: z.string().optional().catch(undefined),
   remoteControlUserEnabled: z.boolean().optional(),
   bridgeSessionIds: z.array(z.string()).optional(),
   prs: z

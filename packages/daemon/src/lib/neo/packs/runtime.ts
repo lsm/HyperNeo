@@ -185,7 +185,6 @@ export function createNeoService(...args: NeoServiceArgs) {
         lifeAdmin,
         delegation,
         createVoicePack(),
-        createComputerUsePack(() => db.getGlobalSettings().desktopControlModels ?? []),
         createModelRoutingPack({
           database: () => db.getDatabase(),
           provider: (id) => getProviderRegistry().get(id),
@@ -198,6 +197,7 @@ export function createNeoService(...args: NeoServiceArgs) {
             return outcome.kind === 'completed' ? outcome.value : null;
           },
         }),
+        createComputerUsePack(() => db.getGlobalSettings().desktopControlModels ?? []),
       ];
       packs.push(
         createCoreTodoPack(

@@ -36,7 +36,8 @@ try {
   assert.equal(paired.status(), 200);
   assert(!('credential' in await paired.json()), 'Browser pairing uses an HttpOnly cookie');
   await page.goto(`http://127.0.0.1:${port}/settings`);
-  await page.getByRole('button', { name: 'Pack settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
+  await page.getByRole('button', { name: 'Coding pack', exact: true }).click();
   const delegation = page.getByRole('region', { name: 'Delegation preferences', exact: true });
   await delegation.getByRole('combobox', { name: 'Who signs in?', exact: true }).waitFor();
   const delegationList = () => rpc('pack.preferences.list', { pack: 'delegation' }).preferences;
@@ -129,6 +130,56 @@ try {
   assert.equal(get(global, 'mergePolicy').value, 'review_bot');
   assert.equal(await section.getByRole('group', { name: 'Review bot', exact: true }).count(), 0);
   evidence.repoSaveReadback = { repo: get(repo, 'mergePolicy'), global: get(global, 'mergePolicy') };
+
+  const ciWait = section.getByRole('spinbutton', { name: 'Waiting for CI (minutes)', exact: true });
+  assert.equal(await section.getByRole('spinbutton').count(), 6);
+  assert.equal(await ciWait.inputValue(), '45');
+  assert.equal(await state('Waiting for CI (minutes)').innerText(), 'Default');
+  await ciWait.fill('90');
+  await section.getByRole('button', { name: 'Save Waiting for CI (minutes)', exact: true }).click();
+  await state('Waiting for CI (minutes)').getByText('Saved for acme/app').waitFor();
+  assert.equal(get(repo, 'wait.ci').value, 90);
+  assert.equal(get(global, 'wait.ci'), null);
+  const humanWait = section.getByRole('spinbutton', { name: 'Waiting for human review or sign-off (hours)', exact: true });
+  assert.equal(await humanWait.inputValue(), '24');
+  await humanWait.fill('721');
+  assert.equal(await state('Waiting for human review or sign-off (hours)').innerText(), 'Enter a whole number from 1 to 720');
+  assert.equal(await section.getByRole('button', { name: 'Save Waiting for human review or sign-off (hours)', exact: true }).isDisabled(), true);
+  await scopeTo('');
+  await humanWait.fill('72');
+  await section.getByRole('button', { name: 'Save Waiting for human review or sign-off (hours)', exact: true }).click();
+  await state('Waiting for human review or sign-off (hours)').getByText('Saved for pack global').waitFor();
+  assert.equal(get(global, 'wait.human').value, 72);
+  assert.equal(await ciWait.inputValue(), '45');
+  for (const language of ['en', 'zh-Hans'])
+    for (const theme of ['light', 'dark'])
+      for (const width of [1280, 390]) {
+        rpc('rpc:settings.global.update', { updates: { language } });
+        await page.setViewportSize({ width, height: 1600 });
+        await page.evaluate((value) => localStorage.setItem('theme', value), theme);
+        await page.goto(`http://127.0.0.1:${port}/settings?tab=coding-pack`);
+        const zh = language === 'zh-Hans';
+        await section.getByRole('combobox', { name: zh ? '仓库' : 'Repository', exact: true }).fill('acme/app');
+        const heading = section.getByRole('heading', { name: zh ? '拉取请求等待时限' : 'Pull request time limits', exact: true });
+        await heading.waitFor();
+        const ci = zh ? '等待 CI（分钟）' : 'Waiting for CI (minutes)';
+        const human = zh ? '等待人工审查或批准（小时）' : 'Waiting for human review or sign-off (hours)';
+        assert.equal(await state(ci).innerText(), zh ? '已保存：acme/app' : 'Saved for acme/app');
+        assert.equal(await state(human).innerText(), zh ? '沿用全局设置' : 'Inherited from pack global');
+        assert.equal(await section.getByRole('spinbutton', { name: ci, exact: true }).inputValue(), '90');
+        assert.equal(await section.getByRole('spinbutton', { name: human, exact: true }).inputValue(), '72');
+        const outside = await section.evaluate((element) => [...element.querySelectorAll('input,button')].filter((child) => { const box = child.getBoundingClientRect(); return box.x < 0 || box.right > innerWidth + 1; }).length);
+        assert.equal(outside, 0);
+        await heading.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `${run}/evidence/coding-wait-limits-${zh ? 'zh' : 'en'}-${theme}-${width}.png`, animations: 'disabled' });
+      }
+  evidence.waitLimitsSaved = { repo: get(repo, 'wait.ci'), global: get(global, 'wait.human') };
+  rpc('rpc:settings.global.update', { updates: { language: 'en' } });
+  await page.evaluate(() => localStorage.removeItem('theme'));
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=coding-pack`);
+  await scopeTo('acme/app');
+  await state('Merge policy').getByText('Saved for acme/app').waitFor();
 
   await watchBox.fill('ACME/APP\nother/repo\nacme/app');
   await saveWatches.click();

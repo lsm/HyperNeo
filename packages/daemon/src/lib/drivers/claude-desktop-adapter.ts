@@ -80,6 +80,8 @@ import {
 } from './work-messages.ts';
 import { matchChatsBy } from './match-chats.ts';
 import {
+  claudeModelArgs,
+  claudeResumeChoice,
   observeClaudeIdentity,
   withClaudeIdentity,
   type ClaudeRuntimeIdentity,
@@ -176,6 +178,7 @@ export interface ClaudeDesktopAdapterDeps {
   ) => Promise<Result<unknown>>;
   unarchiveInApp?: (target: { sessionId: string; title: string }) => Promise<Result<unknown>>;
   trustedWorker?: (sessionId: string) => Promise<boolean>;
+  startedIdentity?: (sessionId: string) => Promise<{ model?: string; effort?: string } | null>;
   processCap?: number;
   slotWorkers?: () => Promise<readonly { id: string; released: boolean; named: boolean }[]>;
   helperBlocked?: (id: string, detail: string, since: number) => Promise<void>;
@@ -1460,6 +1463,7 @@ async function sendOwnedClaudeMessage(
   );
 }
 
+const TRANSCRIPT_HEAD_BYTES = 512 * 1024;
 const HEADLESS_PERMISSION_MODES = new Set(['bypassPermissions', 'auto']);
 
 export function claudeHeadlessStartMode(lines: readonly string[]): string | null {
@@ -1481,12 +1485,26 @@ export function claudeHeadlessStartMode(lines: readonly string[]): string | null
   return null;
 }
 
+function claudeImportedModel(lines: readonly string[]): string | undefined {
+  for (const line of lines) {
+    const entry = parseClaudeEntry(line);
+    const model = entry && observeClaudeIdentity(entry, undefined)?.model;
+    if (model) return model;
+  }
+  return undefined;
+}
+
 async function readHeadLines(path: string | null): Promise<string[]> {
   if (!path) return [];
   const file = await open(path, 'r').catch(() => null);
   if (!file) return [];
   try {
-    const { buffer, bytesRead } = await file.read(Buffer.alloc(65_536), 0, 65_536, 0);
+    const { buffer, bytesRead } = await file.read(
+      Buffer.alloc(TRANSCRIPT_HEAD_BYTES),
+      0,
+      TRANSCRIPT_HEAD_BYTES,
+      0
+    );
     return buffer.subarray(0, bytesRead).toString('utf8').split('\n').slice(0, -1);
   } finally {
     await file.close();
@@ -1516,11 +1534,12 @@ export async function resumeIdleClaudeSession(
       ),
     };
   const path = await locateClaudeTranscript(deps.projectsDir, record);
+  const head = await readHeadLines(path);
   const mode = record.desktopRegistered
     ? 'auto'
     : record.permissionMode && HEADLESS_PERMISSION_MODES.has(record.permissionMode)
       ? record.permissionMode
-      : claudeHeadlessStartMode(await readHeadLines(path));
+      : claudeHeadlessStartMode(head);
   if (!mode)
     return {
       reason: reject(
@@ -1540,12 +1559,18 @@ export async function resumeIdleClaudeSession(
     : (await deps.trustedWorker?.(record.sessionId))
       ? ['--settings', JSON.stringify({ env: workerWorkEnvironment(folder) })]
       : [];
+  const choice = claudeResumeChoice(
+    record,
+    claudeImportedModel(head),
+    (await deps.startedIdentity?.(record.sessionId)) ?? null
+  );
   const turn = await runClaudeTurn(
     [
       'claude',
       '-p',
       '--resume',
       record.cliSessionId,
+      ...claudeModelArgs(choice),
       '--permission-mode',
       mode,
       ...settings,
@@ -1918,6 +1943,7 @@ export async function startClaudeSession(
       request.title,
       '--permission-mode',
       permissionMode,
+      ...claudeModelArgs(request),
       '--max-turns',
       '1',
       '--tools',

@@ -46,6 +46,14 @@ ownership and session-window filter. A linked default cannot retire on another
 todo’s PR or one outside its window; an explicit condition can read its named
 PR facts without changing the real todo’s check or claims.
 
+For the standalone support slice, run the same wrapper with
+`.claude/skills/verify/neo-standalone-question-support.ts` in a fresh evidence
+directory. The fixture records the session-owned card and its served input
+directly, ahead of the chat wiring. Both public file operations must return
+the attachment bytes and refuse altered references. The first sweep leaves
+the card open. After the evidence file appears, the next sweep retires the
+card and queues exactly one notice. Retain the JSON receipt and wrapper status.
+
 This is daemon/operation proof. It does not claim browser layout, provider or
 live-database verification. The helper closes its WebSocket and daemon in
 finally; the wrapper retains evidence before removing synthetic data.

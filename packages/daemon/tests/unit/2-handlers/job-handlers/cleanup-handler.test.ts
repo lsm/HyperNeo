@@ -144,7 +144,7 @@ describe('createCleanupHandler', () => {
     }
   });
 
-  it('refreshes the stored row count of a table that only grew fourfold', async () => {
+  it('does not recount tables, which would lock the database while it reads them whole', async () => {
     db.exec('CREATE TABLE grown (id TEXT PRIMARY KEY)');
     const add = db.prepare('INSERT INTO grown (id) VALUES (?)');
     const fill = (from: number, to: number) =>
@@ -158,7 +158,7 @@ describe('createCleanupHandler', () => {
     await createCleanupHandler(jobQueue)(fakeJob);
 
     expect(db.prepare("SELECT stat FROM sqlite_stat1 WHERE tbl = 'grown'").get()).toEqual({
-      stat: '2000 1',
+      stat: '500 1',
     });
   });
 

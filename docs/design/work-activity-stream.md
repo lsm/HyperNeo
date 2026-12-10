@@ -77,7 +77,7 @@ each event is read from the row that already holds its fact.
 | Kind           | Payload beyond `kind, at, ref`                                                                                                                 | Source row                                                                                             |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `work.state`   | `status`, `archived`, `title`, `lastActivityAt`, `worker?: WorkerIdentity`                                                                     | `work_sessions`, for every adapter including HyperNeo                                                  |
-| `work.message` | `from`, `to` (session ids or `WorkRef`), `fromName`, `toName`, `kind?` (`done`, `blocked`, `question`, `failed`), `text` cut to 280 characters | `neo_session_messages` (worker → Neo); `work_delivery_inputs` with a successful outcome (Neo → worker) |
+| `work.message` | `from`, `to` (session ids or `WorkRef`), `fromName`, `toName`, `kind?` (`done`, `blocked`, `question`, `failed`), `queued?: true`, `undelivered?: true`, `text` cut to 280 characters | `neo_session_messages` (worker → Neo); `work_delivery_inputs` with a published outcome (Neo → worker) |
 
 There are no separate `created`, `waiting` or `ended` kinds. They are
 `work.state` transitions: the first event for a ref is its creation, `needs_you`
@@ -102,22 +102,25 @@ changes make it complete enough to resume from:
   and the table gain `archived`, so archiving or ending a work item is a row
   change like any other and gets a position.
 
-### Messages only after the send succeeded
+### Message delivery outcomes
 
 Neo → worker messages come from `work_delivery_inputs`, but that row is
 written before the send (`acceptWorkInput`, `lib/drivers/work-operations.ts:517-531`)
 and its outcome after it, failures included (`recordWorkOutcome`, `:546-559`).
-The outcome is written once (`WHERE outcome IS NULL`,
+The initial outcome is written once (`WHERE outcome IS NULL`,
 `storage/repositories/work-delivery-input-repository.ts:61-72`) and holds the
 resolved `ref` for a start (`readDriverOutcome`, `lib/neo/driver-work.ts:203-228`).
 So:
 
 - the row gets its position when the outcome is written, not when it is
   inserted;
-- only an outcome with a `ref` is a `work.message`, carrying that `ref` and
+- a successful outcome with a `ref` is a `work.message`, carrying that `ref` and
   `queued: true` when the worker queued it;
-- a failed or never-answered send is never published. Its row keeps a null
-  position.
+- an initial failure or unanswered send keeps a null position and is never
+  published;
+- when HyperNeo removes a previously queued Codex message from a stopped
+  thread's queue, it replaces the queued outcome and stamps a new position.
+  The stream publishes the message again with `undelivered: true`.
 
 Worker → Neo messages are recorded only after the mailbox accepted them
 (`reportSessionSend` runs on `receipt.kind === 'accepted'`,
@@ -139,8 +142,9 @@ second copy:
   existing `WHERE` on the upsert leaves an unchanged row's number alone.
 - `neo_session_messages.sequence`: already there.
 - `work_delivery_inputs.change_seq`: a new unique indexed column set to
-  `MAX(change_seq)+1` by the outcome write, which updates one row
-  (`WHERE id = ?`), only for successful outcomes.
+  `MAX(change_seq)+1` when a successful outcome is written or a published
+  queued outcome is replaced as undelivered. The write updates one row
+  (`WHERE id = ?`).
 
 Because each position belongs to exactly one row, "every event after the
 cursor" can never skip a row that shares a position with the last one

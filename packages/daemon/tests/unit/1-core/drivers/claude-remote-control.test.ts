@@ -1516,9 +1516,13 @@ describe('B1 native task delivery', () => {
         order.push('rc-requested');
         return { ok: true, value: { delivered: true } };
       },
-      async (target, message, _deps, deliveryContext) => {
+      async (target, message, deps, deliveryContext) => {
         expect(deliveryContext).toEqual(context);
         expect(target.sessionId).toBe('local_target');
+        expect(await deps.startedIdentity?.(target.sessionId)).toEqual({
+          model: 'claude-opus-5-5',
+          effort: 'high',
+        });
         expect(message).toContain('Exact actual task');
         expect(message).toContain('Agent: claude-opus-5-5 (effort: medium) via Claude');
         order.push('native-message');
@@ -1529,7 +1533,15 @@ describe('B1 native task delivery', () => {
       }
     );
     expect(
-      await wrapped.start!({ message: 'Exact actual task', provenance: true } as never, context)
+      await wrapped.start!(
+        {
+          message: 'Exact actual task',
+          provenance: true,
+          model: 'claude-opus-5-5',
+          effort: 'high',
+        } as never,
+        context
+      )
     ).toMatchObject({
       ok: true,
       value: {

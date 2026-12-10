@@ -58,11 +58,10 @@ uses identical messages. Sends to one thread reach the queue one at a time; the
 receiver writes the first input and its reply before the second arrives. Identify results by
 their returned queue IDs and submitted client input IDs, never Promise.all
 position: invocation order does not determine which call reaches the queue first.
-The first consumed submission
-may return that receipt only when its client input ID and complete message match;
-the second must remain accepted with its own queue ID and no receipt. Its
-matching text cannot borrow the first exchange. Receipt-bound work.status must
-still show the first submission's own reply. A synthetic CLI fallback appends
+Both sends report queue acceptance with distinct client input IDs and no receipt,
+even though the first already appears in the rollout. Receipt-bound work.status
+using the first input ID must show that submission's exact input and reply.
+A synthetic CLI fallback appends
 an unrelated matching input while accepting a queue request: that route returns
 only the queue ID and delivered false, because it has no correlated input ID.
 

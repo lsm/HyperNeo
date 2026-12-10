@@ -101,6 +101,7 @@ import {
   projectNeoMatterEntries,
   summarizeNeoMatterEntry,
 } from './matter-entries.ts';
+import { helperHolder } from './matter-guard.ts';
 import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
 import { createNeoPreferenceOperation } from './model-preference.ts';
@@ -680,9 +681,7 @@ export function createNeoOperations(
     const standaloneQuestions = (await service.todos.read('standaloneQuestions')).map(
       (question) => ({
         ...projectNeoCardActions(question, service.installedPacks()),
-        ...(question.kind === 'choice'
-          ? neoSystemCardCodes(question, [], service.installedPacks())
-          : {}),
+        ...neoSystemCardCodes(question, [], service.installedPacks()),
       })
     );
     const humanQueue = detailed ? await service.humanQueue(standaloneQuestions) : null;
@@ -1125,14 +1124,16 @@ export function createNeoOperations(
       service.todos,
       () => service.installedPacks(),
       (caller) => admitNeoCaller(service, caller, 'neo.matter.read'),
-      (todos) => service.todoWorkers(todos)
+      (todos) => service.todoWorkers(todos),
+      (matterId, caller) => helperHolder(service.matterHolds, matterId, caller)
     ),
     createNeoTodoAccountsOperation(service, mutationGateway),
     createNeoTodoReadOperation(
       service.todos,
       service.todoSessions,
       (caller) => admitNeoCaller(service, caller, 'neo.todo.read'),
-      (todos) => service.todoWorkers(todos)
+      (todos) => service.todoWorkers(todos),
+      (matterId, caller) => helperHolder(service.matterHolds, matterId, caller)
     ),
     ...createNeoDoneTodosOperations(
       service.todos,

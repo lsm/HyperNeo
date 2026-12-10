@@ -100,12 +100,11 @@ export function neoOverdueCard(
 export function neoOverdueCodes(card: NeoSystemCard): NeoSystemCardCodes {
   const params = overdueParams(card);
   if (!params) return {};
-  const line = neoStatusLine(OVERDUE_EN, overdueCodes(params));
   const press = { [LET_NEO]: 'question.overdueNeoPress', [DONE]: 'question.overdueDonePress' }[
     card.options?.join('\n') ?? ''
   ];
   return {
-    ...(line.status === card.text ? { textCodes: line.statusCodes } : {}),
+    textCodes: overdueCodes(params),
     ...(press ? { optionCodes: [{ code: press, params: {} }] } : {}),
   };
 }

@@ -100,6 +100,77 @@ describe('neoQuestionText', () => {
     expect(neoQuestionOption(card, 'Done, continue')).toBe('做好了，继续');
   });
 
+  it.each<{ code: string; params: Record<string, string>; en: string; zh: string }>([
+    {
+      code: 'roundUndecided',
+      params: { number: '3' },
+      en: 'Ten users: Round 3 ended without a decision.',
+      zh: 'Ten users：第 3 轮结束了，但没有做出决定。',
+    },
+    {
+      code: 'roundUndelivered',
+      params: { number: '3' },
+      en: 'Ten users: Round 3 could not start: its prompt was not delivered',
+      zh: 'Ten users：第 3 轮没能开始：任务说明没有送达。',
+    },
+    {
+      code: 'roundFailed',
+      params: { number: '3', detail: 'Model unavailable' },
+      en: 'Ten users: Round 3 could not start: Model unavailable',
+      zh: 'Ten users：第 3 轮没能开始：Model unavailable',
+    },
+    {
+      code: 'noAsk',
+      params: {},
+      en: 'Ten users: This goal has no open ask for its steps: approve a new one or stop the goal.',
+      zh: 'Ten users：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
+    },
+    {
+      code: 'stepRefused',
+      params: { step: 'Set a price', detail: 'place_taken: in use.' },
+      en: 'Ten users: Step "Set a price" could not be arranged. Say what to do instead, or stop the goal.',
+      zh: 'Ten users：步骤“Set a price”没能安排下去。请说说接下来怎么做，或停止这个目标。',
+    },
+    {
+      code: 'stepAskClosed',
+      params: { step: 'Set a price' },
+      en: 'Ten users: Step "Set a price" could not be arranged: the matter it belongs to is already closed. Say what to do instead, or stop the goal.',
+      zh: 'Ten users：步骤“Set a price”没能安排下去：它所属的事已经结束了。请说说接下来怎么做，或停止这个目标。',
+    },
+    {
+      code: 'stepNoFolder',
+      params: { step: 'Set a price' },
+      en: 'Ten users: Step "Set a price" could not be arranged: no project folder is set for it. Say where to work, or stop the goal.',
+      zh: 'Ten users：步骤“Set a price”没能安排下去：还没有指定在哪个项目文件夹里做。请说说在哪里做，或停止这个目标。',
+    },
+    {
+      code: 'stepPlanSigned',
+      params: { step: 'Set a price' },
+      en: 'Ten users: Step "Set a price" could not be arranged: the plan is already signed, so it takes no new steps. Say what to do instead, or stop the goal.',
+      zh: 'Ten users：步骤“Set a price”没能安排下去：计划已经签过字，不能再加步骤。请说说接下来怎么做，或停止这个目标。',
+    },
+    {
+      code: 'stepNoAsk',
+      params: { step: 'Set a price' },
+      en: 'Ten users: Step "Set a price" could not be arranged: this goal has no open matter for its steps. Approve a new one, or stop the goal.',
+      zh: 'Ten users：步骤“Set a price”没能安排下去：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
+    },
+    {
+      code: 'stepSubmitFailed',
+      params: { step: 'Set a price', detail: 'disk full' },
+      en: 'Ten users: Step "Set a price" could not be arranged: handing it over failed: disk full',
+      zh: 'Ten users：步骤“Set a price”没能安排下去：交出这一步时出错：disk full',
+    },
+  ])('renders the goal card $code in each language', ({ code, params, en, zh }) => {
+    const card = {
+      text: 'stored text',
+      textCodes: [{ code: `question.goal.${code}`, params: { title: 'Ten users', ...params } }],
+    };
+    expect(neoQuestionText(card)).toBe(en);
+    locale.value = 'zh-Hans';
+    expect(neoQuestionText(card)).toBe(zh);
+  });
+
   it('renders a setting card in each language whichever language it was stored in', () => {
     const setting = (en: string, zh: string) => ({ code: 'question.setting', params: { en, zh } });
     const en = 'Apply these settings?\n\n- Set “Merge policy” to “Human approval”.';
@@ -118,6 +189,21 @@ describe('neoQuestionText', () => {
     locale.value = 'zh-Hans';
     expect(neoQuestionText(card)).toBe(zh);
     expect(neoQuestionOption(card, '应用这些设置')).toBe('应用这些设置');
+  });
+
+  it('keeps the words of a matter proposal and translates its source plan line', () => {
+    const request = 'Carry out the plan';
+    const card = (name: string, params: Record<string, string>) => ({
+      text: 'stored text',
+      textCodes: [{ code: `question.${name}`, params: { request, apps: '', ...params } }],
+    });
+    const linked = card('proposalSourcePlan', { plan: 'https://example.test/plan' });
+    const none = card('proposalNoSourcePlan', {});
+    expect(neoQuestionText(linked)).toBe(`${request}\n\nSource plan: https://example.test/plan`);
+    expect(neoQuestionText(none)).toBe(`${request}\n\nNo source plan.`);
+    locale.value = 'zh-Hans';
+    expect(neoQuestionText(linked)).toBe(`${request}\n\n原计划：https://example.test/plan`);
+    expect(neoQuestionText(none)).toBe(`${request}\n\n没有原计划。`);
   });
 
   it('keeps questions Neo wrote itself verbatim', () => {

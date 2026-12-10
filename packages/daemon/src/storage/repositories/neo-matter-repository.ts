@@ -1621,7 +1621,7 @@ export class NeoMatterRepository {
     return retired;
   }
 
-  getQuestion(id: string): (NeoQuestion & Pick<NeoQuestionDraft, 'inputMessageId'>) | null {
+  getQuestion(id: string): (NeoQuestion & { inputMessageId?: string }) | null {
     const row = this.questionRow(id);
     if (!row) return null;
     const question = toQuestion(row);

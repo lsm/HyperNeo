@@ -514,6 +514,7 @@ describe('Neo MVP', () => {
       'neo.coding.assign',
       'neo.coding.smoke',
       'neo.coding.result',
+      'neo.model.rank',
       'neo.pack.read',
       'neo.matter.history',
       'neo.snapshot',

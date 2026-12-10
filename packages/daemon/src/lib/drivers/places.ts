@@ -6,15 +6,16 @@ export function placeKey(place: Place): string {
   return `${place.daemon ?? place.machine}\u0000${where}`;
 }
 
-function mergePair(into: PlaceGroup, next: PlaceGroup): PlaceGroup {
+function joinGroups(groups: readonly PlaceGroup[]): PlaceGroup {
+  if (groups.length === 1) return groups[0];
   return {
-    place: into.place,
-    workspaces: [...(into.workspaces ?? [into.place]), ...(next.workspaces ?? [next.place])],
-    lastActivityAt: Math.max(into.lastActivityAt, next.lastActivityAt),
-    openCount: into.openCount + next.openCount,
-    archivedCount: into.archivedCount + next.archivedCount,
-    adapters: [...new Set([...into.adapters, ...next.adapters])].sort(),
-    work: [...into.work, ...next.work],
+    place: groups[0].place,
+    workspaces: groups.flatMap((group) => group.workspaces ?? [group.place]),
+    lastActivityAt: groups.reduce((at, group) => Math.max(at, group.lastActivityAt), -Infinity),
+    openCount: groups.reduce((count, group) => count + group.openCount, 0),
+    archivedCount: groups.reduce((count, group) => count + group.archivedCount, 0),
+    adapters: [...new Set(groups.flatMap((group) => group.adapters))].sort(),
+    work: groups.flatMap((group) => group.work),
   };
 }
 
@@ -44,7 +45,7 @@ export function mergePlaceGroups(
   limit: number,
   identityKeys: (place: Place) => string[] = projectKeys
 ): PlaceGroup[] {
-  const byPlace = new Map<string, PlaceGroup>();
+  const byPlace = new Map<string, PlaceGroup[]>();
   const aliases = new Map<string, string>();
   for (const group of groups) {
     const keys = (group.workspaces ?? [group.place]).flatMap((place) => [
@@ -52,18 +53,21 @@ export function mergePlaceGroups(
       ...identityKeys(place),
     ]);
     const matches = new Set(keys.flatMap((key) => aliases.get(key) ?? []));
-    const key = [...matches][0] ?? keys[0];
-    let merged = group;
-    for (const match of matches) {
-      const existing = byPlace.get(match);
-      if (existing) merged = mergePair(existing, merged);
-      byPlace.delete(match);
+    const [key = keys[0], ...others] = matches;
+    let joined = byPlace.get(key) ?? [];
+    byPlace.delete(key);
+    for (const other of others) {
+      joined = [...(byPlace.get(other) ?? []), ...joined];
+      byPlace.delete(other);
     }
-    for (const [alias, target] of aliases) if (matches.has(target)) aliases.set(alias, key);
+    if (others.length)
+      for (const [alias, target] of aliases) if (matches.has(target)) aliases.set(alias, key);
     for (const alias of keys) aliases.set(alias, key);
-    byPlace.set(key, merged);
+    joined.push(group);
+    byPlace.set(key, joined);
   }
   return [...byPlace.values()]
+    .map(joinGroups)
     .map((group) => ({
       ...group,
       projectId:

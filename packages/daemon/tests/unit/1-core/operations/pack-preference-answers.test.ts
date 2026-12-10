@@ -430,9 +430,7 @@ describe('immutable human settings proposals', () => {
         optionCodes: en.options.map((option, index) => setting(option, zh.options[index])),
       };
       expect(neoSystemCardCodes(question, [])).toEqual(codes);
-      expect(neoSystemCardCodes({ ...question, text: 'Something else?' }, [])).toEqual({
-        optionCodes: codes.optionCodes,
-      });
+      expect(neoSystemCardCodes({ ...question, subject: undefined }, [])).toEqual({});
       db.updateGlobalSettings({ language: language === 'en' ? 'zh-Hans' : 'en' });
       expect(await propose()).toBe(questionId);
       expect(service.todos.getQuestion(questionId)!.text).toBe(question.text);

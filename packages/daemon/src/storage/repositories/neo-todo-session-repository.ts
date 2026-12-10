@@ -609,6 +609,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     );
   }
 
+  workerMatter(ref: WorkRef): string | null {
+    const todo = this.doingTodoOn(ref, null, ['doing', 'blocked']);
+    return (todo && new NeoAskTodoRepository(this.db).getTodo(todo.id)?.askId) ?? null;
+  }
+
   sendsNow(todoId: string, ref: WorkRef): boolean {
     const target = this.get(todoId);
     const state = new NeoAskTodoRepository(this.db).getTodo(todoId)?.state;
@@ -846,6 +851,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       since: number;
       at?: number;
       notified: boolean;
+      leftoversTold?: boolean;
     } | null;
   }[] {
     const bound = (key: string) =>
@@ -1043,7 +1049,14 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   recordReleasePending(
     todoId: string,
-    pending: { code: string; reason: string; since: number; at: number; notified: boolean },
+    pending: {
+      code: string;
+      reason: string;
+      since: number;
+      at: number;
+      notified: boolean;
+      leftoversTold: boolean;
+    },
     scope: string | null = null
   ): void {
     this.writeCoreFact(todoId, `release_pending${scope ?? ''}`, pending);
@@ -1088,6 +1101,7 @@ export const neoTodoSessionReads = defineRepositoryOp(
     'reusesMatterWorker',
     'cleanWorkerFacts',
     'startedIdentity',
+    'workerMatter',
   ]
 );
 export const neoTodoSessionWrites = defineRepositoryOp(

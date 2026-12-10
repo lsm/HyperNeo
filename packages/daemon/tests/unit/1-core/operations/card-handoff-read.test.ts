@@ -31,10 +31,10 @@ test('card handoff reads require an exact stored reference and sanitize HTML', a
     expect(neo.conversationId()).toBe(conversation);
     mailbox.db.exec(
       `CREATE TABLE neo_matters(id TEXT PRIMARY KEY);
-       CREATE TABLE neo_questions(id TEXT PRIMARY KEY, matter_id TEXT, session_id TEXT, artifacts_json TEXT);
+       CREATE TABLE neo_questions(id TEXT PRIMARY KEY, matter_id TEXT, session_id TEXT, input_message_id TEXT, artifacts_json TEXT);
        INSERT INTO neo_matters(id) VALUES ('ask');
-       INSERT INTO neo_questions(id, matter_id, session_id)
-       VALUES ('question', 'ask', NULL), ('standalone', NULL, '${sessionId}');`
+       INSERT INTO neo_questions(id, matter_id, session_id, input_message_id)
+       VALUES ('question', 'ask', NULL, NULL), ('standalone', NULL, '${sessionId}', 'served-input');`
     );
     const drafts = join(root, 'handoffs', 'worker', 'drafts');
     mkdirSync(drafts, { recursive: true });

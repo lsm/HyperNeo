@@ -121,7 +121,10 @@ function ChoiceOptionText({
 }
 
 export function neoQuestionAnswerLabel(
-  question: Pick<NeoQuestionEntry, 'answer' | 'kind' | 'yesLabel' | 'noLabel'> & {
+  question: Pick<
+    NeoQuestionEntry,
+    'answer' | 'kind' | 'yesLabel' | 'noLabel' | 'options' | 'optionCodes'
+  > & {
     answeredBy?: NeoQuestionEntry['answeredBy'];
   },
   todos: readonly NeoTodoEntry[]
@@ -134,9 +137,12 @@ export function neoQuestionAnswerLabel(
       : (question.noLabel ?? t('question.cancel'));
   return Array.isArray(answer)
     ? answer
-        .map((value) => todos.find((todo) => todo.id === value)?.title ?? value)
+        .map(
+          (value) =>
+            todos.find((todo) => todo.id === value)?.title ?? neoQuestionOption(question, value)
+        )
         .join(t('list.separator')) || t('question.none')
-    : answer;
+    : neoQuestionOption(question, answer);
 }
 
 function readExpanded(key: string): string[] {

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { WorkArchivedSchema, workResultSchema } from '../drivers/types.ts';
+import { WORKER_FOLDER_DIRTY } from '../drivers/work-placement.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 
 const Archived = workResultSchema(WorkArchivedSchema);
@@ -18,7 +19,10 @@ export async function releaseWorkCleanup(
   if (result.kind !== 'completed') return { keep: 'archive_failed' };
   const parsed = Archived.safeParse(result.value);
   if (!parsed.success) return { keep: 'archive_unreadable' };
-  if (!parsed.data.ok) return { keep: parsed.data.detail };
+  if (!parsed.data.ok) {
+    const { reason, detail } = parsed.data;
+    return { keep: reason === WORKER_FOLDER_DIRTY ? `${reason}: ${detail}` : detail };
+  }
   if (existsSync(folder)) return { keep: parsed.data.value.worktree?.reason ?? 'archive_kept' };
   for (const todoId of todoIds) await record(todoId, result.value);
   return true;

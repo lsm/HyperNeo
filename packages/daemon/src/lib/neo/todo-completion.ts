@@ -1,5 +1,5 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import type { WorkerFolder } from '../drivers/worker-folder-status.ts';
+import { describeLeftovers, type WorkerFolder } from '../drivers/worker-folder-status.ts';
 import { Logger } from '../logger.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
@@ -46,6 +46,8 @@ export function requireNeoTodoMayFinish<T extends { todo: NeoTodo; patch?: NeoTo
 export type NeoWorkerFolder = WorkerFolder | { state: 'unreadable'; error: string };
 
 const WORKTREE_DIRTY = 'worktree_dirty: ';
+export const NEO_CLEAN_FOLDER_STEPS =
+  'Commit and push what belongs in the work. Delete scratch files, build output and dependencies installed in the folder. Ask Neo about anything you cannot decide (report with kind question).';
 
 export function requireWorkerFolderClean(
   plan: { todo: NeoTodo; patch: NeoTodoPatch },
@@ -61,7 +63,7 @@ export function requireWorkerFolderClean(
     blockedBy: 'worktree',
     blockedReason:
       folder.state === 'leftovers'
-        ? `${WORKTREE_DIRTY}${folder.count} ${folder.count === 1 ? 'file' : 'files'} left: ${folder.paths.join(', ')}${folder.count > folder.paths.length ? ', …' : ''}`
+        ? `${WORKTREE_DIRTY}${describeLeftovers(folder)}`
         : `worktree_unreadable: ${folder.error}`,
     nextAction: 'It finishes when its worker leaves the folder clean.',
   };
@@ -73,7 +75,7 @@ const hasLeftovers = (todo: NeoTodo) =>
 export function neoLeftoversMessage(before: NeoTodo, after: NeoTodo): string | undefined {
   if (!hasLeftovers(after) || hasLeftovers(before)) return undefined;
   const files = after.blockedReason!.slice(WORKTREE_DIRTY.length);
-  return `Todo "${after.title}" is not done yet: your folder still has ${files}\nCommit and push what belongs in the work. Delete scratch files, build output and dependencies installed in the folder. Ask Neo about anything you cannot decide (report with kind question). The daemon finishes the todo by itself once nothing is uncommitted, untracked or ignored.`;
+  return `Todo "${after.title}" is not done yet: your folder still has ${files}\n${NEO_CLEAN_FOLDER_STEPS} The daemon finishes the todo by itself once nothing is uncommitted, untracked or ignored.`;
 }
 
 export function planWorktreeRecheck(

@@ -16,6 +16,12 @@ export const WorkerFolderSchema = z.discriminatedUnion('state', [
 ]);
 export type WorkerFolder = z.infer<typeof WorkerFolderSchema>;
 
+export const describeLeftovers = ({
+  paths,
+  count,
+}: Extract<WorkerFolder, { state: 'leftovers' }>): string =>
+  `${count} ${count === 1 ? 'file' : 'files'} left: ${paths.join(', ')}${count > paths.length ? ', …' : ''}`;
+
 const exists = (path: string) =>
   lstat(path).then(
     () => true,

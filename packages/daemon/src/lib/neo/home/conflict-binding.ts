@@ -37,13 +37,14 @@ const textCodes = (subject: NeoHomeConflictSubject): NeoStatusCode[] => [
 export const homeConflictText = (subject: NeoHomeConflictSubject) =>
   neoStatusLine(HOME_CONFLICT_EN, textCodes(subject)).status;
 
-export function homeConflictCodes(
-  question: Pick<NeoQuestion, 'cause' | 'subject' | 'text' | 'options'>
-): { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] } {
+export function homeConflictCodes(question: Pick<NeoQuestion, 'cause' | 'subject' | 'options'>): {
+  textCodes?: NeoStatusCode[];
+  optionCodes?: NeoStatusCode[];
+} {
   const subject = homeSubject(question);
   if (!subject) return {};
   return {
-    ...(question.text === homeConflictText(subject) ? { textCodes: textCodes(subject) } : {}),
+    textCodes: textCodes(subject),
     ...(question.options?.join('\n') === HOME_CONFLICT_OPTIONS.join('\n')
       ? {
           optionCodes: [

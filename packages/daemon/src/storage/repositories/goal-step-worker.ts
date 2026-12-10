@@ -1,3 +1,4 @@
+import { REFUSED_STEP } from '../../lib/goals/goal-round-admit.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -171,7 +172,7 @@ export class GoalStepRows {
           detail: { stepId: id, outcome: 'failed', handoff: receipt.reason },
         });
         insertGoalQuestion(this.db, {
-          id: `step-refused:${id}`,
+          id: `${REFUSED_STEP}${id}`,
           goalId: step.goalId,
           text: `The sink refused step "${step.title}": ${receipt.reason}`,
           askedAt: now,

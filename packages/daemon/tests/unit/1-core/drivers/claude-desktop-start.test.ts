@@ -207,12 +207,14 @@ describe('claude-desktop start', () => {
     });
   }
 
-  test('accepts an explicit model and effort without passing either to the CLI', async () => {
+  test('starts on the requested model and effort instead of the login default', async () => {
     expect(
-      await adapter().start!({ ...request, model: 'sonnet', effort: 'medium' }, user)
+      await adapter().start!({ ...request, model: 'sonnet', effort: 'high' }, user)
     ).toMatchObject({ ok: true });
-    expect(spawned.flat()).not.toContain('--model');
-    expect(spawned.flat()).not.toContain('sonnet');
+    const start = spawned[0];
+    expect(start.slice(0, start.indexOf('--'))).toEqual(
+      expect.arrayContaining(['--model', 'sonnet', '--effort', 'high'])
+    );
   });
 
   test('B1 prepares, exits and imports before any actual task is dispatched', async () => {

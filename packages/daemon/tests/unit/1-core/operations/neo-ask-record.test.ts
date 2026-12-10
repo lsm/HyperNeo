@@ -12,6 +12,7 @@ import {
   requireNeoMatterProject,
   requireNeoMatterSession,
 } from '../../../../src/lib/neo/matter-record-operations.ts';
+import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { listOperationSummaries } from '../../../../src/lib/operations/discovery.ts';
@@ -253,6 +254,17 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     expect(store.getQuestion(none.proposal.questionId)?.text).toBe(
       'Tidy the folder\n\nNo source plan.'
     );
+    const codes = (questionId: string) =>
+      neoSystemCardCodes(store.getQuestion(questionId)!, []).textCodes;
+    expect(codes(linked.proposal.questionId)).toEqual([
+      {
+        code: 'question.proposalSourcePlan',
+        params: { request: 'Carry out the plan', plan: 'https://example.test/plan', apps: '' },
+      },
+    ]);
+    expect(codes(none.proposal.questionId)).toEqual([
+      { code: 'question.proposalNoSourcePlan', params: { request: 'Tidy the folder', apps: '' } },
+    ]);
     const permalink = `https://github.com/example/project/blob/${'a1'.repeat(20)}/plan.md`;
     const pinned = await call<ProposalReceipt>(
       'neo.matter.propose',

@@ -172,6 +172,7 @@ export const WorkRejectionSchema = z.enum([
   'not_started_by_us',
   'human_input',
   'input_unverified',
+  'worker_folder_dirty',
   'todo_required',
 ]);
 

@@ -33879,6 +33879,9 @@
                 ],
                 "type": "object"
               },
+              "heldBy": {
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"
@@ -45469,6 +45472,31 @@
                       "null"
                     ]
                   },
+                  "optionCodes": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "params": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "params"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "optionDetails": {
                     "additionalProperties": {
                       "type": "string"
@@ -48973,6 +49001,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -49484,6 +49513,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -56799,6 +56829,9 @@
           {
             "additionalProperties": false,
             "properties": {
+              "heldBy": {
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"
@@ -60300,6 +60333,7 @@
             "additionalProperties": {
               "additionalProperties": false,
               "properties": {
+                "default": {},
                 "label": {
                   "additionalProperties": false,
                   "properties": {
@@ -60313,6 +60347,24 @@
                   "required": [
                     "en",
                     "zh-Hans"
+                  ],
+                  "type": "object"
+                },
+                "type": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "max": {
+                      "type": "number"
+                    },
+                    "min": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
                   ],
                   "type": "object"
                 },
@@ -60341,7 +60393,9 @@
               },
               "required": [
                 "label",
-                "valueLabels"
+                "valueLabels",
+                "type",
+                "default"
               ],
               "type": "object"
             },
@@ -71164,6 +71218,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72078,6 +72133,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72554,6 +72610,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72966,6 +73023,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73178,6 +73236,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73358,6 +73417,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73582,6 +73642,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73844,6 +73905,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -74608,6 +74670,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -75397,6 +75460,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -75532,6 +75596,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -75797,6 +75862,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"
@@ -75952,6 +76018,7 @@
                   "not_started_by_us",
                   "human_input",
                   "input_unverified",
+                  "worker_folder_dirty",
                   "todo_required"
                 ],
                 "type": "string"

@@ -3,7 +3,7 @@ import {
   neoPackBriefs as selectPackBriefs,
 } from '../pack-selection.ts';
 export { neoPacks } from '../pack-selection.ts';
-export const NEO_DEFAULT_PACKS = ['coding', 'delegation'];
+export const NEO_DEFAULT_PACKS = ['coding', 'delegation', 'model-routing'];
 export function neoEnabledPacks(settings?: { packs?: string[] }): string[] {
   return selectEnabledPacks(settings, NEO_DEFAULT_PACKS);
 }

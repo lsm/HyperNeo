@@ -403,7 +403,13 @@ export class GoalRoundRows {
       .run(now, roundId);
     const text = roundEndQuestion(round.number, round.outcome, failure);
     if (text)
-      insertGoalQuestion(this.db, { id: questionId, goalId: round.goalId, text, askedAt: now });
+      insertGoalQuestion(this.db, {
+        id: questionId,
+        goalId: round.goalId,
+        text,
+        askedAt: now,
+        roundId,
+      });
     queueGoalPlace(this.db, round.goalId, now);
     this.changes?.notifyChange('activity_marks');
     return true;

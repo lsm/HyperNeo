@@ -1235,7 +1235,13 @@ export function withClaudeRemoteControl(
         const delivery = await wake(
           target,
           withPlanCheckSender(message, `${harness}:${id}`),
-          deps,
+          {
+            ...deps,
+            startedIdentity: async () => ({
+              model: startRequest.model,
+              effort: startRequest.effort,
+            }),
+          },
           context
         );
         if (!delivery.ok)
