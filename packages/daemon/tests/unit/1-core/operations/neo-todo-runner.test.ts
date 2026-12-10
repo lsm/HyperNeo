@@ -175,7 +175,6 @@ function setup(
         if (result !== undefined) return result;
         return packDone === null ? null : { done: packDone, evidence: '#1 已合并' };
       },
-      statusLine: () => null,
       waiting: async (todos) => new Set((await prOpen) ? todos.map((todo) => todo.id) : []),
     },
   } satisfies NeoPack;

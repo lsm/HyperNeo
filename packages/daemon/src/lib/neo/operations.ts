@@ -102,6 +102,7 @@ import {
   projectNeoMatterEntries,
   summarizeNeoMatterEntry,
 } from './matter-entries.ts';
+import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
 import { createNeoPreferenceOperation } from './model-preference.ts';
 import { createNeoFrontModelOperation } from './front-model-preference.ts';
@@ -570,19 +571,26 @@ export const readNeoMatterHistory = (superpipe({})('neo.matter.history') as Pipe
   .pipe(neoMatterHistoryPage, 'page', 'selected')
   .pipe((service: NeoService) => service.installedPacks(), 'service', 'packs')
   .pipe(
+    (page: MatterPage, packs: ReturnType<NeoService['installedPacks']>) =>
+      readNeoTodoStatusLines(page.facts.todos, packs),
+    ['page', 'packs'],
+    'statusLines'
+  )
+  .pipe(
     (
       page: MatterPage,
       { entries, nextCursor }: ReturnType<typeof neoMatterHistoryPage>,
-      packs: ReturnType<NeoService['installedPacks']>
+      packs: ReturnType<NeoService['installedPacks']>,
+      statusLines: Awaited<ReturnType<typeof readNeoTodoStatusLines>>
     ) => ({
       ok: true as const,
       entries: neoSnapshotMatterEntries(
-        projectNeoMatterEntries(entries, page.facts, packs),
+        projectNeoMatterEntries(entries, page.facts, packs, statusLines),
         20
       ).todoAsks.map(summarizeNeoMatterEntry),
       nextCursor,
     }),
-    ['page', 'selected', 'packs'],
+    ['page', 'selected', 'packs', 'statusLines'],
     'admission'
   )
   .endAsync('admission') as NeoRunner<HistoryInput, MatterHistoryResult>;
@@ -704,8 +712,10 @@ export function createNeoOperations(
       [...new Set(humanQueue?.items.flatMap(({ askId }) => (askId === undefined ? [] : [askId])))],
       { id: membershipId, readAnswers: detailed }
     );
+    const packs = service.installedPacks();
+    const statusLines = await readNeoTodoStatusLines(facts.todos, packs);
     const { todoAsks, pinned } = neoSnapshotMatterEntries(
-      projectNeoMatterEntries(matters, facts, service.installedPacks()),
+      projectNeoMatterEntries(matters, facts, packs, statusLines),
       detailed ? 20 : undefined
     );
     const open = todoAsks.filter(

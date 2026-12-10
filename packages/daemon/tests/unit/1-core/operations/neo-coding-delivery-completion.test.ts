@@ -60,7 +60,6 @@ async function setup(kind: 'pr_merged' | 'issue_closed' = 'pr_merged', marked = 
   const pack = createCodingTodoPack(
     repo,
     async () => [pr],
-    undefined,
     async () => [
       {
         kind: 'issue',

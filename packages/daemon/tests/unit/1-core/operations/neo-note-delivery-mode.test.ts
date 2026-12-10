@@ -122,7 +122,6 @@ describe('Neo daemon notes', () => {
         todos: {
           schema: () => {},
           check: async () => ({ done: true, evidence: 'Observed' }),
-          statusLine: () => null,
         },
       },
     ]);
@@ -175,7 +174,6 @@ describe('Neo daemon notes', () => {
         todos: {
           schema: () => {},
           check: async () => ({ done: true, evidence: 'Observed' }),
-          statusLine: () => null,
         },
       },
     ]);

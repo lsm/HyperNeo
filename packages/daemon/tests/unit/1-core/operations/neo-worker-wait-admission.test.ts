@@ -15,7 +15,6 @@ const packs: NeoPack[] = [
     todos: {
       schema: () => {},
       check: async () => null,
-      statusLine: () => null,
       wait: {
         accepts: ({ kind, params }, id) =>
           kind === until.kind && String(params.urls) === url && id === todoId,

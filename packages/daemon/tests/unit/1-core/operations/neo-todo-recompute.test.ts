@@ -53,7 +53,6 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
             : {}),
         };
       },
-      statusLine: () => null,
     },
   } satisfies NeoPack;
   const open = () => {

@@ -188,7 +188,6 @@ export function createCodingPack(deps: {
   const todos = createCodingTodoPack(
     deps.todoPrs,
     deps.readPrs,
-    (url) => deps.prLedger.stateOf(url),
     deps.readRefStates ?? createCodingRefReader(() => deps.prLedger.refFacts),
     async (url, persist) => {
       const result = await checkCodingPrApproved(
