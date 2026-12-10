@@ -407,6 +407,22 @@ describe('daemon goal cards in the human language', () => {
     });
   });
 
+  test.each([
+    ['ask_settled: this ask is done; the todo was not added.', 'stepAskClosed'],
+    ['place_required: coding work for o/r starts in its repository.', 'stepNoFolder'],
+    ['plan_step_signed: The signed plan and its steps are frozen.', 'stepPlanSigned'],
+  ])('a step refused with "%s" has its own code', async (reason, code) => {
+    const submit = async (): Promise<GoalSinkReceipt> => ({ reason });
+    expect(
+      await refusedStep((steps, job, rounds) =>
+        runGoalStepSubmit(job, { steps, rounds, sinks: async () => ({ id: 'neo.todo', submit }) })
+      )
+    ).toMatchObject({
+      text: `${title}: The sink refused step "${step}": ${reason}`,
+      textCodes: [{ code: `question.goal.${code}`, params: { title, step } }],
+    });
+  });
+
   test('a step refused because the goal has no open ask has its own code', async () => {
     const sinks = neoGoalSinks(() => [], {} as Parameters<typeof neoGoalSinks>[1]);
     expect(

@@ -196,14 +196,19 @@ describe('planNeoSignoffCard', () => {
       todos: [step.id],
       text: draft?.text ?? '',
       options: ['Sign'],
+      subject: draft?.subject,
     };
     expect(neoSystemCardCodes(shown, [plan, step] as NeoTodo[])).toEqual({
       textCodes: [{ code: 'question.planSignoff', params: { steps: `\n- ${step.title}` } }],
       optionCodes: [{ code: 'question.planSign', params: {} }],
     });
-    expect(neoSystemCardCodes({ ...shown, text: 'Sign this?' }, [plan, step] as NeoTodo[])).toEqual(
-      { optionCodes: [{ code: 'question.planSign', params: {} }] }
-    );
+    expect(neoSystemCardCodes({ ...shown, subject }, [plan, step] as NeoTodo[])).toEqual({
+      optionCodes: [{ code: 'question.planSign', params: {} }],
+    });
+    const manual = planNeoSignoffCard(unsigned, policy, true)!;
+    expect(
+      neoSystemCardCodes({ ...shown, subject: manual.subject }, [plan, step] as NeoTodo[]).textCodes
+    ).toEqual([{ code: 'question.planSignoffManual', params: { steps: `\n- ${step.title}` } }]);
     const answered = previewNeoAnsweredCard(
       {
         ...shown,
