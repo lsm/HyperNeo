@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv[2]);
@@ -19,6 +21,7 @@ const folders = {
   repository: join(run, 'projects/synthetic-repo'),
   worked: join(run, 'projects/worked'),
   invented: join(run, 'projects/invented'),
+  named: join(run, 'projects/named'),
 };
 for (const folder of Object.values(folders)) mkdirSync(folder, { recursive: true });
 const observed: Record<string, unknown> = {};
@@ -49,6 +52,23 @@ try {
     { adapter: 'synthetic', id: 'earlier' },
     { startedBy: session, machine: hostname(), folder: folders.worked, harness: 'synthetic' }
   );
+  db.exec("DELETE FROM neo_conversation; DELETE FROM neo_session_bindings WHERE kind='neo'");
+  new NeoRepository(db).reserveBinding({ sessionId: session, kind: 'neo', projectId: null });
+  const conversationId = new NeoRepository(db).conversationId();
+  const requestId = crypto.randomUUID();
+  const said = new NeoConversationAskRepository(db).append({
+    conversationId,
+    requestId,
+    askOrigin: { sessionId: session, messageId: requestId },
+    content: `Please work in ${folders.named} today`,
+  });
+  assert(said.accepted, 'The synthetic chat message was stored');
+  const prepare = db.prepare.bind(db);
+  const mainChatReads: string[] = [];
+  db.prepare = ((sql: string) => {
+    if (sql.includes('neo_conversation_asks')) mainChatReads.push(sql);
+    return prepare(sql);
+  }) as typeof db.prepare;
   const start = async (name: string, todoId: string, folder: string) => {
     const outcome = await invokeOperation(
       app.sessionManager.getOperationRegistry(),
@@ -70,11 +90,16 @@ try {
   const coding = await start('coding PR todo in its repository folder', 'coding', folders.repository);
   const worked = await start('send replacement in a recorded worker folder', 'evidence', folders.worked);
   const invented = await start('invented folder', 'evidence', folders.invented);
+  const named = await start('folder the human named in chat', 'evidence', folders.named);
+  db.prepare = prepare;
+  observed.mainChatReads = mainChatReads;
   console.log(JSON.stringify(observed, null, 2));
   assert.notEqual(coding.reason, 'invalid_place', 'A coding PR todo may start in its repository folder');
   assert.notEqual(worked.reason, 'invalid_place', 'A recorded worker folder is not an invented place');
   assert.equal(invented.reason, 'invalid_place', 'An invented folder stays refused');
-  console.log('PASS: place gate admits recorded places and still refuses an invented folder.');
+  assert.notEqual(named.reason, 'invalid_place', 'A folder the human named in chat is admitted');
+  assert.deepEqual(mainChatReads, [], 'The chat is searched off the main thread');
+  console.log('PASS: place gate admits recorded and human-named places, and still refuses an invented folder.');
 } finally {
   writeFileSync(join(run, 'evidence/recorded-start-places.json'), JSON.stringify(observed, null, 2));
   await app.cleanup();

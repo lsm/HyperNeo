@@ -19,11 +19,11 @@ afterEach(async () => {
 
 async function started(
   db: BunDatabase,
-  sessionRepoReferenced?: (owner: string, repo: string) => boolean
+  sessionWatchRepos?: () => { owner: string; repo: string }[]
 ): Promise<GitHubEventExtension> {
   const created = new GitHubEventExtension(db, 'token', {
     getPollIntervalMs: () => 0,
-    sessionRepoReferenced,
+    sessionWatchRepos,
     fetchImpl: (async () => new Response('[]', { status: 200 })) as unknown as typeof fetch,
   });
   extension = created;
@@ -373,10 +373,11 @@ function fail(): never {
 describe('unreferenced session watches', () => {
   test('a poll cycle drops a sessions-scope repo no subscription references any more', async () => {
     const db = freshDb();
-    const referenced = new Set(['acme/kept']);
-    const github = await started(db, (owner, repo) => referenced.has(`${owner}/${repo}`));
+    const referenced: { owner: string; repo: string }[] = [];
+    const github = await started(db, () => referenced);
     await github.watchSessionRepo('acme', 'kept');
     await github.watchSessionRepo('acme', 'dropped');
+    referenced.push({ owner: 'Acme', repo: 'Kept' });
     github.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',

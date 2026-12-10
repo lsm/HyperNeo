@@ -1,3 +1,4 @@
+import { isNeoHelper } from '../neo/session-policy.ts';
 import { DESKTOP_OPERATIONS } from '../tools/session-tool-profiles.ts';
 import { enabledOperationPacks } from './registry.ts';
 import { isLocalUser } from './caller.ts';
@@ -165,6 +166,17 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
   ]),
 };
 
+const NEO_HELPER_OPERATIONS: ReadonlySet<string> = new Set([
+  'operations.list',
+  'operations.describe',
+  'neo.todo.continue',
+  'neo.todo.wait',
+  'neo.todo.done',
+  'neo.todo.remove',
+  'neo.question.ask',
+  'neo.matter.outcome',
+]);
+
 function isDeviceAdmitted(operation: OperationDefinition, caller: OperationCaller): boolean {
   const kind = caller.device?.kind;
   if (caller.source === 'rpc' && caller.clientId !== undefined && !kind) return false;
@@ -185,6 +197,9 @@ export function isOperationAdmitted(
   return (
     (caller.profile !== 'desktop' || DESKTOP_OPERATIONS.has(operation.name)) &&
     neoAdmitted &&
+    (!isNeoHelper(caller) ||
+      policy?.safetyClass === 'read' ||
+      NEO_HELPER_OPERATIONS.has(operation.name)) &&
     (caller.role !== 'goal_round' || policy?.roles?.includes('goal_round') === true) &&
     isDeviceAdmitted(operation, caller) &&
     (operation.policy?.caller !== 'local_user' || isLocalUser(caller))

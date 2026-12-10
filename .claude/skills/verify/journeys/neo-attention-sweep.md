@@ -52,7 +52,7 @@ four hours, goes to a fresh clone of Neo: Neo's round shows it under P4 as "A
 clone is handling this", and a `neo:clone:` child session of Neo gets one brief
 with the item and one prior tell. The clone's config drops the chat publish
 tool and keeps the card tool. The helper ends each clone with a synthetic
-processing-then-idle signal, which unlocks its items. The same handoff happens
+processing-then-idle signal, which unlocks its items and archives the clone. The same handoff happens
 for the failed step's and the corrected step's second reminders. The stall then
 stays quiet for the rest of the episode. Refreshing
 the worker does not enqueue a standalone reminder. An open card covering a

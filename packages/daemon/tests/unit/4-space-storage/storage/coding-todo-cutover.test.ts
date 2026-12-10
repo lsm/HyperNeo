@@ -7,7 +7,6 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { codingTodoRepository } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
 import { GitHubWatchInventory } from '../../../../src/lib/external-events/github/github-watch-inventory.ts';
-import { SessionEventSubscriptionRepository } from '../../../../src/storage/repositories/session-event-subscription-repository.ts';
 import { neoTodoRepository } from '../../../../src/lib/neo/pack-contract.ts';
 import { neoTodoPolicies } from '../../../../src/lib/neo/packs/todo-policies.ts';
 
@@ -152,7 +151,7 @@ test('historical ask-only association stays readable without invented pack rows'
   expect(recorded('historical')).toBeNull();
 });
 
-test('watch inventory follows the pack fact', () => {
+test('watch inventory follows the pack fact', async () => {
   db.prepare(
     "INSERT INTO sessions (id,title,created_at,last_active_at,status,config,metadata) VALUES ('neo','Synthetic','now','now','active','{}','{}')"
   ).run();
@@ -160,8 +159,8 @@ test('watch inventory follows the pack fact', () => {
     JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [] } }),
     'stored'
   );
-  const inventory = new GitHubWatchInventory(db, new SessionEventSubscriptionRepository(db));
-  expect(inventory.list()).toEqual([{ owner: 'synthetic', repo: 'canonical' }]);
+  const inventory = new GitHubWatchInventory(db);
+  expect(await inventory.list()).toEqual([{ owner: 'synthetic', repo: 'canonical' }]);
 });
 
 test('a fresh schema can precede migrations without reading a missing source table', () => {

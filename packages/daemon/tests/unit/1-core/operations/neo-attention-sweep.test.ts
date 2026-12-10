@@ -432,7 +432,7 @@ describe('the Neo attention sweep', () => {
     expect(
       wakes().every((text) =>
         text.includes(
-          'Todo "Write the plan" (todo-plan): it has no follow-up todo, add the follow-up with neo.todo.add'
+          '- Todo "Write the plan" (todo-plan): it has no follow-up todo, add the follow-up with neo.todo.add'
         )
       )
     ).toBe(true);

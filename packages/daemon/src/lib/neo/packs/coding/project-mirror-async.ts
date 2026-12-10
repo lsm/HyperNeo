@@ -11,7 +11,31 @@ import type { PlaceGroup } from '../../../drivers/types.ts';
 import { runLagPhase } from '../../../event-loop-activity.ts';
 import { mirrorNeoWorkspaceProjects } from './project-mirror.ts';
 
-const pending = new Map<string, Promise<boolean>>();
+const IDLE_MS = 60_000;
+const pending = new Map<string, { run: Promise<boolean>; stop: AbortController }>();
+type MirrorThread = {
+  worker: Worker & { ref?(): void; unref?(): void };
+  idle?: ReturnType<typeof setTimeout>;
+  abort?: (error: Error) => void;
+};
+const running = new Map<string, MirrorThread>();
+
+function endThread(path: string): void {
+  const active = running.get(path);
+  if (!active) return;
+  running.delete(path);
+  clearTimeout(active.idle);
+  active.worker.terminate();
+  active.abort?.(new Error('Project mirror stopped'));
+}
+
+export function stopProjectMirror(dbPath: string): void {
+  const path = resolve(dbPath);
+  pending.get(path)?.stop.abort(new Error('Project mirror stopped'));
+  pending.delete(path);
+  endThread(path);
+}
+
 const createWorker = () =>
   new Worker(
     runtimeWorkerUrl(
@@ -32,24 +56,40 @@ export function mirrorNeoWorkspaceProjectsAsync(
       mirrorNeoWorkspaceProjects(db.getDatabase(), ownedNeoProjectGroups(db.getDatabase(), groups))
     );
   const path = resolve(db.getDbPath());
-  const run = (pending.get(path) ?? Promise.resolve())
+  const queued = pending.get(path);
+  const stop = queued?.stop ?? new AbortController();
+  const run = (queued?.run ?? Promise.resolve())
     .catch(() => {})
     .then(
       () =>
         new Promise<boolean>((done, fail) => {
-          let worker: Worker | undefined;
+          if (stop.signal.aborted) return fail(stop.signal.reason);
           let timer: ReturnType<typeof setTimeout> | undefined;
           let settled = false;
           const finish = (changed: boolean, error?: Error) => {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
-            worker?.terminate();
+            const active = running.get(path);
+            if (error) endThread(path);
+            else if (active) {
+              active.abort = undefined;
+              active.idle = setTimeout(() => endThread(path), IDLE_MS);
+              active.idle.unref?.();
+              active.worker.unref?.();
+            }
             if (error) fail(error);
             else done(changed);
           };
           try {
-            worker = runLagPhase('neo:project_mirror:worker_start', spawn);
+            const active: MirrorThread = running.get(path) ?? {
+              worker: runLagPhase('neo:project_mirror:worker_start', spawn),
+            };
+            running.set(path, active);
+            clearTimeout(active.idle);
+            active.abort = (error) => finish(false, error);
+            const { worker } = active;
+            worker.ref?.();
             worker.onmessage = (
               event: MessageEvent<{ changed: boolean } | { error: string } | SQLiteWorkerLog>
             ) => {
@@ -60,7 +100,10 @@ export function mirrorNeoWorkspaceProjectsAsync(
               if ('error' in event.data) finish(false, new Error(event.data.error));
               else finish(event.data.changed);
             };
-            worker.onerror = (event) => finish(false, new Error(event.message));
+            worker.onerror = (event) => {
+              finish(false, new Error(event.message));
+              if (running.get(path) === active) endThread(path);
+            };
             timer = setTimeout(
               () => finish(false, new Error('Project mirror worker timed out')),
               30_000
@@ -76,9 +119,9 @@ export function mirrorNeoWorkspaceProjectsAsync(
           }
         })
     );
-  pending.set(path, run);
+  pending.set(path, { run, stop });
   const clear = () => {
-    if (pending.get(path) === run) pending.delete(path);
+    if (pending.get(path)?.run === run) pending.delete(path);
   };
   void run.then(clear, clear);
   return run;

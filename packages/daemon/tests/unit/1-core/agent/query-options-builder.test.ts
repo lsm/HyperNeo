@@ -3015,6 +3015,8 @@ describe('QueryOptionsBuilder', () => {
           )
           .run(parent, 'neo');
         mockSession.id = `neo:clone:${generateUUID()}`;
+        mockSession.config.mcpServers = { 'web-search': { command: 'web-search' } };
+        mockSession.config.plugins = [{ type: 'local', path: '/skills/one' }];
         const clone = { ...mockSession, status: 'active' as const, parentSessionId: parent };
         const build = (status: 'active' | 'ended') =>
           new QueryOptionsBuilder({
@@ -3028,6 +3030,12 @@ describe('QueryOptionsBuilder', () => {
         expect(live.disallowedTools).toEqual(neoSecretReadRules());
         expect(live.allowedTools).toContain('mcp__hyperneo-operations__neo_todo');
         expect(live.allowedTools).not.toContain('mcp__hyperneo-operations__neo_publish');
+        expect(live.tools).toEqual(['Read', 'Grep', 'Glob']);
+        expect(
+          live.allowedTools?.filter((tool) => !tool.startsWith('mcp__hyperneo-operations__'))
+        ).toEqual(['Read', 'Grep', 'Glob']);
+        expect(live.mcpServers).toBeUndefined();
+        expect(live.plugins).toBeUndefined();
         expect(live.env?.TMPDIR).toBe(
           join(tmpdir(), 'hyperneo-neo', clone.id.replaceAll(':', '-'))
         );
