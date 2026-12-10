@@ -40,6 +40,10 @@ import { resolveNewSessionModel } from '../../session/new-session-model.ts';
 import { sdkPendingRemoval } from '../../../storage/repositories/sdk-message-transactions.ts';
 import { copilotOwnsSession } from '../../drivers/copilot-find.ts';
 import { createDriverHealthRuntime } from '../../drivers/driver-health-runtime.ts';
+import {
+  claudeLoginUsageSource,
+  createClaudeLoginUsage,
+} from '../../drivers/claude-login-usage.ts';
 import type { DriverLimitRecorder } from '../../drivers/driver-limit.ts';
 import { gateLimitedDriver } from '../../drivers/driver-limit-gate.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
@@ -1032,6 +1036,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const deps = {
     adapters: currentAdapters,
     health: health.read,
+    usage: createClaudeLoginUsage(claudeLoginUsageSource(CLAUDE_DESKTOP_SESSIONS)),
     remote: remoteDaemons,
     daemonName: machine,
     syncSessions,
