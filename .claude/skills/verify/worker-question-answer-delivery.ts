@@ -147,6 +147,7 @@ try {
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, button.answerDelivery[0].receipt) === 'consumed', 'the worker SDK must consume the button answer');
   const buttonNote = workerAnswers(question.text)[0]?.content;
   assert(buttonNote?.includes('The human pressed Staging on the card'), `worker button note: ${buttonNote}`);
+  assert(buttonNote.split('\n').includes(`Question ${question.id}. Verify with: hyperneo question ${question.id}`));
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
   const chatQuestion = await report('Choose a preview');
@@ -168,6 +169,7 @@ try {
   await until(() => app.db.getSDKMessageRepo().getUserSendStatus(ref.id, chat.answerDelivery[0].receipt) === 'consumed', 'the worker SDK must consume the chat answer');
   const chatNote = workerAnswers(chatQuestion.text)[0]?.content;
   assert(chatNote?.includes('The human replied in chat') && chatNote.includes('Use preview build 42.'), `worker chat note: ${chatNote}`);
+  assert(chatNote.split('\n').includes(`Question ${chatQuestion.id}. Verify with: hyperneo question ${chatQuestion.id}`));
   await Bun.sleep(1000);
   await app.jobProcessor.stop();
   const restartQuestion = await report('Confirm the next destination');
