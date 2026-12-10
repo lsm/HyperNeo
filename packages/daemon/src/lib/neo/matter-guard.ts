@@ -77,10 +77,16 @@ export function createNeoMatterGuard(holds: Holds, find: MatterLookups): Operati
 export function helperHolder(
   holds: Pick<Holds, 'holder'>,
   matterId: string,
-  caller: OperationCaller
-): { heldBy?: string } {
+  caller: OperationCaller,
+  said: () => string[] = () => []
+): { heldBy?: string; helperSaid?: string[] } {
+  if (isNeoHelper(caller)) return {};
   const hold = holds.holder(matterId);
-  return hold?.by === 'helper' && !isNeoHelper(caller)
-    ? { heldBy: `The helper has had this since ${new Date(hold.since).toISOString()}.` }
-    : {};
+  const helperSaid = said();
+  return {
+    ...(hold?.by === 'helper' && {
+      heldBy: `The helper has had this since ${new Date(hold.since).toISOString()}.`,
+    }),
+    ...(helperSaid.length && { helperSaid }),
+  };
 }

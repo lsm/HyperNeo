@@ -13,7 +13,7 @@ import { sdkDeliveryTeardown } from '../../../packages/daemon/src/storage/reposi
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { finishNeoClones, neoClones } from './finish-neo-clones.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
-import { neoReadTools } from '../../../packages/daemon/src/lib/neo/session-config.ts';
+import { neoHelperTools, neoReadTools } from '../../../packages/daemon/src/lib/neo/session-config.ts';
 import { neoCloneParent } from '../../../packages/daemon/src/lib/neo/session-policy.ts';
 
 const run = resolve(process.argv[2]);
@@ -200,9 +200,9 @@ try {
     assert(brief[0]!.includes(`(${todo})`), 'the brief carries the stuck item');
     assert.match(brief[0]!, /told 1 time before this round/);
     assert.equal(ranAs.get(clone.id), root, 'the clone runs as Neo');
-    const tools = neoReadTools(true).allowedTools;
+    const tools = neoHelperTools().allowedTools;
     assert(!tools.some((tool: string) => tool.endsWith('__neo_publish')), 'no chat publish tool');
-    assert(tools.some((tool: string) => tool.endsWith('__neo_question')), 'cards stay available');
+    assert(!tools.some((tool: string) => tool.endsWith('__neo_question')), 'no cards');
     (evidence.checks as unknown[]).push({ name: `clone for ${todo}`, clone, brief: brief[0] });
     await waitUntil(() => app!.db.getSession(clone.id)?.status === 'archived', 'a finished clone is archived');
     return clone.id;
@@ -228,9 +228,8 @@ try {
   for (const id of ['covered-step', 'plan-step'])
     assert(!first.lists[0]!.includes(`(${id})`), `${id} is not Neo's`);
   const second = await sweep('two sweeps an hour later', 1);
-  assert.equal(second.lists.length, 1, 'the unchanged list returns after 30 minutes');
+  assert.equal(second.lists.length, 0, 'the second reminder goes to a helper without waking Neo');
   assert.equal(second.wakes.length, 0);
-  assert(second.lists[0]!.includes('A clone is handling this: Todo "failed-step"'), 'Neo sees the handoff on its second reminder');
   assert.equal(clones().length, 1, 'one clone for the second reminder');
   await handedToClone('failed-step');
   todos.updateTodo(todos.getTodo('failed-step')!, { state: 'done', finishedAt: clock }, clock);
@@ -269,7 +268,7 @@ try {
     const told = await sweep(name, hours);
     assert.equal(told.lists.length, 1);
     assert.equal(told.wakes.length, 0);
-    const list = told.lists[0]!.replaceAll('- A clone is handling this: ', '- ');
+    const list = told.lists[0]!;
     const line = list.split('\n').find((line) => line.startsWith(entry('active-plan')));
     assert.equal(line?.split(/ \((?:told|since) /)[0], `${entry('active-plan')}${reason}`);
     assert(list.includes(`${entry('design-only')}it is ready and the daemon cannot start it (`));
@@ -383,7 +382,7 @@ try {
     WHERE queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') = 'neo.turn_list'
       AND (json_extract(payload, '$.neoAttention.handed') IS NULL OR status = 'pending')
   `).get() as { count: number };
-  assert.equal(heldTurnLists.count, 0, 'only steps handed to a clone are stored, and they close when it ends');
+  assert.equal(heldTurnLists.count, 0, 'only steps handed to a helper are stored, and they close when it reports them');
   const afterPage = db.prepare(
     "SELECT id FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step' AND id LIKE 'crowded-%' ORDER BY id"
   ).all() as { id: string }[];
@@ -435,7 +434,7 @@ try {
   await service.sweepPacks();
   const repeated = mailbox().slice(beforeRepeat).flatMap((text) => text.split('\n'))
     .find((line) => line.includes(`(${corrected}):`));
-  assert.match(repeated ?? '', /A clone is handling this/, 'the earlier episode reaches its second reminder');
+  assert.equal(repeated, undefined, 'the earlier episode reaches its second reminder, at a helper');
   await handedToClone(corrected);
   (evidence.checks as unknown[]).push({ name: 'earlier scanned episode', correctedRounds, repeated });
 
@@ -472,8 +471,7 @@ try {
   await service.refreshDriverWork();
   assert(mailbox().slice(beforeRefresh).every((text) => !text.includes('of 3; the todo stays visible')));
   const lastStall = await stallLines(stallSince + 4 * HOUR);
-  assert.equal(lastStall.length, 1);
-  assert.match(lastStall[0]!, /A clone is handling this: Todo "stalled-scan" \(stalled-scan\) is still stalled/);
+  assert.deepEqual(lastStall, [], 'the repeat goes to a helper without waking Neo');
   await handedToClone(stalled);
   assert.deepEqual(await stallLines(stallSince + 8 * HOUR), []);
   clock += HOUR;

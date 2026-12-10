@@ -234,7 +234,7 @@ describe('planNeoRound', () => {
       ...changes,
     });
 
-  test('a stuck item on its second reminder goes to a clone, and Neo only gets a record line', () => {
+  test('a stuck item on its second reminder goes to a helper, and Neo is not woken for it', () => {
     const stalled = stuck('Release', 'launch');
     const first = planNeoRound([], [stalled], [], idle, since, nobody);
     expect(first.clone).toBeUndefined();
@@ -246,8 +246,7 @@ describe('planNeoRound', () => {
     expect(second.clone?.text).toMatch(/## P3[\s\S]*still stalled \(told 1 time before/);
     expect(second.clone?.matters).toEqual(['launch']);
     expect(second.matters).toEqual([]);
-    expect(second.message?.text).toMatch(/## P4[\s\S]*A clone is handling this: Todo "Release"/);
-    expect(second.message?.text).not.toContain('## P3');
+    expect(second.message).toBeNull();
     expect(second.told).toEqual([]);
     expect(second.clone?.told).toEqual([told(stalled, 2, due)]);
 
@@ -256,7 +255,7 @@ describe('planNeoRound', () => {
 
     const other = stuck('Other', 'docs');
     const otherSecond = planNeoRound([], [other], [told(other, 1)], idle, due, nobody);
-    expect(otherSecond.message?.uuid).not.toBe(second.message?.uuid);
+    expect(otherSecond.clone?.uuid).not.toBe(second.clone?.uuid);
   });
 
   test('a handed held note stays pending for the clone, and new second reminders wait', () => {
@@ -306,7 +305,17 @@ describe('planNeoRound', () => {
     expect(again.clone?.consume.map(({ id }) => id)).toEqual(['row']);
     expect(again.clone?.store).toEqual([]);
     expect(again.clone?.text).toContain('a helper had this');
-    expect(again.message?.text).not.toContain('a helper had this');
+    expect(again.message).toBeNull();
+  });
+
+  test('an item that came back unfinished from two helpers goes to Neo', () => {
+    const stalled = stuck('Release', 'launch');
+    const row = held('row', 3, { ...stalled, repeats: true, handed: 2 });
+    const due = since + 4 * HOUR;
+    const plan = planNeoRound([row], [stalled], [told(stalled, 1)], idle, due, nobody);
+    expect(plan.clone).toBeUndefined();
+    expect(plan.message?.text).toMatch(/## P3[\s\S]*still stalled[\s\S]*a helper had this/);
+    expect(plan.consume.map(({ id }) => id)).toEqual(['row']);
   });
 
   test('a row that waits does not hide a later episode of the same item', () => {

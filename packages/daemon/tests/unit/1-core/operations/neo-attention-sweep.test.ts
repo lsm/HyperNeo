@@ -39,7 +39,7 @@ describe('the Neo attention sweep', () => {
   let sessions: NeoTodoSessionRepository;
   let packs: NeoPack[];
   let limits: { running: number; perGroup: number };
-  let sweep: (now: number) => Promise<void>;
+  let sweep: ReturnType<typeof createNeoStepSweep>;
 
   const wakes = () =>
     (
@@ -309,7 +309,7 @@ describe('the Neo attention sweep', () => {
     expect([wakes(), digests()]).toEqual([[], []]);
   });
 
-  test('a check-only todo with no instruction is on Neo’s list at once, then every 30 minutes', async () => {
+  test('a check-only todo with no instruction is on Neo’s list at once, its second reminder goes to the helper, then Neo’s every 30 minutes', async () => {
     add('todo-1', {
       instruction: null,
       check: { pack: 'coding', kind: 'pr_merged', params: { urls: ['https://x/pull/1'] } },
@@ -320,7 +320,8 @@ describe('the Neo attention sweep', () => {
       await sweep(T0 + minutes * 60_000);
       if (wakes().length > before) sent.push(minutes / 60);
     }
-    expect(sent).toEqual([0, 0.5, 1, 1.5, 2]);
+    expect(sent).toEqual([0, 1, 1.5, 2]);
+    expect(sweep.helped).toEqual([expect.stringContaining('(todo-1): it has no instruction')]);
     expect(wakes()[0]).toEqual(
       expect.stringContaining('- Todo "Ship it" (todo-1): it has no instruction')
     );
@@ -345,7 +346,7 @@ describe('the Neo attention sweep', () => {
   });
 
   test.each([
-    ['still Neo’s after the card closes', 'failed', 'answer', [0, 1, 2, 3]],
+    ['still Neo’s after the card closes', 'failed', 'answer', [0, 1, 1, 2]],
     ['resumed by its worker', 'running', 'answer', [0, 0, 0, 0]],
     ['still covered by another open card', 'failed', 'covered', [0, 0, 0, 0]],
     ['under a card the human holds', 'failed', 'held', [0, 0, 0, 0]],

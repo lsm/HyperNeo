@@ -34,6 +34,7 @@ const Line = z
     effort: z.string().min(1).optional(),
   })
   .strict();
+const PlacedLine = Line.extend({ daemon: z.string().min(1).optional() });
 const LineFilter = z
   .object({ kinds: Names.optional(), repos: Repositories.optional(), projects: Names.optional() })
   .strict();
@@ -42,12 +43,14 @@ const Routes = z.array(
     .object({
       kind: z.string().min(1),
       repos: Repositories.optional(),
-      lines: z.array(Line.extend({ stopAtPercent: z.number().min(0).max(100).optional() })).min(1),
+      lines: z
+        .array(PlacedLine.extend({ stopAtPercent: z.number().min(0).max(100).optional() }))
+        .min(1),
     })
     .strict()
 );
 const LineRules = z.array(
-  z.object({ line: Line, only: LineFilter.optional(), never: LineFilter.optional() }).strict()
+  z.object({ line: PlacedLine, only: LineFilter.optional(), never: LineFilter.optional() }).strict()
 );
 const HoldRules = z.array(
   z

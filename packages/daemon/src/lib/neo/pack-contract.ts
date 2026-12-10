@@ -161,6 +161,7 @@ export interface NeoPackPreferenceDeclaration {
   askWhen?: { key: string; equals: unknown };
 }
 
+export const THIS_MACHINE = 'local';
 export type NeoLine = {
   provider: string;
   model: string;

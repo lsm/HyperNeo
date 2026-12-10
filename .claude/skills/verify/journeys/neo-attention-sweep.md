@@ -49,11 +49,12 @@ An empty sweep prunes inactive step history after 48 hours and retains live
 held steps and records for other kinds.
 
 A stalled todo appears once in P3 on the first sweep. Its second reminder, at
-four hours, goes to a fresh clone of Neo: Neo's round shows it under P4 as "A
-clone is handling this", and a `neo:clone:` child session of Neo gets one brief
-with the item and one prior tell. The clone's config drops the chat publish
-tool and keeps the card tool. The helper ends each clone with a synthetic
-processing-then-idle signal, which unlocks its items and archives the clone. The same handoff happens
+four hours, goes to a fresh clone of Neo without waking Neo: a `neo:clone:`
+child session of Neo gets one brief with the item and one prior tell. The
+clone's config drops the chat publish and card tools. The proof helper reports
+each item the clone was given with `neo.helper.report`, then ends the clone with
+a synthetic processing-then-idle signal, which unlocks its items and archives
+the clone. The same handoff happens
 for the failed step's and the corrected step's second reminders. The stall then
 stays quiet for the rest of the episode. Refreshing
 the worker does not enqueue a standalone reminder. An open card covering a

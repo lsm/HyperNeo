@@ -506,7 +506,9 @@ export function createNeoMatterReadOperations(
     .endAsync('outcome') as (
     input: z.infer<typeof matterInput>,
     caller: OperationCaller
-  ) => Promise<{ ok: true; entry: NeoAskEntry; heldBy?: string } | Rejection>;
+  ) => Promise<
+    { ok: true; entry: NeoAskEntry; heldBy?: string; helperSaid?: string[] } | Rejection
+  >;
   return [
     defineOperation({
       name: 'neo.matter.read',
@@ -518,6 +520,7 @@ export function createNeoMatterReadOperations(
           z.object({
             ok: z.literal(true),
             heldBy: z.string().optional(),
+            helperSaid: z.array(z.string()).optional(),
             entry: NeoMatterEntrySchema.extend({
               todos: z.array(z.union([NeoTodoEntrySchema, TodoLine])),
             }),
@@ -530,7 +533,10 @@ export function createNeoMatterReadOperations(
   ] as const;
 }
 
-type ReadHolder = (matterId: string, caller: OperationCaller) => { heldBy?: string };
+type ReadHolder = (
+  matterId: string,
+  caller: OperationCaller
+) => { heldBy?: string; helperSaid?: string[] };
 
 const TodoLine = NeoTodoSchema.pick({ id: true, title: true, state: true });
 
@@ -594,6 +600,7 @@ export function createNeoTodoReadOperation(
       z.object({
         ok: z.literal(true),
         heldBy: z.string().optional(),
+        helperSaid: z.array(z.string()).optional(),
         todo: NeoTodoSchema,
         startConfiguration: TodoStartConfiguration.nullable(),
       }),

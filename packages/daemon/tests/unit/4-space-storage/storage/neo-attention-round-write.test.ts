@@ -241,11 +241,8 @@ describe('neo.attention.commitRound', () => {
         expect.objectContaining({ ...item, level: 3, repeats: true, handed: 1, heldAt: 15 }),
       ]);
       const [{ id, version }] = rows();
-      expect(outcome).toEqual({
-        kind: 'enqueued',
-        id: mailbox()[0]?.payload.id,
-        handed: [{ id, version }],
-      });
+      expect(outcome).toEqual({ kind: 'consumed', handed: [{ id, version }] });
+      expect(mailbox()).toEqual([]);
 
       const second = plan([]);
       expect(second.clone?.text).toContain('a helper had this and stopped before reporting');

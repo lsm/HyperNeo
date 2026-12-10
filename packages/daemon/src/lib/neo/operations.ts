@@ -101,7 +101,7 @@ import {
   projectNeoMatterEntries,
   summarizeNeoMatterEntry,
 } from './matter-entries.ts';
-import { createNeoHelperReportOperation } from './helper-report-operation.ts';
+import { createNeoHelperReportOperation, helperSentences } from './helper-report-operation.ts';
 import { helperHolder } from './matter-guard.ts';
 import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
@@ -636,7 +636,15 @@ export function createNeoOperations(
   stagedImages?: StagedImages,
   stagedDirectory?: string
 ) {
-  const mutationGateway = gatewayFor(service.db.getDatabase());
+  const database = service.db.getDatabase();
+  const mutationGateway = gatewayFor(database);
+  const helperRead = (matterId: string, caller: OperationCaller) =>
+    helperHolder(service.matterHolds, matterId, caller, () => {
+      const neoId = service.defaultSessionId();
+      return neoId
+        ? helperSentences(database, neoId, matterId, (id) => service.todos.getTodo(id)?.askId)
+        : [];
+    });
   const messageStatuses: NeoMessageStatusPresenter = (items) =>
     readNeoMessageStatuses((refs) => service.db.getNeoMessageStatusFactsAsync(refs), items);
   const snapshots = new Map<string, ReturnType<typeof buildSnapshot>>();
@@ -1125,7 +1133,7 @@ export function createNeoOperations(
       () => service.installedPacks(),
       (caller) => admitNeoCaller(service, caller, 'neo.matter.read'),
       (todos) => service.todoWorkers(todos),
-      (matterId, caller) => helperHolder(service.matterHolds, matterId, caller)
+      helperRead
     ),
     createNeoHelperReportOperation({
       admit: (caller) => admitNeoCaller(service, caller, 'neo.helper.report'),
@@ -1140,7 +1148,7 @@ export function createNeoOperations(
       service.todoSessions,
       (caller) => admitNeoCaller(service, caller, 'neo.todo.read'),
       (todos) => service.todoWorkers(todos),
-      (matterId, caller) => helperHolder(service.matterHolds, matterId, caller)
+      helperRead
     ),
     ...createNeoDoneTodosOperations(
       service.todos,

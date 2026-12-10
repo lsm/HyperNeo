@@ -60,7 +60,7 @@ type RoundPlan = {
     workerReports?: string[];
     legacyNotes?: true;
   } | null;
-  clone?: NeoCloneBatch & { store: HandedScan[] };
+  clone?: NeoCloneBatch & { uuid: string; store: HandedScan[] };
 };
 
 const BUSY_GRACE = 30 * 60_000;
@@ -235,25 +235,17 @@ function planRound(
   const forClone = (line: RoundLine) =>
     line.level === 3 &&
     line.timesBefore === 1 &&
+    (line.handed ?? 0) < 2 &&
     !line.neoOnly &&
     (line.subject.type === 'todo' || line.subject.type === 'step') &&
     !!line.matterId &&
     !!clone?.free(line.matterId);
   const toNeo = new Set(mattersOf(candidates.filter((line) => !forClone(line))));
   const second = (line: RoundLine) => forClone(line) && !toNeo.has(line.matterId!);
-  const noted = new Map<RoundLine, RoundLine>();
-  const lines = candidates.flatMap((line) => {
-    if (!second(line)) return [line];
-    if (clone?.running) return [];
-    const note = { ...line, level: 4 as const, text: `A clone is handling this: ${line.text}` };
-    noted.set(note, line);
-    return [note];
-  });
-  const rendered = renderNeoRound(lines);
-  const { text, content } = rendered;
-  const shown = new Set([...rendered.shown].map((line) => noted.get(line) ?? line));
-  const handed = [...rendered.shown].flatMap((line) => noted.get(line) ?? []);
-  const delivered = heldLines.filter(({ line }) => shown.has(line));
+  const { text, content, shown } = renderNeoRound(candidates.filter((line) => !second(line)));
+  const helperRound = renderNeoRound(clone?.running ? [] : candidates.filter(second));
+  const handed = [...helperRound.shown];
+  const delivered = heldLines.filter(({ line }) => shown.has(line) || handed.includes(line));
   const consumed = new Set([...dropped, ...delivered.map(({ row }) => row)]);
   const toClone = new Set(
     delivered.filter(({ line }) => handed.includes(line)).map(({ row }) => row)
@@ -277,11 +269,11 @@ function planRound(
   const withNeo = (item: { line: RoundLine }) => !handed.includes(item.line);
   const counted = [
     ...delivered.filter(({ row }) => row.repeats),
-    ...due.filter(({ line }) => shown.has(line)),
+    ...due.filter(({ line }) => shown.has(line) || handed.includes(line)),
   ];
   const bumps = tell(counted.filter(withNeo));
   const cloneTold = tell(counted.filter((item) => !withNeo(item)));
-  if (!shown.size) return { consume, told: [], message: null };
+  if (!shown.size && !handed.length) return { consume, told: [], message: null };
   const uuid = neoDerivedId(
     JSON.stringify([
       'neo-attention-round',
@@ -296,7 +288,8 @@ function planRound(
     matters: mattersOf([...shown].filter((line) => !handed.includes(line))),
     ...(handed.length && {
       clone: {
-        text: renderNeoRound(handed).text,
+        uuid,
+        text: helperRound.text,
         matters: mattersOf(handed),
         told: cloneTold,
         consume: cloneConsume,
@@ -311,13 +304,15 @@ function planRound(
           })),
       },
     }),
-    message: {
-      uuid,
-      text,
-      ...(content.length && { content }),
-      ...(workerReports.length && { workerReports }),
-      ...(delivered.some(({ row }) => row.preserveText) && { legacyNotes: true as const }),
-    },
+    message: shown.size
+      ? {
+          uuid,
+          text,
+          ...(content.length && { content }),
+          ...(workerReports.length && { workerReports }),
+          ...(delivered.some(({ row }) => row.preserveText) && { legacyNotes: true as const }),
+        }
+      : null,
   };
 }
 

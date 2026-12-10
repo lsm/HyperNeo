@@ -113,7 +113,7 @@ else
     "5 hours unknown, 7 days 73%; Codex reports no 5-hour window for this plan."
   expect "attached daemon, 7-day window listed first" "$THERE" "5 hours 42%, 7 days 17%"
   expect "figures in the ranking" \
-    "$(matching "$RANKED" 'here: .*7 days 73% used|b: 5 hours 42% used, 7 days 17% used')" 2
+    "$(matching "$RANKED" 'here: .*7 days 73% used|b: .*5 hours 42% used, 7 days 17% used')" 2
 fi
 expect "rate-limit reads on each Codex" "$(calls a rateLimits) $(calls b rateLimits)" "1 1"
 expect "threads or turns started" "$(calls a '/start')$(calls b '/start')" "00"

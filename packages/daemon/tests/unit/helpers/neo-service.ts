@@ -1,4 +1,5 @@
-import { neoAttentionRecordClone } from '../../../src/storage/repositories/neo-attention-round-write.ts';
+import { neoAttentionRecordHelperReport } from '../../../src/storage/repositories/neo-attention-round-write.ts';
+import { JobQueueRepository } from '../../../src/storage/repositories/job-queue-repository.ts';
 import { createNeoAttentionRound } from '../../../src/lib/neo/attention/round.ts';
 import { createNeoAttentionSweep } from '../../../src/lib/neo/attention/sweep.ts';
 import { type NeoTurnChat, neoTurnEffects } from '../../../src/lib/neo/attention/turn-beat.ts';
@@ -35,6 +36,7 @@ export function createNeoStepSweep(
   chat: NeoTurnChat = { posted: () => false, post: async () => true }
 ) {
   let now = 0;
+  const helped: string[] = [];
   const gateway = gatewayFor(db);
   const run = gateway.run.bind(gateway);
   const round = createNeoAttentionRound({
@@ -52,7 +54,24 @@ export function createNeoStepSweep(
     clone: {
       state: () => ({ running: false, held: new Set(), free: () => true }),
       start: async (batch) => {
-        await run(neoAttentionRecordClone, { ...batch, now });
+        helped.push(batch.text);
+        const jobs = new JobQueueRepository(db);
+        const todoIds = new Set(
+          batch.consume.flatMap(({ version }) => {
+            const attention = jobs.getJob(version.jobId)?.payload.neoAttention;
+            return attention ? [(attention as { subject: { id: string } }).subject.id] : [];
+          })
+        );
+        for (const todoId of todoIds)
+          await run(neoAttentionRecordHelperReport, {
+            ...batch,
+            helperId: 'neo:clone:test',
+            neoId: sessionId,
+            todoId,
+            needsNeo: false,
+            text: `Helper: handled ${todoId}`,
+            now,
+          });
       },
     },
     failed: (error) => {
@@ -63,8 +82,11 @@ export function createNeoStepSweep(
     ...deps,
     round: (snapshot) => round.trigger('sweep', snapshot),
   });
-  return (at: number) => {
-    now = at;
-    return sweep(at);
-  };
+  return Object.assign(
+    (at: number) => {
+      now = at;
+      return sweep(at);
+    },
+    { helped }
+  );
 }

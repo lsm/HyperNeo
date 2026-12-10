@@ -37,7 +37,7 @@ describe('a pull request its todo waits on', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
-  let sweep: (now: number) => Promise<void>;
+  let sweep: ReturnType<typeof createNeoStepSweep>;
   let comments = 0;
 
   const rounds = () =>
@@ -173,7 +173,7 @@ describe('a pull request its todo waits on', () => {
   });
   afterEach(() => db.close());
 
-  test('reaches Neo as a stuck step after two hours of silence, and again while it lasts', async () => {
+  test('reaches Neo as a stuck step after two hours of silence, then the helper while it lasts', async () => {
     await at(T0 + 2 * HOUR - MINUTE);
     expect(rounds()).toEqual([]);
     await at(T0 + 2 * HOUR);
@@ -182,7 +182,8 @@ describe('a pull request its todo waits on', () => {
     expect(rounds()[0]).toContain(URL);
     expect(rounds()[0]).toContain('for 2 h');
     await at(T0 + 2 * HOUR + 31 * MINUTE);
-    expect(rounds()).toHaveLength(2);
+    expect(rounds()).toHaveLength(1);
+    expect(sweep.helped).toEqual([expect.stringContaining(URL)]);
   });
 
   test('reaches Neo half an hour after the bot reports a timeout, quoting the bot', async () => {
@@ -261,7 +262,7 @@ describe('a pull request its todo waits on', () => {
     expect(cards.map((card) => card.text)).toEqual([expect.stringContaining(URL)]);
   });
 
-  test('a conflict reaches Neo although the todo waits for that pull request to merge', async () => {
+  test('a conflict reaches Neo, then the helper, although the todo waits for that pull request to merge', async () => {
     waitsForMerge();
     ledger('dirty', T0);
     db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 3').run();
@@ -271,7 +272,8 @@ describe('a pull request its todo waits on', () => {
     expect(rounds()).toEqual([expect.stringContaining(URL)]);
     expect(rounds()[0]).toContain('in conflict with its base');
     await at(T0 + HOUR + 31 * MINUTE);
-    expect(rounds()).toHaveLength(2);
+    expect(rounds()).toHaveLength(1);
+    expect(sweep.helped).toEqual([expect.stringContaining('in conflict with its base')]);
   });
 
   test('a draft without a push for a day reaches Neo although the todo waits for its merge', async () => {

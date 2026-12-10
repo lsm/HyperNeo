@@ -78,17 +78,12 @@ describe('isOperationAdmitted', () => {
     const helper = 'neo:clone:one';
     const mutate = { safetyClass: 'mutate' } as const;
     expect(admitted('work.read', helper, { safetyClass: 'read' })).toBe(true);
+    for (const name of ['neo.todo.continue', 'neo.todo.wait', 'neo.todo.done', 'neo.helper.report'])
+      expect(admitted(name, helper, mutate)).toBe(true);
     for (const name of [
-      'neo.todo.continue',
-      'neo.todo.wait',
-      'neo.todo.done',
       'neo.todo.remove',
       'neo.question.ask',
       'neo.matter.outcome',
-    ])
-      expect(admitted(name, helper, mutate)).toBe(true);
-    for (const name of [
-      'neo.helper.report',
       'neo.todo.add',
       'neo.todo.edit',
       'neo.matter.settle',
