@@ -3,7 +3,7 @@
 Todo reads share one reader worker, so a slow one delays every request behind
 it. The helper fills its own database with more rows than a busy install (5,000
 requests, 20,000 todos), then times every read in `neo.todoReads` and
-`neo.todoSessionReads`. It needs no daemon and no network.
+`neo.todoSessionReads`, and the desktop lookup. It needs no daemon and no network.
 
 ```sh
 TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \

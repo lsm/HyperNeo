@@ -6,7 +6,7 @@ import { runCodingGh } from './ledger-quota.ts';
 import { codingApprovalUrl } from './pr-approved.ts';
 import { codingMergeGithubSchemas } from './merge-operation.ts';
 import { codingPrKey } from './pr-key.ts';
-import { CODING_MERGE_SIGNOFF } from './merge-signoff.ts';
+import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
 import type { CodingTodoPrRepository } from './todo-prs.ts';
 import { z } from 'zod';
 

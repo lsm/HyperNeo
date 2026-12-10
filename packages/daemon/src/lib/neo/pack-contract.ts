@@ -66,6 +66,8 @@ export type NeoPlanReadiness =
 
 export type NeoTodoCheckPeer = Pick<NeoTodo, 'id' | 'state' | 'check' | 'title'>;
 
+export type NeoPackStuck = { since: number; detail: string };
+
 export interface NeoTodoPack {
   wait?: {
     accepts(condition: NeoTodoCheck, todoId: string): boolean;
@@ -88,6 +90,7 @@ export interface NeoTodoPack {
   openPr?(todoId: string): Promise<string | null>;
   waiting?(todos: readonly NeoTodo[]): Promise<ReadonlySet<string>>;
   parked?(todos: readonly NeoTodo[]): Promise<ReadonlySet<string>>;
+  stuck?(todos: readonly NeoTodo[], now: number): Promise<ReadonlyMap<string, NeoPackStuck>>;
   doneWhen?(check: NeoTodoCheck): string | null;
   addUrls?(todo: NeoTodo, urls: readonly string[]): NeoTodoCheck | null;
   refuse?(

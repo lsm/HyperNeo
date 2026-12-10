@@ -1,3 +1,3 @@
-import { codingSystemCards } from './coding/home/github-card.ts';
+import { codingSystemCards } from './coding/system-cards.ts';
 
 export const neoSystemCardPacks = [{ systemCards: codingSystemCards }];

@@ -6,6 +6,10 @@ it, and the coding kinds now built differ from the table (see `packs/coding/atte
 The 2026-12 revision (next section) replaces per-event delivery with one message per round.
 Where the two disagree, the revision wins.
 
+Not described below: when the round raises a stuck item a second time, it hands it to a clone of
+Neo (`attention/clone.ts`) instead. [A helper for Neo](neo-helper.md) covers that clone and the
+proposed change to it.
+
 ## Revision: one pipeline, one message per round
 
 ### Why
