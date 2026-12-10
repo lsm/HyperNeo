@@ -17,7 +17,6 @@ import {
 } from './merge-signoff.ts';
 import { createCodingRetryMergeOperation } from './retry-merge-operation.ts';
 import { admitCodingDaemonMerge, createCodingDaemonMergeSweep } from './daemon-merge-sweep.ts';
-import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { CODING_ATTENTION_KINDS, type CodingAttend, scanCodingIdleOpenPrs } from './attention.ts';
 import { checkCodingPrApproved } from './pr-approved.ts';
@@ -213,16 +212,10 @@ export function createCodingPack(deps: {
     }
   >();
   const planReady = async (todo: NeoTodo): Promise<NeoPlanReadiness> => {
-    const urls = deps.todoPrs.planUrls(todo);
-    const url = urls.length === 1 ? codingPrKey(urls[0]) : null;
-    const pr = url && parsePrUrl(url);
-    if (todo.check?.kind !== 'pr_merged' || !url || !pr) return { reason: 'design_pr_missing' };
-    const merged = await deps.prLedger.readMergedHead(url);
+    const plan = todo.check?.kind === 'pr_merged' ? await deps.todoPrs.readPlanFacts(todo) : null;
+    if (!plan) return { reason: 'design_pr_missing' };
+    const { url, merged, row, health, policy } = plan;
     if (merged) return { ready: true, revision: merged, merged: true };
-    const repo = deps.prLedger.canonicalRepo(`${pr.owner}/${pr.repo}`);
-    const row = (await deps.prLedger.read('list')).find(
-      (entry) => entry.repo.toLowerCase() === repo.toLowerCase() && entry.number === +pr.number
-    );
     if (row?.state === 'merged') return { ready: true, revision: row.head, merged: true };
     if (row?.state === 'closed') return { reason: 'design_pr_closed', terminal: true };
     if (
@@ -230,9 +223,7 @@ export function createCodingPack(deps: {
       !['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state)
     )
       return { reason: row?.state ?? 'design_pr_unobserved' };
-    const { health } = await deps.prLedger.pollContextCurrent(repo);
     if (health && health.reason !== 'complete') return { reason: health.reason };
-    const policy = deps.prLedger.policy(repo);
     const key = JSON.stringify([row.head, row.state, row.updatedAt, row.stateSince, policy]);
     const now = Date.now();
     for (const [prUrl, entry] of planReads) if (entry.expiresAt <= now) planReads.delete(prUrl);

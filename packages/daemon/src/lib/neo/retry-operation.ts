@@ -5,6 +5,7 @@ import { isLocalUser } from '../operations/caller.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { retryNeoIntake } from './intake.ts';
 import type { NeoService } from './service.ts';
+import { neoFrontInputReads } from '../../storage/repositories/neo-front-input-worker.ts';
 
 const Input = z.object({ conversationId: z.uuid(), requestId: z.uuid() }).strict();
 type Input = z.infer<typeof Input>;
@@ -21,9 +22,12 @@ const retry = (superpipe({})('neo.message.retry') as PipelineAPI)
       const ask = await service.asks.read('find', input.conversationId, input.requestId);
       if (
         !ask ||
-        service.db
-          .getSDKMessageRepo()
-          .getUserSendStatus(ask.askOrigin.sessionId, input.requestId) !== 'failed'
+        (await service.db.gateway.call(
+          neoFrontInputReads,
+          'sendStatus',
+          ask.askOrigin.sessionId,
+          input.requestId
+        )) !== 'failed'
       )
         return { reason: { accepted: false as const, reason: 'not_failed' } };
       const session = service.db.getSession(ask.askOrigin.sessionId);

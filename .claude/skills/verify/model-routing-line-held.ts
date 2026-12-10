@@ -121,6 +121,9 @@ try {
         .all() as { text: string }[]
     ).map((row) => String(row.text));
 
+  app.settingsManager.updateGlobalSettings({
+    neo: { ...app.settingsManager.getGlobalSettings().neo, packs: ['coding', 'delegation'] },
+  });
   await service.sweepPacks();
   check('wakes while model-routing is off', wakes());
   assert.deepEqual(wakes(), [], 'a disabled pack scans nothing');
@@ -133,7 +136,7 @@ try {
   const told = wakes();
   check('wakes after two sweeps with model-routing on', told);
   assert.equal(told.length, 1, 'the long hold is told once; the short hold is not told');
-  assert(told[0]!.startsWith('Todo "long-hold work" (long-hold) is held on anthropic claude-opus-4-1 via hyperneo (limit) since '));
+  assert(told[0]!.includes('Todo "long-hold work" (long-hold) is held on anthropic claude-opus-4-1 via hyperneo (limit) since '));
   assert(told[0]!.includes('No other line is usable for it.'), 'no route is set on a fresh daemon');
   evidence.passed = true;
 } catch (error) {

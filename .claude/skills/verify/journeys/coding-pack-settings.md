@@ -15,7 +15,7 @@ is unavailable. The browser always runs headlessly.
 
 It seeds pack-global `mergePolicy=review_bot` and `reviewBot`, plus an explicit
 empty `humanSignoff` for `acme/app`, through `pack.preferences.set`. It then opens
-Settings > Pack settings from the nav and checks the retained Coding section: pack global shows its saved
+Settings > Capabilities > Coding pack from the nav and checks the retained Coding section: pack global shows its saved
 values and leaves `humanSignoff` unanswered; `acme/app` shows the inherited merge
 policy and its own empty sign-off list; another repo stays unanswered; opening and
 switching scope leave `pack.preferences.list` unchanged; an unsaved sign-off draft is dropped when the repository changes; no Reset/delete control
@@ -24,6 +24,12 @@ is kept. Saving no sign-off paths at pack global stores `[]` (other repos then
 inherit it), and picking `CI passes` for `acme/app` reads back at repo scope while
 pack global stays `review_bot`. Each control fits at 1280 and 390 px. Evidence:
 `evidence/coding-pack-settings.json` and the desktop/mobile PNGs.
+
+The Pull request time limits part lists the six wait limits with their defaults. Saving
+90 minutes for CI on `acme/app` reads back at repo scope and leaves pack global unset;
+saving 72 hours for human review at pack global shows as inherited on `acme/app`. A number
+outside 1 to 720 names the range and cannot be saved. Evidence:
+`coding-wait-limits-<en|zh>-<light|dark>-<1280|390>.png`.
 
 The page writes through the local-human RPC door. Agent writes are refused by the
 `human_only` policy; [pack settings operations](pack-settings-operations-slice-2.md)

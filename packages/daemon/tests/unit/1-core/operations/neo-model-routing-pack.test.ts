@@ -185,6 +185,10 @@ describe('createModelRoutingPack', () => {
   beforeEach(() => {
     db = new Database(':memory:');
     runMigrations(db, () => {});
+    db.prepare(
+      `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+       VALUES ('model-routing', 'global', '', 'rules', ?, 'human', 1)`
+    ).run(JSON.stringify([{ line: { provider: 'unused', model: 'unused' } }]));
     createTables(db);
   });
   afterEach(() => db.close());

@@ -6,6 +6,7 @@ import { frontSession } from './front-session.ts';
 import { settleConvoInput } from './front-outcome.ts';
 import { frontSessionId } from './front-mode.ts';
 import type { NeoService } from './service.ts';
+import { neoFrontInputReads } from '../../storage/repositories/neo-front-input-worker.ts';
 import { neoIntakeMessage } from './intake.ts';
 import { readNeoReply } from './reply-facts.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
@@ -62,7 +63,7 @@ export function createNeoFrontHandler(service: NeoService) {
         if (!front?.enabled || !front.model) return handoff();
         try {
           const id = frontSessionId(conversationId);
-          if (service.db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(id, [messageId]).length)
+          if (await service.db.gateway.call(neoFrontInputReads, 'sendStatus', id, messageId))
             return await settleConvoInput(service, job, conversationId, id, messageId);
           const session = await frontSession(service, ask, front.model);
           if (service.db.getGlobalSettings().neo?.front?.enabled !== true) return handoff();

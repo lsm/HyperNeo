@@ -508,7 +508,12 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   return {
     ...MODEL_ROUTING_PACK_BRIEF,
     preferences,
-    rankLines: (kind, candidates, scope) => rank(kind, candidates, scope, false),
+    rankLines: (kind, candidates, scope) => {
+      const { routes, rules } = readPrefs(deps.database());
+      return routes.length || rules.length
+        ? rank(kind, candidates, scope, false)
+        : { ranked: candidates.map((line) => ({ line })), skipped: [], exhausted: false };
+    },
     operations: [
       defineOperation({
         name: 'neo.model.rank',

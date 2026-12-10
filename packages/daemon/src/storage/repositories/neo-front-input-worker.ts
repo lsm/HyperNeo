@@ -42,6 +42,10 @@ export class NeoFrontInputRepository {
     );
   }
 
+  sendStatus(sessionId: string, messageId: string) {
+    return new SDKMessageRepository(this.db).getUserSendStatus(sessionId, messageId);
+  }
+
   terminal(conversationId: string, sessionId: string, messageId: string) {
     const row = this.db
       .prepare(`WITH input AS (
@@ -366,5 +370,5 @@ export const neoFrontInputReads = defineRepositoryOp(
   'neo.front.outcomes',
   'read',
   NeoFrontInputRepository,
-  ['get', 'terminal', 'frontSaid', 'frontSaidThrough', 'currentInputs']
+  ['get', 'sendStatus', 'terminal', 'frontSaid', 'frontSaidThrough', 'currentInputs']
 );

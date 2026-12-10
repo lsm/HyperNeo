@@ -357,6 +357,31 @@ export class CodingTodoPrRepository {
     return [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)];
   }
 
+  planFacts(todo: NeoTodo) {
+    const urls = this.planUrls(todo);
+    const url = urls.length === 1 ? codingPrKey(urls[0]) : null;
+    const pr = url && parsePrUrl(url);
+    if (!url || !pr) return null;
+    const ledger = new CodingPrLedgerRepository(this.db);
+    const repo = ledger.canonicalRepo(`${pr.owner}/${pr.repo}`);
+    const { health, policy } = ledger.pollContext(repo);
+    return {
+      url,
+      merged: ledger.mergedHead(url),
+      row: ledger
+        .list()
+        .find(
+          (entry) => entry.repo.toLowerCase() === repo.toLowerCase() && entry.number === +pr.number
+        ),
+      health,
+      policy,
+    };
+  }
+
+  readPlanFacts(todo: NeoTodo) {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'planFacts', todo);
+  }
+
   planConsentNeeded(todo: NeoTodo): boolean {
     if (!todo.plan || todo.check?.pack !== 'coding' || todo.check.kind !== 'pr_merged')
       return false;
@@ -959,5 +984,15 @@ export const codingTodoPrReads = defineRepositoryOp(
   'coding.todoPrReads',
   'read',
   CodingTodoPrRepository,
-  ['waiting', 'parked', 'stuck', 'holder', 'linkedIssues', 'openLedger', 'openPr', 'prStatusLines']
+  [
+    'waiting',
+    'parked',
+    'stuck',
+    'holder',
+    'linkedIssues',
+    'openLedger',
+    'openPr',
+    'prStatusLines',
+    'planFacts',
+  ]
 );

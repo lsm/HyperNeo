@@ -1750,7 +1750,7 @@ const runWorkStatus = (superpipe({})('work.status') as PipelineAPI)
   .pipe(presentWorkIdentity, 'outcome', 'outcome')
   .endAsync('outcome') as (input: StatusInput, deps: WorkVerbDeps) => Promise<StatusResult>;
 
-const runWorkFolderStatus = (superpipe({})('work.folder.status') as PipelineAPI)
+export const runWorkFolderStatus = (superpipe({})('work.folder.status') as PipelineAPI)
   .input(['ref', 'deps'])
   .pipe(
     async (ref: WorkRef, deps: WorkVerbDeps): Promise<Result<WorkerFolder>> => {

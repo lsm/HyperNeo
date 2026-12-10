@@ -324,6 +324,8 @@ test('delivery, settlement, reply and retry leave message lookups to the databas
   const { id, job } = await accept();
   const find = vi.spyOn(service.asks, 'find');
   const images = vi.spyOn(service.asks, 'images');
+  const status = vi.spyOn(db.getSDKMessageRepo(), 'getUserSendStatus');
+  const delivered = vi.spyOn(db.getSDKMessageRepo(), 'getDeliveryMessageIdsByUuids');
   expect(await createNeoFrontHandler(service)(job)).toEqual({ delivered: false, pending: true });
   createFrontTools(service, conversationId);
   const reply = vi
@@ -361,6 +363,8 @@ test('delivery, settlement, reply and retry leave message lookups to the databas
   ).toMatchObject({ accepted: true });
   expect(find).not.toHaveBeenCalled();
   expect(images).not.toHaveBeenCalled();
+  expect(status).not.toHaveBeenCalled();
+  expect(delivered).not.toHaveBeenCalled();
 });
 
 test('a hand-off gives Neo the recorded human message once and restates nothing', async () => {
