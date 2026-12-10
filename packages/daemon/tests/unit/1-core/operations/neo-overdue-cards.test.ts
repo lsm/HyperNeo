@@ -141,6 +141,18 @@ describe('the one-day cards', () => {
       instruction: 'Move todo step now',
     },
     {
+      name: 'a step whose folder still holds files',
+      entry: { ...stuck, reason: 'worktree' as const },
+      cause: 'neo_turn_overdue',
+      text: '"Ship it" has not moved for a day; its worker\'s folder still holds unfinished files; let Neo take it up now',
+      textCodes: [
+        { code: 'question.overdueStep', params: { title: 'Ship it' } },
+        { code: 'question.stuck.worktree', params: {} },
+        neoLine,
+      ],
+      instruction: 'Move todo step now',
+    },
+    {
       name: 'a finished matter nobody closed',
       entry: finished,
       cause: 'neo_ask_turn_overdue',
