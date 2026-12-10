@@ -40,7 +40,7 @@ export async function resolveDesktopApps(
   return { value: apps };
 }
 
-export const desktopAppsLine = (apps: readonly NeoDesktopApp[]) =>
-  `🖥 ${withBrowserHelpers(apps)
+export const desktopAppNames = (apps: readonly NeoDesktopApp[]) =>
+  withBrowserHelpers(apps)
     .map((app) => app.name)
-    .join(', ')}. The worker and its model will see everything these apps show, on every page.`;
+    .join(', ');
