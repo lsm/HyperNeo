@@ -239,9 +239,9 @@ export type NeoQuestionDraft = Pick<
   | 'artifacts'
   | 'sourceSession'
 > &
-  Pick<NeoQuestion, 'cause'> & { todos?: readonly string[] };
+  Pick<NeoQuestion, 'cause'> & { todos?: readonly string[]; inputMessageId?: string };
 
-const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
+const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, input_message_id AS inputMessageId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
   answer_provenance_json AS answerProvenanceJson, answered_at AS answeredAt, retired_reason AS retiredReason, replaced_by AS replacedBy,
   subject_json AS subjectJson, retire_when_json AS retireWhenJson, confirm_json AS confirmJson, archive_json AS archiveJson, action_json AS actionJson, reply_to_json AS replyToJson, artifacts_json AS artifactsJson, source_session_json AS sourceSessionJson, document, cause, actions_applied_at AS actionsAppliedAt, held_at AS heldAt, hold_requests AS holdRequests, created_at AS createdAt FROM neo_questions`;
@@ -276,6 +276,7 @@ type QuestionRow = Omit<
 > & {
   askId: string | null;
   sessionId: string | null;
+  inputMessageId: string | null;
   kind: NeoQuestion['kind'] | 'start';
   holdRequests: string | null;
   answerProvenanceJson: string | null;
@@ -300,6 +301,7 @@ const parsed = <T>(json: string | null): T | null => (json ? (JSON.parse(json) a
 const toQuestion = ({
   askId,
   sessionId,
+  inputMessageId: _inputMessageId,
   answerProvenanceJson,
   retireWhenJson,
   subjectJson,
@@ -1584,9 +1586,11 @@ export class NeoMatterRepository {
     return retired;
   }
 
-  getQuestion(id: string): NeoQuestion | null {
+  getQuestion(id: string): (NeoQuestion & Pick<NeoQuestionDraft, 'inputMessageId'>) | null {
     const row = this.questionRow(id);
-    return row ? toQuestion(row) : null;
+    if (!row) return null;
+    const question = toQuestion(row);
+    return row.inputMessageId ? { ...question, inputMessageId: row.inputMessageId } : question;
   }
 
   reopenChatApproval(question: NeoQuestion, options: readonly string[], now: number): void {
@@ -1710,13 +1714,14 @@ export class NeoMatterRepository {
           ));
     this.db
       .prepare(
-        `INSERT INTO neo_questions (id, matter_id, session_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
-           todos, confirm_json, archive_json, action_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, subject_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO neo_questions (id, matter_id, session_id, input_message_id, text, kind, options, option_details_json, recommended, multiple, no_label, yes_label,
+           todos, confirm_json, archive_json, action_json, document, reply_to_json, todo_id, artifacts_json, source_session_json, retire_when_json, subject_json, cause, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
         askId ?? null,
         sessionId,
+        askId === undefined ? (draft.inputMessageId ?? null) : null,
         draft.text,
         draft.kind,
         draft.options ? JSON.stringify(draft.options) : null,

@@ -21,6 +21,7 @@ try {
   await page.goto(`http://127.0.0.1:${port}/neo`);
   const chat = page.locator('[aria-label="Public conversation"]');
   await chat.getByText('Check the draft before sending it.', { exact: true }).waitFor();
+  await chat.getByText('Re: Check the draft before sending it.', { exact: true }).waitFor();
   const card = chat.locator('[data-chat-question]').filter({ hasText: 'Which draft should we check?' });
   const choice = card.locator('[data-choice-option]', { hasText: 'Short draft' });
   await choice.waitFor();

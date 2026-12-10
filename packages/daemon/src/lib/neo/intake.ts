@@ -2,7 +2,7 @@ import type { UUID } from 'node:crypto';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { Session } from '@hyperneo/shared';
 import type { SDKMessage, SDKUserMessage } from '@hyperneo/shared/sdk';
-import type { NeoAsk, NeoQuestion, NeoReplyTo, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAsk, NeoReplyTo, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { neoReplyExcerpt } from '@hyperneo/shared/types/neo-ask';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
@@ -311,7 +311,7 @@ export function neoRetryLocalTime(stored: SDKMessage | undefined, fresh: string)
 export type NeoReply = {
   replyTo: NeoReplyTo;
   ask: NeoAsk | null;
-  question: NeoQuestion | null;
+  question: ReturnType<NeoMatterRepository['getQuestion']>;
   owner?: string | null;
   todo: NeoTodo | null;
 };

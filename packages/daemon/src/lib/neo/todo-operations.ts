@@ -35,7 +35,12 @@ import {
   NeoTodoTargetSchema,
   neoTargetIdentityRefusal,
 } from './driver-work.ts';
-import { type NeoInputReads, noNeoInputReads, resolveNeoInputMatter } from './input-matter.ts';
+import {
+  type NeoInputBinding,
+  type NeoInputReads,
+  noNeoInputReads,
+  resolveNeoInputMatter,
+} from './input-matter.ts';
 import {
   neoAcceptsTodoWait,
   neoTodoRepository,
@@ -993,7 +998,7 @@ export function createNeoTodoOperations(
       'binding'
     )
     .pipe(
-      (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>) =>
+      (binding: NeoInputBinding) =>
         'reason' in binding
           ? binding
           : requireNeoTodoAddAsk(todos.getMatter(binding.value.matterId)),

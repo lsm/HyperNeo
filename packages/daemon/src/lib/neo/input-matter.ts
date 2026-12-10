@@ -13,7 +13,9 @@ export type NeoInputReads = {
 
 export const noNeoInputReads: NeoInputReads = { input: () => null, publication: () => null };
 
-type Binding = { value: { matterId: string } } | { reason: { ok: false; reason: string } };
+export type NeoInputBinding<T = never> =
+  | { value: { matterId: string } | T }
+  | { reason: { ok: false; reason: string } };
 
 export const neoInputWords = (content: NeoConversationAsk['content']) =>
   typeof content === 'string'
@@ -43,8 +45,14 @@ type Request = {
   sessionId: string;
   statesSourcePlan?: boolean;
   sourcePlan?: string | null;
+  standaloneQuestion?: boolean;
 };
-type Plan = { use: string } | { bind: string } | { open: true } | { refuse: string };
+type Plan =
+  | { use: string }
+  | { bind: string }
+  | { open: true }
+  | { standalone: true }
+  | { refuse: string };
 const mismatch = (input: string | undefined, owner: string, target: string) =>
   `ask_mismatch: input ${input} belongs to ask ${owner}, not ${target}. Use the owning ask.`;
 const settled = 'ask_settled: this ask is no longer open. Omit askId to open a new card.';
@@ -52,6 +60,7 @@ const settled = 'ask_settled: this ask is no longer open. Omit askId to open a n
 export function planNeoInputMatter(
   facts: {
     standaloneCardReply?: boolean;
+    servedInput?: string | null;
     replyOwner: string | null;
     originMatter: NeoAsk | null;
     boundMatterId: string | null;
@@ -60,11 +69,16 @@ export function planNeoInputMatter(
   request: Request
 ): Plan {
   if (facts.standaloneCardReply)
-    return { refuse: 'card_reply: this message answered a card; it opens no work.' };
+    return {
+      refuse: `card_reply: this message answered a card; it opens no work.${facts.servedInput ? ` Use the input this card served: ${facts.servedInput}.` : ''}`,
+    };
   const owner = facts.replyOwner ?? facts.originMatter?.id ?? facts.boundMatterId;
   if (owner && request.matterId && request.matterId !== owner)
     return { refuse: mismatch(request.input, owner, request.matterId) };
-  if (!request.matterId) return owner ? { use: owner } : { open: true };
+  if (!request.matterId) {
+    if (owner) return { use: owner };
+    return request.standaloneQuestion ? { standalone: true } : { open: true };
+  }
   if (!facts.target || facts.target.sessionId !== request.sessionId)
     return { refuse: 'not_owned: this ask is unknown or belongs to another session.' };
   if (facts.target.status !== 'open') return { refuse: settled };
@@ -75,7 +89,7 @@ const SOURCE_PLAN_FIXED =
   'source_plan_fixed: this ask already states its source plan; leave sourcePlan out.';
 
 function neoInputSourcePlan(plan: Plan, request: Request): Plan {
-  if (!request.statesSourcePlan || 'refuse' in plan) return plan;
+  if (!request.statesSourcePlan || 'refuse' in plan || 'standalone' in plan) return plan;
   if (!('open' in plan))
     return request.sourcePlan === undefined ? plan : { refuse: SOURCE_PLAN_FIXED };
   return request.sourcePlan === undefined
@@ -91,20 +105,23 @@ const neoInputMatter = (superpipe({})('neo.input.matter') as PipelineAPI)
   .pipe(planNeoInputMatter, ['facts', 'request'], 'plan')
   .pipe(neoInputSourcePlan, ['plan', 'request'], 'plan')
   .pipe(
-    (plan: Plan, claim: (plan: Plan) => Promise<Binding>) => claim(plan),
+    (plan: Plan, claim: (plan: Plan) => Promise<NeoInputBinding<unknown>>) => claim(plan),
     ['plan', 'claim'],
     'binding'
   )
   .endAsync('binding');
 
-export async function resolveNeoInputMatter(
+export async function resolveNeoInputMatter<T = never>(
   store: Parameters<typeof readNeoReply>[1] &
     Pick<NeoMatterRepository, 'findMatter' | 'findInputMatter' | 'claimNeoInputMatter'>,
   reads: NeoInputReads,
   caller: OperationCaller,
-  request: Omit<Request, 'sessionId'> & { topic?: string },
+  request: Omit<Request, 'sessionId' | 'standaloneQuestion'> & {
+    topic?: string;
+    standaloneQuestion?: (human: NeoConversationAsk) => T;
+  },
   title: string
-): Promise<Binding> {
+): Promise<NeoInputBinding<T>> {
   if (!request.input)
     return request.matterId && request.statesSourcePlan && request.sourcePlan !== undefined
       ? { reason: { ok: false, reason: SOURCE_PLAN_FIXED } }
@@ -129,6 +146,7 @@ export async function resolveNeoInputMatter(
   const reply = human.replyTo?.kind === 'message' ? null : readNeoReply(human.replyTo, store);
   const facts = {
     standaloneCardReply: reply?.question?.sessionId !== undefined,
+    servedInput: reply?.question?.inputMessageId,
     replyOwner:
       human.replyTo?.kind === 'message'
         ? quotedMessageMatterId(store, reads, sessionId, human.replyTo)
@@ -137,9 +155,12 @@ export async function resolveNeoInputMatter(
     boundMatterId: await store.findInputMatter(sessionId, messageId),
     target: request.matterId ? store.getMatter(request.matterId) : null,
   };
-  return neoInputMatter(facts, { ...request, sessionId }, async (plan: Plan): Promise<Binding> => {
+  const { standaloneQuestion, ...binding } = request;
+  const decision = { ...binding, sessionId, standaloneQuestion: !!standaloneQuestion };
+  return neoInputMatter(facts, decision, async (plan: Plan) => {
     if ('refuse' in plan) return { reason: { ok: false, reason: plan.refuse } };
     if ('use' in plan) return { value: { matterId: plan.use } };
+    if ('standalone' in plan) return { value: standaloneQuestion!(human) };
     const winner = await store.claimNeoInputMatter({
       sessionId,
       messageId,
@@ -157,5 +178,5 @@ export async function resolveNeoInputMatter(
     if ('bind' in plan && winner !== plan.bind)
       return { reason: { ok: false, reason: mismatch(request.input, winner, plan.bind) } };
     return { value: { matterId: winner } };
-  }) as Promise<Binding>;
+  }) as Promise<NeoInputBinding<T>>;
 }
