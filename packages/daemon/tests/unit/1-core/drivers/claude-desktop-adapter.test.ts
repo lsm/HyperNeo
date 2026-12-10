@@ -635,6 +635,7 @@ describe('claude-desktop adapter against the app session records', () => {
       ref: { adapter: 'claude-desktop', id: 'local_a1' },
       title: 'lakehouse loader',
       place: { machine: 'laptop', folder: '/focus/dolmen', name: 'dolmen' },
+      execution: { machine: 'laptop', directory: '/focus/dolmen/.claude/worktrees/w1' },
       status: 'needs_you',
       lastActivityAt: 30,
       link: 'claude://claude.ai/epitaxy/local_a1',
