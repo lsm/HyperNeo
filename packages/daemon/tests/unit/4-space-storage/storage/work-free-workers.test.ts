@@ -396,6 +396,42 @@ describe('readFreeWorkers', () => {
       }
     });
 
+    test('a finished worker is shared while a live todo targets it, and named once a human picked it', () => {
+      const flags = () =>
+        sessions
+          .finishedWorkers(0)
+          .filter((row) => row.todoId === 'finished')
+          .map(({ shared, humanNamed }) => ({ shared, humanNamed }));
+      const follow = (todoId: string, target: typeof ref & { daemon?: string }, named = false) => {
+        store.addTodo(
+          todoId,
+          'ask',
+          {
+            title: todoId,
+            doneWhen: 'Observed',
+            check: null,
+            instruction: 'Go',
+            named: named ? { session: target.id } : null,
+          },
+          3
+        );
+        sessions.create(todoId, { verb: 'send', ref: target });
+      };
+      bind('finished', 'w-done', 'done');
+      store.updateTodo(store.getTodo('finished')!, { finishedAt: 4 }, 4);
+      bind('elsewhere', 'w-other', 'doing');
+      follow('remote', { ...ref, daemon: 'other-machine' }, true);
+      expect(flags()).toEqual([{ shared: false, humanNamed: false }]);
+
+      follow('next', ref);
+      expect(flags()).toEqual([{ shared: true, humanNamed: false }]);
+
+      store.updateTodo(store.getTodo('next')!, { state: 'done', finishedAt: 5 }, 5);
+      follow('picked', ref, true);
+      store.updateTodo(store.getTodo('picked')!, { state: 'done', finishedAt: 6 }, 6);
+      expect(flags()).toEqual([{ shared: false, humanNamed: true }]);
+    });
+
     test('a todo removed today releases its worker even if it finished eight days ago', () => {
       bind('old', 'w-done', 'done');
       const eightDays = Date.now() - 8 * 24 * 60 * 60_000;

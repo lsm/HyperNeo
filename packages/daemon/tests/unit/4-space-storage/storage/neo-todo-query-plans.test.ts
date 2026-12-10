@@ -4,6 +4,7 @@ import {
   todoPlan,
   todoQueries,
 } from '../../../../../../.claude/skills/verify/todo-query-plans.ts';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { runMigration456 } from '../../../../src/storage/schema/m456-neo-todo-query-indexes.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -44,6 +45,51 @@ describe('Neo todo query plans at observed row counts', () => {
     try {
       const plan = todoPlan(db, todoQueries.recovery, []);
       expect(plan.some((detail) => /^SCAN t\b/.test(detail))).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('open and child requests are found without reading every request', () => {
+    const db = syntheticTodoDb();
+    const statements: string[] = [];
+    const spy = new Proxy(db, {
+      get: (target, key) =>
+        key === 'prepare'
+          ? (sql: string) => (statements.push(sql), target.prepare(sql))
+          : Reflect.get(target, key),
+    });
+    try {
+      const store = new NeoAskTodoRepository(spy);
+      store.listOpenMatters();
+      store.listChildMattersOf(['a0']);
+      const [open, children] = statements;
+      expect(todoPlan(db, open!, []).join()).toContain('idx_neo_matters_open');
+      expect(todoPlan(db, children!, ['["a0"]']).join()).toContain('idx_neo_matters_parent');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('the work list keeps unfinished requests first beside the newest finished ones', () => {
+    const db = new Database(':memory:');
+    try {
+      runMigrations(db, () => {});
+      createTables(db);
+      db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
+        VALUES ('open', 'neo', '', '', 'open', 1, 1), ('unfinished', 'neo', '', '', 'done', 1, 2),
+          ('asking', 'neo', '', '', 'done', 1, 3), ('older', 'neo', '', '', 'done', 1, 4),
+          ('newer', 'neo', '', '', 'done', 1, 5);
+        INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
+        VALUES ('t1', 'unfinished', 0, '', '', 'doing', 1, 1), ('t2', 'older', 0, '', '', 'done', 1, 1);
+        INSERT INTO neo_questions (id, matter_id, session_id, text, kind, state, created_at)
+        VALUES ('q1', 'asking', NULL, '', 'reply', 'open', 1), ('q2', NULL, 'neo', '', 'reply', 'open', 1)`);
+      const store = new NeoAskTodoRepository(db);
+      const list = (limit: number, before?: { updatedAt: number; id: string }) =>
+        store.listMatters(undefined, limit, true, before).map((matter) => matter.id);
+      expect(list(1)).toEqual(['open', 'newer', 'asking', 'unfinished']);
+      expect(list(2)).toEqual(['open', 'newer', 'older', 'asking', 'unfinished']);
+      expect(list(2, { updatedAt: 5, id: 'newer' })).toEqual(['older']);
     } finally {
       db.close();
     }

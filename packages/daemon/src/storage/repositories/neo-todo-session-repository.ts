@@ -902,14 +902,24 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       notified: boolean;
     } | null;
   }[] {
-    const match = (column: string, key: string) =>
-      `COALESCE(json_extract(o.ref, '$.${key}'), json_extract(o.target, '$.ref.${key}')) ${column} json_extract(s.ref, '$.${key}')`;
+    const bound = (key: string) =>
+      `COALESCE(json_extract(o.ref, '$.${key}'), json_extract(o.target, '$.ref.${key}'))`;
+    const uses = (kind: 'named' | 'live') =>
+      `json_array(json_extract(s.ref, '$.adapter'), json_extract(s.ref, '$.id'), json_extract(s.ref, '$.daemon'))
+        IN (SELECT worker FROM worker_uses WHERE ${kind})`;
     const rows = this.db
       .prepare(
         `WITH bound_workers AS MATERIALIZED (
-              SELECT json_extract(ref, '$.adapter') AS adapter, json_extract(ref, '$.id') AS id
+              SELECT json_array(json_extract(ref, '$.adapter'), json_extract(ref, '$.id')) AS worker
               FROM neo_todo_sessions
               WHERE ref IS NOT NULL AND json_extract(ref, '$.daemon') IS NULL
+            ), worker_uses AS MATERIALIZED (
+              SELECT json_array(${bound('adapter')}, ${bound('id')}, ${bound('daemon')}) AS worker,
+                json_extract(ot.named, '$.session') IS NOT NULL AS named,
+                ot.state IN ('todo', 'doing', 'blocked') AS live
+              FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
+              WHERE json_extract(ot.named, '$.session') IS NOT NULL
+                OR ot.state IN ('todo', 'doing', 'blocked')
             ), candidates AS (
               SELECT s.todo_id, s.target, s.ref, NULL AS releaseScope, owned.id IS NOT NULL AS owned
               FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
@@ -928,8 +938,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               JOIN neo_todos t ON t.id = w.todo_id
               JOIN neo_todo_sessions s ON s.todo_id = w.todo_id
               WHERE t.state IN ('done', 'removed') AND w.kind = 'worker' AND s.ref IS NOT NULL
-                AND NOT EXISTS (SELECT 1 FROM bound_workers bound
-                  WHERE bound.adapter = w.adapter AND bound.id = w.id)
+                AND json_array(w.adapter, w.id) NOT IN (SELECT worker FROM bound_workers)
                 AND NOT EXISTS (SELECT 1 FROM neo_todos claimant
                   WHERE claimant.id = w.claimed_by
                     AND claimant.state IN (SELECT value FROM json_each(?)))
@@ -941,14 +950,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
               COALESCE(t.finished_at, t.updated_at) AS finishedAt,
               pending.value_json AS pending,
-              EXISTS (SELECT 1 FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
-                WHERE json_extract(ot.named, '$.session') IS NOT NULL
-                  AND ${match('=', 'adapter')} AND ${match('=', 'id')} AND ${match('IS', 'daemon')}
-              ) AS humanNamed,
-              EXISTS (SELECT 1 FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
-                WHERE o.todo_id <> s.todo_id AND ot.state IN ('todo', 'doing', 'blocked')
-                  AND ${match('=', 'adapter')} AND ${match('=', 'id')} AND ${match('IS', 'daemon')}
-              ) AS shared
+              ${uses('named')} AS humanNamed, ${uses('live')} AS shared
              FROM candidates s JOIN neo_todos t ON t.id = s.todo_id
              LEFT JOIN pack_facts pending ON pending.todo_id = s.todo_id AND pending.pack = 'core'
                AND pending.key = 'release_pending' || COALESCE(s.releaseScope, '')
