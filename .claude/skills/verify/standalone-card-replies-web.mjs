@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -23,10 +24,12 @@ try {
   const replacement = chat.locator('[data-chat-question="replacement"]');
   const yes = replacement.getByRole('button', { name: 'Run the check', exact: true });
   const choice = chat.locator('[data-chat-question="choice"] [data-choice-option]', { hasText: 'Smoke test' });
-  const recaps = ['You chose: Run the check', 'You chose: Smoke test'];
-  async function seeRecaps() {
+  const overdue = chat.locator('[data-chat-question="overdue"] [data-choice-option]', { hasText: 'Let Neo handle it now' });
+  const english = ['You chose: Run the check', 'You chose: Smoke test', 'You chose: Let Neo handle it now'];
+  const chinese = ['你选了：Run the check', '你选了：Smoke test', '你选了：让 Neo 现在处理'];
+  async function seeRecaps(recaps) {
     for (const recap of recaps)
-      await chat.locator('[data-card-reply-line]').getByText(recap, { exact: true }).waitFor();
+      await page.locator('[data-card-reply-line]').getByText(recap, { exact: true }).waitFor();
   }
   try {
     await yes.waitFor();
@@ -35,10 +38,19 @@ try {
     await page.screenshot({ path: join(run, 'evidence/card-replies-open.png'), animations: 'disabled' });
     await yes.click();
     await choice.click();
-    await seeRecaps();
+    await overdue.click();
+    await seeRecaps(english);
     await page.reload();
-    await seeRecaps();
+    await seeRecaps(english);
     await page.screenshot({ path: join(run, 'evidence/card-replies-answered.png'), animations: 'disabled' });
+    execFileSync(
+      'bun',
+      ['.claude/skills/verify/rpc.ts', 'rpc:settings.global.update', JSON.stringify({ updates: { language: 'zh-Hans' } })],
+      { env: { ...process.env, VERIFY_PORT: daemonPort } }
+    );
+    await page.reload();
+    await seeRecaps(chinese);
+    await page.screenshot({ path: join(run, 'evidence/card-replies-answered-zh-Hans.png'), animations: 'disabled' });
   } catch (error) {
     await page.screenshot({ path: join(run, 'evidence/card-replies-failure.png') });
     throw error;

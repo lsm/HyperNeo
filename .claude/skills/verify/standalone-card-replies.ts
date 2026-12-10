@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { neoOverdueCard } from '../../../packages/daemon/src/lib/neo/attention/overdue-card.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoPublicationRepository } from '../../../packages/daemon/src/storage/repositories/neo-publication-repository.ts';
@@ -67,8 +68,14 @@ try {
     }, Date.now())
   );
   assert(choice);
+  const overdue = store.writeCardReply(context(), crypto.randomUUID(), () =>
+    store.askQuestion('overdue', owner, neoOverdueCard('neo_message_turn_overdue', 'message', {
+      title: 'Is the cache ready?', reason: 'message_unanswered',
+    }), Date.now())
+  );
+  assert(overdue);
   const publications = new NeoPublicationRepository(db).list(conversationId)!;
-  assert.deepEqual(publications.map((row) => row.cardReply?.questionId), [first.id, choice.id]);
+  assert.deepEqual(publications.map((row) => row.cardReply?.questionId), [first.id, choice.id, overdue.id]);
   assert(publications.every((row) => row.cardReply && !('askId' in row.cardReply)));
 
   const pair = await invokeOperation(
@@ -81,10 +88,10 @@ try {
   const { code } = (pair as { value: { code: string } }).value;
   await verifyAnsweredCardsWeb(app, run, 'en', 'standalone', code, 'standalone-card-replies-web.mjs');
 
-  const answers = [replacement.id, choice.id].map((id) => store.getQuestion(id)?.answer);
-  assert.deepEqual(answers, ['yes', ['Smoke test']]);
+  const answers = [replacement.id, choice.id, overdue.id].map((id) => store.getQuestion(id)?.answer);
+  assert.deepEqual(answers, ['yes', ['Smoke test'], ['Let Neo handle it now']]);
   writeFileSync(join(run, 'evidence/card-replies.json'), JSON.stringify({ publications, answers }, null, 2));
-  console.log('PASS: paired Neo chat followed the retired card, showed both sets of buttons and displayed both selected labels after answering and after reload.');
+  console.log('PASS: paired Neo chat followed the retired card, showed every button and displayed the selected labels after answering and after reload, with the one-day card in Chinese on a Chinese screen.');
 } finally {
   await app.cleanup();
 }
