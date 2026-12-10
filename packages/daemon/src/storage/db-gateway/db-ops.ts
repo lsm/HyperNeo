@@ -269,6 +269,7 @@ import { agentReminderDeleteWrites } from '../repositories/agent-reminder-delete
 import { workflowDeleteWrites } from '../repositories/workflow-delete-write.ts';
 import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-db.ts';
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
+import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
 import { neoPublicationPageWrites } from '../repositories/neo-publication-page-db.ts';
 import {
   pairingApproveWrite,
@@ -519,6 +520,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     taskScheduleDeleteWrites,
     codingStageTargetReads,
     codingLedgerPollReads,
+    sessionNativeIdReads,
     neoPublicationPageWrites,
     pairingApproveWrite,
     pairingDenyWrite,

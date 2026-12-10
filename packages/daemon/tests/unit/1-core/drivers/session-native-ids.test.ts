@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runClaudeFeed } from '../../../../src/lib/drivers/claude-feed.ts';
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { sessionNativeIdReads } from '../../../../src/storage/repositories/session-native-ids-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { attachNativeFeedWriter } from '../../../helpers/native-feed-enqueue-writer';
@@ -76,5 +77,12 @@ describe('runClaudeFeed', () => {
     db.exec('ALTER TABLE sessions RENAME COLUMN sdk_session_id TO moved_session_id');
     await expect(runClaudeFeed(queue(), db, root, Date.now())).rejects.toThrow('sdk_session_id');
     expect(indexed()).toEqual([]);
+  });
+});
+
+describe('the native session id lists', () => {
+  test('lists Claude ids, and ACP ids only for sessions run by the ACP provider', async () => {
+    expect(await gateway.call(sessionNativeIdReads, 'claude')).toEqual(new Set(['sdk-own']));
+    expect(await gateway.call(sessionNativeIdReads, 'acp')).toEqual(new Set(['acp-own']));
   });
 });
