@@ -285,6 +285,16 @@ describe('neo.model.rank', () => {
     });
   });
 
+  test('reads a line that names this machine as local as a line here', async () => {
+    const here = { ...desktop, daemon: 'local' };
+    expect(await invoke({ here: adapters(20) }, [here])).toMatchObject({
+      ranked: [
+        { line: desktop, reason: '5 hours 20% used, 7 days 10% used (43% a day for 2.1 days)' },
+      ],
+      skipped: [],
+    });
+  });
+
   test('never borrows another login’s figures when a machine has none', async () => {
     const lines = [
       desktop,
