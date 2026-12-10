@@ -99,7 +99,7 @@ try {
   const db = app.db.getDatabase();
   const prepare = db.prepare.bind(db);
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-  new NeoAskTodoRepository(db).openMatter({ id: 'dispatch-ask', projectId: null, sessionId: root, originMessageId: null, title: 'Synthetic receipts', sourcePlan: null, request: 'Retain committed dispatch evidence', createdAt: 1 });
+  new NeoAskTodoRepository(db).openMatter({ id: 'dispatch-ask', projectId: null, sessionId: root, originMessageId: 'neo-track:dispatch-ask', title: 'Synthetic receipts', sourcePlan: null, request: 'Retain committed dispatch evidence', createdAt: 1 });
   const sessions = new NeoTodoSessionRepository(db);
   const queries: string[] = [];
   db.prepare = ((sql: string) => {

@@ -33,7 +33,7 @@ const HEAD = `c467466${'0'.repeat(33)}`;
 const ref = { adapter: 'hyperneo', id: 'worker-1' };
 const FAILURE = '⚠️ review-bot could not complete this review: timeout. (run 41)';
 
-describe('a pull request whose head never gets a review verdict', () => {
+describe('a pull request its todo waits on', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
   let sessions: NeoTodoSessionRepository;
@@ -60,6 +60,21 @@ describe('a pull request whose head never gets a review verdict', () => {
            state_since = excluded.state_since`
       )
       .run(HEAD, state, since, JSON.stringify(ref), since);
+  const waitsForMerge = (url = URL) =>
+    store.updateTodo(
+      store.getTodo('todo-1')!,
+      {
+        state: 'blocked',
+        blockedBy: 'waiting',
+        wait: {
+          since: T0,
+          until: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+          reviewAt: T0 + 7 * DAY,
+          resumeWorker: true,
+        },
+      },
+      T0
+    );
   const comment = (body: string, occurredAt: number, actor = 'review-bot[bot]') => {
     const id = `comment-${comments++}`;
     new SessionExternalEventStore(db).store({
@@ -244,5 +259,58 @@ describe('a pull request whose head never gets a review verdict', () => {
     for (const hours of [2, 3, 4, 27]) await at(T0 + hours * HOUR);
     const cards = store.listQuestions('ask-1').filter((card) => card.state === 'open');
     expect(cards.map((card) => card.text)).toEqual([expect.stringContaining(URL)]);
+  });
+
+  test('a conflict reaches Neo although the todo waits for that pull request to merge', async () => {
+    waitsForMerge();
+    ledger('dirty', T0);
+    db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 3').run();
+    await at(T0 + HOUR - MINUTE);
+    expect(rounds()).toEqual([]);
+    await at(T0 + HOUR);
+    expect(rounds()).toEqual([expect.stringContaining(URL)]);
+    expect(rounds()[0]).toContain('in conflict with its base');
+    await at(T0 + HOUR + 31 * MINUTE);
+    expect(rounds()).toHaveLength(2);
+  });
+
+  test('a draft without a push for a day reaches Neo although the todo waits for its merge', async () => {
+    waitsForMerge();
+    ledger('draft', T0);
+    await at(T0 + DAY - MINUTE);
+    expect(rounds()).toEqual([]);
+    await at(T0 + DAY);
+    expect(rounds()).toEqual([expect.stringContaining(URL)]);
+    expect(rounds()[0]).toContain('draft');
+  });
+
+  test('a repository can shorten the review and draft limits', async () => {
+    const limit = db.prepare(
+      `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+       VALUES ('coding', 'repo', 'acme/app', ?, '1', 'human', ?)`
+    );
+    limit.run('wait.review', T0);
+    limit.run('wait.draft', T0);
+    await at(T0 + HOUR - MINUTE);
+    expect(rounds()).toEqual([]);
+    await at(T0 + HOUR);
+    expect(rounds()).toEqual([expect.stringContaining('waiting for a review verdict')]);
+    waitsForMerge();
+    ledger('draft', T0 + 2 * HOUR);
+    await at(T0 + 3 * HOUR - MINUTE);
+    expect(rounds()).toHaveLength(1);
+    await at(T0 + 3 * HOUR);
+    expect(rounds()[1]).toContain('draft without a push for 1 h');
+  });
+
+  test('a conflict stays quiet while the worker runs or the todo waits for another pull request', async () => {
+    ledger('dirty', T0);
+    waitsForMerge('https://github.com/acme/app/pull/8');
+    await at(T0 + HOUR);
+    expect(rounds()).toEqual([]);
+    waitsForMerge();
+    sessions.recordNudge('todo-1', { since: T0, nudges: 0, live: 'running' });
+    await at(T0 + 2 * HOUR);
+    expect(rounds()).toEqual([]);
   });
 });

@@ -11,9 +11,10 @@ import type { NeoTodoPlacementWrite } from '../../storage/repositories/neo-todo-
 import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
 import type { OperationCaller, OperationDefinition } from '../operations/registry.ts';
 import { neoUserFolder } from './folder.ts';
-import { type NeoInputReads, resolveNeoInputMatter } from './input-matter.ts';
+import { type NeoInputReads, NEO_INPUT_REQUIRED, resolveNeoInputMatter } from './input-matter.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
+import { neoFollowUpMatter } from './todo-placement.ts';
 import { neoTodoWorkRefusal } from './todo-work.ts';
 import type {
   NeoTodoControls,
@@ -93,6 +94,16 @@ async function neoTodoDesktopScope(
   return { value: resolved.value };
 }
 
+export async function planNeoTodoDestination(
+  store: Pick<NeoAskTodoRepository, 'read'>,
+  request: NeoTodoPlacementWrite['request']
+): Promise<{ value: NeoTodoPlacementWrite } | { reason: Extract<Result, { ok: false }> }> {
+  const planned = await store.read('planTodoPlacement', request, Date.now());
+  return planned.kind === 'refuse'
+    ? { reason: { ok: false, reason: planned.reason } }
+    : { value: { request, planned } };
+}
+
 export async function recordNeoTodoAdmission(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
@@ -165,26 +176,73 @@ export function wireNeoTodoAdd(
       'result:outcome'
     )
     .pipe(
-      (input: AddInput, caller: OperationCaller) =>
+      async (
+        input: AddInput,
+        caller: OperationCaller
+      ): Promise<
+        { value: NeoTodoPlacementWrite | null } | { reason: Extract<Result, { ok: false }> }
+      > => {
+        if (input.input || caller.source === 'internal') return { value: null };
+        if (caller.role !== 'neo' || !caller.sessionId)
+          return { reason: { ok: false, reason: NEO_INPUT_REQUIRED } };
+        const { askId, title, after, desktopApps } = input;
+        return planNeoTodoDestination(store, {
+          sessionId: caller.sessionId,
+          title,
+          askId,
+          after: after.map(String),
+          desktopApps,
+        });
+      },
+      ['outcome', 'caller'],
+      'result:outcome'
+    )
+    .pipe((placement: NeoTodoPlacementWrite | null) => placement, 'outcome', 'placement')
+    .pipe(
+      (placement: NeoTodoPlacementWrite | null) =>
+        placement?.planned.kind === 'open'
+          ? neoFollowUpMatter(placement.planned.matter, Date.now())
+          : null,
+      'placement',
+      'opened'
+    )
+    .pipe(
+      (
+        input: AddInput,
+        caller: OperationCaller,
+        placement: NeoTodoPlacementWrite | null,
+        opened: NeoAsk | null
+      ) =>
         resolveNeoInputMatter(
           store,
           inputs,
           caller,
-          { ...input, matterId: input.askId, statesSourcePlan: true },
+          {
+            ...input,
+            matterId:
+              placement?.planned.kind === 'join'
+                ? placement.planned.matterId
+                : (opened?.id ?? input.askId),
+            statesSourcePlan: true,
+          },
           input.title
         ),
-      ['outcome', 'caller'],
+      ['input', 'caller', 'placement', 'opened'],
       'binding'
     )
     .pipe(
-      async (binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>, input: AddInput) =>
+      async (
+        binding: Awaited<ReturnType<typeof resolveNeoInputMatter>>,
+        input: AddInput,
+        opened: NeoAsk | null
+      ) =>
         'reason' in binding
           ? binding
           : requireNeoTodoAddAsk(
-              await store.read('getMatter', binding.value.matterId),
+              opened ?? (await store.read('getMatter', binding.value.matterId)),
               !input.input
             ),
-      ['binding', 'input'],
+      ['binding', 'input', 'opened'],
       'result:outcome'
     )
     .pipe((ask: NeoAsk) => ask, 'outcome', 'ask')
@@ -255,9 +313,16 @@ export function wireNeoTodoAdd(
       'result:outcome'
     )
     .pipe(
-      (draft: ResolvedNeoTodoDraft, ask: NeoAsk) =>
-        recordNeoTodoAdmission(store, sessions, controls, { ask }, draft, packs()),
-      ['outcome', 'ask'],
+      (draft: ResolvedNeoTodoDraft, ask: NeoAsk, placement: NeoTodoPlacementWrite | null) =>
+        recordNeoTodoAdmission(
+          store,
+          sessions,
+          controls,
+          placement ? { placement } : { ask },
+          draft,
+          packs()
+        ),
+      ['outcome', 'ask', 'placement'],
       'outcome'
     )
     .pipe(

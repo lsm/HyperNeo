@@ -36,7 +36,7 @@ try {
   db.prepare('INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)')
     .run(owner, 'Synthetic Neo', 'general', folder, timestamp, timestamp, 'active', '{}', '{}');
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
-  store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Synthetic plan', sourcePlan: null, request: 'Synthetic request', createdAt: 1 });
+  store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: 'neo-track:ask', title: 'Synthetic plan', sourcePlan: null, request: 'Synthetic request', createdAt: 1 });
   const human = { source: 'rpc' as const, principal: 'local', sessionId: owner };
   const call = async (name: string, input: object, actor: typeof caller | typeof human = caller) => {
     const outcome = await invokeOperation(registry, name, input, actor);
@@ -163,7 +163,7 @@ try {
   const settled = await call('neo.matter.settle', { matterId: 'ask', status: 'done', outcome: 'All steps done' });
   observed.settled = settled;
   assert(settled.ok, JSON.stringify(settled));
-  store.openMatter({ id: 'abandoned', projectId: null, sessionId: owner, originMessageId: null, title: 'Abandoned plan', sourcePlan: null, request: 'Synthetic request', createdAt: 1 });
+  store.openMatter({ id: 'abandoned', projectId: null, sessionId: owner, originMessageId: 'neo-track:abandoned', title: 'Abandoned plan', sourcePlan: null, request: 'Synthetic request', createdAt: 1 });
   const abandoned = await call('neo.todo.add', { askId: 'abandoned', title: 'Plan abandoned work', instruction: 'Write the plan', check, after: [], plan: true });
   assert(abandoned.ok, JSON.stringify(abandoned));
   const dropped = await call('neo.matter.settle', { matterId: 'abandoned', status: 'dropped', outcome: 'Abandoned' });

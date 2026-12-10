@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
@@ -104,17 +105,20 @@ function setup(language?: 'en' | 'zh-Hans') {
       (!draft.projectId || draft.projectId === 'project-1') &&
       !store.findMatter(caller.sessionId, null, draft.title, draft.goalId ?? null)
     ) {
-      store.openMatter({
-        id: crypto.randomUUID(),
-        projectId: draft.projectId ?? null,
-        goalId: draft.goalId ?? null,
-        sessionId: caller.sessionId,
-        originMessageId: null,
-        title: draft.title,
-        sourcePlan: null,
-        request: draft.request,
-        createdAt: 1,
-      });
+      approveMatter(
+        store,
+        store.openMatter({
+          id: crypto.randomUUID(),
+          projectId: draft.projectId ?? null,
+          goalId: draft.goalId ?? null,
+          sessionId: caller.sessionId,
+          originMessageId: null,
+          title: draft.title,
+          sourcePlan: null,
+          request: draft.request,
+          createdAt: 1,
+        })
+      );
     }
     return call(name, input, caller);
   };
@@ -543,7 +547,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     );
     if (!opened.ok) throw new Error(opened.reason);
     expect(opened.todos[0].producesFollowUp).toBe(true);
-    h.store.updateTodo(opened.todos[0], { state: 'done' }, 2);
+    h.store.updateTodo(h.store.getTodo(opened.todos[0].id)!, { state: 'done' }, 2);
     return opened;
   };
   const laterTodo = (h: ReturnType<typeof setup>, askId: string, id: string) => {

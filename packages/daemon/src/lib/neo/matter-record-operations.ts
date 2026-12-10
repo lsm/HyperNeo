@@ -29,7 +29,11 @@ import {
   neoTodoPlaceRefusal,
   requireNeoOpenAsk,
 } from './todo-operations.ts';
-import { DESKTOP_CONTROL_REFUSAL, recordNeoTodoAdmission } from './todo-add-operation.ts';
+import {
+  DESKTOP_CONTROL_REFUSAL,
+  planNeoTodoDestination,
+  recordNeoTodoAdmission,
+} from './todo-add-operation.ts';
 import { neoTodoWorkRefusal } from './todo-work.ts';
 import { DesktopAppsSchema, desktopAppsLine, resolveDesktopApps } from '../desktop/app-scope.ts';
 import type { NeoPack, NeoTodoPolicyScope } from './pack-contract.ts';
@@ -264,6 +268,18 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
+      (context: { sessionId: string }, input: z.infer<typeof Open>, caller: OperationCaller) =>
+        input.todos.length && caller.role !== 'neo'
+          ? {
+              reason: refuseProposal(
+                'not_owned: only Neo adds todos to this matter. Report the work to Neo instead.'
+              ),
+            }
+          : { value: context },
+      ['outcome', 'input', 'caller'],
+      'result:outcome'
+    )
+    .pipe(
       async (
         {
           sessionId,
@@ -495,17 +511,43 @@ export function createNeoMatterRecordOperations(
         const rows = drafts.map((todo) => recordedRow(todo, currentScope));
         if (drafts.some((todo, index) => !rows[index] && todo.named?.desktopControl === true))
           return DESKTOP_CONTROL_REFUSAL;
+        const own = new Set(
+          recorded.filter((todo) => todo.askId === matter.id).map((todo) => todo.id)
+        );
+        for (const [index, todo] of drafts.entries()) {
+          const after = todo.after.flatMap((ref) =>
+            typeof ref === 'number' ? (rows[ref]?.id ?? []) : ref
+          );
+          const followsBatch = after.length < todo.after.length;
+          if (rows[index] || (followsBatch && after.every((id) => own.has(id)))) continue;
+          const planned = await planNeoTodoDestination(store, {
+            sessionId,
+            title: todo.title,
+            askId: matter.id,
+            after,
+          });
+          if ('reason' in planned) return planned.reason;
+        }
         for (const [index, todo] of drafts.entries()) {
           const row = rows[index];
           const after = todo.after.map((ref) =>
             typeof ref === 'number' ? (ref < index ? (ids[ref] ?? `#${ref}`) : `#${ref}`) : ref
           );
-          const added = !row
+          const placement = row
+            ? null
+            : await planNeoTodoDestination(store, {
+                sessionId,
+                title: todo.title,
+                askId: matter.id,
+                after,
+              });
+          if (placement && 'reason' in placement) return placement.reason;
+          const added = placement
             ? await recordNeoTodoAdmission(
                 store,
                 sessions,
                 controls,
-                { ask: store.getMatter(matter.id)! },
+                { placement: placement.value },
                 { ...todo, after },
                 policies
               )

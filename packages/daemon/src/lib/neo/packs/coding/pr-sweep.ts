@@ -12,10 +12,14 @@ import { type CodingAttend, codingPrHeadEvent } from './attention.ts';
 import { CodingPrLedgerRepository, type CodingPrState } from './pr-ledger.ts';
 import { CodingStageFactsRepository, codingCrossModelFindings } from './stage-facts.ts';
 import { readCodingReviewThreads } from './connector-review-thread-reader.ts';
+import {
+  type CodingWaitLimits,
+  codingPrWait,
+  codingWaited,
+  readCodingWaitLimits,
+} from './wait-limits.ts';
 
 export const CODING_PR_FRESH_MS = 15 * 60_000;
-const CODING_CI_STALL_MS = 45 * 60_000;
-export const CODING_PR_REMINDERS = NUDGE_STEPS - 1;
 export const CODING_MANUAL_MERGE_NEXT_STEP =
   'Complete all required merge gates, re-read the head, then squash-merge manually with --match-head-commit and the full approved head SHA.';
 
@@ -33,6 +37,7 @@ export type CodingSweepRow = {
   owner: WorkRef | null;
   mergeBy?: 'owner' | 'daemon';
   findings?: string[];
+  limits: CodingWaitLimits;
 };
 
 export type CodingSweepDeps = {
@@ -59,49 +64,49 @@ export const STATE_TEXT: Partial<Record<CodingPrState, string>> = {
   waiting_cross_review: 'waiting for a cross-model review',
 };
 
-const codingPrAwaitsCi = (state: CodingPrState | null) =>
-  state === 'waiting_ci' || state === 'approved_pending';
-
 const codingPrAwaitsReviewOrCi = (state: CodingPrState | null) =>
-  state === 'waiting_review' || codingPrAwaitsCi(state);
+  ['review', 'ci'].includes(codingPrWait(state) ?? '');
 
 export const codingPrStillChased = (state: CodingPrState | null, nudges: number) =>
   state !== null &&
   !!STATE_TEXT[state] &&
   (codingPrAwaitsReviewOrCi(state) || nudges < NUDGE_STEPS);
 
-const CI_STALLED_NEXT_STEP =
-  'No CI result has arrived for this head. Read its workflow runs: if a run failed to start or sits queued, push an empty commit to start CI again; if CI is still running, leave it.';
-
 const NEXT_STEP: Partial<Record<CodingPrState, string>> = {
   approved_green: CODING_MANUAL_MERGE_NEXT_STEP,
   dirty: 'Merge the base branch in, resolve the conflicts and push.',
   failing: 'Fix the failing CI and push.',
   changes_requested: 'Address the review and push.',
-  waiting_ci: CI_STALLED_NEXT_STEP,
-  approved_pending: CI_STALLED_NEXT_STEP,
 };
 
 function admitCodingPrNudge(row: CodingSweepRow, now: number) {
-  return row.state === 'waiting_review' ||
-    (row.state === 'approved_green' && row.mergeBy === 'daemon') ||
-    !STATE_TEXT[row.state] ||
+  const wait = codingPrWait(row.state, row.mergeBy);
+  return !wait ||
+    wait === 'review' ||
+    wait === 'draft' ||
     now - row.readAt > CODING_PR_FRESH_MS ||
-    (!row.owner && row.state !== 'waiting_cross_review')
+    (!row.owner && wait !== 'crossReview')
     ? { reason: null }
-    : { value: row };
+    : { value: { author: wait === 'author', limit: row.limits[wait] } };
 }
 
-function dueCodingPrNudge(row: CodingSweepRow, now: number) {
-  const since = row.stateSince + (codingPrAwaitsCi(row.state) ? CODING_CI_STALL_MS : 0);
-  const nudge = planNudge({ since, nudges: row.nudges }, now);
+function dueCodingPrNudge(
+  { stateSince: since, nudges }: CodingSweepRow,
+  { author, limit }: { author: boolean; limit: number },
+  now: number
+) {
+  const nudge = author
+    ? planNudge({ since, nudges }, now, limit)
+    : nudges < NUDGE_STEPS && now - since >= limit
+      ? { kind: 'escalate' as const, nudges: NUDGE_STEPS }
+      : null;
   return nudge ? { value: nudge } : { reason: null };
 }
 
 export const planCodingPrNudge = (superpipe({})('coding.plan-pr-nudge') as PipelineAPI)
   .input(['row', 'now'])
   .pipe(admitCodingPrNudge, ['row', 'now'], 'result:nudge')
-  .pipe(dueCodingPrNudge, ['nudge', 'now'], 'result:nudge')
+  .pipe(dueCodingPrNudge, ['row', 'nudge', 'now'], 'result:nudge')
   .end('nudge') as (row: CodingSweepRow, now: number) => ReturnType<typeof planNudge>;
 
 const minutesSince = (row: CodingSweepRow, now: number) =>
@@ -150,13 +155,18 @@ function codingPrNudgeText(row: CodingSweepRow, now: number): string {
   return `${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} for ${minutesSince(row, now)} min on head ${row.head.slice(0, 7)}. ${NEXT_STEP[row.state] ?? ''}`;
 }
 
-export function codingPrEscalationText(row: CodingSweepRow): string {
+function codingPrEscalationText(row: CodingSweepRow, url: string): string {
   const since = new Date(row.stateSince).toISOString();
+  const wait = codingPrWait(row.state);
+  const pr = `PR sweep: ${url} "${row.title}"`;
+  const head = `on head ${row.head.slice(0, 7)}`;
+  if (wait === 'human')
+    return `${pr} has been waiting for human review or sign-off for ${codingWaited(row.limits.human)} ${head}. Remind the human.`;
   if (row.state === 'waiting_cross_review')
-    return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state]} since ${since} on head ${row.head.slice(0, 7)}. Assign a Review by a different model than its Agent line (a non-Claude reviewer for a Claude author) with neo.coding.assign. If the body has no valid Agent line, have its author add Agent: <exact model id> (effort: <effort>) via <harness> first; without it no review counts.`;
-  if (codingPrAwaitsCi(row.state))
-    return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state]} since ${since} on head ${row.head.slice(0, 7)} with no CI result, and its owner ${owned(row.owner!)} could not be reached or did not restart CI. Read the head's workflow runs; if a run failed to start or sits queued, have its owner push an empty commit to start CI again. Reassign it only if its owner is gone.`;
-  return `PR sweep: ${row.repo}#${row.number} "${row.title}" has been ${STATE_TEXT[row.state] ?? row.state} since ${since} on head ${row.head.slice(0, 7)}, and its owner ${owned(row.owner!)} could not be reached or has made no progress. Reassign it to a free session.${row.state === 'approved_green' ? ' If its owner is gone, complete the required merge gates before a SHA-pinned manual merge.' : ''}`;
+    return `${pr} has been ${STATE_TEXT[row.state]} for ${codingWaited(row.limits.crossReview)} ${head}. Assign a Review by a different model than its Agent line (a non-Claude reviewer for a Claude author) with neo.coding.assign. If the body has no valid Agent line, have its author add Agent: <exact model id> (effort: <effort>) via <harness> first; without it no review counts.`;
+  if (wait === 'ci')
+    return `${pr} has been ${STATE_TEXT[row.state]} for ${codingWaited(row.limits.ci)} ${head} with no CI result. Read the head's workflow runs: if a run failed to start or sits queued, have its owner ${owned(row.owner!)} push an empty commit to start CI again; if CI is still running, leave it.`;
+  return `${pr} has been ${STATE_TEXT[row.state] ?? row.state} since ${since} ${head}, and its owner ${owned(row.owner!)} could not be reached or has made no progress. Reassign it to a free session.${row.state === 'approved_green' ? ' If its owner is gone, complete the required merge gates before a SHA-pinned manual merge.' : ''}`;
 }
 
 export class CodingPrSweepRepository {
@@ -180,6 +190,7 @@ export class CodingPrSweepRepository {
       .map((row) => ({
         ...row,
         mergeBy: new CodingPrLedgerRepository(this.db).policy(row.repo).mergeBy,
+        limits: readCodingWaitLimits(this.db, row.repo),
         owner: row.owner ? (JSON.parse(row.owner) as WorkRef) : null,
         findings: ['changes_requested', 'failing'].includes(row.state)
           ? [
@@ -263,9 +274,10 @@ export async function sweepCodingPrs(
     const key = codingDeliveryKey(
       `neo-pr-sweep:${row.repo}#${row.number}:${row.head}:${row.state}${codingReviewKey(row.findings)}:${nudge.nudges}`
     );
+    const once = row.state === 'waiting_human';
+    if (once && (await repo.reviewSentLater(key))) continue;
     const told =
       nudge.kind === 'remind' &&
-      row.state !== 'waiting_cross_review' &&
       (await deps
         .tell(
           row.owner!,
@@ -275,7 +287,7 @@ export async function sweepCodingPrs(
           row.findings
         )
         .catch(() => false)) === true;
-    if (nudge.kind === 'remind' && row.state !== 'waiting_cross_review')
+    if (nudge.kind === 'remind')
       log.warn(`PR sweep ${key} to ${owned(row.owner!)}: ${told ? 'told' : 'not told'}`);
     if (told) {
       await repo.markLater(row, nudge.nudges, now);
@@ -287,14 +299,15 @@ export async function sweepCodingPrs(
           'coding.pr_sweep',
           { url: codingPrUrl(deps.host, row), head: row.head },
           row.stateSince,
-          codingPrEscalationText(row)
+          codingPrEscalationText(row, codingPrUrl(deps.host, row))
         )
       )
       .catch(() => false);
     log.warn(
-      `PR sweep ${key} escalated to Neo (${row.state === 'waiting_cross_review' ? 'review needed' : nudge.kind === 'remind' ? 'owner unreachable' : 'no progress'}): ${woken ? 'woken' : 'not woken'}`
+      `PR sweep ${key} escalated to Neo (${nudge.kind === 'remind' ? 'owner unreachable' : 'limit passed'}): ${woken ? 'woken' : 'not woken'}`
     );
-    if (woken) await repo.markLater(row, CODING_PR_REMINDERS + 1, now);
+    if (woken && once) await repo.markReviewLater(key);
+    if (woken) await repo.markLater(row, nudge.nudges, now);
   }
 }
 

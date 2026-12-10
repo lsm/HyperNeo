@@ -20,14 +20,14 @@ export function createNeoFrontHandler(service: NeoService) {
       async (job: Job) => {
         const { conversationId, messageId } = Receipt.parse(job.payload);
         const front = service.db.getGlobalSettings().neo?.front;
-        const ask = service.asks.find(conversationId, messageId);
+        const ask = await service.asks.read('find', conversationId, messageId);
         if (!ask || service.repo.readConversationId() !== conversationId)
           return { delivered: false };
         const reply = readNeoReply(ask.replyTo, service.todos);
         const quoted =
           ask.replyTo?.kind === 'message'
             ? (service.publications.get(conversationId, ask.replyTo.id) ??
-              service.asks.find(conversationId, ask.replyTo.id))
+              (await service.asks.read('find', conversationId, ask.replyTo.id)))
             : (reply?.question ?? reply?.todo ?? reply?.ask);
         const message = neoIntakeMessage(
           { ...ask, sessionId: ask.askOrigin.sessionId },

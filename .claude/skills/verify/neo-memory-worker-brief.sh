@@ -71,23 +71,22 @@ INSERT INTO neo_memories (key, content, created_at, updated_at) VALUES
   ('reviewer-guidance', 'Put test instructions on a separate line in the review brief.', $now, $now);
 INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
   VALUES ('ask-verify-memory', '${root//\'/\'\'}', 'Daemon tests', 'Fix the loader', 'open', $now, $now);
+INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, state, created_at, updated_at)
+  VALUES ('todo-verify-memory', 'ask-verify-memory', 0, '$title', 'The evidence file exists.',
+    json_object('pack', 'core', 'kind', 'evidence', 'params', json_object('path', '$RUN/evidence/result')), 'todo', $now, $now);
 INSERT INTO neo_conversation_asks (conversation_id, request_id, payload_json, created_at)
   SELECT id, '$input', json_object('conversationId', id, 'requestId', '$input',
     'askOrigin', json_object('sessionId', '${root//\'/\'\'}', 'messageId', '$input'),
     'content', json_array(json_object('type', 'text', 'text', 'Run the worker in ${folder//\'/\'\'}'))),
     strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM neo_conversation;
 SQL
-rpc neo.todo.add "$(jq -n --arg machine "$(hostname)" --arg folder "$folder" \
-  --arg title "$title" --arg instruction "$instruction" \
-  --arg evidence "$RUN/evidence/result" '{
-    askId: "ask-verify-memory", title: $title, instruction: $instruction,
-    named: {workKind: "general"}, estimate: {steps: 1, by: "neo"},
+rpc neo.todo.edit "$(jq -n --arg machine "$(hostname)" --arg folder "$folder" --arg instruction "$instruction" '{
+    todoId: "todo-verify-memory", instruction: $instruction,
     target: {verb: "start", adapter: "copilot-cli", model: "synthetic-effort-model", effort: "high",
-      place: {machine: $machine, folder: $folder, name: "Synthetic project"}},
-    check: {pack: "core", kind: "evidence", params: {path: $evidence}}, plan: false, after: []
-  }')" > "$RUN/evidence/todo-add.json"
-jq -e '.reply.ok == true and .reply.todo.state == "doing"' "$RUN/evidence/todo-add.json" >/dev/null || {
-  jq '.error // .reply.error // .reply.reason // .reply.todo' "$RUN/evidence/todo-add.json" >&2
+      place: {machine: $machine, folder: $folder, name: "Synthetic project"}}
+  }')" > "$RUN/evidence/todo-edit.json"
+jq -e '.reply.ok == true and .reply.todo.state == "doing"' "$RUN/evidence/todo-edit.json" >/dev/null || {
+  jq '.error // .reply.error // .reply.reason // .reply.todo' "$RUN/evidence/todo-edit.json" >&2
   exit 1
 }
 

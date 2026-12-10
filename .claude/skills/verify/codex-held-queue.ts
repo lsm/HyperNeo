@@ -169,7 +169,7 @@ try {
     id: 'synthetic-ask',
     projectId: null,
     sessionId,
-    originMessageId: null,
+    originMessageId: 'neo-track:synthetic-ask',
     title: 'Synthetic follow-ups',
     sourcePlan: null,
     request: 'Follow up on a stopped Codex worker',

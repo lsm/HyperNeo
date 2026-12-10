@@ -1,3 +1,4 @@
+import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { describe, expect, test } from 'bun:test';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
@@ -166,7 +167,7 @@ describe('an ask that carries out a source plan', () => {
       ok: false,
       reason: expect.stringMatching(/^plan_todo_missing:/),
     });
-    const askId = f.store.listOpenMatters()[0].id;
+    const { id: askId } = approveMatter(f.store, f.store.listOpenMatters()[0]);
 
     const plan = f.id(await f.add({ askId, plan: true }));
     expect(await f.add({ askId, plan: false, after: [] })).toMatchObject({
@@ -207,7 +208,8 @@ describe('an ask that carries out a source plan', () => {
       plan: false,
       sourcePlan: null,
     });
-    const askId = first.ok ? first.todo.askId : '';
+    const askId = f.id(first) && f.store.listOpenMatters()[0].id;
+    approveMatter(f.store, f.store.getMatter(askId)!);
     expect((await f.add({ askId, plan: false, after: [] })).ok).toBe(true);
     f.db.close();
   });

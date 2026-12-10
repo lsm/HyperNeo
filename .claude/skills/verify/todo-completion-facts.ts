@@ -65,7 +65,7 @@ const network = globalThis.fetch;
 const installedPacks = NeoService.prototype.installedPacks;
 const legacyPack: NeoPack = {
   id: 'synthetic-legacy', describe: 'Synthetic conflicting legacy check', instructions: () => null,
-  todos: { schema: () => {}, statusLine: () => null,
+  todos: { schema: () => {}, 
     check: async () => ({ done: true, failed: 'Observed failure', evidence: 'Conflicting success' }) },
 };
 NeoService.prototype.installedPacks = function () { return [...installedPacks.call(this), legacyPack]; };
