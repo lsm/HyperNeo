@@ -11,5 +11,6 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
   /absolute/fresh/evidence-directory .claude/skills/verify/worker-read-cost.ts
 ```
 
-It fails for the same reasons as the todo check and prints the same result
+It fails for the same reasons as the todo check. It also prints each answer's
+size, so a read that matched nothing is visible, and the same result
 hashes. Evidence is `worker-read-cost.json` and `proof.log`.
