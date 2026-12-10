@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -18,6 +19,12 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, data);
 assert(!existsSync(data));
 mkdirSync(join(run, 'evidence'));
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 2\n', { mode: 0o700 });
+let service: NeoService | undefined;
+const recover = NeoService.prototype.recover;
+NeoService.prototype.recover = async function () {
+  service = this;
+  return recover.call(this);
+};
 const app = await createDaemonApp({
   config: getConfig({ host: '127.0.0.1', port: 0, dbPath: join(data, 'daemon.db') }),
   verbose: false,
@@ -95,12 +102,55 @@ try {
     reason: `card_reply: this message answered a card; it opens no work. Use the input this card served: ${input}.`,
   });
   assert.equal(store.listOpenMatters().length, 0);
+  const retireInput = await human('Read the supporting notes.');
+  const notes = join(run, 'notes.md');
+  writeFileSync(notes, '# Current notes\n');
+  const drafts = join(data, 'handoffs', encodeURIComponent(sessionId), 'drafts');
+  mkdirSync(drafts, { recursive: true });
+  writeFileSync(join(drafts, 'handoff.md'), '# Saved handoff\n');
+  const handoff = await call('handoff.publish', { name: 'handoff.md' });
+  assert.equal(handoff.kind, 'published');
+  const followUp = await call('neo.question.ask', {
+    kind: 'reply', input: retireInput, text: 'Do the supporting notes cover it?',
+    document: notes, artifacts: [handoff.publicReference], retireWhen: check,
+  });
+  assert(followUp.ok && followUp.question.sessionId === sessionId, JSON.stringify(followUp));
+  const source = { kind: 'question', id: followUp.question.id };
+  const live = await rpc('file.reference.read', { sourceMessageOrCard: source, reference: notes });
+  const saved = await rpc('file.handoff.read', { source, reference: handoff.publicReference });
+  evidence.attachments = { live, saved };
+  evidence.forgedFile = await rpc('file.reference.read', {
+    sourceMessageOrCard: source, reference: join(run, 'unmentioned.md'),
+  });
+  evidence.forgedHandoff = await rpc('file.handoff.read', {
+    source, reference: { ...handoff.publicReference, name: 'other.md' },
+  });
+  assert(service);
+  await service.sweepPacks();
+  assert.equal(store.getQuestion(source.id)?.state, 'open');
+  writeFileSync(check.params.path, 'The check passed.');
+  await service.sweepPacks();
+  evidence.retirement = await rpc('neo.question.get', { questionId: source.id });
+  evidence.noticeCount = app.db.getJobQueueRepo().listActiveByPayload('neo_notes', {
+    'to.sessionId': sessionId, messageUuid: `neo-question-retired:${source.id}`,
+  }).length;
+  assert.deepEqual({
+    live: live.accepted,
+    handoff: saved.accepted,
+    state: (evidence.retirement as { question: { state: string } }).question.state,
+    notices: evidence.noticeCount,
+  }, { live: true, handoff: true, state: 'retired', notices: 1 });
+  assert.match(Buffer.from(live.data as string, 'base64').toString(), /Current notes/);
+  assert.match(Buffer.from(saved.data as string, 'base64').toString(), /Saved handoff/);
+  assert.deepEqual(evidence.forgedFile, { accepted: false, reason: 'forbidden' });
+  assert.deepEqual(evidence.forgedHandoff, { accepted: false, reason: 'forbidden' });
   const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic question browser' });
   await verifyAnsweredCardsWeb(app, run, 'en', 'standalone', pair.code as string, 'neo-standalone-question-web.mjs');
   evidence.answer = store.getQuestion(asked.question.id)?.answer;
   assert.deepEqual(evidence.answer, ['Short draft']);
   console.log('PASS: the standalone card appeared in chat, its button answered it, and the chat reply could not open work.');
 } finally {
+  NeoService.prototype.recover = recover;
   writeFileSync(join(run, 'evidence/neo-standalone-question.json'), JSON.stringify(evidence, null, 2));
   await app.cleanup();
 }
