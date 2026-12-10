@@ -385,6 +385,7 @@ export type ArchiveInputCheck = () => Promise<Rejected | null>;
 
 export interface FindQuery {
   all?: true;
+  strict?: true;
   id?: string;
   idPrefix?: string;
   text?: string;

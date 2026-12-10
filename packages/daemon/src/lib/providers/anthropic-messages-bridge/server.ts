@@ -100,6 +100,8 @@ function disableThinking(bodyBytes: ArrayBuffer): ArrayBuffer {
   return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
 }
 
+const MIN_THINKING_BUDGET = 1024;
+
 function enforceThinking(
   bodyBytes: ArrayBuffer,
   desired: SessionThinkingConfig,
@@ -123,17 +125,21 @@ function enforceThinking(
     }
   } else if (desired === undefined) {
     delete body.thinking;
-  } else if (typeof body.max_tokens !== 'number' || body.max_tokens <= desired.budget_tokens) {
+  } else if (typeof body.max_tokens !== 'number' || body.max_tokens <= MIN_THINKING_BUDGET) {
     return bodyBytes;
   } else {
-    body.thinking = desired;
+    body.thinking = {
+      ...desired,
+      budget_tokens: Math.min(desired.budget_tokens, body.max_tokens - 1),
+    };
   }
   const encoded = new TextEncoder().encode(JSON.stringify(body));
   return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);
 }
 
 export async function createAnthropicMessagesBridgeServer(
-  config: AnthropicMessagesBridgeConfig
+  config: AnthropicMessagesBridgeConfig,
+  listen = createHttpWsServer
 ): Promise<AnthropicMessagesBridgeServer> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const messagesUrl = buildUpstreamUrl(config.baseUrl, '/v1/messages', [
@@ -145,7 +151,7 @@ export async function createAnthropicMessagesBridgeServer(
 
   const sessionThinking = new Map<string, SessionThinkingConfig>();
 
-  const server = await createHttpWsServer({
+  const server = await listen({
     hostname: '127.0.0.1',
     port: 0,
     idleTimeoutSeconds: 0,

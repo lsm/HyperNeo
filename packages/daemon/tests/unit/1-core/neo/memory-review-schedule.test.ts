@@ -45,6 +45,7 @@ function setup() {
     memories: async () => [],
     rules: () => [],
     notify: () => {},
+    packs: () => [],
   };
   scheduler.registerSource(memoryReviewSource(deps));
   ensureMemoryReview(deps, neo, now);

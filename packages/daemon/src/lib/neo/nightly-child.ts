@@ -1,4 +1,5 @@
 import type { McpHttpServerConfig, Provider } from '@hyperneo/shared';
+import type { Thinking } from '@hyperneo/shared/thinking';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/database.ts';
 import type { SessionManager } from '../session/session-manager.ts';
@@ -18,6 +19,7 @@ type ReviewAttempt = {
   runId: string;
   model: string;
   provider: string;
+  thinkingLevel?: Thinking;
   brief: string;
 };
 
@@ -72,6 +74,7 @@ export function createNightlyChild(
             providerConfig: undefined,
             fallbackModel: undefined,
             queryMode: 'immediate',
+            ...(attempt.thinkingLevel ? { thinkingLevel: attempt.thinkingLevel } : {}),
           },
         });
         const child = db.getSession(id);
