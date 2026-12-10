@@ -1,4 +1,6 @@
-import type { NeoQuestion, NeoStatusCode } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { applyOrKeepCard } from './human-card.ts';
+import type { NeoSystemCard, NeoSystemCardCodes } from './pack-contract.ts';
 import { neoStatusLine } from './status-codes.ts';
 
 export const NEO_RULE_PROPOSAL = 'rule-proposal';
@@ -14,25 +16,24 @@ const changes = (add: readonly string[], remove: readonly string[]) =>
 const line = (text: string) =>
   neoStatusLine(RULE_PROPOSAL_EN, [{ code: 'question.ruleChange', params: { changes: text } }]);
 
-export function neoRuleProposalCard(edit: { add?: readonly string[]; remove?: readonly string[] }) {
+export function neoRuleProposalCard(edit: {
+  add?: readonly string[];
+  remove?: readonly string[];
+}): NeoQuestionDraft {
+  const params = { changes: changes(edit.add ?? [], edit.remove ?? []) };
   return {
-    text: line(changes(edit.add ?? [], edit.remove ?? [])).status,
-    apply: APPLY,
-    keep: KEEP,
+    ...applyOrKeepCard(line(params.changes).status, APPLY, KEEP),
+    cause: NEO_RULE_PROPOSAL,
+    subject: { params },
   };
 }
 
-export function neoRuleProposalCodes(question: Pick<NeoQuestion, 'text' | 'options'>): {
-  textCodes?: NeoStatusCode[];
-  optionCodes?: NeoStatusCode[];
-} {
-  const header = line('').status;
-  const coded = question.text.startsWith(header) ? line(question.text.slice(header.length)) : null;
+export function neoRuleProposalCodes({ subject, options }: NeoSystemCard): NeoSystemCardCodes {
   return {
-    ...(coded && /^(\n[+−] [^\n]+)+$/.test(question.text.slice(header.length))
-      ? { textCodes: coded.statusCodes }
+    ...(subject && 'params' in subject
+      ? { textCodes: line(subject.params.changes).statusCodes }
       : {}),
-    ...(question.options?.join('\n') === `${APPLY}\n${KEEP}`
+    ...(options?.join('\n') === `${APPLY}\n${KEEP}`
       ? {
           optionCodes: [
             { code: 'question.ruleApply', params: {} },

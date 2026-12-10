@@ -5,9 +5,9 @@ import { NEO_STANDING_RULE_MAX_CHARS, neoStandingRules } from '@hyperneo/shared/
 import { applyNeoRuleAnswer } from '../../storage/repositories/neo-rule-answer.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { requireCardAskSession } from './card-ask.ts';
-import { applyOrKeepCard, openHumanCard } from './human-card.ts';
+import { openDaemonCard } from './daemon-card-write.ts';
 import { planNeoRuleEdit } from './saved-rules.ts';
-import { NEO_RULE_PROPOSAL, neoRuleProposalCard } from './rule-proposal-text.ts';
+import { neoRuleProposalCard } from './rule-proposal-text.ts';
 import type { NeoService } from './service.ts';
 
 const Rule = z.string().trim().min(1).max(NEO_STANDING_RULE_MAX_CHARS);
@@ -59,16 +59,10 @@ export function createNeoRuleQuestions(service: NeoService) {
           const valid = planNeoRuleEdit(neoStandingRules(service.db.getGlobalSettings().neo), edit);
           if ('reason' in valid) return valid.reason;
           const questionId = crypto.randomUUID();
-          const { text, apply, keep } = neoRuleProposalCard(edit);
-          openHumanCard(
-            store,
-            questionId,
-            { sessionId },
-            { ...applyOrKeepCard(text, apply, keep), cause: NEO_RULE_PROPOSAL },
-            Date.now()
-          );
+          const card = neoRuleProposalCard(edit);
+          openDaemonCard(store, questionId, { sessionId }, card, Date.now());
           db.prepare(`INSERT INTO neo_rule_proposals (question_id, request_id, edit_json, question_text)
-        VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, text);
+        VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, card.text);
           return { ok: true as const, questionId };
         }, 'immediate')(),
       ['input', 'proposal'],

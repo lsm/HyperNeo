@@ -25,7 +25,15 @@ function roundTold({ number }: Pick<GoalRound, 'number'>, text: string): Told | 
     : null;
 }
 
+const PLAIN_REFUSALS: Record<string, string> = {
+  ask_settled: 'stepAskClosed',
+  place_required: 'stepNoFolder',
+  plan_step_signed: 'stepPlanSigned',
+};
+
 function refusalTold(refusal: string): Told {
+  const plain = PLAIN_REFUSALS[refusal.split(':', 1)[0]];
+  if (plain) return { reason: plain };
   if (refusal === NO_OPEN_ASK) return { reason: 'stepNoAsk' };
   return refusal.startsWith(STEP_SUBMIT_FAILED)
     ? { reason: 'stepSubmitFailed', detail: refusal.slice(STEP_SUBMIT_FAILED.length) }

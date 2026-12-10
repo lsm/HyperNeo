@@ -334,7 +334,11 @@ export function planNeoSignoffCard(
     todos: steps.map(({ id }) => id),
     retireWhen: policy.retireWhen,
     document,
-    subject: { ...subject, ...(attempt?.outcome === 'pass' ? { attempt: attempt.id } : {}) },
+    subject: {
+      ...subject,
+      ...(attempt?.outcome === 'pass' ? { attempt: attempt.id } : {}),
+      manual,
+    },
   };
 }
 

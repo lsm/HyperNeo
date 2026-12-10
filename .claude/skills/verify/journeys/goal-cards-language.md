@@ -20,7 +20,9 @@ desktop and phone widths and presses the Chinese confirm button. Then it answers
 the other cards over RPC and checks that every answer reached its goal and that
 the confirmed goal completed.
 
-Look at `evidence/goal-cards-*.png`. The older card stays in English, and so
-does the recorded reason at the end of the closed-ask card. Without
+Look at `evidence/goal-cards-*.png`. The older card stays in English. The
+closed-ask card gives a plain reason in the human's language; the recorded
+English reason stays in the stored text. A seeded matter proposal shows its
+source plan line in the same language. Without
 `VERIFY_BROWSER` the helper answers the confirm card over RPC and takes no
 screenshots.

@@ -141,7 +141,7 @@ try {
       ok: false,
       conflict: {
         id: neoDerivedId(JSON.stringify([join(data, 'Neo'), local, remote])),
-        text: 'Resolve the synthetic home conflict?',
+        subject: { local, remote, paths: ['notes.md'], diverged: false, excerpt: 'Synthetic excerpt' },
         document: `File: "notes.md"\n\nLocal (${local})\nFirst version\n\nRemote (${remote})\nSecond version`,
       },
     },
@@ -204,7 +204,7 @@ try {
     assert.equal(read.question?.state, 'open', name);
     assert.match(recorded.reason ?? '', /^button_required:/, name);
     assert.equal(prompts.length, 1, name);
-    assert(prompt.includes(questionId) && prompt.includes(card.text.split('\n')[0]), name);
+    assert(prompt.includes(questionId) && prompt.includes(card.text.split(/[\n"]/)[0]), name);
     assert.match(retired.reason ?? '', /^human_decision_required:/, name);
     assert.match(replaced.reason ?? '', standaloneCases.has(name) ? /^other_ask:/ : /^human_decision_required:/, name);
     const answered = await human('neo.question.answer', { questionId, answer: content });

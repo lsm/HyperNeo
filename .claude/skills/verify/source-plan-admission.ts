@@ -6,6 +6,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { neoSystemCardCodes } from '../../../packages/daemon/src/lib/neo/system-cards.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 
@@ -41,13 +42,13 @@ try {
   const call = async (step: string, name: string, input: Record<string, unknown>) => {
     const reply = await neo({ name, input: withTodoOperationWork(name, input) });
     const text = reply.content[0].text;
-    const value = reply.isError ? { error: text.slice(0, 200) } : JSON.parse(text);
+    const value = reply.isError ? { error: text.slice(0, 2000) } : JSON.parse(text);
     observed.push({ step, name, value: value.todo ? { ok: value.ok, todo: value.todo.id } : value });
     return value;
   };
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'result.txt') } };
   const add = (step: string, input: Record<string, unknown>) =>
-    call(step, 'neo.todo.add', { plan: false, askId: 'ask', title: step, check, ...input });
+    call(step, 'neo.todo.add', { plan: false, askId: 'ask', title: step, instruction: step, check, ...input });
 
   const unstated = await call('proposal without sourcePlan', 'neo.matter.propose', { title: 'Unstated', request: 'No source stated' });
   assert.match(unstated.error, /sourcePlan/);
@@ -55,6 +56,8 @@ try {
   const card = store.getQuestion(proposed.proposal.questionId)!.text;
   observed.push({ step: 'proposal card text', card });
   assert.equal(card, 'Carry out the plan\n\nSource plan: https://example.test/plan');
+  const { textCodes } = neoSystemCardCodes(store.getQuestion(proposed.proposal.questionId)!);
+  assert.equal(textCodes?.[0].code, 'question.proposalSourcePlan');
   const none = await call('proposal with no source plan', 'neo.matter.propose', { title: 'Chores', request: 'Tidy up', sourcePlan: null });
   assert.equal(store.getQuestion(none.proposal.questionId)!.text, 'Tidy up\n\nNo source plan.');
 

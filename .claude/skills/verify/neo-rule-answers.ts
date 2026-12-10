@@ -110,7 +110,7 @@ for (const phase of ['initial', 'restart']) {
       assert.equal(proposed.ok, true); questionId = proposed.questionId;
       const read = await rpc('neo.question.get', { questionId });
       assert.equal(read.answeredByHuman, false);
-      for (const rule of [...edit.add, ...edit.remove]) assert(read.question.text.includes(JSON.stringify(rule)));
+      for (const rule of [...edit.add, ...edit.remove]) assert(read.question.text.includes(rule));
       assert.equal((await mcp('neo.question.answer', { questionId, answer: 'Apply these rule changes' })).code, 'forbidden');
       assert.equal((await rpc('neo.question.answer', { questionId, answer: 'Apply these rule changes' })).ok, true);
     }

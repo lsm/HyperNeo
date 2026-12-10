@@ -467,6 +467,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.planSignoffManual': '签字，然后合并设计的拉取请求。合并后各步骤开始。{steps}',
   'question.planSignoffManualDesign': '签字，然后合并设计的拉取请求。之后没有实现步骤。{steps}',
   'question.planSign': '签字',
+  'question.proposalSourcePlan': '{request}\n\n原计划：{plan}{apps}',
+  'question.proposalNoSourcePlan': '{request}\n\n没有原计划。{apps}',
   'question.mergeSignoff':
     '合并 {url} 吗？\n- 提交 {head} 的必需检查已通过（{checks} 项）。\n- 按“合并”后，HyperNeo 会合并这个提交。有新的推送时，会换成一张新卡。',
   'question.mergeSignoffReviewed':
@@ -477,7 +479,14 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.goal.roundFailed': '{title}：第 {number} 轮没能开始：{detail}',
   'question.goal.noAsk':
     '{title}：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
-  'question.goal.stepRefused': '{title}：步骤“{step}”没能安排下去：{detail}',
+  'question.goal.stepRefused':
+    '{title}：步骤“{step}”没能安排下去。请说说接下来怎么做，或停止这个目标。',
+  'question.goal.stepAskClosed':
+    '{title}：步骤“{step}”没能安排下去：它所属的事已经结束了。请说说接下来怎么做，或停止这个目标。',
+  'question.goal.stepNoFolder':
+    '{title}：步骤“{step}”没能安排下去：还没有指定在哪个项目文件夹里做。请说说在哪里做，或停止这个目标。',
+  'question.goal.stepPlanSigned':
+    '{title}：步骤“{step}”没能安排下去：计划已经签过字，不能再加步骤。请说说接下来怎么做，或停止这个目标。',
   'question.goal.stepNoAsk':
     '{title}：步骤“{step}”没能安排下去：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
   'question.goal.stepSubmitFailed': '{title}：步骤“{step}”没能安排下去：交出这一步时出错：{detail}',

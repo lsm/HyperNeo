@@ -8,7 +8,7 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
-describe('openDaemonCard', () => {
+describe('daemon card writes', () => {
   let db: Database;
   let store: NeoAskTodoRepository;
   beforeEach(() => {
@@ -29,26 +29,33 @@ describe('openDaemonCard', () => {
   afterEach(() => db.close());
   const card = choiceCard('Go on?', ['Go on']);
 
-  test.each([undefined, 'made-up-kind', CODING_MERGE_SIGNOFF, 'toString'])(
-    'writes no card of kind %s, which the table does not list',
-    (cause) => {
-      expect(() => openDaemonCard(store, 'q', 'matter', { ...card, cause }, 2)).toThrow(
-        'system card table'
-      );
-      expect(store.getQuestion('q')).toBeNull();
-    }
-  );
+  describe('openDaemonCard', () => {
+    test.each([undefined, 'made-up-kind', CODING_MERGE_SIGNOFF, 'toString'])(
+      'writes no card of kind %s, which the table does not list',
+      (cause) => {
+        expect(() => openDaemonCard(store, 'q', 'matter', { ...card, cause }, 2)).toThrow(
+          'system card table'
+        );
+        expect(store.getQuestion('q')).toBeNull();
+      }
+    );
 
-  test('writes a listed kind, and a pack kind when its pack is named', () => {
-    openDaemonCard(store, 'core', 'matter', { ...card, cause: NEO_RULE_PROPOSAL }, 2);
-    const merge = { ...card, cause: CODING_MERGE_SIGNOFF };
-    openDaemonCard(store, 'pack', 'matter', merge, 2, neoSystemCardPacks);
-    expect(store.getQuestion('core')).toMatchObject({ state: 'open', cause: NEO_RULE_PROPOSAL });
-    expect(store.getQuestion('pack')).toMatchObject({ state: 'open', cause: CODING_MERGE_SIGNOFF });
+    test('writes a listed kind, and a pack kind when its pack is named', () => {
+      openDaemonCard(store, 'core', 'matter', { ...card, cause: NEO_RULE_PROPOSAL }, 2);
+      const merge = { ...card, cause: CODING_MERGE_SIGNOFF };
+      openDaemonCard(store, 'pack', 'matter', merge, 2, neoSystemCardPacks);
+      expect(store.getQuestion('core')).toMatchObject({ state: 'open', cause: NEO_RULE_PROPOSAL });
+      expect(store.getQuestion('pack')).toMatchObject({
+        state: 'open',
+        cause: CODING_MERGE_SIGNOFF,
+      });
+    });
   });
 
-  test('a question Neo or a worker asks needs no listed kind', () => {
-    openHumanCard(store, 'neo', 'matter', card, 2);
-    expect(store.getQuestion('neo')).toMatchObject({ state: 'open', text: 'Go on?' });
+  describe('openHumanCard', () => {
+    test('a question Neo or a worker asks needs no listed kind', () => {
+      openHumanCard(store, 'neo', 'matter', card, 2);
+      expect(store.getQuestion('neo')).toMatchObject({ state: 'open', text: 'Go on?' });
+    });
   });
 });

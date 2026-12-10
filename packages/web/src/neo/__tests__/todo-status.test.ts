@@ -152,13 +152,13 @@ describe('neoQuestionText', () => {
     {
       code: 'stepNoAsk',
       params: { step: 'Set a price' },
-      en: 'Ten users: The sink refused step "Set a price": no_open_ask: this goal has no open ask for its steps: approve a new one or stop the goal.',
+      en: 'Ten users: Step "Set a price" could not be arranged: this goal has no open matter for its steps. Approve a new one, or stop the goal.',
       zh: 'Ten users：步骤“Set a price”没能安排下去：这个目标没有进行中的事来放它的步骤。请批准一件新的，或停止这个目标。',
     },
     {
       code: 'stepSubmitFailed',
       params: { step: 'Set a price', detail: 'disk full' },
-      en: 'Ten users: The sink refused step "Set a price": submit_failed: the step could not be handed to its sink: disk full',
+      en: 'Ten users: Step "Set a price" could not be arranged: handing it over failed: disk full',
       zh: 'Ten users：步骤“Set a price”没能安排下去：交出这一步时出错：disk full',
     },
   ])('renders the goal card $code in each language', ({ code, params, en, zh }) => {

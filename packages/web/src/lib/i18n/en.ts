@@ -476,6 +476,8 @@ export const en = {
   'question.planSignoffManualDesign':
     'Sign, then merge the design pull request. No implementation follows.{steps}',
   'question.planSign': 'Sign',
+  'question.proposalSourcePlan': '{request}\n\nSource plan: {plan}{apps}',
+  'question.proposalNoSourcePlan': '{request}\n\nNo source plan.{apps}',
   'question.mergeSignoff':
     'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Press Merge and the daemon merges this head. A new push replaces this card.',
   'question.mergeSignoffReviewed':
@@ -487,11 +489,18 @@ export const en = {
   'question.goal.roundFailed': '{title}: Round {number} could not start: {detail}',
   'question.goal.noAsk':
     '{title}: This goal has no open ask for its steps: approve a new one or stop the goal.',
-  'question.goal.stepRefused': '{title}: The sink refused step "{step}": {detail}',
+  'question.goal.stepRefused':
+    '{title}: Step "{step}" could not be arranged. Say what to do instead, or stop the goal.',
+  'question.goal.stepAskClosed':
+    '{title}: Step "{step}" could not be arranged: the matter it belongs to is already closed. Say what to do instead, or stop the goal.',
+  'question.goal.stepNoFolder':
+    '{title}: Step "{step}" could not be arranged: no project folder is set for it. Say where to work, or stop the goal.',
+  'question.goal.stepPlanSigned':
+    '{title}: Step "{step}" could not be arranged: the plan is already signed, so it takes no new steps. Say what to do instead, or stop the goal.',
   'question.goal.stepNoAsk':
-    '{title}: The sink refused step "{step}": no_open_ask: this goal has no open ask for its steps: approve a new one or stop the goal.',
+    '{title}: Step "{step}" could not be arranged: this goal has no open matter for its steps. Approve a new one, or stop the goal.',
   'question.goal.stepSubmitFailed':
-    '{title}: The sink refused step "{step}": submit_failed: the step could not be handed to its sink: {detail}',
+    '{title}: Step "{step}" could not be arranged: handing it over failed: {detail}',
   'question.overdueStep': '"{title}" has not moved for a day',
   'question.overdueMatter':
     'Every step of "{title}" is finished, but nobody has closed it for a day',

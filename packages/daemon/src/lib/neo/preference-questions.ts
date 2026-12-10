@@ -9,7 +9,7 @@ import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-to
 import { applyPackPreferenceAnswer } from '../../storage/repositories/pack-preference-answer.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { requireCardAskSession } from './card-ask.ts';
-import { openHumanCard } from './human-card.ts';
+import { openDaemonCard } from './daemon-card-write.ts';
 import { PackPreferenceInput, validatePackPreference } from './preference-operations.ts';
 import {
   formatPreferenceChoice,
@@ -126,7 +126,7 @@ export function createPackPreferenceQuestions(
             : formatPreferenceProposal(input.values!, packs(), language());
           if (repeatsSettingOption(card.subject))
             return { ok: false as const, reason: 'duplicate_alternative' };
-          openHumanCard(store, questionId, { sessionId }, card, Date.now());
+          openDaemonCard(store, questionId, { sessionId }, card, Date.now());
           db.prepare(`INSERT INTO neo_pack_preference_proposals (question_id, request_id, values_json, question_text)
         VALUES (?, ?, ?, ?)`).run(questionId, input.requestId, json, card.text);
           return { ok: true as const, questionId };

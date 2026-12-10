@@ -25,6 +25,7 @@ import type { NeoTodoSessionRepository } from '../../storage/repositories/neo-to
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
 import { NEO_GOAL_QUESTION, NO_OPEN_ASK, neoGoalQuestionSubject } from './goal-question-card.ts';
+import { requireDaemonCard } from './daemon-card-write.ts';
 import { openHumanCard } from './human-card.ts';
 import { type Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
@@ -409,17 +410,19 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
           const draft = {
             text: observed === undefined ? text : `${text}\n\n${observed}`,
             kind: observed === undefined ? ('reply' as const) : ('yesno' as const),
-            cause:
-              observed !== undefined ? NEO_GOAL_CONFIRM : subject ? NEO_GOAL_QUESTION : undefined,
-            ...(subject ? { subject } : {}),
             options: null,
             multiple: false,
             noLabel: null,
             yesLabel: null,
             todos: [],
           };
-          if (retired) deps.store.reopenRetiredQuestion(retired, id, open.id, draft, now);
-          else openHumanCard(deps.store, id, open.id, draft, now);
+          const cause =
+            observed !== undefined ? NEO_GOAL_CONFIRM : subject ? NEO_GOAL_QUESTION : null;
+          const card = cause
+            ? requireDaemonCard({ ...draft, cause, ...(subject ? { subject } : {}) })
+            : draft;
+          if (retired) deps.store.reopenRetiredQuestion(retired, id, open.id, card, now);
+          else openHumanCard(deps.store, id, open.id, card, now);
         });
         return { carded: id };
       },

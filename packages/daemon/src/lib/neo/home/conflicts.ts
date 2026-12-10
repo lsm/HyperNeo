@@ -1,7 +1,7 @@
 import type { NeoHomeConflictSubject } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoDerivedId } from '../derived-id.ts';
-import { openHumanCard } from '../human-card.ts';
+import { openDaemonCard } from '../daemon-card-write.ts';
 import {
   HOME_CONFLICT_OPTIONS,
   NEO_HOME_CONFLICT,
@@ -37,7 +37,7 @@ export function reportHomeConflict<T extends { ok: boolean }>(
     )
       store.reopenChatApproval(existing, choice ? [choice] : existing.options, Date.now());
   } else {
-    openHumanCard(
+    openDaemonCard(
       store,
       questionId,
       { sessionId },

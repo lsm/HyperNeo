@@ -7,8 +7,10 @@ import { neoFolderPath } from '../../../folder.ts';
 import type { NeoService } from '../../../service.ts';
 import { NeoHomeRepository } from './repository.ts';
 import { readHomeGithubProposal } from './github-proposal.ts';
-import { humanPickedApply, openHumanCard } from '../../../human-card.ts';
+import { openDaemonCard } from '../../../daemon-card-write.ts';
+import { humanPickedApply } from '../../../human-card.ts';
 import { homeRepositoryCard, homeRepositoryText } from './github-card.ts';
+import { codingSystemCards } from '../system-cards.ts';
 
 const Input = z.union([
   z.object({ askId: z.string().min(1) }).strict(),
@@ -128,7 +130,9 @@ export function createNeoHomeGithubOperation(
               const repository = `${owner.text}/neo-home`;
               const questionId = crypto.randomUUID();
               const card = homeRepositoryCard(repository);
-              openHumanCard(service.todos, questionId, input.askId, card, Date.now());
+              openDaemonCard(service.todos, questionId, input.askId, card, Date.now(), [
+                { systemCards: codingSystemCards },
+              ]);
               db.prepare(
                 "INSERT INTO neo_home_github (id,question_id,repository,question_text,state) VALUES (?,?,?,?,'proposed')"
               ).run(1, questionId, repository, card.text);

@@ -36,15 +36,17 @@ export const neoPlanSignoffLine = (
   ]);
 
 export function neoPlanSignoffCodes(
-  question: Pick<NeoQuestion, 'text' | 'todos' | 'options'>,
+  { subject, ...question }: Pick<NeoQuestion, 'subject' | 'todos' | 'options'>,
   family: readonly Pick<NeoTodo, 'id' | 'title'>[]
 ): { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] } {
   const steps = question.todos.flatMap((id) => family.filter((todo) => todo.id === id));
-  const line = [true, false]
-    .flatMap((manual) => [true, false].map((design) => neoPlanSignoffLine(manual, design, steps)))
-    .find(({ status }) => status === question.text);
   return {
-    ...(line ? { textCodes: line.statusCodes } : {}),
+    ...(subject && 'revision' in subject && subject.manual !== undefined
+      ? {
+          textCodes: neoPlanSignoffLine(subject.manual, subject.scope === 'design', steps)
+            .statusCodes,
+        }
+      : {}),
     ...(question.options?.join('\n') === NEO_PLAN_SIGN
       ? { optionCodes: [{ code: 'question.planSign', params: {} }] }
       : {}),

@@ -26,12 +26,12 @@ export const homeRepositoryCard = (repository: string): NeoQuestionDraft => ({
 
 export function homeRepositoryCodes({
   subject,
-  text,
   options,
-}: Pick<NeoQuestion, 'subject' | 'text' | 'options'>) {
-  const coded = subject && 'params' in subject ? line(subject.params.repository ?? '') : null;
+}: Pick<NeoQuestion, 'subject' | 'options'>) {
   return {
-    ...(coded && coded.status === text ? { textCodes: coded.statusCodes } : {}),
+    ...(subject && 'params' in subject
+      ? { textCodes: line(subject.params.repository).statusCodes }
+      : {}),
     ...(options?.join('\n') === `${CREATE}\n${KEEP}`
       ? {
           optionCodes: [

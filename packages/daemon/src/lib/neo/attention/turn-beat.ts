@@ -10,7 +10,7 @@ import {
   neoOverdueId,
 } from '../daemon-cards.ts';
 import { neoDerivedId } from '../derived-id.ts';
-import { openHumanCard } from '../human-card.ts';
+import { openDaemonCard } from '../daemon-card-write.ts';
 import { parseNeoWorkerBlocker } from '../worker-blocker.ts';
 import { neoOverdueCard } from './overdue-card.ts';
 import type { NeoStepRow } from './sweep.ts';
@@ -150,7 +150,7 @@ export const neoTurnEffects = (
     ),
   escalate: (entry, now) => {
     if (entry.reason === 'message_unanswered') {
-      openHumanCard(
+      openDaemonCard(
         store,
         messageCardId(entry),
         { sessionId: entry.sessionId },
@@ -161,7 +161,7 @@ export const neoTurnEffects = (
     }
     const { askId, kind, id } = turnCard(store, entry);
     if (!askId) return;
-    openHumanCard(
+    openDaemonCard(
       store,
       crypto.randomUUID(),
       askId,

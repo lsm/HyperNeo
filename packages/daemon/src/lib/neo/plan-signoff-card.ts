@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { breakdownPolicy } from './plan-breakdown.ts';
 import { neoCardPolicy } from './card-policy.ts';
-import { openHumanCard } from './human-card.ts';
+import { openDaemonCard } from './daemon-card-write.ts';
 import { NEO_PLAN_SIGNOFF, planNeoSignoffCard } from './todo-follow-up.ts';
 import type { NeoTodoRunnerDeps } from './todo-runner.ts';
 import type { NeoPlanReadiness } from './pack-contract.ts';
@@ -41,7 +41,7 @@ export function createNeoPlanSignoffCard(
           if (policy?.kind !== 'planSignoff') return false;
           const draft = planNeoSignoffCard(facts, policy, ready.manual === true);
           if (!draft) return false;
-          openHumanCard(store, crypto.randomUUID(), todo.askId, draft, now);
+          openDaemonCard(store, crypto.randomUUID(), todo.askId, draft, now);
           return true;
         });
         if (inserted) changed();

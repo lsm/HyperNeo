@@ -6,7 +6,7 @@ import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter
 import { listPackPreferences } from '../../preference-operations.ts';
 import { withCodingWorkerStartBrief } from './worker-worktree-brief.ts';
 import { createCodingHumanMergeOperation } from './human-merge-operation.ts';
-import { openHumanCard } from '../../human-card.ts';
+import { openDaemonCard } from '../../daemon-card-write.ts';
 import { CODING_MERGE_SIGNOFF } from './merge-signoff-text.ts';
 import {
   codingMergeSigned,
@@ -151,12 +151,13 @@ export function createCodingPack(deps: {
       )
     );
     if (plan !== 'open') return plan === 'waiting';
-    openHumanCard(
+    openDaemonCard(
       store,
       id,
       scopes[0].askId,
       codingMergeSignoffCard(key, facts, scopes[0], policy),
-      Date.now()
+      Date.now(),
+      [{ systemCards: codingSystemCards }]
     );
     return true;
   };
