@@ -3,10 +3,13 @@ import { useEffect, useState } from 'preact/hooks';
 import type { NeoPackSetting } from '@hyperneo/shared/types/neo-snapshot';
 import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
+import { locale } from '../../lib/i18n/index.ts';
 import { Button } from '../ui/Button';
 
 type Scope = { kind: 'global' | 'repo'; key: string };
-type Key = 'mergePolicy' | 'reviewBot' | 'humanSignoff' | 'watchedRepos';
+type Key = 'mergePolicy' | 'reviewBot' | 'humanSignoff' | 'watchedRepos' | `wait.${string}`;
+type Declaration = { label: { en: string; 'zh-Hans': string }; default?: unknown };
+const isWait = (key: string): key is `wait.${string}` => key.startsWith('wait.');
 
 const MERGE_POLICIES = [
   ['review_bot', 'CI and review bot approval'],
@@ -23,8 +26,44 @@ function hub() {
   return current;
 }
 
+function WaitField({
+  label,
+  saved,
+  disabled,
+  save,
+}: {
+  label: string;
+  saved: string;
+  disabled: boolean;
+  save: (value: number) => void;
+}) {
+  const [text, setText] = useState(saved);
+  return (
+    <div class="flex gap-2">
+      <input
+        type="number"
+        min={1}
+        aria-label={label}
+        class="w-full rounded border border-line bg-surface px-2 py-1 text-sm text-fg"
+        value={text}
+        disabled={disabled}
+        onInput={(event) => setText(event.currentTarget.value)}
+      />
+      <Button
+        size="sm"
+        aria-label={`Save ${label}`}
+        disabled={disabled || !(Number(text) >= 1)}
+        onClick={() => save(Number(text))}
+      >
+        Save
+      </Button>
+    </div>
+  );
+}
+
 export function CodingPackSettings() {
   const [rows, setRows] = useState<NeoPackSetting[] | null>(null);
+  const [declarations, setDeclarations] = useState<Record<string, Declaration>>({});
   const [repo, setRepo] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -32,12 +71,12 @@ export function CodingPackSettings() {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
   async function load() {
-    const result = await invokeOperation<{ preferences: NeoPackSetting[] }>(
-      hub(),
-      'pack.preferences.list',
-      { pack: 'coding' }
-    );
+    const result = await invokeOperation<{
+      preferences: NeoPackSetting[];
+      declarations?: Record<string, Declaration>;
+    }>(hub(), 'pack.preferences.list', { pack: 'coding' });
     setRows(result.preferences);
+    setDeclarations(result.declarations ?? {});
   }
   useEffect(() => {
     load().catch((cause) =>
@@ -142,6 +181,23 @@ export function CodingPackSettings() {
         </div>
         {control}
       </div>
+    );
+  }
+
+  function waitField(key: `wait.${string}`, declaration: Declaration) {
+    const label = declaration.label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en'];
+    const { value, state } = read(key);
+    const saved = String(value ?? declaration.default ?? '');
+    return field(
+      label,
+      value === undefined ? 'Default' : state,
+      <WaitField
+        key={`${scopeName} ${saved}`}
+        label={label}
+        saved={saved}
+        disabled={saving}
+        save={(next) => void save(key, next)}
+      />
     );
   }
 
@@ -312,6 +368,17 @@ export function CodingPackSettings() {
               </div>
             </div>
           )}
+          <div class="space-y-4">
+            <div>
+              <h5 class="text-sm font-semibold text-fg">Reminders</h5>
+              <p class="text-xs text-fg-faint mt-0.5">
+                How long a pull request may wait in each state before someone is reminded.
+              </p>
+            </div>
+            {Object.entries(declarations).map(([key, declaration]) =>
+              isWait(key) ? <div key={key}>{waitField(key, declaration)}</div> : null
+            )}
+          </div>
         </div>
       )}
     </section>

@@ -36,7 +36,8 @@ try {
   assert.equal(paired.status(), 200);
   assert(!('credential' in await paired.json()), 'Browser pairing uses an HttpOnly cookie');
   await page.goto(`http://127.0.0.1:${port}/settings`);
-  await page.getByRole('button', { name: 'Pack settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Capabilities', exact: true }).click();
+  await page.getByRole('button', { name: 'Coding pack', exact: true }).click();
   const delegation = page.getByRole('region', { name: 'Delegation preferences', exact: true });
   await delegation.getByRole('combobox', { name: 'Who signs in?', exact: true }).waitFor();
   const delegationList = () => rpc('pack.preferences.list', { pack: 'delegation' }).preferences;
@@ -129,6 +130,23 @@ try {
   assert.equal(get(global, 'mergePolicy').value, 'review_bot');
   assert.equal(await section.getByRole('group', { name: 'Review bot', exact: true }).count(), 0);
   evidence.repoSaveReadback = { repo: get(repo, 'mergePolicy'), global: get(global, 'mergePolicy') };
+
+  const ciWait = section.getByRole('spinbutton', { name: 'Waiting for CI (minutes)', exact: true });
+  assert.equal(await section.getByRole('spinbutton').count(), 6);
+  assert.equal(await ciWait.inputValue(), '45');
+  assert.equal(await state('Waiting for CI (minutes)').innerText(), 'Default');
+  await ciWait.fill('90');
+  await section.getByRole('button', { name: 'Save Waiting for CI (minutes)', exact: true }).click();
+  await state('Waiting for CI (minutes)').getByText('Saved for acme/app').waitFor();
+  assert.equal(get(repo, 'wait.ci').value, 90);
+  assert.equal(get(global, 'wait.ci'), null);
+  evidence.waitLimitSavedForRepo = true;
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  await section.getByRole('heading', { name: 'Reminders', exact: true }).scrollIntoViewIfNeeded();
+  await section.screenshot({ path: `${run}/evidence/coding-wait-limits-1280.png`, animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 1600 });
+  await section.screenshot({ path: `${run}/evidence/coding-wait-limits-390.png`, animations: 'disabled' });
+  await page.setViewportSize({ width: 1280, height: 1000 });
 
   await watchBox.fill('ACME/APP\nother/repo\nacme/app');
   await saveWatches.click();

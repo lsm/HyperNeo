@@ -20,7 +20,17 @@ const sets = () => request.mock.calls.filter(([, call]) => call.name === 'pack.p
 beforeEach(() => {
   rows.length = 0;
   request.mockReset().mockImplementation(async (_method, { name, input }) => {
-    if (name === 'pack.preferences.list') return { preferences: rows.map((row) => ({ ...row })) };
+    if (name === 'pack.preferences.list')
+      return {
+        preferences: rows.map((row) => ({ ...row })),
+        declarations: {
+          mergePolicy: { label: { en: 'Merge policy', 'zh-Hans': '合并规则' }, default: 'human' },
+          'wait.ci': {
+            label: { en: 'Waiting for CI (minutes)', 'zh-Hans': '等待 CI（分钟）' },
+            default: 45,
+          },
+        },
+      };
     if (name === 'pack.preferences.get') {
       const hit =
         rows.find((row) => row.key === input.key && same(row.scope, input.scope)) ??
@@ -236,4 +246,24 @@ test('a stale watch-list save refreshes and warns instead of restoring a forgott
     key: 'watchedRepos',
     value: ['other/repo'],
   });
+});
+
+test('a reminder limit shows its default, saves a number for one repository and refuses less than one', async () => {
+  const label = 'Waiting for CI (minutes)';
+  const ui = await page('acme/app');
+  const box = () => ui.getByRole('spinbutton', { name: label }) as HTMLInputElement;
+  const button = () => ui.getByRole('button', { name: `Save ${label}` }) as HTMLButtonElement;
+  expect(state(ui, label)).toBe('Default');
+  expect(box().value).toBe('45');
+  fireEvent.input(box(), { target: { value: '0' } });
+  expect(button().disabled).toBe(true);
+  fireEvent.input(box(), { target: { value: '90' } });
+  fireEvent.click(button());
+  await waitFor(() => expect(state(ui, label)).toBe('Saved for acme/app'));
+  expect(sets().map(([, call]) => call.input)).toEqual([
+    { pack: 'coding', scope: repo, key: 'wait.ci', value: 90 },
+  ]);
+  fireEvent.input(ui.getByLabelText('Repository'), { target: { value: '' } });
+  expect(state(ui, label)).toBe('Default');
+  expect(box().value).toBe('45');
 });

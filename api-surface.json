@@ -60300,6 +60300,7 @@
             "additionalProperties": {
               "additionalProperties": false,
               "properties": {
+                "default": {},
                 "label": {
                   "additionalProperties": false,
                   "properties": {
@@ -60341,7 +60342,8 @@
               },
               "required": [
                 "label",
-                "valueLabels"
+                "valueLabels",
+                "default"
               ],
               "type": "object"
             },
