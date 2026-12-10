@@ -4,16 +4,16 @@ import {
   workStartedSessionReads,
 } from '../../../../../src/storage/repositories/work-started-sessions-worker.ts';
 import { createTables, runMigrations } from '../../../../../src/storage/schema/index.ts';
-import { runMigration581 } from '../../../../../src/storage/schema/m581-worker-checkout.ts';
+import { runMigration582 } from '../../../../../src/storage/schema/m582-worker-checkout.ts';
 import { Database } from '../../../../../src/storage/sqlite-compat.ts';
 
-describe('runMigration581', () => {
+describe('runMigration582', () => {
   test('adds the column once and leaves earlier workers without a checkout', () => {
     const db = new Database(':memory:');
     db.exec(`CREATE TABLE work_started_sessions (adapter TEXT, id TEXT);
       INSERT INTO work_started_sessions VALUES ('hyperneo', 'old');`);
-    runMigration581(db);
-    runMigration581(db);
+    runMigration582(db);
+    runMigration582(db);
     expect(db.prepare('SELECT id, checkout FROM work_started_sessions').all()).toEqual([
       { id: 'old', checkout: null },
     ]);
