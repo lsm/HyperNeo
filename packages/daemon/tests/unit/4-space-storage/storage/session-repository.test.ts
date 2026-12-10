@@ -292,6 +292,31 @@ describe('SessionRepository', () => {
       expect(row.title).toBe('New Title');
     });
 
+    it('leaves message search rows alone when the title stays the same', () => {
+      db.exec(`
+        CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, source_id TEXT, session_id TEXT, title TEXT);
+        CREATE TABLE rewritten (source_id TEXT);
+        CREATE TRIGGER title_rewritten AFTER UPDATE OF title ON message_search_content BEGIN INSERT INTO rewritten VALUES (new.source_id); END;
+      `);
+      repository.createSession(createDefaultSession({ title: 'Same Title' }));
+      const add = db.prepare(
+        `INSERT INTO message_search_content (kind, source_id, session_id, title) VALUES ('message', ?, 'session-1', ?)`
+      );
+      add.run('current', 'Same Title');
+      add.run('outdated', 'Old Title');
+      add.run('untitled', null);
+
+      repository.updateSession('session-1', { title: 'Same Title' });
+
+      expect(db.prepare('SELECT source_id FROM rewritten ORDER BY 1').all()).toEqual([
+        { source_id: 'outdated' },
+        { source_id: 'untitled' },
+      ]);
+      expect(db.prepare('SELECT DISTINCT title FROM message_search_content').all()).toEqual([
+        { title: 'Same Title' },
+      ]);
+    });
+
     it('rebuilds message search rows when status leaves archived', () => {
       db.exec(`
 				CREATE TABLE sdk_messages (
