@@ -184,8 +184,11 @@ describe('the attention sweep with model-routing on', () => {
     );
   };
 
+  let usedBy: Record<string, number> = {};
+
   beforeEach(() => {
     db = new Database(':memory:');
+    usedBy = {};
     whileRanking = () => {};
     signedIn = true;
     authReads = 0;
@@ -222,8 +225,17 @@ describe('the attention sweep with model-routing on', () => {
   ) => {
     const pack = createModelRoutingPack({
       database: () => db,
-      provider: () =>
+      provider: (id) =>
         ({
+          ...(id in usedBy
+            ? {
+                getUsage: async () => ({
+                  supported: true,
+                  provider: id,
+                  windows: [{ label: '7 days', used: usedBy[id], limit: 100, resetAt: null }],
+                }),
+              }
+            : {}),
           isAvailable: async () => true,
           getAuthStatus: async () => {
             authReads += 1;
@@ -265,6 +277,19 @@ describe('the attention sweep with model-routing on', () => {
     expect(heldNotes()).toEqual([
       'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (limit) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo (usage unknown). Decide whether it waits or moves.',
     ]);
+  });
+
+  test('lists lines in the route order a restart follows, not by room', async () => {
+    usedBy = { kimi: 80, zai: 10 };
+    const third = { provider: 'zai', model: 'glm', harness: 'hyperneo' };
+    db.prepare(
+      `UPDATE neo_pack_preferences SET value_json = ? WHERE pack = 'model-routing' AND key = 'routes'`
+    ).run(JSON.stringify([{ kind: 'general', lines: [HELD, OTHER, third] }]));
+    heldTodo(31);
+    await sweep(NOW);
+    expect(heldNotes()[0]).toContain(
+      'Usable lines, best first: kimi k2 via hyperneo; zai glm via hyperneo.'
+    );
   });
 
   test('a long hold with no known reset is measured from its start and told once', async () => {

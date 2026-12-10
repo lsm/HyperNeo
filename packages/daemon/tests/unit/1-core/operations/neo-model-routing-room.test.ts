@@ -94,6 +94,14 @@ describe('rankLines by room', () => {
     expect(ranking.ranked[1].reason).toBe('usage unknown');
   });
 
+  test('counts a model-specific weekly window as the weekly figure', () => {
+    const opus = used(5, null);
+    opus.result.windows.push({ label: '7 days (Opus)', used: 3, limit: 100, resetAt: at(3000) });
+    expect(rank({ a: opus }, { candidates: [A] }).ranked[0].reason).toBe(
+      '5 hours 5% used, 7 days (Opus) 3% used'
+    );
+  });
+
   test('names a window it could not read as unknown', () => {
     expect(rank({ a: used(null, 17) }, { candidates: [A] }).ranked[0].reason).toBe(
       '5 hours unknown, 7 days 17% used'

@@ -84,7 +84,7 @@ export interface ModelRoutingDeps {
 }
 
 const READ_DEADLINE_MS = 3_000;
-const ADAPTERS_DEADLINE_MS = 20_000;
+const ADAPTERS_DEADLINE_MS = 50_000;
 
 const Line = z.object({
   harness: z.string().min(1),
@@ -438,7 +438,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
             const route = routeFor(routes, kind, scope);
             const others = (route?.lines ?? []).filter((line) => !names(line, entry.hold.line));
             const key = JSON.stringify([kind, scope, entry.hold.line]);
-            if (!rankings.has(key)) rankings.set(key, rank(kind, others, scope, true));
+            if (!rankings.has(key)) rankings.set(key, rank(kind, others, scope, false));
             const ranking = await rankings.get(key)!;
             return {
               ...entry,

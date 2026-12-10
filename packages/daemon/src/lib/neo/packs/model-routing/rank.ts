@@ -108,7 +108,7 @@ function roomOf(reading: UsageReading | undefined, now: number) {
   const crowded = load >= CROWDED_PERCENT;
   const figures = [
     ...['5 hours', '7 days']
-      .filter((label) => !windows.some((window) => window.label.endsWith(label)))
+      .filter((label) => !windows.some((window) => window.label.includes(label)))
       .map((label) => `${label} unknown`),
     ...windows.map(
       (window) =>
