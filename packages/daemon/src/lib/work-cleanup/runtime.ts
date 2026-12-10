@@ -375,7 +375,12 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
             projects.slice(offset, offset + 4).map(async ({ project, historyVersion }) => {
               const pinsRemain = await prunePublishedWorkerHistory(project);
               if (!pinsRemain && historyVersion !== null)
-                await db.gateway.call(workCleanupWrites, 'clearHistory', project, historyVersion);
+                await db.gateway.call(
+                  workCleanupWrites,
+                  'forgetGone',
+                  [`history:${project}`],
+                  historyVersion
+                );
             })
           );
         const after = await statfs(data);

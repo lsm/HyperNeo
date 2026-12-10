@@ -31,4 +31,10 @@ export async function recordWorktreeKeep(db: Database, worktree?: WorkArchived['
 }
 
 export const recordWorktreeHistory = (db: Database, repository: string) =>
-  db.gateway.call(workCleanupWrites, 'recordHistory', repository, randomInt(2 ** 48 - 1));
+  db.gateway.call(
+    workCleanupWrites,
+    'markGone',
+    `history:${repository}`,
+    randomInt(2 ** 48 - 1),
+    true
+  );
