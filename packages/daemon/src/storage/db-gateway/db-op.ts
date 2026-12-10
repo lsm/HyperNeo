@@ -20,6 +20,7 @@ export class ChangeRecorder {
 export interface DbOp<A, R> {
   readonly name: string;
   readonly mode: 'read' | 'write';
+  readonly background?: (args: A) => boolean;
   readonly run: (db: Database, args: A, changes: ChangeRecorder) => R;
 }
 
@@ -45,14 +46,17 @@ export function defineRepositoryOp<R, M extends Method<R>>(
   name: string,
   mode: DbOp<unknown, unknown>['mode'],
   Repository: new (db: Database, reactiveDb?: ReactiveDatabase) => R,
-  methods: readonly M[]
+  methods: readonly M[],
+  background: readonly NoInfer<M>[] = []
 ): RepositoryOp<R, M> {
   const allowed = new Set<string>(methods);
+  const queued = new Set<string>(background);
   return {
     name,
     mode,
     methods,
     Repository,
+    background: ({ method }) => queued.has(method),
     run: (db, { method, args }, changes) => {
       if (!allowed.has(method)) throw new Error(`${name} does not run ${method}`);
       const repository = new Repository(db, changes as unknown as ReactiveDatabase) as Record<

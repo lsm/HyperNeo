@@ -621,9 +621,6 @@
   "packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts": {
     "db": 20
   },
-  "packages/daemon/src/storage/repositories/neo-conversation-reader.ts": {
-    "db": 2
-  },
   "packages/daemon/src/storage/repositories/neo-conversation-reservation.ts": {
     "db": 2
   },

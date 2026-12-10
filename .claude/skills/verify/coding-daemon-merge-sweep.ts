@@ -41,6 +41,7 @@ const legacyPlan = process.argv.includes('plan-legacy-upgrade');
 const planCheck = legacyPlan || process.argv.includes('plan-check');
 const cancelReview = process.argv.includes('bot-review-cancel');
 const botReviewRepro = process.argv.includes('bot-review-repro') || cancelReview;
+const mergeSignoff = process.argv.includes('merge-signoff');
 const assignedReview = process.argv.includes('assigned-review') || botReviewRepro;
 const linkedCrossRepo = process.argv.includes('linked-issue-cross-repo');
 const linkedNoRow = process.argv.includes('linked-issue-no-row');
@@ -94,7 +95,7 @@ try{
  assert((await rpc('pack.preferences.set',{pack:'coding',scope:{kind:'global',key:''},key:'watchedRepos',value:['synthetic/merge']})).ok);
  let db=app.db.getDatabase(),ledger=new CodingPrLedgerRepository(db);
  const conversation='20000000-0000-4000-8000-000000009601',root=`neo:${conversation}`;
- if(humanDefault||ciRetry||assignedReview||planBreakdown||planCheck){
+ if(humanDefault||ciRetry||assignedReview||mergeSignoff||planBreakdown||planCheck){
  db.prepare("INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?,'Synthetic Neo',?,'2026-11-03','2026-11-03','active','worker','{}','{}')").run(root,run);
  new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
  }
@@ -737,6 +738,48 @@ try{
    evidence.firstSweepReads = firstReads;
    evidence.unchangedSweepReads = 0;
    evidence.updatedPrMergedOnce = true;
+   evidence.verified = true;
+ } else if (mergeSignoff) {
+   const storedBefore = process.argv.includes('stored-before');
+   const store = new NeoAskTodoRepository(db);
+   store.openMatter({ id: 'signoff-ask', sessionId: root, projectId: null,
+     originMessageId: null, title: 'Synthetic sign-off', request: 'Ship', createdAt: 1 });
+   const todo = store.addTodo('signoff-todo', 'signoff-ask', { title: 'Synthetic change',
+     instruction: 'Build', named: null, doneWhen: 'Merged',
+     check: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } } }, 2);
+   store.updateTodo(todo, { state: 'doing' }, 3);
+   new CodingTodoPrRepository(db).record(todo.id,
+     [{ url, state: 'OPEN', checks: 'passing', review: 'approved', head }], tick);
+   await runSweep();
+   assert.equal(mergeCalls().length, 0, 'An unsigned head must not merge');
+   const [card, ...others] = store.listQuestions('signoff-ask');
+   assert.equal(others.length, 0);
+   assert.equal(card.cause, 'coding-merge-signoff');
+   if (storedBefore) db.prepare('UPDATE neo_questions SET subject_json = NULL WHERE id = ?').run(card.id);
+   const find = (value: unknown): Record<string, unknown> | undefined => {
+     if (!value || typeof value !== 'object') return undefined;
+     const item = value as Record<string, unknown>;
+     if (item.id === card.id && item.options) return item;
+     return Object.values(item).map(find).find(Boolean);
+   };
+   const listed = find(await rpc('neo.snapshot', {}));
+   assert(listed, 'the snapshot must list the open card');
+   evidence.card = listed;
+   assert.deepEqual(listed.optionCodes, [{ code: 'question.mergePress', params: {} }]);
+   assert.deepEqual(listed.textCodes, storedBefore ? undefined
+     : [{ code: 'question.mergeSignoffReviewed', params: { url, head: head.slice(0, 12), checks: '1' } }]);
+   const answered = await rpc('neo.question.answer', { questionId: card.id, answer: 'Merge' });
+   assert(answered.ok, JSON.stringify(answered));
+   const signed = store.getQuestion(card.id)!;
+   assert.equal(signed.answeredBy, 'button');
+   assert.deepEqual([signed.answer].flat(), ['Merge']);
+   assert.equal(mergeCalls().length, 0, 'Signing only records the decision');
+   tick += 600_000;
+   await runSweep();
+   await runSweep();
+   assert.deepEqual(mergeCalls(), [['pr', 'merge', url, '--squash', '--match-head-commit', head]]);
+   evidence.signed = { answer: signed.answer, answeredBy: signed.answeredBy };
+   evidence.mergeCommands = mergeCalls();
    evidence.verified = true;
  } else if (process.argv.includes('signoff-throttle')) {
    rejectSignoff = false;

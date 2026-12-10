@@ -476,6 +476,11 @@ export const en = {
   'question.planSignoffManualDesign':
     'Sign, then merge the design pull request. No implementation follows.{steps}',
   'question.planSign': 'Sign',
+  'question.mergeSignoff':
+    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Press Merge and the daemon merges this head. A new push replaces this card.',
+  'question.mergeSignoffReviewed':
+    'Merge {url}?\n- Required checks pass on head {head} ({checks}).\n- Review approved and every thread resolved.\n- Press Merge and the daemon merges this head. A new push replaces this card.',
+  'question.mergePress': 'Merge',
   'question.ruleChange': 'Change your standing rules?{changes}',
   'question.ruleApply': 'Apply these rule changes',
   'question.ruleKeep': 'Keep current rules',
