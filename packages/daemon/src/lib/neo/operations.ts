@@ -1129,7 +1129,7 @@ export function createNeoOperations(
     ),
     createNeoHelperReportOperation({
       admit: (caller) => admitNeoCaller(service, caller, 'neo.helper.report'),
-      given: service.attentionClone.given,
+      given: (sessionId) => service.attentionClone.given(sessionId),
       todo: (id) => service.todos.getTodo(id),
       runDbOp: service.runDbOp,
       holds: service.matterHolds,
