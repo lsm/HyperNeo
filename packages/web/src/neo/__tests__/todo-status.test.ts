@@ -206,6 +206,31 @@ describe('neoQuestionText', () => {
     expect(neoQuestionText(none)).toBe(`${request}\n\n没有原计划。`);
   });
 
+  it('tells the human in their language what the worker sees in the apps of a proposal', () => {
+    const request = 'Find the March invoice';
+    const card = (name: string, params: Record<string, string>) => ({
+      text: 'stored text',
+      textCodes: [
+        { code: `question.${name}`, params: { request, appNames: 'Safari, 1Password', ...params } },
+      ],
+    });
+    const linked = card('proposalSourcePlanApps', { plan: 'https://example.test/plan' });
+    const none = card('proposalNoSourcePlanApps', {});
+    const en =
+      '🖥 Safari, 1Password. The worker and its model will see everything these apps show, on every page.';
+    expect(neoQuestionText(linked)).toBe(
+      `${request}\n\nSource plan: https://example.test/plan\n\n${en}`
+    );
+    expect(neoQuestionText(none)).toBe(`${request}\n\nNo source plan.\n\n${en}`);
+    locale.value = 'zh-Hans';
+    const zh =
+      '🖥 Safari, 1Password。负责的会话和它用的模型会看到这些应用显示的所有内容，每个页面都包括在内。';
+    expect(neoQuestionText(linked)).toBe(
+      `${request}\n\n原计划：https://example.test/plan\n\n${zh}`
+    );
+    expect(neoQuestionText(none)).toBe(`${request}\n\n没有原计划。\n\n${zh}`);
+  });
+
   it('keeps questions Neo wrote itself verbatim', () => {
     locale.value = 'zh-Hans';
     expect(neoQuestionText({ text: 'Which repo should I use?' })).toBe('Which repo should I use?');
