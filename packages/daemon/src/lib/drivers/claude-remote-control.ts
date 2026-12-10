@@ -98,7 +98,7 @@ async function readPendingTool(
   record: RcToggle['record'],
   deps: ClaudeDesktopAdapterDeps
 ): Promise<string | undefined> {
-  const path = await locateClaudeTranscript(deps.projectsDir, record);
+  const path = await locateClaudeTranscript(deps.projectsDir, record).catch(() => null);
   if (!path) return undefined;
   const tail = await readTailLines(path, HELPER_TAIL_BYTES).catch(() => null);
   return tail ? claudePendingTool(tail.lines) : undefined;
@@ -146,11 +146,11 @@ function pinnedHelper(record: ClaudeDesktopRecord): boolean {
   return record.remoteControlUserEnabled === true && isDesktopHelper(record);
 }
 
-async function readyHelper(
+function readyHelper(
   record: RcToggle['record'],
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps
-): Promise<OpenHelper> {
+): { value: ReadyHelper } | { reason: HelperRejection } {
   if (pinnedHelper(record))
     return {
       reason: reject('not_delivered', `${record.title} has Remote Control on.`),
@@ -165,16 +165,18 @@ async function readyHelper(
       waitingHelpers.delete(deps);
     return { value: { record, liveSessions } };
   }
-  const tool = await readPendingTool(record, deps);
-  const detail = `${record.title} is waiting for ${live.waitingFor ?? 'a native permission prompt'}${tool ? ` (${tool})` : ''} in Claude Desktop.`;
+  const waitingFor = `${record.title} is waiting for ${live.waitingFor ?? 'a native permission prompt'}`;
   if (waitingHelpers.get(deps) !== live.sessionId) {
     waitingHelpers.set(deps, live.sessionId);
-    reportHelperProblem(
-      deps,
-      live.sessionId,
-      `${detail} Check the approval card in Claude Desktop. Pending Remote Control requests can resume once the helper is idle.`
+    void readPendingTool(record, deps).then((tool) =>
+      reportHelperProblem(
+        deps,
+        live.sessionId,
+        `${waitingFor}${tool ? ` (${tool})` : ''} in Claude Desktop. Check the approval card in Claude Desktop. Pending Remote Control requests can resume once the helper is idle.`
+      )
     );
   }
+  const detail = `${waitingFor} in Claude Desktop.`;
   return { reason: { ...reject('not_delivered', detail), [approvalPending]: true } };
 }
 
@@ -368,7 +370,7 @@ async function rebriefHelper(
   deps: ClaudeDesktopAdapterDeps,
   context?: WorkCallContext
 ): Promise<OpenHelper> {
-  const ready = await readyHelper(helper, live, deps);
+  const ready = readyHelper(helper, live, deps);
   return 'reason' in ready ? ready : briefHelper(ready.value, deps, context);
 }
 
@@ -705,7 +707,7 @@ async function relayWake(
     const cliSessionId = records.find(
       ({ sessionId }) => sessionId === target.sessionId
     )?.cliSessionId;
-    const ready = await readyHelper(helper, live.value, deps);
+    const ready = readyHelper(helper, live.value, deps);
     if ('reason' in ready) return ready;
     if (!cliSessionId || isDesktopLive(cliSessionId, live.value)) return ready;
     const sent = await sendClaudeMessage(helper, live.value, message, deps, context);
@@ -718,7 +720,7 @@ async function relayWake(
     }
     const latest = await probeLiveClaudeSessions(deps);
     if ('reason' in latest) return latest;
-    const waiting = await readyHelper(helper, latest.value, deps);
+    const waiting = readyHelper(helper, latest.value, deps);
     if ('reason' in waiting && waiting.reason[approvalPending]) return waiting;
     failedSessionId = helper.sessionId;
     if (attempt + 1 === sendLimit) {
@@ -932,7 +934,7 @@ async function freeDesktopSlots(
   }
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return live;
-  const ready = await readyHelper(helper.value.record, live.value, deps);
+  const ready = readyHelper(helper.value.record, live.value, deps);
   return 'reason' in ready ? ready : { value: { helper: ready.value } };
 }
 
@@ -970,7 +972,7 @@ async function ensureNativeRemoteControl(
     if (typeof native !== 'string' || native === 'unavailable' || switched === 'unavailable') {
       const latest = await probeLiveClaudeSessions(deps);
       if ('reason' in latest) return latest.reason;
-      const currentHelper = await readyHelper(record, latest.value, deps);
+      const currentHelper = readyHelper(record, latest.value, deps);
       if ('reason' in currentHelper) return currentHelper.reason;
       if (typeof native !== 'string') return native;
     }

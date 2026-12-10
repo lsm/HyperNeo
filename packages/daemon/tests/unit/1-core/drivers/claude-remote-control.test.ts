@@ -723,9 +723,15 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         reports.push(detail);
       },
     });
-    const detail = expect.stringContaining(`waiting for permission prompt (${name})`);
-    expect(result).toMatchObject({ reason: { reason: 'not_delivered', detail } });
-    expect(reports).toEqual([detail]);
+    expect(result).toMatchObject({
+      reason: {
+        reason: 'not_delivered',
+        detail: expect.stringContaining('waiting for permission prompt'),
+      },
+    });
+    await vi.waitFor(() =>
+      expect(reports).toEqual([expect.stringContaining(`waiting for permission prompt (${name})`)])
+    );
   });
 
   test('a stopped helper is reopened by id instead of preparing a second helper', async () => {
