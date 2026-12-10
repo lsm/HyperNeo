@@ -11,7 +11,7 @@ export type SearchQuestion = Pick<
   | 'kind'
   | 'state'
   | 'answer'
-  | 'answerProvenance'
+  | 'answeredBy'
   | 'retiredReason'
   | 'document'
   | 'replacedBy'

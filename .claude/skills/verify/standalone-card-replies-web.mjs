@@ -61,6 +61,11 @@ try {
     await page.locator('[data-card-reply-line]').getByText(question).waitFor({ timeout: 5000 });
     await closed.getByText(question, { exact: true }).waitFor({ timeout: 5000 });
     await closed.getByText('让 Neo 现在处理', { exact: true }).waitFor({ timeout: 5000 });
+    await page.keyboard.press('Escape');
+    await closed.waitFor({ state: 'detached' });
+    await page.getByRole('searchbox').fill('revised draft');
+    await page.getByRole('button', { name: /Check the revised draft/ }).click();
+    await page.getByRole('dialog').last().getByText('Run the check', { exact: true }).waitFor({ timeout: 5000 });
   } catch (error) {
     await page.screenshot({ path: join(run, 'evidence/card-replies-failure.png') });
     throw error;

@@ -302,6 +302,7 @@ describe('the one-day cards', () => {
       value: {
         question: {
           answer: [NEO],
+          answeredBy: 'button',
           textCodes: [
             { code: 'question.overdueMessage', params: { title: message.title } },
             { code: 'question.overdueNeo', params: {} },

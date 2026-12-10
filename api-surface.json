@@ -45305,6 +45305,20 @@
                       "null"
                     ]
                   },
+                  "answeredBy": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "button",
+                          "chat"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "artifacts": {
                     "items": {
                       "anyOf": [
@@ -45683,6 +45697,7 @@
                   "yesLabel",
                   "noLabel",
                   "answer",
+                  "answeredBy",
                   "answeredAt",
                   "retiredReason"
                 ],

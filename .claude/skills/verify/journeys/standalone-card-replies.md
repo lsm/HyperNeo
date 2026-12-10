@@ -14,6 +14,7 @@ replacement and shows buttons for every question. Click the custom yes button,
 a choice and the one-day card. The labels must appear in chat immediately and
 after reload. On a Chinese screen the one-day card's question and label must be
 in Chinese, both in chat and in the pop-up that Work search opens. The
+yes card's pop-up must show its button label, not the stored `yes`. The
 database must record the corresponding answers.
 
 Keep the open, answered and search pop-up screenshots, the publication and answer receipts,

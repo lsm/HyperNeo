@@ -94,8 +94,8 @@ describe('Work search input and retry', () => {
         noLabel: null,
         yesLabel: 'Keep preference',
         todos: [],
-        answer: state === 'answered' ? 'Saved preference' : null,
-        answeredBy: null,
+        answer: state === 'answered' ? 'yes' : null,
+        answeredBy: state === 'answered' ? 'button' : null,
         answeredAt: null,
         retiredReason: state === 'retired' ? 'Preference was superseded' : null,
         replacedBy: null,
@@ -136,7 +136,7 @@ describe('Work search input and retry', () => {
         expect(inbox.closest('[data-human-queue]')).toBeTruthy();
         expect(screen.queryByRole('searchbox')).toBeNull();
       } else {
-        const answer = state === 'answered' ? 'Saved preference' : 'Preference was superseded';
+        const answer = state === 'answered' ? 'Keep preference' : 'Preference was superseded';
         const dialog = await screen.findByRole('dialog', {
           name: state === 'answered' ? 'Answered' : 'No longer needed',
         });
@@ -1176,10 +1176,10 @@ it.each(['yesno', 'choice'] as const)(
       state: 'open',
       yesLabel: 'Run the check',
     };
-    const { answeredBy: _answeredBy, ...projection } = question;
     const closed = {
-      ...projection,
+      ...question,
       state: 'answered',
+      answeredBy: 'button',
       answer: kind === 'yesno' ? 'yes' : ['Approve'],
     };
     let answered = false;

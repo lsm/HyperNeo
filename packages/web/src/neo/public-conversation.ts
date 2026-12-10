@@ -301,7 +301,7 @@ type CardReplyCache = {
 export type NeoCardReplyLine = {
   title: string;
   outcome: 'answered' | 'held' | 'withdrawn' | null;
-  question: (SearchQuestion & { answeredBy?: NeoQuestionEntry['answeredBy'] }) | null;
+  question: SearchQuestion | null;
   todos: NeoAskEntry['todos'];
 };
 
