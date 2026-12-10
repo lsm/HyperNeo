@@ -32,8 +32,12 @@ import {
 import { recordNeoSessionMessage } from '../../../../src/storage/repositories/neo-session-message-repository';
 import {
   acceptWorkDeliveryInput,
+  readCatchUpWorkers,
   recordWorkDeliveryOutcome,
 } from '../../../../src/storage/repositories/work-delivery-input-repository';
+import { workCleanupReads } from '../../../../src/storage/repositories/work-cleanup-worker';
+import { workStartedSessionReads } from '../../../../src/storage/repositories/work-started-sessions-worker';
+import { codingTurnPrReads } from '../../../../src/lib/neo/packs/coding/turn-prs';
 import { recordOperationRefusal } from '../../../../src/storage/repositories/operation-refusal-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -96,6 +100,40 @@ describe('DbGateway', () => {
     writer.emit({ id: writer.requests[0].id, error: 'database is locked' });
     expect(await read).toBe(3);
     await expect(write).rejects.toThrow('database is locked');
+  });
+
+  test('a background read in progress holds up no read someone waits for', async () => {
+    const { gateway, workers } = fixture();
+    const worker = { adapter: 'hyperneo' as const, id: 'w' };
+    const background = [
+      gateway.call(workStartedSessionReads, 'startedWork'),
+      gateway.call(workStartedSessionReads, 'reusableWorkers', 'hyperneo', 'todo', 'neo'),
+      gateway.call(workCleanupReads, 'owners'),
+      gateway.run(readCatchUpWorkers, 0),
+      gateway.call(codingTurnPrReads, 'mentions', []),
+    ];
+    const trusted = gateway.call(workStartedSessionReads, 'trustedWorker', worker);
+    const kept = gateway.call(workCleanupReads, 'protection', '/synthetic', worker);
+    await tick();
+    const reader = workers.find((w) => w.requests[0]?.lane === 'read')!;
+    const sweeper = workers.find((w) => w.requests[0]?.lane === 'background')!;
+    expect(workers).toHaveLength(2);
+    expect(sweeper.requests).toHaveLength(background.length);
+    expect(reader.requests.map(({ args }) => (args as { method: string }).method)).toEqual([
+      'trustedWorker',
+      'protection',
+    ]);
+    reader.emit({ id: reader.requests[0].id, result: true });
+    reader.emit({ id: reader.requests[1].id, result: 'marked' });
+    expect(await trusted).toBe(true);
+    expect(await kept).toBe('marked');
+    for (const { id } of sweeper.requests) sweeper.emit({ id, result: null });
+    await Promise.all(background);
+    const closed = gateway.close();
+    await tick();
+    for (const worker of workers) worker.emit({ id: worker.requests.at(-1)!.id, result: null });
+    await closed;
+    expect(workers.every(({ stopped }) => stopped)).toBe(true);
   });
 
   test('a crashed worker rejects what it held and the next call starts a new one', async () => {

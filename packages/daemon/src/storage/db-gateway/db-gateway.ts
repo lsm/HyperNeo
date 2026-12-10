@@ -14,7 +14,7 @@ import {
   type TableChange,
 } from './db-op.ts';
 
-type Lane = DbOp<unknown, unknown>['mode'];
+type Lane = DbOp<unknown, unknown>['mode'] | 'background';
 
 export type DbGatewayRequest = {
   id: number;
@@ -170,24 +170,9 @@ export class DbGateway {
       ),
     replyTimeoutMs = REPLY_TIMEOUT_MS
   ) {
-    this.lanes = {
-      read: new WorkerLane(
-        'read',
-        dbPath,
-        createWorker,
-        replyTimeoutMs,
-        this.replay,
-        queryObservability
-      ),
-      write: new WorkerLane(
-        'write',
-        dbPath,
-        createWorker,
-        replyTimeoutMs,
-        this.replay,
-        queryObservability
-      ),
-    };
+    const lane = (name: Lane) =>
+      new WorkerLane(name, dbPath, createWorker, replyTimeoutMs, this.replay, queryObservability);
+    this.lanes = { read: lane('read'), background: lane('background'), write: lane('write') };
   }
 
   run<A, R>(op: DbOp<A, R>, args: A): Promise<R> {
@@ -209,7 +194,8 @@ export class DbGateway {
         if (recorder.changes.length) this.replay(recorder.changes);
         return result;
       });
-    return this.lanes[op.mode].send(op.name, args).catch((error) => {
+    const lane = op.mode === 'read' && op.background?.(args) ? 'background' : op.mode;
+    return this.lanes[lane].send(op.name, args).catch((error) => {
       if (op.mode === 'write') this.writeFailureVersion += 1;
       throw error;
     }) as Promise<R>;
@@ -229,7 +215,7 @@ export class DbGateway {
 
   close(): Promise<void> {
     this.closing.abort();
-    return Promise.all([this.lanes.read.close(), this.lanes.write.close()]).then(() => {});
+    return Promise.all(Object.values(this.lanes).map((lane) => lane.close())).then(() => {});
   }
 
   private readonly replay = (changes: TableChange[]) => {
