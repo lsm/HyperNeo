@@ -547,6 +547,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     browserJoinWrites,
     connectedDeviceReads,
     pairingStateReads,
+    neoIntakeLookupReads,
     humanDeviceResetWrites,
     humanDeviceResetReads,
     workspaceHistoryRemoveWrites,
@@ -571,6 +572,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     writeUsageChunk,
   ].map((op) => [op.name, op])
 );
+import { neoIntakeLookupReads } from '../repositories/neo-intake-lookup-worker.ts';
 import { workCleanupReads, workCleanupWrites } from '../repositories/work-cleanup-worker.ts';
 import {
   readUsageCursors,

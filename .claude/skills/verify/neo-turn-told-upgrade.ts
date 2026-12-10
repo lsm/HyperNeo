@@ -137,7 +137,7 @@ try {
     await service.sweepPacks();
     const cards = service.todos.listQuestions('ask');
     assert.equal(cards.length, 1);
-    assert.match(cards[0]!.text, /Neo has not moved "Synthetic waiting step" for a day/);
+    assert.match(cards[0]!.text, /"Synthetic waiting step" has not moved for a day/);
     assert.equal(lists().length, 0);
     Date.now = () => repeat;
     await service.sweepPacks();

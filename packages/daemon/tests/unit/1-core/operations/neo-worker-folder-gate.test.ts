@@ -68,7 +68,6 @@ describe('worker folder done gate', () => {
       todos: {
         schema: () => {},
         check: async () => ({ done: passes, evidence: passes ? 'Merged' : null }),
-        statusLine: () => null,
       },
     });
     runner = createNeoTodoRunner({

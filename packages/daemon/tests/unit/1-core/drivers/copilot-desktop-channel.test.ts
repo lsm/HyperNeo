@@ -76,6 +76,13 @@ describe('Copilot Desktop local channel', () => {
     expect(served).toBe(true);
   });
 
+  test('keeps the port check answer when the daemon is busy for a moment', async () => {
+    const fixture = await peer();
+    const endpoint = readCopilotDesktopEndpoint(fixture.home);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
+    expect(await endpoint).not.toBeNull();
+  });
+
   test('refuses an advertised PID that does not own the listener', async () => {
     const fixture = await peer();
     fixture.publish(process.ppid);
