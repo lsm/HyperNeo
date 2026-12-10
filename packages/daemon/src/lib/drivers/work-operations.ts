@@ -37,6 +37,7 @@ import {
 import type { NeoDeliveryTarget } from '../neo/driver-work.ts';
 import type { RemoteDaemons } from './find-operation.ts';
 import { stampWork } from './places.ts';
+import { ClaudeUsageSchema, type ClaudeUsage } from './claude-login-usage.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import { RemoteControlWorkValueSchema } from './remote-control-state.ts';
@@ -116,6 +117,7 @@ const WORKER_BUSY_DETAIL = {
 export interface WorkVerbDeps {
   adapters(): readonly WorkAdapter[];
   health?: () => Record<string, DriverHealth> | Promise<Record<string, DriverHealth>>;
+  usage?: () => Promise<Record<string, ClaudeUsage>>;
   remote: RemoteDaemons;
   daemonName: string;
   qualifyReplyOrigin?: (from: string) => string;
@@ -398,6 +400,7 @@ export const WorkAdaptersResultSchema = workResultSchema(
       steerBehavior: z.literal('best_effort').optional(),
       identity: AdapterIdentitySchema.optional(),
       health: WorkDriverHealthSchema.optional(),
+      usage: ClaudeUsageSchema.optional(),
       unsupportedCapabilities: z.partialRecord(RoutedCapabilitySchema, z.string()).optional(),
     })
   )
@@ -678,7 +681,7 @@ async function readRemoteAdapter(
   deps: WorkVerbDeps
 ): Promise<Gate<Route<'start'>>> {
   if (!('daemon' in route)) return { value: route };
-  const catalog = await listWorkAdapters(route.daemon, deps);
+  const catalog = await listWorkAdapters({ daemon: route.daemon }, deps);
   if (!catalog.ok) return { reason: { ...catalog, notSent: true } };
   const entry = catalog.value.find(({ id }) => id === input.adapter);
   return {
@@ -742,6 +745,8 @@ export function admitRemoteCaller<Verb extends RoutedVerb>(
 function localRef(ref: WorkRef): WorkRef {
   return { adapter: ref.adapter, id: ref.id };
 }
+
+const REMOTE_USAGE_TIMEOUT_MS = 45_000;
 
 export function remoteDesktopWorkTimeout(adapter: string): number | undefined {
   return adapter === 'antigravity-desktop' || adapter === COPILOT_ADAPTER_ID ? 60_000 : undefined;
@@ -1973,13 +1978,28 @@ const runRemoteControlWork = (superpipe({})('work.remoteControl') as PipelineAPI
   deps: WorkVerbDeps
 ) => Promise<z.infer<typeof RemoteControlWorkResultSchema>>;
 
+const WorkAdaptersInputSchema = z.object({
+  daemon: z.string().min(1).optional(),
+  usage: z.boolean().optional(),
+});
+
 async function listWorkAdapters(
-  daemon: string | undefined,
+  { daemon, usage: withUsage }: z.infer<typeof WorkAdaptersInputSchema>,
   deps: WorkVerbDeps
 ): Promise<z.infer<typeof WorkAdaptersResultSchema>> {
   if (daemon && daemon !== deps.daemonName)
-    return forwardWork(daemon, 'work.adapters', {}, WorkAdaptersResultSchema, deps.remote);
-  const health = await deps.health?.();
+    return forwardWork(
+      daemon,
+      'work.adapters',
+      withUsage ? { usage: true } : {},
+      WorkAdaptersResultSchema,
+      deps.remote,
+      withUsage ? REMOTE_USAGE_TIMEOUT_MS : undefined
+    );
+  const [health, usage] = await Promise.all([
+    deps.health?.(),
+    withUsage ? deps.usage?.() : undefined,
+  ]);
   const adapters = deps.adapters();
   const ids = new Set([...adapters.map((adapter) => adapter.id), ...Object.keys(health ?? {})]);
   return {
@@ -2004,6 +2024,7 @@ async function listWorkAdapters(
           : {}),
         ...(adapter?.identity ? { identity: adapter.identity } : {}),
         ...(health?.[id] ? { health: health[id] } : {}),
+        ...(usage?.[id] ? { usage: usage[id] } : {}),
         ...(adapter?.unsupportedCapabilities
           ? { unsupportedCapabilities: adapter.unsupportedCapabilities }
           : {}),
@@ -2013,8 +2034,8 @@ async function listWorkAdapters(
 }
 
 const runWorkAdapters = (superpipe({})('work.adapters') as PipelineAPI)
-  .input(['daemon', 'deps'])
-  .pipe(listWorkAdapters, ['daemon', 'deps'], 'outcome')
+  .input(['input', 'deps'])
+  .pipe(listWorkAdapters, ['input', 'deps'], 'outcome')
   .endAsync('outcome') as typeof listWorkAdapters;
 
 export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinition[] {
@@ -2030,10 +2051,10 @@ export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinitio
     defineOperation({
       name: 'work.adapters',
       description: neoToolDescription('work.adapters'),
-      inputSchema: z.object({ daemon: z.string().min(1).optional() }),
+      inputSchema: WorkAdaptersInputSchema,
       resultSchema: WorkAdaptersResultSchema,
       policy: { safetyClass: 'read' },
-      execute: ({ daemon }) => runWorkAdapters(daemon, deps),
+      execute: (input) => runWorkAdapters(input, deps),
     }),
     defineOperation({
       name: 'work.start',

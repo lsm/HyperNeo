@@ -4,7 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { cleanupOwnedWorktree } from '../../../../src/lib/drivers/work-placement.ts';
+import {
+  WORKTREE_MARKED,
+  cleanupOwnedWorktree,
+  WORKTREE_UNSAVED,
+} from '../../../../src/lib/drivers/work-placement.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox.ts';
 import type { WorkAdapter, WorkRef } from '../../../../src/lib/drivers/types.ts';
 import type { NeoDriverTarget } from '../../../../src/lib/neo/driver-work.ts';
@@ -89,6 +93,7 @@ function setup() {
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
+  const told = new Map<string, string>();
   let found: unknown = { places: [], unreachable: [] };
   let tellFailures = 0;
   let archive: (caller: OperationCaller, ref: WorkRef) => unknown = () => ({
@@ -152,9 +157,11 @@ function setup() {
     invoke,
     workerCompact: () => ({ compact, cacheUntil }),
     packs: () => packs,
-    tell: async (_ask, _todo, note) => {
+    tell: async (_ask, _todo, note, key) => {
       if (tellFailures-- > 0) throw new Error('mailbox unavailable');
-      notices.push(note);
+      if ((told.get(key) ?? note) !== note) throw new Error('idempotency_conflict');
+      if (!told.has(key)) notices.push(note);
+      told.set(key, note);
     },
     attend: async () => {},
     changed: () => {},
@@ -564,6 +571,7 @@ describe('neo todo runner refresh releases finished workers', () => {
 
   test('retries a refused or failing archive on the next refresh without throwing', async () => {
     const h = setup();
+    const clock = spyOn(Date, 'now').mockReturnValue(Date.now());
     try {
       await h.finishTodo(h.add(started));
       h.setArchive(() => ({ ok: false, reason: 'busy', detail: 'still in a turn' }));
@@ -577,9 +585,34 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       expect(h.archived).toEqual([worker, worker, worker]);
     } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
+
+  test.each(['unsupported', 'busy'])(
+    'retries a worker refused as %s less and less often, down to every ten minutes',
+    async (reason) => {
+      const h = setup();
+      const now = Date.now();
+      const clock = spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        await h.finishTodo(h.add(started));
+        h.setArchive(() => ({ ok: false, reason }));
+        const tries: number[] = [];
+        for (let second = 0; second <= 3600; second += 10) {
+          clock.mockReturnValue(now + second * 1000);
+          const before = h.archived.length;
+          await h.refresh();
+          if (h.archived.length > before) tries.push(second);
+        }
+        expect(tries).toEqual([0, 10, 20, 40, 80, 160, 320, 640, 1240, 1840, 2440, 3040]);
+      } finally {
+        clock.mockRestore();
+        h.db.close();
+      }
+    }
+  );
 
   test('waits ten minutes before retrying an archive that was not delivered', async () => {
     const h = setup();
@@ -711,6 +744,45 @@ describe('neo todo runner refresh retries telling Neo about unsaved work', () =>
       expect(h.notices).toHaveLength(1);
       expect(h.notices[0]).toContain(linked);
       expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('neo todo runner refresh releases every todo of a worker with unsaved work', () => {
+  const kept = (reason: string) => () => ({
+    ok: true,
+    value: { archived: true, worktree: { directory: '/synthetic/worker', removed: false, reason } },
+  });
+
+  test('tells Neo once and stops archiving the worker', async () => {
+    const h = setup();
+    let archives = 0;
+    h.setArchive(() => kept(archives++ ? WORKTREE_MARKED : WORKTREE_UNSAVED[0])());
+    try {
+      for (let n = 0; n < 4; n++) await h.finishTodo(h.add(started));
+      await h.refresh();
+      await h.refresh();
+      expect(h.released()).toHaveLength(4);
+      expect(h.archived).toHaveLength(4);
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain(WORKTREE_UNSAVED[0]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('tells Neo about new unsaved work in a folder it already heard of', async () => {
+    const h = setup();
+    h.setArchive(kept(WORKTREE_UNSAVED[0]));
+    try {
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      expect(h.released()).toHaveLength(2);
+      expect(h.notices).toHaveLength(2);
     } finally {
       h.db.close();
     }
@@ -892,6 +964,7 @@ describe('neo todo runner refresh reports a pending release', () => {
   test('logs a pending archive reason once when its details change', async () => {
     const h = setup();
     const warnings: unknown[] = [];
+    const clock = spyOn(Date, 'now').mockReturnValue(Date.now());
     let detail = 1;
     try {
       await h.finishTodo(h.add(started));
@@ -909,6 +982,7 @@ describe('neo todo runner refresh reports a pending release', () => {
       await h.refresh(warn);
       expect(warnings).toHaveLength(2);
     } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
