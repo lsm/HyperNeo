@@ -263,7 +263,7 @@ describe('the attention sweep with model-routing on', () => {
     await sweep(NOW);
     await sweep(NOW + 5 * MINUTE);
     expect(heldNotes()).toEqual([
-      'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (limit) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo. Decide whether it waits or moves.',
+      'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (limit) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo (usage unknown). Decide whether it waits or moves.',
     ]);
   });
 
@@ -272,7 +272,7 @@ describe('the attention sweep with model-routing on', () => {
     await sweep(NOW);
     await sweep(NOW + 5 * MINUTE);
     expect(heldNotes()).toEqual([
-      'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (limit) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo. Decide whether it waits or moves.',
+      'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (limit) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo (usage unknown). Decide whether it waits or moves.',
     ]);
   });
 
@@ -420,7 +420,7 @@ describe('the attention sweep with model-routing on', () => {
     await sweep(NOW);
     await sweep(NOW + 5 * MINUTE);
     expect(heldNotes()).toEqual([
-      'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (login) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo. Decide whether it waits or moves.',
+      'Todo "Ship it" (todo-1) is held on anthropic opus via hyperneo (login) since 2026-11-16T11:29:00.000Z. Usable lines, best first: kimi k2 via hyperneo (usage unknown). Decide whether it waits or moves.',
     ]);
   });
 
