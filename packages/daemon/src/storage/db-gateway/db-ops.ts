@@ -271,6 +271,7 @@ import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
 import { sessionNativeIdReads } from '../repositories/session-native-ids-worker.ts';
 import { neoConversationPageReads } from '../repositories/neo-conversation-page-worker.ts';
+import { neoNamedFolderReads } from '../repositories/neo-named-folder-worker.ts';
 import { neoPublicationPageWrites } from '../repositories/neo-publication-page-db.ts';
 import {
   pairingApproveWrite,
@@ -523,6 +524,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     codingLedgerPollReads,
     sessionNativeIdReads,
     neoConversationPageReads,
+    neoNamedFolderReads,
     neoPublicationPageWrites,
     pairingApproveWrite,
     pairingDenyWrite,
