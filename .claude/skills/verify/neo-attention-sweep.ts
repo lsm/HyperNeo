@@ -381,8 +381,9 @@ try {
   const heldTurnLists = db.prepare(`
     SELECT COUNT(*) AS count FROM job_queue
     WHERE queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') = 'neo.turn_list'
+      AND (json_extract(payload, '$.neoAttention.handed') IS NULL OR status = 'pending')
   `).get() as { count: number };
-  assert.equal(heldTurnLists.count, 0, 'scanned steps never become a held turn-list summary');
+  assert.equal(heldTurnLists.count, 0, 'only steps handed to a clone are stored, and they close when it ends');
   const afterPage = db.prepare(
     "SELECT id FROM neo_turn_told WHERE kind = 'neo.turn_list' AND subject_type = 'step' AND id LIKE 'crowded-%' ORDER BY id"
   ).all() as { id: string }[];

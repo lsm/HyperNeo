@@ -280,6 +280,45 @@ describe('planNeoRound', () => {
     expect(after.clone?.text).toContain('other blocker');
   });
 
+  test('a scanned item is handed to the helper as a row to store, with the time it fell due', () => {
+    const stalled = stuck('Release', 'launch');
+    const due = since + 4 * HOUR;
+    const plan = planNeoRound([], [stalled], [told(stalled, 1)], idle, due + MINUTE, nobody);
+    const { kind, subject: about, text } = stalled;
+    expect(plan.clone?.store).toEqual([{ kind, subject: about, since, text, heldAt: due }]);
+  });
+
+  test('an item a helper left unreported comes back once, even under an open card', () => {
+    const stalled = stuck('Release', 'launch');
+    const row = held('row', 3, { ...stalled, repeats: true, handed: 1, covered: true });
+    const due = since + 4 * HOUR;
+    const history = [told(stalled, 1)];
+    const taken = { ...nobody, free: () => false };
+    const toNeo = planNeoRound([row], [stalled], history, idle, due, taken);
+    expect(toNeo.message?.text.match(/still stalled/g)).toHaveLength(1);
+    expect(toNeo.message?.text).toContain(
+      'a helper had this and stopped before reporting; read the todo and its worker first'
+    );
+    expect(toNeo.consume.map(({ id }) => id)).toEqual(['row']);
+    expect(toNeo.told).toEqual([told(stalled, 2, due)]);
+
+    const again = planNeoRound([row], [stalled], history, idle, due, nobody);
+    expect(again.clone?.consume.map(({ id }) => id)).toEqual(['row']);
+    expect(again.clone?.store).toEqual([]);
+    expect(again.clone?.text).toContain('a helper had this');
+    expect(again.message?.text).not.toContain('a helper had this');
+  });
+
+  test('a row that waits does not hide a later episode of the same item', () => {
+    const earlier = stuck('Release', 'launch');
+    const row = held('row', 3, { ...earlier, repeats: true, handed: 1 });
+    const later = { ...earlier, since: since + HOUR, text: 'Stalled again' };
+    const now = since + 4 * HOUR;
+    const plan = planNeoRound([row], [later], [told(earlier, 1)], idle, now, nobody);
+    expect(plan.message?.text).toMatch(/still stalled[\s\S]*Stalled again/);
+    expect(plan.told).toEqual([told(later, 1, now)]);
+  });
+
   test("nothing about a helper's matter goes out, while other matters still do", () => {
     const state = {
       running: true,
