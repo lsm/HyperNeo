@@ -133,6 +133,7 @@ import {
 import {
   neoAttentionCommitRound,
   neoAttentionRecordClone,
+  neoAttentionRecordHelperReport,
   neoAttentionTold,
   neoAttentionLegacySessions,
 } from '../repositories/neo-attention-round-write.ts';
@@ -395,6 +396,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoWakeQueueWrite,
     neoAttentionCommitRound,
     neoAttentionRecordClone,
+    neoAttentionRecordHelperReport,
     sdkPendingRemoval,
     sdkPromptEnsure,
     sdkPromptActivate,

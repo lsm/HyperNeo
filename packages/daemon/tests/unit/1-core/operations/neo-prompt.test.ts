@@ -46,9 +46,9 @@ describe('root Neo system prompt', () => {
       "Before assigning work to a model, call invoke settings.provider.usage with that model's provider. If any window has used at or above limit, choose a worker on another provider or wait until its resetAt, and say which; if resetAt is null, say the reset time is unknown. not_supported or an error means unknown: assign as usual."
     );
   });
-  test('tells Neo to send new work elsewhere at 70 percent of the 5-hour window', () => {
+  test('tells Neo to send new work elsewhere when a usage window is nearly full', () => {
     expect(neoPrompt([])).toContain(
-      'Before starting claude-desktop or claude-code work on a machine, read work.adapters with usage true, and daemon for an attached one. At 90 percent or more of fiveHour, unless it resets within 30 minutes, or 95 percent or more of weekly, send new work to another machine or driver where possible. An unknown or absent window is unknown, never 0: assign as usual.'
+      'Before starting claude-desktop, claude-code or codex-desktop work on a machine, read work.adapters with usage true, and daemon for an attached one. At 90 percent or more of fiveHour, unless it resets within 30 minutes, or 95 percent or more of weekly, send new work to another machine or driver where possible. An unknown or absent window is unknown, never 0: assign as usual.'
     );
   });
   test('tells Neo to read token usage through usage.query', () => {

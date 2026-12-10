@@ -68,7 +68,14 @@ export function findWorkerReportReceipt(
 
 export type HeldAttention = Pick<
   HeldNeoAttention,
-  'kind' | 'subject' | 'since' | 'level' | 'cardWaitProgress' | 'repeats' | 'handed'
+  | 'kind'
+  | 'subject'
+  | 'since'
+  | 'level'
+  | 'cardWaitProgress'
+  | 'repeats'
+  | 'preserveText'
+  | 'handed'
 > & {
   latestOnly: boolean;
 };

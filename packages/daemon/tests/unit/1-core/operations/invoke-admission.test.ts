@@ -87,7 +87,13 @@ describe('isOperationAdmitted', () => {
       'neo.matter.outcome',
     ])
       expect(admitted(name, helper, mutate)).toBe(true);
-    for (const name of ['neo.todo.add', 'neo.todo.edit', 'neo.matter.settle', 'work.send']) {
+    for (const name of [
+      'neo.helper.report',
+      'neo.todo.add',
+      'neo.todo.edit',
+      'neo.matter.settle',
+      'work.send',
+    ]) {
       expect(admitted(name, helper, mutate)).toBe(false);
       expect(admitted(name, undefined, mutate)).toBe(true);
       expect(admitted(name, 'neo:nightly:one', mutate)).toBe(true);

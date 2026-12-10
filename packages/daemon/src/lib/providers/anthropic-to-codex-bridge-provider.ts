@@ -68,7 +68,7 @@ const codexUsageWindowLabel = (durationMins: number | null): string =>
       ? '7 days'
       : `${durationMins ?? '?'} minutes`;
 
-function codexUsageWindows(
+export function codexUsageWindows(
   snapshot: CodexUsageSnapshot | null | undefined,
   prefix?: string
 ): UsageWindow[] {
