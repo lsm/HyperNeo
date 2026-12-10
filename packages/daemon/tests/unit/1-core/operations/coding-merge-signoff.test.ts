@@ -3,7 +3,6 @@ import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { CodingDaemonMergeFacts } from '../../../../src/lib/neo/packs/coding/daemon-merge-gates.ts';
 import { codingMergeCardPolicy } from '../../../../src/lib/neo/packs/coding/merge-card.ts';
 import {
-  CODING_MERGE_SIGNOFF,
   codingMergeNeedsOnlySignoff,
   codingMergeSigned,
   codingMergeSignoffCard,
@@ -11,6 +10,7 @@ import {
   codingMergeSignoffWaiting,
   planCodingMergeSignoff,
 } from '../../../../src/lib/neo/packs/coding/merge-signoff.ts';
+import { CODING_MERGE_SIGNOFF } from '../../../../src/lib/neo/packs/coding/merge-signoff-text.ts';
 import { neoSystemCardPacks } from '../../../../src/lib/neo/packs/system-cards.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 
