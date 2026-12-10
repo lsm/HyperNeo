@@ -7,6 +7,7 @@ const { request, rows } = vi.hoisted(() => ({ request: vi.fn(), rows: [] as NeoP
 vi.mock('../../../lib/connection-manager', () => ({
   connectionManager: { getHubIfConnected: () => ({ request }) },
 }));
+import { locale } from '../../../lib/i18n/index.ts';
 import { CodingPackSettings } from '../CodingPackSettings.tsx';
 
 const same = (a: Scope, b: Scope) => a.kind === b.kind && a.key === b.key;
@@ -20,7 +21,22 @@ const sets = () => request.mock.calls.filter(([, call]) => call.name === 'pack.p
 beforeEach(() => {
   rows.length = 0;
   request.mockReset().mockImplementation(async (_method, { name, input }) => {
-    if (name === 'pack.preferences.list') return { preferences: rows.map((row) => ({ ...row })) };
+    if (name === 'pack.preferences.list')
+      return {
+        preferences: rows.map((row) => ({ ...row })),
+        declarations: {
+          mergePolicy: {
+            label: { en: 'Merge policy', 'zh-Hans': '合并规则' },
+            type: { kind: 'enum' },
+            default: 'human',
+          },
+          'wait.ci': {
+            label: { en: 'Waiting for CI (minutes)', 'zh-Hans': '等待 CI（分钟）' },
+            type: { kind: 'number', min: 1, max: 720 },
+            default: 45,
+          },
+        },
+      };
     if (name === 'pack.preferences.get') {
       const hit =
         rows.find((row) => row.key === input.key && same(row.scope, input.scope)) ??
@@ -33,7 +49,10 @@ beforeEach(() => {
     return { ok: true };
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  locale.value = 'en';
+});
 
 async function page(repoName = '') {
   render(<CodingPackSettings />);
@@ -236,4 +255,53 @@ test('a stale watch-list save refreshes and warns instead of restoring a forgott
     key: 'watchedRepos',
     value: ['other/repo'],
   });
+});
+
+test('a wait limit shows its default, saves a repository override and refuses numbers out of range', async () => {
+  const label = 'Waiting for CI (minutes)';
+  const ui = await page('acme/app');
+  const box = () => ui.getByRole('spinbutton', { name: label }) as HTMLInputElement;
+  const button = () => ui.getByRole('button', { name: `Save ${label}` }) as HTMLButtonElement;
+  expect(state(ui, label)).toBe('Default');
+  expect(box().value).toBe('45');
+  for (const refused of ['', '0', '1.5', '721']) {
+    fireEvent.input(box(), { target: { value: refused } });
+    expect(button().disabled).toBe(true);
+    expect(state(ui, label)).toBe('Enter a whole number from 1 to 720');
+  }
+  fireEvent.input(box(), { target: { value: '90' } });
+  fireEvent.click(button());
+  await waitFor(() => expect(state(ui, label)).toBe('Saved for acme/app'));
+  expect(sets().map(([, call]) => call.input)).toEqual([
+    { pack: 'coding', scope: repo, key: 'wait.ci', value: 90 },
+  ]);
+  fireEvent.input(ui.getByLabelText('Repository'), { target: { value: '' } });
+  expect(state(ui, label)).toBe('Default');
+  expect(box().value).toBe('45');
+});
+
+test('a repository follows the pack global wait limit, in Chinese too', async () => {
+  seed('wait.ci', global, 60);
+  const ui = await page('acme/app');
+  expect(state(ui, 'Waiting for CI (minutes)')).toBe('Inherited from pack global');
+  locale.value = 'zh-Hans';
+  const box = (await ui.findByRole('spinbutton', {
+    name: '等待 CI（分钟）',
+  })) as HTMLInputElement;
+  expect(box.value).toBe('60');
+  expect(state(ui, '等待 CI（分钟）')).toBe('沿用全局设置');
+  expect(ui.getByRole('button', { name: '保存等待 CI（分钟）' }).textContent).toBe('保存');
+});
+
+test('an older daemon that sends no range keeps the card usable without the wait limits', async () => {
+  request.mockResolvedValue({
+    preferences: [],
+    declarations: {
+      'wait.ci': { label: { en: 'Waiting for CI (minutes)', 'zh-Hans': '等待 CI（分钟）' } },
+    },
+  });
+  const ui = await page();
+  expect(ui.getByRole('combobox', { name: 'Merge policy' })).toBeTruthy();
+  expect(ui.queryByText('Pull request time limits')).toBeNull();
+  expect(ui.queryByRole('spinbutton')).toBeNull();
 });

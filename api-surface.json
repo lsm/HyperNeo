@@ -60302,6 +60302,7 @@
             "additionalProperties": {
               "additionalProperties": false,
               "properties": {
+                "default": {},
                 "label": {
                   "additionalProperties": false,
                   "properties": {
@@ -60315,6 +60316,24 @@
                   "required": [
                     "en",
                     "zh-Hans"
+                  ],
+                  "type": "object"
+                },
+                "type": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "max": {
+                      "type": "number"
+                    },
+                    "min": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "kind"
                   ],
                   "type": "object"
                 },
@@ -60343,7 +60362,9 @@
               },
               "required": [
                 "label",
-                "valueLabels"
+                "valueLabels",
+                "type",
+                "default"
               ],
               "type": "object"
             },
