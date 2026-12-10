@@ -2147,11 +2147,11 @@ async function requireCodexArchiveIdle(
     : { value: detail };
 }
 
-function admitCodexArchive(
+async function admitCodexArchive(
   detail: CodexThreadDetail,
   admit: ArchiveAdmission
-): Gate<CodexThreadDetail> {
-  const refused = admit();
+): Promise<Gate<CodexThreadDetail>> {
+  const refused = await admit();
   return refused ? { reason: refused } : { value: detail };
 }
 
@@ -2203,7 +2203,7 @@ async function archiveCodexApprovalReviews(
     const marker = latestCodexTurnMarker(await readRolloutTail(rolloutPath))?.type;
     if (
       (marker === 'task_complete' || marker === 'turn_aborted') &&
-      admit({ adapter: 'codex-desktop', id })
+      (await admit({ adapter: 'codex-desktop', id }))
     ) {
       const refused = await requestCodexThreadArchive(server, id);
       if (refused) return refused;

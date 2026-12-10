@@ -2164,7 +2164,7 @@ async function archiveClaudeSession(
     )
   )
     return reject('busy', 'The Claude session still has a live turn.');
-  const refused = admit();
+  const refused = await admit();
   if (refused) return refused;
   const cwd = record.cwd;
   const cleanup = () =>

@@ -14,7 +14,7 @@ import {
   workStartedSessionWrites,
 } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { isNeoConversationSession } from './publication-read-operation.ts';
-import { NeoTodoSessionRepository } from '../../storage/repositories/neo-todo-session-repository.ts';
+import { neoTodoSessionReads } from '../../storage/repositories/neo-todo-session-repository.ts';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { requireArchiveApproval } from './session-archive-approval.ts';
 import {
@@ -58,12 +58,12 @@ const isRelease = (caller: OperationCaller) =>
 const isArchiveHuman = (caller: OperationCaller) =>
   isLocalUser(caller) && caller.device?.kind !== 'daemon';
 
-function admitArchiveCaller(
+async function admitArchiveCaller(
   ref: WorkRef,
   caller: OperationCaller,
   db: RawDatabase,
   approved: boolean
-) {
+): Promise<Rejected | null> {
   const release = isRelease(caller);
   const peer = caller.device?.kind === 'daemon';
   if (peer && ref.daemon)
@@ -79,7 +79,9 @@ function admitArchiveCaller(
     !isNeoConversationSession(caller, binding)
   )
     return reject('human_only', 'This action needs the user or a bound Neo session.');
-  const todo = new NeoTodoSessionRepository(db).doingTodoOn(
+  const todo = await gatewayFor(db).call(
+    neoTodoSessionReads,
+    'doingTodoOn',
     ref,
     null,
     release ? ['todo', 'doing', 'blocked'] : ['doing']
@@ -92,14 +94,14 @@ function admitArchiveCaller(
   return null;
 }
 
-export function admitSessionArchive(
+export async function admitSessionArchive(
   ref: WorkRef,
   caller: OperationCaller,
   db: Database,
   startedByUs: boolean,
   approved = false
 ) {
-  const refused = admitArchiveCaller(ref, caller, db.getDatabase(), approved);
+  const refused = await admitArchiveCaller(ref, caller, db.getDatabase(), approved);
   if (refused) return refused;
   if (!isArchiveHuman(caller) && !startedByUs && !approved)
     return reject('not_started_by_us', 'This session was not started by the daemon.');
@@ -154,9 +156,9 @@ async function archiveSession(
       remoteSessionLifecycleTimeout(ref.adapter)
     );
   try {
-    const sessions = new NeoTodoSessionRepository(raw);
-    const admitRelated = (related: WorkRef) =>
-      !sessions.wasNamedByHuman(related) && !admitArchiveCaller(related, caller, raw, approved);
+    const admitRelated = async (related: WorkRef) =>
+      !(await gatewayFor(raw).call(neoTodoSessionReads, 'wasNamedByHuman', related)) &&
+      !(await admitArchiveCaller(related, caller, raw, approved));
     const admit = () => admitSessionArchive(ref, caller, deps.db, started, approved);
     const status = deps.adapters().find((adapter) => adapter.id === ref.adapter)?.status;
     const checkInput =
@@ -222,8 +224,8 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
     'approved'
   )
   .pipe(
-    (ref: WorkRef, caller: OperationCaller, raw: RawDatabase, approved: boolean) => {
-      const refused = admitArchiveCaller(ref, caller, raw, approved);
+    async (ref: WorkRef, caller: OperationCaller, raw: RawDatabase, approved: boolean) => {
+      const refused = await admitArchiveCaller(ref, caller, raw, approved);
       return refused ? { reason: refused } : { value: ref };
     },
     ['ref', 'caller', 'raw', 'approved'],
@@ -236,7 +238,7 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
   )
   .pipe(readStartedByUs, ['outcome', 'ref', 'caller', 'raw'], 'started')
   .pipe(
-    (
+    async (
       route: ArchiveRoute,
       ref: WorkRef,
       caller: OperationCaller,
@@ -245,7 +247,9 @@ const runArchive = (superpipe({})('neo.session.archive') as PipelineAPI)
       approved: boolean
     ) => {
       const refused =
-        'local' in route ? admitSessionArchive(ref, caller, deps.db, started, approved) : null;
+        'local' in route
+          ? await admitSessionArchive(ref, caller, deps.db, started, approved)
+          : null;
       return refused ? { reason: refused } : { value: route };
     },
     ['outcome', 'ref', 'caller', 'deps', 'started', 'approved'],

@@ -126,7 +126,7 @@ export function createAntigravityDesktopControl(
     archive: async (ref, admit) => {
       const found = await target(ref.id);
       if (!found.ok) return found;
-      const denied = admit();
+      const denied = await admit();
       if (denied) return denied;
       const runs = await callAntigravityDesktop(
         found.value,

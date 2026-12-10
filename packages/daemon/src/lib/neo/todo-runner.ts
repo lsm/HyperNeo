@@ -1806,7 +1806,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           !isNeoCardWait(todo) &&
           (live?.status === 'running' ||
             (live && live.status !== 'queued' && live.lastActivityAt > todo.updatedAt) ||
-            sessions.doingTodoOn(target.ref, todo.updatedAt))
+            (await sessions.read('doingTodoOn', target.ref, todo.updatedAt)))
         ) {
           const current = store.getTodo(todo.id);
           if (current?.state !== todo.state || current.updatedAt !== todo.updatedAt) return;
