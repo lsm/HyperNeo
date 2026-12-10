@@ -2773,7 +2773,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
             ask,
             todo,
             `Finished todo "${todo.title}" (${todo.id}) has a worker (${row.ref.adapter}:${row.ref.id}) that ${reason}.`,
-            neoDerivedId(JSON.stringify(['worker-release', row.ref, reason])),
+            neoDerivedId(JSON.stringify(['worker-release', todo.id, row.ref, reason])),
             'todo.worker_release',
             Date.now()
           );
