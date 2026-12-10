@@ -144,6 +144,7 @@ test('todo worker reads preserve lists, recovery and PR windows; live writes com
       verb: 'send',
       cards: [],
       prior: null,
+      lastDeliveryAt: null,
     });
     const now = 20 * 60_000;
     const reminder = { since: 0, nudges: 1, at: now, live: 'stopped' };

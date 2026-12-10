@@ -74,7 +74,7 @@ type Pending = {
 type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-const NOT_DELIVERED_RETRY_MS = 10 * 60_000;
+const MAX_RETRY_WAIT_MS = 10 * 60_000;
 const daemon: OperationCaller = {
   source: 'internal',
   role: 'neo',
@@ -95,10 +95,11 @@ export function planReleaseRetry(
   row: FinishedWorker,
   now: number
 ): { value: WorkRef } | { reason: Waiting } {
-  const at = row.pending?.code === 'archive_not_delivered' ? row.pending.at : undefined;
-  return at !== undefined && now - at < NOT_DELIVERED_RETRY_MS
-    ? { reason: { waiting: at + NOT_DELIVERED_RETRY_MS } }
-    : { value: ref };
+  if (row.pending?.at === undefined) return { value: ref };
+  const { code, since, at } = row.pending;
+  const failingFor = code === 'archive_not_delivered' ? MAX_RETRY_WAIT_MS : at - since;
+  const retryAt = at + Math.min(failingFor, MAX_RETRY_WAIT_MS);
+  return now < retryAt ? { reason: { waiting: retryAt } } : { value: ref };
 }
 
 export function unsavedWorkReport(released: unknown): string | null {
