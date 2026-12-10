@@ -145,7 +145,7 @@ try {
     return fresh;
   };
 
-  await sweep('round that starts the helper');
+  assert.equal(await sweep('round that starts the helper'), '', 'Neo is not woken for handed items');
   const clones = db.prepare("SELECT id FROM sessions WHERE id LIKE 'neo:clone:%'").all() as {
     id: string;
   }[];
@@ -157,8 +157,15 @@ try {
   ]);
 
   const handled = { todoId: 'retry', outcome: 'handled', sentence: 'I sent the worker back.' };
-  evidence.helperBeforeStep6 = await (await door(helperId))('neo.helper.report', handled);
-  assert.equal((evidence.helperBeforeStep6 as Reply).code, 'forbidden', 'not offered yet');
+  const asHelper = await door(helperId);
+  for (const [name, input] of [
+    ['neo.question.ask', { todoId: 'retry', text: 'Which host?', kind: 'reply' }],
+    ['neo.todo.remove', { todoId: 'retry', reason: 'Obsolete' }],
+    ['neo.matter.outcome', { matterId: 'login', outcome: 'Done' }],
+  ] as const) {
+    evidence[`helper ${name}`] = await asHelper(name, input);
+    assert.equal((evidence[`helper ${name}`] as Reply).code, 'forbidden', name);
+  }
   evidence.neoItself = await asNeo('neo.helper.report', handled);
   assert.match(String((evidence.neoItself as Reply).reason), /^helper_only/);
   assert.deepEqual(waiting(), evidence.given);
@@ -177,7 +184,13 @@ try {
       (await registry.get('neo.matter.read')!.execute({ matterId }, { source: 'rpc', principal: 'local' }) as Reply)
     ).heldBy;
 
-  assert.deepEqual(await report(handled), { ok: true });
+  evidence.helperReports = await asHelper('neo.helper.report', handled);
+  assert.deepEqual(evidence.helperReports, { ok: true });
+  const unreceived = { todo: await asNeo('neo.todo.read', { todoId: 'copy' }), matter: await asNeo('neo.matter.read', { matterId: 'login' }) };
+  evidence.neoReadsBeforeRound = { todo: unreceived.todo.helperSaid, matter: unreceived.matter.helperSaid };
+  for (const reply of Object.values(unreceived))
+    assert.deepEqual(reply.helperSaid, ['Helper: "Synthetic retry": I sent the worker back.']);
+  assert.equal((await asHelper('neo.matter.read', { matterId: 'login' })).helperSaid, undefined);
   assert.match(String((await report(handled)).reason), /^already_reported/);
   assert.match(
     String((await report({ ...handled, todoId: 'unknown' })).reason),
@@ -221,6 +234,7 @@ try {
   assert.match(told, /Helper: \\?"Synthetic copy\\?": The check passed\./);
   assert.match(told, /Helper: \\?"Synthetic stalled\\?": The worker runs again\./);
   assert.deepEqual(waiting(), []);
+  assert.equal((await asNeo('neo.matter.read', { matterId: 'login' })).helperSaid, undefined, 'received');
   assert.equal(await sweep('nothing is sent twice'), '');
   console.log('PASS each reported item closes once and its sentence reaches Neo');
 } finally {

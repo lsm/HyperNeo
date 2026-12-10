@@ -101,7 +101,7 @@ describe('the matter lock on operations', () => {
 
   test('a helper change that names no matter is refused', async () => {
     holds.give(HELPER, ['login']);
-    expect(await call(helper(), 'neo.question.ask')).toEqual(refused);
+    expect(await call(helper(), 'neo.todo.continue')).toEqual(refused);
     expect(ran).toEqual([]);
   });
 
@@ -195,16 +195,12 @@ describe('the matter lock on operations', () => {
 
   test('the helper may read and use its few operations, and nothing else', async () => {
     holds.give(HELPER, ['login']);
+    for (const name of ['neo.todo.read', 'work.status', 'neo.todo.continue'])
+      expect(await call(helper(), name, { todoId: 'fix' })).toEqual(ok);
     for (const name of [
-      'neo.todo.read',
-      'work.status',
-      'neo.todo.continue',
       'neo.todo.remove',
       'neo.question.ask',
       'neo.matter.outcome',
-    ])
-      expect(await call(helper(), name, { todoId: 'fix' })).toEqual(ok);
-    for (const name of [
       'neo.todo.add',
       'neo.todo.edit',
       'neo.matter.settle',

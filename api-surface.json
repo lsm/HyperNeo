@@ -33989,6 +33989,12 @@
               "heldBy": {
                 "type": "string"
               },
+              "helperSaid": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"
@@ -57028,6 +57034,12 @@
             "properties": {
               "heldBy": {
                 "type": "string"
+              },
+              "helperSaid": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "ok": {
                 "const": true,

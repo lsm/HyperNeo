@@ -16,11 +16,15 @@ daemon.
 Check the wrapper exit code and `neo-helper-crash.json`:
 
 - before the crash, both items are stored rows marked as handed out once;
-- after it, two sweeps send both items once, to one fresh helper. Each line says
-  that a helper had it, though neither todo looks stuck any more and one has an
-  open card;
-- when that helper finishes, both rows are closed and the next sweep sends
-  nothing.
+- after it, two sweeps send both items once, to one fresh helper, and Neo gets
+  no line about them. Each line says that a helper had it, though neither todo
+  looks stuck any more and one has an open card;
+- when that helper finishes without reporting, the next sweep sends both items
+  once to Neo under P3, each saying a helper had it; both rows close and a
+  later sweep sends nothing.
+
+The crash also gives Neo a delivery-failure notice for the old helper's brief;
+the proof leaves it out of its checks.
 
 No model runs: the todo changes and the second helper's finished turn are
 synthetic.

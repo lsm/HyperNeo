@@ -41,7 +41,8 @@ type Committed = Receipt & { handed?: HeldVersion[] };
 type Outcome = Committed | { kind: 'stale'; id: string };
 
 const roundReceiptKey = ({ sessionId, plan }: Input): string => {
-  if (plan.message) return `neo-attention-round:${plan.message.uuid}`;
+  const uuid = plan.message?.uuid ?? plan.clone?.uuid;
+  if (uuid) return `neo-attention-round:${uuid}`;
   const consumed = plan.consume.map((row) => canonicalJson(row)).sort();
   return `neo-attention-drop:${neoDerivedId(canonicalJson([sessionId, consumed]))}`;
 };
@@ -145,7 +146,7 @@ function persistCommit(
       WHERE kind = 'neo.turn_list' AND subject_type = 'step'
         AND id IN (SELECT value FROM json_each(?))`)
       .run(JSON.stringify(inactiveSteps));
-  if (!plan.message && !rows.length) return receipt;
+  if (!plan.message && !plan.clone && !rows.length) return receipt;
   completeRows(jobs, rows, {
     now,
     uuid: plan.message?.uuid ?? null,

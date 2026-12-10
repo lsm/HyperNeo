@@ -171,9 +171,7 @@ const NEO_HELPER_OPERATIONS: ReadonlySet<string> = new Set([
   'neo.todo.continue',
   'neo.todo.wait',
   'neo.todo.done',
-  'neo.todo.remove',
-  'neo.question.ask',
-  'neo.matter.outcome',
+  'neo.helper.report',
 ]);
 
 function isDeviceAdmitted(operation: OperationDefinition, caller: OperationCaller): boolean {

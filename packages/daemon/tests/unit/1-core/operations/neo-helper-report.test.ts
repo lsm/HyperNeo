@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
 import { type NeoCloneRecord, planNeoRound } from '../../../../src/lib/neo/attention/round-plan.ts';
-import { createNeoHelperReportOperation } from '../../../../src/lib/neo/helper-report-operation.ts';
-import { createNeoMatterGuard } from '../../../../src/lib/neo/matter-guard.ts';
+import {
+  createNeoHelperReportOperation,
+  helperSentences,
+} from '../../../../src/lib/neo/helper-report-operation.ts';
+import { createNeoMatterGuard, helperHolder } from '../../../../src/lib/neo/matter-guard.ts';
 import { createNeoMatterHolds } from '../../../../src/lib/neo/matter-holds.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -163,6 +166,23 @@ describe('neo.helper.report', () => {
       'Helper, for you to decide: "Write the notes": It has no target. Original: Scanned step',
     ]);
     expect(told().sort()).toEqual(['stall', 'step']);
+  });
+
+  test('reading a matter shows Neo the helper sentences it has not received yet', async () => {
+    const read = (matterId: string, caller = neo) =>
+      helperHolder(holds, matterId, caller, () =>
+        helperSentences(db, NEO, matterId, (id) => todos[id]?.askId)
+      );
+    await report('retry', 'handled', 'I sent the worker back.');
+    expect(read('login')).toMatchObject({
+      helperSaid: ['Helper: "Fix login retry": I sent the worker back.'],
+    });
+    expect(read('login', helper)).toEqual({});
+    expect(read('charts')).not.toHaveProperty('helperSaid');
+    db.prepare("UPDATE job_queue SET status = 'completed' WHERE id = ?").run(
+      waitingFor('retry')[0]!.version.jobId
+    );
+    expect(read('login')).not.toHaveProperty('helperSaid');
   });
 
   test('a matter is free once every item of it has ended', async () => {

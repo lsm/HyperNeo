@@ -3,8 +3,11 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import { neoAttentionRecordHelperReport } from '../../storage/repositories/neo-attention-round-write.ts';
+import { readHeldNeoNotes } from '../../storage/repositories/neo-wake-queue-repository.ts';
+import type { Database } from '../../storage/sqlite-compat.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import type { admitNeoCaller, Rejection } from './admission.ts';
+import { HELPER_REPORT_ATTENTION } from './attention/coverage.ts';
 import type { NeoCloneRecord } from './attention/round-plan.ts';
 import type { createNeoMatterHolds } from './matter-holds.ts';
 
@@ -83,3 +86,13 @@ export function createNeoHelperReportOperation(deps: {
     execute: report,
   });
 }
+
+export const helperSentences = (
+  db: Database,
+  neoId: string,
+  matterId: string,
+  matterOf: (todoId: string) => string | undefined
+) =>
+  readHeldNeoNotes(db, neoId).flatMap(({ kind, subject, text }) =>
+    kind === HELPER_REPORT_ATTENTION && matterOf(subject.id) === matterId ? [text] : []
+  );
