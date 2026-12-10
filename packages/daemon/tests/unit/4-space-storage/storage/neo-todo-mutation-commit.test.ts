@@ -26,7 +26,7 @@ describe('Atomic todo mutation commits', () => {
     changes = [];
     gateway.onChanges = (events) => changes.push(...events.map((event) => event.table));
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -54,7 +54,7 @@ describe('Atomic todo mutation commits', () => {
     db.close();
   });
   const snapshot = () => ({
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     todos: store.listTodos('ask'),
     cards: store.listQuestions('ask'),
   });
@@ -80,6 +80,25 @@ describe('Atomic todo mutation commits', () => {
       },
       3
     );
+
+  test('refuses to finish a plan or take away its only step', async () => {
+    db.prepare("UPDATE neo_todos SET plan = 1 WHERE id = 'first'").run();
+    expect(await commit({ kind: 'done', todoId: 'first' })).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('plan_steps_missing:'),
+    });
+    store.updateTodo(store.getTodo('peer')!, { dependsOn: ['first'] }, 2);
+    const before = snapshot();
+    expect(await commit({ kind: 'remove', todoId: 'peer', reason: 'Obsolete' })).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('plan_steps_missing:'),
+    });
+    expect(await commit({ kind: 'edit', todoId: 'peer', after: [] })).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('plan_steps_missing:'),
+    });
+    expect(snapshot()).toEqual(before);
+  });
 
   test('returns the entire committed report and announces before the caller resumes', async () => {
     const report = 'Whole report 🦊\n'.repeat(20000);
@@ -184,7 +203,7 @@ describe('Atomic todo mutation commits', () => {
   test.each(['done', 'dropped'] as const)(
     'a %s ask returns an unchanged successful receipt',
     async (status) => {
-      store.settleAsk(store.getAsk('ask')!, status, 'Human settled it', 2);
+      store.settleMatter(store.getMatter('ask')!, status, 'Human settled it', 2);
       const before = snapshot();
       expect(await commit({ kind: 'edit', todoId: 'first', title: 'Ignored' })).toMatchObject({
         ok: true,
@@ -196,18 +215,17 @@ describe('Atomic todo mutation commits', () => {
     }
   );
 
-  test('duplicate PR edits both commit with ownership bookkeeping on the second receipt', async () => {
-    expect(await commit({ kind: 'edit', todoId: 'first', addUrls: [url] })).toMatchObject({
-      ok: true,
-    });
-    expect(await commit({ kind: 'edit', todoId: 'peer', addUrls: [url] })).toMatchObject({
-      ok: true,
-      todo: { check: { params: { urls: [url] } } },
-      records: [expect.stringContaining('pr_already_tracked:')],
-    });
-    expect(store.listTodos('ask').every((todo) => JSON.stringify(todo.check).includes(url))).toBe(
-      true
+  test('only one concurrent edit can claim the same PR', async () => {
+    const before = store.listTodos('ask');
+    const results = await Promise.all(
+      before.map((todo) => commit({ kind: 'edit', todoId: todo.id, addUrls: [url] }))
     );
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.filter((result) => !result.ok)).toEqual([
+      { ok: false, reason: expect.stringContaining('pr_already_tracked:') },
+    ]);
+    const denied = before[results.findIndex((result) => !result.ok)];
+    expect(store.getTodo(denied.id)).toEqual(denied);
   });
 
   test('a changed requirement reopens a completed todo without dropping its stored report', async () => {
@@ -229,7 +247,7 @@ describe('Atomic todo mutation commits', () => {
     replyCard();
     const before = snapshot();
     db.exec(
-      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(commit({ kind: 'remove', todoId: 'first', reason: 'Replaced' })).rejects.toThrow(
       'synthetic rollback'

@@ -1,3 +1,4 @@
+import { todoWork } from '../../helpers/todo-work.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import { vi } from 'vitest';
@@ -17,7 +18,7 @@ import { runMigration393 } from '../../../../src/storage/schema/m393-neo-root-as
 import { runMigration395 } from '../../../../src/storage/schema/m395-neo-archive-holders.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 
-const root = 'neo:root';
+const root = 'neo:00000000-0000-4000-8000-000000000001';
 const holder = 'neo:holder:web';
 
 describe('Neo as one session', () => {
@@ -62,13 +63,24 @@ describe('Neo as one session', () => {
     db.close();
   });
 
-  const openAsk = (id: string, sessionId: string) =>
-    service.todos.openAsk({
+  const migrateHolderOwnership = () => {
+    const sql = db.getDatabase();
+    sql.exec('ALTER TABLE neo_matters RENAME TO neo_asks');
+    try {
+      runMigration393(sql);
+    } finally {
+      sql.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
+    }
+  };
+
+  const openMatter = (id: string, sessionId: string) =>
+    service.todos.openMatter({
       id,
       projectId: 'web',
       sessionId,
       originMessageId: null,
       title: id,
+      sourcePlan: null,
       request: id,
       createdAt: 1,
     });
@@ -88,39 +100,50 @@ describe('Neo as one session', () => {
   });
 
   test('m393 moves what holders own and is live to root, and a rerun changes nothing', () => {
-    openAsk('open', holder);
-    service.todos.settleAsk(openAsk('settled', holder), 'done', 'Shipped', 2);
-    openAsk('mine', root);
-    runMigration393(db.getDatabase());
-    runMigration393(db.getDatabase());
-    expect(owners('neo_asks', 'session_id')).toEqual({ mine: root, open: root, settled: holder });
+    openMatter('open', holder);
+    service.todos.settleMatter(openMatter('settled', holder), 'done', 'Shipped', 2);
+    openMatter('mine', root);
+    migrateHolderOwnership();
+    migrateHolderOwnership();
+    expect(owners('neo_matters', 'session_id')).toEqual({
+      mine: root,
+      open: root,
+      settled: holder,
+    });
   });
 
-  test('root works a moved ask and its failed todo reaches root as one Neo step', async () => {
-    openAsk('open', holder);
-    runMigration393(db.getDatabase());
+  test('root works a moved ask and its failed todo reaches root in an attention round', async () => {
+    openMatter('open', holder);
+    migrateHolderOwnership();
     const invoke = (name: string, input: unknown, as: OperationCaller) =>
       invokeOperation(createOperationRegistry(createNeoOperations(service)), name, input, as);
     const todo = {
       title: 'Fix header',
+      instruction: 'Fix the header.',
       check: { pack: 'core', kind: 'evidence', params: { path: '/synthetic/pending' } },
     };
-    const added = await invoke('neo.todo.add', { after: [], askId: 'open', ...todo }, caller(root));
+    const added = await invoke(
+      'neo.todo.add',
+      { ...todoWork, plan: false, after: [], askId: 'open', ...todo },
+      caller(root)
+    );
     expect(added).toMatchObject({ value: { ok: true } });
     const id = (added as { value: { todo: { id: string } } }).value.todo.id;
 
-    service.todos.claimStart(service.todos.getTodo(id)!, 6);
-    service.todoSessions.create(id, { verb: 'start' } as never);
-    await service.todoRunner.refresh(() => {});
+    await service.todoRunner.recompute(service.todos.getTodo(id)!, {}, 6, {
+      state: 'failed',
+      reason: 'The worker refused the start.',
+    });
     expect(service.todos.getTodo(id)).toMatchObject({ state: 'blocked', blockedBy: 'failure' });
     expect(told).toEqual([]);
-    await service['sweepAttention'](Date.now());
+    await service.sweepPacks();
     expect(
       db
         .getJobQueueRepo()
         .listActiveByPayload('mailbox', { 'to.sessionId': root })
         .map((job) => JSON.stringify(job.payload.message))
-    ).toEqual([expect.stringContaining(`(${id}) needs your next step: it failed`)]);
+        .filter((text) => text.includes('# Neo attention round'))
+    ).toEqual([expect.stringContaining(`(${id}): it failed`)]);
   });
 
   test('opening Neo always returns root and never creates a holder session', async () => {

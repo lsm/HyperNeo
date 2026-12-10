@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -44,12 +45,14 @@ const client = new Client({ name: 'synthetic-ask-binding', version: '1.0' });
 const [local, remote] = InMemoryTransport.createLinkedPair();
 let ws: WebSocket | undefined;
 let restorePrepare = () => {};
-const evidence: Record<string, unknown> = { transports: ['human WebSocket RPC', 'Neo MCP JSON-RPC over linked SDK transports'] };
+const evidence: Record<string, unknown> = { port: app.server.port, transports: ['human WebSocket RPC', 'Neo MCP JSON-RPC over linked SDK transports'] };
 const call = async (name: string, input: Record<string, unknown>) => {
-  const result = await client.callTool({ name: 'invoke', arguments: { name, input } });
+  const result = await client.callTool({ name: 'invoke', arguments: { name, input: withTodoOperationWork(name, input) } });
   assert(!result.isError, JSON.stringify(result));
   return JSON.parse((result.content as { text: string }[])[0].text);
 };
+const addTodo = (input: Record<string, unknown>) =>
+  call('neo.todo.add', { ...input, instruction: input.title });
 try {
   await app.jobProcessor.stop();
   assert(![8399, 8499].includes(app.server.port));
@@ -81,87 +84,94 @@ try {
   }) as typeof db.prepare;
   restorePrepare = () => { db.prepare = prepare; };
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'finished.md') } };
-  const first = await call('neo.todo.add', { after: [], input: await human('Make the query faster'), title: 'Index the query', check });
+  const first = await addTodo({ plan: false, sourcePlan: null, after: [], input: await human('Make the query faster'), title: 'Index the query', check });
   assert(first.ok, JSON.stringify(first));
   const follow = await human('Also check the count query');
-  const bound = await call('neo.todo.add', { after: [], input: follow, askId: first.todo.askId, title: 'Index the count query', check });
+  const bound = await addTodo({ plan: false, after: [], input: follow, askId: first.todo.askId, title: 'Index the count query', check });
   evidence.bound = bound;
   assert(bound.ok, JSON.stringify(bound));
-  const reused = await call('neo.todo.add', { after: [], input: follow, title: 'Verify the count result', check });
+  const reused = await addTodo({ plan: false, after: [], input: follow, title: 'Verify the count result', check });
   assert(reused.ok, JSON.stringify(reused));
   assert.equal(bound.todo.askId, first.todo.askId);
   assert.equal(reused.todo.askId, first.todo.askId);
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  const count = store.listOpenAsks().length;
+  const count = store.listOpenMatters().length;
   assert.equal(count, 1);
-  evidence.receipts = { first, bound, reused };
+  const question = await call('neo.question.ask', {
+    kind: 'reply', input: follow, askId: first.todo.askId,
+    text: 'Which count should we verify?', retireWhen: check,
+  });
+  assert(question.ok && question.question.askId === first.todo.askId, JSON.stringify(question));
+  evidence.receipts = { first, bound, reused, question };
+  console.log('PASS attached question returns the same askId through the public operation');
   evidence.askCount = count;
   evidence.todoAskIds = [bound.todo.askId, reused.todo.askId];
-  const settled = await call('neo.ask.settle', { askId: first.todo.askId, status: 'dropped', outcome: 'Synthetic matter ended' });
+  const settled = await call('neo.matter.settle', { matterId: first.todo.askId, status: 'dropped', outcome: 'Synthetic matter ended' });
   assert(settled.ok, JSON.stringify(settled));
-  const afterSettlement = await call('neo.todo.add', { after: [], input: follow, title: 'Check the query again', check });
+  const afterSettlement = await addTodo({ plan: false, sourcePlan: null, after: [], input: follow, title: 'Check the query again', check });
   assert(afterSettlement.ok && afterSettlement.todo, JSON.stringify(afterSettlement));
   assert.notEqual(afterSettlement.todo.askId, first.todo.askId);
-  assert.equal(store.getAsk(first.todo.askId)?.status, 'dropped');
+  assert.equal(store.getMatter(first.todo.askId)?.status, 'dropped');
   const parallelInput = await human('Check another query');
   const parallel = await Promise.all([
-    call('neo.todo.add', { after: [], input: parallelInput, title: 'Index another query', check }),
-    call('neo.todo.add', { after: [], input: parallelInput, title: 'Verify another query', check }),
+    addTodo({ plan: false, sourcePlan: null, after: [], input: parallelInput, title: 'Index another query', check }),
+    addTodo({ plan: false, sourcePlan: null, after: [], input: parallelInput, title: 'Verify another query', check }),
   ]);
   for (const receipt of parallel) assert(receipt.ok && receipt.todo, JSON.stringify(receipt));
   assert.equal(parallel[0].todo.askId, parallel[1].todo.askId);
-  assert.equal(store.listOpenAsks().length, 2);
+  assert.equal(store.listOpenMatters().length, 2);
   evidence.afterSettlement = afterSettlement;
   evidence.parallel = parallel;
   console.log('PASS settled input opens a fresh ask; parallel input calls share one ask');
   const mixed = [];
   for (const firstClaim of ['open', 'bind']) {
     const input = await human(`Continue the query with ${firstClaim} submitted first`);
-    const before = store.listOpenAsks().length;
-    const open = { after: [], input, title: 'Check the query', check };
-    const bind = { ...open, askId: afterSettlement.todo.askId };
+    const before = store.listOpenMatters().length;
+    const base = { plan: false, after: [], input, title: 'Check the query', check };
+    const open = { ...base, sourcePlan: null };
+    const bind = { ...base, askId: afterSettlement.todo.askId };
     const receipts = await Promise.all((firstClaim === 'open' ? [open, bind] : [bind, open])
-      .map(request => call('neo.todo.add', request)));
+      .map(request => addTodo(request)));
     const accepted = receipts.filter(receipt => receipt.ok);
     assert(accepted.length > 0, JSON.stringify(receipts));
     const winner = accepted[0].todo.askId;
     assert(accepted.every(receipt => receipt.todo.askId === winner), JSON.stringify(receipts));
     for (const receipt of receipts.filter(receipt => !receipt.ok)) {
-      assert.match(receipt.reason, new RegExp(`ask_mismatch:.*belongs to ask ${winner}`));
+      assert.match(receipt.reason, new RegExp(`ask_mismatch:.*belongs to ask ${winner}|^source_plan_fixed:`));
     }
-    const repeated = await call('neo.todo.add', { after: [], ...open, title: 'Verify the chosen owner' });
+    const repeated = await addTodo({ ...base, title: 'Verify the chosen owner' });
     assert(repeated.ok && repeated.todo.askId === winner, JSON.stringify(repeated));
-    assert.equal(store.listOpenAsks().length, before + Number(winner !== bind.askId));
+    assert.equal(store.listOpenMatters().length, before + Number(winner !== bind.askId));
     mixed.push({ firstSubmitted: firstClaim, winner, receipts, repeated });
   }
   evidence.mixed = mixed;
   console.log('PASS mixed bind/open MCP calls select one owner in both submission orders');
   const claimRefusals = [];
   for (const kind of ['settled', 'missing', 'foreign']) {
-    const target = await call('neo.todo.add', { after: [], input: await human(`Synthetic ${kind} target`), title: 'Check a target', check });
+    const target = await addTodo({ plan: false, sourcePlan: null, after: [], input: await human(`Synthetic ${kind} target`), title: 'Check a target', check });
     assert(target.ok && target.todo, JSON.stringify(target));
     const askId = target.todo.askId;
     const input = await human(`Continue the ${kind} target`);
-    const before = store.listOpenAsks().length;
-    const claim = NeoAskTodoRepository.prototype.claimNeoInputAsk;
-    NeoAskTodoRepository.prototype.claimNeoInputAsk = async function(request) {
-      if (request.askId === askId) {
-        if (kind === 'settled') store.settleAsk(store.getAsk(askId)!, 'dropped', 'Synthetic settlement', Date.now());
-        if (kind === 'missing') db.prepare('DELETE FROM neo_asks WHERE id = ?').run(askId);
-        if (kind === 'foreign') db.prepare('UPDATE neo_asks SET session_id = ? WHERE id = ?').run('neo:synthetic-other', askId);
+    const before = store.listOpenMatters().length;
+    const claim = NeoAskTodoRepository.prototype.claimNeoInputMatter;
+    NeoAskTodoRepository.prototype.claimNeoInputMatter = async function(request) {
+      if (request.matterId === askId) {
+        if (kind === 'settled') store.settleMatter(store.getMatter(askId)!, 'dropped', 'Synthetic settlement', Date.now());
+        if (kind === 'missing') db.prepare('DELETE FROM neo_matters WHERE id = ?').run(askId);
+        if (kind === 'foreign') db.prepare('UPDATE neo_matters SET session_id = ? WHERE id = ?').run('neo:synthetic-other', askId);
       }
       return claim.call(this, request);
     };
     let refused;
     try {
-      refused = await call('neo.todo.add', { after: [], input, askId, title: 'Continue the target', check });
+      refused = await addTodo({ plan: false, after: [], input, askId, title: 'Continue the target', check });
     } finally {
-      NeoAskTodoRepository.prototype.claimNeoInputAsk = claim;
+      NeoAskTodoRepository.prototype.claimNeoInputMatter = claim;
     }
     assert.equal(refused.ok, false, JSON.stringify(refused));
     assert.match(refused.reason, kind === 'settled' ? /^ask_settled:/ : /^not_owned:/);
-    assert.equal(store.findAsk(root, input, null), null);
-    assert.equal(store.listOpenAsks().length, before - Number(kind !== 'foreign'));
+    assert.equal(store.findMatter(root, input, null), null);
+    assert.equal(store.listOpenMatters().length, before - Number(kind !== 'foreign'));
     assert.equal(store.listTodos(askId).length, Number(kind !== 'missing'));
     claimRefusals.push({ kind, refused, noNewAsk: true, noNewTodo: true });
   }
@@ -170,7 +180,7 @@ try {
   restorePrepare();
   evidence.mainThreadBindingQueries = mainThreadBindingQueries;
   assert.equal(mainThreadBindingQueries, 0, 'Input bindings must use the DB gateway worker');
-  evidence.links = app.db.getDatabase().prepare('SELECT session_id, message_id, ask_id FROM neo_ask_inputs').all();
+  evidence.links = app.db.getDatabase().prepare('SELECT session_id, message_id, matter_id FROM neo_ask_inputs').all();
   assert.equal((evidence.links as unknown[]).length, 7);
   console.log(`PASS ask count=${count}; bound todo askId=${bound.todo.askId}; reused todo askId=${reused.todo.askId}`);
 } finally {

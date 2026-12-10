@@ -17,9 +17,15 @@ export type NeoPlanFacts = {
   unanswered?: NeoUnansweredInput[];
 };
 
+export type NeoTurnContext = {
+  now(): number;
+  missedReplies(now: number): Promise<string[]>;
+};
+
 export function createNeoPlanContext(
   readFacts: (withUnanswered?: boolean) => Promise<NeoPlanFacts>,
-  budget = 12_000
+  budget = 12_000,
+  turns?: NeoTurnContext
 ) {
   let previous: NeoPlanLine[] | null = null;
   return (superpipe({})('neo.plan.context') as PipelineAPI)
@@ -46,6 +52,19 @@ export function createNeoPlanContext(
       ) =>
         planNeoPlanContext(previous, lines, source, source === 'compact' ? facts.unanswered : []),
       ['lines', 'source', 'facts'],
+      'context'
+    )
+    .pipe(
+      async (source: Parameters<typeof planNeoPlanContext>[2], context: string) => {
+        if (source !== 'prompt' || !turns) return context;
+        const ids = await turns.missedReplies(turns.now());
+        return ids.length
+          ? [`Human messages left without a reply: ${ids.join(', ')}`, context]
+              .filter(Boolean)
+              .join('\n\n')
+          : context;
+      },
+      ['source', 'context'],
       'context'
     )
     .pipe(

@@ -167,7 +167,11 @@ async function openCodexDesktopOwner(
 }
 
 function uncertainDesktopInput(messageId: string, detail: string): Rejected {
-  return { ...reject('not_delivered', detail), uncertainDesktopInputId: messageId };
+  return {
+    ...reject('not_delivered', detail),
+    uncertainDesktopInputId: messageId,
+    clientMessageId: messageId,
+  };
 }
 
 const desktopSends = new Map<string, Promise<void>>();
@@ -220,7 +224,9 @@ async function sendDesktopTurn(
   mode: 'auto' | 'steer' | 'queue' = 'auto',
   desktopRunning = () => codexDesktopRunning(spawn, probePlatform),
   probePlatform = process.platform,
-  deadline = Date.now() + TIMEOUT_MS
+  deadline = Date.now() + TIMEOUT_MS,
+  access: () => Promise<Record<string, unknown>> = async () =>
+    workerSandboxOn(true) ? {} : { sandboxPolicy: { type: 'dangerFullAccess' } }
 ): Promise<CodexSendGate<'app-server'>> {
   try {
     if (!(await desktopRunning())) {
@@ -366,7 +372,7 @@ async function sendDesktopTurn(
               request: {
                 threadId,
                 input: [{ type: 'text', text, text_elements: [] }],
-                ...(!workerSandboxOn(true) ? { sandboxPolicy: { type: 'dangerFullAccess' } } : {}),
+                ...(await access()),
               },
               context: { inheritThreadSettings: true },
             },
@@ -376,7 +382,12 @@ async function sendDesktopTurn(
         );
         const startedTurnId = started.result?.result?.turn?.id;
         return started.resultType === 'success' && startedTurnId
-          ? { reason: { ok: true, value: { delivered: true, startedTurnId } } }
+          ? {
+              reason: {
+                ok: true,
+                value: { delivered: true, startedTurnId, clientMessageId: messageId },
+              },
+            }
           : {
               reason: uncertainDesktopInput(
                 messageId,
@@ -438,7 +449,7 @@ export async function startCodexDesktopTurn(
   spawn: SpawnFn,
   threadId: string,
   request: Record<string, unknown>
-): Promise<void> {
+): Promise<string> {
   const deadline = Date.now() + TIMEOUT_MS;
   return withCodexDesktopIpc(
     socketPath,
@@ -453,7 +464,7 @@ async function handoff(
   threadId: string,
   request: Record<string, unknown>,
   deadline: number
-): Promise<void> {
+): Promise<string> {
   const owner = await openCodexDesktopOwner({ call }, spawn, threadId, deadline);
   const started = await call(
     'thread-follower-start-turn',
@@ -464,6 +475,8 @@ async function handoff(
     2,
     owner
   );
-  if (started.resultType !== 'success' || !started.result?.result?.turn?.id)
+  const turnId = started.result?.result?.turn?.id;
+  if (started.resultType !== 'success' || !turnId)
     throw new Error(started.error ?? 'Codex Desktop did not confirm the opening turn.');
+  return turnId;
 }

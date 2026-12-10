@@ -150,13 +150,13 @@ try {
     detail = 'Synthetic retained detail 亮 '.repeat(200);
   db.transaction(() => {
     const ask = prepare(
-      'INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
+      'INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
     );
     const todo = prepare(
-      "INSERT INTO neo_todos(id,ask_id,position,title,done_when,report,evidence,reason,blocked_reason,next_action,state,approved_at,depends_on,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'todo',1,'[]',1,1)"
+      "INSERT INTO neo_todos(id,matter_id,position,title,done_when,report,evidence,reason,blocked_reason,next_action,state,approved_at,depends_on,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'todo',1,'[]',1,1)"
     );
     const question = prepare(
-      "INSERT INTO neo_questions(id,ask_id,text,kind,state,created_at) VALUES(?,?,?,'reply','open',1)"
+      "INSERT INTO neo_questions(id,matter_id,text,kind,state,created_at) VALUES(?,?,?,'reply','open',1)"
     );
     for (const id of ids) {
       ask.run(id, root, `Plan ${id}`, detail);
@@ -211,7 +211,7 @@ try {
     ['picked-upper', 'Kids'],
   ])
     prepare(
-      "INSERT INTO neo_asks(id,session_id,title,request,topic,status,created_at,updated_at) VALUES(?,?,?,?,?,'done',?,?)"
+      "INSERT INTO neo_matters(id,session_id,title,request,topic,status,created_at,updated_at) VALUES(?,?,?,?,?,'done',?,?)"
     ).run(id, root, `Settled ${id}`, 'Synthetic settled pick', topic, Date.now(), Date.now());
   const facts = await store.read('planContext', true);
   const perTurnFacts = await store.read('planContext');
@@ -227,7 +227,7 @@ try {
   const lines = fitNeoPlanLines(neoPlanLines(facts.asks, facts.todos, facts.questions), 2000);
   assert.equal(lines.filter((line) => line.kind === 'ask').length, 12);
   for (const id of ids)
-    assert(lines.find((line) => line.id === id)?.text.includes(`neo.ask.read ${id}`));
+    assert(lines.find((line) => line.id === id)?.text.includes(`neo.matter.read ${id}`));
   assert.deepEqual(
     facts.unanswered?.map((input) => input.id),
     [frontOffInput, longInput, pendingInput, plainAnsweredInput],
@@ -242,8 +242,11 @@ try {
   const { neoPlanContextHooks } = await import(
     '../../../packages/daemon/src/lib/agent/neo-plan-hook.ts'
   );
-  const hooks = neoPlanContextHooks((withUnanswered) =>
-    store.read('planContext', withUnanswered)
+  const { neoTurnContext } = await import('../../../packages/daemon/src/lib/neo/turn-context.ts');
+  const hooks = neoPlanContextHooks(
+    (withUnanswered) => store.read('planContext', withUnanswered),
+    undefined,
+    neoTurnContext(app.reactiveDb.db)
   );
   const sessionStart = async (source: 'startup' | 'compact') =>
     (
@@ -259,7 +262,33 @@ try {
         { signal: new AbortController().signal }
       )) as { hookSpecificOutput: { additionalContext: string } }
     ).hookSpecificOutput.additionalContext;
+  const priorShow = Date.now() - 31 * 60_000;
+  prepare('INSERT INTO neo_turn_list (id, shown_at) VALUES (1, ?)').run(priorShow);
+  const insertMessage = prepare(
+    'INSERT INTO sdk_messages (id, session_id, message_type, sdk_message, timestamp, sdk_uuid, consumed_seq, is_terminal) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  );
+  const timestamp = new Date().toISOString();
+  insertMessage.run(
+    'synthetic-pending', root, 'user', '{}', timestamp, pendingInput, 1, 0
+  );
+  insertMessage.run(
+    'synthetic-billed-result', root, 'result', '{}', timestamp, null, 2, 1
+  );
   const compactContext = await sessionStart('compact');
+  const promptContext = await hooks.UserPromptSubmit![0].hooks[0](
+    { session_id: root, transcript_path: '', cwd: join(run, 'workspace'), hook_event_name: 'UserPromptSubmit', prompt: 'Continue' },
+    undefined, { signal: new AbortController().signal }
+  );
+  const shown = prepare('SELECT shown_at AS at FROM neo_turn_list WHERE id = 1').get() as { at: number };
+  Object.assign(result, { compactContext, promptContext, priorShow, shownAt: shown.at });
+  assert(!compactContext.includes('Steps waiting on your next move'), 'Compaction repeats the turn list');
+  assert(!JSON.stringify(promptContext).includes('Steps waiting on your next move'), 'The prompt repeats the turn list');
+  assert(
+    JSON.stringify(promptContext).includes(`Human messages left without a reply: ${pendingInput}`),
+    'The prompt dropped the overdue reply reminder'
+  );
+  assert.equal(shown.at, priorShow, 'The hooks changed the last display time');
+  assert(compactContext.includes('Ask plan-0 '), 'Compaction dropped the open plan');
   assert(compactContext.includes(pendingInput), 'The session hook never passes the compact source');
   assert(compactContext.includes(pendingText), 'The session hook drops the unanswered text');
   assert(!compactContext.includes(answeredInput), 'The session hook repeats an answered message');
@@ -308,7 +337,7 @@ try {
     ['legacy-grandchild', 'legacy-child'],
   ])
     prepare(
-      'INSERT INTO neo_asks(id,session_id,title,request,parent_id,created_at,updated_at) VALUES(?,?,?,?,?,1,1)'
+      'INSERT INTO neo_matters(id,session_id,title,request,parent_id,created_at,updated_at) VALUES(?,?,?,?,?,1,1)'
     ).run(id, root, id, '', parent);
   const legacy = await store.read('planContext');
   const duplicateSteps = legacy.todos.length - new Set(legacy.todos.map((todo) => todo.id)).size;

@@ -38,7 +38,10 @@ Never run `bun test` from the repo root. Pre-commit checks lint, format, types a
 ## Every change
 
 - Preserve idioms; make surgical changes, no unrelated cleanup.
+- Fix the root cause. Find the first wrong decision and change it there; do not add a guard where the symptom shows. Removing a mechanism beats adding one.
 - Use ONE direct superpipe pipeline per daemon/web business path, named for its operation. Mix decisions, transforms and effects ([ADR 0004](docs/adr/0004-superpipe-pipelines.md)).
+- One path per outcome. Each pipeline does one thing, and no second path, pipeline or special case does the same thing. Pipelines may share pure functions.
+- Replace, never run side by side. When a new mechanism replaces an old one, the old one stops deciding when the new one is wired, and is then deleted. Never keep both deciding with special cases to keep them in step.
 - Record each fact once. Derive from the tables that already hold it instead of adding columns or tables that duplicate it.
 - Keep authorization and autonomy checks in handlers and admission gates, never prompts.
 - `bun run check` must pass. It runs format, lint, types, knip and the repo guards; each guard names what to fix.
@@ -52,8 +55,12 @@ Never run `bun test` from the repo root. Pre-commit checks lint, format, types a
 ## Change decomposition and Git
 
 - Measure touched code and callers before slicing; never estimate from a brief.
-- Before settling a design or plan, and before changing code that has no written plan, run `bun run system-map impact <files>` (or `--diff` on a branch) and account for every file it lists outside the plan; `bun run system-map where <name>` shows who defines, calls, reads or writes an operation, RPC method, event or table.
-- When a pull request where you ran `system-map` is done, add one comment to the feedback log, issue #10836, in the format given there: the command, what it showed that the plan lacked, and anything it missed or got wrong.
+- For every design, run `bun run system-map map` for package, component and operation placement, then `bun run system-map impact <files>` once the plan names files.
+- In a design's change plan, give each PR an `Estimate: N files, N lines, N test lines` line after reading impact and measuring the touched code.
+- For every code change, run `bun run system-map impact --diff`. Use `map` when there are no mapped sources and `map --diff` when component placement changes or is unclear.
+- In designs and code, run `bun run system-map where <name>` for operation, RPC, event or table contracts and `bun run system-map routes <module> <export>` for pipeline runners.
+- Put one `system-map-impact` block in every PR body. Before `gh pr create` and after every push, run `bun scripts/system-map-impact.ts --print` and match the body's block to its output; attest to the reads you performed, and give a reason for each required path; the block holds no SHAs. Use the collapsed System map CI report to refresh the block. A maintainer's `revert` label waives path entries only. Use #10836 for missing or wrong links and runtime problems.
+- System map CI computes the head and fork-point snapshots itself and verifies the required reads and path coverage. The read entries and reasons are author claims. A new head or `dev` push keeps the block valid until the required reads or paths change; body or label changes can race the merge. See [Limits](docs/design/system-map-ci.md#limits).
 - When re-slicing, use a three-dot diff against freshly fetched `origin/dev`.
 - Keep PRs near 300 production lines; tests ride their slice. The limit only splits work, never bundles unrelated work.
 - One PR per rung: Pin (preserve behavior in tests) → Extract (verbatim moves, tests unchanged) → Build (tested, reachable for knip, not called) → Wire (one call site; flags only for staged behavior) → Delete (removal only).

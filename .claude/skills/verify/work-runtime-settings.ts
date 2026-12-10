@@ -113,7 +113,7 @@ try {
   assert.deepEqual(status.ref, ref);
   const reconfigure = (input: unknown) => invokeAsNeo('work.reconfigure', input);
   const { sessionId: humanId } = await hub.request<{ sessionId: string }>('session.create', {
-    workspacePath: run, title: 'Human session', config: { model: 'claude-haiku-5-5', provider: 'anthropic' },
+    workspacePath: run, title: 'Human session', config: { model: 'claude-haiku-5-5', provider: 'anthropic', thinkingLevel: 'off' },
   });
   const refusals = await Promise.all([
     reconfigure({ ref: { ...ref, id: humanId }, effort: 'high' }),

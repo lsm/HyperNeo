@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { createTodoCheckPacks, existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -12,7 +13,7 @@ import {
   type NeoTodoControls,
   createNeoTodoOperations,
 } from '../../../../src/lib/neo/todo-operations.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import {
   createNeoWorkerQuestionWriter,
   createNeoQuestionOperations,
@@ -31,12 +32,13 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db),
     sessions = new NeoTodoSessionRepository(db);
-  const ask = store.openAsk({
+  const ask = store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
     originMessageId: null,
     title: 'Synthetic',
+    sourcePlan: null,
     request: 'Synthetic',
     createdAt: 1,
   });
@@ -77,7 +79,7 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
       () => [],
       () => null
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       {
@@ -108,22 +110,23 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
   const call = async (name: string, input: unknown) => {
     const draft = input as { title?: string; request?: string };
     if (
-      name === 'neo.ask.propose' &&
+      name === 'neo.matter.propose' &&
       draft.title &&
       draft.request &&
       ['Recorded worker', 'Canonical target batch'].includes(draft.title) &&
-      !store.findAsk('neo', null, draft.title)
+      !store.findMatter('neo', null, draft.title)
     )
-      store.openAsk({
+      store.openMatter({
         id: crypto.randomUUID(),
         projectId: null,
         sessionId: 'neo',
         originMessageId: null,
         title: draft.title,
+        sourcePlan: null,
         request: draft.request,
         createdAt: 1,
       });
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     if (reply.isError) throw new Error(reply.content[0].text);
     return JSON.parse(reply.content[0].text);
   };
@@ -144,9 +147,11 @@ describe('todo and ask bookkeeping records through MCP', () => {
       try {
         const input = {
           title: 'Recorded worker',
+          sourcePlan: null,
           request: 'Track existing work',
           todos: [
             {
+              plan: false,
               after: [],
               title: 'Worker task',
               check: pendingTodoCheck,
@@ -155,30 +160,31 @@ describe('todo and ask bookkeeping records through MCP', () => {
             },
           ],
         };
-        const first = await h.call('neo.ask.propose', input);
+        const first = await h.call('neo.matter.propose', input);
         expect(first.ok).toBe(true);
         if (state === 'done') {
-          h.store.openAsk({
+          h.store.openMatter({
             id: 'recorded-child',
-            parentId: first.ask.id,
+            parentId: first.matter.id,
             projectId: null,
-            sessionId: first.ask.sessionId,
+            sessionId: first.matter.sessionId,
             originMessageId: null,
             title: 'Child',
+            sourcePlan: null,
             request: 'Filed work',
             createdAt: 1,
           });
-          h.store.settleAsk(first.ask, 'done', 'Finished', 2);
+          h.store.settleMatter(first.matter, 'done', 'Finished', 2);
         }
-        const before = h.store.listTodos(first.ask.id);
+        const before = h.store.listTodos(first.matter.id);
         gone = true;
-        const again = await h.call('neo.ask.propose', input);
+        const again = await h.call('neo.matter.propose', input);
         expect(again).toMatchObject({
           ok: true,
-          ask: { id: first.ask.id, status: state },
+          matter: { id: first.matter.id, status: state },
           todos: [{ id: first.todos[0].id }],
         });
-        expect(h.store.listTodos(first.ask.id)).toEqual(before);
+        expect(h.store.listTodos(first.matter.id)).toEqual(before);
         expect(h.calls).toEqual([]);
       } finally {
         h.db.close();
@@ -193,23 +199,26 @@ describe('todo and ask bookkeeping records through MCP', () => {
       }),
     });
     try {
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'settled-child',
         parentId: h.ask.id,
         projectId: null,
         sessionId: h.ask.sessionId,
         originMessageId: null,
         title: 'Child',
+        sourcePlan: null,
         request: 'Filed work',
         createdAt: 1,
       });
-      h.store.settleAsk(h.ask, 'done', 'Finished', 2);
+      h.store.settleMatter(h.ask, 'done', 'Finished', 2);
       const before = h.store.listTodos(h.ask.id);
-      const reply = await h.call('neo.ask.propose', {
+      const reply = await h.call('neo.matter.propose', {
+        sourcePlan: null,
         title: h.ask.title,
         request: 'Track work',
         todos: [
           {
+            plan: false,
             after: [],
             title: 'New task',
             check: pendingTodoCheck,
@@ -220,7 +229,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
       });
       expect(reply).toMatchObject({
         ok: true,
-        ask: { id: h.ask.id },
+        matter: { id: h.ask.id },
         records: [expect.stringContaining('ask_settled:')],
       });
       expect(h.store.listTodos(h.ask.id)).toEqual(before);
@@ -244,8 +253,9 @@ describe('todo and ask bookkeeping records through MCP', () => {
         },
       });
       try {
-        const before = h.store.listAsks(null, 100);
+        const before = h.store.listMatters(null, 100);
         const todos = ['10000000', 'missing'].map((id, index) => ({
+          plan: false,
           after: [],
           title: `Batch item ${index}`,
           check: pendingTodoCheck,
@@ -253,7 +263,8 @@ describe('todo and ask bookkeeping records through MCP', () => {
           target: { verb: 'send', ref: { adapter: 'hyperneo', id } },
         }));
         if (position === 0) todos.reverse();
-        const result = await h.call('neo.ask.propose', {
+        const result = await h.call('neo.matter.propose', {
+          sourcePlan: null,
           title: 'Invalid target batch',
           request: 'Track batch',
           todos,
@@ -262,7 +273,7 @@ describe('todo and ask bookkeeping records through MCP', () => {
           ok: false,
           reason: expect.stringContaining('proposal_todos:'),
         });
-        expect(h.store.listAsks(null, 100)).toEqual(before);
+        expect(h.store.listMatters(null, 100)).toEqual(before);
         expect(starts).toEqual([]);
         expect(h.calls).toEqual([]);
       } finally {
@@ -285,10 +296,12 @@ describe('todo and ask bookkeeping records through MCP', () => {
       },
     });
     try {
-      const result = await h.call('neo.ask.propose', {
+      const result = await h.call('neo.matter.propose', {
+        sourcePlan: null,
         title: 'Canonical target batch',
         request: 'Track batch',
         todos: ['short-a', 'short-b'].map((id) => ({
+          plan: false,
           after: [],
           title: id,
           check: pendingTodoCheck,
@@ -326,13 +339,17 @@ describe('todo and ask bookkeeping records through MCP', () => {
       );
       const before = h.store.getTodo(h.todo.id);
       expect(
-        await h.call('neo.ask.settle', { askId: h.ask.id, status: 'done', outcome: 'Too soon' })
+        await h.call('neo.matter.settle', {
+          matterId: h.ask.id,
+          status: 'done',
+          outcome: 'Too soon',
+        })
       ).toMatchObject({
         ok: false,
         reason: expect.stringContaining('todos_unfinished:'),
       });
       expect(h.store.getTodo(h.todo.id)).toEqual(before);
-      expect(h.store.getAsk(h.ask.id)?.status).toBe('open');
+      expect(h.store.getMatter(h.ask.id)?.status).toBe('open');
       expect(h.calls).toEqual([]);
     } finally {
       h.db.close();
@@ -357,26 +374,36 @@ describe('todo and ask bookkeeping records through MCP', () => {
   test('a settled-ask retry records the different-title remedy without adding work', async () => {
     const h = setup();
     try {
-      h.store.openAsk({
+      h.store.openMatter({
         id: 'child',
         parentId: h.ask.id,
         projectId: null,
         sessionId: h.ask.sessionId,
         originMessageId: null,
         title: 'Child card',
+        sourcePlan: null,
         request: 'Filed work',
         createdAt: 1,
       });
-      h.store.settleAsk(h.ask, 'done', 'Finished request', 2);
+      h.store.settleMatter(h.ask, 'done', 'Finished request', 2);
       const before = h.store.listTodos(h.ask.id);
-      const result = await h.call('neo.ask.propose', {
+      const result = await h.call('neo.matter.propose', {
+        sourcePlan: null,
         title: h.ask.title,
         request: 'Follow-up',
-        todos: [{ after: [], title: 'New task', check: pendingTodoCheck }],
+        todos: [
+          {
+            plan: false,
+            after: [],
+            title: 'New task',
+            instruction: 'Do the step.',
+            check: pendingTodoCheck,
+          },
+        ],
       });
       expect(result).toMatchObject({
         ok: true,
-        ask: { id: h.ask.id, status: 'done' },
+        matter: { id: h.ask.id, status: 'done' },
         records: [expect.stringContaining('Open a new ask for it with a different title')],
       });
       expect(h.store.listTodos(h.ask.id)).toEqual(before);
@@ -390,19 +417,23 @@ describe('todo and ask bookkeeping records through MCP', () => {
     try {
       const before = h.store.getTodo(h.todo.id);
       expect(
-        await h.call('neo.ask.settle', { askId: h.ask.id, status: 'done', outcome: 'Too soon' })
+        await h.call('neo.matter.settle', {
+          matterId: h.ask.id,
+          status: 'done',
+          outcome: 'Too soon',
+        })
       ).toMatchObject({
         ok: false,
         reason: expect.stringContaining('todos_unfinished:'),
       });
       expect(h.store.getTodo(h.todo.id)).toEqual(before);
-      expect(h.store.getAsk(h.ask.id)?.status).toBe('open');
+      expect(h.store.getMatter(h.ask.id)?.status).toBe('open');
       expect(h.calls).toEqual([]);
     } finally {
       h.db.close();
     }
   });
-  test('refused done keeps a needs-human todo and its unanswered worker card', async () => {
+  test('refused done keeps a card-blocked todo and its unanswered worker card', async () => {
     const h = setup();
     try {
       const ref = { adapter: 'hyperneo', id: 'worker' };
@@ -435,10 +466,10 @@ describe('todo and ask bookkeeping records through MCP', () => {
       });
       expect(h.store.getTodo(h.todo.id)).toMatchObject({
         state: 'blocked',
-        blockedBy: 'needs-human',
+        blockedBy: 'waiting',
       });
-      const result = await h.call('neo.ask.settle', {
-        askId: h.ask.id,
+      const result = await h.call('neo.matter.settle', {
+        matterId: h.ask.id,
         status: 'done',
         outcome: 'Closed without a verified outcome',
       });
@@ -448,9 +479,9 @@ describe('todo and ask bookkeeping records through MCP', () => {
       });
       expect(h.store.getTodo(h.todo.id)).toMatchObject({
         state: 'blocked',
-        blockedBy: 'needs-human',
+        blockedBy: 'waiting',
       });
-      expect(h.store.getAsk(h.ask.id)?.status).toBe('open');
+      expect(h.store.getMatter(h.ask.id)?.status).toBe('open');
       expect(h.store.listQuestions(h.ask.id)).toMatchObject([
         { state: 'open', answer: null, answeredBy: null },
       ]);

@@ -15,7 +15,7 @@ import {
 } from '../../../../src/lib/internal-event-bus.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import { createNeoOperations } from '../../helpers/neo-service.ts';
-import { neoCoordinatorBinding } from '../../../../src/lib/neo/session-policy.ts';
+import { neoCloneParent, neoCoordinatorBinding } from '../../../../src/lib/neo/session-policy.ts';
 import { neoFolderPath } from '../../../../src/lib/neo/folder.ts';
 import {
   createOperationRegistry,
@@ -38,6 +38,7 @@ const project = {
 
 describe('Neo MVP', () => {
   let sqlite: SQLite;
+  let real: Database;
   let service: ReturnType<typeof createNeoService>;
   let db: Database;
   let sessions: SessionManager;
@@ -53,7 +54,7 @@ describe('Neo MVP', () => {
   let published: unknown[];
 
   beforeEach(async () => {
-    const real = await createTestDb();
+    real = await createTestDb();
     sqlite = real.getDatabase();
     await real.createSession(createTestSession('ordinary'));
     created = [];
@@ -142,7 +143,7 @@ describe('Neo MVP', () => {
       sessionId,
     };
   }
-  test('publication Open reuses card session link resolution for exact adapter ids', async () => {
+  test('publication session lookup resolves exact adapter ids and withholds Desktop links', async () => {
     sessions.getOperationRegistry = () =>
       createOperationRegistry([
         defineOperation({
@@ -158,22 +159,31 @@ describe('Neo MVP', () => {
               place: { machine: 'synthetic', name: 'Synthetic' },
               status: 'running',
               lastActivityAt: 1,
-              link:
-                ref.adapter === 'codex-desktop'
-                  ? `codex://threads/${ref.id}`
-                  : `claude://claude.ai/epitaxy/${ref.id}`,
+              ...(ref.adapter === 'codex-desktop'
+                ? { link: `codex://threads/${ref.id}` }
+                : {
+                    link: `claude://claude.ai/epitaxy/${ref.id}`,
+                    remoteControl: 'on',
+                    remoteLink: 'https://claude.ai/code/session_Retained',
+                  }),
             },
           }),
         }),
       ]);
     for (const [adapter, id, link] of [
       ['codex-desktop', 'thread', 'codex://threads/thread'],
-      ['claude-desktop', 'session', 'claude://claude.ai/epitaxy/session'],
+      ['claude-desktop', 'session', null],
     ]) {
       const result = await invoke('neo.session.link', { session: `${adapter}:${id}` });
       expect(result).toMatchObject({
         kind: 'completed',
-        value: { id, adapter, name: 'Exact session', link },
+        value: {
+          id,
+          adapter,
+          name: 'Exact session',
+          link,
+          ...(adapter === 'claude-desktop' ? { remoteControl: 'on' } : {}),
+        },
       });
     }
     expect(
@@ -226,6 +236,23 @@ describe('Neo MVP', () => {
     expect(neoCoordinatorBinding(db, 'ordinary')).toBeNull();
   });
 
+  test('a daemon clone of Neo acts as Neo; other children and clones of other sessions do not', async () => {
+    const neo = await service.open();
+    const child = (id: string, parent: string) =>
+      sqlite.prepare('UPDATE sessions SET parent_id = ? WHERE id = ?').run(parent, id);
+    for (const id of ['neo:clone:one', 'neo:clone:other', 'plain-child'])
+      await real.createSession(createTestSession(id));
+    child('neo:clone:one', neo);
+    child('neo:clone:other', 'ordinary');
+    child('plain-child', neo);
+    expect(neoCloneParent(real, 'neo:clone:one')).toBe(neo);
+    expect(neoCloneParent(real, 'neo:clone:other')).toBeNull();
+    expect(neoCloneParent(real, 'plain-child')).toBeNull();
+    expect(neoCloneParent(real, neo)).toBeNull();
+    await real.updateSession('neo:clone:one', { status: 'ended' });
+    expect(neoCloneParent(real, 'neo:clone:one')).toBeNull();
+  });
+
   test('real operation pipeline saves with revision protection and reuses durable contexts', async () => {
     service.repo.saveProject(project, 0);
     expect(await invoke('neo.project.save', { ...project, expectedRevision: 1 })).toMatchObject({
@@ -254,7 +281,7 @@ describe('Neo MVP', () => {
 
   test('neo.todo.read returns the producesFollowUp marker through result validation', async () => {
     const root = await service.open();
-    const ask = service.todos.openAsk({
+    const ask = service.todos.openMatter({
       id: 'ask-follow-up',
       title: 'Cache plan',
       request: 'Plan the cache layer',
@@ -301,7 +328,7 @@ describe('Neo MVP', () => {
     });
   });
 
-  test('standing rules start empty, the human adds them, and Neo needs a received human citation', async () => {
+  test('standing rules start empty, the human adds them, and Neo cannot save them directly', async () => {
     expect(await invoke('neo.snapshot')).toMatchObject({ value: { standingRules: [] } });
     const root = await service.open();
     const rules = ['Ask before deleting anything.'];
@@ -325,7 +352,7 @@ describe('Neo MVP', () => {
         { remove: rules },
         { source: 'mcp', role: 'neo', sessionId: holder }
       )
-    ).toMatchObject({ value: { ok: false, reason: expect.stringContaining('human') } });
+    ).toMatchObject({ value: { ok: false, reason: 'This action needs the user.' } });
     expect(db.getGlobalSettings().neo?.standingRules).toEqual(rules);
   });
 
@@ -397,19 +424,30 @@ describe('Neo MVP', () => {
       value: { ok: false },
     });
     expect(
-      await invoke('neo.ask.doneTodos', { askId: 'missing' }, { ...caller, sessionId: 'impostor' })
+      await invoke(
+        'neo.matter.doneTodos',
+        { matterId: 'missing' },
+        { ...caller, sessionId: 'impostor' }
+      )
     ).toMatchObject({ value: { ok: false, reason: 'This operation belongs to Neo.' } });
-    expect(await invoke('neo.ask.doneTodos', { askId: 'missing' }, caller)).toMatchObject({
+    expect(await invoke('neo.matter.doneTodos', { matterId: 'missing' }, caller)).toMatchObject({
       value: { ok: false, reason: 'not_found: no such ask.' },
     });
     expect(
-      await invoke('neo.ask.read', { askId: 'missing' }, { ...caller, sessionId: 'impostor' })
+      await invoke('neo.matter.read', { matterId: 'missing' }, { ...caller, sessionId: 'impostor' })
     ).toMatchObject({
       value: { ok: false, reason: 'This operation belongs to Neo.' },
     });
-    expect(await invoke('neo.ask.read', { askId: 'missing' }, caller)).toMatchObject({
+    expect(await invoke('neo.matter.read', { matterId: 'missing' }, caller)).toMatchObject({
       value: { ok: false, reason: 'not_found: no such ask.' },
     });
+    expect(
+      await invoke(
+        'neo.todo.accounts',
+        { since: 0, until: 1 },
+        { ...caller, sessionId: 'impostor' }
+      )
+    ).toMatchObject({ value: { ok: false, reason: 'This operation belongs to Neo.' } });
     const definitions = createNeoOperations(service);
     expect(
       listOperationSummaries(createOperationRegistry(definitions), caller, true).map(
@@ -429,9 +467,14 @@ describe('Neo MVP', () => {
       'neo.projects.reorganize',
       'neo.publication.publish',
       'neo.publication.read',
+      'memory.save',
+      'memory.search',
+      'memory.read',
+      'memory.delete',
       'neo.conversation.read',
       'neo.conversation.asks.read',
       'neo.conversation.image.read',
+      'neo.plan.recheck',
       'neo.rule.ask',
       'neo.rule.applyAnswer',
       'pack.preferences.ask',
@@ -441,24 +484,28 @@ describe('Neo MVP', () => {
       'neo.todo.add',
       'neo.todo.edit',
       'neo.todo.hold',
+      'neo.todo.wait',
       'neo.todo.remove',
       'neo.todo.continue',
       'neo.todo.done',
-      'neo.ask.search',
-      'neo.ask.read',
+      'neo.matter.search',
+      'neo.matter.read',
+      'neo.todo.accounts',
       'neo.todo.read',
-      'neo.ask.doneTodos',
-      'neo.ask.propose',
-      'neo.ask.outcome',
-      'neo.ask.topic',
-      'neo.ask.settle',
+      'neo.matter.doneTodos',
+      'neo.matter.propose',
+      'neo.matter.outcome',
+      'neo.matter.topic',
+      'neo.matter.settle',
       'neo.topic.merge',
       'neo.question.ask',
       'neo.question.retire',
       'neo.question.get',
+      'neo.question.recordReply',
       'neo.open',
       'neo.rule.save',
       'neo.session.link',
+      'neo.session.follow',
       'neo.session.mute',
       'neo.coding.merge.human',
       'neo.coding.merge.retry',
@@ -468,7 +515,7 @@ describe('Neo MVP', () => {
       'neo.coding.smoke',
       'neo.coding.result',
       'neo.pack.read',
-      'neo.ask.history',
+      'neo.matter.history',
       'neo.snapshot',
       'neo.todo.retarget',
       'neo.project.save',
@@ -513,7 +560,7 @@ describe('Neo MVP', () => {
       (item) => item.name === 'neo.todo.retarget'
     )!;
     expect(operation.description).toBe(neoToolDescription('neo.todo.retarget'));
-    service.todos.openAsk({
+    service.todos.openMatter({
       id: 'retarget-schema',
       sessionId: 'ordinary',
       projectId: null,

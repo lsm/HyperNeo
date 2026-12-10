@@ -106,6 +106,7 @@ function parseExchange(request: RequestData): Gate<Exchange> {
   } catch {}
   return { reason: new Response(null, { status: 400 }) };
 }
+export const CLAUDE_DESKTOP_MODS_ENGINES = new Set(['2.1.299', '2.1.331']);
 async function requireDesktop(exchange: Exchange, deps: Deps) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const live = await Promise.race([
@@ -116,7 +117,7 @@ async function requireDesktop(exchange: Exchange, deps: Deps) {
   ]).finally(() => clearTimeout(timer));
   if (!live) return { reason: new Response(null, { status: 503 }) };
   const target = await readClaudeInboxEndpoint(exchange.sessionId, live, deps.registrationsDir);
-  return !('ok' in target) && target.version === '2.1.299'
+  return !('ok' in target) && CLAUDE_DESKTOP_MODS_ENGINES.has(target.version)
     ? {
         value: {
           pid: target.pid,

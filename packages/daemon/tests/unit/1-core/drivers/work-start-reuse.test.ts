@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { workStartConfiguration } from '../../../../src/lib/drivers/start-configuration';
 import type {
+  StartRequest,
   WorkAdapter,
   WorkRef,
   WorkStatus,
@@ -25,6 +26,8 @@ function harness(
     id: string;
     status: WorkStatus;
     liveStatus?: WorkStatus;
+    workerTemplate?: string;
+    copilotClient?: 'cli' | 'desktop';
     turnQuestion?: WorkTurnQuestion;
     folder?: string;
     refusal?: 'not_open' | 'uncertain' | 'throws';
@@ -41,20 +44,30 @@ function harness(
     requestedProvider?: string;
     unresolvedDefault?: boolean;
     reuse?: 'long_lived' | 'per_ask' | 'per_todo';
-    sameAsk?: string[];
-    reconfigure?: 'applies' | 'refused' | 'unchanged';
+    sameMatter?: string[];
+    compact?: boolean | 'throws' | 'unconfirmed';
+    copilotClients?: WorkAdapter['copilotClients'];
   },
-  history?: ReadonlyMap<string, { sameAskAt: number | null; settledAt: number | null }>,
-  claim?: Pick<WorkVerbDeps, 'claimWorker' | 'unclaimWorker'>
+  history?: ReadonlyMap<string, { sameMatterAt: number | null; settledAt: number | null }>,
+  claim?: Pick<
+    WorkVerbDeps,
+    'claimWorker' | 'unclaimWorker' | 'isOpenTodo' | 'acceptedTodo' | 'preparePlanCheck'
+  >,
+  recorded?: Record<string, { provider?: string; model?: string; effort?: string }>,
+  noIdentity?: boolean
 ) {
   const sent: string[] = [];
+  const events: string[] = [];
   const messages: string[] = [];
   const started: string[] = [];
+  const requestedStarts: Array<Pick<StartRequest, 'provider' | 'model' | 'effort'>> = [];
   const unusable: WorkRef[] = [];
   const waiting: string[] = [];
+  const compaction = config && 'compact' in config ? config.compact : true;
   const adapter: WorkAdapter = {
     id: config?.adapter ?? 'claude-desktop',
-    supportsStartEffort: true,
+    copilotClients: config?.copilotClients,
+    ...(noIdentity ? {} : { identity: { fixedProvider: 'anthropic', configurable: !recorded } }),
     resolveStartConfiguration: config
       ? async (request) => {
           if (config.unresolvedDefault) return null;
@@ -72,17 +85,6 @@ function harness(
               };
         }
       : undefined,
-    reconfigure: config?.reconfigure
-      ? async (_ref, settings) => {
-          if (config.reconfigure === 'refused') return false;
-          if (config.reconfigure === 'applies') {
-            config.model = settings.model ?? config.model;
-            config.effort = settings.effort ?? config.effort;
-            config.provider = settings.provider ?? config.provider;
-          }
-          return true;
-        }
-      : undefined,
     capabilities: ['find', 'start', 'send'],
     find: (query) => [
       {
@@ -98,12 +100,18 @@ function harness(
             title: worker.id,
             place: { ...place, folder: worker.folder ?? place.folder },
             status: worker.status,
+            copilotClient: worker.copilotClient,
             lastActivityAt: 1,
           })),
       },
     ],
     start: async (request) => {
       started.push(request.title);
+      requestedStarts.push({
+        provider: request.provider,
+        model: request.model,
+        effort: request.effort,
+      });
       return {
         ok: true,
         value: {
@@ -131,14 +139,26 @@ function harness(
                 'done',
               turnQuestion: workers.find((worker) => worker.id === ref.id)?.turnQuestion,
               lastActivityAt: 1,
-              model: config?.model ?? 'claude-opus-5-5',
-              effort: config?.effort ?? 'medium',
+              model: config?.model ?? (config ? 'gpt-6.1-sol' : 'claude-opus-5-5'),
+              effort: config?.effort ?? (config ? 'high' : 'medium'),
               ...(config?.provider ? { provider: config.provider } : {}),
             },
           };
     },
+    compact:
+      compaction === undefined
+        ? undefined
+        : async (ref) => {
+            events.push(`compact ${ref.id}`);
+            if (compaction === 'throws') throw new Error('Synthetic compaction failure');
+            if (compaction === 'unconfirmed') return { ok: true, value: { compacted: false } };
+            return compaction
+              ? { ok: true, value: { compacted: true } }
+              : { ok: false, reason: 'busy', detail: 'Synthetic refusal' };
+          },
     send: async (ref, message) => {
       messages.push(message);
+      events.push(`send ${ref.id}`);
       sent.push(ref.id);
       await Promise.resolve();
       const refusal = workers.find((worker) => worker.id === ref.id)?.refusal;
@@ -152,32 +172,48 @@ function harness(
   const registry = createOperationRegistry(
     createWorkVerbOperations({
       adapters: () => [adapter],
+      startedIdentity: async (ref) => recorded?.[ref.id] ?? null,
       remote: { list: () => [], invoke: async () => ({}) },
       daemonName: 'imac',
       freeWorkers: () =>
         history
-          ? new Map(free.map((id) => [id, history.get(id) ?? { sameAskAt: null, settledAt: null }]))
+          ? new Map(
+              free.map((id) => [id, history.get(id) ?? { sameMatterAt: null, settledAt: null }])
+            )
           : new Set(free),
+      workerTemplate: (ref) => workers.find(({ id }) => id === ref.id)?.workerTemplate,
       markUnusable: (ref) => void unusable.push(ref),
-      ...(config?.reuse
-        ? {
-            reusePolicy: async () => ({ mode: config.reuse!, sameAsk: config.sameAsk ?? [] }),
-            todoWorker: {
-              on: () => false,
-              wait: async (_todoId: string, ref: WorkRef) => {
-                waiting.push(ref.id);
-                return config.waitResult ?? 'instruction';
-              },
-            },
-          }
-        : {}),
+      ...{
+        reusePolicy: async () => ({
+          mode: config?.reuse ?? 'long_lived',
+          sameMatter: config?.reuse
+            ? (config.sameMatter ?? [])
+            : history
+              ? free.filter((id) => history.get(id)?.sameMatterAt != null)
+              : free,
+        }),
+        todoWorker: {
+          on: () => false,
+          wait: async (_todoId: string, ref: WorkRef) => {
+            waiting.push(ref.id);
+            return config?.waitResult ?? 'instruction';
+          },
+        },
+      },
       ...claim,
     })
   );
   const start = async (
     caller: OperationCaller = neo,
     provenance = false,
-    request: { model?: string; effort?: string; excludeRefs?: WorkRef[]; todoId?: string } = {}
+    request: {
+      model?: string;
+      effort?: string;
+      provider?: string;
+      excludeRefs?: WorkRef[];
+      todoId?: string;
+      role?: 'check';
+    } = {}
   ) => {
     const outcome = await invokeOperation(
       registry,
@@ -188,6 +224,8 @@ function harness(
         title: 'loader',
         message: 'Fix the loader.',
         provenance,
+        model: config ? 'gpt-6.1-sol' : 'claude-opus-5-5',
+        effort: config ? 'high' : 'medium',
         ...request,
       },
       caller
@@ -195,10 +233,24 @@ function harness(
     if (outcome.kind !== 'completed') throw new Error(outcome.message);
     return outcome.value as { ok: boolean; value?: { ref: WorkRef; reused?: true } };
   };
-  return { start, sent, started, unusable, messages, waiting, registry };
+  return { start, sent, events, started, requestedStarts, unusable, messages, waiting, registry };
 }
 
 describe('work.start session reuse preference', () => {
+  test.each([
+    [undefined, 'worker.desktop'],
+    ['worker.desktop', undefined],
+  ])('does not reuse a %s worker for a %s todo', async (existing, expected) => {
+    const id = existing ? 'templated' : 'plain';
+    const run = harness([{ id, status: 'done', workerTemplate: existing }], [id], {
+      adapter: 'hyperneo',
+      sameMatter: [id],
+    });
+    const identity = { ...neo, workerTemplate: expected };
+    expect((await run.start(identity)).value?.ref.id).toBe('fresh');
+    expect(run.sent).toEqual([]);
+  });
+
   test('per todo starts a new session even when another worker is free', async () => {
     const run = harness([{ id: 'other', status: 'done' }], ['other'], {
       adapter: 'claude-desktop',
@@ -208,21 +260,72 @@ describe('work.start session reuse preference', () => {
     expect(run.sent).toEqual([]);
   });
 
-  test('per ask never borrows another matter’s worker', async () => {
-    const run = harness([{ id: 'other', status: 'done' }], ['other'], {
+  test.each(['long_lived', 'per_ask'] as const)(
+    '%s starts a new session instead of another matter’s worker',
+    async (reuse) => {
+      const run = harness([{ id: 'other', status: 'done' }], ['other'], {
+        adapter: 'claude-desktop',
+        reuse,
+        sameMatter: [],
+      });
+      expect((await run.start(neo, false, { todoId: 'next' })).value?.ref.id).toBe('fresh');
+      expect(run.sent).toEqual([]);
+    }
+  );
+
+  test('compacts the matter’s own worker before reusing it', async () => {
+    const own = 'compacted';
+    const run = harness([{ id: own, status: 'done' }], [own], {
       adapter: 'claude-desktop',
-      reuse: 'per_ask',
-      sameAsk: [],
+      reuse: 'long_lived',
+      sameMatter: [own],
+      compact: true,
     });
-    expect((await run.start(neo, false, { todoId: 'next' })).value?.ref.id).toBe('fresh');
-    expect(run.sent).toEqual([]);
+    expect((await run.start(neo, false, { todoId: 'next' })).value?.reused).toBe(true);
+    expect(run.events).toEqual([`compact ${own}`, `send ${own}`]);
+  });
+
+  test.each([false, 'throws', 'unconfirmed', undefined] as const)(
+    'starts fresh when compaction cannot be confirmed (%s)',
+    async (compact) => {
+      const own = `compacted-${compact}`;
+      const run = harness([{ id: own, status: 'done' }], [own], {
+        adapter: 'claude-desktop',
+        reuse: 'long_lived',
+        sameMatter: [own],
+        compact,
+      });
+      expect((await run.start(neo, false, { todoId: 'next' })).value?.ref.id).toBe('fresh');
+      expect(run.sent).toEqual([]);
+    }
+  );
+
+  test('does not message a todo that closed while its worker compacted', async () => {
+    const own = 'closed-while-compacting';
+    const undone: string[] = [];
+    const run = harness(
+      [{ id: own, status: 'done' }],
+      [own],
+      { adapter: 'claude-desktop', reuse: 'long_lived', sameMatter: [own], compact: true },
+      undefined,
+      {
+        claimWorker: async () => true,
+        unclaimWorker: async (_todoId, ref) => void undone.push(ref.id),
+        isOpenTodo: () => !run.events.includes(`compact ${own}`),
+      }
+    );
+    const result = await run.start(neo, false, { todoId: 'next' });
+    expect(result).toMatchObject({ ok: false, reason: 'todo_required', notSent: true });
+    expect(run.events).toEqual([`compact ${own}`]);
+    expect(run.started).toEqual([]);
+    expect(undone).toEqual([own]);
   });
 
   test('per ask waits when that matter’s worker is busy', async () => {
-    const run = harness([{ id: 'own', status: 'running' }], [], {
+    const run = harness([{ id: 'own', status: 'running' }], ['own'], {
       adapter: 'claude-desktop',
       reuse: 'per_ask',
-      sameAsk: ['own'],
+      sameMatter: ['own'],
     });
     expect((await run.start(neo, false, { todoId: 'next' })).ok).toBe(false);
     expect(run.waiting).toEqual(['own']);
@@ -230,10 +333,10 @@ describe('work.start session reuse preference', () => {
   });
 
   test('a todo that cannot be queued starts a fresh session', async () => {
-    const run = harness([{ id: 'own', status: 'running' }], [], {
+    const run = harness([{ id: 'own', status: 'running' }], ['own'], {
       adapter: 'claude-desktop',
       reuse: 'per_ask',
-      sameAsk: ['own'],
+      sameMatter: ['own'],
       waitResult: 'none',
     });
     expect((await run.start(neo, false, { todoId: 'next' })).value?.ref.id).toBe('fresh');
@@ -241,10 +344,10 @@ describe('work.start session reuse preference', () => {
   });
 
   test('a failing busy-worker status check falls back to a fresh start', async () => {
-    const run = harness([{ id: 'own', status: 'running' }], [], {
+    const run = harness([{ id: 'own', status: 'running' }], ['own'], {
       adapter: 'claude-desktop',
       reuse: 'per_ask',
-      sameAsk: ['own'],
+      sameMatter: ['own'],
       statusThrows: true,
     });
     expect((await run.start(neo, false, { todoId: 'next' })).value?.ref.id).toBe('fresh');
@@ -355,27 +458,30 @@ describe('work.start against a worker release', () => {
 });
 
 describe('work.start reuses an idle worker', () => {
-  test('offers a follow-up to its most recently used same-ask worker first', async () => {
-    const run = harness(
-      [
-        { id: 'affinity-other', status: 'done' },
-        { id: 'affinity-older', status: 'done' },
-        { id: 'affinity-latest', status: 'done' },
-      ],
-      ['affinity-other', 'affinity-older', 'affinity-latest'],
-      undefined,
-      new Map([
-        ['affinity-other', { sameAskAt: null, settledAt: 1 }],
-        ['affinity-older', { sameAskAt: 10, settledAt: null }],
-        ['affinity-latest', { sameAskAt: 20, settledAt: null }],
-      ])
-    );
-    expect((await run.start(neo, false, { todoId: 'follow-up' })).value?.ref.id).toBe(
-      'affinity-latest'
-    );
-    expect(run.sent).toEqual(['affinity-latest']);
-    expect(run.started).toEqual([]);
-  });
+  test.each(['claude-desktop', 'copilot-cli'])(
+    'offers a follow-up to its most recently used same-ask worker first (%s)',
+    async (adapter) => {
+      const run = harness(
+        [
+          { id: 'affinity-other', status: 'done', copilotClient: 'desktop' },
+          { id: 'affinity-older', status: 'done', copilotClient: 'desktop' },
+          { id: 'affinity-latest', status: 'done', copilotClient: 'cli' },
+        ],
+        ['affinity-other', 'affinity-older', 'affinity-latest'],
+        { adapter, copilotClients: adapter === 'copilot-cli' ? ['desktop', 'cli'] : undefined },
+        new Map([
+          ['affinity-other', { sameMatterAt: null, settledAt: 1 }],
+          ['affinity-older', { sameMatterAt: 10, settledAt: null }],
+          ['affinity-latest', { sameMatterAt: 20, settledAt: null }],
+        ])
+      );
+      expect((await run.start(neo, false, { todoId: 'follow-up' })).value?.ref.id).toBe(
+        'affinity-latest'
+      );
+      expect(run.sent).toEqual(['affinity-latest']);
+      expect(run.started).toEqual([]);
+    }
+  );
 
   test('skips a busy same-ask worker and offers another free same-ask worker', async () => {
     const run = harness(
@@ -387,9 +493,9 @@ describe('work.start reuses an idle worker', () => {
       ['busy-other', 'busy-latest', 'busy-previous'],
       undefined,
       new Map([
-        ['busy-other', { sameAskAt: null, settledAt: 1 }],
-        ['busy-latest', { sameAskAt: 30, settledAt: null }],
-        ['busy-previous', { sameAskAt: 20, settledAt: null }],
+        ['busy-other', { sameMatterAt: null, settledAt: 1 }],
+        ['busy-latest', { sameMatterAt: 30, settledAt: null }],
+        ['busy-previous', { sameMatterAt: 20, settledAt: null }],
       ])
     );
     expect((await run.start(neo, false, { todoId: 'busy-follow-up' })).value?.ref.id).toBe(
@@ -398,7 +504,7 @@ describe('work.start reuses an idle worker', () => {
     expect(run.sent).toEqual(['busy-previous']);
   });
 
-  test('for a different ask prefers the worker whose latest ask settled longest ago', async () => {
+  test('starts fresh instead of reusing workers from a different ask', async () => {
     const run = harness(
       [
         { id: 'settled-recent', status: 'done' },
@@ -408,14 +514,12 @@ describe('work.start reuses an idle worker', () => {
       ['settled-recent', 'settled-unknown', 'settled-oldest'],
       undefined,
       new Map([
-        ['settled-recent', { sameAskAt: null, settledAt: 500 }],
-        ['settled-oldest', { sameAskAt: null, settledAt: 100 }],
+        ['settled-recent', { sameMatterAt: null, settledAt: 500 }],
+        ['settled-oldest', { sameMatterAt: null, settledAt: 100 }],
       ])
     );
-    expect((await run.start(neo, false, { todoId: 'different-ask' })).value?.ref.id).toBe(
-      'settled-oldest'
-    );
-    expect(run.started).toEqual([]);
+    expect((await run.start(neo, false, { todoId: 'different-ask' })).value?.ref.id).toBe('fresh');
+    expect(run.started).toEqual(['loader']);
   });
 
   test('an excluded author cannot win same-ask affinity over an independent reviewer', async () => {
@@ -428,9 +532,9 @@ describe('work.start reuses an idle worker', () => {
       ['independence-author', 'independence-other', 'independence-reviewer'],
       undefined,
       new Map([
-        ['independence-author', { sameAskAt: 30, settledAt: null }],
-        ['independence-other', { sameAskAt: null, settledAt: 1 }],
-        ['independence-reviewer', { sameAskAt: 20, settledAt: null }],
+        ['independence-author', { sameMatterAt: 30, settledAt: null }],
+        ['independence-other', { sameMatterAt: null, settledAt: 1 }],
+        ['independence-reviewer', { sameMatterAt: 20, settledAt: null }],
       ])
     );
     const result = await run.start(neo, false, {
@@ -449,6 +553,13 @@ describe('work.start reuses an idle worker', () => {
     expect(result.value?.reused).toBe(true);
     expect(run.sent).toEqual(['idle']);
     expect(run.started).toEqual([]);
+  });
+
+  test('tells a reused worker its own id in the reply line', async () => {
+    const run = harness([{ id: 'reply-idle', status: 'done' }], ['reply-idle']);
+    expect((await run.start(neo, true)).value?.reused).toBe(true);
+    expect(run.messages[0]).toContain('hyperneo send neo --from claude-desktop:reply-idle --kind');
+    expect(run.messages[0].split('hyperneo send ')).toHaveLength(2);
   });
 
   test('refreshes identity before delivering a new todo to a reused worker', async () => {
@@ -621,38 +732,154 @@ describe('work.start provider-aware reuse', () => {
 });
 
 describe('work.start reuse for a shared model id whose default is not the first provider', () => {
-  test('a bare start may reuse any idle worker; the pinned selector starts fresh on another provider', async () => {
+  test('a pinned selector starts fresh on another provider', async () => {
     const config = {
       adapter: 'hyperneo',
       model: 'gpt-6.1-sol',
       provider: 'first',
       requestedProvider: 'second',
     };
-    const bare = harness([{ id: 'idle-first', status: 'done' }], ['idle-first'], config);
-    expect((await bare.start(neo, false, {})).value?.ref.id).toBe('idle-first');
     const pinned = harness([{ id: 'idle-first', status: 'done' }], ['idle-first'], config);
     expect((await pinned.start(neo, false, { model: 'Sol 6.1' })).value?.ref.id).toBe('fresh');
     expect(pinned.sent).toEqual([]);
   });
 });
 
-describe('work.start switches an idle worker in place', () => {
+describe('work.start required identity', () => {
+  test('refuses a Neo start that omits effort before reusing or starting anything', async () => {
+    const run = harness([{ id: 'idle', status: 'done' }], ['idle']);
+    const result = await run.start(neo, false, { effort: undefined, todoId: 'next' });
+    expect(result).toMatchObject({ ok: false, reason: 'identity_required' });
+    expect(run.sent).toEqual([]);
+    expect(run.started).toEqual([]);
+  });
+
+  test('lets a Neo start on an adapter that declares no identity omit the triple', async () => {
+    const run = harness([], [], undefined, undefined, undefined, undefined, true);
+    const result = await run.start(neo, false, { model: undefined, effort: undefined });
+    expect(result.ok).toBe(true);
+    expect(run.started).toEqual(['loader']);
+  });
+
+  test.each<OperationCaller>([
+    { source: 'rpc' },
+    { source: 'mcp', sessionId: 'chris', role: 'long_term_agent' },
+  ])('refuses a non-Neo start that omits the triple (%o)', async (caller) => {
+    const run = harness([{ id: 'idle', status: 'done' }], ['idle'], undefined, undefined, {
+      acceptedTodo: () => true,
+    });
+    const result = await run.start(caller, false, {
+      model: undefined,
+      effort: undefined,
+      todoId: 'accepted',
+    });
+    expect(result).toMatchObject({ ok: false, reason: 'identity_required' });
+    expect(run.sent).toEqual([]);
+    expect(run.started).toEqual([]);
+  });
+
+  test('lets a non-Neo caller start with the triple', async () => {
+    const run = harness([], []);
+    const result = await run.start({ source: 'rpc' });
+    expect(result.ok).toBe(true);
+    expect(run.started).toEqual(['loader']);
+  });
+
   test.each([
-    { reconfigure: 'applies' as const, reuse: true },
-    { reconfigure: 'refused' as const, reuse: false },
-    { reconfigure: 'unchanged' as const, reuse: false },
-  ])('reuses only after the switch is confirmed: %j', async ({ reconfigure, reuse }) => {
-    const id = `switch-${reconfigure}`;
-    const run = harness([{ id, status: 'done' }], [id], {
+    ['refuses', { effort: undefined }, false],
+    ['starts', {}, true],
+  ])('%s a plan check by its triple', async (_label, request, starts) => {
+    const run = harness([], [], undefined, undefined, {
+      preparePlanCheck: async (input) => ({ value: { ...input, planStepIds: ['step'] } }),
+    });
+    const result = await run.start(neo, false, { ...request, role: 'check', todoId: 'plan' });
+    expect(result.ok).toBe(starts);
+    if (!starts) expect(result).toMatchObject({ reason: 'identity_required' });
+    expect(run.started).toEqual(starts ? ['loader'] : []);
+  });
+});
+
+describe('work.start reuse of a non-configurable adapter', () => {
+  test.each([
+    {
+      recorded: { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' },
+      reuse: true,
+    },
+    { recorded: { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'low' }, reuse: false },
+    { recorded: {}, reuse: true },
+    { recorded: { model: 'claude-opus-5-5' }, reuse: false },
+    { recorded: { model: 'other', effort: 'medium' }, reuse: false },
+  ])('matches the recorded request: %j', async ({ recorded, reuse }) => {
+    const id = `recorded-${JSON.stringify(recorded)}`;
+    const run = harness([{ id, status: 'done' }], [id], undefined, undefined, undefined, {
+      [id]: recorded,
+    });
+    const result = await run.start(neo, false, { todoId: 'next' });
+    expect(result.value?.ref.id).toBe(reuse ? id : 'fresh');
+    expect(run.sent).toEqual(reuse ? [id] : []);
+    if (reuse) expect(result.value).toMatchObject({ model: 'claude-opus-5-5', effort: 'medium' });
+  });
+});
+
+describe('work.start behind a busy pre-identity worker', () => {
+  test.each([
+    { effort: 'high', queued: true },
+    { effort: 'low', queued: false },
+  ])('queues behind it only when its observed identity matches: %j', async ({ effort, queued }) => {
+    const run = harness(
+      [{ id: 'legacy', status: 'running' }],
+      ['legacy'],
+      { adapter: 'claude-desktop', effort, reuse: 'per_ask', sameMatter: ['legacy'] },
+      undefined,
+      undefined,
+      { legacy: {} }
+    );
+    const result = await run.start(neo, false, { todoId: 'next' });
+    expect(run.waiting).toEqual(queued ? ['legacy'] : []);
+    expect(result).toMatchObject(queued ? { ok: false, reason: 'worker_busy' } : { ok: true });
+    expect(run.sent).toEqual([]);
+  });
+});
+
+describe('work.start provenance for a non-configurable adapter', () => {
+  test('does not present the recorded request as the observed runtime', async () => {
+    const run = harness(
+      [{ id: 'prov', status: 'done' }],
+      ['prov'],
+      undefined,
+      undefined,
+      undefined,
+      {
+        prov: { provider: 'anthropic', model: 'requested-model', effort: 'medium' },
+      }
+    );
+    const result = await run.start(neo, true, { todoId: 'next', model: 'requested-model' });
+    expect(result.value).toMatchObject({ model: 'claude-opus-5-5' });
+    expect(run.messages.join('\n')).toContain('Agent: claude-opus-5-5');
+    expect(run.messages.join('\n')).not.toContain('requested-model');
+  });
+});
+
+describe('work.start reuse when status omits the fixed provider', () => {
+  test('a named fixed provider still matches the idle worker', async () => {
+    const run = harness([{ id: 'fixed-provider', status: 'done' }], ['fixed-provider']);
+    const result = await run.start(neo, false, { provider: 'anthropic', todoId: 'next' });
+    expect(result.value?.ref.id).toBe('fixed-provider');
+  });
+});
+
+describe('work.start with a mismatched idle worker', () => {
+  test('starts fresh and never switches the worker', async () => {
+    const config = {
       adapter: 'hyperneo',
       model: 'other-model',
       effort: 'low',
-      reconfigure,
-    });
+    };
+    const run = harness([{ id: 'idle', status: 'done' }], ['idle'], config);
     const result = await run.start(neo, false, { model: 'Sol 6.1', effort: 'high' });
-    expect(result.value?.ref.id).toBe(reuse ? id : 'fresh');
-    expect(run.sent).toEqual(reuse ? [id] : []);
-    if (reuse) expect(result.value).toMatchObject({ model: 'gpt-6.1-sol', effort: 'high' });
+    expect(result.value?.ref.id).toBe('fresh');
+    expect(run.sent).toEqual([]);
+    expect(config).toMatchObject({ model: 'other-model', effort: 'low' });
   });
 });
 
@@ -679,6 +906,25 @@ describe('work.start effort-only reuse', () => {
   );
 });
 
+describe('work.start desktop worker reuse', () => {
+  test.each([
+    { provider: 'anthropic', model: 'pinned', effort: 'high' },
+    { provider: undefined, model: undefined, effort: undefined },
+  ])('starts a fresh desktop worker to apply current settings (%j)', async (request) => {
+    const run = harness(
+      [{ id: 'desk', status: 'done', workerTemplate: 'worker.desktop' }],
+      ['desk'],
+      { adapter: 'hyperneo', model: 'gpt-6.1-sol', effort: 'high' }
+    );
+    const r = await run.start({ ...neo, workerTemplate: 'worker.desktop' }, false, request);
+    expect(r.value?.ref.id).toBe('fresh');
+    expect(run.sent).toEqual([]);
+    expect(run.requestedStarts).toEqual([
+      { provider: request.provider, model: request.model, effort: undefined },
+    ]);
+  });
+});
+
 describe('work.start independent worker reuse', () => {
   test('excludes the author before delivery and reuses another idle worker', async () => {
     const run = harness(
@@ -701,7 +947,7 @@ describe('work.start remote actor exclusions', () => {
     const destination = harness([{ id: 'other', status: 'done' }], ['other'], {
       adapter: 'claude-desktop',
       reuse: 'per_ask',
-      sameAsk: [],
+      sameMatter: [],
     });
     const rpc = createOperationRpcHandler(destination.registry, () => ({}));
     const sender = createOperationRegistry(
@@ -732,6 +978,8 @@ describe('work.start remote actor exclusions', () => {
         todoId: 'remote-todo',
         title: 'loader',
         message: 'Fix the loader.',
+        model: 'claude-opus-5-5',
+        effort: 'high',
       },
       neo
     );
@@ -750,7 +998,18 @@ describe('work.start remote actor exclusions', () => {
         daemonName: 'local',
         remote: {
           list: () => [{ daemonId: 'peer' }],
-          invoke: async (_daemon, _name, input) => {
+          invoke: async (_daemon, name, input) => {
+            if (name === 'work.adapters')
+              return {
+                ok: true,
+                value: [
+                  {
+                    id: 'codex-desktop',
+                    capabilities: ['start'],
+                    identity: { fixedProvider: 'openai', configurable: true },
+                  },
+                ],
+              };
             forwarded.push(input);
             return {
               ok: true,
@@ -774,6 +1033,8 @@ describe('work.start remote actor exclusions', () => {
         place: { ...place, daemon: 'peer' },
         title: 'review',
         message: 'review',
+        model: 'gpt-6',
+        effort: 'high',
         excludeRefs: [
           { adapter: 'codex-desktop', id: 'author', daemon: 'peer' },
           { adapter: 'codex-desktop', id: 'local-author' },

@@ -1,13 +1,16 @@
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { cleanupOwnedWorktree } from '../../../../src/lib/drivers/work-placement.ts';
-import type { WorkAdapter } from '../../../../src/lib/drivers/types.ts';
+import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox.ts';
+import type { WorkAdapter, WorkRef } from '../../../../src/lib/drivers/types.ts';
 import type { NeoDriverTarget } from '../../../../src/lib/neo/driver-work.ts';
+import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
+import { prepareCodingExecution } from '../../../../src/lib/neo/packs/coding/prepare-execution.ts';
 import {
   admitSessionArchive,
   NEO_TODO_RELEASE_PRINCIPAL,
@@ -16,6 +19,7 @@ import { releaseNeoTodoWorkers } from '../../../../src/lib/neo/todo-release.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import type { OperationOutcome } from '../../../../src/lib/operations/invoke.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
+import { workerWorkLocations } from '../../../../src/lib/work-locations.ts';
 import { WorktreeManager } from '../../../../src/lib/worktree-manager.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
@@ -27,6 +31,8 @@ import {
   readStartedWork,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
+import { readTurnTodoFacts } from '../../../../src/storage/repositories/work-turn-todo-worker.ts';
+import { planTurnTodo } from '../../../../src/lib/neo/turn-todo.ts';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke.ts';
 
 const worker = { adapter: 'hyperneo', id: 'worker-1' };
@@ -64,7 +70,7 @@ function setup() {
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   recordWorkerStarted(db, worker);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -75,19 +81,25 @@ function setup() {
   });
   const archived: unknown[] = [];
   const compacted: string[] = [];
+  const events: string[] = [];
   let cacheUntil: WorkAdapter['cacheUntil'];
   let compact: WorkAdapter['compact'] = async (ref) => {
     compacted.push(ref.id);
+    events.push(`compact ${ref.id}`);
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
-  let archive: (caller: OperationCaller) => unknown = () => ({
+  let found: unknown = { places: [], unreachable: [] };
+  let tellFailures = 0;
+  let archive: (caller: OperationCaller, ref: WorkRef) => unknown = () => ({
     ok: true,
     value: { archived: true },
   });
   let onStatus = () => {};
   let folder = pushedCheckout();
   let next = worker;
+  let onStart: ((input: Record<string, unknown>) => unknown) | undefined;
+  const packs: NeoPack[] = [];
   const reuse = (mode: string) =>
     db
       .prepare(
@@ -98,6 +110,7 @@ function setup() {
       .run(JSON.stringify(mode));
   reuse('per_todo');
   const invoke = recordedWorkInvoke(sessions.inputs, async (caller, name, input) => {
+    if (name === 'work.start' && onStart) return completed(await onStart(input));
     if (name === 'work.start')
       return completed({
         ok: true,
@@ -107,20 +120,27 @@ function setup() {
           lastActivityAt: 1,
         },
       });
-    if (name === 'work.send')
+    if (name === 'work.send') {
+      events.push(`send ${(input.ref as typeof worker).id}`);
       return completed({
         ok: true,
         value: { delivered: true, receipt: { executionId: worker.id, inputId: 'i' } },
       });
+    }
     if (name === 'neo.session.archive') {
       archived.push(input.ref);
-      return completed(await archive(caller));
+      return completed(await archive(caller, input.ref as WorkRef));
     }
+    if (name === 'work.find') return completed(found);
     if (name === 'work.status') onStatus();
     if (name === 'work.status')
       return completed({
         ok: true,
-        value: { ref: input.ref, execution: { directory: folder, machine: 'laptop' } },
+        value: {
+          ref: input.ref,
+          execution: { directory: folder, machine: 'laptop' },
+          humanInputSince: false,
+        },
       });
     return completed(null);
   });
@@ -131,17 +151,23 @@ function setup() {
     sessions,
     invoke,
     workerCompact: () => ({ compact, cacheUntil }),
-    packs: () => [],
+    packs: () => packs,
     tell: async (_ask, _todo, note) => {
+      if (tellFailures-- > 0) throw new Error('mailbox unavailable');
       notices.push(note);
     },
     attend: async () => {},
     changed: () => {},
   });
-  const add = (target: NeoDriverTarget, named: Record<string, unknown> | null = null) => {
+  const add = (
+    target: NeoDriverTarget,
+    named: Record<string, unknown> | null = null,
+    askId = 'ask',
+    createdAt = 1
+  ) => {
     const todo = store.addTodo(
       crypto.randomUUID(),
-      'ask',
+      askId,
       {
         approvedAt: 1,
         dependsOn: [],
@@ -151,7 +177,7 @@ function setup() {
         instruction: 'Build the rows.',
         named,
       },
-      1
+      createdAt
     );
     sessions.create(todo.id, target);
     return todo;
@@ -173,6 +199,9 @@ function setup() {
     refresh,
     archived,
     compacted,
+    events,
+    start: (todoId: string) => runner.start(todoId),
+    fill: () => runner.fill(),
     setCompact: (next: WorkAdapter['compact']) => {
       compact = next;
     },
@@ -180,12 +209,22 @@ function setup() {
       cacheUntil = next;
     },
     notices,
-    setArchive: (next: (caller: OperationCaller) => unknown) => {
+    failTell: (times: number) => {
+      tellFailures = times;
+    },
+    setArchive: (next: (caller: OperationCaller, ref: WorkRef) => unknown) => {
       archive = next;
+    },
+    setFound: (next: unknown) => {
+      found = next;
     },
     setFolder: (next: string) => {
       folder = next;
     },
+    setOnStart: (next: typeof onStart) => {
+      onStart = next;
+    },
+    packs,
     setOnStatus: (next: () => void) => {
       onStatus = next;
     },
@@ -218,6 +257,140 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       await h.refresh();
       expect(h.archived).toEqual([worker]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('retries and archives a superseded worker after its replacement was released', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      const previous = { ...worker, id: 'old-worker' };
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'hyperneo',
+      });
+      h.sessions.recordReleased(todo.id, { ok: true, value: { archived: true } });
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+
+      await h.refresh();
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      await h.refresh();
+      await h.refresh();
+
+      expect(h.archived).toEqual([previous, previous]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('keeps a superseded worker bound to live work', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      const previous = { ...worker, id: 'old-worker' };
+      recordWorkerStarted(h.db, previous, {
+        startedBy: 'neo',
+        todoId: todo.id,
+        machine: 'laptop',
+        harness: 'hyperneo',
+      });
+      h.sessions.recordReleased(todo.id, { ok: true, value: { archived: true } });
+      const live = h.add({ verb: 'send', ref: previous });
+      h.sessions.recordRef(live.id, previous);
+      h.store.updateTodo(live, { state: 'doing' }, Date.now());
+
+      await h.refresh();
+
+      expect(h.archived).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('archives the probe sessions a finished worker opened in its scratch folder', async () => {
+    const h = setup();
+    try {
+      const probe = { adapter: 'claude-desktop', id: 'local_probe' };
+      const elsewhere = { adapter: 'claude-desktop', id: 'local_elsewhere' };
+      const at = (folder: string, ref: WorkRef) => ({
+        ref,
+        title: ref.id,
+        place: { machine: 'laptop', folder, name: ref.id },
+      });
+      h.setFound({
+        places: [
+          {
+            place: { machine: 'laptop', folder: '/probe', name: 'probe' },
+            lastActivityAt: 1,
+            openCount: 2,
+            archivedCount: 0,
+            work: [
+              at(join(workerWorkLocations(h.folder()).scratch, 'rcprobe'), probe),
+              at('/elsewhere', elsewhere),
+            ],
+          },
+        ],
+        unreachable: [],
+      });
+      const db = { getDatabase: () => h.db } as never;
+      const ours = (ref: WorkRef) => readStartedWork(h.db, null, undefined, ref).length > 0;
+      const refused: unknown[] = [];
+      h.setArchive((caller, ref) => {
+        const refusal = admitSessionArchive(ref, caller, db, ours(ref));
+        if (refusal) refused.push(refusal);
+        return refusal ?? { ok: true, value: { archived: true } };
+      });
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      expect(h.archived).toEqual([probe, worker]);
+      expect(refused).toEqual([]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('still archives the worker when a scratch-folder probe cannot be archived', async () => {
+    const h = setup();
+    try {
+      const probe = { adapter: 'claude-code', id: 'plain-probe' };
+      h.setFound({
+        places: [
+          {
+            place: { machine: 'laptop', folder: '/probe', name: 'probe' },
+            lastActivityAt: 1,
+            openCount: 1,
+            archivedCount: 0,
+            work: [
+              {
+                ref: probe,
+                title: 'probe',
+                place: {
+                  machine: 'laptop',
+                  folder: join(workerWorkLocations(h.folder()).scratch, 'probe'),
+                  name: 'probe',
+                },
+              },
+            ],
+          },
+        ],
+        unreachable: [],
+      });
+      h.setArchive((_caller, ref) =>
+        ref.id === probe.id
+          ? { ok: false, reason: 'unsupported', detail: 'Not a background session.' }
+          : { ok: true, value: { archived: true } }
+      );
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      expect(h.archived).toEqual([probe, worker]);
+      expect(h.released()).toHaveLength(1);
     } finally {
       h.db.close();
     }
@@ -267,10 +440,10 @@ describe('neo todo runner refresh releases finished workers', () => {
             value: { archived: true },
           }
       );
-      await h.finishTodo(h.add({ verb: 'send', ref: worker }));
       h.db
         .prepare('DELETE FROM work_started_sessions WHERE adapter = ? AND id = ?')
         .run(worker.adapter, worker.id);
+      await h.finishTodo(h.add({ verb: 'send', ref: worker }));
       await h.refresh();
       await h.refresh();
       expect(
@@ -300,10 +473,28 @@ describe('neo todo runner refresh releases finished workers', () => {
             value: { archived: true },
           }
       );
-      await h.finishTodo(h.add({ verb: 'send', ref: worker }));
+      const todo = h.add({ verb: 'send', ref: worker });
+      h.sessions.recordRef(todo.id, worker);
+      await h.finishTodo(todo);
       await h.refresh();
       expect(h.archived).toEqual([worker]);
       expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('archives a released worker again after a later todo reopened it', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      const later = h.add({ verb: 'send', ref: worker });
+      h.sessions.recordRef(later.id, worker);
+      await h.finishTodo(later);
+      await h.refresh();
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(2);
     } finally {
       h.db.close();
     }
@@ -348,7 +539,9 @@ describe('neo todo runner refresh releases finished workers', () => {
     const h = setup();
     try {
       h.setArchive(() => ({ ok: false, reason: 'busy' }));
-      await h.finishTodo(h.add({ verb: 'send', ref: worker }));
+      const todo = h.add({ verb: 'send', ref: worker });
+      h.sessions.recordRef(todo.id, worker);
+      await h.finishTodo(todo);
       await h.refresh();
       expect(h.archived).toEqual([worker]);
       expect(h.released()).toEqual([]);
@@ -384,6 +577,28 @@ describe('neo todo runner refresh releases finished workers', () => {
       await h.refresh();
       expect(h.archived).toEqual([worker, worker, worker]);
     } finally {
+      h.db.close();
+    }
+  });
+
+  test('waits ten minutes before retrying an archive that was not delivered', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered', detail: 'helper not open' }));
+      await h.refresh();
+      clock.mockReturnValue(now + 10 * 60_000 - 1);
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+      clock.mockReturnValue(now + 10 * 60_000);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      await h.refresh();
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
@@ -423,10 +638,110 @@ describe('neo todo runner refresh releases removed todos and busy folders', () =
       busy.kill();
       await new Promise((done) => busy.once('exit', done));
       await h.refresh();
-      expect(existsSync(linked)).toBe(false);
+      expect(existsSync(linked)).toBe(true);
       expect(h.released()).toHaveLength(1);
     } finally {
       busy.kill();
+      h.db.close();
+    }
+  });
+});
+
+describe('neo todo runner refresh archives a worker with unsaved work', () => {
+  for (const [name, change] of [
+    ['uncommitted changes', (folder: string) => writeFileSync(join(folder, 'draft.txt'), 'd')],
+    [
+      'unpushed commits',
+      (folder: string) => {
+        writeFileSync(join(folder, 'draft.txt'), 'd');
+        git(folder, 'add', 'draft.txt');
+        git(folder, 'commit', '-q', '--no-gpg-sign', '-m', 'draft');
+      },
+    ],
+  ] as const)
+    test(`archives the worker, keeps its ${name} and tells Neo once`, async () => {
+      const h = setup();
+      const root = join(scratch, `unsaved-${crypto.randomUUID()}`);
+      mkdirSync(root);
+      const linked = join(root, 'worker');
+      git(h.folder(), 'worktree', 'add', '-q', '--detach', linked);
+      h.setFolder(linked);
+      h.setArchive(async () => ({
+        ok: true,
+        value: { archived: true, worktree: await cleanupOwnedWorktree(linked, [root]) },
+      }));
+      try {
+        const todo = h.add(started);
+        await h.finishTodo(todo);
+        change(linked);
+        await h.refresh();
+        await h.refresh();
+        expect(h.archived).toEqual([worker]);
+        expect(existsSync(join(linked, 'draft.txt'))).toBe(true);
+        expect(h.released()).toHaveLength(1);
+        expect(h.notices).toHaveLength(1);
+        expect(h.notices[0]).toContain(todo.id);
+        expect(h.notices[0]).toContain(linked);
+        expect(h.notices[0]).toContain(name);
+      } finally {
+        h.db.close();
+      }
+    });
+});
+
+describe('neo todo runner refresh retries telling Neo about unsaved work', () => {
+  test('tells Neo on a later refresh when the first notice fails', async () => {
+    const h = setup();
+    const root = join(scratch, `unsaved-retry-${crypto.randomUUID()}`);
+    mkdirSync(root);
+    const linked = join(root, 'worker');
+    git(h.folder(), 'worktree', 'add', '-q', '--detach', linked);
+    h.setFolder(linked);
+    h.setArchive(async () => ({
+      ok: true,
+      value: { archived: true, worktree: await cleanupOwnedWorktree(linked, [root]) },
+    }));
+    try {
+      await h.finishTodo(h.add(started));
+      writeFileSync(join(linked, 'draft.txt'), 'd');
+      h.failTell(1);
+      await h.refresh();
+      await h.refresh();
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain(linked);
+      expect(h.released()).toHaveLength(1);
+    } finally {
+      h.db.close();
+    }
+  });
+});
+
+describe('neo todo runner refresh names a pending reason in full', () => {
+  test('keeps the kept-worktree reason when the folder path is long', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    h.setArchive(() => ({
+      ok: true,
+      value: {
+        archived: true,
+        worktree: {
+          directory: `/${'long-folder-name/'.repeat(30)}worker`,
+          removed: false,
+          reason: 'A running process is inside the worktree, or the process check failed; kept.',
+        },
+      },
+    }));
+    try {
+      await h.finishTodo(h.add(started));
+      await h.refresh();
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain('A running process is inside the worktree');
+    } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });
@@ -488,7 +803,7 @@ describe('neo todo runner refresh retries a folder whose process check failed', 
         expect(h.released()).toEqual([]);
         process.env.PATH = path;
         await h.refresh();
-        expect(existsSync(linked)).toBe(false);
+        expect(existsSync(linked)).toBe(true);
         expect(h.released()).toHaveLength(1);
       } finally {
         process.env.PATH = path;
@@ -500,7 +815,7 @@ describe('neo todo runner refresh retries a folder whose process check failed', 
 
 describe('neo todo runner refresh on Linux', () => {
   test.skipIf(process.platform !== 'linux')(
-    'finds a process inside the folder without lsof and removes it once the process exits',
+    'finds a live process without lsof and keeps the legacy checkout after exit',
     async () => {
       const h = setup();
       const root = join(scratch, `nolsof-${crypto.randomUUID()}`);
@@ -526,7 +841,7 @@ describe('neo todo runner refresh on Linux', () => {
         busy.kill();
         await new Promise((done) => busy.once('exit', done));
         await h.refresh();
-        expect(existsSync(linked)).toBe(false);
+        expect(existsSync(linked)).toBe(true);
         expect(h.released()).toHaveLength(1);
       } finally {
         process.env.PATH = path;
@@ -537,7 +852,7 @@ describe('neo todo runner refresh on Linux', () => {
   );
 });
 
-describe('neo todo runner refresh keeps workers with unsaved work', () => {
+describe('neo todo runner refresh reports a pending release', () => {
   test('records an unowned worker with a dirty folder on the first refresh', async () => {
     const h = setup();
     try {
@@ -562,7 +877,7 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
     const warnings: unknown[] = [];
     try {
       await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       const warn = (message: string, error: unknown) => {
         if (message.includes('worker archive pending')) warnings.push(error);
       };
@@ -605,7 +920,7 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
     try {
       const todo = h.add(started);
       await h.finishTodo(todo);
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       await h.refresh();
       clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
       await h.refresh();
@@ -613,67 +928,22 @@ describe('neo todo runner refresh keeps workers with unsaved work', () => {
       expect(h.notices).toHaveLength(1);
       expect(h.notices[0]).toContain(todo.id);
       expect(h.notices[0]).toContain(worker.id);
-      expect(h.notices[0]).toContain('uncommitted changes');
+      expect(h.notices[0]).toContain('busy');
     } finally {
       clock.mockRestore();
       h.db.close();
     }
   });
 
-  test('keeps a worker with uncommitted changes until they are pushed', async () => {
+  test('archives a finished worker whose folder cannot be found', async () => {
     const h = setup();
     try {
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-      rmSync(join(h.folder(), 'draft.txt'));
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.setFolder(join(h.folder(), 'missing'));
       await h.refresh();
       expect(h.archived).toEqual([worker]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker with unpushed commits', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'b.txt'), 'b');
-      git(h.folder(), 'add', 'b.txt');
-      git(h.folder(), 'commit', '-q', '--no-gpg-sign', '-m', 'b');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-      git(h.folder(), 'push', '-q', 'origin', 'HEAD');
-      await h.refresh();
-      expect(h.archived).toEqual([worker]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker whose detached HEAD has commits no remote branch holds', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      git(h.folder(), 'checkout', '-q', '--detach');
-      writeFileSync(join(h.folder(), 'c.txt'), 'c');
-      git(h.folder(), 'add', 'c.txt');
-      git(h.folder(), 'commit', '-q', '--no-gpg-sign', '-m', 'c');
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker whose folder cannot be found', async () => {
-    const h = setup();
-    try {
-      await h.finishTodo(h.add(started));
-      rmSync(h.folder(), { recursive: true, force: true });
-      await h.refresh();
-      expect(h.archived).toEqual([]);
+      expect(h.released()).toEqual([{ todo_id: todo.id }]);
     } finally {
       h.db.close();
     }
@@ -709,7 +979,7 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
       expect(h.archived).toEqual([]);
       expect(h.released()).toEqual([]);
       expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-      h.store.settleAsk(h.store.getAsk('ask')!, 'done', 'Rows built.', Date.now());
+      h.store.settleMatter(h.store.getMatter('ask')!, 'done', 'Rows built.', Date.now());
       await h.refresh();
       expect(h.archived).toEqual([worker]);
       expect(h.released()).toHaveLength(1);
@@ -718,256 +988,14 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     }
   });
 
-  test('compacts a kept worker once per free period', async () => {
-    const h = setup();
-    try {
-      h.reuse('long_lived');
-      await h.finishTodo(h.add(started));
-      await h.refresh();
-      await h.refresh();
-      expect(h.compacted).toEqual([worker.id]);
-
-      const next = h.add(started);
-      await h.finishTodo(next);
-      h.db
-        .prepare('UPDATE neo_todos SET finished_at = ? WHERE id = ?')
-        .run(Date.now() + 1, next.id);
-      await h.refresh();
-      expect(h.compacted).toEqual([worker.id, worker.id]);
-      expect(h.archived).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('backs off after an unconfirmed compaction and then retries the kept worker', async () => {
-    const h = setup();
-    const ref = { ...worker, id: crypto.randomUUID() };
-    const attempts: string[] = [];
-    try {
-      h.reuse('long_lived');
-      h.startNext(ref);
-      await h.finishTodo(h.add(started));
-      const runRelease = (now: number) =>
-        releaseNeoTodoWorkers(
-          h.sessions,
-          h.invoke,
-          () => {},
-          now,
-          undefined,
-          () => ({
-            compact: async (target) => {
-              attempts.push(target.id);
-              return attempts.length > 1
-                ? { ok: true, value: { compacted: true } }
-                : { ok: false, reason: 'not_delivered', detail: 'Compaction was not confirmed.' };
-            },
-          })
-        );
-
-      await runRelease(Date.now());
-      await runRelease(Date.now());
-      expect(attempts).toEqual([ref.id]);
-      expect((await h.sessions.read('workerCompactionFacts', ref))?.compactedAt).toBeNull();
-      expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-
-      const later = Date.now() + 5 * 60_000;
-      await runRelease(later);
-      await runRelease(later);
-      expect(attempts).toEqual([ref.id, ref.id]);
-      expect((await h.sessions.read('workerCompactionFacts', ref))?.compactedAt).toBeGreaterThan(0);
-      expect(h.archived).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('keeps a worker after its timed-out compaction succeeds and the cache goes cold', async () => {
-    const h = setup();
-    try {
-      h.reuse('long_lived');
-      const todo = h.add(started);
-      await h.finishTodo(todo);
-      const attemptedAt = Date.now();
-      const retryAt = attemptedAt + 5 * 60_000;
-      await h.sessions.write('recordCompactionFailure', todo.id, worker, {
-        count: 1,
-        attemptedAt,
-        retryAt,
-      });
-      h.db
-        .prepare(
-          `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata)
-           VALUES (?, 'Worker', '/synthetic', ?, ?, 'active', '{}', '{}')`
-        )
-        .run(worker.id, attemptedAt, attemptedAt);
-      h.db
-        .prepare(
-          `INSERT INTO sdk_messages
-           (id, session_id, message_type, message_subtype, sdk_message, timestamp, internal_compaction_turn)
-           VALUES (?, ?, 'result', 'success', '{}', ?, 1)`
-        )
-        .run(crypto.randomUUID(), worker.id, new Date(attemptedAt + 76_000).toISOString());
-      await releaseNeoTodoWorkers(
-        h.sessions,
-        h.invoke,
-        () => {},
-        retryAt,
-        undefined,
-        () => ({
-          compact: async () => {
-            throw new Error('Late success must not dispatch another compaction.');
-          },
-          cacheUntil: async () => retryAt - 1,
-        })
-      );
-      expect((await h.sessions.read('workerCompactionFacts', worker))?.compactedAt).toBe(
-        attemptedAt
-      );
-      expect(h.archived).toEqual([]);
-      expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('skips busy and unavailable workers without using the compaction attempt budget', async () => {
-    const h = setup();
-    const ref = { ...worker, id: crypto.randomUUID() };
-    const warnings: string[] = [];
-    const attempts = [false, 'busy', 'not_open', 'not_found', 'unreachable', true] as const;
-    let index = 0;
-    try {
-      h.reuse('long_lived');
-      h.startNext(ref);
-      await h.finishTodo(h.add(started));
-      for (const _attempt of attempts) {
-        await releaseNeoTodoWorkers(
-          h.sessions,
-          h.invoke,
-          (message) => warnings.push(message),
-          Date.now(),
-          undefined,
-          () => ({
-            compact: async () => {
-              const outcome = attempts[index++];
-              return typeof outcome === 'boolean'
-                ? { ok: true, value: { compacted: outcome } }
-                : { ok: false, reason: outcome, detail: 'Synthetic skip' };
-            },
-          })
-        );
-      }
-      expect(index).toBe(attempts.length);
-      expect(warnings).toEqual([]);
-      expect((await h.sessions.read('workerCompactionFacts', ref))?.compactedAt).toBeGreaterThan(0);
-      expect(h.archived).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('caps failed attempts until the worker finishes another todo', async () => {
-    const h = setup();
-    const ref = { ...worker, id: crypto.randomUUID() };
-    const warnings: string[] = [];
-    const errors: string[] = [];
-    try {
-      h.reuse('long_lived');
-      h.startNext(ref);
-      await h.finishTodo(h.add(started));
-      const runRelease = (now: number) =>
-        releaseNeoTodoWorkers(
-          h.sessions,
-          h.invoke,
-          (message, error) => {
-            warnings.push(message);
-            errors.push((error as Error).message);
-          },
-          now,
-          undefined,
-          () => ({
-            compact: async () => ({
-              ok: false,
-              reason: 'not_delivered',
-              detail: 'Synthetic compaction refusal',
-            }),
-          })
-        );
-
-      for (let sweep = 0; sweep < 5; sweep++) await runRelease(Date.now() + sweep * 6 * 60_000);
-      expect(warnings).toHaveLength(3);
-      expect(warnings[2]).toContain('3/3');
-      expect(errors[2]).toBe('not_delivered: Synthetic compaction refusal');
-      expect((await h.sessions.read('workerCompactionFacts', ref))?.failure?.count).toBe(3);
-      expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-      expect((await h.sessions.read('workerCompactionFacts', ref))?.compactedAt).toBeNull();
-
-      const next = h.add(started);
-      await h.finishTodo(next);
-      await runRelease(Date.now());
-      expect(warnings).toHaveLength(4);
-      expect(warnings[3]).toContain('1/3');
-      expect(h.archived).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('honors an exhausted retry budget already stored in the database', async () => {
-    const h = setup();
-    const ref = { ...worker, id: crypto.randomUUID() };
-    try {
-      h.reuse('long_lived');
-      h.startNext(ref);
-      const todo = h.add(started);
-      await h.finishTodo(todo);
-      const at = Date.now();
-      await h.sessions.write('recordCompactionFailure', todo.id, ref, {
-        count: 3,
-        attemptedAt: at,
-        retryAt: at,
-      });
-      await h.refresh();
-      expect(h.compacted).toEqual([]);
-      expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('returns from the release sweep while a kept worker is still compacting', async () => {
-    const h = setup();
-    const ref = { ...worker, id: crypto.randomUUID() };
-    const pending = Promise.withResolvers<{ ok: true; value: { compacted: boolean } }>();
-    const startedCompaction: string[] = [];
-    try {
-      h.reuse('long_lived');
-      h.startNext(ref);
-      h.setCompact((target) => {
-        startedCompaction.push(target.id);
-        return pending.promise;
-      });
-      await h.finishTodo(h.add(started));
-      await h.refresh();
-      await h.refresh();
-      expect(startedCompaction).toEqual([ref.id]);
-      expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-      expect((await h.sessions.read('workerCompactionFacts', ref))?.compactedAt).toBeNull();
-    } finally {
-      pending.resolve({ ok: true, value: { compacted: false } });
-      h.db.close();
-    }
-  });
-
-  test('compacts a kept worker while its prompt cache is warm', async () => {
+  test('keeps a warm worker without compacting it before its next todo', async () => {
     const h = setup();
     try {
       h.reuse('long_lived');
       h.setCacheUntil(async () => Date.now() + 60_000);
       await h.finishTodo(h.add(started));
       await h.refresh();
-      expect(h.compacted).toEqual([worker.id]);
+      expect(h.compacted).toEqual([]);
       expect(h.archived).toEqual([]);
       expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
     } finally {
@@ -975,7 +1003,550 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     }
   });
 
-  test('releases a kept worker whose prompt cache went cold before compaction', async () => {
+  test('releases a long_lived worker once its ask is settled', async () => {
+    const h = setup();
+    try {
+      h.reuse('long_lived');
+      await h.finishTodo(h.add(started));
+      h.store.settleMatter(h.store.getMatter('ask')!, 'done', 'Rows built.', Date.now());
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('compacts the worker of the same ask before sending its next todo', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const next = h.add({ verb: 'send', ref: worker });
+      await h.start(next.id);
+      expect(h.events).toEqual([`compact ${worker.id}`, `send ${worker.id}`]);
+      expect(h.sessions.readRef(next.id)).toEqual(worker);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('gives the compaction turn to the todo its worker was compacted for', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const next = h.add({ verb: 'send', ref: worker });
+      h.setCompact(async () => ({ ok: true, value: { compacted: true, turnId: 'compaction' } }));
+      await h.start(next.id);
+      expect(h.events).toEqual([`send ${worker.id}`]);
+      expect(
+        planTurnTodo({ id: 'compaction', inputs: [] }, readTurnTodoFacts(h.db, worker))?.todo
+      ).toBe(next.id);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('gives the compaction turn to a todo removed before its send', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const next = h.add({ verb: 'send', ref: worker });
+      h.setCompact(async () => {
+        h.store.updateTodo(h.store.getTodo(next.id)!, { state: 'removed' }, Date.now());
+        return { ok: true, value: { compacted: true, turnId: 'compaction' } };
+      });
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(
+        planTurnTodo({ id: 'compaction', inputs: [] }, readTurnTodoFacts(h.db, worker))?.todo
+      ).toBe(next.id);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test.each([
+    [
+      'refused',
+      async () => ({ ok: false as const, reason: 'busy' as const, detail: 'Synthetic refusal' }),
+    ],
+    [
+      'failing',
+      async () => {
+        throw new Error('Synthetic failure');
+      },
+    ],
+  ])('starts a fresh worker after a %s compaction', async (_name, compact) => {
+    const h = setup();
+    try {
+      h.setCompact(compact);
+      await h.finishTodo(h.add(started));
+      recordWorkerStarted(h.db, worker, {
+        startedBy: 'neo',
+        machine: 'laptop',
+        folder: h.folder(),
+        harness: worker.adapter,
+        provider: 'synthetic-provider',
+        model: 'synthetic-model',
+        effort: 'high',
+      });
+      const fresh = { adapter: 'hyperneo', id: 'fresh' };
+      let startInput: Record<string, unknown> | undefined;
+      h.setOnStart((input) => {
+        startInput = input;
+        return {
+          ok: true,
+          value: { ref: fresh, receipt: { executionId: fresh.id, inputId: 'i' } },
+        };
+      });
+      const next = h.add({ verb: 'send', ref: worker });
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(h.sessions.readRef(next.id)).toEqual(fresh);
+      expect(startInput?.excludeRefs).toContainEqual(worker);
+      expect(startInput).toMatchObject({
+        provider: 'synthetic-provider',
+        model: 'synthetic-model',
+        effort: 'high',
+      });
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('does not send a todo that was removed while its worker compacted', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const next = h.add({ verb: 'send', ref: worker });
+      h.setCompact(async () => {
+        h.store.updateTodo(h.store.getTodo(next.id)!, { state: 'removed' }, Date.now());
+        return { ok: true, value: { compacted: true } };
+      });
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('starts other queued todos while a worker compacts and sends to it only once', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      let finish = () => {};
+      const gate = new Promise<void>((resolve) => (finish = resolve));
+      h.setCompact(async () => {
+        h.events.push('compacting');
+        await gate;
+        return { ok: true, value: { compacted: true } };
+      });
+      h.setOnStart(() => {
+        h.events.push('start other');
+        return {
+          ok: true,
+          value: {
+            ref: { adapter: 'hyperneo', id: 'worker-2' },
+            receipt: { executionId: 'worker-2', inputId: 'i' },
+            lastActivityAt: 1,
+          },
+        };
+      });
+      const first = h.add({ verb: 'send', ref: worker }, null, 'ask', 2);
+      const other = h.add(started, null, 'ask', 3);
+      const second = h.add({ verb: 'send', ref: worker }, null, 'ask', 4);
+      await h.fill();
+      await h.fill();
+      expect(h.events).toEqual(['compacting', 'start other']);
+      expect(h.sessions.readRef(other.id)?.id).toBe('worker-2');
+      expect(h.store.getTodo(first.id)?.state).toBe('doing');
+      expect(h.store.getTodo(second.id)?.state).toBe('todo');
+      finish();
+      while (!h.sessions.readRef(first.id)) await new Promise((done) => setTimeout(done, 1));
+      expect(h.events).toEqual(['compacting', 'start other', `send ${worker.id}`]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('leaves a todo removed while its start was refused as removed', async () => {
+    const h = setup();
+    try {
+      const next = h.add(started);
+      h.setOnStart(() => {
+        h.store.updateTodo(h.store.getTodo(next.id)!, { state: 'removed' }, Date.now());
+        return { ok: false, reason: 'todo_required', detail: 'closed', notSent: true };
+      });
+      expect(await h.start(next.id)).toMatchObject({ ok: true, todo: { state: 'removed' } });
+      expect(h.notices).toEqual([]);
+      expect(h.store.getTodo(next.id)?.state).toBe('removed');
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('sends to a session the human named without compacting it', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const named = h.add({ verb: 'send', ref: worker }, { session: worker.id });
+      await h.start(named.id);
+      h.store.updateTodo(
+        h.store.getTodo(named.id)!,
+        { state: 'done', finishedAt: Date.now() },
+        Date.now()
+      );
+      expect(h.events).toEqual([`send ${worker.id}`]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('starts fresh for a worker from another ask', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      recordWorkerStarted(h.db, worker, {
+        startedBy: 'neo',
+        machine: 'laptop',
+        folder: h.folder(),
+        harness: worker.adapter,
+      });
+      h.store.openMatter({
+        id: 'other',
+        projectId: null,
+        sessionId: 'neo',
+        originMessageId: 'm2',
+        title: 'Other',
+        request: 'Other work',
+        createdAt: 2,
+      });
+      const fresh = { adapter: 'hyperneo', id: 'fresh' };
+      h.setOnStart(() => ({
+        ok: true,
+        value: { ref: fresh, receipt: { executionId: 'fresh', inputId: 'i' } },
+      }));
+      const other = h.add({ verb: 'send', ref: worker }, null, 'other');
+      await h.start(other.id);
+      expect(h.events).toEqual([]);
+      expect(h.sessions.readRef(other.id)).toEqual(fresh);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('starts fresh for a released worker', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      recordWorkerStarted(h.db, worker, {
+        startedBy: 'neo',
+        machine: 'laptop',
+        folder: h.folder(),
+        harness: worker.adapter,
+      });
+      h.db
+        .prepare('UPDATE work_started_sessions SET released_at = ? WHERE adapter = ? AND id = ?')
+        .run(Date.now(), worker.adapter, worker.id);
+      const fresh = { adapter: 'hyperneo', id: 'fresh' };
+      h.setOnStart(() => ({
+        ok: true,
+        value: { ref: fresh, receipt: { executionId: 'fresh', inputId: 'i' } },
+      }));
+      const next = h.add({ verb: 'send', ref: worker });
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(h.sessions.readRef(next.id)).toEqual(fresh);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('starts a replacement from the project instead of the old linked worktree', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      const linked = join(scratch, crypto.randomUUID());
+      git(h.folder(), 'worktree', 'add', '--detach', linked, 'HEAD');
+      recordWorkerStarted(h.db, worker, {
+        startedBy: 'neo',
+        machine: 'laptop',
+        folder: linked,
+        harness: worker.adapter,
+      });
+      h.setCompact(undefined);
+      let place: unknown;
+      const fresh = { adapter: 'hyperneo', id: 'fresh' };
+      h.setOnStart((input) => {
+        place = input.place;
+        return { ok: true, value: { ref: fresh, receipt: { executionId: 'fresh', inputId: 'i' } } };
+      });
+      const next = h.add({ verb: 'send', ref: worker });
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(h.sessions.readRef(next.id)).toEqual(fresh);
+      expect(place).toMatchObject({ folder: realpathSync(h.folder()) });
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('clears the old worker wait reason when starting a replacement', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      recordWorkerStarted(h.db, worker, {
+        startedBy: 'neo',
+        machine: 'laptop',
+        folder: h.folder(),
+        harness: worker.adapter,
+      });
+      h.setCompact(undefined);
+      const fresh = { adapter: 'hyperneo', id: 'fresh' };
+      h.setOnStart(() => ({
+        ok: true,
+        value: { ref: fresh, receipt: { executionId: 'fresh', inputId: 'i' } },
+      }));
+      const next = h.add({ verb: 'send', ref: worker });
+      h.store.updateTodo(next, { reason: 'Waiting for worker hyperneo:worker-1.' }, Date.now());
+      await h.start(next.id);
+      expect(h.sessions.readRef(next.id)).toEqual(fresh);
+      expect(h.store.getTodo(next.id)).toMatchObject({ state: 'doing', reason: null });
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test.each(['doing', 'blocked'] as const)(
+    'starts fresh when the worker holds another %s todo',
+    async (state) => {
+      const h = setup();
+      try {
+        await h.finishTodo(h.add(started));
+        recordWorkerStarted(h.db, worker, {
+          startedBy: 'neo',
+          machine: 'laptop',
+          folder: h.folder(),
+          harness: worker.adapter,
+        });
+        const holding = h.add(started);
+        h.sessions.recordRef(holding.id, worker);
+        h.store.updateTodo(holding, { state, startedAt: Date.now() }, Date.now());
+        const fresh = { adapter: 'hyperneo', id: 'fresh' };
+        h.setOnStart(() => ({
+          ok: true,
+          value: { ref: fresh, receipt: { executionId: 'fresh', inputId: 'i' } },
+        }));
+        const next = h.add({ verb: 'send', ref: worker });
+        await h.start(next.id);
+        expect(h.events).toEqual([]);
+        expect(h.sessions.readRef(next.id)).toEqual(fresh);
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+
+  test('blocks instead of starting unsandboxed when a prepared worker cannot be compacted', async () => {
+    const h = setup();
+    try {
+      configureWorkerSandbox(() => 'off');
+      await h.finishTodo(h.add(started));
+      recordWorkerStarted(h.db, worker, {
+        startedBy: 'neo',
+        machine: 'laptop',
+        folder: h.folder(),
+        harness: worker.adapter,
+        preparation: { pack: 'coding', sandbox: true, parameters: {} },
+      });
+      h.setCompact(undefined);
+      let starts = 0;
+      h.setOnStart(() => {
+        starts++;
+        return { ok: false, reason: 'not_delivered', detail: 'unexpected' };
+      });
+      const next = h.add({
+        verb: 'send',
+        ref: worker,
+        preparationParameters: { target: 'dev' },
+        sandbox: true,
+      } as NeoDriverTarget);
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(starts).toBe(0);
+      expect(h.store.getTodo(next.id)?.state).toBe('blocked');
+      expect(h.store.getTodo(next.id)?.blockedReason).toContain('sandbox');
+    } finally {
+      configureWorkerSandbox(() => 'off');
+      h.db.close();
+    }
+  });
+
+  test('keeps a replacement sandboxed when the setting permits it', async () => {
+    const h = setup();
+    try {
+      configureWorkerSandbox(() => 'on-demand');
+      await h.finishTodo(h.add(started));
+      recordWorkerStarted(h.db, worker, {
+        startedBy: 'neo',
+        machine: 'laptop',
+        folder: h.folder(),
+        harness: worker.adapter,
+        preparation: { pack: 'coding', sandbox: true, parameters: {} },
+      });
+      h.packs.push({
+        id: 'coding',
+        describe: 'coding',
+        instructions: () => null,
+        prepareExecution: async () => ({ ok: false, reason: 'unused' }),
+      });
+      h.setCompact(undefined);
+      let preparation: unknown;
+      const fresh = { adapter: 'hyperneo', id: 'fresh' };
+      h.setOnStart((input) => {
+        preparation = input.preparation;
+        return { ok: true, value: { ref: fresh, receipt: { executionId: 'fresh', inputId: 'i' } } };
+      });
+      const parameters = { target: 'dev' };
+      const next = h.add({
+        verb: 'send',
+        ref: worker,
+        preparationParameters: parameters,
+      } as NeoDriverTarget);
+      h.store.updateTodo(next, { check: { pack: 'coding', kind: 'pr', params: {} } }, Date.now());
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(h.sessions.readRef(next.id)).toEqual(fresh);
+      expect(preparation).toEqual({ pack: 'coding', parameters, sandbox: true });
+    } finally {
+      configureWorkerSandbox(() => 'off');
+      h.db.close();
+    }
+  });
+
+  test('blocks a prepared replacement without checkout parameters', async () => {
+    const h = setup();
+    try {
+      configureWorkerSandbox(() => 'on-demand');
+      await h.finishTodo(h.add(started));
+      recordWorkerStarted(h.db, worker, {
+        startedBy: 'neo',
+        machine: 'laptop',
+        folder: h.folder(),
+        harness: worker.adapter,
+        preparation: { pack: 'coding', sandbox: true, parameters: {} },
+      });
+      h.packs.push({
+        id: 'coding',
+        describe: 'coding',
+        instructions: () => null,
+        prepareExecution: prepareCodingExecution,
+      });
+      h.setCompact(undefined);
+      let starts = 0;
+      h.setOnStart(() => {
+        starts++;
+        return { ok: false, reason: 'not_delivered', detail: 'unexpected' };
+      });
+      const next = h.add({ verb: 'send', ref: worker });
+      h.store.updateTodo(next, { check: { pack: 'coding', kind: 'pr', params: {} } }, Date.now());
+      await h.start(next.id);
+      expect(h.events).toEqual([]);
+      expect(starts).toBe(0);
+      expect(h.store.getTodo(next.id)?.state).toBe('blocked');
+    } finally {
+      configureWorkerSandbox(() => 'off');
+      h.db.close();
+    }
+  });
+
+  test.each(['pinned', 'moved', 'missing-prerequisite'] as const)(
+    'a queued %s review prepares only its pinned checkout',
+    async (scenario) => {
+      const h = setup();
+      let cleanup: (() => Promise<void>) | undefined;
+      try {
+        configureWorkerSandbox(() => 'on-demand');
+        await h.finishTodo(h.add(started));
+        recordWorkerStarted(h.db, worker, {
+          startedBy: 'neo',
+          machine: 'laptop',
+          folder: h.folder(),
+          harness: worker.adapter,
+          preparation: { pack: 'coding', sandbox: true, parameters: {} },
+        });
+        h.setCompact(undefined);
+        const head = execFileSync('git', ['rev-parse', 'HEAD'], {
+          cwd: h.folder(),
+          encoding: 'utf8',
+        }).trim();
+        git(h.folder(), 'push', '-q', 'origin', 'HEAD:refs/pull/7/head');
+        const parameters = {
+          pullRequest: 7,
+          head: scenario === 'moved' ? 'f'.repeat(40) : head,
+          role: 'review',
+          prerequisiteCommits: [scenario === 'missing-prerequisite' ? '0'.repeat(40) : head],
+        };
+        h.packs.push({
+          id: 'coding',
+          describe: 'coding',
+          instructions: () => null,
+          prepareExecution: prepareCodingExecution,
+        });
+        let opened = false;
+        let checkoutHead: string | null = null;
+        h.setOnStart(async (input) => {
+          const preparation = input.preparation as { parameters: Record<string, unknown> };
+          const destination = join(scratch, crypto.randomUUID());
+          const result = await prepareCodingExecution(
+            { directory: h.folder(), destination, parameters: preparation.parameters },
+            {
+              run: async (command, cwd) => {
+                const child = spawnSync(command[0], command.slice(1), { cwd, encoding: 'utf8' });
+                return {
+                  code: child.status ?? 1,
+                  stdout: child.stdout ?? '',
+                  stderr: child.stderr ?? '',
+                };
+              },
+            }
+          );
+          if (!result.ok) return { ok: false, reason: 'not_delivered', detail: result.reason };
+          cleanup = result.value.release;
+          checkoutHead = execFileSync('git', ['rev-parse', 'HEAD'], {
+            cwd: result.value.directory,
+            encoding: 'utf8',
+          }).trim();
+          opened = true;
+          return {
+            ok: true,
+            value: {
+              ref: { adapter: 'hyperneo', id: 'fresh' },
+              receipt: { executionId: 'fresh', inputId: 'i' },
+            },
+          };
+        });
+        const next = h.add({
+          verb: 'start',
+          adapter: 'hyperneo',
+          preparationParameters: parameters,
+          sandbox: true,
+        });
+        h.store.updateTodo(next, { check: { pack: 'coding', kind: 'pr', params: {} } }, Date.now());
+        h.queueOn(next.id);
+        await h.start(next.id);
+        expect(h.events).toEqual([]);
+        expect(opened).toBe(scenario === 'pinned');
+        if (scenario === 'pinned') expect(String(checkoutHead)).toBe(head);
+        else expect(h.store.getTodo(next.id)?.state).toBe('blocked');
+      } finally {
+        if (cleanup) await cleanup();
+        configureWorkerSandbox(() => 'off');
+        h.db.close();
+      }
+    }
+  );
+
+  test('releases a kept worker whose prompt cache went cold', async () => {
     const h = setup();
     try {
       h.reuse('long_lived');
@@ -990,26 +1561,15 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     }
   });
 
-  test('keeps an already compacted worker after its prompt cache goes cold', async () => {
+  test('keeps a per_ask worker of an open ask after its prompt cache went cold', async () => {
     const h = setup();
     try {
-      h.reuse('long_lived');
-      h.setCacheUntil(async () => Date.now() + 60_000);
+      h.reuse('per_ask');
+      h.setCacheUntil(async () => Date.now() - 60 * 60_000);
       await h.finishTodo(h.add(started));
       await h.refresh();
-      expect(h.compacted).toEqual([worker.id]);
-      for (let i = 0; i < 50; i++) {
-        if ((await h.sessions.read('workerCompactionFacts', worker))?.compactedAt) break;
-        await Bun.sleep(5);
-      }
-      expect((await h.sessions.read('workerCompactionFacts', worker))?.compactedAt).toBeGreaterThan(
-        0
-      );
-      h.setCacheUntil(async () => Date.now() - 60 * 60_000);
-      await h.refresh();
-      expect(h.compacted).toEqual([worker.id]);
       expect(h.archived).toEqual([]);
-      expect(h.released()).toEqual([]);
+      expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
     } finally {
       h.db.close();
     }
@@ -1081,30 +1641,6 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
     }
   });
 
-  test('keeps only the most recently used free worker per folder under long_lived', async () => {
-    const h = setup();
-    const newer = { adapter: 'hyperneo', id: 'worker-2' };
-    try {
-      h.reuse('long_lived');
-      const first = h.add(started);
-      await h.finishTodo(first);
-      await h.refresh();
-      expect(h.archived).toEqual([]);
-      expect(kept(h)).toEqual([{ kept: 'kept_for_reuse' }]);
-      h.db
-        .prepare('UPDATE neo_todos SET finished_at = ? WHERE id = ?')
-        .run(Date.now() - 8 * 24 * 60 * 60 * 1000, first.id);
-      h.startNext(newer);
-      await h.finishTodo(h.add(started));
-      await h.refresh();
-      await h.refresh();
-      expect(h.archived).toEqual([worker]);
-      expect(h.released()).toHaveLength(1);
-    } finally {
-      h.db.close();
-    }
-  });
-
   test('releases a per_ask worker whose target has no place', async () => {
     const h = setup();
     try {
@@ -1126,26 +1662,6 @@ describe('neo todo runner refresh follows the session reuse setting', () => {
       await h.refresh();
       expect(h.archived).toEqual([worker]);
       expect(kept(h)).toEqual([]);
-    } finally {
-      h.db.close();
-    }
-  });
-
-  test('still holds a dirty folder as pending under long_lived', async () => {
-    const h = setup();
-    try {
-      h.reuse('long_lived');
-      await h.finishTodo(h.add(started));
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
-      await h.refresh();
-      const pending = h.db
-        .prepare(
-          "SELECT value_json FROM pack_facts WHERE pack = 'core' AND key = 'release_pending'"
-        )
-        .get() as { value_json: string };
-      expect(JSON.parse(pending.value_json)).toMatchObject({ code: 'dirty' });
-      expect(kept(h)).toEqual([]);
-      expect(h.archived).toEqual([]);
     } finally {
       h.db.close();
     }
@@ -1195,7 +1711,7 @@ describe('releaseNeoTodoWorkers', () => {
       const second = h.add(started);
       await h.finishTodo(first);
       await h.finishTodo(second);
-      writeFileSync(join(h.folder(), 'draft.txt'), 'draft');
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
       h.db.run(`CREATE TRIGGER fail_one_pending BEFORE INSERT ON pack_facts
         WHEN NEW.todo_id = '${first.id}' AND NEW.key = 'release_pending'
         BEGIN SELECT RAISE(FAIL, 'synthetic write failure'); END`);
@@ -1204,6 +1720,23 @@ describe('releaseNeoTodoWorkers', () => {
         .prepare("SELECT todo_id FROM pack_facts WHERE pack = 'core' AND key = 'release_pending'")
         .all();
       expect(rows).toEqual([{ todo_id: second.id }]);
+    } finally {
+      h.db.close();
+    }
+  });
+
+  test('keeps retrying a refused archive more than a week after the todo finished', async () => {
+    const h = setup();
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'not_delivered' }));
+      await releaseNeoTodoWorkers(h.sessions, h.invoke, () => {});
+      expect(h.released()).toEqual([]);
+      h.setArchive(() => ({ ok: true, value: { archived: true } }));
+      const weekLater = Date.now() + 8 * 24 * 60 * 60 * 1000;
+      await releaseNeoTodoWorkers(h.sessions, h.invoke, () => {}, weekLater);
+      expect(h.archived).toEqual([worker, worker]);
+      expect(h.released()).toHaveLength(1);
     } finally {
       h.db.close();
     }
@@ -1262,7 +1795,7 @@ describe('neo todo runner refresh settles shared and local-only work', () => {
       });
       await h.refresh();
       await h.refresh();
-      expect(h.archived).toEqual([worker]);
+      expect(h.archived).toEqual([worker, worker]);
       expect(h.released()).toHaveLength(2);
     } finally {
       h.db.close();
@@ -1308,22 +1841,29 @@ describe('neo todo runner refresh keeps commits only the session branch holds', 
     return { manager, metadata: metadata! };
   };
 
-  test('keeps a detached worker whose commit lives only on its session branch', async () => {
+  test('keeps the folder of a detached worker whose commit lives only on its session branch', async () => {
     const h = setup();
     try {
-      const { manager, metadata } = await sessionWorktree(h.folder());
+      const { metadata } = await sessionWorktree(h.folder());
       writeFileSync(join(metadata.worktreePath, 'w.txt'), 'w');
       git(metadata.worktreePath, 'add', 'w.txt');
       git(metadata.worktreePath, 'commit', '-q', '--no-gpg-sign', '-m', 'w');
       git(metadata.worktreePath, 'checkout', '-q', '--detach');
       h.setFolder(metadata.worktreePath);
-      h.setArchive(async () => {
-        await manager.removeWorktree(metadata, true);
-        return { ok: true, value: { archived: true } };
-      });
+      h.setArchive(async () => ({
+        ok: true,
+        value: {
+          archived: true,
+          worktree: await cleanupOwnedWorktree(metadata.worktreePath, [
+            dirname(metadata.worktreePath),
+          ]),
+        },
+      }));
       await h.finishTodo(h.add(started));
       await h.refresh();
-      expect(h.archived).toEqual([]);
+      expect(h.archived).toEqual([worker]);
+      expect(existsSync(join(metadata.worktreePath, 'w.txt'))).toBe(true);
+      expect(h.notices).toHaveLength(1);
     } finally {
       h.db.close();
     }

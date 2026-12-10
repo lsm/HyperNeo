@@ -64,7 +64,7 @@ The tool has four levels; none is a general function call graph.
 
 Use one lightweight `System map` workflow, registered with the existing CI gate and reusing `scripts/system-map.ts` and `test:system-map`. Keep the main CI workflow's triggers unchanged: body and label events rerun only this check, not the test suites. Add no external service or PR-comment bot.
 
-On a PR event, checkout the event's merge commit, fetch the event's exact `base.sha`, and save `git diff --name-only --no-renames -z <base.sha> <merge.sha>`. Assert that the merge commit's first parent is that same SHA; never read the moving `dev` tip. Then fetch `refs/pull/<n>/head`, check out the exact PR head, install locked dependencies, and run `scripts/system-map-impact.ts`. The wrapper loads the base tree with `git show`, the head tree from the checkout, and reuses `isSource`, `impact`, and `formatImpact` for both maps. It also runs full `map` on the head.
+On a PR event, check out the exact PR head, fetch the event's `base.sha` and `refs/pull/<n>/head` with enough history to find their merge base (the branch's fork point), and save `git diff --name-only --no-renames -z <fork> <head>` with `scripts/system-map-diff.sh` read from `base.sha`, so a branch older than the workflow still runs the matching script. The check compares the branch only with its own fork point, never with the moving `dev` tip, so a `dev` push after the fork point cannot change the result. Then install locked dependencies and run `scripts/system-map-impact.ts`. The wrapper loads the fork-point tree with `git show`, the head tree from the checkout, and reuses `isSource`, `impact`, and `formatImpact` for both maps. It also runs full `map` on the head.
 
 The required set is the sorted union of head `Impact.owned[].peers[]`, head `known: false` paths, and base peers for every owned `(kind, name, role)` removed from the corresponding head file. The saved diff is filtered through `isSource` before either impact call, so the `known: false` arm is solely deleted mapped sources; tests, scripts, native files, and documents never enter the plan. The last arm covers deleted files and definitions removed from files that remain. Importers and nearby table/event lists stay informational. Analyzer or diff failure fails the step; neither can become an empty pass.
 
@@ -74,22 +74,22 @@ Every PR has one attestation block. Code needs `impact`, plus `map` when it has 
 
 ````markdown
 ```system-map-impact
-{"version":1,"head":"<full PR head SHA>","base":"<full base SHA>","read":["map","impact"]}
+{"version":1,"read":["map","impact"]}
 {"path":"packages/daemon/src/lib/neo/service.ts","reason":"Checked the event listener; its contract is unchanged."}
 ```
 ````
 
-`where` and `routes` may also appear in `read`. CI validates required claims, the current head/base, and one non-empty reason per required path. It rejects missing, extra, or duplicate paths, empty reasons, and unknown versions. `--print` generates the local block; CI prints its exact required block in a collapsed log with the full reports. No PR comment is created.
+`where` and `routes` may also appear in `read`. CI computes the current head and fork-point base itself and validates required claims plus one non-empty reason per required path. Neither SHA appears in the body: a new head passes with the existing block when its required claims and path set are unchanged, and fails when either changes. The check rejects missing, extra, or duplicate paths, empty reasons, and unknown versions. `--print` performs the same analysis and generates the local block without SHAs. CI prints its exact required block and the head/base SHAs in a collapsed log with the full reports. No PR comment is created.
 
-A validation failure produces one error: `System map check failed: <read/path/reason counts>; head/base <current|stale>. Run system-map-impact.ts --print and use the collapsed CI report and replacement block; author read entries are claims.` Analyzer failures instead report the command and head that failed.
+A validation failure produces one error: `System map check failed: <read/path/reason counts>. Run system-map-impact.ts --print and use the collapsed CI report and replacement block; author read entries are claims.` Analyzer failures instead report the command and head that failed.
 
-Tests-only, native-only, scripts-only, and dependency-only PRs still attest to the required reads; their empty required-path sets need no entries. Native files in a mixed PR remain ignored, deleted mapped sources require entries, and a dependency bump with mapped source is not exempt. The achievable gate is current attestation plus exact analysis, not proof of reading, so there is no broader silent waiver.
+The workflow needs no trigger or checkout change: `synchronize` already checks out the exact new head and supplies the current PR body. The implementation PR updates `AGENTS.md`, and therefore the `CLAUDE.md` symlink, in the same change as the check and its tests; live instructions do not change before the behavior ships. Tests-only, native-only, scripts-only, and dependency-only PRs still attest to the required reads; their empty required-path sets need no entries. Native files in a mixed PR remain ignored, deleted mapped sources require entries, and a dependency bump with mapped source is not exempt. The achievable gate is current attestation plus exact analysis, not proof of reading, so there is no broader silent waiver.
 
 The workflow triggers on `opened`, `synchronize`, `reopened`, `edited`, `labeled`, and `unlabeled` PR events, so body edits and the revert waiver revalidate without running main CI. PR runs read event data and make no GitHub API calls, including for forks. Per-PR analysis is about 3 s plus a second impact pass; Bun and dependency setup time were not measured.
 
 ### Limits
 
-The required `System map` status is the only merge gate; there is no daemon or merge-wrapper change. GitHub's required-status setting plus **Require branches to be up to date before merging** covers most stale-base cases. A base push after the last run can still leave an older result until another PR event, and a body edit or label change can race the merge. Direct GitHub merges receive those branch protections, but a required CI check cannot make those windows atomic or prove that an author read the output.
+The required `System map` status is the only merge gate; there is no daemon or merge-wrapper change. `dev` does not require branches to be up to date before merging, and the check does not need it: it reads only the branch since its fork point, so a `dev` push neither reruns nor invalidates it. It also cannot see a peer that `dev` added after the fork point; a rebase brings that peer into the next run. A body edit or label change can race the merge. Direct GitHub merges receive those branch protections, but a required CI check cannot make those windows atomic or prove that an author read the output.
 
 ### What CI proves
 
@@ -97,6 +97,6 @@ The CI log proves that `map` and base/head `impact` completed at the recorded SH
 
 A false positive gets a reason explaining the wrong link. Missing links still need human feedback. Replace routine #10836 comments with the CI log and body block; keep that issue for missed/wrong links and runtime problems.
 
-Implementation tests cover the exact-base assertion, peer de-duplication, removed-definition peers, deleted sources, ignored importers, every category's attestation, body-validation failures, the revert path-only waiver, label revalidation, and fail-closed analyzer errors in the existing `test:system-map` leg.
+The implementation PR adds tests covering the fork-point diff, a `dev` push that leaves the block unchanged, a review-fix push that reuses the unchanged body successfully, a push that changes the required paths and fails against the old body, peer de-duplication, removed-definition peers, deleted sources, ignored importers, every category's attestation, body-validation failures without head/base fields, the revert path-only waiver, label revalidation, and fail-closed analyzer errors in the existing `test:system-map` leg.
 
 **Question for the human:** is a general function call graph wanted later? This design deliberately does not add one.

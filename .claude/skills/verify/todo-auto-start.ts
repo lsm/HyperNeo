@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import assert from 'node:assert/strict';
@@ -147,9 +148,10 @@ const refresh = async () => {
   throw new Error('Driver refresh did not complete');
 };
 const ask = (id: string) =>
-  store.openAsk({
+  store.openMatter({
     id,
     title: id,
+    sourcePlan: null,
     request: 'Synthetic ordered work',
     sessionId: root,
     projectId: null,
@@ -205,8 +207,8 @@ try {
       return result;
     };
     const target = (id = 'flow') => ({ verb: 'send', ref: { adapter: 'codex-desktop', id } });
-    const step = (title: string, id = 'flow') => ({ after: [], title, instruction: `Complete ${title}.`, target: target(id), check: { pack: 'core', kind: 'evidence', params: { path: join(run, title) } } });
-    const read = async (askId: string) => (await rpc('neo.ask.read', { askId })).entry;
+    const step = (title: string, id = 'flow') => ({ plan: false, after: [], title, instruction: `Complete ${title}.`, target: target(id), check: { pack: 'core', kind: 'evidence', params: { path: join(run, title) } } });
+    const read = async (askId: string) => (await rpc('neo.matter.read', { matterId: askId })).entry;
     const complete = async (title: string) => { writeFileSync(join(run, title), 'Verified outcome'); await refresh(); };
     const open = (view: { questions: { state: string; todos?: string[] }[] }) => view.questions.filter((q) => q.state === 'open');
     const onlyHoldCard = (view: { questions: { state: string; todos?: string[] }[] }) => assert.deepEqual(open(view).map((q) => q.todos), [[held.id]]);
@@ -225,13 +227,13 @@ try {
       store.askQuestion(id, askId, { text: 'Which release?', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null }, Date.now());
       return id;
     };
-    seedHistoricalAsk(store, root, { title: 'Chain', request: 'Run the plan in order.' });
-    const opened = await call('neo.ask.propose', { title: 'Chain', request: 'Run the plan in order.', todos: [
+    seedHistoricalAsk(store, root, { title: 'Chain', sourcePlan: null, request: 'Run the plan in order.' });
+    const opened = await call('neo.matter.propose', withTodoOperationWork('neo.matter.propose', { title: 'Chain', sourcePlan: null, request: 'Run the plan in order.', todos: [
       { ...step('chain-1'), after: [] },
       { ...step('chain-2', 'restart'), after: [0] },
       { ...step('chain-3', 'blocked'), after: [1] },
-      { title: 'chain-held', after: [], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'chain-held') } } },
-    ] });
+      { title: 'chain-held', plan: false, after: [], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'chain-held') } } },
+    ] }));
     const [one, two, three, held] = opened.todos;
     await dispatched(1, 'the first step');
     const first = await read(one.askId);
@@ -239,7 +241,7 @@ try {
     assert.deepEqual(open(first), []);
     assert.deepEqual([state(first, one.id), state(first, two.id), state(first, three.id)], ['doing', 'todo', 'todo']);
     assert.equal(starts(), 1);
-    await call('neo.todo.hold', { todoId: held.id, reason: 'Human paused this step.', decision: true });
+    store.askQuestion('synthetic-hold', held.askId, { text: 'Human paused this step.', kind: 'choice' as const, options: ['Go on', 'Stop'], multiple: false, noLabel: null, yesLabel: null, todos: [held.id], todoId: held.id }, Date.now());
     const unapproved = seedUnapproved(one.askId);
     app!.db.getDatabase().prepare('UPDATE neo_todos SET approved_at = NULL WHERE id = ?').run(unapproved.id);
     const unrelated = reply(one.askId);

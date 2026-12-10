@@ -40,6 +40,8 @@ describe('SDK Streaming Behavior', () => {
           workspacePath,
           title: 'Accept Edits Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
           },
@@ -77,6 +79,8 @@ describe('SDK Streaming Behavior', () => {
           workspacePath,
           title: 'Message Processing Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
           },
@@ -115,6 +119,8 @@ describe('SDK Streaming Behavior', () => {
           workspacePath,
           title: 'Simple Prompt Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
           },
@@ -152,6 +158,8 @@ describe('SDK Streaming Behavior', () => {
           workspacePath,
           title: 'Session State Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
           },
@@ -191,6 +199,8 @@ describe('SDK Streaming Behavior', () => {
           workspacePath,
           title: 'Persistence Reload Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
           },

@@ -1,6 +1,8 @@
-import type { SessionConfig } from '@hyperneo/shared';
+import { canonicalThinkingLevel } from '../thinking-level-write.ts';
+import type { CreateSessionRequest, ModelInfo, SessionConfig } from '@hyperneo/shared';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { isDeepStrictEqual } from 'node:util';
+import { workStartConfiguration } from '../drivers/start-configuration.ts';
 import {
   codexSessionRefusal,
   decideSwitch,
@@ -130,6 +132,45 @@ export function stripRejectedSessionConfig(config: SessionConfig): SessionConfig
   return admitted;
 }
 
+function catalogProviderFor(
+  config: Partial<SessionConfig>,
+  catalog: readonly Pick<ModelInfo, 'id' | 'alias' | 'provider'>[]
+): string | undefined {
+  const providers = new Set(
+    catalog
+      .filter(
+        (model) => config.model !== undefined && [model.id, model.alias].includes(config.model)
+      )
+      .map((model) => model.provider)
+  );
+  if (config.provider !== undefined && providers.has(config.provider)) return config.provider;
+  return providers.size === 1 ? [...providers][0] : undefined;
+}
+
+export function admitCreateSessionIdentity(
+  request: Pick<CreateSessionRequest, 'config' | 'harness'>,
+  catalog: readonly Pick<ModelInfo, 'id' | 'alias' | 'provider'>[]
+): { value: Partial<SessionConfig> } | { reason: string } {
+  const config = request.config ?? {};
+  const gated = workStartConfiguration.requireIdentity(
+    {
+      adapter: request.harness ?? 'sdk',
+      provider: config.provider,
+      model: config.model,
+      effort: config.thinkingLevel,
+    },
+    { catalogProvider: catalogProviderFor(config, catalog), configurable: true }
+  );
+  return 'ok' in gated
+    ? { reason: gated.detail }
+    : {
+        value: canonicalThinkingLevel({
+          ...config,
+          provider: gated.provider as SessionConfig['provider'],
+        }),
+      };
+}
+
 export function admitCreateSessionConfig(
   requested: Partial<SessionConfig> | undefined
 ): Partial<SessionConfig> {
@@ -152,7 +193,7 @@ export function admitCreateSessionConfig(
 export function admitUpdateSessionConfig(
   requested: Partial<SessionConfig> | undefined,
   currentSelection?: SessionConfig['toolSelection'],
-  current?: Pick<SessionConfig, 'harness' | 'provider'>,
+  current?: Pick<SessionConfig, 'harness' | 'provider' | 'model'>,
   engineOf: (provider: string) => SessionEngine = () => 'sdk'
 ): Partial<SessionConfig> | undefined {
   if (!requested) return requested;
@@ -167,7 +208,7 @@ export function admitUpdateSessionConfig(
   if (isOxapHarness(current?.harness)) {
     const refusal =
       codexSessionRefusal(requested, false, false) ??
-      thinkingRefusal(current.harness, requested.thinkingLevel);
+      thinkingRefusal(current.harness, requested.thinkingLevel, requested.model ?? current.model);
     if (refusal) throw new Error(refusal);
   }
 
@@ -189,5 +230,5 @@ export function admitUpdateSessionConfig(
     if (!(field in requested)) continue;
     admitted[field] = requested[field];
   }
-  return admitted as Partial<SessionConfig>;
+  return canonicalThinkingLevel(admitted as Partial<SessionConfig>);
 }

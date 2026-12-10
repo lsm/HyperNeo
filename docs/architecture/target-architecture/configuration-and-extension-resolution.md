@@ -417,7 +417,6 @@ Target queries:
 | `mcp.registry.get` | Application-level MCP server registry detail by id. |
 | `mcp.registry.errors.list` | Application-level MCP registry validation errors for warning badges. |
 | `tools.globalConfig.get` | Global tool configuration read model for settings modals. |
-| `usage.calculate` | Historical usage aggregate for settings analytics. |
 | `settings.global.get` | Compatibility read for global settings hydration. |
 | `settings.session.get` | Compatibility read for session-scoped settings hydration. |
 | `settings.fileOnly.read` | Compatibility read for local/file-only settings. |
@@ -476,9 +475,6 @@ Compatibility mappings:
   zero web call sites — ToolsModal only hydrates through `globalTools.getConfig`, so the write path was
   dead surface and the persisted config was already immutable through the application API. The mapping to
   `config.values.patch` remains the target for any future global tools write surface.
-- `usage.calculate` remains a compatibility query for historical usage analytics; it is not replaced by
-  live runtime usage events because the settings tab needs an on-demand aggregate over persisted sessions,
-  token counts, and costs.
 - `mcp.registry.list`, `mcp.registry.create`, `mcp.registry.update`,
   `mcp.registry.delete`, and `mcp.registry.setEnabled` remain compatibility aliases for application-level
   MCP server settings.

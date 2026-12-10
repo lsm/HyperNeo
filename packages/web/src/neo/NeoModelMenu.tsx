@@ -1,9 +1,5 @@
-import {
-  THINKING_LEVELS,
-  THINKING_OPTIONS,
-  type ModelInfo,
-  type ThinkingLevel,
-} from '@hyperneo/shared';
+import { thinkingRank } from '@hyperneo/shared/thinking';
+import { THINKING_OPTIONS, type ModelInfo, type Thinking } from '@hyperneo/shared';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -20,6 +16,8 @@ export function NeoModelMenu({
   current,
   level,
   showThinking = true,
+  thinkingOptions = THINKING_OPTIONS,
+  thinkingNote,
   busy,
   loading,
   working,
@@ -35,14 +33,16 @@ export function NeoModelMenu({
   id?: string;
   models: ModelInfo[];
   current?: ModelInfo;
-  level: ThinkingLevel;
+  level: Thinking | null;
   showThinking?: boolean;
+  thinkingOptions?: typeof THINKING_OPTIONS;
+  thinkingNote?: string;
   busy: boolean;
   loading: boolean;
   working: boolean;
   scope?: { idle: string; working: string };
   onModel: (model: ModelInfo) => void;
-  onThinking: (level: ThinkingLevel) => void;
+  onThinking: (level: Thinking) => void;
   onClose: () => void;
   onReload?: () => void;
   align?: 'left' | 'right' | 'trigger';
@@ -80,7 +80,7 @@ export function NeoModelMenu({
       id={id}
       role="group"
       aria-label={summary ? 'Model, client and thinking settings' : 'Model and thinking settings'}
-      class={`neo-arrive absolute bottom-full ${position} z-30 mb-3 flex w-[360px] max-w-[calc(100vw-64px)] flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised shadow-xl ${summary && section === 'Model' ? 'new-chat-model-search' : ''}`}
+      class={`neo-arrive absolute bottom-full ${position} z-30 mb-3 flex w-[360px] ${align === 'right' ? 'max-w-[calc(100vw-96px)] sm:max-w-[calc(100vw-64px)]' : 'max-w-[calc(100vw-64px)]'} flex-col overflow-hidden rounded-2xl border border-line-strong bg-surface-raised shadow-xl ${summary && section === 'Model' ? 'new-chat-model-search' : ''}`}
       style={{
         maxHeight:
           align === 'trigger'
@@ -244,23 +244,24 @@ export function NeoModelMenu({
           )}
           <ThinkingSlider
             level={level}
-            options={THINKING_OPTIONS}
+            options={thinkingOptions}
             busy={busy}
             onThinking={onThinking}
             compact={!!summary}
           />
+          {thinkingNote && <p class="mt-1.5 text-xs text-fg-muted">{thinkingNote}</p>}
         </div>
       )}
     </div>
   );
 }
 
-function nearestOptionIndex(level: ThinkingLevel, options: { value: ThinkingLevel }[]): number {
-  const rank = THINKING_LEVELS.indexOf(level);
+function nearestOptionIndex(level: Thinking | null, options: { value: Thinking }[]): number {
+  const rank = thinkingRank(level);
   let best = 0;
   options.forEach((option, index) => {
-    const distance = Math.abs(THINKING_LEVELS.indexOf(option.value) - rank);
-    if (distance < Math.abs(THINKING_LEVELS.indexOf(options[best].value) - rank)) best = index;
+    const distance = Math.abs(thinkingRank(option.value) - rank);
+    if (distance < Math.abs(thinkingRank(options[best].value) - rank)) best = index;
   });
   return best;
 }
@@ -272,18 +273,23 @@ function ThinkingSlider({
   onThinking,
   compact,
 }: {
-  level: ThinkingLevel;
-  options: { value: ThinkingLevel; label: string }[];
+  level: Thinking | null;
+  options: { value: Thinking; label: string }[];
   busy: boolean;
-  onThinking: (level: ThinkingLevel) => void;
+  onThinking: (level: Thinking) => void;
   compact: boolean;
 }) {
   const [preview, setPreview] = useState<number | null>(null);
   const selected = nearestOptionIndex(level, options);
   const shown = preview ?? selected;
+  const shownLabel = level === null && preview === null ? 'Choose' : options[shown].label;
   const pick = (index: number) => {
     setPreview(null);
-    if (options[index] && options[index].value !== level) onThinking(options[index].value);
+    if (
+      options[index] &&
+      (level === null || thinkingRank(options[index].value) !== thinkingRank(level))
+    )
+      onThinking(options[index].value);
   };
   return (
     <div class={`flex items-center gap-3 ${compact ? '' : 'rounded-xl bg-surface px-3 py-2'}`}>
@@ -297,9 +303,12 @@ function ThinkingSlider({
           value={shown}
           disabled={busy}
           aria-label="Thinking"
-          aria-valuetext={options[shown].label}
+          aria-valuetext={shownLabel}
           onInput={(event) => setPreview(Number((event.target as HTMLInputElement).value))}
           onChangeCapture={(event) => pick(Number((event.target as HTMLInputElement).value))}
+          onClick={(event) => {
+            if (level === null) pick(Number((event.target as HTMLInputElement).value));
+          }}
           class={`w-full cursor-pointer accent-accent disabled:cursor-not-allowed disabled:opacity-50 ${compact ? 'block h-11' : ''}`}
         />
         {!compact && (
@@ -318,7 +327,7 @@ function ThinkingSlider({
         class="w-[4.5rem] shrink-0 text-right text-xs font-medium text-accent"
         data-testid="thinking-slider-label"
       >
-        {options[shown].label}
+        {shownLabel}
       </span>
     </div>
   );

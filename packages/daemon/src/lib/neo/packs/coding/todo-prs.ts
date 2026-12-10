@@ -1,3 +1,9 @@
+import {
+  migrationAppliedAt,
+  NEO_PLAN_SIGNOFF_ROLLOUT,
+} from '../../../../storage/schema/migration-marker-time.ts';
+import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { codingMergeSignoffId, codingMergeSignoffWaiting } from './merge-signoff.ts';
 import { NeoTrackerMirrorRepository } from '../../../../storage/repositories/neo-tracker-mirror.ts';
 import { NEO_TRACKER_FAILURE_LIMIT } from '../../tracker-mirror-plan.ts';
 import { listPackPreferences } from '../../preference-operations.ts';
@@ -14,12 +20,18 @@ import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { codingLinkIsComment } from './link-exists.ts';
 import { codingPrKey } from './pr-key.ts';
+import { readTurnUrls } from '../../../../storage/hyperneo-turn-facts-read.ts';
 import { codingPrStillChased } from './pr-sweep.ts';
 import { codingCanonicalRepo } from './watched-repos.ts';
 import { CodingTurnPrRepository, readCodingTurnFacts } from './turn-prs.ts';
 import { codingNamedPrKeys } from './turn-owner.ts';
-import type { NeoTodoCheckResult, NeoTodoFactJudge, NeoTodoPack } from '../../pack-contract.ts';
-import type { CodingPrState } from './pr-ledger.ts';
+import type {
+  NeoTodoCheckPeer,
+  NeoTodoCheckResult,
+  NeoTodoFactJudge,
+  NeoTodoPack,
+} from '../../pack-contract.ts';
+import { CodingPrLedgerRepository, type CodingPrState } from './pr-ledger.ts';
 import { neoStatusLine, type NeoStatusLine } from '../../status-codes.ts';
 import { createCodingPackTables } from './schema/coding-tables.ts';
 import { neoRepositoryIdentity } from '../../project-mirror.ts';
@@ -48,9 +60,9 @@ export class CodingTodoPrRepository {
   trackerRepositories(askId: string, todoId?: string): { repo: string | null }[] {
     return this.db
       .prepare(`SELECT COALESCE(p.repo,
-        (SELECT repo FROM neo_asks WHERE id = ?)) AS repo
+        (SELECT repo FROM neo_matters WHERE id = ?)) AS repo
       FROM neo_todos t LEFT JOIN pack_coding_todos p ON p.todo_id = t.id
-      WHERE t.ask_id = ? ${todoId ? 'AND t.id = ?' : ''}
+      WHERE t.matter_id = ? ${todoId ? 'AND t.id = ?' : ''}
       ORDER BY t.position, t.created_at`)
       .all(askId, askId, ...(todoId ? [todoId] : [])) as { repo: string | null }[];
   }
@@ -58,12 +70,12 @@ export class CodingTodoPrRepository {
   place(scope: NeoTodoPolicyScope): CodingTodoPlace {
     const repo = (sql: string, id: string | undefined) =>
       id ? ((this.db.prepare(sql).get(id) as { repo: string | null } | null)?.repo ?? null) : null;
-    const ask = repo('SELECT repo FROM neo_asks WHERE id = ?', scope.ask?.id);
+    const ask = repo('SELECT repo FROM neo_matters WHERE id = ?', scope.ask?.id);
     const peers = scope.ask
       ? (
           this.db
             .prepare(`SELECT DISTINCT p.repo FROM pack_coding_todos p
-              JOIN neo_todos t ON t.id = p.todo_id WHERE t.ask_id = ? AND p.repo <> ''`)
+              JOIN neo_todos t ON t.id = p.todo_id WHERE t.matter_id = ? AND p.repo <> ''`)
             .all(scope.ask.id) as { repo: string }[]
         ).map((peer) => peer.repo)
       : [];
@@ -131,17 +143,57 @@ export class CodingTodoPrRepository {
     return row ? (JSON.parse(row.prs) as NeoWorkPr[]) : [];
   }
 
+  private trackingReceipts(filter: string, args: (string | null)[], active = true) {
+    return this.db
+      .prepare(
+        `SELECT t.matter_id AS askId, t.id AS todoId, p.prs_json AS prs
+           FROM pack_coding_todo_prs p
+           JOIN neo_todos t ON t.id = p.todo_id
+             ${active ? "AND t.state IN ('todo', 'doing', 'blocked')" : ''}
+           ${filter}`
+      )
+      .all(...args) as { askId: string; todoId: string; prs: string }[];
+  }
+
+  mergeCardReceipts(url: string, head: string) {
+    return this.trackingReceipts(
+      `JOIN neo_matters a ON a.id = t.matter_id AND a.status = 'open'
+       JOIN pack_coding_stage_heads h ON h.url = ?1 AND h.head = ?2
+       WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
+         WHERE lower(json_extract(pr.value, '$.url')) = ?1
+           AND json_extract(pr.value, '$.head') = ?2
+           AND json_extract(pr.value, '$.state') = 'OPEN')
+       ORDER BY t.id`,
+      [url, head]
+    ).map(({ askId, todoId }) => ({ askId, todoId }));
+  }
+
+  hasMergeSignoffCard(url: string, head: string) {
+    const card = new NeoAskTodoRepository(this.db).getQuestion(codingMergeSignoffId(url, head));
+    return !!card && codingMergeSignoffWaiting(card);
+  }
+
+  hasMergeCardTracking(url: string) {
+    const receipts = this.trackingReceipts(
+      `WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
+         WHERE lower(json_extract(pr.value, '$.url')) = ?1)
+       LIMIT 1`,
+      [url]
+    );
+    if (receipts.length) return true;
+    return new NeoAskTodoRepository(this.db)
+      .listCheckable()
+      .some((todo) => todo.check?.pack === 'coding' && codingNamedPrKeys(todo).includes(url));
+  }
+
   holder(url: string, ref: WorkRef): string | undefined {
     const key = codingPrKey(url);
-    const rows = this.db
-      .prepare(
-        `SELECT p.todo_id AS todoId, p.prs_json AS prs FROM pack_coding_todo_prs p
-           JOIN neo_todos t ON t.id = p.todo_id AND t.state IN ('todo', 'doing', 'blocked')
-           JOIN neo_todo_sessions s ON s.todo_id = p.todo_id
-          WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
-            AND json_extract(s.ref, '$.daemon') IS ?`
-      )
-      .all(ref.adapter, ref.id, ref.daemon ?? null) as { todoId: string; prs: string }[];
+    const rows = this.trackingReceipts(
+      `JOIN neo_todo_sessions s ON s.todo_id = p.todo_id
+       WHERE json_extract(s.ref, '$.adapter') = ? AND json_extract(s.ref, '$.id') = ?
+         AND json_extract(s.ref, '$.daemon') IS ?`,
+      [ref.adapter, ref.id, ref.daemon ?? null]
+    );
     const holders = rows.filter((row) =>
       (JSON.parse(row.prs) as NeoWorkPr[]).some((pr) => codingPrKey(pr.url) === key)
     );
@@ -224,6 +276,84 @@ export class CodingTodoPrRepository {
     );
   }
 
+  openPr(todoId: string): string | null {
+    const todo = new NeoAskTodoRepository(this.db).getTodo(todoId);
+    if (todo?.check?.pack !== 'coding' || todo.check.kind !== 'pr_merged') return null;
+    const { required, replacements } = codingCheckPrs(todo, this.prs(todoId));
+    const { live } = selectCheckedPrs(required, replacements);
+    const keys = new Set(live.map((pr) => codingPrKey(pr.url)));
+    return this.openLedger([todoId]).find((pr) => keys.has(codingPrKey(pr.url)))?.url ?? null;
+  }
+
+  planUrls(todo: NeoTodo): string[] {
+    const { required, replacements } = codingCheckPrs(todo, this.prs(todo.id));
+    const { live } = selectCheckedPrs(required, replacements);
+    const named = codingNamedPrKeys(todo);
+    const urls = named.map((url) =>
+      required.some((pr) => codingPrKey(pr.url) === url) ? null : url
+    );
+    return [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)];
+  }
+
+  planConsentNeeded(todo: NeoTodo): boolean {
+    if (!todo.plan || todo.check?.pack !== 'coding' || todo.check.kind !== 'pr_merged')
+      return false;
+    const urls = this.planUrls(todo);
+    if (urls.length !== 1) return false;
+    const [url] = urls;
+    const key = codingPrKey(url);
+    const ledger = new CodingPrLedgerRepository(this.db);
+    const merged = this.prs(todo.id).find(
+      (pr) => codingPrKey(pr.url) === key && pr.state === 'MERGED'
+    );
+    const mergedAt = merged?.mergedAt ?? ledger.mergedAt(url);
+    if (mergedAt === null) return true;
+    const rollout = migrationAppliedAt(this.db, NEO_PLAN_SIGNOFF_ROLLOUT);
+    return rollout === null || mergedAt >= rollout;
+  }
+
+  plansForPr(url: string): NeoTodo[] {
+    const store = new NeoAskTodoRepository(this.db);
+    const recorded = this.trackingReceipts(
+      `WHERE EXISTS (SELECT 1 FROM json_each(p.prs_json) pr
+        WHERE lower(json_extract(pr.value, '$.url')) = ?)`,
+      [url],
+      false
+    );
+    const todos = new Map(
+      store.getTodos(recorded.map(({ todoId }) => todoId)).map((todo) => [todo.id, todo])
+    );
+    for (const todo of store.listTodosForMatters(store.listOpenMatters().map(({ id }) => id)))
+      todos.set(todo.id, todo);
+    return [...todos.values()].filter(
+      (todo) => this.planConsentNeeded(todo) && codingPrKey(this.planUrls(todo)[0]) === url
+    );
+  }
+
+  planPrMerged(url: string, todoId?: string | null): boolean {
+    return (
+      !!new CodingPrLedgerRepository(this.db).mergedHead(url) ||
+      (!!todoId &&
+        this.prs(todoId).some((pr) => codingPrKey(pr.url) === url && pr.state === 'MERGED'))
+    );
+  }
+
+  planRevision(todo: NeoTodo): string | null {
+    if (todo.check?.kind !== 'pr_merged') return '';
+    const urls = this.planUrls(todo).toSorted();
+    const ledger = new CodingPrLedgerRepository(this.db);
+    const heads = urls.map((url) => ledger.mergedHead(url) ?? this.stageFacts.readHead(url)?.head);
+    return !heads.length || heads.some((head) => !head)
+      ? null
+      : heads.length === 1
+        ? heads[0]!
+        : JSON.stringify(heads);
+  }
+
+  readOpenPr(todoId: string): Promise<string | null> {
+    return gatewayFor(this.db).call(codingTodoPrReads, 'openPr', todoId);
+  }
+
   readOpenLedger(todoIds: readonly string[]) {
     return gatewayFor(this.db).call(codingTodoPrReads, 'openLedger', todoIds);
   }
@@ -245,13 +375,7 @@ const createdAt = (pr: NeoWorkPr) => pr.createdAt ?? 0;
 
 export const CODING_PR_REPLACEMENT_GRACE_MS = 15 * 60_000;
 
-export function codingTodoCheck(
-  kind: string,
-  prs: readonly NeoWorkPr[],
-  now = Date.now(),
-  replacements: readonly NeoWorkPr[] = []
-): NeoTodoCheckResult | null {
-  if (kind !== 'pr_merged') return null;
+function selectCheckedPrs(prs: readonly NeoWorkPr[], replacements: readonly NeoWorkPr[]) {
   const live = prs.filter((pr) => pr.state !== 'CLOSED');
   const spare = [...live, ...replacements.filter((pr) => pr.state !== 'CLOSED')].sort(
     (a, b) => createdAt(a) - createdAt(b)
@@ -266,6 +390,17 @@ export function codingTodoCheck(
       if (!live.includes(replacement)) live.push(replacement);
       return false;
     });
+  return { live, unreplaced };
+}
+
+export function codingTodoCheck(
+  kind: string,
+  prs: readonly NeoWorkPr[],
+  now = Date.now(),
+  replacements: readonly NeoWorkPr[] = []
+): NeoTodoCheckResult | null {
+  if (kind !== 'pr_merged') return null;
+  const { live, unreplaced } = selectCheckedPrs(prs, replacements);
   const expired = unreplaced.filter(
     (pr) => now - (pr.closedAt ?? 0) >= CODING_PR_REPLACEMENT_GRACE_MS
   );
@@ -365,8 +500,8 @@ export function codingTodoRepository(
   claimed: readonly string[] = [],
   facts?: CodingTodoPlace
 ): string | null {
-  if (facts && 'todo' in facts)
-    return facts.start ? facts.todo || facts.ask || null : (facts.todo ?? facts.ask ?? null);
+  if (facts && 'todo' in facts && !facts.start) return facts.todo ?? facts.ask ?? null;
+  if (facts?.start && (facts.todo || facts.ask)) return facts.todo || facts.ask || null;
   const issue = todo.check?.kind === 'issue_closed' && codingIssueRef(todo.check);
   if (issue) return neoGitRepo(`github.com/${issue.owner}/${issue.repo}`);
   const urls =
@@ -379,6 +514,7 @@ export function codingTodoRepository(
     .map((url) => (typeof url === 'string' ? parsePrUrl(url) : null))
     .find(Boolean);
   if (pr) return neoGitRepo(`${pr.host}/${pr.owner}/${pr.repo}`);
+  if (facts?.start) return null;
   const named = todo.named?.repository;
   const place = todo.target?.verb === 'start' ? todo.target.place : null;
   const repositories = [...new Set(facts?.peers)];
@@ -433,7 +569,7 @@ export function codingTodoDoneWhen(check: NeoTodoCheck): string | null {
 }
 
 export function codingTodoCheckRefusal(
-  draft: Pick<NeoTodo, 'check' | 'instruction'>
+  draft: Parameters<NonNullable<NeoTodoPack['refuse']>>[0]
 ): string | null {
   if (draft.check?.kind === 'pr_approved')
     return codingApprovalUrl(draft.check.params.url)
@@ -457,7 +593,10 @@ export function codingTodoCheckRefusal(
     (!Array.isArray(urls) || urls.some((url) => typeof url !== 'string' || !codingPrKey(url)))
   )
     return 'pr_merged_invalid_urls: every URL must name a pull request.';
-  return !draft.instruction && !codingCheckRefs(draft.check).length
+  return !draft.instruction?.trim() &&
+    !draft.boundWorker &&
+    draft.target?.verb !== 'bind' &&
+    !codingCheckRefs(draft.check).length
     ? 'pr_merged_needs_urls: a todo with no instruction opens no pull request; name each one in params.urls.'
     : null;
 }
@@ -471,9 +610,20 @@ type CodingTodoFacts = {
 };
 
 export function createCodingTodoPolicy(
-  repo: Pick<CodingTodoPrRepository, 'urls' | 'place'>
+  repo: Pick<CodingTodoPrRepository, 'urls' | 'place'> &
+    Partial<Pick<CodingTodoPrRepository, 'planRevision' | 'planConsentNeeded'>>
 ): Required<
-  Pick<NeoTodoPack, 'writerAdd' | 'doneWhen' | 'addUrls' | 'refuse' | 'record' | 'repository'>
+  Pick<
+    NeoTodoPack,
+    | 'writerAdd'
+    | 'doneWhen'
+    | 'addUrls'
+    | 'refuse'
+    | 'record'
+    | 'repository'
+    | 'planRevision'
+    | 'planConsentNeeded'
+  >
 > {
   const places = new WeakMap<NeoTodoPolicyScope, CodingTodoPlace>();
   const readPlace = (scope: NeoTodoPolicyScope) => {
@@ -490,8 +640,32 @@ export function createCodingTodoPolicy(
       scope && 'todo' in scope ? [] : todo.id ? repo.urls(todo.id) : [],
       scope && readPlace(scope)
     );
+  const duplicateClaim = (
+    draft: Parameters<NonNullable<NeoTodoPack['refuse']>>[0],
+    peers: readonly NeoTodoCheckPeer[] | undefined,
+    merge: boolean
+  ) => {
+    if (draft.check?.kind !== 'pr_merged' || !peers?.length) return null;
+    const urls = Array.isArray(draft.check.params.urls) ? draft.check.params.urls : [];
+    const keys = new Set(urls.flatMap((url) => codingPrKey(url) ?? []));
+    if (!keys.size) return null;
+    for (const peer of peers) {
+      if (peer.id === draft.id || ['done', 'removed'].includes(peer.state)) continue;
+      const coding = peer.check?.pack === 'coding';
+      if ((coding && peer.check?.kind === 'pr_merged') !== merge) continue;
+      const named = coding && Array.isArray(peer.check?.params.urls) ? peer.check.params.urls : [];
+      const duplicate = [...named, ...repo.urls(peer.id)].find(
+        (url) => typeof url === 'string' && keys.has(codingPrKey(url) ?? '')
+      );
+      if (duplicate)
+        return `pr_already_tracked: ${duplicate} is already tracked by todo ${peer.id} "${peer.title}".`;
+    }
+    return null;
+  };
   return {
     writerAdd: true,
+    planConsentNeeded: (todo) => repo.planConsentNeeded?.(todo) ?? false,
+    planRevision: (todo) => (repo.planRevision ? repo.planRevision(todo) : null),
     repository,
     doneWhen: codingTodoDoneWhen,
     addUrls: (todo, urls) =>
@@ -511,7 +685,7 @@ export function createCodingTodoPolicy(
             },
           }
         : null,
-    refuse: (draft, _peers, scope) => {
+    refuse: (draft, peers, scope) => {
       if (scope) {
         const candidate = { ...draft, named: draft.named ?? null };
         const place = readPlace(scope);
@@ -546,33 +720,40 @@ export function createCodingTodoPolicy(
           : null;
       }
       const refused = codingTodoCheckRefusal(draft);
-      return refused?.startsWith('pr_merged_needs_urls:') ? null : refused;
+      if (refused) return !peers && refused.startsWith('pr_merged_needs_urls:') ? null : refused;
+      const duplicate = duplicateClaim(draft, peers, true);
+      return duplicate
+        ? `${duplicate} Continue that todo. For reviews, use core.evidence pointing at the review comment.`
+        : null;
     },
-    record: (draft, peers = []) => {
+    record: (draft, peers) => {
       const refused = codingTodoCheckRefusal(draft);
-      if (refused || draft.check?.kind !== 'pr_merged') return refused;
-      const urls = Array.isArray(draft.check.params.urls) ? draft.check.params.urls : [];
-      const keys = new Set(urls.flatMap((url) => codingPrKey(url) ?? []));
-      for (const peer of peers) {
-        if (peer.id === draft.id || ['done', 'removed'].includes(peer.state)) continue;
-        const named =
-          peer.check?.pack === 'coding' && Array.isArray(peer.check.params.urls)
-            ? peer.check.params.urls
-            : [];
-        const duplicate = [...named, ...repo.urls(peer.id)].find(
-          (url) => typeof url === 'string' && keys.has(codingPrKey(url) ?? '')
-        );
-        if (duplicate) {
-          const next =
-            peer.check?.kind === 'pr_merged'
-              ? 'Use neo.todo.edit addUrls on that todo.'
-              : 'Continue that todo instead.';
-          return `pr_already_tracked: ${duplicate} is already tracked by todo ${peer.id} "${peer.title}". ${next}`;
-        }
-      }
-      return null;
+      if (!peers && refused) return refused;
+      const duplicate = duplicateClaim(draft, peers, false);
+      return duplicate ? `${duplicate} Continue that todo instead.` : null;
     },
   };
+}
+
+const CODING_WAIT_KINDS = ['pr_merged', 'checks_passing'];
+
+function codingWaitUrls(condition: NeoTodoCheck): string[] | null {
+  const { urls } = condition.params;
+  return CODING_WAIT_KINDS.includes(condition.kind) &&
+    Object.keys(condition.params).length === 1 &&
+    Array.isArray(urls) &&
+    urls.length > 0 &&
+    urls.every((url): url is string => typeof url === 'string' && !!codingPrKey(url))
+    ? urls
+    : null;
+}
+
+function codingCheckPrs(todo: NeoTodo, prs: readonly NeoWorkPr[]) {
+  const named = new Set(codingNamedPrKeys(todo));
+  const isNamed = (pr: NeoWorkPr) => named.has(codingPrKey(pr.url) ?? '');
+  return named.size
+    ? { required: prs.filter(isNamed), replacements: prs.filter((pr) => !isNamed(pr)) }
+    : { required: prs, replacements: [] };
 }
 
 export function createCodingTodoPack(
@@ -580,7 +761,7 @@ export function createCodingTodoPack(
   readPrs: NeoWorkPrReader,
   ledger?: CodingLedgerState,
   readRefs?: NeoRefStateReader,
-  readApproval?: (url: string) => Promise<NeoTodoCheckResult>,
+  readApproval?: (url: string, persist: boolean) => Promise<NeoTodoCheckResult>,
   readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>
 ): NeoTodoPack & NeoTodoFactJudge<CodingTodoFacts | null> {
   const readFacts = async (todo: NeoTodo, persist = true): Promise<CodingTodoFacts | null> => {
@@ -589,7 +770,7 @@ export function createCodingTodoPack(
       return {
         prs: [],
         observedAt: Date.now(),
-        external: await readApproval?.(String(todo.check.params.url)),
+        external: await readApproval?.(String(todo.check.params.url), persist),
       };
     if (todo.check?.kind === 'deployed')
       return {
@@ -609,13 +790,7 @@ export function createCodingTodoPack(
     return { prs: facts.prs, observedAt: facts.observedAt, issue };
   };
   const checked = (todo: NeoTodo, facts: CodingTodoFacts) => {
-    const named = new Set(codingNamedPrKeys(todo));
-    const required = named.size
-      ? facts.prs.filter((pr) => named.has(codingPrKey(pr.url) ?? ''))
-      : facts.prs;
-    const replacements = named.size
-      ? facts.prs.filter((pr) => !named.has(codingPrKey(pr.url) ?? ''))
-      : [];
+    const { required, replacements } = codingCheckPrs(todo, facts.prs);
     return todo.check?.kind === 'pr_approved' || todo.check?.kind === 'deployed'
       ? (facts.external ?? { done: false, evidence: null })
       : todo.check?.kind === 'issue_closed'
@@ -626,12 +801,49 @@ export function createCodingTodoPack(
   };
   return {
     readFacts,
+    wait: {
+      fromWorkerReport: (reason) => {
+        const urls = [...new Set(readTurnUrls([reason]).flatMap((url) => codingPrKey(url) ?? []))];
+        return urls.length ? { pack: 'coding', kind: 'pr_merged', params: { urls } } : null;
+      },
+      accepts: (condition) => codingWaitUrls(condition) !== null,
+      read: async (condition) => {
+        const urls = codingWaitUrls(condition);
+        if (!urls) return null;
+        const rows = await readPrs(urls);
+        const named = urls.map((url) => {
+          const key = codingPrKey(url);
+          return rows?.find((row) => codingPrKey(row.url) === key);
+        });
+        if (named.some((row) => !row)) return null;
+        const closed = named.find((row) => row?.state === 'CLOSED');
+        if (closed) return { url: closed.url, merged: false, reason: 'closed without merging' };
+        const met = (row: NeoWorkPr | undefined) =>
+          row?.state === 'MERGED' ||
+          (condition.kind === 'checks_passing' && row?.checks === 'passing');
+        return named.every(met)
+          ? {
+              url: urls.join(', '),
+              merged: true,
+              ...(condition.kind === 'checks_passing' ? { event: 'checks passed' } : {}),
+            }
+          : 'pending';
+      },
+    },
     judge: (todo, facts) => {
       if (!facts || facts.incomplete || todo.check?.pack !== 'coding')
         return { state: 'no_opinion' };
       const result = checked(todo, facts);
       if (result?.failed) return { state: 'failed', reason: result.failed };
-      return result?.done ? { state: 'done', evidence: result.evidence } : { state: 'no_opinion' };
+      return result?.done
+        ? {
+            state: 'done',
+            evidence: result.evidence,
+            ...(todo.plan && todo.check.kind === 'pr_merged'
+              ? { completesStandalonePlan: true as const }
+              : {}),
+          }
+        : { state: 'no_opinion' };
     },
     schema: createCodingPackTables,
     check: async (todo, context) => {
@@ -641,6 +853,7 @@ export function createCodingTodoPack(
       return checked(todo, facts);
     },
     statusLine: (todo) => codingTodoStatusLine(todo, repo.prs(todo.id), ledger),
+    openPr: (todoId) => repo.readOpenPr(todoId),
     waiting: (todos) => repo.readWaiting(todos.map((todo) => todo.id)),
     parked: (todos) => repo.readParked(todos.map((todo) => todo.id)),
     ...createCodingTodoPolicy(repo),
@@ -658,5 +871,5 @@ export const codingTodoPrReads = defineRepositoryOp(
   'coding.todoPrReads',
   'read',
   CodingTodoPrRepository,
-  ['waiting', 'parked', 'holder', 'linkedIssues', 'openLedger']
+  ['waiting', 'parked', 'holder', 'linkedIssues', 'openLedger', 'openPr']
 );

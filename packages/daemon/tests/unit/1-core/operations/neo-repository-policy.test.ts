@@ -16,7 +16,7 @@ beforeEach(() => {
   createTables(db);
   createCodingPackTables(db);
   store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Work',
     request: 'Work',
@@ -25,7 +25,7 @@ beforeEach(() => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/ask', 'ask');
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/ask', 'ask');
   store.addTodo(
     'todo',
     'ask',
@@ -53,7 +53,7 @@ test('placement admission invokes a pack even when core owns the evidence check'
     named: null,
     target: { verb: 'start', adapter: 'hyperneo' },
   };
-  const scope = { ask: store.getAsk('ask') };
+  const scope = { ask: store.getMatter('ask') };
   const packs = [
     {
       todos: {
@@ -87,7 +87,7 @@ test('placement dispatch leaves completion-only pack validation to its owner', (
     },
   ];
   expect(
-    Reflect.apply(neoTodoPlaceRefusal, undefined, [draft, packs, { ask: store.getAsk('ask') }])
+    Reflect.apply(neoTodoPlaceRefusal, undefined, [draft, packs, { ask: store.getMatter('ask') }])
   ).toBeNull();
 });
 

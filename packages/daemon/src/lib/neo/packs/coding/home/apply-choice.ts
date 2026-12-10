@@ -3,8 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { HomeSavePlan, HomeSaveResult } from '../../../home/save.ts';
-import { publicationLog } from './git-policy.ts';
-import { requireHomeSave } from '../../../home/save.ts';
+import type { HomeFailure } from '../../../home/conflicts.ts';
 
 type Git = (
   args: string[],
@@ -17,7 +16,8 @@ const refuse = (reason: string): HomeSaveResult => ({ ok: false, reason });
 export async function applyHomeChoice(
   root: string,
   input: HomeSavePlan,
-  git: Git
+  git: Git,
+  publicationRefusal: (range: string) => Promise<HomeFailure | null>
 ): Promise<HomeSaveResult> {
   const local = await git(['rev-parse', 'HEAD'], true);
   const branch = await git(['symbolic-ref', 'HEAD'], true);
@@ -96,11 +96,8 @@ export async function applyHomeChoice(
     const message = `${input.message}\n\nNeo-Conflict-Choice: question ${input.resolution!.questionId}${input.confirmation ? `\nNeo-Confirmed-By: question ${input.confirmation.questionId}` : ''}`;
     await inStage(['commit', '-m', message]);
     const commit = (await inStage(['rev-parse', 'HEAD'])).text;
-    const publication = requireHomeSave({
-      ...input,
-      content: (await inStage([...publicationLog, `${remote}..HEAD`])).text,
-    });
-    if (publication.reason) return publication.reason;
+    const refused = await publicationRefusal(`${remote}..${commit}`);
+    if (refused) return refused;
     const installed = await git(
       ['merge', '--ff-only', '--no-edit', '--no-overwrite-ignore', commit],
       true

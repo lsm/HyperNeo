@@ -145,7 +145,7 @@ describe('NeoRepository.projectCleanupFacts', () => {
     repo.saveProject({ id: 'asked', title: 'Asked', summary: '', context: '' }, 0);
     db.getDatabase()
       .prepare(
-        `INSERT INTO neo_asks (id, project_id, session_id, title, request, status, created_at, updated_at)
+        `INSERT INTO neo_matters (id, project_id, session_id, title, request, status, created_at, updated_at)
          VALUES ('ask-1', 'asked', 'neo:root', 'Fix it', 'Fix it', 'done', 1, 1)`
       )
       .run();

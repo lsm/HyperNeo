@@ -23,17 +23,13 @@ beforeEach(async () => {
   vi.stubEnv('HYPERNEO_DATA_DIR', root);
   vi.stubEnv('DB_PATH', join(root, 'daemon.db'));
   db = new Database(join(root, 'daemon.db'));
-  db.exec(`CREATE TABLE neo_asks(id TEXT, status TEXT, desktop_apps TEXT);
-    CREATE TABLE neo_todos(id TEXT, ask_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
+  db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
+    CREATE TABLE neo_todos(id TEXT, matter_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
     CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
-    INSERT INTO neo_asks VALUES('ask', 'open', '[{"bundleId":"org.example.app","name":"app"}]');`);
-  db.prepare('INSERT INTO neo_todos (id, ask_id, state, approved_at, named) VALUES(?,?,?,?,?)').run(
-    'todo',
-    'ask',
-    'doing',
-    1,
-    JSON.stringify({ desktopControl: true })
-  );
+    INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask', 'open', '[{"bundleId":"org.example.app","name":"app","seen":"all"}]');`);
+  db.prepare(
+    'INSERT INTO neo_todos (id, matter_id, state, approved_at, named) VALUES(?,?,?,?,?)'
+  ).run('todo', 'ask', 'doing', 1, JSON.stringify({ desktopControl: true }));
   db.prepare('INSERT INTO neo_todo_sessions VALUES(?,?)').run(
     'todo',
     JSON.stringify({ adapter: 'hyperneo', id: worker })
@@ -106,7 +102,11 @@ test('MCP registration publishes only the bounded list and routes refusals', asy
   try {
     await server.connect(serverSide);
     await client.connect(clientSide);
-    expect((await client.listTools()).tools).toHaveLength(12);
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(16);
+    expect(tools.map((tool) => tool.name)).toEqual(
+      expect.arrayContaining(['clipboard_clear', 'clipboard_save'])
+    );
     expect(await client.callTool({ name: 'run_script', arguments: {} })).toMatchObject({
       isError: true,
     });

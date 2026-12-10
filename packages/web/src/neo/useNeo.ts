@@ -7,7 +7,9 @@ import type {
   NeoWorkingSession,
 } from '@hyperneo/shared/types/neo-snapshot';
 import type { NeoQuestionAnswer, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { MatterEntry } from './matter-client.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
+import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type NeoTodoControl, neoTodoControlCall } from './todo-controls.ts';
@@ -89,11 +91,28 @@ export function useNeo() {
       .getHub()
       .then((hub) => {
         if (disposed) return;
-        const update = () =>
-          void refresh().catch((cause) => {
-            if (!disposed)
-              setError(cause instanceof Error ? cause.message : 'Could not refresh Neo.');
-          });
+        let reads = 0;
+        let reading = 0;
+        let stale = false;
+        const read = () => {
+          const id = ++reads;
+          reading = id;
+          stale = false;
+          void refresh()
+            .catch((cause) => {
+              if (!disposed)
+                setError(cause instanceof Error ? cause.message : 'Could not refresh Neo.');
+            })
+            .finally(() => {
+              if (reading !== id) return;
+              reading = 0;
+              if (stale && !disposed) read();
+            });
+        };
+        const update = () => {
+          if (reading) stale = true;
+          else read();
+        };
         const offChanged = hub.onEvent('neo.changed', update);
         const offNotices = hub.onEvent('neo.session.notices', update);
         const offWorking = hub.onEvent<NeoWorkingEvent>('neo.working', (event) => {
@@ -107,7 +126,7 @@ export function useNeo() {
         reconnect = hub.onConnection((state) => {
           if (state !== 'connected') return;
           setWorking(null);
-          update();
+          read();
         });
         void open();
       })
@@ -137,12 +156,28 @@ export function useNeo() {
     setError('');
     try {
       const hub = await connectionManager.getHub();
-      const result = await invokeOperation<NeoResult<{ ok: true }>>(hub, 'neo.ask.settle', {
-        askId,
+      const result = await invokeOperation<NeoResult<{ ok: true }>>(hub, 'neo.matter.settle', {
+        matterId: askId,
         status,
         outcome: status === 'done' ? 'Closed by the user.' : 'Dropped by the user.',
       });
-      if (!result.ok) throw new Error(result.reason);
+      if (!result.ok) {
+        if (!result.reason.startsWith('todos_unfinished:')) throw new Error(result.reason);
+        const read = await invokeOperation<NeoResult<{ ok: true; entry: MatterEntry }>>(
+          hub,
+          'neo.matter.read',
+          { matterId: askId }
+        ).catch(() => null);
+        const titles = read?.ok
+          ? read.entry.todos
+              .filter(({ state, reason }) => state !== 'done' && !(state === 'removed' && reason))
+              .map(({ title }) => title)
+              .join(t('list.separator'))
+          : '';
+        throw new Error(
+          titles ? t('ask.unfinishedSteps', { titles }) : t('ask.unfinishedSteps.noTitles')
+        );
+      }
       await refresh();
     } finally {
       if (alive.current) setBusyWork(null);
@@ -210,6 +245,15 @@ export function useNeo() {
     );
   }
 
+  async function discardQuestion(questionId: string) {
+    await questionCall(
+      questionId,
+      'neo.question.discard',
+      { questionId, reason: 'Discard requested from the card' },
+      t('todo.controlFailed')
+    );
+  }
+
   async function questionCall(
     questionId: string,
     operation: OperationName,
@@ -236,7 +280,9 @@ export function useNeo() {
     asks,
     publications,
     snapshot?.sessionNoticeGroups,
-    snapshot?.wakes
+    snapshot?.wakes,
+    snapshot?.todoAsks,
+    snapshot?.answeredCards
   );
   return {
     publicConversation,
@@ -263,6 +309,7 @@ export function useNeo() {
     muteSession,
     answerQuestion,
     holdQuestion,
+    discardQuestion,
     send: intake.send,
     pendingAsks: pendingAsks.filter((ask) => ask.sessionId === sessionId),
     retrySend: intake.retry,

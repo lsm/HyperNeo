@@ -3,17 +3,12 @@ import type {
   AgentModelPoolEntry,
   SpaceLongHorizonAgent,
   SpaceLongHorizonAgentTemplate,
-  ThinkingLevel,
+  Thinking,
   WorkflowChannel,
   WorkflowHook,
   WorkflowNodeAgent,
 } from '@hyperneo/shared';
-import {
-  THINKING_LEVELS,
-  THINKING_LEVEL_LABELS,
-  generateUUID,
-  normalizeThinkingLevel,
-} from '@hyperneo/shared';
+import { THINKING_OPTIONS, generateUUID, readThinkingLevel } from '@hyperneo/shared';
 import { useComputed } from '@preact/signals';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { skillsStore } from '../../../lib/skills-store';
@@ -36,14 +31,14 @@ function isLongHorizonTemplate(template: SpaceLongHorizonAgentTemplate): boolean
   return template.labels?.includes('long-horizon') ?? false;
 }
 
-const THINKING_LEVEL_OPTIONS: Array<{ value: '' | ThinkingLevel; label: string }> = [
+const THINKING_LEVEL_OPTIONS: Array<{ value: '' | Thinking; label: string }> = [
   { value: '', label: 'Inherit' },
-  ...THINKING_LEVELS.map((value) => ({ value, label: THINKING_LEVEL_LABELS[value] })),
+  ...THINKING_OPTIONS,
 ];
 
-function safeNodeThinkingLevel(level: string | undefined): ThinkingLevel | undefined {
+function safeNodeThinkingLevel(level: string | null | undefined): Thinking | undefined {
   if (!level) return undefined;
-  return normalizeThinkingLevel(level);
+  return readThinkingLevel(level);
 }
 
 function normalizeNodeDraftThinkingLevel(draft: NodeDraft): NodeDraft {
@@ -58,7 +53,7 @@ function normalizeNodeDraftThinkingLevel(draft: NodeDraft): NodeDraft {
   let normalizedAgents: WorkflowNodeAgent[] | undefined = draft.agents;
   if (draft.agents) {
     normalizedAgents = draft.agents.map((agent) => {
-      const agentThinking: string | undefined = agent.thinkingLevel;
+      const agentThinking: string | null | undefined = agent.thinkingLevel;
       if (agentThinking === 'auto') {
         changed = true;
         return { ...agent, thinkingLevel: 'off' };
@@ -71,7 +66,7 @@ function normalizeNodeDraftThinkingLevel(draft: NodeDraft): NodeDraft {
 
   return {
     ...draft,
-    thinkingLevel: stepThinkingLevel as ThinkingLevel,
+    thinkingLevel: stepThinkingLevel as Thinking,
     agents: normalizedAgents,
   };
 }
@@ -297,7 +292,7 @@ function AgentsSection({
         model: survivor?.model,
         provider: survivor?.provider,
         modelPool: survivor?.modelPool,
-        thinkingLevel: survivor?.thinkingLevel,
+        thinkingLevel: survivor?.thinkingLevel ?? undefined,
         customPrompt: survivor?.customPrompt,
         replaceAgentPrompt: survivor?.replaceAgentPrompt,
         disabledSkillIds: survivor?.disabledSkillIds,
@@ -334,7 +329,7 @@ function AgentsSection({
     );
   }
 
-  function updateAgentThinkingLevel(role: string, thinkingLevel: '' | ThinkingLevel) {
+  function updateAgentThinkingLevel(role: string, thinkingLevel: '' | Thinking) {
     updateAgents(
       nodeAgents.map((a) =>
         a.name === role ? { ...a, thinkingLevel: thinkingLevel || undefined } : a
@@ -375,7 +370,7 @@ function AgentsSection({
   );
 
   const updateSingleThinkingLevel = useCallback(
-    (thinkingLevel: '' | ThinkingLevel) => {
+    (thinkingLevel: '' | Thinking) => {
       if (singleSlot) {
         updateAgentThinkingLevel(singleSlot.name, thinkingLevel);
         return;
@@ -514,7 +509,7 @@ function AgentsSection({
             value={selectedSingleThinkingLevel ?? ''}
             onChange={(e) =>
               updateSingleThinkingLevel(
-                (e.currentTarget as HTMLSelectElement).value as '' | ThinkingLevel
+                (e.currentTarget as HTMLSelectElement).value as '' | Thinking
               )
             }
             class="w-full text-xs bg-surface-raised border border-line-strong rounded px-2 py-1.5 text-fg-soft focus:outline-none focus:border-accent"
@@ -702,7 +697,7 @@ function AgentsSection({
                   onChange={(e) =>
                     updateAgentThinkingLevel(
                       sa.name,
-                      (e.currentTarget as HTMLSelectElement).value as '' | ThinkingLevel
+                      (e.currentTarget as HTMLSelectElement).value as '' | Thinking
                     )
                   }
                   class="w-full text-xs bg-surface border border-line rounded px-2 py-1 text-fg-soft focus:outline-none focus:border-accent"
@@ -1196,8 +1191,7 @@ export function NodeConfigPanel({
                 updateSlot({
                   ...slot,
                   thinkingLevel:
-                    ((e.currentTarget as HTMLSelectElement).value as '' | ThinkingLevel) ||
-                    undefined,
+                    ((e.currentTarget as HTMLSelectElement).value as '' | Thinking) || undefined,
                 })
               }
               class="w-full text-xs bg-surface-raised border border-line-strong rounded px-2 py-1.5 text-fg-soft focus:outline-none focus:border-accent"

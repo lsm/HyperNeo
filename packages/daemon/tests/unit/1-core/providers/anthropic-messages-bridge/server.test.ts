@@ -288,6 +288,35 @@ describe.skipIf(!isBun)('anthropic-messages-bridge: session thinking enforcement
     expect(upstreamThinking).toEqual({ type: 'enabled', budget_tokens: 31999 });
   });
 
+  it('keeps adaptive thinking and the named effort for a model that takes named efforts', async () => {
+    let upstreamBody: unknown;
+    server = await createAnthropicMessagesBridgeServer({
+      baseUrl: 'http://127.0.0.1:1',
+      namedEffort: true,
+      fetchImpl: Object.assign(
+        async (...[, init]: Parameters<typeof fetch>) => {
+          upstreamBody = JSON.parse(new TextDecoder().decode(init?.body as ArrayBuffer));
+          return Response.json({ content: [{ type: 'text', text: 'hi' }] });
+        },
+        { preconnect: () => undefined }
+      ),
+    });
+    server.setSessionThinkingConfig?.('sess-named', { type: 'enabled', budget_tokens: 8000 });
+    const body = {
+      model: 'bonsai',
+      max_tokens: 32000,
+      messages: [{ role: 'user', content: 'hi' }],
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'low' },
+    };
+
+    const res = await postWithSession(server.port, 'sess-named', body);
+
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(upstreamBody).toEqual(body);
+  });
+
   it('strips enabled thinking when the model does not support it', async () => {
     let upstreamThinking: unknown = 'not-captured';
     server = await makeServer(async (_url, init) => {
@@ -342,6 +371,47 @@ describe.skipIf(!isBun)('anthropic-messages-bridge: session thinking enforcement
     await res.text();
     expect(upstreamHadThinking).toBe(false);
   });
+
+  it.each([undefined, { type: 'json_schema', schema: { type: 'object' } }])(
+    'removes effort overrides for llama.cpp sessions with thinking off and format %j',
+    async (format) => {
+      let upstreamBody: unknown;
+      server = await createAnthropicMessagesBridgeServer({
+        baseUrl: 'http://127.0.0.1:1',
+        disableThinkingWithChatTemplate: true,
+        fetchImpl: Object.assign(
+          async (...[, init]: Parameters<typeof fetch>) => {
+            upstreamBody = JSON.parse(new TextDecoder().decode(init?.body as ArrayBuffer));
+            return Response.json({ content: [{ type: 'text', text: 'hi' }] });
+          },
+          { preconnect: () => undefined }
+        ),
+      });
+      server.setSessionThinkingConfig?.('sess-off', { type: 'disabled' });
+
+      const request = {
+        model: 'local-model',
+        max_tokens: 16,
+        messages: [{ role: 'user', content: 'hi' }],
+      };
+      const res = await postWithSession(server.port, 'sess-off', {
+        ...request,
+        thinking: { type: 'adaptive' },
+        chat_template_kwargs: { custom_option: 'preserve' },
+        output_config: { effort: 'high', format },
+        reasoning_effort: 'high',
+      });
+
+      expect(res.status).toBe(200);
+      await res.text();
+      expect(upstreamBody).toEqual({
+        ...request,
+        thinking: { type: 'disabled' },
+        chat_template_kwargs: { custom_option: 'preserve', enable_thinking: false },
+        ...(format ? { output_config: { format } } : {}),
+      });
+    }
+  );
 
   it('leaves unknown sessions untouched (no rewrite without an explicit config)', async () => {
     let upstreamThinking: unknown = 'not-captured';

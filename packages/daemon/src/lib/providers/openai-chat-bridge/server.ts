@@ -1,5 +1,7 @@
+import { collapseDesktopObservations } from '../desktop-observation-collapse.ts';
 import { sendJsonError, sendRetryableUpstreamError } from '../shared/json-error-response.js';
 import type { ThinkingOffEffort } from '@hyperneo/shared';
+import { fitThinking, supportedThinking, thinkingForBudget } from '@hyperneo/shared/thinking';
 import {
   type AnthropicContentBlockImage,
   type AnthropicContentBlockText,
@@ -59,6 +61,7 @@ export type OpenAIChatBridgeConfig = {
   sessionTokenPrefix?: string;
   sessionHeaders?: (sessionId: string) => Record<string, string>;
   fetchImpl?: typeof fetch;
+  collapseDesktopObservations?: () => boolean;
   toolUseSupported?: boolean;
   visionSupported?: boolean;
   thinkingSupported?: boolean;
@@ -322,14 +325,10 @@ function thinkingToReasoningEffort(
 ): OpenAIChatRequest['reasoning_effort'] {
   if (!thinking || thinking.type === 'disabled') return thinkingOffEffort;
   if (thinking.type === 'adaptive') return 'medium';
-  if (thinking.type === 'enabled') {
-    const budget = thinking.budget_tokens;
-    if (!Number.isFinite(budget) || budget <= 0) return undefined;
-    if (budget <= 8000) return 'low';
-    if (budget <= 16000) return 'medium';
-    return 'high';
-  }
-  return undefined;
+  const level = thinking.type === 'enabled' && thinkingForBudget(thinking.budget_tokens);
+  return level
+    ? fitThinking(level, supportedThinking({ bridge: 'openai-chat' }), 'down')
+    : undefined;
 }
 
 export function buildChatCompletionsUrl(input: string): string {
@@ -720,7 +719,10 @@ export async function createOpenAIChatBridgeServer(
 
       if (url.pathname === '/v1/messages/count_tokens' && req.method === 'POST') {
         try {
-          const body = (await req.json()) as AnthropicRequest;
+          const request = (await req.json()) as AnthropicRequest;
+          const body = config.collapseDesktopObservations?.()
+            ? collapseDesktopObservations(request)
+            : request;
           return new Response(
             JSON.stringify({ input_tokens: estimateAnthropicInputTokens(body) }),
             { headers: { 'Content-Type': 'application/json' } }
@@ -748,6 +750,8 @@ export async function createOpenAIChatBridgeServer(
           'Missing required fields: model and messages'
         );
       }
+
+      if (config.collapseDesktopObservations?.()) body = collapseDesktopObservations(body);
 
       const sessionThinkingEntry = sessionThinkingConfigs.get(sessionId);
       if (sessionThinkingEntry?.thinking && (!body.thinking || body.thinking.type === 'adaptive')) {

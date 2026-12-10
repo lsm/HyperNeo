@@ -1,9 +1,21 @@
+import { canonicalThinkingLevel, storedThinking } from '../thinking-level-write.ts';
+import { join } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
+import { getDataDir } from '../data-dir.ts';
+import { OperationMcpHttpServer } from '../operations/operation-http-server.ts';
+import { cleanupOwnedWorktree, worktreeUnverified } from '../drivers/work-placement.ts';
 import {
-  cleanupOwnedWorktree,
-  releaseRemovedWorkerFolders,
-  worktreeUnverified,
-} from '../drivers/work-placement.ts';
-import { getWorktreeBaseDir } from '../worktree-path-utils.ts';
+  EXCLUSIVE_WORKSPACE_REFUSAL,
+  ExclusiveWorkspaceError,
+  isExclusiveWorkerPath,
+} from '../drivers/exclusive-worker-workspace.ts';
+import {
+  ExclusiveWorkspaceCreationRejected,
+  type SessionCreationOptions,
+} from '../../storage/repositories/session-repository.ts';
+import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
+import { protectWorktree } from '../work-cleanup/protection.ts';
+import { lookupWorktreeBaseDir } from '../worktree-path-utils.ts';
 import { releaseWorkerSandbox } from '../drivers/worker-sandbox.ts';
 import type { SessionToolProfile } from '@hyperneo/shared/types/session-tool-choice';
 import { TITLE_GENERATION_PROMPT } from '@hyperneo/prompts';
@@ -12,7 +24,6 @@ import type {
   Provider,
   Session,
   SessionMetadata,
-  UnarchiveSessionResponse,
   WorktreeMetadata,
 } from '@hyperneo/shared';
 import { generateUUID } from '@hyperneo/shared';
@@ -25,6 +36,8 @@ import { Logger } from '../logger.ts';
 import { teardownSessionDeliveries } from '../mailbox/cancellation.ts';
 import { getProviderService } from '../provider-service.ts';
 import { resolveNewSessionModel, type NewSessionModelSettings } from './new-session-model.ts';
+import { liveDesktopModelSources, selectDesktopControlModel } from './desktop-model-chain.ts';
+import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 import {
   archiveSDKSessions,
   deleteSDKSessions,
@@ -42,6 +55,8 @@ import {
   thinkingRefusal,
 } from '../agent/session-engine.ts';
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import { copilotModelRefusal, savedOxapAdapter } from '../oxap/oxap-hub-config.ts';
+import { getAvailableModels } from '../model-service.ts';
 import { newSessionOxapRefusal, type OxapSettingsDeps } from '../oxap/oxap-settings.ts';
 import type { AgentSessionFactory, SessionCache } from './session-cache.ts';
 import {
@@ -56,6 +71,9 @@ export function buildTitleGenerationPrompt(messageText: string): string {
 
 export type ArchiveResourcesTrigger = 'ui_session_archive' | 'ui_task_archive' | 'work_archive';
 export type DeleteResourcesTrigger = 'ui_session_delete';
+export type SessionUnarchive =
+  | { success: true; unarchived: boolean; worktreeBaseBranch?: string }
+  | { success: false; reason: string; missing?: true };
 type WorktreeCleanup = NonNullable<WorkArchived['worktree']>;
 
 type SdkQueryFunction = typeof import('@anthropic-ai/claude-agent-sdk').query;
@@ -73,7 +91,7 @@ export interface SessionLifecycleConfig {
   maxTokens: number;
   temperature: number;
   disableWorktrees?: boolean;
-  readOxapProviderKey?: OxapSettingsDeps['key'];
+  oxapCredentials?: Pick<OxapSettingsDeps, 'key' | 'environment' | 'engine'>;
   titleGenerationQueryForTesting?: SdkQueryFunction;
   titleGenerationProviderServiceForTesting?: TitleGenerationProviderService;
 }
@@ -87,6 +105,7 @@ export interface CreateSessionParams {
   harness?: Session['config']['harness'];
   worktreeBaseBranch?: string;
   worktreeMode?: 'worktree' | 'direct';
+  exclusiveWorkspace?: true;
   detectGit?: false;
   title?: string;
   sessionId?: string;
@@ -100,9 +119,11 @@ export interface CreateSessionParams {
   currentTaskId?: string;
   promptProvenance?: SessionMetadata['promptProvenance'];
   toolProfile?: SessionToolProfile;
+  workerTemplate?: string;
 }
 
 export class SessionLifecycle {
+  private readonly operationMcp = new OperationMcpHttpServer();
   private readonly resourceOperations = new Map<string, Promise<unknown>>();
   private logger: Logger;
 
@@ -125,6 +146,8 @@ export class SessionLifecycle {
 
     const providedWorkspacePath = params.workspacePath?.trim();
     const baseWorkspacePath = providedWorkspacePath ? providedWorkspacePath : undefined;
+    if (baseWorkspacePath && isExclusiveWorkerPath(baseWorkspacePath))
+      throw new ExclusiveWorkspaceError(EXCLUSIVE_WORKSPACE_REFUSAL);
 
     const requestedWorktreeMode = params.worktreeMode as unknown;
     if (
@@ -138,6 +161,7 @@ export class SessionLifecycle {
     }
     const validWorktreeMode = requestedWorktreeMode as 'worktree' | 'direct' | undefined;
 
+    if (params.config) params = { ...params, config: canonicalThinkingLevel(params.config) };
     const carriedConfig = admitCreateSessionConfig(params.config);
 
     let gitSupport: Awaited<ReturnType<typeof this.worktreeManager.detectGitSupport>> | undefined;
@@ -166,12 +190,30 @@ export class SessionLifecycle {
 
     const globalSettings = this.db.getGlobalSettings();
 
-    const { id: modelId, provider: resolvedProvider } = await this.getValidatedModelId(
-      params.config?.model || undefined,
-      params.config?.provider,
-      globalSettings
-    );
-    const provider = (params.config?.provider ?? resolvedProvider) as Provider;
+    const desktopModels = globalSettings.desktopControlModels ?? [];
+    const desktopRequest = params.config?.model
+      ? { model: params.config.model, provider: params.config.provider }
+      : undefined;
+    const desktop =
+      params.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY &&
+      (desktopRequest || desktopModels.length)
+        ? await selectDesktopControlModel(
+            desktopModels,
+            globalSettings.customEndpoints,
+            liveDesktopModelSources((id) => this.db.providers.getProviderByProviderId(id)),
+            desktopRequest
+          )
+        : null;
+    const { id: modelId, provider: resolvedProvider } = desktop
+      ? { id: desktop.selected.model, provider: desktop.selected.provider }
+      : await this.getValidatedModelId(
+          params.config?.model || undefined,
+          params.config?.provider,
+          globalSettings
+        );
+    const provider = (
+      desktop ? resolvedProvider : (params.config?.provider ?? resolvedProvider)
+    ) as Provider;
     const sandbox = params.config?.sandbox
       ? { ...globalSettings.sandbox, ...params.config.sandbox }
       : globalSettings.sandbox;
@@ -179,6 +221,10 @@ export class SessionLifecycle {
     const harness = selectSessionEngine(
       params.harness ?? engineForProvider(provider, providerRecord)
     );
+    if (params.exclusiveWorkspace && (!shouldCreateWorktree || !isGitRepo || harness !== 'sdk'))
+      throw new ExclusiveWorkspaceError(
+        'Exclusive work needs a new linked worktree and the Claude SDK.'
+      );
     if (isOxapHarness(harness)) {
       const refusal =
         codexSessionRefusal(
@@ -189,15 +235,33 @@ export class SessionLifecycle {
           false,
           false
         ) ??
-        thinkingRefusal(harness, params.config?.thinkingLevel) ??
+        thinkingRefusal(harness, params.config?.thinkingLevel, modelId) ??
+        (harness === 'oxap-copilot'
+          ? copilotModelRefusal(
+              modelId,
+              (name) => this.config.oxapCredentials?.engine.servesAdapter(name) ?? true,
+              getAvailableModels('global')
+                .filter((model) => model.provider === 'anthropic-copilot')
+                .map((model) => model.id)
+            )
+          : undefined) ??
         (await newSessionOxapRefusal(
           harness,
           provider,
           providerRecord(),
           globalSettings.oxapHub,
-          this.config.readOxapProviderKey
+          this.config.oxapCredentials
         ));
       if (refusal) throw new OxapSessionAdmissionError(refusal);
+    } else if (provider === 'deepseek') {
+      const record = providerRecord();
+      if (
+        record &&
+        savedOxapAdapter(record)?.modelProvider &&
+        !(await getProviderService().isProviderAvailable(provider))
+      ) {
+        throw new OxapSessionAdmissionError('Claude Code needs DEEPSEEK_API_KEY for DeepSeek');
+      }
     }
 
     const providedTitle = params.title?.trim();
@@ -205,9 +269,10 @@ export class SessionLifecycle {
 
     let worktreeMetadata: WorktreeMetadata | undefined;
     let sessionWorkspacePath: string | null = baseWorkspacePath ?? null;
-    const initialBranchName = shouldSkipAutoTitle
-      ? generateBranchName(providedTitle!, sessionId)
-      : `session/${sessionId}`;
+    const initialBranchName =
+      shouldSkipAutoTitle && !params.exclusiveWorkspace
+        ? generateBranchName(providedTitle!, sessionId)
+        : `session/${sessionId}`;
 
     if (shouldCreateWorktree) {
       try {
@@ -215,7 +280,8 @@ export class SessionLifecycle {
           sessionId,
           baseWorkspacePath,
           initialBranchName,
-          params.worktreeBaseBranch || 'HEAD'
+          params.worktreeBaseBranch || 'HEAD',
+          params.exclusiveWorkspace
         );
 
         if (result) {
@@ -261,7 +327,13 @@ export class SessionLifecycle {
         maxTokens: params.config?.maxTokens || this.config.maxTokens,
         temperature: params.config?.temperature || this.config.temperature,
         autoScroll: params.config?.autoScroll ?? globalSettings.autoScroll,
-        thinkingLevel: params.config?.thinkingLevel ?? globalSettings.thinkingLevel,
+        thinkingLevel:
+          (desktop && desktopRequest ? undefined : params.config?.thinkingLevel) ??
+          (desktop?.selected &&
+            canonicalThinkingLevel(desktop.selected, storedThinking).thinkingLevel) ??
+          (harness === 'oxap-codex'
+            ? undefined
+            : canonicalThinkingLevel(globalSettings, storedThinking).thinkingLevel),
         coordinatorMode: params.config?.coordinatorMode ?? globalSettings.coordinatorMode,
         provider,
         sandbox,
@@ -270,6 +342,14 @@ export class SessionLifecycle {
         ...(params.toolProfile ? { toolProfile: params.toolProfile } : {}),
       },
       metadata: {
+        ...(params.workerTemplate ? { workerTemplate: params.workerTemplate } : {}),
+        ...(desktop
+          ? {
+              desktopControlChain: desktop.chain.map((entry) =>
+                canonicalThinkingLevel(entry, storedThinking)
+              ),
+            }
+          : {}),
         ...(params.executionProjectPath
           ? { executionProjectPath: params.executionProjectPath }
           : {}),
@@ -313,15 +393,22 @@ export class SessionLifecycle {
     };
 
     try {
-      await this.db.createSession(session, {
+      const options: SessionCreationOptions = {
         enforceWorkspaceOwnership: true,
         ownershipPath: baseWorkspacePath ?? undefined,
-      });
+      };
+      if (params.exclusiveWorkspace && worktreeMetadata) {
+        const folder = realpathSync.native(worktreeMetadata.worktreePath);
+        const { dev, ino } = lstatSync(folder, { bigint: true });
+        options.exclusiveWorkspace = { folder, identity: `${dev}:${ino}` };
+      }
+      await this.db.createSession(session, options);
     } catch (error) {
+      const rejectedExclusive = error instanceof ExclusiveWorkspaceCreationRejected;
       if (
         worktreeMetadata &&
-        error instanceof Error &&
-        error.message.includes('is not registered to space')
+        (rejectedExclusive ||
+          (error instanceof Error && error.message.includes('is not registered to space')))
       ) {
         await this.discardWorktree(worktreeMetadata);
       }
@@ -340,7 +427,8 @@ export class SessionLifecycle {
     sessionId: string,
     baseWorkspacePath: string,
     branchName: string,
-    baseBranch?: string
+    baseBranch?: string,
+    exclusiveWorkspace?: true
   ): Promise<WorktreeMetadata | undefined> {
     try {
       const result = await this.worktreeManager.createWorktree({
@@ -348,6 +436,7 @@ export class SessionLifecycle {
         repoPath: baseWorkspacePath,
         branchName,
         baseBranch,
+        exclusiveWorkspace,
       });
 
       if (result) {
@@ -488,6 +577,8 @@ export class SessionLifecycle {
     if (!normalizedPath) {
       throw new Error('Workspace path cannot be empty');
     }
+    if (isExclusiveWorkerPath(normalizedPath))
+      throw new ExclusiveWorkspaceError(EXCLUSIVE_WORKSPACE_REFUSAL);
 
     const spaceId = session.context?.spaceId;
     if (spaceId && !this.db.isWorkspaceRegisteredToSpace(spaceId, normalizedPath)) {
@@ -620,16 +711,39 @@ export class SessionLifecycle {
     return outcome;
   }
 
-  private async cleanupSessionWorktree(worktree: WorktreeMetadata): Promise<WorktreeCleanup> {
-    const cleanup = (await cleanupOwnedWorktree(worktree.worktreePath, [
-      getWorktreeBaseDir(worktree.mainRepoPath),
-    ])) ?? {
-      directory: worktree.worktreePath,
-      removed: false,
-      reason: 'The worktree is outside its project root; kept.',
-    };
-    if (cleanup.removed) await this.worktreeManager.removeWorktree(worktree, true);
-    return cleanup;
+  private async cleanupSessionWorktree(
+    session: Session,
+    released = false
+  ): Promise<WorktreeCleanup | undefined> {
+    const worktree = session.worktree ?? session.metadata?.archivedWorktree;
+    const project = worktree?.mainRepoPath ?? session.metadata?.executionProjectPath;
+    const directory = worktree?.worktreePath ?? session.workspacePath;
+    if (!project || !directory) return undefined;
+    const exclusive = await this.exclusiveWorkspace(session.id);
+    if (exclusive && !released)
+      return {
+        directory,
+        removed: false,
+        reason: 'The exclusive workspace release is incomplete; kept.',
+      };
+    const receipt = await cleanupOwnedWorktree(
+      directory,
+      [lookupWorktreeBaseDir(project), join(getDataDir(), 'worktrees')],
+      {
+        protection: protectWorktree(this.db, { adapter: 'hyperneo', id: session.id }),
+        exclusive,
+      }
+    );
+    return (
+      receipt ??
+      (worktree
+        ? {
+            directory,
+            removed: false,
+            reason: 'The worktree is outside its project root; kept.',
+          }
+        : undefined)
+    );
   }
 
   private async withSessionResources<T>(sessionId: string, effect: () => Promise<T>): Promise<T> {
@@ -644,18 +758,35 @@ export class SessionLifecycle {
     }
   }
 
-  unarchive(sessionId: string): Promise<UnarchiveSessionResponse> {
-    return this.withSessionResources(sessionId, async () => {
+  operationMcpSession(id: string) {
+    const stored = this.db.getSession(id);
+    if (this.resourceOperations.has(id) || !stored || stored.status === 'archived')
+      throw new Error('Operations MCP requires an open session.');
+    return this.operationMcp;
+  }
+
+  closeOperationMcp() {
+    return this.operationMcp.close();
+  }
+
+  private exclusiveWorkspace(sessionId: string) {
+    return this.db.gateway.call(workStartedSessionReads, 'exclusiveWorkspace', sessionId);
+  }
+
+  unarchive(sessionId: string): Promise<SessionUnarchive> {
+    return this.withSessionResources(sessionId, async (): Promise<SessionUnarchive> => {
       const session = this.db.getSession(sessionId);
-      if (!session) return { success: false, reason: 'Session not found' };
-      if (session.status === 'active') return { success: true };
+      if (!session) return { success: false, reason: 'Session not found', missing: true };
+      if (session.status === 'active') return { success: true, unarchived: false };
       if (session.status !== 'archived')
         return { success: false, reason: 'Only archived sessions can be reopened' };
+      if (session.metadata.exclusiveWorkspaceReleased || (await this.exclusiveWorkspace(sessionId)))
+        return { success: false, reason: 'Start new work to use a fresh exclusive workspace.' };
       return this.restoreArchivedSession(session);
     });
   }
 
-  private async restoreArchivedSession(session: Session): Promise<UnarchiveSessionResponse> {
+  private async restoreArchivedSession(session: Session): Promise<SessionUnarchive> {
     const archived = session.metadata.archivedWorktree;
     let worktree = session.worktree ?? (archived && { ...archived, isWorktree: true });
     const sdkWorkspacePath = sessionSdkPath({ workspacePath: session.workspacePath, worktree });
@@ -699,7 +830,11 @@ export class SessionLifecycle {
         session: { ...updates, archivedAt: undefined },
       })
       .catch((error: unknown) => this.logger.warn('Could not publish session restore', error));
-    return { success: true, ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}) };
+    return {
+      success: true,
+      unarchived: true,
+      ...(worktreeBaseBranch ? { worktreeBaseBranch } : {}),
+    };
   }
 
   cleanupArchivedWorktree(sessionId: string): Promise<WorktreeCleanup | undefined> {
@@ -712,9 +847,21 @@ export class SessionLifecycle {
     sessionId: string
   ): Promise<WorktreeCleanup | undefined> {
     const session = this.db.getSession(sessionId);
-    if (session?.status !== 'archived' || !session.worktree) return undefined;
-    const cleanup = await this.cleanupSessionWorktree(session.worktree);
-    if (cleanup.removed) await this.update(sessionId, { worktree: undefined });
+    if (session?.status !== 'archived') return undefined;
+    if (!session.worktree && session.metadata.worktreeCleanup?.removed)
+      return session.metadata.worktreeCleanup;
+    if (!session.metadata.exclusiveWorkspaceReleased && (await this.exclusiveWorkspace(sessionId)))
+      return this.archiveSessionResources(sessionId, 'work_archive');
+    const cleanup = await this.cleanupSessionWorktree(
+      session,
+      session.metadata.exclusiveWorkspaceReleased
+    );
+    if (cleanup) {
+      await this.update(sessionId, {
+        ...(cleanup.removed ? { worktree: undefined } : {}),
+        metadata: { ...session.metadata, worktreeCleanup: cleanup },
+      });
+    }
     return cleanup;
   }
 
@@ -740,12 +887,17 @@ export class SessionLifecycle {
 
     const completedPhases: string[] = [];
     const archivedAt = new Date().toISOString();
+    const exclusive = await this.exclusiveWorkspace(sessionId);
+    let releaseComplete = !!exclusive;
+    if (exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
+    const grantSession = await this.operationMcp.revoke(sessionId);
 
     if (agentSession) {
       try {
         await agentSession.cleanup();
         completedPhases.push('agent-cleanup');
       } catch (error) {
+        releaseComplete = false;
         this.logger.error(
           `[SessionLifecycle] archiveResources: AgentSession cleanup failed:`,
           error
@@ -753,9 +905,13 @@ export class SessionLifecycle {
       }
     }
 
-    await releaseWorkerSandbox(sessionSdkPath(session));
-
-    await this.update(sessionId, { status: 'archived', archivedAt });
+    try {
+      await (agentSession ?? grantSession)?.oxap?.detach?.();
+    } catch (error) {
+      releaseComplete = false;
+      this.logger.error('[SessionLifecycle] archiveResources: OXAP detach failed:', error);
+    }
+    if (!exclusive) await this.update(sessionId, { status: 'archived', archivedAt });
     completedPhases.push('db-mark-archived');
 
     try {
@@ -778,6 +934,7 @@ export class SessionLifecycle {
       }
       completedPhases.push('delivery-cancel');
     } catch (error) {
+      releaseComplete = false;
       this.logger.error(`[SessionLifecycle] archiveResources: delivery cancel failed:`, error);
     }
 
@@ -788,28 +945,27 @@ export class SessionLifecycle {
         : 0;
       completedPhases.push(archived ? 'sdk-session-archive' : 'sdk-session-archive-skipped');
     } catch (error) {
+      releaseComplete = false;
       this.logger.error(`[SessionLifecycle] archiveResources: SDK session archive failed:`, error);
     }
 
+    if (
+      releaseComplete &&
+      agentSession &&
+      (agentSession.isQueryActiveOrStarting() ||
+        agentSession.snapshotTrackedAgentProcesses().length ||
+        agentSession.snapshotNoPidTrackedProcesses().length)
+    )
+      releaseComplete = false;
+
     let cleanup: WorktreeCleanup | undefined;
-    if (session.worktree) {
-      try {
-        if (trigger === 'work_archive')
-          cleanup = await this.cleanupSessionWorktree(session.worktree);
-        else {
-          await this.worktreeManager.removeWorktree(session.worktree, true);
-          await releaseRemovedWorkerFolders(session.worktree.worktreePath);
-        }
-        if (cleanup?.removed !== false) completedPhases.push('worktree-remove');
-      } catch (error) {
-        this.logger.error(`[SessionLifecycle] archiveResources: worktree removal failed:`, error);
-        if (trigger === 'work_archive')
-          cleanup = {
-            directory: session.worktree.worktreePath,
-            removed: false,
-            reason: worktreeUnverified(error),
-          };
-      }
+    try {
+      cleanup = await this.cleanupSessionWorktree(session, releaseComplete);
+      if (cleanup?.removed) completedPhases.push('worktree-remove');
+    } catch (error) {
+      this.logger.error('[SessionLifecycle] archiveResources: worktree removal failed:', error);
+      const directory = session.worktree?.worktreePath ?? session.workspacePath;
+      if (directory) cleanup = { directory, removed: false, reason: worktreeUnverified(error) };
     }
     const keepWorktree = cleanup?.removed === false;
 
@@ -823,7 +979,11 @@ export class SessionLifecycle {
             },
           }
         : {};
-      const metadataUpdate = archivedWorktreeMetadata;
+      const metadataUpdate = {
+        ...archivedWorktreeMetadata,
+        ...(cleanup ? { worktreeCleanup: cleanup } : {}),
+        ...(releaseComplete ? { exclusiveWorkspaceReleased: true as const } : {}),
+      };
 
       await this.update(sessionId, {
         status: 'archived',
@@ -860,6 +1020,7 @@ export class SessionLifecycle {
     sessionId: string,
     trigger: DeleteResourcesTrigger
   ): Promise<void> {
+    await this.operationMcp.revoke(sessionId);
     const agentSession = this.sessionCache.has(sessionId) ? this.sessionCache.get(sessionId) : null;
     const session = this.db.getSession(sessionId);
 
@@ -928,10 +1089,8 @@ export class SessionLifecycle {
 
       if (session?.worktree) {
         try {
-          await this.worktreeManager.removeWorktree(session.worktree, true);
-          await releaseRemovedWorkerFolders(session.worktree.worktreePath);
-          const stillExists = await this.worktreeManager.verifyWorktree(session.worktree);
-          completedPhases.push(stillExists ? 'worktree-cleanup-partial' : 'worktree-cleanup');
+          const cleanup = await this.cleanupSessionWorktree(session);
+          completedPhases.push(cleanup?.removed ? 'worktree-cleanup' : 'worktree-kept');
         } catch (error) {
           const errorMsg = error instanceof Error ? error.message : String(error);
           this.logger.error(

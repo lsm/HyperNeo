@@ -84,8 +84,26 @@ fn admin_command(app: &Path, install: bool) -> Command {
 
 /// Installs or removes Locked Use behind the macOS admin prompt; true when it is installed after.
 pub(crate) fn toggle(app: &Path) -> bool {
-    let install = !installed();
-    if let Err(error) = admin_command(app, install).status() {
+    change(app, true)
+}
+
+#[cfg(not(debug_assertions))]
+pub(crate) fn install(app: &Path) -> bool {
+    change(app, false)
+}
+
+fn change(app: &Path, toggle: bool) -> bool {
+    static INSTALLER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Ok(_installer) = INSTALLER.try_lock() else {
+        return installed();
+    };
+    let install = !toggle || !installed();
+    // The admin prompt can stay open for minutes: spawn it under the driver
+    // spawn lock so it cannot inherit a driver channel, then wait outside it.
+    let spawn = crate::desktop_drivers::spawn_lock();
+    let child = admin_command(app, install).spawn();
+    drop(spawn);
+    if let Err(error) = child.and_then(|mut child| child.wait()) {
         log::error!("Could not run the Locked Use installer: {error}");
     }
     installed()

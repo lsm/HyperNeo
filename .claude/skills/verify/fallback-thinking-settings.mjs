@@ -46,9 +46,9 @@ const entry = (model, thinkingLevel) => ({
 });
 rpc('rpc:settings.global.update', {
   updates: {
-    fallbackModels: [entry(first, 'think24k'), entry(second)],
+    fallbackModels: [entry(first, 'high'), entry(second)],
     modelFallbackMap: {
-      [sourceKey]: [entry(second, 'think16k'), entry(first)],
+      [sourceKey]: [entry(second, 'medium'), entry(first)],
       [otherKey]: [entry(first)],
     },
   },
@@ -62,6 +62,7 @@ const browser = await chromium.launch({
   ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
 });
 const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, locale: 'en-US' });
+const openAdvanced = () => page.locator('summary').filter({ hasText: /^Advanced$/ }).click();
 const row = (index) => page.getByLabel(`Fallback ${index} thinking`, { exact: true });
 const saved = async (wanted) => {
   for (let i = 0; i < 40; i++) {
@@ -86,18 +87,19 @@ try {
   });
   assert.equal(paired.status(), 200);
   await page.goto(`${origin}/settings?tab=models`);
+  await openAdvanced();
   await row(1).waitFor();
-  assert.equal(await row(1).inputValue(), 'think24k');
+  assert.equal(await row(1).inputValue(), 'high');
   assert.equal(await row(2).inputValue(), '');
   assert.deepEqual(sent, [], 'opening Settings must not write');
   assert.deepEqual(settings(), before);
 
-  await row(2).selectOption('think8k');
-  await saved([entry(first, 'think24k'), entry(second, 'think8k')]);
+  await row(2).selectOption('low');
+  await saved([entry(first, 'high'), entry(second, 'low')]);
   await page.getByTitle('Move down').first().click();
-  await saved([entry(second, 'think8k'), entry(first, 'think24k')]);
+  await saved([entry(second, 'low'), entry(first, 'high')]);
   await row(2).selectOption('');
-  await saved([entry(second, 'think8k'), entry(first)]);
+  await saved([entry(second, 'low'), entry(first)]);
   const overrideRow = (index) => page.getByLabel(`Override fallback ${index} thinking`, { exact: true });
   const openOverride = async () => {
     await page.getByTitle('Edit').first().click();
@@ -105,19 +107,19 @@ try {
   };
   const writes = sent.length;
   await openOverride();
-  assert.equal(await overrideRow(1).inputValue(), 'think16k');
+  assert.equal(await overrideRow(1).inputValue(), 'medium');
   assert.equal(await overrideRow(2).inputValue(), '');
-  await overrideRow(1).selectOption('think8k');
+  await overrideRow(1).selectOption('low');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(sent.length, writes, 'Cancel must not write');
   await openOverride();
-  assert.equal(await overrideRow(1).inputValue(), 'think16k');
-  await overrideRow(2).selectOption('think32k');
+  assert.equal(await overrideRow(1).inputValue(), 'medium');
+  await overrideRow(2).selectOption('xhigh');
   const modal = overrideRow(1).locator('xpath=ancestor::div[contains(@class,"max-h-")]');
   await modal.getByTitle('Move down').first().click();
   await modal.getByRole('button', { name: 'Save', exact: true }).click();
   const wantedMap = {
-    [sourceKey]: [entry(first, 'think32k'), entry(second, 'think16k')],
+    [sourceKey]: [entry(first, 'xhigh'), entry(second, 'medium')],
     [otherKey]: [entry(first)],
   };
   for (let i = 0; i < 40; i++) {
@@ -136,13 +138,14 @@ try {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.reload();
+    await openAdvanced();
     await row(1).waitFor();
-    assert.equal(await row(1).inputValue(), 'think8k');
+    assert.equal(await row(1).inputValue(), 'low');
     assert.equal(await row(2).inputValue(), '');
     const box = await row(1).boundingBox();
     assert(box && box.x >= 0 && box.x + box.width <= width + 1, JSON.stringify(box));
     await openOverride();
-    assert.equal(await overrideRow(1).inputValue(), 'think32k');
+    assert.equal(await overrideRow(1).inputValue(), 'xhigh');
     const modalBox = await overrideRow(2).boundingBox();
     assert(
       modalBox && modalBox.x >= 0 && modalBox.x + modalBox.width <= width + 1,

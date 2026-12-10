@@ -2,6 +2,8 @@ import type { ChatMessage } from '@hyperneo/shared';
 import { useState } from 'preact/hooks';
 import { resolvedTheme } from '../lib/theme.ts';
 import { NeoMessage } from './NeoMessage.tsx';
+import { NeoSessionStepsLine, NeoThinkingRow, NeoToolRow } from './NeoSessionSteps.tsx';
+import type { SessionItem, SessionSteps } from './session-transcript.ts';
 import './neo.css';
 
 export const markdownExamples = [
@@ -37,6 +39,105 @@ export const markdownExamples = [
   },
 ] as const;
 
+const toolSamples: [name: string, summary: string, result: string][] = [
+  [
+    'Read',
+    'Sources/App/Cache.swift',
+    '     1→import Foundation\n     2→\n     3→/// Keeps the last 50 items in memory.\n     4→final class Cache {',
+  ],
+  [
+    'Grep',
+    '"limit" in Sources',
+    'Sources/App/Cache.swift:6:    private let limit = 50\nSources/App/Feed.swift:21:        let page = items.prefix(limit)',
+  ],
+  ['Glob', '**/*Tests.swift', 'Tests/AppTests/CacheTests.swift\nTests/AppTests/FeedTests.swift'],
+  ['Edit', 'Sources/App/Cache.swift', 'The file Sources/App/Cache.swift has been updated.'],
+  [
+    'Write',
+    'Tests/AppTests/CacheTests.swift',
+    'File created successfully at: Tests/AppTests/CacheTests.swift',
+  ],
+  ['Bash', 'swift test --filter CacheTests', 'Executed 2 tests, with 0 failures in 0.005 seconds'],
+  [
+    'Agent',
+    'Review the cache change',
+    'The limit is enforced on insert. One gap: reads do not refresh an item.',
+  ],
+  ['WebFetch', 'https://example.com/docs/caching', 'The page compares LRU and FIFO eviction.'],
+  [
+    'WebSearch',
+    'swift LRU cache',
+    '1. Building an LRU cache in Swift — example.com/blog/lru-swift',
+  ],
+  ['TodoWrite', '3 todos', '✓ Add a size limit\n◐ Refresh an item on read\n○ Run the full suite'],
+  ['AskUserQuestion', 'Which eviction policy?', 'Q: Which eviction policy?\nA: LRU'],
+  ['ExitPlanMode', 'Plan: LRU cache', '1. Track order.\n2. Move a key to the end on read.'],
+  ['mcp__github__search_issues', 'repo:example/app cache', '{"total_count": 2}'],
+  ['SomeOtherTool', '{"mode": "fast"}', 'Done in 120 ms.'],
+];
+
+const sampleItems: SessionItem[] = [
+  {
+    id: 'think',
+    kind: {
+      type: 'thinking',
+      text: 'The failing test reads the cache before the store loads.\nCheck where the store is created.',
+    },
+    date: 0,
+    images: [],
+  },
+  ...toolSamples.map(
+    ([name, summary, result], index): SessionItem => ({
+      id: `tool-${index}`,
+      kind: { type: 'tool', name, summary, result, isError: false },
+      date: 0,
+      images: [],
+    })
+  ),
+  {
+    id: 'failed',
+    kind: {
+      type: 'tool',
+      name: 'Bash',
+      summary: 'swift test --filter SettingsTests',
+      result: 'exit code 1',
+      isError: true,
+    },
+    date: 0,
+    images: [],
+  },
+  {
+    id: 'running',
+    kind: {
+      type: 'tool',
+      name: 'Read',
+      summary: 'Sources/App/Settings.swift',
+      result: null,
+      isError: false,
+    },
+    date: 0,
+    images: [],
+  },
+];
+
+function renderStep(item: SessionItem) {
+  if (item.kind.type === 'tool') return <NeoToolRow {...item.kind} />;
+  if (item.kind.type === 'thinking') return <NeoThinkingRow text={item.kind.text} />;
+  return null;
+}
+
+function StepsExample() {
+  const [start] = useState(() => Date.now() - 21_000);
+  const steps: SessionSteps = {
+    id: 'steps-example',
+    items: sampleItems,
+    running: true,
+    start,
+    end: start,
+  };
+  return <NeoSessionStepsLine steps={steps} renderStep={renderStep} />;
+}
+
 export function NeoExamples() {
   const [theme, setTheme] = useState(resolvedTheme.value);
   return (
@@ -63,6 +164,7 @@ export function NeoExamples() {
             Sample content only. These messages are not saved or sent.
           </p>
         </header>
+        <StepsExample />
         {markdownExamples.map((example) => (
           <NeoMessage
             key={example.type}

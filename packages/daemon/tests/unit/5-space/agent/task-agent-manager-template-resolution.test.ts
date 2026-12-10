@@ -105,7 +105,7 @@ function makeStoredTemplate(overrides: Partial<SpaceAgentTemplate> = {}): SpaceA
     model: 'stored-model',
     provider: 'openrouter',
     modelPool: null,
-    thinkingLevel: 'think8k',
+    thinkingLevel: 'low',
     settingSources: ['project'],
     tools: ['Read', 'Grep'],
     labels: [],
@@ -259,7 +259,7 @@ describe('resolveNodeTemplateSource ordering (ATC-1 pin)', () => {
     expect(source?.instructions).toBe('Stored template instructions');
     expect(source?.model).toBe('stored-model');
     expect(source?.provider).toBe('openrouter');
-    expect(source?.thinkingLevel).toBe('think8k');
+    expect(source?.thinkingLevel).toBe('low');
     expect(source?.toolPermissions).toEqual({ tools: ['Read', 'Grep'] });
     expect(source?.suggestedEventSubscriptions).toEqual([]);
     expect(source?.reminderDefaults).toEqual([]);
@@ -344,11 +344,11 @@ describe('resolveSlotSpawnConfig branch selection (ATC-1 pin)', () => {
       templateKey: 'worker.swe',
       name: 'coder',
       model: 'slot-model',
-      thinkingLevel: 'think32k',
+      thinkingLevel: 'xhigh',
     });
 
     expect(config?.agent.model).toBe('slot-model');
-    expect(config?.agent.thinkingLevel).toBe('think32k');
+    expect(config?.agent.thinkingLevel).toBe('xhigh');
   });
 
   test('templateKey branch: a stored template key spawns from the repo copy', () => {
@@ -511,13 +511,13 @@ describe('resolveSlotSpawnConfig pinned snapshot consumption (ATC-8)', () => {
         templateKey: 'worker.swe',
         name: 'coder',
         model: 'slot-model',
-        thinkingLevel: 'think32k',
+        thinkingLevel: 'xhigh',
       },
       pinnedRun()
     );
 
     expect(config?.agent.model).toBe('slot-model');
-    expect(config?.agent.thinkingLevel).toBe('think32k');
+    expect(config?.agent.thinkingLevel).toBe('xhigh');
   });
 
   test('a pinned run predating snapshots refuses to resolve live', () => {
@@ -900,9 +900,7 @@ describe('worker-template spawn payload (ATC-1 pin, feeds slice 7 lock semantics
 
   test('a slot model override re-points the spawn model without pinning a zero-owner fallback', async () => {
     const h = makeSpawnPayloadHarness(
-      makeWorkflow(
-        makeTemplateWorkflowNode({ model: 'moonshot-custom', thinkingLevel: 'think8k' })
-      ),
+      makeWorkflow(makeTemplateWorkflowNode({ model: 'moonshot-custom', thinkingLevel: 'low' })),
       'coder'
     );
 
@@ -911,7 +909,7 @@ describe('worker-template spawn payload (ATC-1 pin, feeds slice 7 lock semantics
     const init = h.capturedInit();
     expect(init?.model).toBe('moonshot-custom');
     expect(init?.provider).toBeUndefined();
-    expect(init?.thinkingLevel).toBe('think8k');
+    expect(init?.thinkingLevel).toBe('low');
   });
 });
 

@@ -18,6 +18,11 @@ import { invokeOperation } from '../operations/invoke.ts';
 import type { OperationRegistry } from '../operations/registry.ts';
 import { hyperneoWorkStatus } from '../drivers/hyperneo-adapter.ts';
 import { neoSessionStatus } from '../neo/session-status.ts';
+import { SCHEDULED_WAKE_ATTENTION } from '../neo/attention/decide.ts';
+import type { AttendSessionAttention } from '../neo/attention/tell.ts';
+import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
+import type { ScheduleWakeUpdate } from './session-schedules.ts';
+import type { ScheduleTargetStatus } from './session-schedule-fire.ts';
 
 type WorkInputReceipt = z.infer<typeof WorkInputReceiptSchema>;
 type WorkInputEvidence = z.infer<typeof WorkInputEvidenceSchema>;
@@ -27,16 +32,26 @@ const accepted = (evidence: WorkInputEvidence | undefined, receipt: WorkInputRec
   evidence.receipt.inputId === receipt.inputId &&
   (evidence.state === 'observed' || evidence.transcriptState === 'accepted');
 
-export function createScheduleDelivery(db: Database, registry: () => OperationRegistry) {
+export function createScheduleDelivery(
+  db: Database,
+  registry: () => OperationRegistry,
+  attendScheduledWake?: AttendSessionAttention
+) {
   const caller = { source: 'internal' as const, role: 'neo' as const };
-  const call = async (name: string, input: unknown) => {
-    const outcome = await invokeOperation(registry(), name, input, caller);
+  const call = async (name: string, input: unknown, waitProbe?: WaitProbeOccurrence) => {
+    const outcome = await invokeOperation(
+      registry(),
+      name,
+      input,
+      waitProbe ? { ...caller, waitProbe } : caller
+    );
     if (outcome.kind !== 'completed') throw new Error(outcome.message);
     const value = outcome.value as
       | {
           ok: true;
           value: {
             status?: WorkStatus;
+            archived?: boolean;
             inputId?: string;
             unconfirmed?: boolean;
             receipt?: WorkInputReceipt;
@@ -51,23 +66,22 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
     value.reason !== 'not_found' && value.reason !== 'not_open'
       ? new Error(value.detail ?? `${name} refused`)
       : null;
-  const invoke = async (name: string, input: unknown) => {
-    const value = await call(name, input);
-    const error = value.ok ? null : refused(name, value);
+  const readStatus = async (input: unknown) => {
+    const value = await call('work.status', input);
+    const error = value.ok || value.reason === 'busy' ? null : refused('work.status', value);
     if (error) throw error;
     return value;
   };
   return {
-    status: async (
-      ref: SessionSchedule['target']
-    ): Promise<WorkStatus | 'not_found' | 'not_open'> => {
+    status: async (ref: SessionSchedule['target']): Promise<ScheduleTargetStatus> => {
       if (ref.adapter === 'hyperneo' && !ref.daemon && ref.id.startsWith('neo:')) {
         const session = db.getSession(ref.id);
         if (!session) return 'not_found';
         if (sessionUnavailable(session.status)) return 'not_open';
         return hyperneoWorkStatus(session.status, neoSessionStatus(session.processingState));
       }
-      const result = await invoke('work.status', { ref });
+      const result = await readStatus({ ref });
+      if (!result.ok && result.reason === 'busy') return 'running';
       if (!result.ok) return result.reason === 'not_found' ? 'not_found' : 'not_open';
       if (!result.value?.status) throw new Error('work.status returned no work');
       if (result.value.status === 'stopped' && ref.adapter === 'hyperneo' && !ref.daemon) {
@@ -75,32 +89,38 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
         if (!session) return 'not_found';
         if (sessionUnavailable(session.status)) return 'not_open';
       }
-      return result.value.status === 'needs_you' && result.value.turnQuestion
-        ? 'done'
-        : result.value.status;
+      const { status, turnQuestion } = result.value;
+      if (status === 'stopped' && result.value.archived) return 'archived';
+      return status === 'needs_you' && turnQuestion && !turnQuestion.answerInApp ? 'done' : status;
     },
     deliver: async (
       schedule: SessionSchedule,
       messageId: string,
-      text: string
+      text: string,
+      expiresAt?: number,
+      wakeUpdate?: ScheduleWakeUpdate
     ): Promise<void | 'target_gone' | 'unconfirmed'> => {
-      const metadata = JSON.stringify({
+      const source = {
         scheduleId: schedule.id,
         sourceKind: schedule.sourceKind,
         sourceId: schedule.sourceId,
-      });
-      const origin = `scheduled_wake:${metadata}`;
+      };
+      const origin = `scheduled_wake:${JSON.stringify(source)}`;
       const message = `<daemon-note kind="scheduled_wake">\n${text.replace(/</g, '&lt;')}\n</daemon-note>`;
       const ref = schedule.target;
       if (ref.adapter !== 'hyperneo' || ref.daemon) {
-        const repo = new SessionScheduleRepository(db.getDatabase());
+        const repo = new SessionScheduleRepository(db.getDatabase(), db);
         if (!repo.reserveExternalDelivery(schedule, messageId)) {
           const receipt = repo.deliveryReceipt(schedule.id, messageId) as WorkInputReceipt | null;
           if (!receipt) return 'unconfirmed';
-          const read = await invoke('work.status', { ref, receipt });
+          const read = await readStatus({ ref, receipt });
           return read.ok && accepted(read.value.inputEvidence, receipt) ? undefined : 'unconfirmed';
         }
-        const sent = await call('work.send', { ref, message, from: origin, notice: true });
+        const sent = await call(
+          'work.send',
+          { ref, message, from: origin, notice: true },
+          expiresAt === undefined ? undefined : { sourceId: schedule.sourceId, reviewAt: expiresAt }
+        );
         if (!sent.ok) {
           const error = refused('work.send', sent);
           if (!error) return 'target_gone';
@@ -112,6 +132,22 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
           repo.saveDeliveryReceipt(schedule.id, messageId, sent.value.receipt);
         return 'unconfirmed';
       }
+      const metadata = { ...source, title: wakeUpdate?.title ?? schedule.note };
+      const update = wakeUpdate && {
+        pendingJobId: schedule.pendingJobId,
+        previousNote: wakeUpdate.previousNote,
+        note: wakeUpdate.note,
+      };
+      const now = Date.now();
+      const attended = await attendScheduledWake?.(ref.id, {
+        kind: SCHEDULED_WAKE_ATTENTION,
+        subject: { type: 'schedule', id: schedule.id },
+        since: now,
+        legacyDelivery: { sessionId: ref.id, messageUuid: messageId },
+        scheduledWake: { metadata, pendingJobId: schedule.pendingJobId, firedAt: now, update },
+        facts: { text: message },
+      });
+      if (attended) return attended === 'target_gone' ? attended : undefined;
       const sent = await gatewayFor(db.getDatabase()).call(
         enqueueMailboxAdmission,
         'enqueueScheduled',
@@ -127,7 +163,8 @@ export function createScheduleDelivery(db: Database, registry: () => OperationRe
             neoWakeEvent: true,
           },
         }),
-        { scheduleId: schedule.id, sourceKind: schedule.sourceKind, sourceId: schedule.sourceId }
+        metadata,
+        update
       );
       if (sent === 'target_gone') return sent;
     },

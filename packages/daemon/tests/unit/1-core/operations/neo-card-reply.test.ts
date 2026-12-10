@@ -19,7 +19,7 @@ function setup() {
   createTables(db);
   runMigrations(db, () => {});
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: owner.sessionId!,
     originMessageId: human1,
@@ -55,10 +55,103 @@ function setup() {
       }),
       caller
     )) as { ok: boolean; question: NeoQuestion };
-  return { db, store, publications, ask, rows: () => publications.list(conversationId)! };
+  return { db, store, publications, ask, ops, rows: () => publications.list(conversationId)! };
 }
 
 describe('card reply notices', () => {
+  test('only a standalone card can publish without an ask, and replacements retain the row', async () => {
+    const f = setup();
+    try {
+      const attached = await f.ask({});
+      const draft = {
+        text: 'Should we check first?',
+        kind: 'yesno' as const,
+        options: null,
+        multiple: false,
+        yesLabel: 'Run the check',
+        noLabel: 'Skip the check',
+      };
+      const receipt = {
+        conversationId,
+        publicationId: crypto.randomUUID(),
+        fullText: draft.text,
+        links: [],
+        cardReply: {
+          sourceMessageIds: [human1],
+          questionId: 'missing',
+          mutationId: crypto.randomUUID(),
+        },
+      };
+      for (const id of [attached.question.id, 'missing']) {
+        expect(
+          f.publications.append({
+            ...receipt,
+            cardReply: { ...receipt.cardReply, questionId: id },
+          })
+        ).toEqual({ accepted: false, reason: 'invalid_publication' });
+      }
+      const context = { conversationId, sourceMessageIds: [human1], language: 'en' as const };
+      const first = f.store.writeCardReply(context, receipt.cardReply.mutationId, () =>
+        f.store.askQuestion('first', { sessionId: owner.sessionId! }, draft, 1)
+      );
+      expect(f.rows()[0].cardReply).toEqual({ ...receipt.cardReply, questionId: 'first' });
+      expect(f.store.writeCardReply(context, receipt.cardReply.mutationId, () => null)).toEqual(
+        first
+      );
+      expect(f.rows()).toHaveLength(1);
+      const nextMutation = crypto.randomUUID();
+      f.store.writeCardReply(context, nextMutation, () => {
+        const next = f.store.askQuestion(
+          'next',
+          { sessionId: owner.sessionId! },
+          {
+            ...draft,
+            kind: 'choice',
+            options: ['Check', 'Skip'],
+            optionDetails: { Check: 'Smoke test' },
+            multiple: true,
+          },
+          2
+        );
+        f.store.retireQuestion(first!, 'Replaced', next.id, 2);
+        return next;
+      });
+      expect(f.rows()).toHaveLength(1);
+      expect(f.rows()[0]).toMatchObject({
+        sequence: 1,
+        cardReply: { questionId: 'next', mutationId: nextMutation },
+      });
+      expect(f.store.writeCardReply(context, receipt.cardReply.mutationId, () => null)?.id).toBe(
+        'next'
+      );
+
+      const get = f.ops.find((op) => op.name === 'neo.question.get')!;
+      const read = async (questionId: string) =>
+        get.resultSchema.parse(await get.execute(get.inputSchema.parse({ questionId }), owner));
+      expect(await read('first')).toMatchObject({
+        ok: true,
+        question: {
+          replacedBy: 'next',
+          options: null,
+          multiple: false,
+          yesLabel: 'Run the check',
+          noLabel: 'Skip the check',
+        },
+      });
+      expect(await read('next')).toMatchObject({
+        ok: true,
+        question: {
+          replacedBy: null,
+          options: ['Check', 'Skip'],
+          optionDetails: { Check: 'Smoke test' },
+          multiple: true,
+        },
+      });
+    } finally {
+      f.db.close();
+    }
+  });
+
   test('#8442 choice response creates one typed notice without options or answered association', async () => {
     const f = setup();
     try {
@@ -166,6 +259,32 @@ describe('card reply notices', () => {
       const question = f.store.getQuestion(f.rows()[0].cardReply!.questionId)!;
       f.store.answerQuestion(question, ['Keep'], 'button', 4);
       expect(f.rows()).toHaveLength(1);
+    } finally {
+      f.db.close();
+    }
+  });
+
+  test('the question records the human message it answers, and replacements keep or retarget it', async () => {
+    const f = setup();
+    try {
+      const consumed = await f.ask({}, { ...owner, consumedInputId: human1 });
+      expect(f.store.getQuestion(consumed.question.id)?.replyTo).toEqual([human1]);
+      const kept = await f.ask({ replaces: consumed.question.id, text: 'Revised sign-off?' });
+      expect(f.store.getQuestion(kept.question.id)?.replyTo).toEqual([human1]);
+      const moved = await f.ask({
+        replyTo: [human2],
+        replaces: kept.question.id,
+        text: 'A later human reply?',
+      });
+      expect(f.store.getQuestion(moved.question.id)?.replyTo).toEqual([human2]);
+      const rejected = await f.ask({
+        replyTo: [crypto.randomUUID()],
+        replaces: moved.question.id,
+        text: 'Another revision?',
+      });
+      expect(f.store.getQuestion(rejected.question.id)?.replyTo).toEqual([human2]);
+      const background = await f.ask({ text: 'Unrelated background question?' });
+      expect(f.store.getQuestion(background.question.id)?.replyTo).toBeUndefined();
     } finally {
       f.db.close();
     }

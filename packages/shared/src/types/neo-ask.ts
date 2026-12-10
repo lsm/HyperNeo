@@ -1,6 +1,7 @@
 import { eastAsianWidth } from 'get-east-asian-width';
 import type { ArtifactProjection, ArtifactRef, PublicHandoffReference } from './artifact-file.ts';
 import type { WorkerIdentity } from './worker-identity.ts';
+import type { RemoteControlState } from './remote-control.ts';
 
 export type NeoAskStatus = 'open' | 'done' | 'dropped';
 
@@ -46,6 +47,7 @@ export interface NeoTopicLabel {
 }
 
 export interface NeoDesktopApp {
+  seen?: 'all';
   bundleId: string;
   name: string;
 }
@@ -53,6 +55,7 @@ export interface NeoDesktopApp {
 export interface NeoAsk {
   focusedSession?: NeoQuestionSource;
   desktopApps?: NeoDesktopApp[];
+  sourcePlan?: string | null;
   id: string;
   goalId?: string | null;
   projectId: string | null;
@@ -77,6 +80,28 @@ export interface NeoTodoCheck {
   params: Record<string, unknown>;
 }
 
+export type NeoTodoHolder = 'human' | 'agent';
+
+export interface NeoTodoHold {
+  heldAt: number;
+}
+
+export interface NeoTodoWait {
+  since: number;
+  until?: NeoTodoCheck;
+  reviewAt?: number;
+  probe?: { every: number; ask: string };
+  failed?: { at: number; url: string; reason: string };
+  driverLimit?: 'continue' | 'start';
+  resumeWorker?: true;
+}
+
+export const isNeoCardWait = (todo: Pick<NeoTodo, 'blockedBy' | 'wait'>) =>
+  todo.blockedBy === 'waiting' &&
+  !!todo.wait &&
+  todo.wait.until === undefined &&
+  todo.wait.reviewAt === undefined;
+
 export type NeoTodoState = 'todo' | 'doing' | 'blocked' | 'done' | 'removed';
 
 export type NeoTodoPriority = 'low' | 'normal' | 'high' | 'urgent';
@@ -85,11 +110,45 @@ export type NeoTodoBlocker =
   | 'check'
   | 'worker'
   | 'failure'
-  | 'question'
-  | 'needs-human'
   | 'environment'
   | 'stalled'
-  | 'held';
+  | 'held'
+  | 'waiting';
+
+export type NeoPlanSubject = {
+  revision: string;
+  scope: NeoDeliveryScope;
+  fingerprint: string;
+  attempt?: string;
+};
+
+export type NeoPlanAttempt = {
+  id: string;
+  n: number;
+  key: NeoPlanSubject;
+  startedAt: number;
+  outcome: 'pass' | 'fail' | 'silent' | null;
+  notes: string | null;
+  at: number | null;
+  reason?: string;
+};
+
+export type NeoPlanCheck =
+  | { legacy: true }
+  | { attempt: NeoPlanAttempt }
+  | {
+      session: string;
+      model: string;
+      anotherModelUsable: boolean;
+      stepIds: string[];
+      subject?: NeoPlanSubject;
+      verdict?: 'pass' | 'fail';
+    };
+
+export type NeoTodoEstimate = { by: 'design' | 'neo' } & (
+  | { files: number; lines: number; testLines: number }
+  | { steps: number }
+);
 
 export interface NeoTodo extends ArtifactProjection {
   worker?: WorkerIdentity | null;
@@ -102,11 +161,14 @@ export interface NeoTodo extends ArtifactProjection {
   check: NeoTodoCheck | null;
   instruction: string | null;
   named: Record<string, unknown> | null;
+  estimate?: NeoTodoEstimate;
   state: NeoTodoState;
   reason: string | null;
   blockedReason: string | null;
   nextAction: string | null;
   blockedBy: NeoTodoBlocker | null;
+  hold?: NeoTodoHold;
+  wait?: NeoTodoWait;
   priority: NeoTodoPriority;
   dependsOn: string[] | null;
   replacedBy: string | null;
@@ -120,7 +182,13 @@ export interface NeoTodo extends ArtifactProjection {
   approvedAt: number | null;
   approvalQuestionId: string | null;
   producesFollowUp?: true;
+  plan?: true;
+  deliveryScope?: NeoDeliveryScope;
+  planCheck?: NeoPlanCheck;
+  breakdown?: { planId: string; revision: string };
 }
+
+export type NeoDeliveryScope = 'design' | 'implementation';
 
 export type NeoQuestionKind = 'yesno' | 'choice' | 'reply';
 
@@ -137,6 +205,8 @@ export function isAgentResolvedQuestion(
 export interface NeoQuestionSource extends WorkerIdentity {
   provider: string;
   link: string | null;
+  remoteControl?: RemoteControlState | boolean;
+  remoteControlDetail?: string;
 }
 
 export interface NeoAnswerProvenance {
@@ -148,8 +218,42 @@ export interface NeoAnswerProvenance {
   at: number;
 }
 
-export interface NeoQuestion {
+type NeoQuestionOwner = { askId: string; sessionId?: never } | { askId?: never; sessionId: string };
+
+export type NeoQuestionActionResult = { done: string } | { not_done: string } | { unknown: string };
+
+export type NeoQuestionActionOutcome = 'pending' | { refused: string } | NeoQuestionActionResult;
+
+type NeoQuestionActionRow = { role: string; label?: string; value?: string };
+
+export interface NeoQuestionActionSnapshot {
+  window: string;
+  target: Pick<NeoQuestionActionRow, 'role' | 'label'> & { at: number[]; scroll_path: number[] };
+  rows: NeoQuestionActionRow[];
+}
+
+export interface NeoQuestionAction {
+  kind: 'payment' | 'account' | 'send' | 'delete';
+  app: string;
+  summary: string;
+  call: { tool: string; args: Record<string, unknown> };
+  snapshot?: NeoQuestionActionSnapshot;
+  outcome?: NeoQuestionActionOutcome;
+}
+
+export type NeoHomeConflictSubject = {
+  local: string;
+  remote: string;
+  paths: string[];
+  diverged: boolean;
+  excerpt: string;
+};
+
+export type NeoPackCardSubject = { params: Record<string, string> };
+
+export type NeoQuestion = NeoQuestionOwner & {
   answerProvenance?: NeoAnswerProvenance;
+  subject?: NeoPlanSubject | NeoHomeConflictSubject | NeoPackCardSubject;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
   retireWhen?: NeoTodoCheck;
   sourceSession?: NeoQuestionSource;
@@ -160,7 +264,6 @@ export interface NeoQuestion {
   actionsAppliedAt?: number | null;
   heldAt?: number | null;
   id: string;
-  askId: string;
   text: string;
   kind: NeoQuestionKind;
   options: string[] | null;
@@ -171,6 +274,9 @@ export interface NeoQuestion {
   yesLabel: string | null;
   todos: string[];
   confirm?: { path: string; sha256: string } | null;
+  archive?: { refs: Pick<WorkerIdentity, 'adapter' | 'id' | 'daemon'>[] } | null;
+  action?: NeoQuestionAction;
+  discardAction?: true;
   state: NeoQuestionState;
   answer: NeoQuestionAnswer | null;
   answeredBy: 'button' | 'chat' | null;
@@ -178,7 +284,7 @@ export interface NeoQuestion {
   retiredReason: string | null;
   replacedBy: string | null;
   createdAt: number;
-}
+};
 
 export function neoOptionLabels(options: readonly string[]): string[] {
   return options.map((_, index) => String(index + 1));
@@ -270,13 +376,14 @@ export interface NeoTodoEntry extends NeoTodo {
 
 export type NeoAskEntryState = 'waiting' | 'doing' | 'done' | 'dropped' | 'todo';
 
-export interface NeoQuestionEntry extends NeoQuestion {
+export type NeoQuestionEntry = NeoQuestion & {
   textCodes?: NeoStatusCode[];
   optionLabels?: string[];
   optionCodes?: NeoStatusCode[];
-}
+};
 
 export interface NeoAskEntry {
+  inConversation?: boolean;
   summary?: {
     todoCount: number;
     questionCount: number;
@@ -287,5 +394,5 @@ export interface NeoAskEntry {
   state: NeoAskEntryState;
   todos: NeoTodoEntry[];
   doneCount: number;
-  questions: NeoQuestionEntry[];
+  questions: (NeoQuestionEntry & { askId: string })[];
 }

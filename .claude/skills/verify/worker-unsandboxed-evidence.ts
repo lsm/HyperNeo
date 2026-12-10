@@ -16,7 +16,7 @@ assert.equal(process.env.PATH?.split(':')[0], join(run, 'bin'));
 assert(!existsSync(join(run, 'data')));
 for (const dir of ['bin', 'evidence', 'home/Library/Application Support/Claude/claude-code-sessions/synthetic/account']) mkdirSync(join(run, dir), { recursive: true });
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/claude-b1-cli.ts', import.meta.url));
-writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && process.argv[process.argv.indexOf('-n') + 1] !== 'desktop-wake') writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd());\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) process.exit(1);\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd());\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) process.exit(1);\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/script'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\nif (existsSync(${JSON.stringify(join(run, 'fail-import'))})) { writeFileSync(join(process.cwd(), 'retained-human-note.txt'), 'Synthetic human bytes during handoff'); process.exit(1); }\nprocess.argv.push('--synthetic-desktop-import');\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 for (const name of ['open', 'gh']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const evidence: unknown[] = [];
@@ -51,6 +51,7 @@ try {
   const unsandboxed = await rpc('work.start', {
     adapter: 'claude-desktop', place: { machine: hostname(), folder: existingFolder, name: 'Synthetic source' },
     title: 'Synthetic unsandboxed worker', message: 'Synthetic task only', inPlace: true,
+    model: 'claude-opus-5-5', effort: 'medium',
   }) as Result<WorkStarted>;
   assert(unsandboxed.ok, JSON.stringify(unsandboxed));
   const unsandboxedSettings = JSON.parse(readFileSync(sourceSettingsPath, 'utf8'));

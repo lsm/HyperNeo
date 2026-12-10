@@ -101,7 +101,7 @@ describe('review after approval', () => {
             covered: false,
             latestReportAt: null,
           })
-        ).toBe('wake');
+        ).toBe(2);
       } finally {
         db.close();
       }

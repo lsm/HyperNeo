@@ -9,7 +9,6 @@ import {
   rename,
   rm,
   rmdir,
-  unlink,
   writeFile,
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -18,11 +17,8 @@ import type { WorkerSandboxMode } from '@hyperneo/shared';
 import { parse, stringify } from 'smol-toml';
 import { getDataDir } from '../data-dir.ts';
 import { secretHomePaths, secretNamePatterns } from '../neo/secret-read-rules.ts';
-import { spawnProcess } from '../runtime-spawn/index.ts';
-import { collectWithMaxBuffer } from '../utils/script-utils.ts';
 import { workerWorkLocations } from '../work-locations.ts';
 import type { CodexAppServer } from './codex-app-server.ts';
-import { workerRuntimeCleanupCommand } from './worker-runtime-cleanup.ts';
 
 let readWorkerSandbox = (): WorkerSandboxMode => 'off';
 
@@ -56,7 +52,7 @@ export function workerSandboxPaths(root: string) {
 
 export async function releaseWorkerSandbox(root: string | null | undefined) {
   if (!root) return;
-  await removeWorkerRuntime(workerWorkLocations(root).scratch);
+  await removeWorkFolder(workerWorkLocations(root).scratch);
 }
 
 export async function releaseWorkerWorkFolders(root: string) {
@@ -77,47 +73,9 @@ async function removeWorkFolder(folder: string) {
   if (canonical === null) return;
   if (canonical !== join(await realpath(getDataDir()), 'work', basename(category)))
     throw new Error(`${category} resolves outside its work folder; kept.`);
-  await removeWorkerRuntime(folder);
-}
-
-async function removeWorkerRuntime(runtime: string) {
-  try {
-    const entry = await lstat(runtime);
-    if (!entry.isDirectory()) {
-      await unlink(runtime);
-      return;
-    }
-    if (process.platform === 'win32') {
-      await rm(runtime, { recursive: true, force: true, maxRetries: 3 });
-      return;
-    }
-    const command = await workerRuntimeCleanupCommand(runtime);
-    const child = spawnProcess(command, {
-      env: { PATH: '/usr/bin:/bin' },
-      stdout: 'ignore',
-      stderr: 'pipe',
-    });
-    const [code, diagnostic] = await Promise.all([
-      child.exited,
-      collectWithMaxBuffer(child.stderr, 4096),
-    ]);
-    if (code !== 0) {
-      await lstat(runtime);
-      throw new Error(
-        `Worker cleanup ${command[0]} exited ${code}: ${diagnostic.text.trim() || 'no stderr received'}. Runtime retained.`
-      );
-    }
-    await rmdir(runtime);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    try {
-      await lstat(runtime);
-    } catch (missing) {
-      if ((missing as NodeJS.ErrnoException).code === 'ENOENT') return;
-      throw missing;
-    }
-    throw error;
-  }
+  await rmdir(join(canonical, basename(folder))).catch((error: NodeJS.ErrnoException) => {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST', 'ENOTDIR'].includes(error.code ?? '')) throw error;
+  });
 }
 
 export async function prepareWorkerSandbox(root: string) {
@@ -279,8 +237,12 @@ export async function excludeWorkerConfig(root: string, pattern: string) {
   }
 }
 
+export function workerSandboxMarked(root: string) {
+  return existsSync(join(root, '.git/hyperneo-worker-sandbox'));
+}
+
 export async function resumeWorkerSandbox(root: string) {
-  if (!existsSync(join(root, '.git/hyperneo-worker-sandbox'))) return null;
+  if (!workerSandboxMarked(root)) return null;
   await prepareWorkerSandbox(root);
   await persistCodexWorkerProfile(root);
   return codexWorkerSandbox(root);

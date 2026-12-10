@@ -1,5 +1,10 @@
-import type { ContextInfo, ModelInfo, SessionConfig, ThinkingLevel } from '@hyperneo/shared';
-import { isOxapHarness, oxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
+import { readThinkingLevel } from '@hyperneo/shared';
+import type { ContextInfo, ModelInfo, SessionConfig, Thinking } from '@hyperneo/shared';
+import {
+  isOxapHarness,
+  oxapCodexDefaultThinking,
+  oxapThinkingOptions,
+} from '@hyperneo/shared/types/oxap-harnesses';
 import { useSignalEffect } from '@preact/signals';
 import { useCallback, useEffect, useState } from 'preact/hooks';
 import { useMessageHub } from '../hooks';
@@ -7,6 +12,7 @@ import { type ConnectionState, connectionState } from '../lib/state.ts';
 import ConnectionStatus from './ConnectionStatus.tsx';
 import ContextUsageBar from './ContextUsageBar.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
+import { toast } from '../lib/toast.ts';
 import { ContentContainer } from './ui/ContentContainer.tsx';
 
 interface SessionStatusBarProps {
@@ -26,8 +32,8 @@ interface SessionStatusBarProps {
   onModelSwitch: (model: ModelInfo) => void;
   harness?: SessionConfig['harness'];
   provider?: string;
-  thinkingLevel?: ThinkingLevel;
-  onThinkingLevelChange?: (level: ThinkingLevel) => Promise<void> | void;
+  thinkingLevel?: Thinking;
+  onThinkingLevelChange?: (level: Thinking) => Promise<void> | void;
   coordinatorSwitching?: boolean;
   isRecovering?: boolean;
 }
@@ -62,13 +68,30 @@ export default function SessionStatusBar({
 
   const { callIfConnected } = useMessageHub();
 
-  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>(thinkingLevelProp || 'off');
-  useEffect(() => {
-    setThinkingLevel(thinkingLevelProp || 'off');
-  }, [thinkingLevelProp]);
+  const defaultThinking =
+    (harness === 'oxap-codex' && oxapCodexDefaultThinking(currentModelInfo)) || 'off';
+  const options = oxapThinkingOptions(harness, currentModelInfo);
+  const picked = thinkingLevelProp === undefined ? undefined : readThinkingLevel(thinkingLevelProp);
+  const currentThinking = options.some(({ value }) => value === picked)
+    ? (picked ?? defaultThinking)
+    : defaultThinking;
+  const [thinkingLevel, setThinkingLevel] = useState<Thinking>(currentThinking);
+  useEffect(() => setThinkingLevel(currentThinking), [currentThinking]);
 
   const handleThinkingLevelChange = useCallback(
-    async (level: ThinkingLevel) => {
+    async (level: Thinking) => {
+      if (harness === 'oxap-codex') {
+        try {
+          const result = await callIfConnected<{ success: boolean }>('session.thinking.set', {
+            sessionId: _sessionId,
+            level,
+          });
+          if (result?.success) setThinkingLevel(level);
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : String(error));
+        }
+        return;
+      }
       setThinkingLevel(level);
       if (onThinkingLevelChange) {
         await onThinkingLevelChange(level);
@@ -79,7 +102,7 @@ export default function SessionStatusBar({
         level,
       });
     },
-    [_sessionId, callIfConnected, onThinkingLevelChange]
+    [_sessionId, callIfConnected, harness, onThinkingLevelChange]
   );
 
   return (
@@ -105,7 +128,7 @@ export default function SessionStatusBar({
           disabled={modelLocked || modelSwitching || coordinatorSwitching || isRecovering}
           busy={modelSwitching}
           thinkingLevel={thinkingLevel}
-          showThinking={!isOxapHarness(harness) || oxapHarness(harness).thinking}
+          thinkingOptions={options}
           onSelectModel={(model) => void onModelSwitch(model)}
           onSelectThinking={(level) => void handleThinkingLevelChange(level)}
         />
@@ -115,7 +138,7 @@ export default function SessionStatusBar({
         <ContextUsageBar
           contextUsage={contextUsage}
           maxContextTokens={maxContextTokens}
-          unavailable={isOxapHarness(harness) && !contextUsage}
+          unavailable={isOxapHarness(harness) && !contextUsage?.totalCapacity}
         />
       </div>
     </ContentContainer>

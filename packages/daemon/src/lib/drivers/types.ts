@@ -1,10 +1,17 @@
+import type { WorktreeProtection } from './work-placement.ts';
 import { WorkerIdentitySchema } from './worker-identity-schema.ts';
+import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
 import { z } from 'zod';
 import type { WorkTurnPage } from '../../storage/work-turn-page.ts';
 import type { WorkTurn } from '../../storage/work-turns.ts';
 import { workStartConfiguration } from './start-configuration.ts';
 import { workStartPreparation } from './start-preparation.ts';
 import type { OperationCaller } from '../operations/registry.ts';
+import type { UsageSourceId } from '../usage/calls.ts';
+import {
+  WorkRemoteControlStateSchema,
+  type RemoteControlWorkValue,
+} from './remote-control-state.ts';
 
 export const WorkStatusSchema = z.enum([
   'queued',
@@ -46,9 +53,16 @@ const DesktopUIEvidenceSchema = z.object({
   detail: z.string(),
 });
 
+export const COPILOT_ADAPTER_ID = 'copilot-cli';
+export const COPILOT_DESKTOP_UNAVAILABLE =
+  'Copilot Desktop is unavailable on the selected machine. Open the signed-in GitHub Copilot app there under the same system user as the HyperNeo server.';
+export const CopilotClientSchema = z.enum(['desktop', 'cli']);
+export const CopilotStartClientSchema = z.enum(['auto', ...CopilotClientSchema.options]);
+
 export const WorkSummarySchema = z.object({
   execution: z.object({ directory: z.string().min(1), machine: z.string().min(1) }).optional(),
   worker: WorkerIdentitySchema.optional(),
+  copilotClient: CopilotClientSchema.optional(),
   ref: WorkRefSchema,
   title: z.string(),
   place: PlaceSchema,
@@ -73,6 +87,8 @@ export const WorkSummarySchema = z.object({
   model: z.string().optional(),
   provider: z.string().optional(),
   effort: z.string().optional(),
+  identitySource: z.enum(['confirmed', 'declared']).optional(),
+  thinkingLevel: z.string().optional(),
   identityObservation: z
     .object({
       source: z.literal('assistant-transcript'),
@@ -82,12 +98,8 @@ export const WorkSummarySchema = z.object({
     .describe('Last observed assistant runtime identity; not a prediction of the next turn.')
     .optional(),
   remoteLink: z.string().optional(),
-  remoteControl: z
-    .boolean()
-    .describe(
-      "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone."
-    )
-    .optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
+  remoteControlDetail: z.string().optional(),
   score: z.number().optional(),
   hits: z.number().int().nonnegative().optional(),
   lastHitAt: z.number().optional(),
@@ -116,7 +128,29 @@ export const WorkTurnFactSchema = z.object({
   finalUrls: z.array(z.string()),
   complete: z.boolean(),
   cursor: z.string().min(1),
+  usage: z
+    .object({
+      models: z.array(
+        z.object({
+          model: z.string(),
+          rounds: z.number(),
+          input: z.number(),
+          cacheRead: z.number(),
+          cacheWrite: z.number(),
+          output: z.number(),
+        })
+      ),
+      context: z.object({ first: z.number(), peak: z.number() }),
+      usageComplete: z.boolean(),
+    })
+    .optional(),
 });
+
+export const AdapterIdentitySchema = z.object({
+  fixedProvider: z.string().optional(),
+  configurable: z.boolean(),
+});
+export type AdapterIdentity = z.infer<typeof AdapterIdentitySchema>;
 
 export const WorkRejectionSchema = z.enum([
   ...workStartConfiguration.refusalSchema.options,
@@ -129,12 +163,15 @@ export const WorkRejectionSchema = z.enum([
   'not_open',
   'not_delivered',
   'claude_cli_login_expired',
+  'usage_limited',
   'unreachable',
   'invalid_place',
   'busy',
   'human_only',
   'live_todo',
   'not_started_by_us',
+  'human_input',
+  'input_unverified',
   'todo_required',
 ]);
 
@@ -145,6 +182,10 @@ export function workResultSchema<Value extends z.ZodType>(value: Value) {
       ok: z.literal(false),
       reason: WorkRejectionSchema,
       detail: z.string(),
+      retryAt: z
+        .number()
+        .optional()
+        .describe('When usage_limited, the instant the provider limit resets.'),
       uncertainDesktopInputId: z
         .string()
         .min(1)
@@ -152,6 +193,11 @@ export function workResultSchema<Value extends z.ZodType>(value: Value) {
         .describe(
           'Client input ID of an uncertain Desktop handoff; not a delivery receipt. Reconcile before retrying.'
         ),
+      clientMessageId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe('Client message ID Codex writes when an uncertain input runs.'),
       notSent: z
         .literal(true)
         .optional()
@@ -188,13 +234,9 @@ export const WorkDeliverySchema = z.object({
   queuedSubmissionId: z.string().min(1).optional(),
   steeredIntoTurnId: z.string().min(1).optional(),
   startedTurnId: z.string().min(1).optional(),
+  clientMessageId: z.string().min(1).optional(),
   confirmedAt: z.number().optional(),
-  remoteControl: z
-    .boolean()
-    .describe(
-      "Whether the session's Remote Control is on, so the human can follow and reply from claude.ai or the phone."
-    )
-    .optional(),
+  remoteControl: WorkRemoteControlStateSchema.optional(),
 });
 
 export type WorkDelivery = z.infer<typeof WorkDeliverySchema>;
@@ -224,7 +266,9 @@ export const WorkInputEvidenceSchema = z.discriminatedUnion('state', [
 
 export const WorkStartedSchema = WorkSummarySchema.extend({
   receipt: WorkInputReceiptSchema.optional(),
+  startedTurnId: z.string().min(1).optional(),
   reused: z.literal(true).optional(),
+  delivery: WorkDeliverySchema.optional(),
 });
 
 export const WorkTurnEndSchema = z.object({
@@ -238,12 +282,18 @@ export const WorkTurnEndSchema = z.object({
 export const WorkTurnQuestionSchema = z.object({
   id: z.string(),
   at: z.number(),
+  wait: z
+    .number()
+    .optional()
+    .describe('Opt-in stamp for the latest observed wait boundary in this turn.'),
   text: z.string(),
   actions: z.array(z.string()),
+  answerInApp: z.literal(true).optional(),
 });
 export type WorkTurnQuestion = z.infer<typeof WorkTurnQuestionSchema>;
 
 export const WorkDetailSchema = WorkSummarySchema.extend({
+  startupNotice: z.string().optional(),
   turnEnds: z.array(WorkTurnEndSchema).optional(),
   inputEvidence: WorkInputEvidenceSchema.optional(),
   startReceipt: WorkInputReceiptSchema.optional(),
@@ -251,9 +301,22 @@ export const WorkDetailSchema = WorkSummarySchema.extend({
   lastReplyAt: z.number().optional(),
   waitingFor: z.string().max(200).optional(),
   turnQuestion: WorkTurnQuestionSchema.optional().describe(
-    'The worker ended its turn on this question. It is idle, so a reply is a normal next turn.'
+    'The worker is waiting on this question. When answerInApp is true, the answer belongs in the native prompt.'
   ),
   recentInputs: z.array(WorkInputSchema).optional(),
+  humanInputSince: z
+    .boolean()
+    .optional()
+    .describe(
+      'Whether the transcript shows human input at or after since. Omitted when that interval could not be checked.'
+    ),
+  turnCutAt: z
+    .number()
+    .nullable()
+    .optional()
+    .describe(
+      'When the last turn was cut off by a restart of the daemon that ran it. Null while that cannot be told from a running turn.'
+    ),
   exchange: z.array(WorkExchangeEntrySchema).optional(),
   exchangeCut: z.boolean().optional(),
   linkedPrs: z
@@ -283,8 +346,10 @@ export type Rejected = {
   ok: false;
   reason: WorkRejection;
   detail: string;
+  retryAt?: number;
   notSent?: true;
   uncertainDesktopInputId?: string;
+  clientMessageId?: string;
 };
 export type Result<T> = { ok: true; value: T; records?: string[] } | Rejected;
 
@@ -299,8 +364,10 @@ export type WorkVerb =
   | 'status'
   | 'turns'
   | 'stop'
+  | 'remoteControl'
   | 'compact'
-  | 'archive';
+  | 'archive'
+  | 'unarchive';
 export type WorkTurnFact = z.infer<typeof WorkTurnFactSchema>;
 export type WorkWithdrawal = {
   queuedSubmissionId: string;
@@ -309,6 +376,7 @@ export type WorkWithdrawal = {
 };
 
 export type ArchiveAdmission = () => Rejected | null;
+export type ArchiveInputCheck = () => Promise<Rejected | null>;
 
 export interface FindQuery {
   all?: true;
@@ -325,6 +393,7 @@ export interface StartRequest {
   sessionTitle?: string;
   prepareFolder?: () => { value: string } | { reason: Rejected };
   inPlace?: boolean;
+  exclusiveWorkspace?: true;
   place: Place;
   title: string;
   message: string;
@@ -332,7 +401,10 @@ export interface StartRequest {
   provenance?: boolean;
   preparation?: z.infer<typeof workStartPreparation.schema>;
   model?: string;
+  provider?: string;
   effort?: string;
+  permissionMode?: NeoWorkerPermissionMode;
+  copilotClient?: z.infer<typeof CopilotStartClientSchema>;
 }
 
 export interface WorkCallContext {
@@ -351,15 +423,30 @@ export const WorkArchivedSchema = z.object({
 });
 export type WorkArchived = z.infer<typeof WorkArchivedSchema>;
 
+export const WorkUnarchivedSchema = z.object({
+  unarchived: z.boolean(),
+  worktreeBaseBranch: z.string().optional(),
+});
+export type WorkUnarchived = z.infer<typeof WorkUnarchivedSchema>;
+
 export interface WorkSessionFact {
   id: string;
   name: string;
   status: WorkStatus;
+  archived?: boolean;
   lastActivityAt: number;
+}
+
+export interface WorkUsageSource {
+  readonly source: UsageSourceId;
+  readonly sessionIds?: (
+    refIds: readonly string[]
+  ) => Promise<ReadonlyMap<string, readonly string[]>>;
 }
 
 export interface WorkAdapter {
   readonly id: string;
+  readonly copilotClients?: readonly z.infer<typeof CopilotClientSchema>[];
   readonly capabilities: readonly WorkVerb[];
   readonly steerBehavior?: 'best_effort';
   readonly unsupportedCapabilities?: Partial<Record<WorkVerb, string>>;
@@ -368,12 +455,10 @@ export interface WorkAdapter {
   ) => Promise<Result<
     z.infer<typeof workStartConfiguration.schema> & { provider?: string }
   > | null>;
-  readonly reconfigure?: (
-    ref: WorkRef,
-    settings: z.infer<typeof workStartConfiguration.schema> & { provider?: string }
-  ) => Promise<boolean>;
-  readonly supportsStartEffort?: boolean;
+  readonly identity?: AdapterIdentity;
+  readonly usageSource?: WorkUsageSource;
   readonly supportsStartPreparation?: boolean;
+  readonly permissionModes?: readonly NeoWorkerPermissionMode[];
   find(query: FindQuery): PlaceGroup[] | Promise<PlaceGroup[]>;
   readonly sessions?: () => Promise<readonly WorkSessionFact[]>;
   readonly readInput?: (sessionId: string, marker: string) => Promise<WorkTurn | null>;
@@ -416,10 +501,21 @@ export interface WorkAdapter {
     receipt?: WorkDelivery['receipt']
   ) => Promise<Result<WorkDetail>>;
   readonly stop?: (ref: WorkRef, context: WorkCallContext) => Promise<Result<{ stopped: boolean }>>;
+  readonly remoteControl?: (
+    ref: WorkRef,
+    context?: WorkCallContext
+  ) => Promise<Result<RemoteControlWorkValue>>;
   readonly compact?: (
     ref: WorkRef,
     context: WorkCallContext
-  ) => Promise<Result<{ compacted: boolean }>>;
+  ) => Promise<Result<{ compacted: boolean; turnId?: string }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
-  readonly archive?: (ref: WorkRef, admit: ArchiveAdmission) => Promise<Result<WorkArchived>>;
+  readonly archive?: (
+    ref: WorkRef,
+    admit: ArchiveAdmission,
+    protection?: WorktreeProtection,
+    admitRelated?: (ref: WorkRef) => boolean,
+    checkInput?: ArchiveInputCheck
+  ) => Promise<Result<WorkArchived>>;
+  readonly unarchive?: (ref: WorkRef) => Promise<Result<WorkUnarchived>>;
 }

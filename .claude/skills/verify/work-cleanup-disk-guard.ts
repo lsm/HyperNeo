@@ -34,7 +34,7 @@ try {
     .run(root, 'Synthetic Neo', 'general', join(run, 'home'), iso, iso, 'active', '{}', '{}');
   new NeoRepository(raw).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(raw);
-  todos.openAsk({ id: 'disk-ask', sessionId: root, projectId: null, originMessageId: null,
+  todos.openMatter({ id: 'disk-ask', sessionId: root, projectId: null, originMessageId: null,
     title: 'Disk proof', request: 'Start a worker', createdAt: Date.now() });
   const queued = todos.addTodo('queued-todo', 'disk-ask',
     { title: 'Queued start', doneWhen: 'Done', instruction: 'Say hello.', named: null, check: null }, Date.now());

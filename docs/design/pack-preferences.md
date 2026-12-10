@@ -77,7 +77,7 @@ With a policy, `codingPrState` maps GitHub facts to states per policy. `failing`
 
 | GitHub facts on the head (no failure, no changes requested) | `review_bot` | `ci_only` | `human` |
 |---|---|---|---|
-| No approval from `reviewBot`, CI pending or green | `waiting_review`; the "re-request the review bot" nudge stays | CI pending: `waiting_ci`. CI green: `approved_green` | CI pending: `waiting_ci`. CI green: `waiting_human` |
+| No approval from `reviewBot`, CI pending or green | `waiting_review` | CI pending: `waiting_ci`. CI green: `approved_green` | CI pending: `waiting_ci`. CI green: `waiting_human` |
 | Only someone other than `reviewBot` approved, for example the human | `waiting_review` | as above | as above |
 | `reviewBot` approved, CI pending | `approved_pending` | as above | as above |
 | `reviewBot` approved, CI green | `approved_green` | as above | `waiting_human` |
@@ -99,8 +99,7 @@ A **hold** overrides only merge readiness, under every policy: a held PR that wo
 **Wording rule.** Merge text appears only for `approved_green`:
 - `pr-sweep.ts:46`'s "Merge it now".
 - The escalation clause "or merge it yourself if it is approved and green" (`pr-sweep.ts:85`) is added only when the row is `approved_green`.
-- `approved_pending`'s next step loses "merge once CI is green" (`pr-sweep.ts:52`) and says only that CI is still running.
-- `waiting_ci` is new, with its own wording: "CI is still running; fix it if it fails". It gets a 60-minute entry in `CODING_PR_DEADLINE_MIN` (`pr-sweep.ts:6-13`), the same as `approved_pending`, because deadline-gated nudges are the only channel that delivers state wording. It never mentions merging, under any policy.
+- `waiting_review`, `waiting_ci` and `approved_pending` are quiet while review or CI is pending. They do not send idle-worker reminders or trigger a reminder deadline.
 - `waiting_human` gets no merge text and no deadline.
 
 ## Session strategy
@@ -199,7 +198,7 @@ A hold is an explicit "waiting on the human" mark: `pack_coding_pr_holds(repo, n
 A hold's linked Neo question (`neo_questions`, `m387-neo-ask-todo-tables.ts:81`) opens only when the PR is otherwise ready to merge: not a draft, nothing failing, no conflict, no requested changes, CI green, and in a `review_bot` repo, approved by `reviewBot`. It names the PR and the head as a yes/no question: "Approve lsm/qlark#19 at 9f88dc9 for merge?" A held PR that isn't ready yet shows its normal fix-it state and asks nothing.
 
 **Effect.** While held:
-- would-be merge-ready states (`approved_green`, `approved_pending`) become `waiting_human`, as in the state table; fix-it states (`failing`, `changes_requested`, `dirty`, `waiting_review`, `waiting_ci`) keep their own nudges, which never mention merging;
+- would-be merge-ready states (`approved_green`, `approved_pending`) become `waiting_human`, as in the state table; fix-it states (`failing`, `changes_requested`, `dirty`) keep their own nudges, which never mention merging;
 - `planCodingPrEvent` and the sweep send no "merge" text, and `waiting_human` has no deadline reminders;
 - the snapshot shows the PR as held, with the question;
 - the owner is told once: "waiting on the human; don't merge".
@@ -287,8 +286,8 @@ The qlark#19 prevention comes first: stored settings and this install's answers 
 
 
 **Persistence prerequisite ([#7892](https://github.com/lsm/HyperNeo/issues/7892),
-scheduled immediately after slice 3).** `pack.preferences.ask` takes an ask id,
-a retry request id and typed setting values. It validates them, generates the
+scheduled immediately after slice 3).** `pack.preferences.ask` takes
+a retry request id and typed setting values, and opens the card on its own ask. It validates them, generates the
 question text showing the exact values, and atomically stores the question with
 its immutable proposal. The human's yes applies only those stored values through
 the trusted question-answer path; `pack.preferences.applyAnswer` retries by

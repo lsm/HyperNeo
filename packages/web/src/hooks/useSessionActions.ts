@@ -6,7 +6,13 @@ import type {
   Session,
 } from '@hyperneo/shared';
 import { connectionManager } from '../lib/connection-manager';
-import { deleteSession, listSessions, archiveSession, resetSessionQuery } from '../lib/api-helpers';
+import {
+  deleteSession,
+  listSessions,
+  archiveSession,
+  resetSessionQuery,
+  unarchiveSession,
+} from '../lib/api-helpers';
 import { toast } from '../lib/toast';
 import { currentSessionIdSignal, sessionsSignal } from '../lib/signals';
 import { connectionState } from '../lib/state';
@@ -42,6 +48,7 @@ export interface UseSessionActionsOptions {
 
 export interface UseSessionActionsResult {
   archiving: boolean;
+  unarchiving: boolean;
   deleting: boolean;
   resettingAgent: boolean;
   archiveConfirmDialog: ArchiveConfirmState | null;
@@ -53,6 +60,7 @@ export interface UseSessionActionsResult {
   handleArchiveClick: () => Promise<void>;
   handleConfirmArchive: () => Promise<void>;
   handleCancelArchive: () => void;
+  handleUnarchive: () => Promise<void>;
   handleResetAgent: () => Promise<void>;
   handleExportChat: () => Promise<void>;
 }
@@ -64,6 +72,7 @@ export function useSessionActions({
   onStateReset,
 }: UseSessionActionsOptions): UseSessionActionsResult {
   const [archiving, setArchiving] = useState(false);
+  const [unarchiving, setUnarchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [resettingAgent, setResettingAgent] = useState(false);
   const [archiveConfirmDialog, setArchiveConfirmDialog] = useState<ArchiveConfirmState | null>(
@@ -131,7 +140,7 @@ export function useSessionActions({
           });
         } else if (result.success) {
           setCloneChoiceDialog(null);
-          toast.success('Session archived successfully');
+          toast.success(result.worktree?.reason ?? 'Session archived successfully');
           const response = await listSessions();
           sessionsSignal.value = response.sessions;
         }
@@ -166,7 +175,7 @@ export function useSessionActions({
         toast.error(GOAL_CHILD_MESSAGE);
         setArchiveConfirmDialog(null);
       } else if (result.success) {
-        toast.success(`Session archived (${result.commitsRemoved} commits removed)`);
+        toast.success(result.worktree?.reason ?? 'Session archived successfully');
         setArchiveConfirmDialog(null);
         const response = await listSessions();
         sessionsSignal.value = response.sessions;
@@ -181,6 +190,26 @@ export function useSessionActions({
   const handleCancelArchive = useCallback(() => {
     setArchiveConfirmDialog(null);
   }, []);
+
+  const handleUnarchive = useCallback(async () => {
+    setUnarchiving(true);
+    try {
+      const result = await unarchiveSession(sessionId);
+      if (!result.success) {
+        toast.error(result.reason);
+        return;
+      }
+      toast.success(
+        result.worktreeBaseBranch
+          ? `Chat unarchived with a fresh worktree from ${result.worktreeBaseBranch}`
+          : 'Chat unarchived'
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to unarchive chat');
+    } finally {
+      setUnarchiving(false);
+    }
+  }, [sessionId]);
 
   const handleResetAgent = useCallback(async () => {
     if (!isConnected) {
@@ -237,6 +266,7 @@ export function useSessionActions({
 
   return {
     archiving,
+    unarchiving,
     deleting,
     resettingAgent,
     archiveConfirmDialog,
@@ -247,6 +277,7 @@ export function useSessionActions({
     handleArchiveClick,
     handleConfirmArchive,
     handleCancelArchive,
+    handleUnarchive,
     handleResetAgent,
     handleExportChat,
   };

@@ -120,6 +120,8 @@ describe.skip('Coordinator Mode Switch - System Init Message', () => {
       workspacePath: `${TMP_DIR}/test-coordinator-default-on-${Date.now()}`,
       title: 'Coordinator Default ON Test',
       config: {
+        provider: 'glm',
+        thinkingLevel: 'off',
         coordinatorMode: true,
         permissionMode: 'acceptEdits',
         model: 'glm-5',
@@ -160,6 +162,8 @@ describe.skip('Coordinator Mode Switch - System Init Message', () => {
       workspacePath: `${TMP_DIR}/test-coordinator-default-off-${Date.now()}`,
       title: 'Coordinator Default OFF Test',
       config: {
+        provider: 'glm',
+        thinkingLevel: 'off',
         coordinatorMode: false,
         permissionMode: 'acceptEdits',
         model: 'glm-5',
@@ -200,6 +204,8 @@ describe.skip('Coordinator Mode Switch - System Init Message', () => {
       workspacePath: `${TMP_DIR}/test-coordinator-immutable-${Date.now()}`,
       title: 'Coordinator Immutability Test',
       config: {
+        provider: 'glm',
+        thinkingLevel: 'off',
         coordinatorMode: true,
         permissionMode: 'acceptEdits',
         model: 'glm-5',

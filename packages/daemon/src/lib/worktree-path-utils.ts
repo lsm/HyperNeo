@@ -21,47 +21,35 @@ export function getProjectShortKey(repoPath: string): string {
   return `${sanitized}-${hash8}`;
 }
 
+function resolveWorktreeProjectDir(gitRoot: string, onCollision?: (message: string) => void) {
+  const normalizedGitRoot = normalize(gitRoot).replace(/\\/g, '/');
+  const shortKey = getProjectShortKey(normalizedGitRoot);
+  const projects = process.env.TEST_WORKTREE_BASE_DIR || join(getDataDir(), 'projects');
+  const projectDir = join(projects, shortKey);
+  const sentinelFile = join(projectDir, '.hyperneo-repo-root');
+
+  if (!existsSync(sentinelFile)) return projectDir;
+  const storedPath = readFileSync(sentinelFile, 'utf-8');
+  if (storedPath === normalizedGitRoot) return projectDir;
+  onCollision?.(
+    `Short key collision detected for "${shortKey}": expected "${storedPath}", got "${normalizedGitRoot}". Falling back to full encoding.`
+  );
+  return join(projects, encodeRepoPath(normalizedGitRoot));
+}
+
+export function lookupWorktreeBaseDir(gitRoot: string): string {
+  return join(resolveWorktreeProjectDir(gitRoot), 'worktrees');
+}
+
 export function getWorktreeBaseDir(
   gitRoot: string,
   onCollision?: (message: string) => void
 ): string {
-  const normalizedGitRoot = normalize(gitRoot).replace(/\\/g, '/');
-  const shortKey = getProjectShortKey(normalizedGitRoot);
-
-  const testBaseDir = process.env.TEST_WORKTREE_BASE_DIR;
-  const projectDir = testBaseDir
-    ? join(testBaseDir, shortKey)
-    : join(getDataDir(), 'projects', shortKey);
-
-  const sentinelFile = join(projectDir, '.hyperneo-repo-root');
-
-  if (!existsSync(projectDir)) {
+  const projectDir = resolveWorktreeProjectDir(gitRoot, onCollision);
+  const sentinel = join(projectDir, '.hyperneo-repo-root');
+  if (!existsSync(sentinel)) {
     mkdirSync(projectDir, { recursive: true });
-    writeFileSync(sentinelFile, normalizedGitRoot);
-  } else if (existsSync(sentinelFile)) {
-    const storedPath = readFileSync(sentinelFile, 'utf-8');
-    if (storedPath !== normalizedGitRoot) {
-      const msg = `Short key collision detected for "${shortKey}": expected "${storedPath}", got "${normalizedGitRoot}". Falling back to full encoding.`;
-      onCollision?.(msg);
-
-      const encodedPath = encodeRepoPath(normalizedGitRoot);
-      const fallbackProjectDir = testBaseDir
-        ? join(testBaseDir, encodedPath)
-        : join(getDataDir(), 'projects', encodedPath);
-      const fallbackSentinel = join(fallbackProjectDir, '.hyperneo-repo-root');
-      if (existsSync(fallbackProjectDir)) {
-        if (!existsSync(fallbackSentinel)) {
-          writeFileSync(fallbackSentinel, normalizedGitRoot);
-        }
-      } else {
-        mkdirSync(fallbackProjectDir, { recursive: true });
-        writeFileSync(fallbackSentinel, normalizedGitRoot);
-      }
-      return join(fallbackProjectDir, 'worktrees');
-    }
-  } else {
-    writeFileSync(sentinelFile, normalizedGitRoot);
+    writeFileSync(sentinel, normalize(gitRoot).replace(/\\/g, '/'));
   }
-
   return join(projectDir, 'worktrees');
 }

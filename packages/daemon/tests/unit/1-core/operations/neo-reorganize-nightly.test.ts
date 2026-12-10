@@ -44,9 +44,9 @@ describe('runNeoNightlyReorganize', () => {
   });
   afterEach(() => mailbox.close());
 
-  function claim(lastRunAt: number | null) {
-    scheduleNeoNightlyReorganize(mailbox.jobQueue, 0, lastRunAt);
-    scheduleNeoNightlyReorganize(mailbox.jobQueue, 0, lastRunAt);
+  async function claim(lastRunAt: number | null) {
+    await scheduleNeoNightlyReorganize(mailbox.jobQueue, 0, lastRunAt);
+    await scheduleNeoNightlyReorganize(mailbox.jobQueue, 0, lastRunAt);
     expect(mailbox.rowCount()).toBe(1);
     return mailbox.jobQueue.dequeue(NEO_TOPICS_REORGANIZE_NIGHTLY)[0];
   }
@@ -57,7 +57,7 @@ describe('runNeoNightlyReorganize', () => {
   test('leaves topics alone while the human is active and checks back once they go idle', async () => {
     let runs = 0;
     const result = await runNeoNightlyReorganize(
-      claim(now - NEO_REORGANIZE_EVERY_MS),
+      await claim(now - NEO_REORGANIZE_EVERY_MS),
       mailbox.jobQueue,
       {
         now: () => now,
@@ -105,7 +105,7 @@ describe('runNeoNightlyReorganize', () => {
       { topic: 'Kids', count: 2 },
       { topic: '孩子', count: 4 },
     ]);
-    await runNeoNightlyReorganize(claim(null), mailbox.jobQueue, deps);
+    await runNeoNightlyReorganize(await claim(null), mailbox.jobQueue, deps);
     expect(woken).toHaveLength(1);
     expect(woken[0].key).toBe(`neo-topic-tidy:${now}`);
     expect(woken[0].text).toContain('孩子 4, Kids 3');
@@ -117,7 +117,7 @@ describe('runNeoNightlyReorganize', () => {
       { topic: 'kids', count: 1 },
       { topic: 'Kids', count: 2 },
     ]);
-    await runNeoNightlyReorganize(claim(null), mailbox.jobQueue, deps);
+    await runNeoNightlyReorganize(await claim(null), mailbox.jobQueue, deps);
     expect(woken).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { todoWork } from '../../helpers/todo-work.ts';
 import { beforeEach, expect, test } from 'vitest';
 import { createDesktopControlOperation } from '../../../../src/lib/desktop/control-operation.ts';
 import { desktopAllowed, readDesktopTodos } from '../../../../src/lib/desktop/opt-in.ts';
@@ -8,7 +9,7 @@ import {
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import type { NeoTodoControls } from '../../../../src/lib/neo/todo-operations.ts';
 import { createPackPreferenceQuestions } from '../../../../src/lib/neo/preference-questions.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
@@ -29,7 +30,7 @@ beforeEach(() => {
   runMigrations(db, () => {});
   createTables(db);
   const todos = new NeoAskTodoRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -37,7 +38,7 @@ beforeEach(() => {
     title: 'Errands',
     request: '',
     createdAt: 1,
-    desktopApps: [{ bundleId: 'com.google.Chrome', name: 'Chrome' }],
+    desktopApps: [{ bundleId: 'com.google.Chrome', name: 'Chrome', seen: 'all' }],
   });
   for (const [index, [todo, worker, named]] of (
     [
@@ -76,6 +77,29 @@ test('desktop control is on for a todo with its own approved app', () => {
   expect([optedIn('worker-a'), optedIn('worker-b')]).toEqual(['dentist', 'taxes']);
 });
 
+test('a worker reads its own todos, and the active ones only when asked', () => {
+  const read = (worker?: string, includeActive?: boolean) =>
+    readDesktopTodos(db, worker, includeActive)
+      .map((row) => row.id)
+      .sort();
+  db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'dentist'").run();
+  expect(read('worker-a')).toEqual(['dentist']);
+  expect(read('worker-a', true)).toEqual(['dentist', 'taxes']);
+  expect(read()).toEqual(['taxes']);
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
+  expect(read()).toEqual([]);
+  expect(read('worker-b')).toEqual(['taxes']);
+  db.prepare("UPDATE neo_todo_sessions SET ref = json_set(ref, '$.daemon', 'other')").run();
+  expect(read('worker-b')).toEqual([]);
+});
+
+test('desktop control accepts a case variant of the disclosed app', () => {
+  db.prepare("UPDATE neo_todos SET desktop_apps = ? WHERE id = 'dentist'").run(
+    JSON.stringify([{ bundleId: 'com.google.chrome', name: 'Chrome' }])
+  );
+  expect(optedIn('worker-a')).toBe('dentist');
+});
+
 test('an app approved for one todo does not reach its sibling', () => {
   db.prepare("UPDATE neo_todos SET desktop_apps = NULL WHERE id = 'taxes'").run();
   expect([optedIn('worker-a'), optedIn('worker-b')]).toEqual(['dentist', null]);
@@ -83,8 +107,8 @@ test('an app approved for one todo does not reach its sibling', () => {
 
 test('approved apps merge by bundle id and only on an open ask', async () => {
   const todos = new NeoAskTodoRepository(db);
-  await todos.addAskDesktopApps('ask', [{ bundleId: 'com.google.Chrome', name: 'Chrome' }], 1);
-  const ask = await todos.addAskDesktopApps(
+  await todos.addMatterDesktopApps('ask', [{ bundleId: 'com.google.Chrome', name: 'Chrome' }], 1);
+  const ask = await todos.addMatterDesktopApps(
     'ask',
     [
       { bundleId: 'com.google.Chrome', name: 'Google Chrome' },
@@ -93,12 +117,12 @@ test('approved apps merge by bundle id and only on an open ask', async () => {
     2
   );
   expect(ask?.desktopApps).toEqual([
-    { bundleId: 'com.google.Chrome', name: 'Chrome' },
+    { bundleId: 'com.google.Chrome', name: 'Chrome', seen: 'all' },
     { bundleId: 'com.apple.mail', name: 'Mail' },
   ]);
-  db.prepare("UPDATE neo_asks SET status = 'done'").run();
+  db.prepare("UPDATE neo_matters SET status = 'done'").run();
   expect(
-    await todos.addAskDesktopApps('ask', [{ bundleId: 'com.apple.Notes', name: 'Notes' }], 3)
+    await todos.addMatterDesktopApps('ask', [{ bundleId: 'com.apple.Notes', name: 'Notes' }], 3)
   ).toBeNull();
 });
 
@@ -160,7 +184,8 @@ function neoOperations() {
       store,
       () => createTodoCheckPacks(db),
       () => 'en',
-      async () => {}
+      async () => {},
+      () => undefined
     ),
     ...createNeoTodoOperations(
       store,
@@ -169,7 +194,7 @@ function neoOperations() {
       () => createTodoCheckPacks(db),
       () => null
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       controls,
@@ -189,9 +214,11 @@ const draft = {
   title: 'Book it',
   doneWhen: 'Booked',
   check: pendingTodoCheck,
-  instruction: null,
+  instruction: 'Book it.',
+  plan: false,
   after: [],
-  named: { desktopControl: true },
+  ...todoWork,
+  named: { ...todoWork.named, desktopControl: true },
 };
 const storedOptIns = () =>
   (db.prepare('SELECT named FROM neo_todos').all() as { named: string | null }[]).filter(
@@ -206,8 +233,8 @@ test('Neo cannot turn desktop control on when it adds or opens a todo', async ()
   expect(
     await invokeOperation(
       registry,
-      'neo.ask.propose',
-      { title: 'Errand', request: 'Errand', todos: [draft] },
+      'neo.matter.propose',
+      { sourcePlan: null, title: 'Errand', request: 'Errand', todos: [draft] },
       neo
     )
   ).not.toMatchObject({ kind: 'completed', value: { ok: true } });
@@ -221,12 +248,12 @@ test('desktop refusal leaves the entire ask.open todo batch unwritten', async ()
     ...draft,
     title: 'Prepare booking',
     check: { ...pendingTodoCheck, params: { path: '/synthetic/prepare-booking' } },
-    named: null,
+    named: todoWork.named,
   };
   const result = await invokeOperation(
     neoOperations(),
-    'neo.ask.propose',
-    { title: 'Errands', request: 'Errands', todos: [plain, draft] },
+    'neo.matter.propose',
+    { sourcePlan: null, title: 'Errands', request: 'Errands', todos: [plain, draft] },
     neo
   );
   expect(result).toMatchObject({
@@ -240,8 +267,8 @@ test('desktop refusal leaves the entire ask.open todo batch unwritten', async ()
 test('a worker cannot opt a todo in to desktop control', async () => {
   const outcome = await invokeOperation(
     neoOperations(),
-    'neo.ask.propose',
-    { title: 'Errands', request: 'Errands', todos: [draft] },
+    'neo.matter.propose',
+    { sourcePlan: null, title: 'Errands', request: 'Errands', todos: [draft] },
     { ...neo, role: 'workflow_worker' }
   );
   expect(outcome).toMatchObject({

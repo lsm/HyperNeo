@@ -6,6 +6,8 @@ import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts'
 import { createTables, runMigrations } from '../../../packages/daemon/src/storage/schema/index.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -27,13 +29,31 @@ try {
   const store = new NeoAskTodoRepository(db);
   const now = Date.now();
   const ask = (id: string, title: string, topic: string | null, projectId: string | null = null) =>
-    store.openAsk({ id, title, topic, sessionId: root, projectId, originMessageId: null, request: 'Synthetic inbox proof only.', createdAt: now });
+    store.openMatter({ id, title, topic, sessionId: root, projectId, originMessageId: null, request: 'Synthetic inbox proof only.', createdAt: now });
   const todo = (id: string, askId: string, title: string) =>
     store.addTodo(id, askId, { title, doneWhen: 'Observed', check: null, instruction: 'Synthetic', named: null, approvedAt: now }, now);
   const card = (id: string, askId: string, text: string, todoId?: string) =>
     store.askQuestion(id, askId, { text, kind: 'yesno', options: null, multiple: false, noLabel: 'Not now', yesLabel: 'Agree', ...(todoId ? { todoId } : {}) }, now);
   const phase = process.argv[3];
-  if (phase === 'short-topics') {
+  if (phase === 'standalone') {
+    ask('travel', 'Synthetic trip', 'Travel');
+    card('travel-card', 'travel', 'Book the synthetic trip?');
+    ask('library', 'Library membership', null);
+    todo('library-step', 'library', 'Renew the library card');
+    db.prepare(`INSERT INTO neo_questions (id, session_id, text, kind, no_label, yes_label, created_at)
+      VALUES ('standalone-card', ?, 'Keep the inbox preference?', 'yesno', 'Not now', 'Agree', ?)`).run(root, now);
+  } else if (phase === 'card-wait') {
+    ask('running', 'Synthetic deployment', null);
+    const step = todo('running-step', 'running', 'Publish the deployment');
+    const ref = { adapter: 'hyperneo', id: root };
+    const sessions = new NeoTodoSessionRepository(db);
+    sessions.create(step.id, { verb: 'send', ref });
+    sessions.recordRef(step.id, ref, now);
+    sessions.recordNudge(step.id, { since: now, nudges: 0, live: 'running', liveSince: now });
+    store.updateTodo(step, { state: 'doing', startedAt: now }, now);
+    card('running-card', 'running', 'Publish this deployment?', step.id);
+    assert.equal(store.getTodo(step.id)?.blockedBy, 'waiting');
+  } else if (phase === 'short-topics') {
     for (const [id, title] of [
       ['payments', 'Payments'],
       ['app', 'HyperNeo'],
@@ -67,6 +87,63 @@ try {
       store.askQuestion(questionId, id, { text: `Held ${id}?`, kind: 'yesno', options: null, multiple: false, noLabel: 'Not now', yesLabel: 'Agree' }, now + i);
       assert(store.holdQuestion(questionId, true, crypto.randomUUID(), now));
     }
+  } else if (phase === 'phone-parity') {
+    const day = 24 * 60 * 60 * 1000;
+    const old = now - 3 * day;
+    const step = (id: string, askId: string, title: string, at = old, dependsOn: string[] = []) =>
+      store.addTodo(id, askId, { title, doneWhen: 'Observed', check: null, instruction: 'Synthetic', named: null, approvedAt: at, dependsOn }, at);
+    const sessions = new NeoTodoSessionRepository(db);
+    const live = (id: string, state: 'running' | 'queued') => {
+      const ref = { adapter: 'hyperneo', id: `synthetic-${id}` };
+      sessions.create(id, { verb: 'send', ref });
+      sessions.recordRef(id, ref, now);
+      sessions.recordNudge(id, { since: now, nudges: 0, live: state, liveSince: now });
+      store.updateTodo(store.getTodo(id)!, { state: 'doing', startedAt: now }, now);
+    };
+    const hold = (id: string, reviewAt: number, by?: 'human' | 'agent', blockedReason?: string) =>
+      store.updateTodo(store.getTodo(id)!, { state: 'blocked', blockedBy: 'held', blockedReason, hold: { heldAt: old, reviewAt, ...(by ? { by } : {}) } }, old);
+    ask('cards', 'Case: two open cards', 'Home');
+    card('cards-a', 'cards', 'Case card A?');
+    card('cards-b', 'cards', 'Case card B?');
+    ask('research', 'Case: held card and a stalled step', 'Research');
+    step('research-step', 'research', 'Stalled step beside a held card');
+    step('research-choice', 'research', 'Step under the held card');
+    card('research-card', 'research', 'Case held card?', 'research-choice');
+    assert(store.holdQuestion('research-card', true, crypto.randomUUID(), now));
+    ask('reminders', 'Case: future reminders', 'Home');
+    step('reminder-19', 'reminders', 'Remind me on Dec 19');
+    step('reminder-22', 'reminders', 'Remind me on Dec 22');
+    ask('big', 'Case: long checklist', 'Home');
+    const finish = db.prepare("UPDATE neo_todos SET state = 'done', started_at = ?, finished_at = ? WHERE id = ?");
+    for (let i = 0; i < 28; i++) {
+      step(`big-${i}`, 'big', `New step ${i + 1}`, now);
+      if (i >= 2) finish.run(now, now, `big-${i}`);
+    }
+    ask('paused', 'Case: paused step', 'Home');
+    step('paused-step', 'paused', 'Paused step');
+    hold('paused-step', now + 7 * day, 'human');
+    ask('deploy', 'Case: Neo holds a step until a deploy', 'Home');
+    step('deploy-step', 'deploy', 'Ship after the deploy');
+    hold('deploy-step', now + 7 * day, 'agent', 'Waits for the deploy to finish');
+    ask('review', 'Case: hold past its review date', 'Home');
+    step('review-step', 'review', 'Hold past review date');
+    hold('review-step', now - day);
+    ask('after', 'Case: step after an earlier step', 'Home');
+    step('first-step', 'after', 'Earlier step', now);
+    step('later-step', 'after', 'Step after the earlier one', now, ['first-step']);
+    ask('running', 'Case: session running', 'Home');
+    step('running-step', 'running', 'Running step', now);
+    live('running-step', 'running');
+    ask('queued', 'Case: session queued', 'Home');
+    step('queued-step', 'queued', 'Queued step', now);
+    live('queued-step', 'queued');
+    ask('failed', 'Case: failed step', 'Home');
+    step('failed-step', 'failed', 'Failed step', old);
+    store.updateTodo(store.getTodo('failed-step')!, { state: 'blocked', blockedBy: 'failure', blockedReason: 'Synthetic failure.' }, old);
+    for (let i = 0; i < 12; i++) {
+      ask(`filed-${i}`, `Synthetic filed outcome ${i + 1}`, 'Archive');
+      store.settleMatter(store.getMatter(`filed-${i}`)!, 'done', 'Filed', now - (i + 1) * 1000);
+    }
   } else {
     ask('trip', 'Synthetic trip plan', 'Travel');
     ask('tax', 'Synthetic tax filing', 'Finance');
@@ -83,17 +160,19 @@ try {
     card('hotel-card', 'trip', 'Book the hotel by the station for three nights?', 'hotel');
     card('tax-card', 'tax', 'File jointly this year?', 'receipts');
     assert(store.holdQuestion('trip-card', true, crypto.randomUUID(), now), 'the seed holds one card');
+    if (phase === 'waiting-only') {
+      ask('archive', 'Synthetic filed archive', 'Finance');
+      store.settleMatter(store.getMatter('archive')!, 'done', 'Filed', now);
+    }
     if (phase === 'late-reference') {
       const conversationId = projects.conversationId();
       assert(conversationId);
-      const publicationId = crypto.randomUUID();
-      const payload = {
-        conversationId, publicationId, shortText: 'I replied · View card · Held trip question',
-        fullText: 'Synthetic reference', links: [],
-        cardReply: { askId: 'trip', questionId: 'trip-card', mutationId: crypto.randomUUID(), sourceMessageIds: [crypto.randomUUID()] },
-      };
-      db.prepare('INSERT INTO neo_publications (conversation_id, publication_id, payload_json, created_at) VALUES (?, ?, ?, ?)')
-        .run(conversationId, publicationId, JSON.stringify(payload), new Date().toISOString());
+      const requestId = crypto.randomUUID();
+      assert(new NeoConversationAskRepository(db).append({
+        conversationId, requestId, askOrigin: { sessionId: root, messageId: requestId },
+        content: 'About the held trip question',
+        replyTo: { kind: 'question', id: 'trip-card', excerpt: 'Held trip question' },
+      }).accepted);
     }
   }
   writeFileSync(join(run, 'evidence/seed.json'), JSON.stringify({ root, synthetic: true }, null, 2));

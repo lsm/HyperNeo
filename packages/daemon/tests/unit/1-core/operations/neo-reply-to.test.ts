@@ -8,6 +8,10 @@ import {
   neoReplySnapshot,
   readNeoReply,
 } from '../../../../src/lib/neo/intake.ts';
+import { nextStepOwner } from '../../../../src/lib/neo/attention/owner.ts';
+import { stepCardDraft } from '../../helpers/step-card.ts';
+import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
+import { neoTodoCovered } from '../../../../src/lib/neo/todo-state.ts';
 import { prepareCodingTodoStorage } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
@@ -15,6 +19,7 @@ import {
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
 import type { Database } from '../../../../src/storage/database.ts';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
@@ -35,6 +40,7 @@ import { runMigration446 } from '../../../../src/storage/schema/m446-neo-questio
 import { runMigration450 } from '../../../../src/storage/schema/m450-neo-question-artifacts.ts';
 import { runMigration452 } from '../../../../src/storage/schema/m452-neo-question-source.ts';
 import { runMigration453 } from '../../../../src/storage/schema/m453-neo-ask-focused-session.ts';
+import { runMigration461 } from '../../../../src/storage/schema/m461-neo-card-search-fts.ts';
 import { runMigration463 } from '../../../../src/storage/schema/m463-neo-todo-priority.ts';
 import { runMigration464 } from '../../../../src/storage/schema/m464-neo-todo-dependencies.ts';
 import { runMigration466 } from '../../../../src/storage/schema/m466-neo-question-retire-when.ts';
@@ -51,6 +57,22 @@ import { runMigration515 } from '../../../../src/storage/schema/m515-neo-questio
 import { runMigration527 } from '../../../../src/storage/schema/m527-neo-question-option-details.ts';
 import { runMigration532 } from '../../../../src/storage/schema/m532-neo-question-desktop-app.ts';
 import { runMigration535 } from '../../../../src/storage/schema/m535-neo-ask-desktop-apps.ts';
+import { runMigration537 } from '../../../../src/storage/schema/m537-neo-todo-plan.ts';
+import { runMigration538 } from '../../../../src/storage/schema/m538-neo-todo-hold.ts';
+import { runMigration545 } from '../../../../src/storage/schema/m545-neo-todo-revision.ts';
+import { runMigration547 } from '../../../../src/storage/schema/m547-neo-todo-wait.ts';
+import { runMigration555 } from '../../../../src/storage/schema/m555-neo-question-archive.ts';
+import { runMigration557 } from '../../../../src/storage/schema/m557-neo-source-plan.ts';
+import { runMigration457 } from '../../../../src/storage/schema/m457-neo-question-answers.ts';
+import { createNeoGoalsTable } from '../../../../src/storage/schema/m444-neo-goals.ts';
+import { runMigration546 } from '../../../../src/storage/schema/m546-goal-rounds.ts';
+import { runMigration548 } from '../../../../src/storage/schema/m548-goal-questions.ts';
+import { runMigration561 } from '../../../../src/storage/schema/m561-goal-round-measure.ts';
+import { runMigration564 } from '../../../../src/storage/schema/m564-standalone-questions.ts';
+import { runMigration565 } from '../../../../src/storage/schema/m565-neo-question-action.ts';
+import { runMigration570 } from '../../../../src/storage/schema/m570-neo-todo-delivery-scope.ts';
+import { runMigration571 } from '../../../../src/storage/schema/m571-neo-question-subject.ts';
+import { runMigration575 } from '../../../../src/storage/schema/m575-neo-todo-breakdown.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 
@@ -86,6 +108,7 @@ describe('neo.message.send replyTo', () => {
     runMigration450(mailbox.db);
     runMigration452(mailbox.db);
     runMigration453(mailbox.db);
+    runMigration457(mailbox.db);
     runMigration466(mailbox.db);
     runMigration495(mailbox.db);
     runMigration502(mailbox.db);
@@ -97,8 +120,30 @@ describe('neo.message.send replyTo', () => {
     runMigration527(mailbox.db);
     runMigration532(mailbox.db);
     runMigration535(mailbox.db);
+    runMigration537(mailbox.db);
+    runMigration538(mailbox.db);
+    runMigration545(mailbox.db);
+    runMigration547(mailbox.db);
+    runMigration555(mailbox.db);
+    runMigration557(mailbox.db);
+    createNeoGoalsTable(mailbox.db);
+    runMigration546(mailbox.db);
+    runMigration548(mailbox.db);
+    runMigration561(mailbox.db);
     createNeoPublicationTable(mailbox.db);
     runMigration344(mailbox.db);
+    runMigration461(mailbox.db);
+    runMigration564(mailbox.db);
+    runMigration565(mailbox.db);
+    runMigration570(mailbox.db);
+    runMigration571(mailbox.db);
+    mailbox.db.exec(`
+      ALTER TABLE neo_asks RENAME TO neo_matters;
+      ALTER TABLE neo_todos RENAME COLUMN ask_id TO matter_id;
+      ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id;
+      ALTER TABLE neo_card_search_content RENAME COLUMN ask_id TO matter_id;
+    `);
+    runMigration575(mailbox.db);
     prepareCodingTodoStorage(mailbox.db);
     for (const id of [root, holder])
       mailbox.db.prepare('INSERT INTO sessions (id) VALUES (?)').run(id);
@@ -113,14 +158,16 @@ describe('neo.message.send replyTo', () => {
       getSDKMessageRepo: () => mailbox.sdkMessageRepo,
       getJobQueueRepo: () => mailbox.jobQueue,
       getSession: (id: string) => sessions.get(id) as Session | undefined,
+      gateway: gatewayFor(mailbox.db),
     } as unknown as Database;
     store = new NeoAskTodoRepository(mailbox.db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: 'c1',
       sessionId: root,
       originMessageId: null,
       title: 'iOS card',
+      sourcePlan: null,
       request: 'Redo the iOS card',
       createdAt: 1,
     });
@@ -153,6 +200,47 @@ describe('neo.message.send replyTo', () => {
       { sessionId: root, requestId, content, replyTo },
       human
     );
+  const ops = () =>
+    createOperationRegistry(
+      createNeoQuestionOperations(
+        store,
+        async () => {},
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (messageId) =>
+          new NeoConversationAskRepository(mailbox.db).find(repo.conversationId()!, messageId)
+      )
+    );
+  const record = (
+    questionId: string,
+    messageId: string,
+    answer?: string | string[],
+    sessionId = root
+  ) =>
+    invokeOperation(
+      ops(),
+      'neo.question.recordReply',
+      { questionId, messageId, answer },
+      {
+        source: 'mcp',
+        role: 'neo',
+        sessionId,
+      }
+    );
+  const reply = async (questionId: string, words: string) => {
+    const messageId = crypto.randomUUID();
+    await send(messageId, words, { kind: 'question', id: questionId });
+    return messageId;
+  };
   const prompt = (requestId: string) => {
     const raw: {
       session_id?: string;
@@ -184,7 +272,33 @@ describe('neo.message.send replyTo', () => {
       ).payload_json
     );
 
-  test('a reply to a question goes to root Neo and records the words as its answer', async () => {
+  test.each(['1', 'Apply', 'What changes?'])(
+    'a quoted %s reaches Neo and leaves a button-only card open',
+    async (content) => {
+      const card = store.askQuestion(
+        'protected',
+        'ask',
+        {
+          text: 'Apply the change?',
+          kind: 'choice',
+          options: ['Apply'],
+          multiple: false,
+          noLabel: null,
+          yesLabel: null,
+          cause: 'button-only',
+        },
+        1
+      );
+      const requestId = crypto.randomUUID();
+      expect(await send(requestId, content, { kind: 'question', id: card.id })).toMatchObject({
+        value: { ok: true, created: true },
+      });
+      expect(prompt(requestId)).toMatchObject({ reference: card.text, words: content });
+      expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
+    }
+  );
+
+  test('a reply to a question goes to root Neo and stays open until Neo records it', async () => {
     const id = crypto.randomUUID();
     expect(await send(id, '在做 / 做完', { kind: 'question', id: 'q1' })).toMatchObject({
       value: { ok: true, created: true },
@@ -197,6 +311,10 @@ describe('neo.message.send replyTo', () => {
     expect(ledger(id)).toMatchObject({
       content: [{ type: 'text', text: '在做 / 做完' }],
       replyTo: { kind: 'question', id: 'q1' },
+    });
+    expect(store.getQuestion('q1')).toMatchObject({ state: 'open' });
+    expect(await record('q1', id)).toMatchObject({
+      value: { ok: true, answer: '在做 / 做完', words: '在做 / 做完' },
     });
     expect(store.getQuestion('q1')).toMatchObject({
       state: 'answered',
@@ -332,135 +450,162 @@ describe('neo.message.send replyTo', () => {
     expect(ledger(requestId).replyTo).toEqual(replyTo);
   });
 
-  test('a retry records an answer the first send missed, and a reply without words answers nothing', async () => {
+  test('retry and empty text cannot record answers through intake', async () => {
+    const id = await reply('q1', '在做');
+    await send(id, '在做', { kind: 'question', id: 'q1' });
+    const blank = await reply('q1', '   ');
+    expect(await record('q1', blank)).toMatchObject({ value: { ok: false } });
+    expect(store.getQuestion('q1')).toMatchObject({ state: 'open', answer: null });
+  });
+
+  test('Neo cannot record a wrong card, wrong owner, invalid option or held card', async () => {
+    const card = layoutCard('gated');
+    const messageId = await reply(card.id, 'Use cards');
+    expect(await record(card.id, messageId, 'Cards', holder)).toMatchObject({
+      value: { ok: false, reason: expect.stringMatching(/^other_session:/) },
+    });
+    expect(await record(card.id, await reply('q1', 'Use cards'), 'Cards')).toMatchObject({
+      value: { ok: false, reason: expect.stringMatching(/^unrelated_message:/) },
+    });
+    expect(await record(card.id, messageId, 'Other')).toMatchObject({
+      value: { ok: false, reason: expect.stringMatching(/^invalid_answer:/) },
+    });
+    await invokeOperation(
+      ops(),
+      'neo.question.hold',
+      { questionId: card.id, held: true, requestId: crypto.randomUUID() },
+      human
+    );
+    expect(await record(card.id, messageId, 'Cards')).toMatchObject({
+      value: { ok: false, reason: expect.stringMatching(/^question_held:/) },
+    });
+    expect(store.getQuestion(card.id)).toMatchObject({ state: 'open', answer: null });
+    expect(
+      await invokeOperation(
+        ops(),
+        'neo.question.answer',
+        { questionId: card.id, answer: 'Cards' },
+        human
+      )
+    ).toMatchObject({ value: { ok: true } });
+  });
+
+  const notices = () =>
+    (
+      mailbox.db.prepare('SELECT payload_json FROM neo_publications').all() as {
+        payload_json: string;
+      }[]
+    ).map((row) => (JSON.parse(row.payload_json) as { fullText: string }).fullText);
+  const runningTodo = () => {
+    mailbox.db.exec("UPDATE neo_todos SET state = 'doing', started_at = 2 WHERE id = 't1'");
+    return store.getTodo('t1')!;
+  };
+  const layoutCard = (id: string, todos: string[] = []) =>
+    store.askQuestion(
+      id,
+      'ask',
+      {
+        text: 'Which layout?',
+        kind: 'choice',
+        options: ['Rows', 'Cards'],
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos,
+      },
+      1
+    );
+  const remark = 'I need to look at both on my phone first';
+
+  test('a chat remark on a choice card that covers a running todo keeps the human as its owner', async () => {
+    const todo = runningTodo();
+    layoutCard('covering', [todo.id]);
     const id = crypto.randomUUID();
-    await send(id, '在做', { kind: 'question', id: 'q1' });
-    mailbox.db.exec("UPDATE neo_questions SET state = 'open', answer = NULL");
-    await send(id, '在做', { kind: 'question', id: 'q1' });
-    expect(store.getQuestion('q1')).toMatchObject({ state: 'answered', answer: '在做' });
-    mailbox.db.exec("UPDATE neo_questions SET state = 'open', answer = NULL");
-    await send(crypto.randomUUID(), '   ', { kind: 'question', id: 'q1' });
-    expect(store.getQuestion('q1')?.state).toBe('open');
+    await send(id, remark, { kind: 'question', id: 'covering' });
+    expect(store.getQuestion('covering')).toMatchObject({ state: 'open', answer: null });
+    expect(prompt(id).words).toBe(remark);
+    const covered = neoTodoCovered(todo, store.todoCards(todo));
+    expect(covered).toBe(true);
+    expect(
+      nextStepOwner({
+        todo,
+        target: true,
+        covered,
+        held: false,
+        prerequisites: [],
+        answerPending: false,
+        failedAt: null,
+        worker: { status: 'idle', since: 3 },
+        packWaiting: false,
+        start: null,
+        now: 4,
+      })
+    ).toEqual({ owner: 'human' });
   });
 
-  test('a number reply to a removed-prerequisite card applies its decision', async () => {
-    const draft = { doneWhen: 'Observed', check: null, instruction: null, named: null };
-    const gone = store.addTodo('gone', 'ask', { ...draft, title: 'Gone', dependsOn: [] }, 1);
-    store.addTodo('next', 'ask', { ...draft, title: 'Next', dependsOn: ['gone'] }, 1);
-    store.updateTodo(gone, { state: 'removed' }, 1);
-    store.askQuestion(
-      'removed',
-      'ask',
-      {
-        text: '"Gone" was removed. Continue "Next" without it, or remove this step too?',
-        kind: 'choice',
-        options: ['Continue', 'Remove these'],
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
-        todos: ['next'],
-        cause: 'removed_prerequisite',
-      },
-      1
-    );
-    await send(crypto.randomUUID(), '2', { kind: 'question', id: 'removed' });
-    expect(store.getQuestion('removed')).toMatchObject({ answer: ['Remove these'] });
-    expect(store.getTodo('next')?.state).toBe('removed');
+  test('a chat remark on a choice card leaves it open without a notice', async () => {
+    layoutCard('remark');
+    await send(crypto.randomUUID(), remark, { kind: 'question', id: 'remark' });
+    expect(store.getQuestion('remark')).toMatchObject({ state: 'open', answer: null });
+    expect(notices()).toEqual([]);
   });
 
-  test('a number reply to a choice question answers with that option, like a tap', async () => {
-    const choice = (id: string, multiple: boolean) =>
-      store.askQuestion(
-        id,
-        'ask',
-        {
-          text: 'Which layout?',
-          kind: 'choice',
-          options: ['保留旧的列表布局，只调整间距', 'Cards', 'Use the compact table everywhere'],
-          multiple,
-          noLabel: null,
-          yesLabel: null,
-        },
-        1
-      );
-    const replies: [string, string[]][] = [
-      ['1', ['保留旧的列表布局，只调整间距']],
-      ['选一', ['保留旧的列表布局，只调整间距']],
-      ['第二个吧', ['Cards']],
-      ['option 3', ['Use the compact table everywhere']],
-      ['the third one.', ['Use the compact table everywhere']],
-    ];
-    for (const [index, [words, answer]] of replies.entries()) {
-      choice(`c${index}`, false);
-      const id = crypto.randomUUID();
-      await send(id, words, { kind: 'question', id: `c${index}` });
-      expect(store.getQuestion(`c${index}`)).toMatchObject({ answer, answeredBy: 'chat' });
-      expect(prompt(id).reference).toBe('Which layout?');
+  test.each(['2', 'Cards'])(
+    'intake leaves a choice open after %p until Neo records it',
+    async (words) => {
+      layoutCard('pick');
+      const messageId = await reply('pick', words);
+      expect(store.getQuestion('pick')).toMatchObject({ state: 'open', answer: null });
+      expect(await record('pick', messageId, 'Cards')).toMatchObject({
+        value: { ok: true, answer: ['Cards'], words },
+      });
+      expect(store.getQuestion('pick')).toMatchObject({ state: 'answered', answer: ['Cards'] });
+      expect(notices()).toEqual([]);
     }
+  );
+
+  test('an option number the card does not have leaves it open without a notice', async () => {
+    layoutCard('invalid');
+    await send(crypto.randomUUID(), '3', { kind: 'question', id: 'invalid' });
+    expect(store.getQuestion('invalid')).toMatchObject({ state: 'open', answer: null });
+    expect(notices()).toEqual([]);
+  });
+
+  test('a chat remark leaves a Resume/Remove card open', async () => {
+    const todo = runningTodo();
     store.askQuestion(
-      'numeric-option',
+      'hold',
       'ask',
       {
-        text: 'How many days?',
-        kind: 'choice',
-        options: ['7', '30', '90'],
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
+        ...stepCardDraft([todo]),
+        text: 'Should this step go on?',
+        todoId: todo.id,
       },
       1
     );
-    await send(crypto.randomUUID(), '30', { kind: 'question', id: 'numeric-option' });
-    expect(store.getQuestion('numeric-option')?.answer).toEqual(['30']);
-    store.askQuestion(
-      'numeric-ambiguous',
-      'ask',
-      {
-        text: 'How many days?',
-        kind: 'choice',
-        options: ['30', '1', '90'],
-        multiple: false,
-        noLabel: null,
-        yesLabel: null,
-      },
-      1
-    );
-    await send(crypto.randomUUID(), '1', { kind: 'question', id: 'numeric-ambiguous' });
-    expect(store.getQuestion('numeric-ambiguous')?.answer).toEqual(['30']);
-    choice('many', true);
-    await send(crypto.randomUUID(), '1、3', { kind: 'question', id: 'many' });
-    expect(store.getQuestion('many')?.answer).toEqual([
-      '保留旧的列表布局，只调整间距',
-      'Use the compact table everywhere',
-    ]);
-    choice('both', true);
-    await send(crypto.randomUUID(), 'first and second', { kind: 'question', id: 'both' });
-    expect(store.getQuestion('both')?.answer).toEqual(['保留旧的列表布局，只调整间距', 'Cards']);
-    choice('glued', true);
-    await send(crypto.randomUUID(), '第二天出发', { kind: 'question', id: 'glued' });
-    expect(store.getQuestion('glued')?.answer).toBe('第二天出发');
-    for (const [index, words] of ['A', 'no one', 'the one', 'a bit of both'].entries()) {
-      choice(`raw${index}`, false);
-      await send(crypto.randomUUID(), words, { kind: 'question', id: `raw${index}` });
-      expect(store.getQuestion(`raw${index}`)?.answer).toBe(words);
-    }
-    for (const [index, words] of [
-      '4',
-      '第五个',
-      '1、3',
-      '7',
-      '0',
-      '七',
-      'seventh',
-      '第十个',
-      '100',
-    ].entries()) {
-      choice(`bad${index}`, false);
-      const id = crypto.randomUUID();
-      await send(id, words, { kind: 'question', id: `bad${index}` });
-      expect(store.getQuestion(`bad${index}`)).toMatchObject({ state: 'open', answer: null });
-      expect(prompt(id).words).toBe(words);
-    }
+    await send(crypto.randomUUID(), remark, { kind: 'question', id: 'hold' });
+    expect(store.getQuestion('hold')).toMatchObject({ state: 'open', answer: null });
+    expect(notices()).toEqual([]);
+  });
+
+  test('a worker question card and a reply card still record the words', async () => {
+    layoutCard('relayed');
+    store.questionAnswers.bind('relayed', 't1', {
+      adapter: 'codex-desktop',
+      id: 'thread-1',
+      name: null,
+      label: 'Worker',
+      provider: 'codex',
+      link: null,
+    });
+    const routed = await reply('relayed', remark);
+    expect(await record('relayed', routed)).toMatchObject({ value: { ok: true, answer: remark } });
+    expect(store.getQuestion('relayed')).toMatchObject({ state: 'answered', answer: remark });
+    expect(await record('q1', await reply('q1', remark))).toMatchObject({
+      value: { ok: true, answer: remark },
+    });
+    expect(store.getQuestion('q1')).toMatchObject({ state: 'answered', answer: remark });
+    expect(notices()).toEqual([]);
   });
 
   test('a reply about a todo goes to root Neo without answering anything', async () => {
@@ -484,7 +629,7 @@ describe('neo.message.send replyTo', () => {
   });
 
   test('a reply about an ask a holder still owns goes to root Neo without recording an answer', async () => {
-    mailbox.db.prepare('UPDATE neo_asks SET session_id = ?').run(holder);
+    mailbox.db.prepare('UPDATE neo_matters SET session_id = ?').run(holder);
     const id = crypto.randomUUID();
     await send(id, '在做', { kind: 'question', id: 'q1' });
     const sent = prompt(id);

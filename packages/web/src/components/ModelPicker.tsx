@@ -1,8 +1,8 @@
 import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type { SessionConfig } from '@hyperneo/shared';
 import { listProviders } from '../lib/api-helpers.ts';
-import { THINKING_OPTIONS } from '@hyperneo/shared';
-import type { ModelInfo, ThinkingLevel } from '@hyperneo/shared';
+import { readThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
+import type { ModelInfo, Thinking } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
@@ -23,10 +23,11 @@ interface ModelPickerProps {
   harness?: SessionConfig['harness'];
   provider?: string;
   loading: boolean;
-  thinkingLevel: ThinkingLevel;
-  showThinking?: boolean;
+  thinkingLevel: Thinking | null;
+  thinkingOptions?: typeof THINKING_OPTIONS;
+  showCodexUltraNote?: boolean;
   onSelectModel: (model: ModelInfo) => void;
-  onSelectThinking: (level: ThinkingLevel) => void;
+  onSelectThinking: (level: Thinking) => void;
   onReload?: () => void;
   menuId?: string;
   disabled?: boolean;
@@ -34,6 +35,8 @@ interface ModelPickerProps {
   align?: 'left' | 'right' | 'trigger';
   newChatHarness?: {
     label: string;
+    readyProviders?: readonly string[];
+    unavailableProvider?: string;
     options: {
       label: string;
       selected: boolean;
@@ -60,7 +63,8 @@ export function ModelPicker({
   provider,
   loading,
   thinkingLevel,
-  showThinking = true,
+  thinkingOptions = THINKING_OPTIONS,
+  showCodexUltraNote = harness === 'oxap-codex',
   onSelectModel,
   onSelectThinking,
   onReload,
@@ -137,21 +141,33 @@ export function ModelPicker({
   }, [loadAuthStatuses, loadOxapProviders, harness, connectionState.value]);
 
   const activeProvider = activeModelInfo?.provider;
+  const readyProviders = newChatHarness?.readyProviders;
+  const unavailableProvider = newChatHarness?.unavailableProvider;
   const models = filterModelsForPicker(
-    availableModels.filter((model) =>
-      isOxapHarness(harness)
+    availableModels.filter((model) => {
+      if (unavailableProvider && model.provider === unavailableProvider) return false;
+      return isOxapHarness(harness)
         ? model.provider === provider
         : harness === undefined ||
-          model.provider === (provider ?? activeProvider) ||
-          (oxapProviders !== null && !oxapProviders.has(model.provider))
-    ),
-    isOxapHarness(harness) ? new Map() : providerAuthStatuses,
+            model.provider === (provider ?? activeProvider) ||
+            (oxapProviders !== null && !oxapProviders.has(model.provider));
+    }),
+    isOxapHarness(harness)
+      ? new Map()
+      : readyProviders?.length
+        ? new Map(
+            [...providerAuthStatuses].filter(([providerId]) => !readyProviders.includes(providerId))
+          )
+        : providerAuthStatuses,
     activeProvider,
     activeModelInfo?.id
   );
-  const options = THINKING_OPTIONS;
-  const level = thinkingLevel;
-  const thinking = options.find((option) => option.value === level)?.label ?? 'Off';
+  const showThinking = thinkingOptions.length > 0;
+  const level = thinkingLevel === null ? null : readThinkingLevel(thinkingLevel);
+  const thinking =
+    level === null
+      ? 'Choose'
+      : (thinkingOptions.find((option) => option.value === level)?.label ?? 'Default');
   const label = activeModelInfo
     ? shortenModelName(activeModelInfo.name, activeProvider)
     : activeModelLabel;
@@ -203,7 +219,7 @@ export function ModelPicker({
               ·
             </span>
             <span class="shrink-0" role="img" aria-label={`Thinking: ${thinking}`}>
-              <ThinkingLevelIcon level={level} />
+              <ThinkingLevelIcon level={level ?? 'off'} />
             </span>
           </>
         )}
@@ -229,6 +245,12 @@ export function ModelPicker({
           current={activeModelInfo ?? undefined}
           level={level}
           showThinking={showThinking}
+          thinkingOptions={thinkingOptions}
+          thinkingNote={
+            showCodexUltraNote && activeModelInfo?.codexReasoning?.levels.includes('ultra')
+              ? 'OXAP cannot send ultra.'
+              : undefined
+          }
           busy={busy}
           align={align}
           loading={loading}

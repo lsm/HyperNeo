@@ -9,7 +9,7 @@ function store() {
   runMigrations(db, () => {});
   createTables(db);
   const todos = new NeoAskTodoRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -22,6 +22,7 @@ function store() {
 }
 
 const draft = {
+  plan: false,
   after: [],
   title: 'Rows',
   doneWhen: 'done',
@@ -35,8 +36,10 @@ describe('todo priority', () => {
     const { db, todos } = store();
     try {
       const parsed = NeoTodoDraftSchema.parse({
+        plan: false,
         after: [],
         title: 'Rows',
+        instruction: 'Build the rows.',
         check: { pack: 'core', kind: 'evidence', params: {} },
       });
       expect(parsed.priority).toBe('normal');

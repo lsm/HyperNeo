@@ -266,6 +266,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     needs: wait-for-ci
     timeout-minutes: ${{ matrix.arch == 'darwin-x64' && 90 || 45 }}
+    env:
+      TAURI_CLI_VERSION: '2.13.0'
     defaults:
       run:
         shell: bash
@@ -373,15 +375,18 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             packages/desktop/src-tauri/target
-          key: desktop-cargo-${{ runner.os }}-${{ matrix.rust-target }}-${{ hashFiles('packages/desktop/src-tauri/Cargo.lock') }}
+          key: desktop-cargo-${{ runner.os }}-${{ matrix.rust-target }}-tauri-${{ env.TAURI_CLI_VERSION }}-${{ hashFiles('packages/desktop/src-tauri/Cargo.lock') }}
           restore-keys: |
             desktop-cargo-${{ runner.os }}-${{ matrix.rust-target }}-
 
       - name: Install Tauri CLI
         run: |
-          if ! cargo tauri --version >/dev/null 2>&1; then
-            cargo install tauri-cli --version "^2" --locked
+          if [[ "$(cargo tauri --version 2>/dev/null || true)" != *" $TAURI_CLI_VERSION" ]]; then
+            cargo install tauri-cli --version "=$TAURI_CLI_VERSION" --locked --force
           fi
+          version=$(cargo tauri --version)
+          echo "$version"
+          [[ "$version" == *" $TAURI_CLI_VERSION" ]]
 
       - name: Build desktop app
         run: |

@@ -200,6 +200,7 @@ describe('ModelSwitchHandler', () => {
 
     mockDb = {
       updateSession: updateSessionSpy,
+      providers: { getProviderByProviderId: () => null },
     } as unknown as Database;
 
     mockMessageHub = {

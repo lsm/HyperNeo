@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { seedHistoricalAsk } from './accepted-ask-fixtures.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -16,6 +17,7 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 mkdirSync(join(run, 'evidence'), { recursive: true });
 mkdirSync(join(run, 'work'), { recursive: true });
 const evidence: unknown[] = [];
+const triple = { provider: 'anthropic', model: 'synthetic-model', effort: 'high' };
 const app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
 try {
   await app.jobProcessor.stop();
@@ -26,12 +28,12 @@ try {
   for (const id of [sender, worker]) db.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,type,config,metadata) VALUES (?, 'Synthetic worker', ?, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z', 'active', 'worker', '{}', '{}')").run(id, join(run, 'work'));
   new NeoRepository(db).reserveBinding({ sessionId: sender, kind: 'neo', projectId: null });
   const todos = new NeoAskTodoRepository(db), sessions = new NeoTodoSessionRepository(db);
-  todos.openAsk({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', request: 'Track work', createdAt: 1 });
+  todos.openMatter({ id: 'synthetic-ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Synthetic ask', sourcePlan: null, request: 'Track work', createdAt: 1 });
   const handler = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: sender, role: 'neo' }));
-  const gateReply = await handler({ name: 'neo.todo.add', input: { askId: 'synthetic-ask', title: 'Unfinished gate', after: [], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } } } });
+  const gateReply = await handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { askId: 'synthetic-ask', title: 'Unfinished gate', plan: false, after: [], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } } }) });
   const gate = JSON.parse(gateReply.content[0].text).todo.id as string;
   const add = async (verb: string, id: string) => {
-    const reply = await handler({ name: 'neo.todo.add', input: { askId: 'synthetic-ask', title: 'Synthetic todo', after: [gate], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Synthetic instruction', target: { verb, ref: { adapter: 'hyperneo', id } } } });
+    const reply = await handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { askId: 'synthetic-ask', title: 'Synthetic todo', plan: false, after: [gate], check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Synthetic instruction', target: { verb, ref: { adapter: 'hyperneo', id }, ...triple } }) });
     evidence.push({ verb, id, reply });
     assert.notEqual(reply.isError, true);
     return JSON.parse(reply.content[0].text);
@@ -42,7 +44,7 @@ try {
   assert.deepEqual(stored, { adapter: 'hyperneo', id: worker });
   evidence.push({ stored });
   const bindAdd = async (id: string) => {
-    const reply = await handler({ name: 'neo.todo.add', input: { after: [], askId: 'synthetic-ask', title: 'Running todo', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, target: { verb: 'bind', ref: { adapter: 'hyperneo', id } } } });
+    const reply = await handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [], askId: 'synthetic-ask', title: 'Running todo', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, target: { verb: 'bind', ref: { adapter: 'hyperneo', id } } }) });
     evidence.push({ verb: 'bind', id, reply });
     assert.notEqual(reply.isError, true);
     return JSON.parse(reply.content[0].text);
@@ -62,18 +64,18 @@ try {
   assert.match(rejected.reason, /^target_not_found:/);
   assert.equal(todos.listTodos('synthetic-ask').length, count);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_delivery_inputs').get().n, 0);
-  seedHistoricalAsk(todos, sender, { title: 'Refused target batch', request: 'Resolve every target before recording' });
-  const beforeBatch = todos.listAsks(null, 100);
-  const batch = await handler({ name: 'neo.ask.propose', input: {
-    title: 'Refused target batch', request: 'Resolve every target before recording',
-    todos: [worker.slice(0, 8), 'deadbeef'].map((id, n) => ({ after: [], title: `Batch item ${n}`, check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Synthetic instruction', target: { verb: 'send', ref: { adapter: 'hyperneo', id } } })),
-  } });
-  evidence.push({ operation: 'neo.ask.propose', batch });
+  seedHistoricalAsk(todos, sender, { title: 'Refused target batch', sourcePlan: null, request: 'Resolve every target before recording' });
+  const beforeBatch = todos.listMatters(null, 100);
+  const batch = await handler({ name: 'neo.matter.propose', input: withTodoOperationWork('neo.matter.propose', {
+    title: 'Refused target batch', sourcePlan: null, request: 'Resolve every target before recording',
+    todos: [worker.slice(0, 8), 'deadbeef'].map((id, n) => ({ plan: false, after: [], title: `Batch item ${n}`, check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Synthetic instruction', target: { verb: 'send', ref: { adapter: 'hyperneo', id }, ...triple } })),
+  }) });
+  evidence.push({ operation: 'neo.matter.propose', batch });
   assert.notEqual(batch.isError, true);
   const rejectedBatch = JSON.parse(batch.content[0].text);
   assert.equal(rejectedBatch.ok, false);
   assert.match(rejectedBatch.reason, /^target_not_found:/);
-  assert.deepEqual(todos.listAsks(null, 100), beforeBatch, 'Rejected batch opened an ask or recorded its first todo');
+  assert.deepEqual(todos.listMatters(null, 100), beforeBatch, 'Rejected batch opened an ask or recorded its first todo');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_delivery_inputs').get().n, 0);
   const taskId = 'synthetic-full-space-task';
   db.prepare("INSERT INTO spaces(id,slug,name,workspace_path,created_at,updated_at) VALUES ('synthetic-space','synthetic','Synthetic',?,1,1)").run(join(run, 'space'));
@@ -86,32 +88,32 @@ try {
     assert.deepEqual(result.places.flatMap((place: { work: { ref: unknown }[] }) => place.work.map(work => work.ref)), [{ adapter: 'space', id: taskId }]);
     assert.deepEqual(result.unreachable, []);
   }
-  const spaceTodo = await handler({ name: 'neo.todo.add', input: { after: [gate], askId: 'synthetic-ask', title: 'Space target', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Synthetic instruction', target: { verb: 'send', ref: { adapter: 'space', id: 'synthetic-full' } } } });
+  const spaceTodo = await handler({ name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [gate], askId: 'synthetic-ask', title: 'Space target', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Synthetic instruction', target: { verb: 'send', ref: { adapter: 'space', id: 'synthetic-full' } } }) });
   evidence.push({ operation: 'neo.todo.add', adapter: 'space', spaceTodo });
   assert.notEqual(spaceTodo.isError, true);
   const addedSpace = JSON.parse(spaceTodo.content[0].text);
   assert.equal(addedSpace.ok, true, JSON.stringify(addedSpace));
   assert.deepEqual(sessions.get(addedSpace.todo.id)?.ref, { adapter: 'space', id: taskId });
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM work_delivery_inputs').get().n, 0);
-  const reopenInput = { title: 'Idempotent worker ask', request: 'Keep tracking it', todos: [{ after: [], title: 'Unfinished gate', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } } }, { after: [0], title: 'Recorded worker', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Work', target: { verb: 'send', ref: { adapter: 'hyperneo', id: worker } } }] };
+  const reopenInput = { title: 'Idempotent worker ask', sourcePlan: null, request: 'Keep tracking it', todos: [{ plan: false, after: [], title: 'Unfinished gate', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } } }, { plan: false, after: [0], title: 'Recorded worker', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } }, instruction: 'Work', target: { verb: 'send', ref: { adapter: 'hyperneo', id: worker }, ...triple } }] };
   seedHistoricalAsk(todos, sender, reopenInput);
-  const opened = JSON.parse((await handler({ name: 'neo.ask.propose', input: reopenInput })).content[0].text);
+  const opened = JSON.parse((await handler({ name: 'neo.matter.propose', input: withTodoOperationWork('neo.matter.propose', reopenInput) })).content[0].text);
   assert.equal(opened.ok, true);
   db.prepare('DELETE FROM sessions WHERE id=?').run(worker);
-  const beforeReopen = todos.listTodos(opened.ask.id);
-  const reopen = await handler({ name: 'neo.ask.propose', input: reopenInput });
-  evidence.push({ operation: 'neo.ask.propose', deletedSyntheticWorker: true, reopen });
+  const beforeReopen = todos.listTodos(opened.matter.id);
+  const reopen = await handler({ name: 'neo.matter.propose', input: withTodoOperationWork('neo.matter.propose', reopenInput) });
+  evidence.push({ operation: 'neo.matter.propose', deletedSyntheticWorker: true, reopen });
   assert.notEqual(reopen.isError, true);
   const reopened = JSON.parse(reopen.content[0].text);
   assert.equal(reopened.ok, true, JSON.stringify(reopened));
-  assert.equal(reopened.ask.id, opened.ask.id);
-  assert.deepEqual(todos.listTodos(opened.ask.id), beforeReopen);
-  todos.openAsk({ id: 'settled-parent-child', parentId: opened.ask.id, projectId: null, sessionId: sender, originMessageId: null, title: 'Child', request: 'Filed work', createdAt: 1 });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'settled-parent-child');
-  assert.equal((db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('settled-parent-child') as { repo: string }).repo, 'github.com/synthetic/child');
-  todos.settleAsk(opened.ask, 'done', 'Synthetic result complete', Date.now());
-  const settled = await handler({ name: 'neo.ask.propose', input: { ...reopenInput, todos: [reopenInput.todos[0], { ...reopenInput.todos[1], title: 'New worker task' }] } });
-  evidence.push({ operation: 'neo.ask.propose', settledMissingWorker: true, settled });
+  assert.equal(reopened.matter.id, opened.matter.id);
+  assert.deepEqual(todos.listTodos(opened.matter.id), beforeReopen);
+  todos.openMatter({ id: 'settled-parent-child', parentId: opened.matter.id, projectId: null, sessionId: sender, originMessageId: null, title: 'Child', sourcePlan: null, request: 'Filed work', createdAt: 1 });
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/synthetic/child', 'settled-parent-child');
+  assert.equal((db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('settled-parent-child') as { repo: string }).repo, 'github.com/synthetic/child');
+  todos.settleMatter(opened.matter, 'done', 'Synthetic result complete', Date.now());
+  const settled = await handler({ name: 'neo.matter.propose', input: withTodoOperationWork('neo.matter.propose', { ...reopenInput, todos: [reopenInput.todos[0], { ...reopenInput.todos[1], title: 'New worker task' }] }) });
+  evidence.push({ operation: 'neo.matter.propose', settledMissingWorker: true, settled });
   assert.notEqual(settled.isError, true);
   const receipt = JSON.parse(settled.content[0].text);
   assert.equal(receipt.ok, true, JSON.stringify(receipt));

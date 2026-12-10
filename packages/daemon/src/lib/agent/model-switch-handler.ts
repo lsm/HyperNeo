@@ -1,9 +1,10 @@
+import { storedThinking } from '../thinking-level-write.ts';
 import type {
   Provider,
   Session,
   SessionConfig,
   CurrentModelInfo,
-  ThinkingLevel,
+  Thinking,
   MessageHub,
   AgentProcessingState,
 } from '@hyperneo/shared';
@@ -23,15 +24,16 @@ import { getProviderRegistry } from '../providers/factory.js';
 import { providerSessionConfigForSession } from '../providers/session-config.js';
 import { inferProviderForModel } from '../providers/registry.ts';
 import { KimiProvider } from '../providers/kimi-provider.js';
-import { stripThinkingBlocksFromSessionFile } from '../sdk-session-file-manager.ts';
+import { rewriteSessionFileForProviderSwitch } from '../sdk-session-file-manager.ts';
 import type { ContextTracker } from './context-tracker.ts';
 import type { MessageQueue } from './message-queue.ts';
 import type { ProcessingStateManager } from './processing-state-manager.ts';
 import type { QueryLifecycleManager } from './query-lifecycle-manager.ts';
-import type { QueryLike } from './query-like.ts';
+import { queryCompactionSettings, type QueryLike } from './query-like.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { sessionSdkPath } from '../session/sdk-path.ts';
 import { decideSwitch, engineForProvider, oxapModelSwitchRefusal } from './session-engine.ts';
+import { neoSessionCompactPercent } from '../neo/session-policy.ts';
 
 const ONE_M_SUFFIX = /\[1m\]$/i;
 type ModelPair = Pick<SessionConfig, 'model' | 'provider'>;
@@ -47,6 +49,7 @@ type LiveSwitchSide = {
   provider: string | undefined;
   contextWindow?: number;
   effortLevels?: readonly string[];
+  autoCompactPercent?: number;
 };
 
 const LIVE_SWITCH_PROVIDERS = new Set(['anthropic', 'glm', 'deepseek', 'kimi']);
@@ -64,6 +67,7 @@ export function canSwitchModelLive(previous: LiveSwitchSide, next: LiveSwitchSid
     LIVE_SWITCH_PROVIDERS.has(previous.provider ?? '') &&
     previous.provider === next.provider &&
     previous.contextWindow === next.contextWindow &&
+    previous.autoCompactPercent === next.autoCompactPercent &&
     (previous.effortLevels ?? []).join() === (next.effortLevels ?? []).join()
   );
 }
@@ -100,7 +104,7 @@ const admitNonInterruptingSwitch = (superpipe({})('non-interrupting-model-switch
 
 export interface RuntimeSettingsCommit {
   readonly snapshot: SessionRuntimeSettingsSnapshot;
-  readonly thinkingLevel?: ThinkingLevel;
+  readonly thinkingLevel?: Thinking;
   readonly isCurrentOwner?: () => boolean;
 }
 
@@ -260,14 +264,19 @@ export class ModelSwitchHandler {
     return sessionSdkPath(session) ?? process.cwd();
   }
 
-  private stripThinkingBlocksIfNeeded(previousProvider: string, newProvider: string): void {
+  private rewriteHistoryForProviderSwitch(previousProvider: string, newProvider: string): void {
     const { session, logger } = this.ctx;
 
     if (previousProvider === newProvider) return;
     if (!session.sdkSessionId) return;
 
     const workspacePath = this.getSDKWorkspacePath();
-    const result = stripThinkingBlocksFromSessionFile(workspacePath, session.sdkSessionId);
+    const result = rewriteSessionFileForProviderSwitch(
+      workspacePath,
+      session.sdkSessionId,
+      previousProvider,
+      newProvider
+    );
 
     if (result.stripped) {
       logger.info(
@@ -318,6 +327,8 @@ export class ModelSwitchHandler {
         config: { ...session.config, model: newModel, provider: newProvider as Provider },
       }),
     ]);
+    if (this.ctx.queryObject !== queryObject) return false;
+    const activeCompaction = queryCompactionSettings.get(queryObject);
     const efforts = getProviderRegistry().get(newProvider);
     const scoped = providerSessionConfigForSession(session);
     const scopedWindow = (model: string, fallbackWindow: number | undefined) => {
@@ -332,16 +343,27 @@ export class ModelSwitchHandler {
         provider,
         contextWindow: scopedWindow(session.config.model, current.modelInfo?.contextWindow),
         effortLevels: efforts?.getModelEffortLevels?.(session.config.model, scoped),
+        autoCompactPercent: activeCompaction
+          ? activeCompaction.autoCompactPercent
+          : session.config.autoCompactPercent,
       },
       {
         provider: newProvider,
         contextWindow: scopedWindow(newModel, next.modelInfo?.contextWindow),
         effortLevels: efforts?.getModelEffortLevels?.(newModel, scoped),
+        autoCompactPercent: neoSessionCompactPercent(this.ctx.db, session, {
+          model: preserveK3OneMSuffix(newModel, next.modelInfo?.id ?? newModel),
+          provider: newProvider,
+        }),
       }
     );
   }
 
-  async invalidModel(newModel: string, newProvider: string): Promise<string | null> {
+  async invalidModel(
+    newModel: string,
+    newProvider: string,
+    thinkingLevel?: Thinking
+  ): Promise<string | null> {
     const { session, db } = this.ctx;
     const switched = decideSwitch(
       session.config,
@@ -349,7 +371,12 @@ export class ModelSwitchHandler {
       engineForProvider(newProvider, () => db.providers.getProviderByProviderId(newProvider))
     );
     if (switched !== true) return switched;
-    const locked = oxapModelSwitchRefusal(session.config, session.sdkSessionId, newModel);
+    const locked = oxapModelSwitchRefusal(
+      session.config,
+      session.sdkSessionId,
+      newModel,
+      thinkingLevel
+    );
     if (locked) return locked;
     const sessionApiKey =
       newProvider === session.config.provider ? session.config.providerConfig?.apiKey : undefined;
@@ -364,7 +391,7 @@ export class ModelSwitchHandler {
     nonInterrupting = false,
     commit?: RuntimeSettingsCommit,
     deferQueryStart = false,
-    thinkingLevel?: ThinkingLevel
+    thinkingLevel?: Thinking
   ): Promise<ModelSwitchResult> {
     if (commit && !nonInterrupting)
       throw new Error('runtime settings commit requires the non-interrupting opt-in');
@@ -410,7 +437,11 @@ export class ModelSwitchHandler {
         throw new Error('Session has no provider configured');
       }
 
-      const invalid = await this.invalidModel(newModel, newProvider);
+      const invalid = await this.invalidModel(
+        newModel,
+        newProvider,
+        commit?.thinkingLevel ?? thinkingLevel
+      );
       if (invalid) {
         logger.error(invalid);
         return { success: false, model: session.config.model, error: invalid };
@@ -463,6 +494,9 @@ export class ModelSwitchHandler {
       const nextProvider = newProviderInstance.id as Provider;
 
       appliedPair = { model: resolvedModel, provider: nextProvider };
+      const nextThinking = commit?.thinkingLevel ?? thinkingLevel;
+      const thinkingPatch =
+        nextThinking === undefined ? {} : { thinkingLevel: storedThinking(nextThinking) };
       if (commit) {
         const admitted = admitRuntimeSettingsCommit(
           commit.isCurrentOwner?.() ?? true,
@@ -484,13 +518,11 @@ export class ModelSwitchHandler {
           (await this.ctx.db.casSessionRuntimeSettings(commit.snapshot, {
             model: resolvedModel,
             provider: nextProvider,
-            thinkingLevel: commit.thinkingLevel,
+            thinkingLevel: thinkingPatch.thinkingLevel,
           })) === 'won';
         if (!durableCommit)
           return { success: false, model: session.config.model, error: 'session_settings_changed' };
       }
-      const nextThinking = commit?.thinkingLevel ?? thinkingLevel;
-      const thinkingPatch = nextThinking === undefined ? {} : { thinkingLevel: nextThinking };
       if (!this.isQueryActiveOrStarting()) {
         this.ctx.stopLoginHolds?.();
         session.config.model = resolvedModel;
@@ -509,7 +541,7 @@ export class ModelSwitchHandler {
         contextTracker.setModel(resolvedModel);
 
         if (nonInterrupting)
-          this.stripThinkingBlocksIfNeeded(previousProvider, newProviderInstance.id);
+          this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
         const reevaluation = this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
         await internalEventBus.publish('session.updated', {
           sessionId: session.id,
@@ -518,7 +550,7 @@ export class ModelSwitchHandler {
         });
 
         if (!nonInterrupting)
-          this.stripThinkingBlocksIfNeeded(previousProvider, newProviderInstance.id);
+          this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
 
         if (reevaluation) {
           try {
@@ -548,7 +580,7 @@ export class ModelSwitchHandler {
           session: { config: session.config },
         });
 
-        this.stripThinkingBlocksIfNeeded(previousProvider, newProviderInstance.id);
+        this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
 
         if (live && this.ctx.queryObject?.setModel) {
           await this.ctx.queryObject.setModel(this.liveWireModel(resolvedModel, nextProvider));

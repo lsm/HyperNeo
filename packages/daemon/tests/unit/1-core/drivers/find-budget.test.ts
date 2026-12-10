@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   combineFindResults,
+  createFindWorkOperation,
   findRemotely,
   fitFindBudget,
 } from '../../../../src/lib/drivers/find-operation';
@@ -75,5 +76,92 @@ describe('combineFindResults', () => {
     });
     const local = { groups: [], unreachable: [] };
     expect(combineFindResults(local, remote, input).more).toBe(true);
+  });
+});
+
+describe('work.find paging', () => {
+  test('pages through more work than one budget holds, nothing skipped or repeated', () => {
+    const titles = (prefix: string) => Array.from({ length: 30 }, (_, i) => `${prefix} ${i}`);
+    const local = {
+      groups: [place('a', titles('alpha')), place('b', titles('beta')), place('c', [])],
+      unreachable: [],
+    };
+    const none = { groups: [], unreachable: [] };
+    const ids: string[] = [];
+    const names: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 50; page++) {
+      const result = combineFindResults(
+        local,
+        none,
+        { includeClosed: false, limit: 20, localOnly: false, cursor },
+        2_000
+      );
+      expect(JSON.stringify(result.places).length).toBeLessThanOrEqual(2_000);
+      for (const group of result.places) {
+        if (!names.includes(group.place.name)) names.push(group.place.name);
+        ids.push(...group.work.map((work) => work.ref.id));
+      }
+      cursor = result.cursor;
+      expect(result.more).toBe(cursor !== undefined);
+      if (!cursor) break;
+    }
+    expect(cursor).toBeUndefined();
+    expect(names).toEqual(['a', 'b', 'c']);
+    expect(ids).toEqual([
+      ...Array.from({ length: 30 }, (_, i) => `a-${29 - i}`),
+      ...Array.from({ length: 30 }, (_, i) => `b-${29 - i}`),
+    ]);
+  });
+
+  test('a named daemon consumes the peer cursor after the group limit', async () => {
+    const groups = Array.from({ length: 51 }, (_, i) => place(`group-${i}`, ['worker']));
+    const peer = { groups, unreachable: [] };
+    const none = { groups: [], unreachable: [] };
+    const find = createFindWorkOperation({
+      adapters: () => [],
+      remote: {
+        list: () => [{ daemonId: 'peer' }],
+        invoke: async (_daemon, _name, input) =>
+          combineFindResults(peer, none, input as Parameters<typeof combineFindResults>[2]),
+      },
+    });
+    const caller = { source: 'internal', role: 'neo' } as const;
+    const input = { daemon: 'peer', includeClosed: true, localOnly: false, limit: 50 };
+    const first = await find.execute(input, caller);
+    expect(first).toMatchObject({ more: true, cursor: '50.0', places: { length: 50 } });
+    const second = await find.execute({ ...input, cursor: '50.0' }, caller);
+    expect(second).toMatchObject({
+      more: false,
+      places: [{ work: [{ ref: { daemon: 'peer' } }] }],
+    });
+  });
+
+  test('a named peer mirror fault propagates as an operation fault', async () => {
+    const find = createFindWorkOperation({
+      adapters: () => [],
+      remote: {
+        list: () => [{ daemonId: 'peer' }],
+        invoke: async () => ({ places: [place('a', ['worker'])], unreachable: [] }),
+      },
+      mirrorProjects: async () => {
+        throw new Error('Project mirror failed');
+      },
+    });
+    await expect(
+      find.execute(
+        { daemon: 'peer', includeClosed: true, localOnly: false, limit: 50 },
+        {
+          source: 'internal',
+          role: 'neo',
+        }
+      )
+    ).rejects.toThrow('Project mirror failed');
+  });
+
+  test('gives no cursor when nothing fits, so a caller never repeats the same page', () => {
+    const places = [place('a', ['x'.repeat(150)])];
+    const fitted = fitFindBudget(places, 10, '0.0');
+    expect([fitted.places.length, fitted.more, fitted.cursor]).toEqual([0, true, undefined]);
   });
 });

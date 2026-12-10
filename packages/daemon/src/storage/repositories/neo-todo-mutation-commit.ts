@@ -1,18 +1,21 @@
+import { neoTodosAfterWrites } from '../../lib/neo/todo-removal.ts';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoCheckResult } from '../../lib/neo/pack-contract.ts';
 import { requireNeoTodoMayFinish, sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
-import { planNeoTodoRemoval } from '../../lib/neo/todo-removal.ts';
 import { type ChangeRecorder, defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository, type NeoTodoPatch } from './neo-ask-todo-repository.ts';
 import { neoTodoMutationReads } from './neo-todo-mutation-planning.ts';
 import { queueNeoRequestReply } from '../../lib/neo/request-todo.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
+import { neoDoneByDoer } from '../../lib/neo/todo-remaining.ts';
+import { neoPlanCheckReads } from './neo-plan-check-worker.ts';
+import { SessionScheduleCreator } from './session-schedule-create-write.ts';
 
 type Planner = InstanceType<typeof neoTodoMutationReads.Repository>;
-type Plan = { todo: NeoTodo; patch: NeoTodoPatch; records?: string[] };
+type Plan = Extract<ReturnType<Planner['plan']>, { patch: NeoTodoPatch }>;
 type Input = {
   input: Parameters<Planner['plan']>[0];
   checked?: { check: NeoTodo['check']; result: NeoTodoCheckResult | null };
@@ -53,7 +56,6 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
   )
   .pipe(
     (plan: Plan, args: Input) =>
-      args.input.kind === 'done' ||
       plan.patch.state !== 'done' ||
       !args.checked ||
       sameNeoTodoCheck({ ...plan.todo, check: args.checked.check }, plan.todo)
@@ -76,6 +78,25 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
     'result:outcome'
   )
   .pipe(
+    (db: Database, plan: Plan, args: Input) => {
+      const facts =
+        args.input.kind !== 'done' && plan.patch.state === 'done'
+          ? new neoPlanCheckReads.Repository(db).remaining(plan.todo.id)
+          : null;
+      return !facts || neoDoneByDoer({ todo: plan.todo, ...facts }).kind === 'done'
+        ? { value: plan }
+        : {
+            reason: {
+              ok: false as const,
+              reason:
+                'remaining_unreported: its check passed, but its doer has not said that nothing in its instruction remains; the doer is asked.',
+            },
+          };
+    },
+    ['db', 'outcome', 'args'],
+    'result:outcome'
+  )
+  .pipe(
     (db: Database, changes: ChangeRecorder) =>
       new NeoAskTodoRepository(
         db,
@@ -88,65 +109,64 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
     'store'
   )
   .pipe(
-    (store: NeoAskTodoRepository, plan: Plan, args: Input) =>
-      args.input.kind === 'remove' ? store.listFamilyTodos(plan.todo.askId) : null,
-    ['store', 'outcome', 'args'],
-    'family'
-  )
-  .pipe(
-    (plan: Plan, args: Input, family: NeoTodo[] | null) =>
-      family && args.input.kind === 'remove'
-        ? planNeoTodoRemoval(
-            plan.todo,
-            family,
-            {
-              replacedBy: plan.patch.replacedBy,
-              dependents: args.input.dependents,
-            },
-            args.now
-          )
-        : null,
-    ['outcome', 'args', 'family'],
-    'removal'
-  )
-  .pipe(
     (
       db: Database,
       todos: NeoAskTodoRepository,
       plan: Plan,
       args: Input,
-      removal: ReturnType<typeof planNeoTodoRemoval<NeoTodo>> | null,
       changes: ChangeRecorder
     ): Outcome => {
-      const committed = todos.commitState(
-        plan.todo.id,
-        plan.patch,
-        args.now,
-        { state: 'no_opinion' },
-        args.input.kind === 'done'
+      const family = todos.listFamilyTodos(plan.todo.askId);
+      const frozen = todos.planFreeze(
+        family,
+        neoTodosAfterWrites(family, [plan, ...(plan.removal?.writes ?? [])])
       );
-      for (const { todo, patch } of removal?.writes ?? []) todos.updateTodo(todo, patch, args.now);
+      if (frozen) return { ok: false, reason: frozen };
+      const committed =
+        plan.todo.state === 'removed'
+          ? { todo: todos.restoreTodo(plan.todo, plan.patch, args.now), startNext: null }
+          : todos.commitState(plan.todo.id, plan.patch, args.now, { state: 'no_opinion' });
+      const wait = committed.todo?.wait;
+      if (wait?.probe && plan.probeTarget)
+        new SessionScheduleCreator(db, changes).create(
+          {
+            sourceKind: 'wait_probe',
+            sourceId: `${plan.todo.id}:${wait.since}`,
+            cadence: { kind: 'every', everyMs: wait.probe.every * 60_000 },
+            target: plan.probeTarget,
+            note: null,
+            nudgeEvery: 1,
+            createdBySession: todos.getMatter(plan.todo.askId)?.sessionId ?? null,
+          },
+          wait.since
+        );
+      for (const { todo, patch } of plan.removal?.writes ?? [])
+        todos.updateTodo(todo, patch, args.now);
       if (args.input.kind === 'edit' && args.input.target)
-        new NeoTodoSessionRepository(db, changes).create(plan.todo.id, args.input.target);
+        new NeoTodoSessionRepository(db, changes).create(
+          plan.todo.id,
+          plan.desktopTarget ?? args.input.target,
+          plan.desktopTarget !== undefined || plan.todo.state === 'removed'
+        );
       if (args.input.kind !== 'edit')
         queueNeoRequestReply(
           db,
           plan.todo,
           committed.todo!,
           args.input.reason,
-          todos.getAsk(plan.todo.askId)?.sessionId ?? null
+          todos.getMatter(plan.todo.askId)?.sessionId ?? null
         );
       return {
         ok: true,
         todo: committed.todo!,
         startNext:
           committed.startNext ??
-          removal?.writes.find(({ patch }) => patch.state !== 'removed')?.todo.id ??
+          plan.removal?.writes.find(({ patch }) => patch.state !== 'removed')?.todo.id ??
           null,
         ...(plan.records ? { records: plan.records } : {}),
       };
     },
-    ['db', 'store', 'outcome', 'args', 'removal', 'changes'],
+    ['db', 'store', 'outcome', 'args', 'changes'],
     'outcome'
   )
   .end('outcome') as (db: Database, args: Input, changes: ChangeRecorder) => Outcome;

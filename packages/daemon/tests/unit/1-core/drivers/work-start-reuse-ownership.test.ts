@@ -9,6 +9,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   readReusableWorkers,
+  readSameMatterWorkers,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker';
 
@@ -24,7 +25,7 @@ function setup(gate?: Promise<void>) {
     ['mine', 'neo-a'],
     ['theirs', 'neo-b'],
   ])
-    store.openAsk({
+    store.openMatter({
       id: ask,
       projectId: null,
       sessionId: session,
@@ -56,8 +57,10 @@ function setup(gate?: Promise<void>) {
   );
   sessions.create('owned', { verb: 'start', adapter: 'claude-desktop', place });
   const sent: string[] = [];
+  const firstSent = Promise.withResolvers<void>();
   const adapter: WorkAdapter = {
     id: 'claude-desktop',
+    identity: { fixedProvider: 'anthropic', configurable: false },
     capabilities: ['find', 'start', 'send'],
     find: () => [
       {
@@ -85,8 +88,10 @@ function setup(gate?: Promise<void>) {
         lastActivityAt: 2,
       },
     }),
+    compact: async () => ({ ok: true, value: { compacted: true } }),
     send: async (ref) => {
       sent.push(ref.id);
+      firstSent.resolve();
       if (sent.length === 1) await gate;
       return { ok: true, value: { delivered: true, receipt: { executionId: 'e', inputId: 'i' } } };
     },
@@ -94,15 +99,26 @@ function setup(gate?: Promise<void>) {
   const registry = createOperationRegistry(
     createWorkVerbOperations({
       adapters: () => [adapter],
+      startedIdentity: async () => ({
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        effort: 'medium',
+      }),
       remote: { list: () => [], invoke: async () => ({}) },
       daemonName: 'imac',
       freeWorkers: (id, todoId, sessionId) => readReusableWorkers(db, id, todoId, sessionId),
+      reusePolicy: async (adapter, todoId) => ({
+        mode: 'long_lived',
+        sameMatter: todoId
+          ? readSameMatterWorkers(db, 'mine', todoId, adapter).map(({ id }) => id)
+          : [],
+      }),
       claimWorker: async (ref, todoId) => sessions.claimWorker(ref, todoId ?? null),
       unclaimWorker: async (todoId, ref) => sessions.unclaimWorker(todoId, ref),
       acceptedTodo: (todoId) => !!store.getTodo(todoId),
       isOpenTodo: (todoId, sessionId) => {
         const todo = store.getTodo(todoId);
-        const ask = todo ? store.getAsk(todo.askId) : null;
+        const ask = todo ? store.getMatter(todo.askId) : null;
         return (
           !!todo &&
           ['todo', 'doing', 'blocked'].includes(todo.state) &&
@@ -112,14 +128,23 @@ function setup(gate?: Promise<void>) {
       },
     })
   );
-  return { db, sessions, sent, registry };
+  return { db, sessions, sent, registry, firstSent: firstSent.promise };
 }
 
 function start(registry: ReturnType<typeof setup>['registry'], todoId: string) {
   return invokeOperation(
     registry,
     'work.start',
-    { adapter: 'claude-desktop', place, title: 'repo', message: 'Fix it.', todoId },
+    {
+      adapter: 'claude-desktop',
+      place,
+      title: 'repo',
+      message: 'Fix it.',
+      todoId,
+      provider: 'anthropic',
+      model: 'claude-opus-5-5',
+      effort: 'medium',
+    },
     { source: 'mcp', sessionId: 'neo-a', role: 'neo' }
   );
 }
@@ -137,6 +162,9 @@ describe('work.start reuse binds only a todo the caller owns', () => {
           title: 'repo',
           message: 'Fix it.',
           todoId: 'foreign',
+          provider: 'anthropic',
+          model: 'claude-opus-5-5',
+          effort: 'medium',
         },
         { source: 'mcp', sessionId: 'neo-a', role: 'neo' }
       );
@@ -153,7 +181,7 @@ describe('work.start reuse binds only a todo the caller owns', () => {
     const h = setup(new Promise<void>((done) => (open = done)));
     try {
       const first = start(h.registry, 'owned');
-      while (!h.sent.length) await Promise.resolve();
+      await h.firstSent;
       const second = await start(h.registry, 'owned');
       expect((second as { value: { value: { ref: { id: string } } } }).value.value.ref.id).toBe(
         'fresh'
@@ -164,6 +192,7 @@ describe('work.start reuse binds only a todo the caller owns', () => {
       open();
       await first;
     } finally {
+      open();
       h.db.close();
     }
   });

@@ -29,9 +29,9 @@ const text = [
 ].join('\n');
 const ids = Object.fromEntries(['open', 'answered', 'retired'].map((state) => [state, crypto.randomUUID()]));
 const now = Date.now();
-let sql = `INSERT INTO neo_asks(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Synthetic Markdown questions','Synthetic verification only','open',${now},${now});`;
+let sql = `INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Synthetic Markdown questions','Synthetic verification only','open',${now},${now});`;
 for (const [state, id] of Object.entries(ids)) {
-  sql += `INSERT INTO neo_questions(id,ask_id,text,kind,state,answer,answered_by,answered_at,retired_reason,created_at,no_label,yes_label) VALUES(${quote(id)},${quote(ask)},${quote(text)},'yesno',${quote(state)},${state === 'answered' ? quote('"yes"') : 'NULL'},${state === 'answered' ? "'button'" : 'NULL'},${state === 'answered' ? now : 'NULL'},${state === 'retired' ? "'Synthetic retirement'" : 'NULL'},${now},'Keep old','Use new');`;
+  sql += `INSERT INTO neo_questions(id,matter_id,text,kind,state,answer,answered_by,answered_at,retired_reason,created_at,no_label,yes_label) VALUES(${quote(id)},${quote(ask)},${quote(text)},'yesno',${quote(state)},${state === 'answered' ? quote('"yes"') : 'NULL'},${state === 'answered' ? "'button'" : 'NULL'},${state === 'answered' ? now : 'NULL'},${state === 'retired' ? "'Synthetic retirement'" : 'NULL'},${now},'Keep old','Use new');`;
 }
 execFileSync('sqlite3', [`${run}/data/daemon.db`, sql]);
 const { chromium } = createRequire(import.meta.url)('playwright');

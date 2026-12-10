@@ -18,16 +18,19 @@
   --accent: light-dark(#9f6649, #e1ab89);
   --accent-hover: light-dark(#8f5b42, #efc2a6);
   --accent-fg: light-dark(#ffffff, #25272c);
-  --neo-send: light-dark(#b87c5c, #efc2a6);
+  --neo-send: var(--accent);
   --recording-control-fg: #ffffff;
   --recording-waveform: var(--accent);
   --neo-send-fg: light-dark(#ffffff, #25272c);
   --control-fill: light-dark(#ebecef, #2e3139);
+  --neo-composer-glass: light-dark(#f6f7f8, #32353c);
   --danger: light-dark(#c53030, #f28b82);
   --accent-soft: var(--accent);
   --focus-ring: var(--accent);
 
   --neo-background: var(--bg);
+  --neo-drawer-width: min(280px, 86vw);
+  --neo-drawer-bg: light-dark(#f0f1f3, #212224);
   --neo-message-label: var(--fg-muted);
   --neo-message-time: var(--fg-faint);
 
@@ -37,6 +40,19 @@
   --neo-markdown-quote: light-dark(#7a5fa6, #cdbdea);
   --neo-markdown-quote-border: light-dark(#6a4a8b, #80649e);
   --neo-action-hover: color-mix(in srgb, var(--fg) 5%, transparent);
+  /* Session step icons: one hue per kind of tool call; thinking is gold. */
+  --neo-tool-think: light-dark(#a16207, #e7c26b);
+  --neo-tool-read: light-dark(#3b6fd4, #8fb3ff);
+  --neo-tool-edit: light-dark(#2f8f4e, #7fd69a);
+  --neo-tool-search: light-dark(#7a4fd0, #b79cff);
+  --neo-tool-shell: light-dark(#52667d, #a9b8c9);
+  --neo-tool-agent: light-dark(#0f8a8a, #6fd8d0);
+  --neo-tool-fetch: light-dark(#0a7fb5, #6cc8f0);
+  --neo-tool-web-search: light-dark(#4c5bd4, #9aa5ff);
+  --neo-tool-todo: light-dark(#c2532f, #ff9d7a);
+  --neo-tool-ask: light-dark(#c03a7a, #f59ac4);
+  --neo-tool-plan: light-dark(#5f7f0c, #bfe06a);
+  --neo-tool-mcp: light-dark(#9b3fb5, #e09af5);
   --neo-teal: light-dark(#2c7a7b, #7fd1c7);
   --neo-plum: light-dark(#8a4f7d, #d9a5cc);
   --neo-desktop-control: light-dark(#2563eb, #6ea8fe);
@@ -79,8 +95,31 @@
 }
 
 .neo-scroll {
+  --neo-chat-top-fade: 48px;
+  --neo-chat-top-fade-midpoint: 32px;
+  --neo-chat-top-mask: linear-gradient(
+    transparent,
+    var(--neo-chat-top-fade-midpoint),
+    black var(--neo-chat-top-fade)
+  );
   scrollbar-gutter: stable;
   scroll-padding-bottom: calc(var(--neo-composer-height, 190px) + 24px);
+}
+
+.neo-scroll::before {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  display: block;
+  height: var(--neo-chat-top-fade);
+  margin-bottom: calc(-1 * var(--neo-chat-top-fade));
+  background: linear-gradient(
+    var(--neo-background),
+    var(--neo-chat-top-fade-midpoint),
+    transparent
+  );
+  pointer-events: none;
+  content: "";
 }
 
 .neo-chat-rail,
@@ -279,6 +318,39 @@
   color: var(--prose-fg);
 }
 
+.neo-message-assistant .neo-message-bubble {
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .neo-message-quiet-tools {
+    opacity: 0;
+  }
+
+  .neo-message:is(:hover, :focus-within) > .neo-message-quiet-tools {
+    opacity: 1;
+  }
+
+  .neo-message > .neo-message-tools > :is(.copy-button, .neo-message-action) {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (pointer: coarse) {
+  .neo-message-quiet-tools:not(:focus-within) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .neo-drawer-close,
+  .neo-drawer-select {
+    min-height: 44px;
+  }
+}
+
 .neo-progress-slot {
   min-height: 24px;
   overflow: hidden;
@@ -345,6 +417,12 @@
 
 .neo-markdown pre code {
   background: transparent;
+}
+
+@media (max-width: 639px) {
+  .neo-shell [data-ask-question] .code-block-wrapper pre {
+    padding-top: 3.5rem;
+  }
 }
 
 .neo-markdown strong {
@@ -430,18 +508,25 @@
     --neo-chat-width: 100%;
   }
   .neo-public-layout.neo-has-scenes {
-    --neo-chat-width: 58%;
+    --neo-chat-width: calc(100% * var(--neo-chat-ratio));
   }
   .neo-public-layout .neo-chat-rail,
   .neo-public-layout .neo-composer-rail {
     width: 100%;
     margin-inline: auto;
   }
+  .neo-public-layout:not(.neo-has-scenes) .neo-chat-rail {
+    padding-bottom: calc(var(--neo-composer-height, 190px) + 32px);
+  }
   .neo-public-layout.neo-has-scenes .neo-scroll {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
     grid-template-columns: minmax(0, var(--neo-chat-width)) minmax(0, 1fr);
     overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+  .neo-public-layout.neo-has-scenes .neo-scroll::before {
+    display: none;
   }
   .neo-public-layout.neo-has-scenes .neo-chat-rail {
     grid-column: 1;
@@ -455,6 +540,7 @@
     padding: 68px 24px calc(var(--neo-composer-height, 190px) + 32px);
     scrollbar-gutter: stable;
     scroll-padding-bottom: calc(var(--neo-composer-height, 190px) + 24px);
+    mask-image: var(--neo-chat-top-mask);
   }
   .neo-public-layout.neo-has-scenes .neo-scene-list {
     min-width: 0;
@@ -497,7 +583,7 @@
 .neo-drawer-backdrop {
   position: absolute;
   inset: 0;
-  background: rgb(0 0 0 / 0.4);
+  background: rgb(0 0 0 / 0.28);
 }
 
 .neo-drawer {
@@ -505,15 +591,100 @@
   top: 0;
   bottom: 0;
   left: 0;
-  width: 360px;
-  max-width: 86vw;
+  width: var(--neo-drawer-width);
+  border-right: 1px solid var(--line);
   overflow-y: auto;
-  padding: calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px);
-  background: var(--surface);
+  padding: calc(env(safe-area-inset-top) + 16px) 12px calc(env(safe-area-inset-bottom) + 16px);
+  background: var(--neo-drawer-bg);
   color: var(--fg, inherit);
   box-shadow: 0 0 32px rgb(0 0 0 / 0.25);
   touch-action: pan-y;
   outline: none;
+}
+
+.neo-drawer-heading,
+.neo-drawer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.neo-drawer-heading {
+  min-height: 36px;
+  margin-bottom: 8px;
+  padding-inline: 8px;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.neo-drawer-close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--fg-muted);
+  border-radius: 8px;
+}
+
+.neo-drawer-close:hover {
+  background: var(--neo-action-hover);
+  color: var(--fg);
+}
+
+.neo-drawer-section {
+  font-size: 0.875rem;
+}
+
+.neo-drawer-row {
+  min-height: 38px;
+  padding-inline: 8px;
+  border-radius: 6px;
+}
+
+.neo-drawer-row:where(label, summary):hover {
+  background: var(--neo-action-hover);
+}
+
+.neo-drawer-section summary {
+  display: list-item;
+  align-content: center;
+  margin-top: 12px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.neo-drawer-select {
+  max-width: 62%;
+  height: 32px;
+  appearance: auto;
+  padding-inline: 6px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.neo-drawer-select option {
+  background: var(--neo-drawer-bg);
+  color: var(--fg);
+}
+
+.neo-drawer-select:disabled {
+  cursor: default;
+}
+
+.neo-drawer-hint {
+  padding: 0 8px 6px;
+  color: var(--fg-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.neo-drawer-desktop-icon,
+.neo-drawer-drag-region {
+  display: none;
 }
 
 .neo-drawer-action {
@@ -684,6 +855,9 @@
   .neo-shell.neo-preview-focus > .neo-scroll {
     display: contents;
   }
+  .neo-shell.neo-preview-focus > .neo-scroll::before {
+    display: none;
+  }
   .neo-shell.neo-preview-focus .neo-chat-rail {
     grid-area: 1 / 1;
     width: 100%;
@@ -695,6 +869,7 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     padding: 76px 24px calc(var(--neo-composer-height, 190px) + 32px);
+    mask-image: var(--neo-chat-top-mask);
   }
   .neo-shell.neo-preview-focus .neo-scene-list {
     grid-area: 1 / 2;
@@ -809,6 +984,25 @@
 .neo-preview-resizer:is(:hover, :focus-visible)::after {
   background: var(--accent);
   opacity: 1;
+}
+
+.neo-scroll:has(> .neo-work-resizer) {
+  position: relative;
+}
+
+.neo-work-resizer {
+  top: var(--neo-desktop-toolbar-height, 60px);
+  bottom: 0;
+  right: auto;
+  left: var(--neo-chat-width);
+}
+
+.neo-work-resizer:is(:hover, :focus-visible)::after {
+  background: var(--fg-muted);
+}
+
+.neo-shell:has(.neo-work-resizer:focus) :is(.neo-scroll, .neo-composer-dock) {
+  transition: none;
 }
 
 .neo-message [data-clamped] {
@@ -958,4 +1152,50 @@
 .neo-question-time {
   margin-top: 0;
   margin-bottom: 0.5rem;
+}
+
+.neo-shell .neo-scene-list.neo-with-work-tabs:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  padding-bottom: 0;
+}
+
+.neo-work-body {
+  --neo-work-scroll-thumb: color-mix(in srgb, var(--fg) 23%, transparent);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin-inline-end: -8px;
+  padding-inline-end: 8px;
+  padding-bottom: 32px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--neo-work-scroll-thumb) transparent;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  .neo-work-body {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  .neo-work-body::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .neo-work-body::-webkit-scrollbar-track {
+    margin-block: 5px;
+    background: transparent;
+  }
+
+  .neo-work-body::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background: var(--neo-work-scroll-thumb) padding-box;
+  }
+
+  .neo-work-body::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--fg) 42%, transparent) padding-box;
+  }
 }

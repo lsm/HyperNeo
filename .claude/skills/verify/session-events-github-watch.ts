@@ -103,12 +103,12 @@ try {
   await transport.initialize();
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: join(run, 'workspace'),
-    config: { queryMode: 'manual' },
+    config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
   });
   const agent = await app.sessionManager.getSessionAsync(sessionId);
   assert(agent);
   const [left, right] = InMemoryTransport.createLinkedPair();
-  await agent.getOperationMcpServer().instance.connect(left);
+  await (await agent.getOperationMcpServer()).instance.connect(left);
   await client.connect(right);
   const invoke = async (name: string, input: unknown = {}) => {
     const reply = await client.callTool({ name: 'invoke', arguments: { name, input } });

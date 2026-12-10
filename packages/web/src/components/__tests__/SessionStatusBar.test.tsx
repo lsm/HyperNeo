@@ -101,6 +101,18 @@ describe('SessionStatusBar', () => {
     expect(queryByRole('slider', { name: 'Thinking' })).toBeNull();
   });
 
+  it.each([
+    [undefined, true],
+    [{ totalUsed: 0, totalCapacity: 0, percentUsed: 0, model: null, breakdown: {} }, true],
+    [
+      { totalUsed: 54000, totalCapacity: 128000, percentUsed: 42, model: null, breakdown: {} },
+      false,
+    ],
+  ])('shows OXAP context %j as unavailable: %s', (contextUsage, unavailable) => {
+    const { container } = renderBar({ harness: 'oxap-codex', contextUsage });
+    expect(!!container.querySelector('[title="Context usage unavailable"]')).toBe(unavailable);
+  });
+
   it('switches the model from the picker menu', async () => {
     const { container, findByText } = renderBar();
     await openPicker(container);
@@ -119,7 +131,7 @@ describe('SessionStatusBar', () => {
     fireEvent.change(getByRole('slider', { name: 'Thinking' }), { target: { value: '4' } });
 
     expect(onThinkingLevelChange).toHaveBeenCalledTimes(1);
-    expect(onThinkingLevelChange.mock.calls[0][0]).toBe('think32k');
+    expect(onThinkingLevelChange.mock.calls[0][0]).toBe('xhigh');
   });
 
   it.each([

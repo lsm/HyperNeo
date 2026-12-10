@@ -41,7 +41,7 @@ function setup() {
   createTables(db);
   createCodingPackTables(db);
   const todos = new NeoAskTodoRepository(db);
-  todos.openAsk({
+  todos.openMatter({
     id: 'ask',
     sessionId: 'synthetic',
     projectId: null,
@@ -102,6 +102,26 @@ describe('coding delivery evidence', () => {
         reason: 'matching_merge_commit_required',
       });
       expect(repo.read('todo', url, gate.head)?.smoke).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a running desktop app must also contain the merge before deployment is claimed', async () => {
+    const { db, repo, record } = setup();
+    try {
+      await repo.write('recordGate', 'todo', gate);
+      const daemon = { ...deploys.daemons[0], desktopApp: 'app-old', desktopAppContains: [] };
+      expect(await record(smoke, { ...deploys, daemons: [daemon] })).toEqual({
+        accepted: false,
+        reason: 'desktop_app_must_contain_merge',
+      });
+      expect(
+        await record(smoke, {
+          ...deploys,
+          daemons: [{ ...daemon, desktopApp: 'app-new', desktopAppContains: ['merge-a'] }],
+        })
+      ).toEqual({ accepted: true });
     } finally {
       db.close();
     }

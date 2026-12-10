@@ -64,7 +64,7 @@ const report: { passed?: boolean; error?: string; cases: Reply[] } = { cases: []
 async function blocked(kind: string) {
   const worker = `synthetic-${kind}`, id = `todo-${kind}`, at = Date.now();
   await seed(worker);
-  const ask = service.todos.openAsk({ id: kind, sessionId: root, projectId: null, originMessageId: null, title: kind, request: 'Replay a retired card', createdAt: at });
+  const ask = service.todos.openMatter({ id: kind, sessionId: root, projectId: null, originMessageId: null, title: kind, request: 'Replay a retired card', createdAt: at });
   const todo = service.todos.addTodo(id, ask.id, { title: kind, doneWhen: 'Synthetic evidence exists', check: { pack: 'core', kind: 'evidence', params: { path: join(run, `missing-${kind}`) } }, instruction: 'Synthetic assigned work', named: null }, at);
   const ref = { adapter: 'hyperneo', id: worker };
   service.todoSessions.create(id, { verb: 'send', ref });
@@ -78,7 +78,7 @@ async function blocked(kind: string) {
   await app.db.saveSDKMessage(worker, { type: 'result', subtype: 'success', uuid: crypto.randomUUID(), parent_tool_use_id: null, is_error: false, result: 'Work paused.\nBlocked (needs_human): Awaiting synthetic approval', duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 1, output_tokens: 1 }, modelUsage: {}, permission_denials: [] } as SDKMessage);
   await rpc('work.status', { ref, since: at });
   await service.refreshDriverWork();
-  assert.equal(service.todos.getTodo(id)?.blockedBy, 'needs-human');
+  if (expectBug) assert.equal(service.todos.getTodo(id)?.blockedBy, 'needs-human');
 }
 async function cardFor(kind: string) {
   const id = `todo-${kind}`;
@@ -108,28 +108,68 @@ try {
   await seed(root);
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
 
-  for (const kind of ['retire', 'continue', 'replace', 'finished']) await blocked(kind);
+  if (!expectBug) {
+    const described = await rpc('operations.describe', { name: 'neo.question.retire' });
+    assert.equal(described.found, true);
+    const description = String(described.description);
+    assert.doesNotMatch(description, /a card its todo is blocked on/i);
+    assert.match(description, /no instruction and no check/);
+    assert.match(description, /must be answered by the human/);
+    report.cases.push({ case: 'Neo discovers the retire guidance', description });
+  }
+
+  for (const kind of ['retire', 'remove', 'continue', 'replace', 'finished']) await blocked(kind);
   minutes(61);
   await service.refreshDriverWork();
   const plain = await cardFor('retire');
+  if (!expectBug) assert.equal(service.todos.getTodo(plain.id)?.blockedBy, 'waiting');
   const retired = await retire(plain.card.id);
+  if (!expectBug) assert.equal(service.todos.getTodo(plain.id)?.state, 'doing');
   const swept = await sweeps('retire');
-  report.cases.push({ case: 'Neo closes the card, todo still blocked', cardFrom: plain.source, retire: brief(retired), sweeps: swept, todo: service.todos.getTodo(plain.id)?.blockedBy, cards: cards('retire') });
+  report.cases.push({ case: 'Neo closes the card and releases the step', cardFrom: plain.source, retire: brief(retired), sweeps: swept, todo: service.todos.getTodo(plain.id)?.blockedBy, cards: cards('retire') });
   if (expectBug) {
     assert.equal(retired.ok, true);
     assert(swept.some((s) => s.open > 0), 'expected the old bug to reopen a card');
   } else {
-    assert.equal(retired.ok, false);
-    assert.match(String(retired.reason), /^todo_waiting/);
-    assert.deepEqual(swept.map((s) => s.open), [1, 1, 1, 1]);
-    assert.equal(open('retire')[0]?.id, plain.card.id);
+    assert.equal(retired.ok, true, JSON.stringify(retired));
+    assert.deepEqual(swept.map((s) => s.open), [0, 0, 0, 0]);
+    assert.equal(service.todos.getQuestion(plain.card.id)?.state, 'retired');
     assert.equal(service.todos.listQuestions('retire').length, 1);
 
-    const removed = await rpc('neo.todo.remove', { todoId: plain.id, reason: 'The linked work already finished.' });
-    const afterRemove = open('retire').length;
-    const closed = afterRemove ? await retire(plain.card.id) : null;
-    const settled = await sweeps('retire');
-    report.cases.push({ case: 'Neo removes the todo, then closes the card', remove: brief(removed), openAfterRemove: afterRemove, retire: closed && brief(closed), sweeps: settled, todo: service.todos.getTodo(plain.id)?.state ?? 'gone', cards: cards('retire') });
+    for (const answered of [true, false]) {
+      const kind = answered ? 'unrelated' : 'relay';
+      await blocked(kind);
+      const id = `todo-${kind}`;
+      const question = { id: `turn-${kind}`, at: Date.now(), text: 'Which release should ship?', actions: ['First', 'Second'] };
+      await service.todoSessions.write('stageTurnQuestion', id, question, Date.now());
+      const relayed = await service.relayWorkerQuestion({ todoId: id, title: question.text, options: question.actions }, root);
+      assert(relayed.ok && 'question' in relayed, JSON.stringify(relayed));
+      if (answered) {
+        service.todos.answerQuestion(relayed.question, ['First'], 'button', Date.now());
+        const [route] = service.todos.questionAnswers.pending(relayed.question.id);
+        assert(route);
+        assert(service.todos.questionAnswers.accept(route.id, 'synthetic-receipt', Date.now()));
+      }
+      const own = answered ? await cardFor(kind) : null;
+      const refreshed = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+      try {
+        await refreshed.refreshDriverWork();
+      } finally {
+        await refreshed.dispose();
+      }
+      const cardId = own?.card.id ?? relayed.question.id;
+      const receipt = await rpc('neo.question.get', { questionId: cardId });
+      assert.equal((receipt.question as { state: string }).state, answered ? 'open' : 'retired', JSON.stringify(receipt));
+      assert.equal(service.todos.getTodo(id)?.state, answered ? 'blocked' : 'doing');
+      report.cases.push({ case: answered ? 'A later unrelated card stays open' : 'The worker’s obsolete relay retires', receipt });
+    }
+
+    const cancelled = await cardFor('remove');
+    const removed = await rpc('neo.todo.remove', { todoId: cancelled.id, reason: 'The linked work already finished.' });
+    const afterRemove = open('remove').length;
+    const closed = afterRemove ? await retire(cancelled.card.id) : null;
+    const settled = await sweeps('remove');
+    report.cases.push({ case: 'Neo removes the todo, then closes the card', remove: brief(removed), openAfterRemove: afterRemove, retire: closed && brief(closed), sweeps: settled, todo: service.todos.getTodo(cancelled.id)?.state ?? 'gone', cards: cards('remove') });
     assert.equal(removed.ok, true, JSON.stringify(removed));
     assert.deepEqual(settled.map((s) => s.open), [0, 0, 0, 0]);
 
@@ -137,12 +177,14 @@ try {
     const continued = await rpc('neo.todo.continue', { todoId: going.id, message: 'Carry on without approval.' });
     const rightAfter = { state: service.todos.getTodo(going.id)?.state, blockedBy: service.todos.getTodo(going.id)?.blockedBy };
     const afterContinue = open('continue').length;
-    const closedToo = afterContinue ? await retire(going.card.id) : null;
+    const closedToo = await retire(going.card.id);
     const kept = await sweeps('continue');
-    report.cases.push({ case: 'Neo sends the worker on, then closes the card', continue: brief(continued), rightAfter, openAfterContinue: afterContinue, retire: closedToo && brief(closedToo), sweeps: kept, todo: { state: service.todos.getTodo(going.id)?.state, blockedBy: service.todos.getTodo(going.id)?.blockedBy }, cards: cards('continue') });
+    report.cases.push({ case: 'An unadmitted continue keeps the card until Neo retires it', continue: brief(continued), rightAfter, openAfterContinue: afterContinue, retire: brief(closedToo), sweeps: kept, todo: { state: service.todos.getTodo(going.id)?.state, blockedBy: service.todos.getTodo(going.id)?.blockedBy }, cards: cards('continue') });
     assert.equal(continued.ok, true, JSON.stringify(continued));
-    assert.equal(open('continue').filter((q) => q.text.includes('Awaiting synthetic approval')).length, 0);
-    assert.equal(rightAfter.state, 'doing');
+    assert.equal(afterContinue, 1);
+    assert.deepEqual(rightAfter, { state: 'blocked', blockedBy: 'waiting' });
+    assert.equal(closedToo.ok, true, JSON.stringify(closedToo));
+    assert.deepEqual(kept.map((s) => s.open), [0, 0, 0, 0]);
 
     const swapped = await cardFor('replace');
     const asked = await rpc('neo.question.ask', { askId: 'replace', todoId: swapped.id, kind: 'choice', text: 'Better worded question?', options: ['Approve'], replaces: swapped.card.id });

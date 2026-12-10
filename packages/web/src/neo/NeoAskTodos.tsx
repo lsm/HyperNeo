@@ -9,6 +9,7 @@ import type {
   NeoTodoEntry,
   NeoTodoPriority,
 } from '@hyperneo/shared/types/neo-ask';
+import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { workerEngine } from '@hyperneo/shared/types/worker-identity';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArtifactCards } from '../components/artifacts/ArtifactCards.tsx';
@@ -41,6 +42,7 @@ import {
   type NeoTodoControl,
   neoTodoControllable,
   neoTodoHoldable,
+  neoTodoResumable,
 } from './todo-controls.ts';
 import {
   neoQuestionOption,
@@ -53,6 +55,8 @@ import {
 import { neoTopicColor } from './topic-color.ts';
 import { neoTopicLabel } from './topic-label.ts';
 import { neoSessionKind } from './work-driver.ts';
+import { type WorkerActivity, workerActivityLabel } from './worker-activity.ts';
+import { NeoPublicationSession } from './NeoPublicationSession.tsx';
 
 const states = {
   waiting: ['ask.state.waiting', 'text-warning', 'font-semibold'],
@@ -62,16 +66,21 @@ const states = {
   todo: ['ask.state.todo', 'text-fg-faint', ''],
 } as const;
 
+const WORKING_LABELS = new Set(['queue.waitingOn.neo', 'queue.waitingOn.daemon']);
+
 const marks = {
   todo: ['○', 'text-fg-faint'],
   doing: ['●', 'text-accent'],
-  blocked: ['●', 'text-warning'],
+  blocked: ['!', 'text-warning'],
   done: ['✓', 'text-success'],
   removed: ['', 'text-fg-faint'],
 } as const;
 
 const choiceClass =
-  'flex min-w-0 max-w-full items-start gap-2 rounded-lg border border-line px-2.5 py-1.5 text-left text-xs font-semibold text-fg [overflow-wrap:anywhere] hover:border-accent/40 hover:text-accent focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50';
+  'flex min-w-0 max-w-full items-center gap-2.5 rounded-[11px] border-[1.5px] border-accent/60 bg-surface px-2.5 py-[9px] text-left text-sm text-fg [overflow-wrap:anywhere] hover:border-accent focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50';
+
+const outlineClass =
+  'inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line-strong bg-control-fill px-2.5 py-1.5 text-xs font-semibold text-fg hover:border-accent/40 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50';
 
 function ChoiceOptionText({
   question,
@@ -85,13 +94,23 @@ function ChoiceOptionText({
   const detail = question.optionDetails?.[option];
   return (
     <>
-      <span data-choice-number aria-hidden="true" class="shrink-0 tabular-nums text-fg-muted">
-        {question.optionLabels?.[index] ?? String(index + 1)}
-      </span>
+      {!question.action && (
+        <span
+          data-choice-number
+          aria-hidden="true"
+          class={
+            question.multiple
+              ? 'shrink-0 tabular-nums font-semibold text-fg-muted'
+              : 'flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-bold tabular-nums text-accent-fg'
+          }
+        >
+          {question.optionLabels?.[index] ?? String(index + 1)}
+        </span>
+      )}
       <span class="min-w-0">
         {neoQuestionOption(question, option)}
         {question.recommended === option && (
-          <span class="ml-1.5 rounded border border-line px-1 py-px text-[11px] font-medium text-fg-muted">
+          <span class="ml-1.5 whitespace-nowrap rounded-full bg-accent/15 px-1.5 py-px align-middle text-[11px] font-semibold text-accent">
             {t('question.recommended')}
           </span>
         )}
@@ -101,7 +120,12 @@ function ChoiceOptionText({
   );
 }
 
-export function neoQuestionAnswerLabel(question: NeoQuestionEntry, todos: readonly NeoTodoEntry[]) {
+export function neoQuestionAnswerLabel(
+  question: Pick<NeoQuestionEntry, 'answer' | 'kind' | 'yesLabel' | 'noLabel'> & {
+    answeredBy?: NeoQuestionEntry['answeredBy'];
+  },
+  todos: readonly NeoTodoEntry[]
+) {
   const answer = question.answer;
   if (answer === null) return '';
   if (question.kind === 'yesno' && question.answeredBy === 'button')
@@ -226,7 +250,9 @@ function TodoRow({
   onControl,
   disabled,
   onDesktopControl,
+  workerActivity,
 }: {
+  workerActivity?: WorkerActivity;
   todo: NeoTodoEntry;
   onControl?: (control: NeoTodoControl) => Promise<void>;
   disabled?: boolean;
@@ -237,11 +263,17 @@ function TodoRow({
   number?: number;
   onOpen?: (link: string, title: string) => void;
 }) {
-  const [mark, color] = todo.statusCodes?.some((code) =>
-    ['todo.held', 'todo.paused'].includes(code.code)
-  )
+  const [mark, color] = todo.statusCodes?.some((code) => code.code === 'todo.held')
     ? (['‖', 'text-warning'] as const)
-    : marks[todo.state];
+    : todo.state === 'blocked' && todo.blockedBy === 'failure'
+      ? (['✕', 'text-danger'] as const)
+      : todo.statusCodes?.some(
+            (code) =>
+              code.code === 'todo.waitingOn' ||
+              (code.code.startsWith('queue.waitingOn.') && !WORKING_LABELS.has(code.code))
+          )
+        ? (['◷', 'text-fg-muted'] as const)
+        : marks[todo.state];
   const [controlError, setControlError] = useState<string | null>(null);
   const [confirmDesktopOff, setConfirmDesktopOff] = useState(false);
   const control = (choice: NeoTodoControl) => {
@@ -274,7 +306,9 @@ function TodoRow({
   const desktopOn = desktopEditable && todo.named?.desktopControl !== false;
   const setDesktop = (on: boolean) => onDesktopControl?.(todo.id, on);
   const desktopTitle = t('todo.desktopOnTitle', {
-    apps: (todo.desktopApps ?? []).map((app) => app.name).join(', '),
+    apps: withBrowserHelpers(todo.desktopApps ?? [])
+      .map((app) => app.name)
+      .join(', '),
   });
   const menu = [
     ...(desktopEditable
@@ -299,6 +333,9 @@ function TodoRow({
                 },
               ]
             : []),
+          ...(neoTodoResumable(todo)
+            ? [{ label: t('todo.resume'), onClick: () => control({ kind: 'resume' }), disabled }]
+            : []),
           { type: 'divider' as const },
           ...NEO_TODO_PRIORITIES.map((priority) => ({
             label: t('todo.priorityItem', { priority: t(PRIORITY_LABELS[priority]) }),
@@ -317,6 +354,7 @@ function TodoRow({
         ]
       : []),
   ];
+  const activity = todo.worker && workerActivityLabel(workerActivity, todo.worker);
   const head = (
     <>
       <span
@@ -339,6 +377,12 @@ function TodoRow({
           class="block break-words text-xs text-fg-muted"
         >
           {workerEngine(todo.worker.adapter)} · {todo.worker.daemon ?? t('worker.thisMachine')}
+          {activity && (
+            <>
+              {' '}
+              · <span>{t(activity)}</span>
+            </>
+          )}
         </span>
       )}
       {!plainStatus && (
@@ -401,6 +445,17 @@ function TodoRow({
           </div>
         ) : (
           <div class="block w-full min-w-0 text-left">{head}</div>
+        )}
+        {controls && neoTodoResumable(todo) && (
+          <button
+            type="button"
+            data-todo-resume
+            disabled={disabled}
+            onClick={() => control({ kind: 'resume' })}
+            class="mt-1 rounded-lg border border-line px-2 py-0.5 text-xs font-medium text-fg hover:bg-fill-soft disabled:opacity-50"
+          >
+            {t('todo.resume')}
+          </button>
         )}
         {(!onToggle || expanded) && (
           <div id={detailId} data-todo-details={onToggle ? '' : undefined} class="flow-root">
@@ -528,6 +583,47 @@ function QuestionMarkdown({ question, content }: { question: NeoQuestionEntry; c
   );
 }
 
+function QuestionAction({ question }: { question: NeoQuestionEntry }) {
+  if (!question.action) return null;
+  const {
+    call: { tool, args },
+    snapshot,
+  } = question.action;
+  return (
+    <div class="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]">
+      <p class="whitespace-pre-wrap">{question.text}</p>
+      <p class="font-mono">{tool}</p>
+      <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono">
+        {Object.entries(args).map(([key, value]) => (
+          <div key={key} class="contents">
+            <dt class="text-fg-muted">{key}</dt>
+            <dd class="whitespace-pre-wrap">
+              {typeof value === 'string' ? value : JSON.stringify(value)}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {snapshot && (
+        <div class="space-y-1 whitespace-pre-wrap">
+          {snapshot.window && <p class="font-medium">{snapshot.window}</p>}
+          <strong class="block">{snapshot.target.label || snapshot.target.role}</strong>
+          <ul>
+            {snapshot.rows.map(({ role, label, value }, index) => (
+              <li key={index}>
+                {label || role}
+                {value && value !== label && <span class="block">{value}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!snapshot && question.state === 'open' && (
+        <p class="text-fg-muted">{t('question.actionReviewOnly')}</p>
+      )}
+    </div>
+  );
+}
+
 function SettledQuestionBody({ question }: { question: NeoQuestionEntry }) {
   const text = neoQuestionText(question);
   const preview = text.match(/^.{0,300}/su)?.[0] ?? '';
@@ -538,6 +634,7 @@ function SettledQuestionBody({ question }: { question: NeoQuestionEntry }) {
     setOpen(false);
     trigger.current?.focus();
   };
+  if (question.action) return <QuestionAction question={question} />;
   return (
     <>
       <QuestionMarkdown question={question} content={clipped ? `${preview.trimEnd()} …` : text} />
@@ -598,60 +695,88 @@ export function QuestionBox({
   question,
   disabled,
   onAnswer,
+  onDiscard,
   onReply,
   onOpen,
   hold,
+  anchored = true,
 }: {
   question: NeoQuestionEntry;
   disabled?: boolean;
   onAnswer: (answer: NeoQuestionAnswer) => void;
+  onDiscard?: () => void;
   onReply?: () => void;
   onOpen?: (link: string, title: string) => void;
   hold?: { held: boolean; toggle: () => void };
+  anchored?: boolean;
 }) {
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const discard = onDiscard && question.discardAction;
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
-  const reply = onReply && (
-    <button type="button" class={neoPlainClass} disabled={disabled} onClick={onReply}>
+  const reply = !question.action && onReply && (
+    <button
+      type="button"
+      class={question.kind === 'reply' ? outlineClass : neoPlainClass}
+      disabled={disabled}
+      onClick={onReply}
+    >
       {t('question.reply')}
     </button>
   );
   return (
     <div
-      id={`neo-ref-question-${question.id}`}
+      id={anchored ? `neo-ref-question-${question.id}` : undefined}
       data-ask-question={question.id}
       data-question-kind={question.kind}
-      class="mt-3 border-t border-line pt-3"
+      class="mt-3 rounded-[10px] bg-warning/10 px-2.5 py-2"
     >
       <div class="neo-time-line neo-question-time">
         <span>{t((hold ? hold.held : question.heldAt) ? 'queue.onHold' : 'time.waiting')}</span>
         <NeoTime at={question.createdAt} />
+        {question.sourceSession &&
+          (question.sourceSession.link || question.sourceSession.adapter === 'claude-desktop') &&
+          onOpen && (
+            <span class="ml-auto flex" data-question-source>
+              {question.sourceSession.adapter === 'claude-desktop' ? (
+                <NeoPublicationSession session={question.sourceSession} onOpen={onOpen} />
+              ) : (
+                <button
+                  type="button"
+                  class={neoSecondaryClass}
+                  aria-label={t('question.openSessionTitle', {
+                    name: question.sourceSession.name ?? question.sourceSession.id,
+                  })}
+                  onClick={() =>
+                    onOpen(question.sourceSession!.link!, question.sourceSession!.label)
+                  }
+                >
+                  <NeoSessionMark
+                    kind={neoSessionKind(
+                      question.sourceSession.adapter,
+                      question.sourceSession.link
+                    )}
+                  />
+                  {t('question.open')}
+                </button>
+              )}
+            </span>
+          )}
       </div>
-      {question.sourceSession?.link && onOpen && (
-        <div class="mb-2 flex justify-end" data-question-source>
-          <button
-            type="button"
-            class={neoSecondaryClass}
-            aria-label={t('question.openSessionTitle', {
-              name: question.sourceSession.name ?? question.sourceSession.id,
-            })}
-            onClick={() => onOpen(question.sourceSession!.link!, question.sourceSession!.label)}
-          >
-            <NeoSessionMark
-              kind={neoSessionKind(question.sourceSession.adapter, question.sourceSession.link)}
-            />
-            {t('question.open')}
-          </button>
-        </div>
+      {question.action ? (
+        <QuestionAction question={question} />
+      ) : (
+        <>
+          <QuestionMarkdown question={question} content={neoQuestionText(question)} />
+          <QuestionDocument question={question} />
+          <FileReferenceCards
+            source={{ kind: 'question', id: question.id }}
+            ownerHome={question.sourceSession?.daemon ? null : undefined}
+            text={[neoQuestionText(question), question.document ?? ''].join('\n')}
+          />
+        </>
       )}
-      <QuestionMarkdown question={question} content={neoQuestionText(question)} />
-      <QuestionDocument question={question} />
-      <FileReferenceCards
-        source={{ kind: 'question', id: question.id }}
-        ownerHome={question.sourceSession?.daemon ? null : undefined}
-        text={[neoQuestionText(question), question.document ?? ''].join('\n')}
-      />
       <ArtifactCards
         artifacts={question.artifacts}
         source={{ kind: 'question', id: question.id }}
@@ -676,7 +801,7 @@ export function QuestionBox({
         </div>
       )}
       {question.kind === 'choice' && !question.multiple && (
-        <div class="mt-2 flex flex-col items-stretch gap-1.5">
+        <div class="mt-2 flex flex-col items-stretch gap-2">
           {(question.options ?? []).map((option, index) => (
             <button
               key={option}
@@ -693,16 +818,46 @@ export function QuestionBox({
       )}
       <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
         {hold && (
-          <button type="button" class={neoPlainClass} disabled={disabled} onClick={hold.toggle}>
+          <button
+            type="button"
+            class={`${neoPlainClass} mr-auto`}
+            disabled={disabled}
+            onClick={hold.toggle}
+          >
             {t(hold.held ? 'queue.takeBack' : 'queue.hold')}
           </button>
+        )}
+        {discard && (
+          <button
+            type="button"
+            class={neoPlainClass}
+            disabled={disabled}
+            onClick={() => setConfirmDiscard(true)}
+          >
+            {t('question.daemonRemove')}
+          </button>
+        )}
+        {discard && confirmDiscard && (
+          <ConfirmModal
+            isOpen
+            onClose={() => setConfirmDiscard(false)}
+            onConfirm={() => {
+              setConfirmDiscard(false);
+              onDiscard();
+            }}
+            title={t('question.daemonRemove')}
+            message={t('question.retired', { question: neoQuestionText(question) })}
+            confirmText={t('question.confirm')}
+            cancelText={t('question.cancel')}
+            isLoading={disabled}
+          />
         )}
         {reply}
         {question.kind === 'yesno' && (
           <>
             <button
               type="button"
-              class={neoPlainClass}
+              class={outlineClass}
               disabled={disabled}
               onClick={() => onAnswer('no')}
             >
@@ -735,9 +890,11 @@ export function QuestionBox({
 
 export function NeoAskTodos({
   entry: received,
+  workerActivity,
   focusedItem,
   disabled,
   onAnswer,
+  onDiscard,
   onReply,
   onHold,
   onReplyAsk,
@@ -752,6 +909,7 @@ export function NeoAskTodos({
   onDetails,
 }: {
   entry: NeoAskEntry;
+  workerActivity?: WorkerActivity;
   hideOpenCards?: boolean;
   onDetails?: (entry: NeoAskEntry) => void;
   onControl?: (todo: NeoTodoEntry, control: NeoTodoControl) => Promise<void>;
@@ -759,6 +917,7 @@ export function NeoAskTodos({
   focusedItem?: { questionId?: string; todoId?: string };
   disabled?: boolean;
   onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
+  onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;
   onHold?: (questionId: string, held: boolean) => void;
   onReplyAsk?: () => void;
@@ -947,13 +1106,24 @@ export function NeoAskTodos({
   }, [open, focusedItem, focusedQuestionState, focusedTodoState, knownDone.length]);
   const listed = live;
   const focused = ask.focusedSession;
+  const focusedDesktop = focused?.adapter === 'claude-desktop';
+  const isFocusedDesktopWorker = (worker: NeoTodoEntry['worker']) =>
+    worker?.adapter === 'claude-desktop' &&
+    worker.id === focused?.id &&
+    worker.daemon === focused.daemon;
   const focusedFallback =
-    focused?.link &&
+    focused &&
+    (focused.link || focusedDesktop) &&
     onOpen &&
     !entry.questions.some(
-      (question) => question.state === 'open' && question.sourceSession?.link === focused.link
+      ({ state, sourceSession: source }) =>
+        state === 'open' &&
+        (focusedDesktop ? isFocusedDesktopWorker(source) : source?.link === focused.link)
     ) &&
-    !listed.some((todo) => todo.link === focused.link)
+    !listed.some(
+      ({ link, worker }) =>
+        link && (focusedDesktop ? isFocusedDesktopWorker(worker) : link === focused.link)
+    )
       ? focused
       : null;
   const removed = todos.filter((todo) => todo.state === 'removed');
@@ -973,6 +1143,7 @@ export function NeoAskTodos({
     <TodoRow
       key={todo.id}
       todo={todo}
+      workerActivity={workerActivity}
       anchorPrefix={anchorPrefix}
       disabled={disabled}
       onControl={onControl && ((control) => onControl(todo, control))}
@@ -999,10 +1170,9 @@ export function NeoAskTodos({
   );
   const [label, tone, weight] = states[entry.state];
   const created = neoRelativeTime(ask.createdAt, neoNow.value, locale.value);
-  const todoCount =
-    received.summary?.todoCount ??
-    todos.filter((todo) => todo.state !== 'removed' && todo.state !== 'done').length +
-      entry.doneCount;
+  const todoCount = todos.filter(
+    (todo) => todo.state !== 'removed' && todo.state !== 'done'
+  ).length;
   const openQuestions =
     received.summary?.openQuestionCount ??
     entry.questions.filter((question) => question.state === 'open').length;
@@ -1103,6 +1273,7 @@ export function NeoAskTodos({
           onOpen={onOpen}
           disabled={disabled}
           onAnswer={(answer) => onAnswer(question.id, answer)}
+          onDiscard={onDiscard && (() => onDiscard(question.id))}
           onReply={onReply ? () => onReply(question) : undefined}
           hold={
             onHold && {
@@ -1118,6 +1289,7 @@ export function NeoAskTodos({
             <TodoRow
               key={todo.id}
               todo={todo}
+              workerActivity={workerActivity}
               onOpen={onOpen}
               disabled={disabled}
               onControl={onControl && ((control) => onControl(todo, control))}
@@ -1139,17 +1311,17 @@ export function NeoAskTodos({
       )}
       {focusedFallback && onOpen && (
         <div class="mt-3 flex justify-end" data-ask-session-open>
-          <button
-            type="button"
-            class={neoSecondaryClass}
-            aria-label={t('question.openSessionTitle', {
-              name: focusedFallback.name ?? focusedFallback.id,
-            })}
-            onClick={() => onOpen(focusedFallback.link!, focusedFallback.label)}
-          >
-            <NeoSessionMark kind={neoSessionKind(focusedFallback.adapter, focusedFallback.link)} />
-            {t('question.open')}
-          </button>
+          {focusedDesktop ? (
+            <NeoPublicationSession session={focusedFallback} onOpen={onOpen} />
+          ) : (
+            <NeoSessionOpen
+              kind={neoSessionKind(focusedFallback.adapter, focusedFallback.link)}
+              label={t('question.openSessionTitle', {
+                name: focusedFallback.name ?? focusedFallback.id,
+              })}
+              onOpen={() => onOpen(focusedFallback.link!, focusedFallback.label)}
+            />
+          )}
         </div>
       )}
       {open && (
@@ -1241,18 +1413,24 @@ export function NeoAskTodos({
                     </p>
                     {question.answerProvenance && (
                       <div class="mt-2 space-y-1 border-l-2 border-line pl-3">
-                        <p class="text-xs font-medium text-fg-soft">
-                          {t('question.relayedBy', { name: question.answerProvenance.viaName })}
-                        </p>
+                        {question.answerProvenance.via !== 'neo-chat' && (
+                          <p class="text-xs font-medium text-fg-soft">
+                            {t('question.relayedBy', { name: question.answerProvenance.viaName })}
+                          </p>
+                        )}
                         <p class="whitespace-pre-wrap break-words text-sm text-fg-soft">
                           {question.answerProvenance.words}
                         </p>
-                        <p class="whitespace-pre-wrap break-words text-xs text-fg-faint">
-                          {question.answerProvenance.where}
-                        </p>
-                        <p class="whitespace-pre-wrap break-words text-xs text-fg-faint">
-                          {question.answerProvenance.when}
-                        </p>
+                        {question.answerProvenance.via !== 'neo-chat' && (
+                          <>
+                            <p class="whitespace-pre-wrap break-words text-xs text-fg-faint">
+                              {question.answerProvenance.where}
+                            </p>
+                            <p class="whitespace-pre-wrap break-words text-xs text-fg-faint">
+                              {question.answerProvenance.when}
+                            </p>
+                          </>
+                        )}
                       </div>
                     )}
                   </li>

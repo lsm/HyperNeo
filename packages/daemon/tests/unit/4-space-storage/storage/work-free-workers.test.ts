@@ -10,7 +10,9 @@ import {
   readStartedWork,
   recordStartedWork,
   recordWorkerStarted,
+  workStartedSessionReads,
 } from '../../../../src/storage/repositories/work-started-sessions-worker.ts';
+import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 
 describe('readFreeWorkers', () => {
   let db: Database;
@@ -39,7 +41,7 @@ describe('readFreeWorkers', () => {
     createTables(db);
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -59,6 +61,43 @@ describe('readFreeWorkers', () => {
     markWorkUnusable(db, { adapter: 'claude-desktop', id: 'w-bad' });
 
     expect([...readFreeWorkers(db, 'claude-desktop')].sort()).toEqual(['w-done', 'w-new']);
+  });
+
+  describe('slotWorkers', () => {
+    test('slot workers report which Desktop workers were released or named by the human', async () => {
+      bind('finished', 'w-done', 'done');
+      bind('working', 'w-busy', 'doing');
+      store.addTodo(
+        'chosen',
+        'ask',
+        {
+          title: 'chosen',
+          doneWhen: 'Observed',
+          check: null,
+          instruction: 'Go',
+          named: { session: 'w-named' },
+        },
+        1
+      );
+      sessions.create('chosen', {
+        verb: 'send',
+        ref: { adapter: 'claude-desktop', id: 'w-named' },
+      });
+      recordWorkerStarted(db, { adapter: 'claude-desktop', id: 'w-named' });
+      recordWorkerStarted(db, { adapter: 'hyperneo', id: 'w-other' });
+      sessions.fenceWorkerRelease({ adapter: 'claude-desktop', id: 'w-done' }, 3);
+
+      const rows = await new DbGateway(':memory:', db).call(
+        workStartedSessionReads,
+        'slotWorkers',
+        'claude-desktop'
+      );
+      expect(rows.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+        { id: 'w-busy', released: false, named: false },
+        { id: 'w-done', released: true, named: false },
+        { id: 'w-named', released: false, named: true },
+      ]);
+    });
   });
 
   test('does not trust a legacy claim without a worker marker', () => {
@@ -121,6 +160,31 @@ describe('readFreeWorkers', () => {
       expect(store.getTodo('next')?.state).toBe('todo');
     });
 
+    test('a todo waiting for a busy worker keeps its requested provider, model and effort', () => {
+      store.addTodo(
+        'triple',
+        'ask',
+        { title: 'triple', doneWhen: 'Observed', check: null, instruction: 'Go', named: null },
+        3
+      );
+      sessions.create('triple', {
+        verb: 'start',
+        adapter: 'claude-desktop',
+        provider: 'anthropic',
+        model: 'claude-test',
+        effort: 'high',
+      });
+      expect(sessions.queueOn('triple', ref, 'Next step.')).toBe('instruction');
+      expect(sessions.get('triple')).toEqual({
+        verb: 'send',
+        ref,
+        preparationParameters: {},
+        provider: 'anthropic',
+        model: 'claude-test',
+        effort: 'high',
+      });
+    });
+
     test('a bound doing todo cannot be requeued onto a different worker', () => {
       bind('bound', 'w-other', 'doing');
       expect(sessions.queueOn('bound', ref, 'Next step.', { requeueDoing: true })).toBe('none');
@@ -141,6 +205,26 @@ describe('readFreeWorkers', () => {
       expect(sessions.claimWorker(ref, 'next')).toBe(true);
       expect(sessions.readRef('next')).toBeNull();
       expect(sessions.fenceRelease(ref, Date.now())).toBe(false);
+    });
+
+    test('omits a superseded worker while a live todo holds an unbound claim', () => {
+      bind('finished', 'w-other', 'done');
+      sessions.recordReleased('finished', { ok: true });
+      recordWorkerStarted(db, ref, {
+        startedBy: 'neo',
+        todoId: 'finished',
+        machine: 'synthetic',
+        harness: 'claude-desktop',
+      });
+      liveTodo('recovering');
+      expect(sessions.claimWorker(ref, 'recovering')).toBe(true);
+      expect(sessions.readRef('recovering')).toBeNull();
+
+      const recent = Date.now() - 7 * 24 * 60 * 60_000;
+      expect(sessions.finishedWorkers(recent)).toEqual([]);
+
+      sessions.unclaimWorker('recovering', ref);
+      expect(sessions.finishedWorkers(recent).map((row) => row.ref)).toEqual([ref]);
     });
 
     test('a start that loses to the release claims nothing', () => {
@@ -338,7 +422,7 @@ describe('readFreeWorkers', () => {
       sessions.recordRef('legacy-new', { adapter: 'claude-desktop', id: 'legacy' }, 1);
       store.updateTodo(store.getTodo('legacy-new')!, { state: 'done' }, 60);
       expect(
-        readReusableWorkers(db, 'claude-desktop', 'legacy-new', 'neo').get('legacy')?.sameAskAt
+        readReusableWorkers(db, 'claude-desktop', 'legacy-new', 'neo').get('legacy')?.sameMatterAt
       ).toBe(50);
     });
 
@@ -346,19 +430,20 @@ describe('readFreeWorkers', () => {
       bind('first', 'worker', 'done', 'ask', 10);
       bind('latest', 'worker', 'done', 'ask', 30);
       expect(readReusableWorkers(db, 'claude-desktop', 'latest', 'neo').get('worker')).toEqual({
-        sameAskAt: 30,
+        sameMatterAt: 30,
         settledAt: null,
       });
       expect(
-        readReusableWorkers(db, 'claude-desktop', 'latest', 'another-neo').get('worker')?.sameAskAt
+        readReusableWorkers(db, 'claude-desktop', 'latest', 'another-neo').get('worker')
+          ?.sameMatterAt
       ).toBeNull();
       expect(
-        readReusableWorkers(db, 'claude-desktop', 'missing', 'neo').get('worker')?.sameAskAt
+        readReusableWorkers(db, 'claude-desktop', 'missing', 'neo').get('worker')?.sameMatterAt
       ).toBeNull();
     });
 
     test('borrowing uses the latest associated ask, not any old settled ask', () => {
-      store.openAsk({
+      store.openMatter({
         id: 'older',
         projectId: null,
         sessionId: 'neo',
@@ -368,10 +453,10 @@ describe('readFreeWorkers', () => {
         createdAt: 1,
       });
       bind('old-work', 'shared', 'done', 'older', 10);
-      store.settleAsk(store.getAsk('older')!, 'done', 'Observed', 100);
+      store.settleMatter(store.getMatter('older')!, 'done', 'Observed', 100);
       bind('new-work', 'shared', 'done', 'ask', 20);
       expect(readReusableWorkers(db, 'claude-desktop').get('shared')?.settledAt).toBeNull();
-      store.settleAsk(store.getAsk('ask')!, 'done', 'Observed', 300);
+      store.settleMatter(store.getMatter('ask')!, 'done', 'Observed', 300);
       expect(readReusableWorkers(db, 'claude-desktop').get('shared')?.settledAt).toBe(300);
     });
   });

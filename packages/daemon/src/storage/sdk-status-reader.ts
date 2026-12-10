@@ -3,7 +3,9 @@ import type { WorkDetail, WorkTurnFact } from '../lib/drivers/types.ts';
 import { runtimeWorkerUrl } from '../lib/runtime-worker-url.ts';
 import type { CodexSnapshot } from '../lib/drivers/codex-desktop-adapter.ts';
 import type { AntigravityDesktopRead } from '../lib/drivers/antigravity-desktop-discovery.ts';
+import type { AntigravitySteps, AntigravityStepsRead } from './antigravity-cli-steps-read.ts';
 import type { readAntigravityDesktop } from './antigravity-desktop-read.ts';
+import type { CursorStore, CursorStoreRead } from './cursor-cli-store-read.ts';
 import type {
   CursorDesktopRead,
   CursorDesktopSession,
@@ -52,6 +54,8 @@ export type WorkSearchArgs = {
 export type CardSearchArgs = {
   cardQuery: { query: string; cursor?: string; limit?: number };
 };
+export type CodexApprovalReview = { id: string; rolloutPath: string };
+
 type SDKReadArgs =
   | SDKStatusArgs
   | { hyperneoTurnFacts: { sessionId: string; cursor?: string; limit?: number } }
@@ -64,12 +68,16 @@ type SDKReadArgs =
   | { copilotDesktop: CopilotDesktopRead }
   | { cursorDesktop: CursorDesktopRead }
   | { antigravityDesktop: AntigravityDesktopRead }
+  | { antigravitySteps: AntigravityStepsRead }
+  | { cursorStore: CursorStoreRead }
+  | { codexApprovalReviews: string }
   | {
       codexSnapshot: {
         statePath: string;
         includeClosed: boolean;
         idPrefix?: string;
         fullTitles?: boolean;
+        reconcileIndexed?: boolean;
       };
     }
   | { turnVectors: { model: string; dimensions: number; limit: number | null } }
@@ -78,9 +86,12 @@ type SDKReadArgs =
 export function isDesktopDatabaseRead(args: SDKReadArgs): boolean {
   return (
     'codexSnapshot' in args ||
+    'codexApprovalReviews' in args ||
     'copilotDesktop' in args ||
     'cursorDesktop' in args ||
-    'antigravityDesktop' in args
+    'antigravityDesktop' in args ||
+    'antigravitySteps' in args ||
+    'cursorStore' in args
   );
 }
 
@@ -95,10 +106,13 @@ export type SDKReadResult =
   | PendingTurn[]
   | number
   | CodexSnapshot
+  | CodexApprovalReview[]
   | ClaudeDesktopRecord[]
   | CopilotDesktopSession[]
   | CursorDesktopSession[]
   | ReturnType<typeof readAntigravityDesktop>
+  | AntigravitySteps
+  | CursorStore
   | WorkTurnFact[];
 export type SDKStatusRequest = {
   id: number;
@@ -281,11 +295,24 @@ export class SDKStatusReader {
     >;
   }
 
+  readAntigravitySteps(args: AntigravityStepsRead) {
+    return this.enqueue({ antigravitySteps: args }) as Promise<AntigravitySteps | null>;
+  }
+
+  readCursorStore(args: CursorStoreRead) {
+    return this.enqueue({ cursorStore: args }) as Promise<CursorStore | null>;
+  }
+
+  readCodexApprovalReviews(statePath: string): Promise<CodexApprovalReview[]> {
+    return this.enqueue({ codexApprovalReviews: statePath }) as Promise<CodexApprovalReview[]>;
+  }
+
   readCodexSnapshot(
     statePath: string,
     includeClosed: boolean,
     idPrefix?: string,
-    fullTitles?: boolean
+    fullTitles?: boolean,
+    reconcileIndexed?: boolean
   ): Promise<CodexSnapshot> {
     return this.enqueue({
       codexSnapshot: {
@@ -293,6 +320,7 @@ export class SDKStatusReader {
         includeClosed,
         ...(idPrefix ? { idPrefix } : {}),
         ...(fullTitles ? { fullTitles } : {}),
+        ...(reconcileIndexed ? { reconcileIndexed } : {}),
       },
     }) as Promise<CodexSnapshot>;
   }
@@ -405,7 +433,11 @@ export class SDKStatusReader {
                                       ? 'sdk-page'
                                       : 'antigravityDesktop' in args
                                         ? 'antigravity-desktop'
-                                        : 'sdk-status'
+                                        : 'antigravitySteps' in args
+                                          ? 'antigravity-steps'
+                                          : 'cursorStore' in args
+                                            ? 'cursor-store'
+                                            : 'sdk-status'
               : 'close',
             id,
             epoch,

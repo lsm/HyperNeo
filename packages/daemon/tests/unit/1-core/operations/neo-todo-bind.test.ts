@@ -1,3 +1,5 @@
+import { stepCardDraft } from '../../helpers/step-card.ts';
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -9,7 +11,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -27,6 +29,7 @@ function setup() {
   historicalAsk(store, 'synthetic-neo', 'Synthetic work');
   const packs = createTodoCheckPacks(db);
   const calls: string[] = [];
+  const sent: { name: string; input: unknown }[] = [];
   const runner = createNeoTodoRunner({
     limits: () => ({ running: 99, perGroup: 99 }),
     write: gatewayFor(db).run.bind(gatewayFor(db)),
@@ -36,8 +39,9 @@ function setup() {
     tell: async () => {},
     attend: async () => {},
     changed: () => {},
-    invoke: async (_caller, name) => {
+    invoke: async (_caller, name, input) => {
       calls.push(name);
+      sent.push({ name, input });
       return {
         kind: 'completed',
         value: {
@@ -60,7 +64,7 @@ function setup() {
       () => packs,
       () => null
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       { ...runner, resolveTarget: existingTodoTarget },
@@ -76,36 +80,39 @@ function setup() {
   const invoke = async (name: string, input: unknown) => {
     const op = operations.find((op) => op.name === name);
     expect(op).toBeDefined();
-    return (await op!.execute(op!.inputSchema.parse(input), caller)) as {
+    return (await op!.execute(
+      op!.inputSchema.parse(withTodoOperationWork(name, input)),
+      caller
+    )) as {
       ok: boolean;
       todo: NeoTodo;
-      todos: NeoTodo[];
+      todos: (Omit<NeoTodo, 'askId'> & { matterId: string })[];
       reason?: string;
     };
   };
-  return { db, store, sessions, runner, calls, invoke };
+  return { db, store, sessions, runner, calls, sent, invoke };
 }
 
 describe('bind an already running worker without dispatch', () => {
-  test.each(['neo.ask.propose', 'neo.todo.add'])(
-    '%s refuses a bind target with an instruction',
+  test.each(['neo.matter.propose', 'neo.todo.add'])(
+    '%s refuses a todo with no instruction, a bind or a check-only step alike, as work_missing',
     async (name) => {
       const { db, calls, invoke } = setup();
       try {
-        const draft = {
-          after: [],
-          check: pendingTodoCheck,
-          title: 'Running work',
-          instruction: 'Do the task',
-          target: { verb: 'bind', ref },
-        };
-        const input =
-          name === 'neo.ask.propose'
-            ? { title: 'Synthetic work', request: 'Track work', todos: [draft] }
-            : { ...draft, askId: 'ask' };
-        await expect(invoke(name, input)).rejects.toThrow(
-          'A bind target attaches work that is already running; leave instruction out.'
-        );
+        for (const target of [{ verb: 'bind', ref }, undefined]) {
+          const draft = {
+            plan: false,
+            after: [],
+            check: pendingTodoCheck,
+            title: 'Running work',
+            ...(target ? { target } : {}),
+          };
+          const input =
+            name === 'neo.matter.propose'
+              ? { title: 'Synthetic work', request: 'Track work', todos: [draft] }
+              : { ...draft, askId: 'ask' };
+          await expect(invoke(name, input)).rejects.toThrow('work_missing');
+        }
         expect(db.prepare('SELECT COUNT(*) AS n FROM neo_todo_sessions').get()).toEqual({ n: 0 });
         expect(calls).toEqual([]);
       } finally {
@@ -125,25 +132,48 @@ describe('bind an already running worker without dispatch', () => {
     }
   });
 
-  test('add with a bind target records the todo as doing on that worker without dispatch', async () => {
-    const { db, sessions, calls, invoke } = setup();
+  test('a bind with an instruction records doing on that worker and sends it the instruction', async () => {
+    const { db, sessions, sent, invoke } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
+        sourcePlan: null,
         title: 'Observed worker',
         request: 'Track work',
-        todos: [{ after: [], title: 'Merge', check: pendingTodoCheck }],
+        todos: [
+          {
+            plan: false,
+            after: [],
+            title: 'Merge',
+            instruction: 'Merge the open PR.',
+            check: pendingTodoCheck,
+          },
+        ],
       });
       const added = await invoke('neo.todo.add', {
+        plan: false,
         after: [],
-        askId: opened.todos[0].askId,
+        askId: opened.todos[0].matterId,
         title: 'Worker task',
+        instruction: 'Finish the running task and report.',
         check: pendingTodoCheck,
         target: { verb: 'bind', ref },
       });
       expect(added.ok).toBe(true);
-      expect(added.todo).toMatchObject({ state: 'doing', instruction: null });
+      expect(added.todo).toMatchObject({
+        state: 'doing',
+        instruction: 'Finish the running task and report.',
+      });
       expect(added.todo.startedAt).not.toBeNull();
-      expect(calls).toEqual(['work.status']);
+      expect(sent.filter((call) => call.name === 'work.send')).toEqual([
+        {
+          name: 'work.send',
+          input: expect.objectContaining({
+            ref,
+            todoId: added.todo.id,
+            message: expect.stringContaining('Finish the running task and report.'),
+          }),
+        },
+      ]);
       expect(sessions.readCard(added.todo.id)).toMatchObject({
         ref,
         model: 'claude-opus-5-5',
@@ -157,46 +187,66 @@ describe('bind an already running worker without dispatch', () => {
   test('a bind target waits for nothing unfinished: it is refused and adds no todo', async () => {
     const { db, store, calls, invoke } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
+        sourcePlan: null,
         title: 'Observed worker',
         request: 'Track work',
-        todos: [{ after: [], title: 'First step', check: pendingTodoCheck }],
+        todos: [
+          {
+            plan: false,
+            after: [],
+            title: 'First step',
+            instruction: 'Do it.',
+            check: pendingTodoCheck,
+          },
+        ],
       });
       const [first] = opened.todos;
       const refused = await invoke('neo.todo.add', {
+        plan: false,
         after: [first.id],
-        askId: first.askId,
+        askId: first.matterId,
         title: 'Worker task',
+        instruction: 'Do it.',
         check: pendingTodoCheck,
         target: { verb: 'bind', ref },
       });
       expect(refused).toMatchObject({ ok: false, reason: expect.stringContaining('not_ready') });
-      expect(store.listTodos(first.askId).map((todo) => todo.title)).toEqual(['First step']);
+      expect(store.listTodos(first.matterId).map((todo) => todo.title)).toEqual(['First step']);
       expect(calls).toEqual([]);
     } finally {
       db.close();
     }
   });
 
-  test('a passive hold through the base operation opens no decision card', async () => {
+  test('a wait through the base operation opens no decision card', async () => {
     const { db, store, invoke } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
+        sourcePlan: null,
         title: 'Synthetic work',
         request: 'Track work',
         todos: [
           {
+            plan: false,
             after: [],
             check: pendingTodoCheck,
             title: 'Waiting step',
+            instruction: 'Do it.',
             doneWhen: 'Result verified',
           },
         ],
       });
       const todo = opened.todos[0];
-      expect(await invoke('neo.todo.hold', { todoId: todo.id, reason: 'Wait.' })).toMatchObject({
+      expect(
+        await invoke('neo.todo.wait', {
+          todoId: todo.id,
+          reason: 'Wait.',
+          reviewAt: Date.now() + 3_600_000,
+        })
+      ).toMatchObject({
         ok: true,
-        todo: { state: 'blocked', blockedBy: 'held' },
+        todo: { state: 'blocked', blockedBy: 'waiting' },
       });
       expect(store.todoCards(store.getTodo(todo.id)!)).toEqual([]);
     } finally {
@@ -207,14 +257,17 @@ describe('bind an already running worker without dispatch', () => {
   test('hold is its own operation: neo.todo.hold opens a hold card, edit refuses hold', async () => {
     const { db, store, calls, invoke } = setup();
     try {
-      const opened = await invoke('neo.ask.propose', {
+      const opened = await invoke('neo.matter.propose', {
+        sourcePlan: null,
         title: 'Synthetic work',
         request: 'Track work',
         todos: [
           {
+            plan: false,
             after: [],
             check: pendingTodoCheck,
             title: 'Waiting step',
+            instruction: 'Do it.',
             doneWhen: 'Result verified',
           },
         ],
@@ -223,28 +276,28 @@ describe('bind an already running worker without dispatch', () => {
       await expect(
         invoke('neo.todo.edit', { todoId: todo.id, hold: 'The human said wait.' })
       ).rejects.toThrow('hold is its own operation: use neo.todo.hold {todoId, reason}');
+      await expect(
+        invoke('neo.todo.edit', { todoId: todo.id, wait: 'Until the PR merges.' })
+      ).rejects.toThrow('wait is its own operation: use neo.todo.wait');
+      expect(store.getTodo(todo.id)?.blockedBy).not.toBe('waiting');
       expect(store.getTodo(todo.id)?.blockedBy).not.toBe('held');
-      const held = await invoke('neo.todo.hold', {
-        todoId: todo.id,
-        reason: 'The human said wait.',
-        decision: true,
-      });
-      expect(held.ok).toBe(true);
-      expect(store.getTodo(todo.id)).toMatchObject({ state: 'todo', blockedBy: null });
+      const current = store.getTodo(todo.id)!;
+      store.askQuestion(
+        'hold',
+        current.askId,
+        {
+          ...stepCardDraft([current]),
+          text: 'The human said wait.',
+          todoId: current.id,
+        },
+        Date.now()
+      );
       expect(store.todoCards(store.getTodo(todo.id)!)).toMatchObject([
         {
           state: 'open',
-          cause: 'hold',
-          options: ['Start', 'Remove'],
           text: 'The human said wait.',
         },
       ]);
-      expect(
-        await invoke('neo.todo.hold', { todoId: todo.id, reason: 'Again.', decision: true })
-      ).toMatchObject({
-        ok: false,
-        reason: expect.stringContaining('already_waiting'),
-      });
       expect(await invoke('neo.todo.hold', { todoId: todo.id, reason: null })).toMatchObject({
         ok: false,
       });

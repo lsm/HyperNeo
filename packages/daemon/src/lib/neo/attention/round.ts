@@ -1,0 +1,314 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
+import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
+import { getDataDir } from '../../data-dir.ts';
+import { NEO_BATCH_INLINE_LIMIT } from '../../handoffs/bound-delivery.ts';
+import { publishTextHandoff } from '../../handoffs/publish-text.ts';
+import {
+  neoAttentionCommitRound,
+  neoAttentionLegacySessions,
+  neoAttentionTold,
+} from '../../../storage/repositories/neo-attention-round-write.ts';
+import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
+import type { NeoPack } from '../pack-contract.ts';
+import { NEO_ATTENTION_KINDS } from './decide.ts';
+import {
+  type HeldNeoAttention,
+  type NeoCloneBatch,
+  type NeoRoundTold,
+  planNeoRound,
+  planNeoStepRound,
+  type ScannedNeoAttention,
+} from './round-plan.ts';
+import { type NeoStepRow, type NeoStepSnapshot, neoTurnListOf, readNeoSteps } from './sweep.ts';
+import { type NeoTurnEffects, planNeoStuckCards, planNeoTurnCards } from './turn-beat.ts';
+import { type NeoTurnEntry, neoTurnWakeEntries, renderNeoTurnEntry } from './turn-list.ts';
+
+type History = Awaited<ReturnType<NeoTurnEffects['told']>>;
+type Stall = { entry: NeoTurnEntry; condition: ScannedNeoAttention };
+type Facts = {
+  entries: NeoTurnEntry[];
+  stalls: Stall[];
+  steps: NeoStepRow[];
+  history: History;
+  held: HeldNeoAttention[];
+  attentionHistory: NeoRoundTold[];
+};
+type Target = { sessionId: string; busy: boolean; legacyOnly: boolean };
+type Clone = {
+  state(): { running: boolean; held: ReadonlySet<string> };
+  start(batch: NeoCloneBatch): Promise<void>;
+};
+type Kind = 'sweep' | 'settled' | 'p1';
+
+const INACTIVE_HISTORY_RETENTION = 48 * 60 * 60_000;
+const STALL_KIND = 'todo.stalled';
+const stallLadder = NEO_ATTENTION_KINDS.find(({ id }) => id === STALL_KIND)?.ladder;
+
+const episode = ({ id, since }: Pick<NeoTurnEntry, 'id' | 'since'>) => ({
+  kind: 'neo.turn_list',
+  subject: { type: 'step', id },
+  since,
+});
+
+const scanStalls = (steps: readonly NeoStepRow[]): Stall[] =>
+  steps.flatMap(({ todo, facts }): Stall[] => {
+    const { id, title, updatedAt: since, state, blockedBy, blockedReason } = todo;
+    if (state !== 'blocked' || (blockedBy !== 'stalled' && blockedBy !== 'environment')) return [];
+    const entry = { id, title: title.slice(0, 200), since, reason: blockedBy };
+    const text =
+      blockedBy === 'stalled'
+        ? `Todo "${entry.title}" (${id}) is still stalled`
+        : `${renderNeoTurnEntry(entry)}${blockedReason ? `: ${blockedReason}` : ''}`;
+    return [
+      {
+        entry,
+        condition: {
+          kind: STALL_KIND,
+          subject: { type: 'todo', id },
+          since,
+          text,
+          covered: facts.covered,
+          ladder: stallLadder,
+        },
+      },
+    ];
+  });
+
+function planSteps(
+  { entries, stalls, steps, history, held, attentionHistory }: Facts,
+  { busy, legacyOnly }: Target,
+  settled: boolean,
+  now: number,
+  clone: Clone
+) {
+  const scanned = [
+    ...stalls.map(({ condition }) => condition),
+    ...entries.map(
+      (entry): ScannedNeoAttention => ({
+        ...episode(entry),
+        text: renderNeoTurnEntry({ ...entry, title: entry.title.slice(0, 200) }),
+        covered: false,
+      })
+    ),
+  ];
+  const told = [...history.map((item) => ({ ...item, ...episode(item) })), ...attentionHistory];
+  const live = new Set([...entries.map(({ id }) => id), ...steps.map(({ todo }) => todo.id)]);
+  const inactive = history
+    .filter(({ id, toldAt }) => !live.has(id) && toldAt <= now - INACTIVE_HISTORY_RETENTION)
+    .map(({ id }) => id);
+  const trigger = { busy, settled };
+  const cloneState = legacyOnly ? undefined : clone.state();
+  const plan = held.length
+    ? planNeoRound(held, scanned, told, trigger, now, cloneState)
+    : planNeoStepRound(scanned, told, trigger, now, cloneState);
+  return { plan, inactive };
+}
+
+function planRoundCards({ entries, stalls, steps, history, attentionHistory }: Facts, now: number) {
+  const ids = new Set(stalls.map(({ entry }) => entry.id));
+  const stallHistory = attentionHistory
+    .filter(
+      ({ kind, subject }) => kind === STALL_KIND && subject.type === 'todo' && ids.has(subject.id)
+    )
+    .map(({ subject, since, times, toldAt }) => ({ id: subject.id, since, times, toldAt }));
+  const lastTold = new Map([...history, ...stallHistory].map(({ id, toldAt }) => [id, toldAt]));
+  const due = [
+    ...planNeoTurnCards(entries, steps, history, now),
+    ...planNeoTurnCards(
+      stalls.filter(({ condition }) => !condition.covered).map(({ entry }) => entry),
+      steps,
+      stallHistory,
+      now
+    ),
+  ];
+  return { due, lastTold };
+}
+
+async function boundLegacyRound(
+  selection: ReturnType<typeof planSteps>,
+  { sessionId }: Target
+): Promise<ReturnType<typeof planSteps>> {
+  const { plan } = selection;
+  const { message } = plan;
+  if (!message?.legacyNotes || !message.content) return selection;
+  const body = JSON.stringify(message.content);
+  if (Buffer.byteLength(body) <= NEO_BATCH_INLINE_LIMIT) return selection;
+  const reference = await publishTextHandoff(getDataDir(), sessionId, body);
+  return {
+    ...selection,
+    plan: {
+      ...plan,
+      message: {
+        ...message,
+        content: [
+          {
+            type: 'text',
+            text: `${message.text}\n\nRead the complete round with handoff.read before acting.`,
+          },
+          { type: 'text', text: JSON.stringify({ handoffFiles: [reference] }) },
+        ],
+      },
+    },
+  };
+}
+
+export function createNeoAttentionRound(deps: {
+  sessions: NeoTodoSessionRepository;
+  packs(): readonly NeoPack[];
+  limits(): { running: number; perGroup: number; hold?: string | null };
+  turns: NeoTurnEffects;
+  messages(now: number): Promise<NeoTurnEntry[]>;
+  session(): string | undefined;
+  busy(sessionId: string): boolean;
+  held(sessionId: string, legacyOnly: boolean): HeldNeoAttention[];
+  runDbOp: RunDbOp;
+  now(): number;
+  failed(error: unknown): void;
+  clone: Clone;
+}) {
+  const readSteps = async (now: number): Promise<NeoStepSnapshot> => {
+    const facts = await deps.sessions.read('neoStepFacts', { includeFinishedAsks: true });
+    return { facts, steps: await readNeoSteps(facts, deps, now) };
+  };
+  const round = (superpipe({})('neo.attention.round') as PipelineAPI)
+    .input(['settled', 'now', 'target', 'snapshot'])
+    .pipe(
+      async (
+        now: number,
+        { sessionId, legacyOnly }: Target,
+        snapshot?: NeoStepSnapshot
+      ): Promise<Facts> => {
+        const held = deps.held(sessionId, legacyOnly);
+        if (legacyOnly)
+          return { held, entries: [], stalls: [], steps: [], history: [], attentionHistory: [] };
+        const [{ facts, steps }, history, messages] = await Promise.all([
+          snapshot ?? readSteps(now),
+          deps.turns.told(),
+          deps.messages(now),
+        ]);
+        const stalls = scanStalls(steps);
+        const stalledIds = new Set(stalls.map(({ entry }) => entry.id));
+        const keys = [
+          ...held.filter((row) => row.repeats),
+          ...stalls.map(({ condition }) => condition),
+        ].map(({ kind, subject }) => [kind, subject.type, subject.id] as const);
+        return {
+          entries: neoTurnWakeEntries(neoTurnListOf(steps, facts, now, messages)).filter(
+            ({ id }) => !stalledIds.has(id)
+          ),
+          stalls,
+          steps,
+          history,
+          held,
+          attentionHistory: keys.length ? await deps.runDbOp(neoAttentionTold, keys) : [],
+        };
+      },
+      ['now', 'target', 'snapshot'],
+      'facts'
+    )
+    .pipe(
+      (facts: Facts, target: Target, settled: boolean, now: number) =>
+        planSteps(facts, target, settled, now, deps.clone),
+      ['facts', 'target', 'settled', 'now'],
+      'plan'
+    )
+    .pipe(boundLegacyRound, ['plan', 'target'], 'plan')
+    .pipe(planRoundCards, ['facts', 'now'], 'cards')
+    .pipe(
+      ({ due }: ReturnType<typeof planRoundCards>) =>
+        due.length ? deps.turns.cards(due) : new Map(),
+      'cards',
+      'matterCards'
+    )
+    .pipe(
+      (
+        { due }: ReturnType<typeof planRoundCards>,
+        matterCards: Parameters<typeof planNeoStuckCards>[1]
+      ) => planNeoStuckCards(due, matterCards),
+      ['cards', 'matterCards'],
+      'stuck'
+    )
+    .pipe(
+      async (
+        { plan, inactive }: ReturnType<typeof planSteps>,
+        { lastTold }: ReturnType<typeof planRoundCards>,
+        stuck: ReturnType<typeof planNeoStuckCards>,
+        { sessionId }: Target,
+        now: number
+      ) => {
+        for (const { entry, cardId } of stuck.raise)
+          if (!(await deps.turns.raise(entry, cardId)))
+            deps.turns.escalate(entry, now, lastTold.get(entry.id));
+        for (const entry of stuck.open) deps.turns.escalate(entry, now, lastTold.get(entry.id));
+        if (!plan.message && !plan.consume.length && !inactive.length) return;
+        const committed = await deps.runDbOp(neoAttentionCommitRound, {
+          sessionId,
+          now,
+          plan,
+          inactiveSteps: inactive,
+          deliveryMode: deps.busy(sessionId) ? 'defer' : 'immediate',
+        });
+        if (plan.clone && committed.kind !== 'stale') await deps.clone.start(plan.clone);
+        return committed;
+      },
+      ['plan', 'cards', 'stuck', 'target', 'now'],
+      'committed'
+    )
+    .endAsync('committed') as (
+    settled: boolean,
+    now: number,
+    target: Target,
+    snapshot?: NeoStepSnapshot
+  ) => Promise<ReturnType<typeof neoAttentionCommitRound.run> | undefined>;
+
+  let pending: { settled: boolean; sweep: boolean } | undefined;
+  let running: Promise<void> | undefined;
+  function queueRound(settled: boolean, sweep: boolean) {
+    pending ??= { settled: false, sweep: false };
+    pending.settled ||= settled;
+    pending.sweep ||= sweep;
+  }
+
+  async function drain(sweep?: NeoStepSnapshot) {
+    try {
+      while (pending) {
+        const { settled, sweep: scanLegacy } = pending;
+        pending = undefined;
+        const snapshot = settled ? undefined : sweep;
+        sweep = undefined;
+        const sessionId = deps.session();
+        const targets = sessionId ? [sessionId] : [];
+        if (scanLegacy) {
+          const legacySessions = await deps
+            .runDbOp(neoAttentionLegacySessions, null)
+            .catch((error) => {
+              deps.failed(error);
+              return [];
+            });
+          targets.push(...legacySessions.filter((id) => id !== sessionId));
+        }
+        for (const targetId of targets) {
+          const legacyOnly = targetId !== sessionId;
+          const targetSettled = settled && !legacyOnly;
+          const result = await round(
+            targetSettled,
+            deps.now(),
+            { sessionId: targetId, busy: deps.busy(targetId), legacyOnly },
+            legacyOnly ? undefined : snapshot
+          ).catch(deps.failed);
+          if (result?.kind === 'stale') queueRound(targetSettled, !targetSettled);
+        }
+      }
+    } finally {
+      running = undefined;
+    }
+  }
+  return {
+    trigger: (trigger: Kind, snapshot?: NeoStepSnapshot) => {
+      queueRound(trigger === 'settled', trigger === 'sweep');
+      running ??= Promise.resolve().then(() => drain(snapshot));
+      return running;
+    },
+    drain: () => running,
+  };
+}

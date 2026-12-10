@@ -23,7 +23,7 @@ function setup(handoff = false) {
   createTables(db);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Move',
     request: 'Move',

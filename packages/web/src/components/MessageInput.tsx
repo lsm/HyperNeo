@@ -1,3 +1,4 @@
+import { useSignal } from '@preact/signals';
 import { generateUUID } from '@hyperneo/shared';
 import { isOxapHarness, oxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type {
@@ -33,6 +34,7 @@ import { connectionState, globalSettings, isAgentWorking } from '../lib/state.ts
 import { toast } from '../lib/toast.ts';
 import {
   beginInteractiveVoiceSubmit,
+  cancelVoiceTranscription,
   endInteractiveVoiceSubmit,
   isAudioIntrinsicVoiceRefusal,
   isVoiceAudioBusy,
@@ -47,7 +49,16 @@ import {
   putVoiceRecord,
   type VoiceRecordEntry,
 } from '../lib/voice/voice-audio-store.ts';
-import { runVoiceSubmit, type VoiceSubmitResult } from '../lib/voice/voice-submit-pipeline.ts';
+import { t } from '../lib/i18n/index.ts';
+import {
+  disconnectAwareVoiceDelay,
+  VOICE_DISCONNECTED_HANDOFF,
+} from '../lib/voice/voice-reconnect.ts';
+import {
+  requestVoiceTranscription,
+  runVoiceSubmit,
+  type VoiceSubmitResult,
+} from '../lib/voice/voice-submit-pipeline.ts';
 import type { VoiceSubmitMode } from '../lib/voice/voice-submit-routing.ts';
 import {
   enqueueTranscript,
@@ -57,7 +68,10 @@ import {
 import { AttachmentPreview } from './AttachmentPreview.tsx';
 import { InputActionsMenu } from './InputActionsMenu.tsx';
 import { InputTextarea } from './InputTextarea.tsx';
+import { VoiceLiveStream } from '../lib/voice/voice-live-stream.ts';
+import { voiceRecorderStore } from '../lib/voice/voice-recorder-store.ts';
 import { VoiceWaveform } from './voice/VoiceWaveform.tsx';
+import { Spinner } from './ui/Spinner.tsx';
 import { PendingVoiceAudioTray } from './voice/PendingVoiceAudioTray.tsx';
 import { QueuePreviewTray, type QueuePreviewMessage } from './QueuePreviewTray.tsx';
 import { ContentContainer } from './ui/ContentContainer.tsx';
@@ -100,29 +114,6 @@ const COMPOSER_CHAR_LIMIT = 100000;
 const QUEUE_FETCH_LIMIT = 1000;
 const QUEUE_EVENT_REFRESH_DEBOUNCE_MS = 300;
 const QUEUE_FALLBACK_POLL_MS = 5000;
-
-const VOICE_DISCONNECTED_HANDOFF = 'Voice submit handed off to the reconnect outbox';
-
-function disconnectAwareDelay(ms: number): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let unsubscribe: (() => void) | null = null;
-    const settle = (failed: boolean) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      unsubscribe?.();
-      if (failed) reject(new Error(VOICE_DISCONNECTED_HANDOFF));
-      else resolve();
-    };
-    const timer = setTimeout(() => settle(false), ms);
-    unsubscribe = connectionState.subscribe((state) => {
-      if (state !== 'connected') settle(true);
-    });
-    if (settled) unsubscribe();
-    if (!connectionManager.getHubIfConnected()) settle(true);
-  });
-}
 
 interface VoicePayloadSnapshot {
   before: string;
@@ -186,6 +177,7 @@ interface MessageInputProps {
     deliveryMode?: MessageDeliveryMode
   ) => Promise<void | boolean>;
   disabled?: boolean;
+  voiceCaptureDisabled?: boolean;
   onOpenTools?: () => void;
   agentMentionCandidates?: Array<{ id: string; name: string }>;
   placeholder?: string;
@@ -213,6 +205,7 @@ export default function MessageInput({
   imagesSupported = !isOxapHarness(harness),
   onSend,
   disabled,
+  voiceCaptureDisabled = disabled,
   onOpenTools,
   coordinatorMode = false,
   coordinatorSwitching = false,
@@ -249,7 +242,13 @@ export default function MessageInput({
     };
   }, []);
 
-  const { content, setContent, clear: clearDraft, holdDraftAdoption } = useInputDraft(sessionId);
+  const {
+    content,
+    setContent,
+    clear: clearDraft,
+    clearSubmitted,
+    holdDraftAdoption,
+  } = useInputDraft(sessionId);
   const contentRef = useRef(content);
   contentRef.current = content;
   const pendingModelSwitch = store?.sessionInfo.value?.metadata?.pendingModelSwitch ?? null;
@@ -260,7 +259,7 @@ export default function MessageInput({
     switching: modelSwitching,
     loading: modelLoading,
     switchModel,
-  } = useModelSwitcher(sessionId, pendingModelSwitch);
+  } = useModelSwitcher(sessionId, pendingModelSwitch, store?.sessionInfo.value?.config);
   const clientName = isOxapHarness(harness) ? oxapHarness(harness).label : 'This client';
   const modelName =
     currentModelInfo?.name || currentModel || store?.sessionInfo.value?.config.model;
@@ -289,12 +288,29 @@ export default function MessageInput({
     handlePaste,
   } = useFileAttachments(sessionId, pendingAttachmentKey);
   const { handleInterrupt } = useInterrupt({ sessionId });
-  const [isTranscribing, setIsTranscribing] = useState(false);
+  const transcribing = useSignal<{
+    id: string;
+    mode: VoiceSubmitMode;
+    persisted: Promise<void>;
+    cancelled: boolean;
+    delivering: boolean;
+    live: VoiceLiveStream | null;
+  } | null>(null);
+  const live = useRef<VoiceLiveStream | null>(null);
+  const takeLive = useCallback(() => {
+    const stream = live.current;
+    live.current = null;
+    return stream;
+  }, []);
+  const dropLive = useCallback(() => {
+    const stream = takeLive();
+    if (!stream) return;
+    voiceRecorderStore.offBlocks(stream.push);
+    void stream.cancel();
+  }, [takeLive]);
+  useEffect(() => dropLive, [dropLive]);
   const [resendingVoiceRecordId, setResendingVoiceRecordId] = useState<string | null>(null);
-  const [hasPendingAutoSend, setHasPendingAutoSend] = useState(false);
-  const voiceRecorder = useVoiceRecorder(sessionId, {
-    autoAdopt: !isTranscribing && !hasPendingAutoSend,
-  });
+  const voiceRecorder = useVoiceRecorder(sessionId);
   const voiceSettings = globalSettings.value?.voice;
   const voiceEnabled = voiceSettings?.enabled ?? false;
   const voiceConfigured = (() => {
@@ -316,12 +332,9 @@ export default function MessageInput({
       voiceRecorder.durationLimitHit) &&
     voiceTargetReady;
   const voiceSupported = isVoiceRecordingSupported();
+  const showRecordingControls = voiceRecorder.isRecording && !voiceRecorder.isStarting;
   const voiceActive =
-    voiceRecorder.isStarting ||
-    voiceRecorder.isRecording ||
-    isTranscribing ||
-    voiceRecorder.durationLimitHit;
-  const showRecordingControls = voiceActive && !voiceRecorder.isStarting;
+    voiceRecorder.isStarting || voiceRecorder.isRecording || voiceRecorder.durationLimitHit;
 
   useEffect(() => {
     registerDropTarget?.((files) => {
@@ -481,11 +494,11 @@ export default function MessageInput({
   }, [voiceActive]);
 
   const startRecording = useCallback(async () => {
-    if (isTranscribing || resendingVoiceRecordId !== null) return;
     if (!voiceSupported) {
       toast.error('Voice input requires HTTPS or localhost browser access');
       return;
     }
+    if (transcribing.peek() || resendingVoiceRecordId !== null) return;
     if (!voiceRecorder.isRecording && !voiceRecorder.durationLimitHit) {
       recordingSessionRef.current = sessionId;
       const textarea = textareaInputRef.current;
@@ -493,18 +506,20 @@ export default function MessageInput({
         lastCursorRef.current = textarea.selectionStart ?? textarea.value.length;
         lastSelectionEndRef.current = textarea.selectionEnd ?? lastCursorRef.current;
       }
+      const stream = new VoiceLiveStream();
+      if (voiceRecorderStore.onBlocks(stream.push)) live.current = stream;
       try {
         await voiceRecorder.start({
           start: lastCursorRef.current,
           end: lastSelectionEndRef.current,
         });
       } catch (error) {
+        if (live.current === stream) dropLive();
         toast.error(error instanceof Error ? error.message : 'Voice input failed to start');
       }
     }
-  }, [isTranscribing, resendingVoiceRecordId, voiceRecorder, voiceSupported, sessionId]);
+  }, [voiceRecorder, voiceSupported, sessionId, transcribing, resendingVoiceRecordId, dropLive]);
 
-  const pendingAutoSendRef = useRef<{ sessionId: string; mode: VoiceSubmitMode } | null>(null);
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
   const recordingSessionRef = useRef<string | null>(null);
@@ -522,7 +537,7 @@ export default function MessageInput({
     }
   });
 
-  const deliverUnmountedTranscript = useCallback(
+  const deliverVoiceTranscript = useCallback(
     async (
       targetSessionId: string,
       transcript: string,
@@ -582,7 +597,7 @@ export default function MessageInput({
       const deliveryMode: MessageDeliveryMode = mode === 'queue' ? 'defer' : 'immediate';
       let sent: void | boolean;
       try {
-        sent = await payload.send(content, payload.images, deliveryMode);
+        sent = await payload.send(content.trim(), payload.images, deliveryMode);
       } catch {
         return stageFallback('Voice send failed — transcript saved to the session draft');
       }
@@ -592,17 +607,7 @@ export default function MessageInput({
       if (payload.images && payload.images.length > 0) {
         removeDeliveredComposerAttachments(targetSessionId, payload.images);
       }
-      if (payload.full.trim().length > 0) {
-        const hub = connectionManager.getHubIfConnected();
-        if (hub) {
-          try {
-            await hub.request('session.clearInputDraftIf', {
-              sessionId: targetSessionId,
-              expected: payload.full,
-            });
-          } catch {}
-        }
-      }
+      await clearSubmitted(targetSessionId, payload.full);
       return {
         ok: true,
         durable: true,
@@ -611,7 +616,7 @@ export default function MessageInput({
           mode === 'queue' ? 'Voice transcript queued for the next turn' : 'Voice transcript sent',
       };
     },
-    []
+    [clearSubmitted]
   );
 
   const interpretVoiceSubmit = useCallback(
@@ -649,27 +654,20 @@ export default function MessageInput({
         return;
       }
       const outcome = result.outcome;
-      if (outcome.kind === 'insert') {
+      if (outcome.kind === 'insert' && !outcome.autoSend) {
         const fullyInserted = insertTranscript(outcome.transcript);
         if (!fullyInserted) {
           toast.info('Composer draft is full — recording kept for resend');
           return;
         }
-        if (outcome.autoSend) {
-          pendingAutoSendRef.current = {
-            sessionId: followUp.targetSessionId,
-            mode: followUp.mode,
-          };
-          setHasPendingAutoSend(true);
-        }
         await deleteVoiceRecord(result.recordId);
         return;
       }
-      if (outcome.kind === 'deliver-unmounted') {
-        const delivered = await deliverUnmountedTranscript(
+      if (outcome.kind === 'deliver-unmounted' || outcome.kind === 'insert') {
+        const delivered = await deliverVoiceTranscript(
           followUp.targetSessionId,
           outcome.transcript,
-          outcome.mode,
+          followUp.mode,
           followUp.payload
         );
         if (delivered.ok) {
@@ -703,7 +701,7 @@ export default function MessageInput({
       }
       toast.info(outcome.reason);
     },
-    [insertTranscript, deliverUnmountedTranscript]
+    [insertTranscript, deliverVoiceTranscript]
   );
 
   const captureVoicePayload = useCallback((): VoicePayloadSnapshot => {
@@ -723,16 +721,32 @@ export default function MessageInput({
 
   const stopAndTranscribe = useCallback(
     async (mode: VoiceSubmitMode = 'stay') => {
-      if (isTranscribing) return;
       if (!voiceRecorder.isRecording && !voiceRecorder.durationLimitHit) return;
+      if (transcribing.peek() || resendingVoiceRecordId !== null) return;
       const targetSessionId = recordingSessionRef.current ?? sessionId;
+      recordingSessionRef.current = null;
       const payload = captureVoicePayload();
       const recordId = generateUUID();
-      setIsTranscribing(true);
+      let persisted: () => void = () => {};
+      const task = {
+        id: recordId,
+        mode,
+        cancelled: false,
+        delivering: false,
+        live: takeLive(),
+        persisted: new Promise<void>((resolve) => {
+          persisted = resolve;
+        }),
+      };
+      transcribing.value = task;
       markVoiceAudioBusy(recordId);
       beginInteractiveVoiceSubmit();
       try {
-        const stoppedRecording = await voiceRecorder.stop();
+        const stoppedRecording = await voiceRecorder.stop().catch((error: unknown) => {
+          void task.live?.cancel();
+          throw error;
+        });
+        if (task.live) voiceRecorderStore.offBlocks(task.live.push);
         if (stoppedRecording.hitDurationLimit) {
           toast.info('Voice recording stopped at 4 minutes — transcribing…');
         }
@@ -740,13 +754,35 @@ export default function MessageInput({
           { sessionId: targetSessionId, mode },
           {
             stopRecording: async () => stoppedRecording,
+            putRecord: async (record) => {
+              try {
+                return await putVoiceRecord(record);
+              } finally {
+                persisted();
+              }
+            },
             deleteRecord: async () => true,
             generateId: () => recordId,
-            delay: disconnectAwareDelay,
+            transcribe: async (recording) => {
+              if (task.cancelled) return { text: '' };
+              try {
+                const streamed = await task.live?.finish();
+                if (task.cancelled) return { text: '' };
+                const result = streamed ?? (await requestVoiceTranscription(recording, recordId));
+                return task.cancelled ? { text: '' } : result;
+              } catch (error) {
+                if (task.cancelled) return { text: '' };
+                throw error;
+              }
+            },
+            delay: disconnectAwareVoiceDelay,
             isMounted: () => mountedRef.current,
             currentSessionId: () => sessionIdRef.current,
           }
         );
+        if (task.cancelled) return;
+        task.delivering = true;
+        transcribing.value = { ...task };
         await interpretVoiceSubmit(result, {
           targetSessionId,
           mode,
@@ -754,29 +790,57 @@ export default function MessageInput({
           payload,
         });
       } catch (error) {
+        if (task.cancelled) return;
         if (error instanceof Error && error.message === VOICE_DISCONNECTED_HANDOFF) {
           toast.info(
             'Voice recording saved — transcript will be restored to the draft when reconnected'
           );
         } else {
-          await voiceRecorder.cancel();
           toast.error(error instanceof Error ? error.message : 'Voice transcription failed');
         }
       } finally {
-        endInteractiveVoiceSubmit();
-        unmarkVoiceAudioBusy(recordId);
-        recordingSessionRef.current = null;
-        setIsTranscribing(false);
+        persisted();
+        if (!task.cancelled) {
+          endInteractiveVoiceSubmit();
+          unmarkVoiceAudioBusy(recordId);
+          if (transcribing.peek()?.id === recordId) transcribing.value = null;
+        }
         void refreshPendingVoiceAudio();
       }
     },
-    [captureVoicePayload, interpretVoiceSubmit, isTranscribing, voiceRecorder, sessionId]
+    [
+      captureVoicePayload,
+      interpretVoiceSubmit,
+      voiceRecorder,
+      sessionId,
+      transcribing,
+      resendingVoiceRecordId,
+      takeLive,
+    ]
   );
+
+  const cancelTranscription = useCallback(async () => {
+    const task = transcribing.peek();
+    if (!task || task.cancelled || task.delivering) return;
+    task.cancelled = true;
+    void task.live?.cancel();
+    try {
+      await task.persisted;
+      const failure = await cancelVoiceTranscription(task.id);
+      if (failure && mountedRef.current) toast.error(failure);
+    } finally {
+      if (transcribing.peek() === task) transcribing.value = null;
+      endInteractiveVoiceSubmit();
+      unmarkVoiceAudioBusy(task.id);
+      void refreshPendingVoiceAudio();
+    }
+  }, [transcribing]);
 
   const cancelRecording = useCallback(() => {
     recordingSessionRef.current = null;
+    dropLive();
     void voiceRecorder.cancel();
-  }, [voiceRecorder]);
+  }, [voiceRecorder, dropLive]);
 
   const handleVoiceClick = useCallback(() => {
     void startRecording();
@@ -804,7 +868,7 @@ export default function MessageInput({
 
   const handleVoiceAudioResend = useCallback(
     async (entry: VoiceRecordEntry) => {
-      if (resendingVoiceRecordId !== null || isTranscribing) return;
+      if (resendingVoiceRecordId !== null || voiceActive || transcribing.peek()) return;
       if (isVoiceAudioBusy(entry.id)) return;
       const payload = captureVoicePayload();
       const recording = recordingFromEntry(entry);
@@ -819,7 +883,8 @@ export default function MessageInput({
             putRecord: async () => true,
             deleteRecord: async () => true,
             generateId: () => entry.id,
-            delay: disconnectAwareDelay,
+            transcribe: (recording) => requestVoiceTranscription(recording, entry.id),
+            delay: disconnectAwareVoiceDelay,
             isMounted: () => mountedRef.current,
             currentSessionId: () => sessionIdRef.current,
           }
@@ -846,7 +911,7 @@ export default function MessageInput({
         void refreshPendingVoiceAudio();
       }
     },
-    [captureVoicePayload, interpretVoiceSubmit, isTranscribing, resendingVoiceRecordId]
+    [captureVoicePayload, interpretVoiceSubmit, resendingVoiceRecordId, voiceActive, transcribing]
   );
 
   const handleVoiceAudioDelete = useCallback(async (entry: VoiceRecordEntry) => {
@@ -856,9 +921,7 @@ export default function MessageInput({
   }, []);
 
   const agentWorking = isProcessing ?? isAgentWorking.value;
-  const [queuedForCurrentTurn, setQueuedForCurrentTurn] = useState<QueuePreviewMessage[]>([]);
   const [queuedForNextTurn, setQueuedForNextTurn] = useState<QueuePreviewMessage[]>([]);
-  const [queuedCurrentTurnTotal, setQueuedCurrentTurnTotal] = useState<number | undefined>();
   const [queuedNextTurnTotal, setQueuedNextTurnTotal] = useState<number | undefined>();
 
   const syncMessagesContainerPadding = useCallback(() => {
@@ -899,21 +962,11 @@ export default function MessageInput({
     const refreshSeq = queueRefreshSeqRef.current + 1;
     queueRefreshSeqRef.current = refreshSeq;
     try {
-      const [enqueuedResponse, deferredResponse] = (await Promise.all([
-        hub.request('session.messages.byStatus', {
-          sessionId: targetSessionId,
-          status: 'enqueued',
-          limit: QUEUE_FETCH_LIMIT,
-        }),
-        hub.request('session.messages.byStatus', {
-          sessionId: targetSessionId,
-          status: 'deferred',
-          limit: QUEUE_FETCH_LIMIT,
-        }),
-      ])) as [
-        { messages?: QueuePreviewMessage[]; total?: number },
-        { messages?: QueuePreviewMessage[]; total?: number },
-      ];
+      const deferredResponse = (await hub.request('session.messages.byStatus', {
+        sessionId: targetSessionId,
+        status: 'deferred',
+        limit: QUEUE_FETCH_LIMIT,
+      })) as { messages?: QueuePreviewMessage[]; total?: number };
       if (sessionIdRef.current !== targetSessionId) {
         return;
       }
@@ -921,9 +974,7 @@ export default function MessageInput({
         return;
       }
       queueRefreshAppliedSeqRef.current = refreshSeq;
-      setQueuedForCurrentTurn(enqueuedResponse.messages ?? []);
       setQueuedForNextTurn(deferredResponse.messages ?? []);
-      setQueuedCurrentTurnTotal(enqueuedResponse.total);
       setQueuedNextTurnTotal(deferredResponse.total);
     } catch {}
   }, [sessionId]);
@@ -935,9 +986,6 @@ export default function MessageInput({
         return;
       }
 
-      setQueuedForCurrentTurn((messages) =>
-        messages.filter((message) => message.dbId !== queued.dbId)
-      );
       setQueuedForNextTurn((messages) =>
         messages.filter((message) => message.dbId !== queued.dbId)
       );
@@ -974,42 +1022,9 @@ export default function MessageInput({
       setQueuedForNextTurn((messages) =>
         messages.filter((message) => message.dbId !== queued.dbId)
       );
-      setQueuedForCurrentTurn((messages) =>
-        messages.some((message) => message.dbId === queued.dbId)
-          ? messages
-          : [...messages, { ...queued, status: 'enqueued' }]
-      );
 
       try {
         await hub.request('session.messages.promotePending', {
-          sessionId,
-          messageDbId: queued.dbId,
-        });
-      } finally {
-        await refreshQueuedMessages();
-      }
-    },
-    [refreshQueuedMessages, sessionId]
-  );
-
-  const handleDeferQueuedMessage = useCallback(
-    async (queued: QueuePreviewMessage) => {
-      const hub = connectionManager.getHubIfConnected();
-      if (!hub) {
-        return;
-      }
-
-      setQueuedForCurrentTurn((messages) =>
-        messages.filter((message) => message.dbId !== queued.dbId)
-      );
-      setQueuedForNextTurn((messages) =>
-        messages.some((message) => message.dbId === queued.dbId)
-          ? messages
-          : [...messages, { ...queued, status: 'deferred' }]
-      );
-
-      try {
-        await hub.request('session.messages.deferPending', {
           sessionId,
           messageDbId: queued.dbId,
         });
@@ -1029,7 +1044,6 @@ export default function MessageInput({
   }, [
     syncMessagesContainerPadding,
     attachments.length,
-    queuedForCurrentTurn.length,
     queuedForNextTurn.length,
     pendingVoiceEntries.length,
   ]);
@@ -1039,9 +1053,7 @@ export default function MessageInput({
   }, [refreshQueuedMessages]);
 
   useEffect(() => {
-    setQueuedForCurrentTurn([]);
     setQueuedForNextTurn([]);
-    setQueuedCurrentTurnTotal(undefined);
     setQueuedNextTurnTotal(undefined);
   }, [sessionId]);
 
@@ -1073,8 +1085,7 @@ export default function MessageInput({
   }, [sessionId, refreshQueuedMessages, connectionState.value]);
 
   useEffect(() => {
-    if (!agentWorking && queuedForCurrentTurn.length === 0 && queuedForNextTurn.length === 0)
-      return;
+    if (!agentWorking && queuedForNextTurn.length === 0) return;
     const timer = setInterval(() => {
       if (document.hidden) {
         return;
@@ -1082,7 +1093,7 @@ export default function MessageInput({
       void refreshQueuedMessages();
     }, QUEUE_FALLBACK_POLL_MS);
     return () => clearInterval(timer);
-  }, [agentWorking, queuedForCurrentTurn.length, queuedForNextTurn.length, refreshQueuedMessages]);
+  }, [agentWorking, queuedForNextTurn.length, refreshQueuedMessages]);
 
   const handleTextareaHeightChange = useCallback(
     (_heightPx: number) => {
@@ -1093,15 +1104,14 @@ export default function MessageInput({
 
   const handleSubmit = useCallback(
     async (deliveryMode: MessageDeliveryMode = 'immediate') => {
-      if (disabled || (textOnly && attachments.length > 0)) {
+      if (
+        disabled ||
+        (textOnly && attachments.length > 0) ||
+        (transcribing.peek()?.mode ?? 'stay') !== 'stay'
+      ) {
         return;
       }
-      if (
-        isTranscribing ||
-        voiceRecorder.isRecording ||
-        voiceRecorder.isStarting ||
-        voiceRecorder.durationLimitHit
-      ) {
+      if (voiceRecorder.isRecording || voiceRecorder.isStarting || voiceRecorder.durationLimitHit) {
         return;
       }
       const outgoing = extractOutgoingMessage();
@@ -1131,12 +1141,7 @@ export default function MessageInput({
             return;
           }
 
-          if (
-            agentWorking ||
-            deliveryMode === 'defer' ||
-            queuedForCurrentTurn.length > 0 ||
-            queuedForNextTurn.length > 0
-          ) {
+          if (agentWorking || deliveryMode === 'defer' || queuedForNextTurn.length > 0) {
             await refreshQueuedMessages();
           }
         } finally {
@@ -1156,25 +1161,14 @@ export default function MessageInput({
       onSend,
       holdDraftAdoption,
       agentWorking,
-      queuedForCurrentTurn.length,
       queuedForNextTurn.length,
       refreshQueuedMessages,
-      isTranscribing,
+      transcribing,
       voiceRecorder.isRecording,
       voiceRecorder.isStarting,
       voiceRecorder.durationLimitHit,
     ]
   );
-
-  useEffect(() => {
-    if (pendingAutoSendRef.current !== null && !voiceActive) {
-      const pending = pendingAutoSendRef.current;
-      pendingAutoSendRef.current = null;
-      setHasPendingAutoSend(false);
-      if (pending.sessionId === sessionId)
-        void handleSubmit(pending.mode === 'queue' ? 'defer' : 'immediate');
-    }
-  }, [voiceActive, handleSubmit, content, sessionId]);
 
   const refHandleKeyDown = referenceAutocomplete.handleKeyDown;
   const cmdHandleKeyDown = commandAutocomplete.handleKeyDown;
@@ -1273,35 +1267,29 @@ export default function MessageInput({
             </div>
           )}
 
-          {(queuedForCurrentTurn.length > 0 || queuedForNextTurn.length > 0 || pendingModelName) &&
-            !disabled && (
-              <QueuePreviewTray
-                pendingModel={pendingModelName}
-                onCancelPendingModel={() => {
-                  void handleCancelPendingModel();
-                }}
-                currentTurnMessages={queuedForCurrentTurn}
-                nextTurnMessages={queuedForNextTurn}
-                currentTurnTotal={queuedCurrentTurnTotal}
-                nextTurnTotal={queuedNextTurnTotal}
-                className="mb-2 sm:ml-[58px]"
-                onDeferMessage={(queued) => {
-                  void handleDeferQueuedMessage(queued);
-                }}
-                onPromoteMessage={(queued) => {
-                  void handlePromoteQueuedMessage(queued);
-                }}
-                onRemoveMessage={(queued) => {
-                  void handleRemoveQueuedMessage(queued);
-                }}
-              />
-            )}
+          {(queuedForNextTurn.length > 0 || pendingModelName) && !disabled && (
+            <QueuePreviewTray
+              pendingModel={pendingModelName}
+              onCancelPendingModel={() => {
+                void handleCancelPendingModel();
+              }}
+              nextTurnMessages={queuedForNextTurn}
+              nextTurnTotal={queuedNextTurnTotal}
+              className="mb-2 sm:ml-[58px]"
+              onPromoteMessage={(queued) => {
+                void handlePromoteQueuedMessage(queued);
+              }}
+              onRemoveMessage={(queued) => {
+                void handleRemoveQueuedMessage(queued);
+              }}
+            />
+          )}
 
           {pendingVoiceEntries.length > 0 && !disabled && (
             <PendingVoiceAudioTray
               records={pendingVoiceEntries}
               resendingId={resendingVoiceRecordId}
-              isBusy={isVoiceAudioBusy}
+              isBusy={(id) => voiceActive || !!transcribing.value || isVoiceAudioBusy(id)}
               className="mb-2 sm:ml-[58px]"
               onResend={(entry) => {
                 void handleVoiceAudioResend(entry);
@@ -1313,28 +1301,48 @@ export default function MessageInput({
           )}
 
           <div class="flex items-end gap-3">
-            <InputActionsMenu
-              isOpen={actionsMenu.isOpen}
-              onToggle={actionsMenu.toggle}
-              onClose={actionsMenu.close}
-              currentModel={currentModel}
-              currentModelInfo={currentModelInfo}
-              availableModels={availableModels}
-              modelSwitching={modelSwitching}
-              modelLoading={modelLoading}
-              onModelSwitch={handleModelSwitch}
-              onOpenTools={() => onOpenTools?.()}
-              onAttachFile={textOnly ? explainImageLimit : openFilePicker}
-              showTools={!isOxapHarness(harness)}
-              coordinatorMode={coordinatorMode}
-              coordinatorSwitching={coordinatorSwitching}
-              onCoordinatorModeChange={onCoordinatorModeChange}
-              sandboxEnabled={sandboxEnabled}
-              sandboxSwitching={sandboxSwitching}
-              onSandboxModeChange={onSandboxModeChange}
-              features={features}
-              disabled={disabled}
-            />
+            {transcribing.value && !voiceActive ? (
+              <div class="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
+                <button
+                  type="button"
+                  class="grid h-9 w-9 shrink-0 place-items-center rounded-full hover:text-fg disabled:opacity-40"
+                  disabled={transcribing.value.delivering}
+                  aria-label="Cancel transcription"
+                  onClick={() => {
+                    void cancelTranscription();
+                  }}
+                >
+                  ×
+                </button>
+                <Spinner className="shrink-0 motion-reduce:animate-none" />
+                <span role="status" data-testid="voice-transcribing" class="min-w-0 truncate">
+                  {t('composer.transcribing')}
+                </span>
+              </div>
+            ) : (
+              <InputActionsMenu
+                isOpen={actionsMenu.isOpen}
+                onToggle={actionsMenu.toggle}
+                onClose={actionsMenu.close}
+                currentModel={currentModel}
+                currentModelInfo={currentModelInfo}
+                availableModels={availableModels}
+                modelSwitching={modelSwitching}
+                modelLoading={modelLoading}
+                onModelSwitch={handleModelSwitch}
+                onOpenTools={() => onOpenTools?.()}
+                onAttachFile={textOnly ? explainImageLimit : openFilePicker}
+                showTools={!isOxapHarness(harness)}
+                coordinatorMode={coordinatorMode}
+                coordinatorSwitching={coordinatorSwitching}
+                onCoordinatorModeChange={onCoordinatorModeChange}
+                sandboxEnabled={sandboxEnabled}
+                sandboxSwitching={sandboxSwitching}
+                onSandboxModeChange={onSandboxModeChange}
+                features={features}
+                disabled={disabled}
+              />
+            )}
 
             <input
               ref={fileInputRef}
@@ -1354,6 +1362,7 @@ export default function MessageInput({
                 void handleSubmit('immediate');
               }}
               disabled={disabled || voiceRecorder.isStarting}
+              submitDisabled={(transcribing.value?.mode ?? 'stay') !== 'stay'}
               placeholder={placeholderProp ?? getPlaceholderForSessionType(sessionType)}
               showAgentMentionAutocomplete={showAgentMentionAutocomplete}
               agentMentionCandidates={filteredAgentMentionCandidates}
@@ -1401,7 +1410,6 @@ export default function MessageInput({
               }
               textareaRef={textareaInputRef}
               transparent={true}
-              transcribing={isTranscribing}
               recordingCursor={
                 voiceActive
                   ? (voiceRecorder.recordingCursor ?? {
@@ -1410,12 +1418,13 @@ export default function MessageInput({
                     })
                   : undefined
               }
+              recordingInterim={
+                voiceRecorder.isRecording ? (live.current?.text.value ?? '') : undefined
+              }
               recordingBody={
                 showRecordingControls ? (
                   <VoiceWaveform
                     getLevel={voiceRecorder.getLevel}
-                    isRecording={voiceRecorder.isRecording}
-                    isTranscribing={isTranscribing}
                     onCancel={cancelRecording}
                     startedAt={voiceRecorder.recordingStartedAt}
                   />
@@ -1429,7 +1438,6 @@ export default function MessageInput({
                       onClick={() => {
                         void stopAndTranscribe();
                       }}
-                      disabled={isTranscribing || !voiceRecorder.isRecording}
                       aria-label="Stop recording and transcribe"
                       title="Stop recording and transcribe"
                       class="grid h-9 w-9 place-items-center rounded-full bg-danger shadow-[0_2px_10px_rgba(239,68,68,0.4)] hover:bg-danger disabled:cursor-not-allowed disabled:opacity-50"
@@ -1446,7 +1454,6 @@ export default function MessageInput({
                             onClick={() => {
                               void stopAndTranscribe('queue');
                             }}
-                            disabled={isTranscribing || !voiceRecorder.isRecording}
                             aria-label="Stop, transcribe and queue"
                             title="Stop, transcribe and queue for next turn"
                             class="grid h-9 w-9 place-items-center rounded-full border border-blue-400/30 bg-accent/10 text-accent-soft hover:bg-accent/20 hover:text-accent-soft active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1471,7 +1478,6 @@ export default function MessageInput({
                           onClick={() => {
                             void stopAndTranscribe('send');
                           }}
-                          disabled={isTranscribing || !voiceRecorder.isRecording}
                           aria-label="Stop, transcribe and steer"
                           title="Stop, transcribe and steer the current turn"
                           class="grid h-9 w-9 place-items-center rounded-full bg-warning text-on-warning hover:bg-warning active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1497,7 +1503,6 @@ export default function MessageInput({
                         onClick={() => {
                           void stopAndTranscribe('send');
                         }}
-                        disabled={isTranscribing || !voiceRecorder.isRecording}
                         aria-label="Stop, transcribe and send"
                         title="Stop, transcribe and send"
                         class="grid h-9 w-9 place-items-center rounded-full bg-accent text-accent-fg hover:bg-accent-hover active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1518,6 +1523,18 @@ export default function MessageInput({
                       </button>
                     )}
                   </>
+                ) : (transcribing.value || resendingVoiceRecordId !== null) && !voiceActive ? (
+                  <button
+                    type="button"
+                    disabled
+                    aria-label="Transcribing"
+                    title="Transcribing — you can record again when it finishes"
+                    class="grid h-9 w-9 place-items-center rounded-full bg-fill-strong/70 text-fg-soft opacity-35"
+                  >
+                    <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="6" width="12" height="12" rx="2" />
+                    </svg>
+                  </button>
                 ) : voiceControlVisible ? (
                   <button
                     type="button"
@@ -1525,9 +1542,7 @@ export default function MessageInput({
                       if (voiceRecorder.isStarting) cancelRecording();
                       else void handleVoiceClick();
                     }}
-                    disabled={
-                      !voiceRecorder.isStarting && (disabled || resendingVoiceRecordId !== null)
-                    }
+                    disabled={!voiceRecorder.isStarting && voiceCaptureDisabled}
                     title={
                       voiceRecorder.isStarting
                         ? 'Cancel microphone startup'

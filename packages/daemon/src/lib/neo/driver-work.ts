@@ -1,3 +1,5 @@
+import type { NeoPlanSubject } from '@hyperneo/shared/types/neo-ask';
+import { parseThinking } from '@hyperneo/shared/thinking';
 import { planNeoWorkerName } from './worker-name.ts';
 import {
   fillPrompt,
@@ -12,6 +14,8 @@ import { type NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
 import { z } from 'zod';
 import { workStartConfiguration } from '../drivers/start-configuration.ts';
 import {
+  type AdapterIdentity,
+  CopilotStartClientSchema,
   PlaceSchema,
   type Place,
   type WorkDelivery,
@@ -30,7 +34,7 @@ import {
   type WorkTurnQuestion,
   WorkTurnQuestionSchema,
 } from '../drivers/types.ts';
-import { WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
+import { isBusyWork, WORK_MESSAGE_MAX } from '../drivers/work-operations.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import { NeoReadWorkTarget } from './read-work.ts';
@@ -47,6 +51,8 @@ const NeoStartWorkTarget = z.object({
       'For a Codex start, set a generic sessionTitle, never the task title. When omitted, the driver assigns the next free generic project name.'
     ),
   adapter: z.string().min(1).max(80),
+  provider: z.string().trim().min(1).max(200).optional(),
+  copilotClient: CopilotStartClientSchema.optional(),
   name: z.string().trim().min(1).max(80).optional(),
   place: PlaceSchema.optional(),
   createFolder: z.boolean().optional(),
@@ -63,7 +69,14 @@ const NeoStartWorkTarget = z.object({
   ...workStartConfiguration.schema.shape,
 });
 
-const NeoSendWorkTarget = z.object({ verb: z.literal('send'), ref: WorkRefSchema });
+const NeoSendWorkTarget = z.object({
+  verb: z.literal('send'),
+  ref: WorkRefSchema,
+  preparationParameters: NeoStartWorkTarget.shape.preparationParameters,
+  sandbox: NeoStartWorkTarget.shape.sandbox,
+  provider: NeoStartWorkTarget.shape.provider,
+  ...workStartConfiguration.schema.shape,
+});
 
 export const NeoTodoTargetSchema = z.discriminatedUnion('verb', [
   NeoStartWorkTarget,
@@ -80,6 +93,43 @@ export const NeoTodoAddTargetSchema = z.discriminatedUnion('verb', [
 
 export type NeoTodoAddTarget = z.infer<typeof NeoTodoAddTargetSchema>;
 
+type TargetEffortFields = { verb?: unknown; adapter?: unknown; ref?: unknown; effort?: unknown };
+
+export function canonicalNeoTarget<T extends TargetEffortFields | undefined>(
+  target: T
+): { value: T } | { reason: string } {
+  if (target?.effort === undefined) return { value: target };
+  const ref = target.verb === 'send' ? target.ref : undefined;
+  const adapter =
+    target.verb === 'start'
+      ? target.adapter
+      : ref && typeof ref === 'object' && 'adapter' in ref && ref.adapter;
+  if (adapter !== 'hyperneo') return { value: target };
+  const effort = parseThinking(target.effort);
+  return effort === undefined
+    ? { reason: `unsupported_thinking: Unknown HyperNeo effort ${String(target.effort)}.` }
+    : { value: { ...target, effort } };
+}
+
+export function neoTargetForStorage<T extends TargetEffortFields>(target: T): T {
+  const canonical = canonicalNeoTarget(target);
+  return 'value' in canonical ? canonical.value : target;
+}
+
+export async function neoTargetIdentityRefusal(
+  target: NeoTodoAddTarget | undefined,
+  identity: (adapter: string, daemon?: string) => Promise<AdapterIdentity | undefined>
+): Promise<string | null> {
+  if (!target || target.verb === 'bind') return null;
+  const adapter = target.verb === 'start' ? target.adapter : target.ref.adapter;
+  const facts = await identity(
+    adapter,
+    target.verb === 'start' ? target.place?.daemon : target.ref.daemon
+  );
+  const gated = facts && workStartConfiguration.requireIdentity({ ...target, adapter }, facts);
+  return gated && 'ok' in gated ? gated.detail : null;
+}
+
 export const NeoDriverTargetSchema = z.discriminatedUnion('verb', [
   NeoReadWorkTarget,
   NeoStartWorkTarget,
@@ -88,12 +138,26 @@ export const NeoDriverTargetSchema = z.discriminatedUnion('verb', [
 ]);
 
 export type NeoDriverTarget = z.infer<typeof NeoDriverTargetSchema>;
+export type NeoDeliveryTarget =
+  | (Extract<NeoDriverTarget, { verb: 'start' }> & {
+      planStepIds?: string[];
+      planSubject?: NeoPlanSubject;
+      role?: 'do';
+    })
+  | Extract<NeoDriverTarget, { verb: 'send' }>;
 const DriverReplySchema = z.discriminatedUnion('ok', [
   z.object({
     ok: z.literal(true),
     value: z.union([z.object({ ref: WorkRefSchema }).passthrough(), WorkDeliverySchema]),
   }),
-  z.object({ ok: z.literal(false), reason: z.string(), detail: z.string() }),
+  z.object({
+    ok: z.literal(false),
+    reason: z.string(),
+    detail: z.string(),
+    retryAt: z.number().optional(),
+    clientMessageId: z.string().min(1).optional(),
+    notSent: z.literal(true).optional(),
+  }),
 ]);
 
 export function withWorkGoal(
@@ -131,6 +195,7 @@ export function driverWorkCall(
         name: 'work.start',
         input: {
           adapter: target.adapter,
+          ...(target.copilotClient ? { copilotClient: target.copilotClient } : {}),
           place: target.place,
           title:
             target.name ??
@@ -145,10 +210,20 @@ export function driverWorkCall(
           message,
           ...(target.createFolder ? { createFolder: true } : {}),
           ...(target.model ? { model: target.model } : {}),
+          ...(target.provider ? { provider: target.provider } : {}),
           ...(target.effort ? { effort: target.effort } : {}),
         },
       }
-    : { name: 'work.send', input: { ref: target.ref, message } };
+    : {
+        name: 'work.send',
+        input: {
+          ref: target.ref,
+          message,
+          ...(target.verb === 'send' && target.model ? { model: target.model } : {}),
+          ...(target.verb === 'send' && target.provider ? { provider: target.provider } : {}),
+          ...(target.verb === 'send' && target.effort ? { effort: target.effort } : {}),
+        },
+      };
 }
 
 export function driverWorkCaller(work: Pick<NeoWork, 'originSessionId'>): OperationCaller {
@@ -169,15 +244,37 @@ export function readDriverOutcome(
       receipt?: WorkDelivery['receipt'];
       delivery?: WorkDelivery;
     }
-  | { failure: string; reason?: string } {
+  | {
+      failure: string;
+      reason?: string;
+      retryAt?: number;
+      clientMessageId?: string;
+      notSent?: true;
+    } {
   if (outcome.kind === 'failed') return { failure: outcome.message };
   const reply = DriverReplySchema.safeParse(outcome.value);
   if (!reply.success) return { failure: 'The work operation returned an unusable reply.' };
   if (!reply.data.ok)
-    return { failure: `${reply.data.reason}: ${reply.data.detail}`, reason: reply.data.reason };
+    return {
+      failure: `${reply.data.reason}: ${reply.data.detail}`,
+      reason: reply.data.reason,
+      ...(reply.data.retryAt !== undefined ? { retryAt: reply.data.retryAt } : {}),
+      ...(reply.data.clientMessageId ? { clientMessageId: reply.data.clientMessageId } : {}),
+      ...(reply.data.notSent ? { notSent: true as const } : {}),
+    };
   if ('ref' in reply.data.value) {
-    const { ref, link, model, effort, lastActivityAt, receipt, status, watchHint } = reply.data
-      .value as {
+    const {
+      ref,
+      link,
+      model,
+      effort,
+      lastActivityAt,
+      receipt,
+      status,
+      watchHint,
+      startedTurnId,
+      delivery,
+    } = reply.data.value as {
       ref: WorkRef;
       link?: unknown;
       model?: unknown;
@@ -186,6 +283,8 @@ export function readDriverOutcome(
       receipt?: unknown;
       status?: unknown;
       watchHint?: unknown;
+      startedTurnId?: unknown;
+      delivery?: unknown;
     };
     if (status === 'needs_you' && receipt === undefined)
       return {
@@ -193,6 +292,7 @@ export function readDriverOutcome(
         reason: 'needs_you',
       };
     const started = WorkInputReceiptSchema.safeParse(receipt);
+    const reused = WorkDeliverySchema.safeParse(delivery);
     return {
       ref,
       ...(typeof link === 'string' ? { link } : {}),
@@ -200,6 +300,11 @@ export function readDriverOutcome(
       ...(typeof effort === 'string' ? { effort } : {}),
       ...(typeof lastActivityAt === 'number' ? { startedAt: lastActivityAt } : {}),
       ...(started.success ? { receipt: started.data } : {}),
+      ...(typeof startedTurnId === 'string' && startedTurnId
+        ? { delivery: { delivered: true, startedTurnId } }
+        : reused.success
+          ? { delivery: reused.data }
+          : {}),
     };
   }
   if (target.verb !== 'send') return { failure: 'work.start returned no reference.' };
@@ -240,6 +345,7 @@ const DriverStatusSchema = z.discriminatedUnion('ok', [
         recentInputs: z.array(WorkInputSchema).optional(),
         exchange: z.array(WorkExchangeEntrySchema).optional(),
         exchangeCut: z.boolean().optional(),
+        turnCutAt: z.number().nullable().optional(),
         execution: z.object({ directory: z.string() }).passthrough().optional(),
       })
       .passthrough(),
@@ -267,9 +373,17 @@ function parseDriverStatus(outcome: OperationOutcome): DriverStatus | null {
   return reply?.ok ? reply.value : null;
 }
 
+export const readDriverTurnCut = (outcome: OperationOutcome) =>
+  parseDriverStatus(outcome)?.turnCutAt;
+
 export function readDriverFolder(outcome: OperationOutcome): string | undefined {
   const status = parseDriverStatus(outcome);
   return status?.execution?.directory ?? status?.place?.folder;
+}
+
+export function readDriverHolds(outcome: OperationOutcome): boolean {
+  const reply = parseDriverStatusReply(outcome);
+  return reply?.ok ? isBusyWork(reply.value.status) : reply?.reason === 'busy';
 }
 
 export function readDriverLive(outcome: OperationOutcome): {
@@ -313,7 +427,7 @@ function readTurnQuestion(value: unknown): { turnQuestion?: WorkTurnQuestion } {
 }
 
 export const isWaitingOnPrompt = (live: { status: WorkStatus; turnQuestion?: WorkTurnQuestion }) =>
-  live.status === 'needs_you' && !live.turnQuestion;
+  live.status === 'needs_you' && (!live.turnQuestion || live.turnQuestion.answerInApp === true);
 
 export function decideCardLiveStatus(
   session: {
@@ -326,6 +440,7 @@ export function decideCardLiveStatus(
   prior: WorkStatus | null
 ): WorkStatus {
   if (session.status === 'failed' || session.status === 'stopped') return session.status;
+  if (session.status === 'needs_you' && session.turnQuestion?.answerInApp) return 'needs_you';
   if (anchoredAt === null) return 'queued';
   const replied = session.lastReplyAt !== undefined && session.lastReplyAt > anchoredAt;
   if (!replied)

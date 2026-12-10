@@ -1,0 +1,369 @@
+{
+  "off": {
+    "receipt": {
+      "executionId": "probe-helper",
+      "inputId": "input-off"
+    },
+    "rows": [
+      {
+        "type": "user",
+        "uuid": "input-off",
+        "message": {
+          "role": "user",
+          "content": "[probe input]"
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-off-1",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "tool_use",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tool-off-1",
+              "name": "mcp__ccd_session_mgmt__get_session",
+              "input": {
+                "session_id": "local_probe"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "row-off-2",
+        "message": {
+          "role": "user",
+          "stop_reason": null,
+          "content": [
+            {
+              "tool_use_id": "tool-off-1",
+              "type": "tool_result",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\n  \"sessionId\": \"local_probe\",\n  \"title\": \"Probe session\",\n  \"cwd\": \"/example/probe\",\n  \"isArchived\": false,\n  \"isRunning\": false,\n  \"state\": \"idle\",\n  \"lastActivityAt\": \"2025-01-15T15:00:00.000Z\",\n  \"createdAt\": \"2025-01-15T15:00:00.000Z\",\n  \"model\": \"claude-haiku-5-5\",\n  \"originCwd\": \"/example/probe\",\n  \"isRemote\": false,\n  \"group\": null,\n  \"link\": \"claude://claude.ai/epitaxy/local_probe\",\n  \"remoteControlActive\": false,\n  \"remoteControlState\": \"off\"\n}"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-off-3",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "end_turn",
+          "content": []
+        }
+      }
+    ]
+  },
+  "unavailable": {
+    "receipt": {
+      "executionId": "probe-helper",
+      "inputId": "input-unavailable"
+    },
+    "rows": [
+      {
+        "type": "user",
+        "uuid": "input-unavailable",
+        "message": {
+          "role": "user",
+          "content": "[probe input]"
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-unavailable-1",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "tool_use",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tool-unavailable-1",
+              "name": "mcp__ccd_session_mgmt__get_session",
+              "input": {
+                "session_id": "local_missing"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "row-unavailable-2",
+        "message": {
+          "role": "user",
+          "stop_reason": null,
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Session local_missing not found.",
+              "is_error": true,
+              "tool_use_id": "tool-unavailable-1"
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-unavailable-3",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "end_turn",
+          "content": []
+        }
+      }
+    ]
+  },
+  "on": {
+    "receipt": {
+      "executionId": "probe-helper",
+      "inputId": "input-on"
+    },
+    "rows": [
+      {
+        "type": "user",
+        "uuid": "input-on",
+        "message": {
+          "role": "user",
+          "content": "[probe input]"
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-on-1",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "tool_use",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tool-on-1",
+              "name": "mcp__ccd_session_mgmt__get_session",
+              "input": {
+                "session_id": "local_probe"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "row-on-2",
+        "message": {
+          "role": "user",
+          "stop_reason": null,
+          "content": [
+            {
+              "tool_use_id": "tool-on-1",
+              "type": "tool_result",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\n  \"sessionId\": \"local_probe\",\n  \"title\": \"Probe session\",\n  \"cwd\": \"/example/probe\",\n  \"isArchived\": false,\n  \"isRunning\": false,\n  \"state\": \"idle\",\n  \"lastActivityAt\": \"2025-01-15T15:00:00.000Z\",\n  \"createdAt\": \"2025-01-15T15:00:00.000Z\",\n  \"model\": \"claude-haiku-5-5\",\n  \"originCwd\": \"/example/probe\",\n  \"isRemote\": false,\n  \"fastMode\": {\n    \"state\": \"off\",\n    \"disabledReason\": \"sdk_opt_in_required\"\n  },\n  \"group\": null,\n  \"link\": \"claude://claude.ai/epitaxy/local_probe\",\n  \"remoteControlActive\": true,\n  \"remoteControlState\": \"on\"\n}"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-on-3",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "end_turn",
+          "content": []
+        }
+      }
+    ]
+  },
+  "refused": {
+    "inputId": "input-refused",
+    "rows": [
+      {
+        "type": "user",
+        "uuid": "input-refused",
+        "message": {
+          "role": "user",
+          "content": "[probe input]"
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-refused-1",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "tool_use",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tool-refused-1",
+              "name": "mcp__ccd_session_mgmt__set_remote_control",
+              "input": {
+                "session_id": "local_probe",
+                "enabled": true,
+                "session": "\"Probe session\" (local_probe)"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "row-refused-2",
+        "message": {
+          "role": "user",
+          "stop_reason": null,
+          "content": [
+            {
+              "type": "tool_result",
+              "content": "Remote Control for session local_probe (\"Remote Control probe target\") was not turned on: \"Remote Control requires an active session. Send a message first.\" It is off now.",
+              "is_error": true,
+              "tool_use_id": "tool-refused-1"
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-refused-3",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "end_turn",
+          "content": []
+        }
+      }
+    ]
+  },
+  "connecting": {
+    "inputId": "input-connecting",
+    "rows": [
+      {
+        "type": "user",
+        "uuid": "input-connecting",
+        "message": {
+          "role": "user",
+          "content": "[probe input]"
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-connecting-1",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "tool_use",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tool-connecting-1",
+              "name": "mcp__ccd_session_mgmt__set_remote_control",
+              "input": {
+                "session_id": "local_probe",
+                "enabled": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "row-connecting-2",
+        "message": {
+          "role": "user",
+          "stop_reason": null,
+          "content": [
+            {
+              "tool_use_id": "tool-connecting-1",
+              "type": "tool_result",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\"sessionId\": \"local_probe\", \"remoteControlState\": \"connecting\"}"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-connecting-3",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "end_turn",
+          "content": []
+        }
+      }
+    ]
+  },
+  "reconnected": {
+    "receipt": {
+      "executionId": "probe-helper",
+      "inputId": "input-reconnected"
+    },
+    "rows": [
+      {
+        "type": "user",
+        "uuid": "input-reconnected",
+        "message": {
+          "role": "user",
+          "content": "[probe input]"
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-reconnected-1",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "tool_use",
+          "content": [
+            {
+              "type": "tool_use",
+              "id": "tool-reconnected-1",
+              "name": "mcp__ccd_session_mgmt__get_session",
+              "input": {
+                "session_id": "local_probe"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "type": "user",
+        "uuid": "row-reconnected-2",
+        "message": {
+          "role": "user",
+          "stop_reason": null,
+          "content": [
+            {
+              "tool_use_id": "tool-reconnected-1",
+              "type": "tool_result",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "{\n  \"sessionId\": \"local_probe\",\n  \"title\": \"Probe session\",\n  \"cwd\": \"/example/probe\",\n  \"isArchived\": false,\n  \"isRunning\": false,\n  \"state\": \"idle\",\n  \"lastActivityAt\": \"2025-01-15T15:00:00.000Z\",\n  \"createdAt\": \"2025-01-15T15:00:00.000Z\",\n  \"model\": \"claude-haiku-5-5\",\n  \"originCwd\": \"/example/probe\",\n  \"isRemote\": false,\n  \"fastMode\": {\n    \"state\": \"off\",\n    \"disabledReason\": \"sdk_opt_in_required\"\n  },\n  \"group\": null,\n  \"link\": \"claude://claude.ai/epitaxy/local_probe\",\n  \"remoteControlActive\": true,\n  \"remoteControlState\": \"on\"\n}"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "type": "assistant",
+        "uuid": "row-reconnected-3",
+        "message": {
+          "role": "assistant",
+          "stop_reason": "end_turn",
+          "content": []
+        }
+      }
+    ]
+  }
+}

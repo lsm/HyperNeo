@@ -11,7 +11,7 @@ const step = (id: string, change: Partial<NeoTodo> = {}) =>
     askId: 'ask',
     title: id,
     state: 'blocked',
-    blockedBy: 'question',
+    blockedBy: 'waiting',
     startedAt: null,
     approvedAt: null,
     dependsOn: [],
@@ -64,13 +64,13 @@ describe('neoTodosAwaitingNeoDecision', () => {
     step('first', { state: 'todo', blockedBy: null, dependsOn: ['gone'] }),
   ];
 
-  test('finds a step in an open ask that no card lists', () => {
+  test('finds a step in an open ask whose prerequisite was removed', () => {
     const ask = { id: 'ask', status: 'open' } as NeoAsk;
-    expect(neoTodosAwaitingNeoDecision(family, ask, []).map(({ id }) => id)).toEqual(['first']);
+    expect(neoTodosAwaitingNeoDecision(family, ask).map(({ id }) => id)).toEqual(['first']);
   });
 
   test('asks nothing once the ask is closed', () => {
     const ask = { id: 'ask', status: 'done' } as NeoAsk;
-    expect(neoTodosAwaitingNeoDecision(family, ask, [])).toEqual([]);
+    expect(neoTodosAwaitingNeoDecision(family, ask)).toEqual([]);
   });
 });

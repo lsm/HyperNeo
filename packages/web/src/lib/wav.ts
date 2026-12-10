@@ -4,9 +4,13 @@ export interface WavEncodingOptions {
 }
 
 export function encodeWav({ sampleRate, samples }: WavEncodingOptions): Uint8Array {
-  const dataSize = samples.length * 2;
-  const buffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(buffer);
+  return wavFromPcm16(sampleRate, encodePcm16(samples));
+}
+
+export function wavFromPcm16(sampleRate: number, pcm: Uint8Array): Uint8Array {
+  const dataSize = pcm.byteLength;
+  const bytes = new Uint8Array(44 + dataSize);
+  const view = new DataView(bytes.buffer);
 
   writeAscii(view, 0, 'RIFF');
   view.setUint32(4, 36 + dataSize, true);
@@ -21,9 +25,7 @@ export function encodeWav({ sampleRate, samples }: WavEncodingOptions): Uint8Arr
   view.setUint16(34, 16, true);
   writeAscii(view, 36, 'data');
   view.setUint32(40, dataSize, true);
-
-  const bytes = new Uint8Array(buffer);
-  bytes.set(encodePcm16(samples), 44);
+  bytes.set(pcm, 44);
   return bytes;
 }
 

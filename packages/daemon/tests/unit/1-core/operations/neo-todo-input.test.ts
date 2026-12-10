@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { afterEach, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
@@ -21,12 +22,13 @@ function fixture() {
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
     originMessageId: null,
     title: 'Observe result',
+    sourcePlan: null,
     request: 'Observe',
     createdAt: 1,
   });
@@ -46,7 +48,7 @@ function fixture() {
   );
   const call = async (name: string, input: unknown) => {
     const op = ops.find((op) => op.name === name)!;
-    return (await op.execute(op.inputSchema.parse(input), {
+    return (await op.execute(op.inputSchema.parse(withTodoOperationWork(name, input)), {
       source: 'mcp',
       role: 'neo',
       sessionId: 'neo',
@@ -60,12 +62,14 @@ test('new todo inputs require a check and expose no free-text completion input',
   expect(NeoTodoDraftSchema.safeParse({ title: 'Verify', doneWhen: 'Remember it' }).success).toBe(
     false
   );
-  expect(NeoTodoDraftSchema.safeParse({ after: [], title: 'Verify', check: null }).success).toBe(
-    false
-  );
+  expect(
+    NeoTodoDraftSchema.safeParse({ plan: false, after: [], title: 'Verify', check: null }).success
+  ).toBe(false);
   const parsed = NeoTodoDraftSchema.parse({
+    plan: false,
     after: [],
     title: 'Verify',
+    instruction: 'Verify the file.',
     check,
     doneWhen: 'Ignore this',
   });
@@ -74,7 +78,14 @@ test('new todo inputs require a check and expose no free-text completion input',
 
 test('add derives completion text and rejects unsupported check packs and kinds', async () => {
   const { call, store } = fixture();
-  const added = await call('neo.todo.add', { after: [], askId: 'ask', title: 'Verify', check });
+  const added = await call('neo.todo.add', {
+    plan: false,
+    after: [],
+    askId: 'ask',
+    title: 'Verify',
+    instruction: 'Verify the file.',
+    check,
+  });
   expect(added).toMatchObject({
     ok: true,
     todo: { doneWhen: 'File /synthetic/result.txt exists.', check },
@@ -84,7 +95,14 @@ test('add derives completion text and rejects unsupported check packs and kinds'
     { ...check, kind: 'typo' },
   ])
     expect(
-      await call('neo.todo.add', { after: [], askId: 'ask', title: 'Invalid', check: invalid })
+      await call('neo.todo.add', {
+        plan: false,
+        after: [],
+        askId: 'ask',
+        title: 'Invalid',
+        instruction: 'Verify the file.',
+        check: invalid,
+      })
     ).toMatchObject({ ok: false });
   expect(store.listTodos('ask')).toHaveLength(1);
 });
@@ -93,6 +111,7 @@ test('add rejects a todo that claims to be a worker request', async () => {
   const { call, store } = fixture();
   await expect(
     call('neo.todo.add', {
+      plan: false,
       after: [],
       askId: 'ask',
       title: 'Hidden',

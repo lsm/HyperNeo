@@ -121,7 +121,7 @@ try {
       assert.equal((await lookup(name, { sessionId: claudeOwner }, 'claude-code')).value.turns[0].messageId, desktop.value.turns[0].messageId);
     }
     assert.equal((await lookup('native-wrapper', { sessionId: claudeOwner }, 'claude-desktop')).ok, false, 'a raw CLI ID must not impersonate its Desktop owner');
-    const started = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic' }, title: 'Owned history', model: 'synthetic-model', message: 'history' });
+    const started = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic' }, title: 'Owned history', model: 'synthetic-effort-model', effort: 'medium', message: 'history' });
     assert(started.ok, JSON.stringify(started));
     const copilotId = started.value.ref.id;
     const oversizedSend = await rpc('work.send', { ref: started.value.ref, message: 'x'.repeat(20001) }, true);

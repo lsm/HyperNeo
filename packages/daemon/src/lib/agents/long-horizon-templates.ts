@@ -1,5 +1,10 @@
 import { LH_SPACE_MANAGER_INSTRUCTIONS } from '@hyperneo/prompts';
 import type { SpaceLongHorizonAgentTemplate } from '@hyperneo/shared';
+import {
+  DESKTOP_WORKER_PROMPT,
+  DESKTOP_WORKER_TEMPLATE_KEY,
+  DESKTOP_WORKER_TOOLS,
+} from '../desktop/worker-profile.ts';
 import { getPresetAgentTemplates } from './seed-agents.ts';
 
 const LONG_HORIZON_AGENT_TEMPLATES: SpaceLongHorizonAgentTemplate[] = [
@@ -73,15 +78,30 @@ function workerPresetTemplates(): SpaceLongHorizonAgentTemplate[] {
   }));
 }
 
+const DESKTOP_WORKER_TEMPLATE: SpaceLongHorizonAgentTemplate = {
+  key: DESKTOP_WORKER_TEMPLATE_KEY,
+  handle: 'desktop',
+  displayName: 'Desktop',
+  description: 'Works in the desktop apps approved for its todo.',
+  instructions: DESKTOP_WORKER_PROMPT,
+  suggestedAutonomyLevel: 1,
+  suggestedEventSubscriptions: [],
+  reminderDefaults: [],
+  ownershipPatterns: [],
+  toolPermissions: { tools: DESKTOP_WORKER_TOOLS },
+};
+
 export function getLongHorizonAgentTemplates(): SpaceLongHorizonAgentTemplate[] {
-  return structuredClone([...LONG_HORIZON_AGENT_TEMPLATES, ...workerPresetTemplates()]).map(
-    (template) => ({
-      ...template,
-      labels: template.key.startsWith(WORKER_TEMPLATE_KEY_PREFIX)
-        ? [...WORKER_TEMPLATE_LABELS]
-        : [...LONG_HORIZON_TEMPLATE_LABELS],
-    })
-  );
+  return structuredClone([
+    ...LONG_HORIZON_AGENT_TEMPLATES,
+    ...workerPresetTemplates(),
+    DESKTOP_WORKER_TEMPLATE,
+  ]).map((template) => ({
+    ...template,
+    labels: template.key.startsWith(WORKER_TEMPLATE_KEY_PREFIX)
+      ? [...WORKER_TEMPLATE_LABELS]
+      : [...LONG_HORIZON_TEMPLATE_LABELS],
+  }));
 }
 
 export function getLongHorizonAgentTemplate(

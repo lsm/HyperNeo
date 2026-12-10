@@ -38,7 +38,7 @@ const OWNER = {
   instructions: 'Be helpful.',
   autonomyLevel: 3,
   model: 'claude-sonnet-5',
-  thinkingLevel: 'think8k',
+  thinkingLevel: 'low',
   provider: 'anthropic',
   settingSources: null,
   toolPermissions: { tools: ['Read'] },

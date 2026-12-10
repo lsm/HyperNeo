@@ -11,7 +11,7 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/neo-tr
 
 The committed baseline fails because the registered writer command is absent.
 The fixed proof invokes that command through the real writer worker, then reads
-the complete Work card through the public neo.ask.read operation. Human Track
+the complete Work card through the public neo.matter.read operation. Human Track
 callers stay unchanged in this construction slice; their activation and complete
 RPC SQL boundary belong to 5b. Leave #8998, #9002 and #8712 open.
 

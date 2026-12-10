@@ -1,9 +1,16 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { neoCardPolicy } from './card-policy.ts';
+import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
+import { hasPlanSubject, NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
+import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 
-export function questionCheckTodo(question: NeoQuestion, todo: NeoTodo | null): NeoTodo {
+export function questionCheckTodo(
+  question: NeoQuestion & { askId: string },
+  todo: NeoTodo | null
+): NeoTodo {
   return {
     id: question.id,
     askId: question.askId,
@@ -46,6 +53,44 @@ export function createQuestionRetirement(
 ) {
   return (superpipe({})('neo.question.retire-when') as PipelineAPI)
     .input(['question', 'todo', 'now'])
+    .pipe(
+      (question: NeoQuestion, now: number) => {
+        if (!hasPlanSubject(question)) return { value: question };
+        store.inTransaction(() => store.prunePlanSignoff(question, now));
+        return { reason: null };
+      },
+      ['question', 'now'],
+      'result:retired'
+    )
+    .pipe(
+      (question: NeoQuestion) =>
+        question.askId === undefined ||
+        question.cause === NEO_PLAN_SIGNOFF ||
+        question.cause === NEO_GOAL_CONFIRM ||
+        question.cause === NEO_PLAN_DESIGN_SCOPE
+          ? { reason: null }
+          : { value: question },
+      'question',
+      'result:retired'
+    )
+    .pipe(
+      (question: NeoQuestion, now: number) =>
+        store.inTransaction(() => {
+          const decision = neoCardPolicy(packs(), { kind: 'sweep', question });
+          return decision?.kind === 'reject' && decision.retire
+            ? {
+                reason: store.retireCheckedQuestion(
+                  question,
+                  question.retireWhen ?? null,
+                  decision.reason,
+                  now
+                ),
+              }
+            : { value: question };
+        }),
+      ['question', 'now'],
+      'result:retired'
+    )
     .pipe(questionCheckTodo, ['question', 'todo'], 'checked')
     .pipe(
       (todo: NeoTodo) =>

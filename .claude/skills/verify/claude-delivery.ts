@@ -7,6 +7,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { desktopHelperTitle } from '../../../packages/daemon/src/lib/drivers/claude-remote-control.ts';
+import { CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF } from '../../../packages/prompts/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkDelivery, WorkDetail, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
@@ -35,7 +37,7 @@ const digest = (path: string) => createHash('sha256').update(readFileSync(path))
 const originalSettings = digest(settings);
 const rcId = crypto.randomUUID();
 for (const args of [
-  ['claude', '-p', '--session-id', rcId, '-n', 'neo-helper', '--permission-mode', 'auto', '--', 'Existing authorized synthetic RC helper'],
+  ['claude', '-p', '--session-id', rcId, '-n', desktopHelperTitle(rcId), '--permission-mode', 'auto', '--', CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF],
   ['script', '-q', '/dev/null', 'claude', '--desktop', '--resume', rcId],
 ]) {
   const result = spawnSync(args[0], args.slice(1), { cwd: join(run, 'workspace'), encoding: 'utf8' });
@@ -91,7 +93,7 @@ try {
   chmodSync(initialSocket, 0o600);
   let started: Result<WorkStarted>;
   try {
-    started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from: `session:${caller}`, place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic delivery project' }, title: 'TEST Desktop delivery worker', message: 'Initial delivery marker' });
+    started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from: `session:${caller}`, place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic delivery project' }, title: 'TEST Desktop delivery worker', model: 'claude-opus-5-5', effort: 'medium', message: 'Initial delivery marker' });
     evidence.push({ initialDirectFrames: initialFrames, heldReceipts });
     assert(started.ok, JSON.stringify(started));
     assert.equal(heldReceipts.length, 0, 'Auto receiver must not hold the initial direct frame');
@@ -142,7 +144,7 @@ try {
     const before = events().length;
     const direct = await rpc<Result<WorkDelivery>>('work.send', { ref, from: `session:${caller}`, message: 'Confirmed direct marker' });
     assert(direct.ok && direct.value.delivered, JSON.stringify(direct));
-    assert.equal(events().slice(before).filter(e => e.kind === 'target-relay' || (e.kind === 'prepare' && (e.args as string[]).includes('desktop-wake'))).length, 0);
+    assert.equal(events().slice(before).filter(e => e.kind === 'target-relay' || (e.kind === 'prepare' && e.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF)).length, 0);
     for (const mode of ['auto', 'bypassPermissions']) {
       writeFileSync(recordPath, JSON.stringify({ ...JSON.parse(readFileSync(recordPath, 'utf8')), permissionMode: mode }));
       const before = events().length;
@@ -182,7 +184,7 @@ try {
     }
     const cold = events().filter(e => e.kind === 'headless-turn');
     assert.equal(cold.length, 2); assert(cold.every(e => e.mode === 'auto'));
-    assert(!events().some(e => e.kind === 'prepare' && (e.args as string[]).includes('desktop-wake')));
+    assert(!events().some(e => e.kind === 'prepare' && e.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF));
     assert.equal(events().filter(e => e.kind === 'import').length, 2, 'Only RC fixture and original worker import; never warm or replace a helper');
     for (let n = 0; n < 30 && !events().some(e => e.kind === 'rc-request'); n++) await new Promise(resolve => setTimeout(resolve, 100));
     assert(events().some(e => e.kind === 'rc-request' && e.mode === 'auto'));

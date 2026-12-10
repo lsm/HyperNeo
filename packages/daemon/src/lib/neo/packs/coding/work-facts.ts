@@ -97,7 +97,7 @@ export class CodingWorkFactsRepository {
     now = Date.now
   ): Promise<ReturnType<CodingWorkFactsRepository['read']>> {
     const reads = workRequests(this.db),
-      key = `request:${url.toLowerCase()}`;
+      key = `request:${url.toLowerCase()}:status`;
     const held = reads.get(key);
     if (held) return held;
     const request = this.collectCurrent(url, spawn, now).finally(() => reads.delete(key));
@@ -109,14 +109,15 @@ export class CodingWorkFactsRepository {
     const valid = parsePrUrl(url.toLowerCase());
     const current = await this.readCurrent(url, now());
     if (!valid) return current;
-    const canonical = current.url,
-      reads = workRequests(this.db);
-    const held = reads.get(canonical);
+    const canonical = current.url;
+    const reads = workRequests(this.db);
+    const key = `${canonical}:status`;
+    const held = reads.get(key);
     if (held) return held;
     const request = this.collect(canonical, current.observationRevision, spawn, now).finally(() =>
-      reads.delete(canonical)
+      reads.delete(key)
     );
-    reads.set(canonical, request);
+    reads.set(key, request);
     return request;
   }
 
@@ -140,7 +141,8 @@ export class CodingWorkFactsRepository {
   observe(url: string, revision: number, value: NeoWorkPr | null, at: number) {
     const before = this.row(url);
     if ((before?.observation_revision ?? 0) !== revision) return this.read(url, at);
-    const json = value ? JSON.stringify(value) : (before?.value_json ?? null);
+    const priorJson = before?.value_json ?? null;
+    const json = value ? JSON.stringify(value) : priorJson;
     this.db
       .prepare(`INSERT INTO pack_coding_work_facts
       (url,fact_revision,observation_revision,value_json,observed_at,attempted_at,reason)

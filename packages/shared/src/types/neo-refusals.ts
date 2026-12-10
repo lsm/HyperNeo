@@ -68,10 +68,44 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'Explain why this change has no deployable behavior before recording smoke as inapplicable.',
   running_build_must_contain_merge:
     'Observe the named running build and confirm it contains the merge commit before recording smoke.',
+  desktop_app_must_contain_merge:
+    'The HyperNeo desktop app beside that daemon runs a build without the merge commit. Tell the human the app needs the new build; record smoke after it runs one containing the merge.',
   already_claimed:
     'Another start already claimed this card. Read the card with neo.snapshot and wait for that start to finish instead of starting it again.',
   already_started:
     'This card already has a working session. Use neo.work.continue to send it more instructions instead of starting it again.',
+  breakdown_worker_required:
+    'Send draft steps from the assigned breakdown worker to the Neo session that owns the matter.',
+  no_live_breakdown:
+    'This worker has no active breakdown job for this matter. Use the worker assigned to the current design.',
+  breakdown_revision_changed:
+    'The design is no longer ready at the revision this worker was assigned. Wait for the breakdown job for the current ready design.',
+  breakdown_changed_or_steps_exist:
+    'The job or plan changed while the draft was being recorded, or the plan already has steps. Read the current matter before submitting again.',
+  breakdown_model_unavailable:
+    'No usable model is available to start the drafted steps. Submit the steps again once a model is available.',
+  breakdown_design_not_ready:
+    'This breakdown can start once the design is ready at the job’s recorded revision. Wait for the scheduler to recheck it.',
+  design_pr_unobserved:
+    'Wait for the coding pack to observe the design pull request and its current readiness.',
+  plan_signoff_is_daemon_owned:
+    'Wait for the daemon to post the sign-off card for the current design and steps.',
+  plan_check_unavailable:
+    'Only the Neo that owns an active implementation plan with current steps and a ready design can retry its check.',
+  plan_check_not_retryable:
+    'Retry only after the current attempt ends. Let an open attempt finish or time out.',
+  plan_check_changed:
+    'The plan or its attempt changed before the retry was saved. Read the current matter before retrying.',
+  plan_check_model_unavailable:
+    'No usable model is available for the checker. Restore model availability before retrying the check.',
+  plan_check_start_refused:
+    'The checker could not start. Read the recorded start refusal and correct its cause before retrying.',
+  plan_check_start_unconfirmed:
+    'The daemon could not confirm the checker started. The attempt stays open until its verdict or timeout.',
+  plan_check_attempt_closed:
+    'This report does not identify an open check attempt for the current plan. Ask the Neo that owns the plan for the current checker assignment.',
+  invalid_plan_step_dependencies:
+    'Use distinct zero-based indexes for dependencies within the submitted step list.',
   ambiguous_target_agent:
     'More than one agent owns that session, so the target is ambiguous. Propose the work against one specific agent session.',
   approval_expired:
@@ -116,6 +150,9 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'An earlier start of this card was interrupted, so it is unknown whether a working session exists. Check with neo.snapshot before starting it again.',
   human_ask_required:
     'This needs the human’s own message behind it, and none was found for this turn. Use it while answering the human’s chat message.',
+  memory_not_authorized:
+    'Only Neo saves and deletes memories, and only Neo or the local user reads them; workers report learnings to Neo instead.',
+  no_pending_review: 'There is no pending nightly memory review to complete.',
   reader_not_authorized:
     'Conversation history is available to the human or a bound Neo coordinator during its live turn.',
   human_only: 'Only the human can do this, from the app. Ask the human instead.',
@@ -146,6 +183,18 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'A replyTo id is not a consumed human message in this Neo conversation. Cite received human message ids from this conversation, or omit replyTo to leave attribution unspecified.',
   invalid_report:
     'A report needs status reported or failed and at most 12000 characters of text. Fix the report and send it again.',
+  no_check_delivery:
+    'This session has no recorded plan-check assignment from the receiving Neo. Ask Neo for a new checker assignment.',
+  todo_gone: 'The plan todo is no longer open. Ask Neo whether a new check is needed.',
+  checker_model_unknown:
+    'The checker delivery has no recorded model. Ask Neo to start a checker with a recorded model.',
+  doer_model_unknown:
+    'The plan author has no recorded model. Ask Neo to verify the author’s model before requesting another check.',
+  checker_is_doer: 'The checker is the plan author. Ask Neo to assign a separate checker.',
+  same_model_as_doer:
+    'The checker used the plan author’s model and a different model is available. Ask Neo to assign a checker with a different model.',
+  steps_changed:
+    'The plan steps changed after the brief. Ask Neo for the current steps and check them again.',
   invalid_target_binding:
     'The target session is bound to a different card. Pick a session that is free, or no target.',
   invalid_target_reference:
@@ -222,6 +271,8 @@ export const NEO_REFUSALS: Readonly<Record<string, string>> = {
     'The target agent’s space is paused, stopped or inactive. Pick another target, or ask the human to resume the space.',
   unknown_ask:
     'The message this turn is answering cannot be found or has no text, so there is nothing to forward. Answer it here.',
+  unknown_card:
+    'Use an open card attached to an ask in this conversation, or drop the card field. Leave standalone questions in the Inbox and retry the same requestId.',
   unknown_parent:
     'The parent project does not exist, or is the Inbox. Use a project id from neo.snapshot.',
   unknown_project: 'No project has that id. Use one of the listed projects, or main.',

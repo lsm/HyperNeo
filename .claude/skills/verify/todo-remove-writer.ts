@@ -48,7 +48,7 @@ let recording = 0, mainSql = 0, measureLag = false, maxLagMs = 0, previous = per
 let lock: ReturnType<typeof spawn> | undefined;
 let lockExit: Promise<void> | undefined;
 const timer = setInterval(() => { const now = performance.now(); if (measureLag) maxLagMs = Math.max(maxLagMs, now - previous - 10); previous = now; }, 10);
-db.prepare = ((sql: string) => { if (recording && /neo_todos|neo_asks|neo_questions|neo_todo_sessions/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
+db.prepare = ((sql: string) => { if (recording && /neo_todos|neo_matters|neo_questions|neo_todo_sessions/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
 const report: Record<string, unknown> = { mode, surface: 'real remove RPC, independent observer and opened Work card' };
 type Receipt = { ok: false; reason: string } | { ok: true; todo: NeoTodo; todos: NeoTodo[] };
 const finish = async (kind: 'remove', todoId: string) => {
@@ -59,7 +59,7 @@ const finish = async (kind: 'remove', todoId: string) => {
 const visible = async (id: string) => (await hub.request<NeoSnapshot>('operation.invoke', { name: 'neo.snapshot', input: {} })).todoAsks.flatMap(entry => entry.todos).find(todo => todo.id === id)!;
 const root = 'neo:10000000-0000-4000-8000-000000008950';
 const add = (id: string) => {
-  todos.openAsk({ id, projectId: null, sessionId: root, originMessageId: null, title: id, request: 'Atomic finalization', createdAt: 1 });
+  todos.openMatter({ id, projectId: null, sessionId: root, originMessageId: null, title: id, request: 'Atomic finalization', createdAt: 1 });
   const todo = todos.addTodo(id, id, { approvedAt: 1, title: id, doneWhen: 'Observed outcome', check: null, instruction: 'Synthetic work', named: null }, 1);
   todos.updateTodo(todo, { state: 'doing', startedAt: 2 }, 2);
   todos.askQuestion(`${id}-start`, id, { text: 'Ready?', kind: 'reply', todoId: id, options: null, multiple: false, yesLabel: null, noLabel: null }, 3);
@@ -72,7 +72,7 @@ try {
   await app.db.createSession({ id: root, title: 'Synthetic finalization', workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   for (const kind of ['remove'] as const) add(kind);
-  db.exec("CREATE TRIGGER refuse_finalize_stamp BEFORE UPDATE OF updated_at ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic finalization refusal'); END");
+  db.exec("CREATE TRIGGER refuse_finalize_stamp BEFORE UPDATE OF updated_at ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic finalization refusal'); END");
   await observer.request('system.health', {});
   observing = true;
   const refused = [];
@@ -98,7 +98,7 @@ try {
     assert(result.ok && result.todo.state === 'removed');
     assert(result.todo.report === text, 'removal receipt must retain the complete report');
     assert.equal((await visible(kind)).state, 'removed');
-    const detail = await hub.request<{ ok: boolean; entry: { todos: NeoTodo[] } }>('operation.invoke', { name: 'neo.ask.read', input: { todoId: kind } });
+    const detail = await hub.request<{ ok: boolean; entry: { todos: NeoTodo[] } }>('operation.invoke', { name: 'neo.matter.read', input: { todoId: kind } });
     assert(detail.ok && detail.entry.todos.find(todo => todo.id === kind)?.report === text, 'opened card must retain the complete report');
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {

@@ -88,7 +88,7 @@ label without changing the Mac's unlock rule.
 ## Guardian
 
 The guardian `hyperneo-locked-use` (identifier `io.hyperneo.locked-use`) is the only
-process the plugin answers. It ships as `HyperNeo.app/Contents/MacOS/hyperneo-locked-use`
+process the plugin answers. It ships as the helper app `HyperNeo.app/Contents/Helpers/HyperNeo Locked Use.app`
 and starts only when its parent is signed `io.hyperneo.app` by team P5R65T296V, the
 plugin is installed, the screen is locked and it has Accessibility. While running it
 covers every display with "HyperNeo is using this Mac", keeps the display awake, and
@@ -118,8 +118,13 @@ bash packages/desktop/locked-use/check-cover.sh
 Both covers must match their full screen frames before and after the larger
 display changes size and moves to a negative origin. If the replacement window
 reports a smaller frame, the guardian must relock and print
-`ended cover_mismatch` without a second `covered 2` line. Pass prints
-`guardian cover check cases=2 failures=0`.
+`ended cover_mismatch` without a second `covered 2` line. The fixtures also
+check opaque blue before wallpaper I/O, separate images for each display,
+opaque fallback, descriptor-only reads, path rejection, and discarding late,
+replaced or ending results without delaying relock. Pass prints `guardian cover check cases=7 failures=0`.
+To render the cover offscreen with synthetic wallpaper and the repository icon,
+pass an existing output directory and the absolute path to
+`packages/desktop/src-tauri/icons/128x128@2x.png` as the two arguments.
 
 Hidden password field, headless. While Touch ID can unlock, the login window keeps
 `UserPasswordTextField` out of its Accessibility tree and shows only "Touch ID or
@@ -166,22 +171,29 @@ through the cover handoff interval. It also checks delayed unlock, a lock reques
 at the roughly five-second cap with no observed unlock, and exit with
 `relock_failed` if the lock flag never returns by the ten-second release deadline.
 The last case exercises the real authorization listener: an armed guardian
-grants once, then refuses after an answered Allow or owner input. All five cases
-end in `guardian release check PASS`. The lock flag does not show when the lock
-screen draws. The guardian holds the covers for 750 ms after seeing it, within
-the release deadline. Check the visible handoff in the attended run.
+grants once, then refuses after an answered Allow or owner input. Four additional
+cases check the 750 ms opaque hold, matching fade opacity across displays,
+restoration and a fresh hold after an unlock during the fade, and opaque covers
+at the unchanged deadline. The fixture prints
+`guardian release check PASS (9 cases)`. Check the visible handoff in the
+attended run.
 The Desktop tests cover refusal while a guardian is active or releasing,
 suppression on a locked launch and after owner input or a crash, and admitting
-workers again after an unlock.
+workers again after an unlock. With an injected idle clock and paused time, they
+also check that owner-input suppression refuses before 600 seconds even when the
+input clock was already idle (an event tap disabled without input), refuses after
+later input until a full 600 idle seconds pass, and then admits a worker without
+a manual unlock. An ordinary locked launch requires both 600 seconds since
+launch and 600 seconds of input idle time. After a guardian crash or a restart
+following an unclean Desktop exit, workers remain refused until manual unlock.
 
 ## Attended signed Desktop checks
 
 Use a signed Apple Silicon build on an Apple Silicon Mac and a signed Intel
 build on an Intel Mac. Run each with the owner present, Locked Use installed
 alongside OpenAI, and Accessibility and Input Monitoring granted. Save the
-active unlock rule before and after. Launch Desktop while unlocked or unlock it
-manually once if it was launched from a locked screen. When inducing owner input,
-use the physical keyboard or pointing device.
+active unlock rule before and after. Start with Desktop open and the Mac
+unlocked. When inducing owner input, use the physical keyboard or pointing device.
 
 Retain the Desktop log entries prefixed `Locked Use`, which include
 `allow_answered`, `owner_input`, the guardian's `ended` reason and suppression
@@ -196,24 +208,46 @@ guardian socket. Compare with the macOS unified log for subsystem
 `io.hyperneo.locked-use`, category `plugin`, which records invocations even if
 they never reach the guardian. The diagnostics contain no UI values or input.
 
-1. With the Mac locked, have a worker perform a real Calculator action and read
-   the result back through Desktop. Check the blue cover. Stop the worker and
-   confirm the Mac relocks and the guardian exits cleanly.
+1. In an owner-attended run, set two different built-in wallpapers on two
+   displays. With the Mac locked, have a worker perform a real Calculator
+   action and read the result back through Desktop. Confirm both displays
+   show their own aspect-filled wallpaper and a fully opaque cover with the
+   centered HyperNeo icon, status, and stop hint. Stop with physical owner input.
+   Check that both covers stay opaque through relock and the 750 ms hold, then
+   the wallpaper, icon, status and hint fade together. Confirm the guardian
+   exits cleanly. Repeat with an Apple aerial and check for Apple's default
+   still, which can differ from the selected aerial. Repeat with a custom
+   photo outside the allowed wallpaper directories and check for opaque deep
+   blue without a permission prompt. Record observations in text without
+   capturing either display, a wallpaper, or its path.
 2. Repeat with input during startup, under the cover, and immediately after
    relock while the guardian is still exiting. Use the mouse and one or two
    password characters, first without Return and then with Return. Confirm that
    the guardian disarms and the log records zero further HyperNeo Allow replies
-   until a normal manual unlock. With an external display attached, watch both
+   until both 10 minutes have passed since suppression began and 10 continuous
+   minutes have passed without input. Touch the mouse shortly before the
+   deadline and confirm the wait restarts. After both intervals, a new worker
+   unlocks automatically without a manual password unlock and the log records
+   `Locked Use suppression cleared after idle`. With an external display attached, watch both
    displays from owner input until the lock screen takes over. There should be
    no desktop flash on either display. Check the same handoff for idle expiry
    and for an orderly stop or guardian stdin close.
 3. Request a second worker while the first owns the Mac and again while it is
    releasing. Confirm both requests are refused. Interrupt a session with
    owner input and immediately request another session. Confirm refusal and zero
-   approvals. After manual unlock, run two clean sessions without owner input
+   approvals. After a manual unlock or the idle timeout, run two clean sessions without owner input
    and confirm each works and relocks.
 4. Confirm the full password unlocks normally with Locked Use idle and while
    suppressed, clearing suppression. Confirm OpenAI Locked Use works before a
    HyperNeo session, during HyperNeo suppression and after a HyperNeo session.
    During suppression, confirm there are no HyperNeo Allow replies and that
    OpenAI relocks normally. Compare the saved rule with the active rule.
+5. Quit Desktop normally. With the Mac locked, launch the signed test build
+   without local keyboard or pointer input. Request Calculator through a worker
+   immediately and check for `screen_locked`. Wait for 10 minutes after launch
+   and 10 continuous minutes of physical input idle time. Repeat the Calculator
+   action and read its result through Desktop. Check that the cover appeared,
+   the Mac relocked, and the log records `Locked Use suppression cleared after idle`.
+   On the test instance, repeat after terminating Desktop without shutdown.
+   After both intervals, confirm the same action still returns `screen_locked`.
+   Unlock with the password, lock again, and confirm the Calculator action works.

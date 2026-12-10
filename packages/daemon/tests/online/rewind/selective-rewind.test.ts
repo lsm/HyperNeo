@@ -83,6 +83,8 @@ describe('Selective Rewind Feature', () => {
         workspacePath,
         title: 'Selective Rewind Conversation Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           enableFileCheckpointing: true,
@@ -136,6 +138,8 @@ describe('Selective Rewind Feature', () => {
         workspacePath,
         title: 'Selective Rewind Both Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           enableFileCheckpointing: true,
@@ -188,6 +192,8 @@ describe('Selective Rewind Feature', () => {
         workspacePath,
         title: 'Selective Rewind Empty Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           enableFileCheckpointing: true,
@@ -214,6 +220,8 @@ describe('Selective Rewind Feature', () => {
         workspacePath,
         title: 'Selective Rewind Invalid Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           enableFileCheckpointing: true,
@@ -264,6 +272,8 @@ describe('Selective Rewind Feature', () => {
         workspacePath,
         title: 'Selective Rewind Multiple Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           enableFileCheckpointing: true,
@@ -327,6 +337,8 @@ describe('Selective Rewind Feature', () => {
         workspacePath,
         title: 'Non-User Message Rewind Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: 'haiku-4.5',
           permissionMode: 'acceptEdits',
           enableFileCheckpointing: true,

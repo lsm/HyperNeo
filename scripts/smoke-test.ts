@@ -189,7 +189,7 @@ try {
   log('Test 5: session.create RPC...');
   const createResult = await rpcCall(ws, 'session.create', {
     workspacePath: workspace,
-    config: { model: 'glm-5.1', provider: 'glm' },
+    config: { thinkingLevel: 'off', model: 'glm-5.1', provider: 'glm' },
   });
   const createData = createResult.data as { sessionId: string } | null;
   if (!createData?.sessionId) {

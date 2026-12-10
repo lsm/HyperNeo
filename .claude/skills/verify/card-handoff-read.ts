@@ -28,7 +28,7 @@ try {
   const db = app.db.getDatabase();
   const neo = new NeoRepository(db); neo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'ask', projectId: null, sessionId: root, originMessageId: 'input', title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+  store.openMatter({ id: 'ask', projectId: null, sessionId: root, originMessageId: 'input', title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
   store.addTodo('todo', 'ask', { title: 'Review report', doneWhen: 'Reviewed', check: null, instruction: 'Review', named: null }, 1);
   const drafts = join(run, 'data/handoffs/worker/drafts'); await mkdir(drafts, { recursive: true });
   await writeFile(join(drafts, 'report.html'), '<h1>Safe card report</h1><script>window.bad=1</script>');
@@ -69,7 +69,7 @@ try {
   }
   assert.equal((await read({ kind: 'question', id: questionId }, { ...reference, name: 'forged.html' })).reason, 'forbidden');
   assert.equal((await read({ kind: 'question', id: 'missing' })).reason, 'forbidden');
-  const ask = JSON.parse((await neoCall({ name: 'neo.ask.read', input: { askId: 'ask' } })).content[0].text);
+  const ask = JSON.parse((await neoCall({ name: 'neo.matter.read', input: { matterId: 'ask' } })).content[0].text);
   assert(ask.ok); assert.deepEqual(ask.entry.questions[0].artifacts, references);
   const browserAt = process.argv.indexOf('--browser');
   if (browserAt >= 0) {

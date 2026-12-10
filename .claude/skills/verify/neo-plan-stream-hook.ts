@@ -166,10 +166,10 @@ try {
   const prepare = db.prepare.bind(db);
   if (feature) {
     const ask = prepare(
-      'INSERT INTO neo_asks(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
+      'INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES(?,?,?,?,1,1)'
     );
     const todo = prepare(
-      "INSERT INTO neo_todos(id,ask_id,position,title,done_when,state,approved_at,depends_on,created_at,updated_at) VALUES(?,?,0,?,'Observed','todo',1,'[]',1,1)"
+      "INSERT INTO neo_todos(id,matter_id,position,title,done_when,state,approved_at,depends_on,created_at,updated_at) VALUES(?,?,0,?,'Observed','todo',1,'[]',1,1)"
     );
     for (let i = 0; i < 12; i++) {
       ask.run(`context-${i}`, sessionId, `Synthetic plan ${i}`, 'Synthetic request');

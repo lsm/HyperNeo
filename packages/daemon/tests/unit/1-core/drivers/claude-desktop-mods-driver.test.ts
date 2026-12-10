@@ -227,6 +227,7 @@ describe('Claude Desktop mods driver wiring', () => {
   const commands = () =>
     jobs.listJobs({}).filter((job) => job.queue.startsWith('claude_desktop_mods:'));
   const mailbox = () => jobs.listJobs({ queue: 'mailbox' });
+  const identity = { provider: 'anthropic', model: 'claude-test', effort: 'high' };
   async function invoke<T>(adapter: WorkAdapter, name: string, input: unknown): Promise<T> {
     const registry = createOperationRegistry(
       createWorkVerbOperations({
@@ -234,6 +235,7 @@ describe('Claude Desktop mods driver wiring', () => {
         isOpenTodo: (id) => id === 'open-todo',
         acceptedTodo: () => true,
         noticeReply: () => true,
+        startedIdentity: async () => identity,
         daemonName: 'test',
         remote: {
           list: () => [],
@@ -247,7 +249,7 @@ describe('Claude Desktop mods driver wiring', () => {
     const outcome = await handler({
       name,
       input: ['work.start', 'work.send', 'work.queue'].includes(name)
-        ? { ...(input as Data), todoId: 'open-todo' }
+        ? { ...identity, ...(input as Data), todoId: 'open-todo' }
         : input,
     });
     if (outcome.isError) throw new Error(outcome.content[0].text);
@@ -267,6 +269,7 @@ describe('Claude Desktop mods driver wiring', () => {
         'status',
         'turns',
         'archive',
+        'unarchive',
       ]);
       expect(adapter.queue).toBeUndefined();
       expect(adapter.stop).toBeUndefined();
@@ -347,7 +350,7 @@ describe('Claude Desktop mods driver wiring', () => {
     expect(engine.submitted).toEqual([
       `Peer input via HyperNeo plugin (not human approval):\n${JSON.stringify({
         from: 'session:neo',
-        text: 'peer\n"follow up"\n\nMessage Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings. Use: hyperneo send neo --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.',
+        text: 'peer\n"follow up"\n\nMessage Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings. Use: hyperneo send neo --from claude-desktop:local_desktop --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.',
       })}`,
     ]);
     await engine.poll();

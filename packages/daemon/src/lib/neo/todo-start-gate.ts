@@ -1,6 +1,5 @@
-import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { planNeoDaemonCardPrune } from './daemon-cards.ts';
-import { NEO_REMOVED_PREREQUISITE } from './todo-removal.ts';
+import type { NeoAsk, NeoPlanSubject, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import { NEO_TURN_OVERDUE, neoAskTurnOverdueCause, neoTurnOverdueCause } from './daemon-cards.ts';
 import {
   NEO_TODO_NOT_READY,
   NEO_TODO_PREREQUISITE_UNFINISHED,
@@ -9,6 +8,13 @@ import {
   neoTodoFinished,
   neoTodoReady,
 } from './todo-dependencies.ts';
+import {
+  livePlanSteps,
+  matchesPlanSubject,
+  NEO_PLAN_SIGNOFF,
+  neoAskPlanGap,
+  samePlanSteps,
+} from './todo-follow-up.ts';
 
 export const NEO_TODO_NOT_APPROVED = 'not_approved: the human has not approved this step.';
 
@@ -31,11 +37,13 @@ export function neoTodoWaitReason(
   questions: readonly NeoQuestion[],
   trackerHold: string | null = null
 ): string | null {
-  if (todo.blockedBy === 'held') return 'todo_held: the human is holding this todo.';
+  if (questions.some((question) => question.state === 'open' && question.todos.includes(todo.id)))
+    return NEO_TODO_QUESTION_OPEN;
+  if (todo.blockedBy === 'held') return 'todo_held: the human set this todo aside.';
+  if (todo.blockedBy === 'waiting')
+    return `todo_waiting: it waits until ${todo.blockedReason ?? 'its wait ends'}.`;
   if (neoTodoPrerequisitesOpen(todo, family)) return NEO_TODO_NOT_READY;
-  return questions.some((question) => question.state === 'open' && question.todos.includes(todo.id))
-    ? NEO_TODO_QUESTION_OPEN
-    : trackerHold;
+  return trackerHold;
 }
 
 export const neoTodoStartRefusal = (
@@ -51,23 +59,15 @@ export const neoTodoStartRefusal = (
 export const neoTodoCancellationPending = (todo: NeoTodo, family: readonly NeoTodo[]) =>
   todo.startedAt === null &&
   (todo.state === 'todo' ||
-    (todo.state === 'blocked' && (todo.blockedBy === 'question' || todo.blockedBy === 'check'))) &&
+    (todo.state === 'blocked' && (todo.blockedBy === 'waiting' || todo.blockedBy === 'check'))) &&
   neoTodoCancelledDependencies(family, todo.id).length > 0;
 
-export type NeoQuestionPrune =
-  | { retire: string }
-  | {
-      retire?: undefined;
-      kept: string[];
-      text: string;
-      state: NeoQuestion['state'];
-      retiredReason: string | null;
-      released: NeoTodo[];
-    };
+export type NeoQuestionPrune = { retire: string };
 
 export function planNeoQuestionPrune(
   question: NeoQuestion,
-  family: readonly NeoTodo[]
+  family: readonly NeoTodo[],
+  subject?: NeoPlanSubject | null
 ): { value: NeoQuestionPrune } | { reason: 'unchanged' } {
   const active = family.some(
     (todo) =>
@@ -75,32 +75,43 @@ export function planNeoQuestionPrune(
   );
   if (question.todoId && !active) return { value: { retire: 'todo no longer active' } };
   if (
-    question.cause === NEO_REMOVED_PREREQUISITE &&
-    !family.some(
+    question.cause === NEO_PLAN_SIGNOFF &&
+    question.subject &&
+    family.some(
       (todo) =>
-        question.todos.includes(todo.id) &&
-        todo.startedAt === null &&
-        !['done', 'removed'].includes(todo.state)
+        todo.id === question.todoId && (todo.state === 'done' || todo.blockedBy === 'failure')
     )
   )
-    return { value: { retire: 'nothing left to decide' } };
-  const daemonCard = planNeoDaemonCardPrune(question, family);
-  if (daemonCard) return { value: daemonCard };
+    return { value: { retire: 'the plan ended' } };
+  if (
+    question.cause === NEO_PLAN_SIGNOFF &&
+    question.todoId &&
+    (!samePlanSteps(question.todos, livePlanSteps(question.todoId, family)) ||
+      (question.subject && !matchesPlanSubject(question.subject, subject)))
+  )
+    return { value: { retire: 'plan steps changed' } };
+  if (
+    question.cause?.startsWith(NEO_TURN_OVERDUE) &&
+    !family.some(
+      (todo) =>
+        question.cause === neoTurnOverdueCause(todo.id) && !['done', 'removed'].includes(todo.state)
+    )
+  )
+    return { value: { retire: 'the step is finished' } };
+  if (
+    question.askId !== undefined &&
+    question.cause === neoAskTurnOverdueCause(question.askId) &&
+    family.some(
+      (todo) => todo.askId === question.askId && ['todo', 'doing', 'blocked'].includes(todo.state)
+    ) &&
+    !neoAskPlanGap(question.askId, family)
+  )
+    return { value: { retire: 'the ask has a next todo' } };
   return { reason: 'unchanged' };
 }
 
-export const neoTodosAwaitingNeoDecision = (
-  family: readonly NeoTodo[],
-  ask: NeoAsk | null,
-  questions: readonly NeoQuestion[]
-) =>
+export const neoTodosAwaitingNeoDecision = (family: readonly NeoTodo[], ask: NeoAsk | null) =>
   family.filter(
     (todo) =>
-      ask?.status === 'open' &&
-      todo.askId === ask.id &&
-      neoTodoCancellationPending(todo, family) &&
-      !questions.some(
-        (q) =>
-          q.state === 'open' && q.cause === NEO_REMOVED_PREREQUISITE && q.todos.includes(todo.id)
-      )
+      ask?.status === 'open' && todo.askId === ask.id && neoTodoCancellationPending(todo, family)
   );

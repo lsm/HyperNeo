@@ -32,7 +32,7 @@ init_repo "$repo" dev
 create_archive() {
   local title="$1" folder="${2:-$repo}" id params checkout worktree
   id=$(rpc rpc:session.create "$(jq -nc --arg path "$folder" --arg title "$title" \
-    '{workspacePath:$path,title:$title,worktreeMode:"worktree"}')" | jq -er '.reply.sessionId')
+    '{config:{provider:"anthropic",model:"sonnet",thinkingLevel:"off"},workspacePath:$path,title:$title,worktreeMode:"worktree"}')" | jq -er '.reply.sessionId')
   params=$(jq -nc --arg id "$id" '{sessionId:$id}')
   checkout=$(rpc rpc:session.get "$params" | jq -e '.reply.session.worktree')
   jq -e '.branch' <<< "$checkout" > "$out/$title-branch.json"
@@ -60,13 +60,16 @@ recorded_tip=$(env -i PATH=/usr/bin:/bin HOME="$RUN/home" GIT_AUTHOR_NAME=Fixtur
   GIT_COMMITTER_EMAIL=fixture@example.invalid git -C "$repo" commit-tree 'dev^{tree}' -p dev -m 'Recorded branch tip')
 git -C "$repo" branch "$recorded_branch" "$recorded_tip"
 recorded_params=$(jq -nc --arg id "$recorded_id" '{sessionId:$id}')
-rpc neo.session.unarchive "$recorded_params" > "$out/neo-unarchive.json"
-jq -e '.reply | (.value // .) | .success and .worktreeBaseBranch != "dev"' "$out/neo-unarchive.json"
+recorded_ref=$(jq -nc --arg id "$recorded_id" '{ref:{adapter:"hyperneo",id:$id}}')
+rpc neo.session.unarchive "$recorded_ref" > "$out/neo-unarchive.json"
+jq -e '.reply | .ok and .value.unarchived and .value.worktreeBaseBranch != "dev"' "$out/neo-unarchive.json"
+rpc neo.session.unarchive "$recorded_ref" > "$out/neo-unarchive-again.json"
+jq -e '.reply | .ok and .value.unarchived == false' "$out/neo-unarchive-again.json"
 rpc rpc:session.get "$recorded_params" > "$out/neo-restored.json"
 recorded_tree=$(jq -er '.reply.session.worktree.worktreePath' "$out/neo-restored.json")
 test "$(git -C "$recorded_tree" rev-parse HEAD)" = "$recorded_tip"
 test "$(git -C "$repo" rev-parse "$recorded_branch")" = "$recorded_tip"
-echo 'PASS: Neo operation restored the recorded branch tip (1 session)'
+echo 'PASS: Neo operation restored the recorded branch tip by ref, then reported it open (1 session)'
 
 verify_default_restore() {
   local label="$1" folder="$2" branch="$3" ref="$4" id params tree
@@ -91,6 +94,9 @@ desktop=$(create_archive 'Desktop restore')
 phone=$(create_archive 'Phone restore')
 mkdir "$RUN/Other"
 rpc rpc:workspace.add "$(jq -nc --arg path "$RUN/Other" '{path:$path}')" >/dev/null
-other=$(rpc rpc:session.create "$(jq -nc --arg path "$RUN/Other"   '{workspacePath:$path,title:"Other archived chat",worktreeMode:"direct"}')" | jq -er '.reply.sessionId')
+other=$(rpc rpc:session.create "$(jq -nc --arg path "$RUN/Other"   '{config:{provider:"anthropic",model:"sonnet",thinkingLevel:"off"},workspacePath:$path,title:"Other archived chat",worktreeMode:"direct"}')" | jq -er '.reply.sessionId')
 rpc rpc:session.archive "$(jq -nc --arg id "$other" '{sessionId:$id}')" | jq -e '.reply.success'
 node "$verify/session-unarchive-web.mjs" "$out" "$desktop" "$phone"
+light=$(create_archive 'Header light')
+dark=$(create_archive 'Header dark')
+node "$verify/session-unarchive-header-web.mjs" "$out" "$light" "$dark"

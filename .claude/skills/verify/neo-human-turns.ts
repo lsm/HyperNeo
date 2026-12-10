@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -25,6 +26,8 @@ const reply = 'Prepared the blue summary directly for the human.';
 if (copilot) {
   const fixture = new URL('../../../packages/daemon/tests/fixtures/copilot-sdk.ts', import.meta.url).pathname;
   writeFileSync(join(run, 'bin/copilot'), `#!/usr/bin/env bun\nprocess.argv.push('--production-version', '--durable-inputs'); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+  writeFileSync(join(run, 'home/copilot-list.json'), '[]');
+  process.env.COPILOT_CLI_PATH = join(run, 'bin/copilot');
   process.chdir(run);
 }
 const askId = 'human-direct-matter';
@@ -33,6 +36,11 @@ const bodies: unknown[] = [];
 let toolCalls = 0;
 let reports = 0;
 const text = (value: unknown): string => typeof value === 'string' ? value : JSON.stringify(value);
+const directRequests = () => bodies.flatMap((body) => {
+  const last = (body as { messages: { role: string; content: unknown }[] }).messages
+    ?.filter(({ role }) => role === 'user').at(-1);
+  return last && text(last.content).includes('The human said: ' + human) ? [text(last.content)] : [];
+});
 const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (!new URL(request.url).pathname.endsWith('/v1/messages')) return Response.json({ data: [], has_more: false });
   const body = await request.json();
@@ -41,9 +49,9 @@ const model = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   const directReport = last.includes('The human worked directly') && last.includes(human);
   const hasResult = last.includes('tool_result');
   const invoke = body.tools?.find((tool: { name: string }) => tool.name.endsWith('hyperneo-operations__invoke'));
-  const tool = directReport && !hasResult && invoke ? { name: invoke.name, input: { name: 'neo.todo.add', input: { after: [],
-    askId, title: newTitle, check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'blue-summary.txt') } },
-  } } } : null;
+  const tool = directReport && !hasResult && invoke ? { name: invoke.name, input: { name: 'neo.todo.add', input: withTodoOperationWork('neo.todo.add', { plan: false, after: [],
+    askId, title: newTitle, instruction: 'Record the prepared blue summary.', check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'blue-summary.txt') } },
+  }) } } : null;
   if (tool) { toolCalls++; reports++; }
   const id = crypto.randomUUID();
   const events = [
@@ -74,10 +82,11 @@ const wait = async (label: string, predicate: () => boolean, timeout = 45000) =>
   while (!predicate() && Date.now() < end) await Bun.sleep(100);
   assert(predicate(), label);
 };
-const refresh = async () => {
-  const job = app.jobQueue.enqueue({ queue: 'neo.work.driver.refresh', payload: { scope: 'neo' }, runAt: Date.now() });
-  await wait('driver refresh completed', () => app.jobQueue.getJob(job.id)?.status === 'completed');
+const runNeoJob = async (queue: string) => {
+  const job = app.jobQueue.enqueue({ queue, payload: { scope: 'neo' }, runAt: Date.now() });
+  await wait(queue + ' completed', () => app.jobQueue.getJob(job.id)?.status === 'completed');
 };
+const refresh = () => runNeoJob('neo.work.driver.refresh');
 try {
   assert.notEqual(app.server.port, 8399);
   await transport.initialize();
@@ -86,12 +95,12 @@ try {
   await hub.request('providers.create', { params: { providerId: 'anthropic', displayName: 'Loopback', kind: 'built_in', authType: 'api_key', isEnabled: true, isDefault: true, sortOrder: 0 }, credentials: { apiKey: 'sk-devproxy-test-key' } });
   const root = await hub.request<{ ok: boolean; sessionId: string }>('operation.invoke', { name: 'neo.open', input: {} });
   assert(root.ok);
-  const started = copilot ? await hub.request<{ ok: boolean; value: { ref: { adapter: string; id: string } } }>('operation.invoke', { name: 'work.start', input: { adapter: 'copilot-cli', place: { machine: hostname(), folder: run, name: 'Synthetic project' }, title: 'Human direct-work tester', model: 'synthetic-model', message: 'human-watch' } }) : null;
+  const started = copilot ? await hub.request<{ ok: boolean; value: { ref: { adapter: string; id: string } } }>('operation.invoke', { name: 'work.start', input: { adapter: 'copilot-cli', place: { machine: hostname(), folder: run, name: 'Synthetic project' }, title: 'Human direct-work tester', model: 'synthetic-effort-model', effort: 'medium', message: 'human-watch' } }) : null;
   if (started) assert(started.ok, JSON.stringify(started));
-  const worker = started ? { sessionId: started.value.ref.id } : await hub.request<{ sessionId: string }>('session.create', { workspacePath: run, title: 'Human direct-work tester', worktreeMode: 'direct' });
+  const worker = started ? { sessionId: started.value.ref.id } : await hub.request<{ sessionId: string }>('session.create', { workspacePath: run, title: 'Human direct-work tester', worktreeMode: 'direct', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } });
   const workerRef = { adapter: copilot ? 'copilot-cli' : 'hyperneo', id: worker.sessionId };
   const at = Date.now();
-  todos.openAsk({ id: askId, title: 'Blue summary', request: 'Keep this matter current', projectId: null, sessionId: root.sessionId, originMessageId: null, createdAt: at });
+  todos.openMatter({ id: askId, title: 'Blue summary', sourcePlan: null, request: 'Keep this matter current', projectId: null, sessionId: root.sessionId, originMessageId: null, createdAt: at });
   const todo = todos.addTodo('completed-worker-todo', askId, { title: 'Prior completed work', doneWhen: 'Recorded', instruction: null, named: null, check: null }, at);
   sessions.create(todo.id, { verb: 'adopt', ref: workerRef });
   sessions.recordRef(todo.id, workerRef, at);
@@ -117,15 +126,22 @@ try {
       observed.reproduced = 'Newest human input lost attribution after 60 earlier inputs; no correct same-ask todo';
     } else observed.reproduced = 'Human turn in completed tracked worker reached no Neo model request';
   } else {
+    await runNeoJob('neo.pack.sweep');
     await wait('Neo records direct human work as a todo', () => todos.listTodos(askId).some((item) => item.title === newTitle));
     assert.equal(toolCalls, 1);
+    const directInputs = directRequests();
+    assert(directInputs.length > 0, 'Neo received the direct work');
+    assert(directInputs.every((content) =>
+      /# Neo attention round[\s\S]*## P2[\s\S]*The human worked directly/.test(content)
+    ), 'direct work appears as progress in the attention round');
     await wait('Neo completes the MCP turn', () => app.db.getDatabase().prepare("SELECT 1 FROM sdk_messages WHERE session_id=? AND message_type='result'").get(root.sessionId) != null);
-    const count = bodies.length;
+    const count = directRequests().length;
     await refresh();
     await refresh();
+    await runNeoJob('neo.pack.sweep');
     await Bun.sleep(1000);
     assert.equal(toolCalls, 1);
-    assert.equal(bodies.length, count, 're-observation must not create another model request');
+    assert.equal(directRequests().length, count, 're-observation must not resend direct work');
     observed.passed = true;
   }
   Object.assign(observed, { toolCalls, reports, todos: todos.listTodos(askId), neoReceivedHumanInput: bodies.some((body) => text(body).includes('The human said: ' + human)), neoReceivedWorkerReply: bodies.some((body) => text(body).includes('The worker replied: ' + reply)), dispatchRows: sessions.inputs.list(todo.id).length });

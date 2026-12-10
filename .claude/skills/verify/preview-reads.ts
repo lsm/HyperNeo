@@ -22,7 +22,7 @@ const dbPath = join(data, 'reads.db');
 const db = new Database(dbPath);
 runMigrations(db, () => {}); createTables(db);
 const work = new NeoAskTodoRepository(db);
-work.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: 'm', title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+work.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: 'm', title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
 for (const id of ['todo', 'other']) work.addTodo(id, 'ask', { title: id, doneWhen: '', check: null, instruction: '', named: null }, 1);
 const sessions = new NeoTodoSessionRepository(db);
 for (const id of ['todo', 'other']) {

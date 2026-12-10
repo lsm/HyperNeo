@@ -23,12 +23,15 @@ const sql = (statement) => execFileSync('sqlite3', [`${run}/data/daemon.db`, sta
 const opened = rpc('neo.open');
 assert(opened.ok);
 const ask = crypto.randomUUID();
-sql(`INSERT INTO neo_asks(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Synthetic wording','Synthetic verification only','open',${now},${now});`);
+sql(`INSERT INTO neo_matters(id,session_id,title,request,status,created_at,updated_at) VALUES(${quote(ask)},${quote(opened.sessionId)},'Synthetic wording','Synthetic verification only','open',${now},${now});`);
 
 const evidence = {};
-const added = rpc('neo.todo.add', { after: [],
+const added = rpc('neo.todo.add', { plan: false, after: [],
   askId: ask,
   title: 'Reword the gauge',
+  instruction: 'Observe the synthetic pull request.',
+  named: { workKind: 'general' },
+  estimate: { steps: 1, by: 'neo' },
   check: {
     pack: 'coding',
     kind: 'pr_merged',

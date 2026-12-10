@@ -6,7 +6,7 @@ cd "$(dirname "$0")/../../.."
 rpc() { VERIFY_PORT=$PORT bun .claude/skills/verify/rpc.ts "$@"; }
 ROOT=$(rpc neo.open '{}' | sed -n 's/.*"sessionId": "\([^"]*\)".*/\1/p' | head -1)
 CONVERSATION=${ROOT#neo:}
-WORKER=$(rpc rpc:session.create '{"workspacePath":"/tmp","title":"Fix the loader"}' | sed -n 's/.*"sessionId": "\([^"]*\)".*/\1/p' | head -1)
+WORKER=$(rpc rpc:session.create '{"config":{"provider":"anthropic","model":"sonnet","thinkingLevel":"off"},"workspacePath":"/tmp","title":"Fix the loader"}' | sed -n 's/.*"sessionId": "\([^"]*\)".*/\1/p' | head -1)
 send() {
   rpc message.send "{\"sessionId\":\"$2\",\"from\":\"session:$1\",\"message\":{\"type\":\"user\",\"message\":{\"content\":\"$3\"},\"parent_tool_use_id\":null}}" > "$RUN/evidence/$4.json"
 }

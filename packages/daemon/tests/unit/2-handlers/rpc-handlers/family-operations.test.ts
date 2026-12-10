@@ -14,6 +14,8 @@ function fakeContext(): SpaceFamilyContext {
       },
       config: { dbPath: '/synthetic/family-operations.db' },
       jobProcessor: { register: () => {} },
+      internalEventBus: { subscribe: () => () => {} },
+      reactiveDb: { on: () => {} },
     },
     externalEventStore: {},
     spaceGoalService: {},

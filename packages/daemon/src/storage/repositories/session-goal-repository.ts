@@ -1,6 +1,5 @@
 import { generateUUID } from '@hyperneo/shared';
 import type {
-  GoalJournalDraft,
   GoalJournalEntry,
   SessionGoal,
   SessionGoalDraft,
@@ -8,17 +7,7 @@ import type {
 } from '@hyperneo/shared/types/session-goal';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import type { SessionSchedule } from './session-schedule-repository.ts';
-import { gatewayFor } from '../db-gateway/db-gateway.ts';
-import { sessionGoalReviewReads } from './session-goal-review-read-worker.ts';
-
-type WakeSchedule = Pick<SessionSchedule, 'cadence' | 'nudgeEvery'> & {
-  reviewCadence?: SessionSchedule['cadence'];
-  noEffectReviewLimit?: number;
-  noEffectReviewCount?: number;
-  escalationReviewId?: string;
-  escalationQuestionId?: string;
-};
+import { appendGoalEvent } from './goal-round-worker.ts';
 
 const COLUMNS: Record<keyof SessionGoalPatch, string> = {
   title: 'title',
@@ -29,25 +18,36 @@ const COLUMNS: Record<keyof SessionGoalPatch, string> = {
   metrics: 'metrics',
   doneTest: 'done_test',
   summary: 'summary',
-  worksNote: 'works_note',
   progress: 'progress',
-  nextSteps: 'next_steps',
   mandateRef: 'mandate_ref',
   mandateRev: 'mandate_rev',
   dailyRunLimit: 'daily_run_limit',
+  planner: 'planner',
+  sink: 'sink',
 };
-const JSON_FIELDS = new Set<keyof SessionGoalPatch>(['metrics', 'nextSteps']);
+const JSON_FIELDS = new Set<keyof SessionGoalPatch>(['metrics', 'planner', 'sink']);
 
 const SELECT = `SELECT id, owner_session_id AS ownerSessionId, title, description, status, type,
   priority, metrics, done_test AS doneTest, summary, works_note AS worksNote, progress, next_steps AS nextSteps,
   mandate_ref AS mandateRef, mandate_rev AS mandateRev, daily_run_limit AS dailyRunLimit,
   created_at AS createdAt,
-  updated_at AS updatedAt, completed_at AS completedAt, revision FROM neo_goals`;
+  updated_at AS updatedAt, completed_at AS completedAt, revision, planner, sink FROM neo_goals`;
 
-type Row = Omit<SessionGoal, 'metrics' | 'nextSteps'> & { metrics: string; nextSteps: string };
+type Row = Omit<SessionGoal, 'metrics' | 'nextSteps' | 'planner' | 'sink'> & {
+  metrics: string;
+  nextSteps: string;
+  planner: string | null;
+  sink: string | null;
+};
 
 function toGoal(row: Row): SessionGoal {
-  return { ...row, metrics: JSON.parse(row.metrics), nextSteps: JSON.parse(row.nextSteps) };
+  return {
+    ...row,
+    metrics: JSON.parse(row.metrics),
+    nextSteps: JSON.parse(row.nextSteps),
+    planner: row.planner ? JSON.parse(row.planner) : null,
+    sink: row.sink ? JSON.parse(row.sink) : null,
+  };
 }
 
 const JOURNAL_SELECT = `SELECT id, goal_id AS goalId, run_id AS runId, session_id AS sessionId, done,
@@ -72,15 +72,13 @@ export class SessionGoalRepository {
     return (
       this.db
         .prepare(
-          `${SELECT} WHERE owner_session_id = ? AND (? OR status IN ('active', 'paused'))
+          `${SELECT} WHERE (owner_session_id = ?1
+             OR owner_session_id IN (SELECT id FROM sessions WHERE parent_id = ?1))
+           AND (?2 OR status IN ('active', 'paused'))
            ORDER BY updated_at DESC, id DESC`
         )
         .all(ownerSessionId, includeClosed ? 1 : 0) as Row[]
     ).map(toGoal);
-  }
-
-  async listScheduled(): Promise<SessionGoal[]> {
-    return gatewayFor(this.db).call(sessionGoalReviewReads, 'scheduled');
   }
 
   create(
@@ -94,9 +92,9 @@ export class SessionGoalRepository {
       this.db
         .prepare(
           `INSERT INTO neo_goals (id, owner_session_id, title, description, type, priority,
-             metrics, done_test, summary, progress, next_steps, mandate_ref, mandate_rev,
-             daily_run_limit, created_at, updated_at, revision)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`
+             metrics, done_test, summary, progress, mandate_ref, mandate_rev,
+             daily_run_limit, created_at, updated_at, revision, planner, sink)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
         )
         .run(
           id,
@@ -109,16 +107,25 @@ export class SessionGoalRepository {
           draft.doneTest ?? null,
           draft.summary ?? '',
           draft.progress ?? 0,
-          JSON.stringify(draft.nextSteps ?? []),
           draft.mandateRef ?? null,
           draft.mandateRev ?? null,
           draft.dailyRunLimit ?? 24,
           now,
-          now
+          now,
+          draft.planner ? JSON.stringify(draft.planner) : null,
+          draft.sink ? JSON.stringify(draft.sink) : null
         );
+      appendGoalEvent(this.db, {
+        goalId: id,
+        at: now,
+        kind: 'create',
+        by: ownerSessionId,
+        detail: {},
+      });
       changed?.(this.get(id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
+    this.reactiveDb?.notifyChange('activity_marks');
     return this.get(id)!;
   }
 
@@ -126,7 +133,8 @@ export class SessionGoalRepository {
     goal: SessionGoal,
     patch: SessionGoalPatch,
     now: number,
-    changed?: (goal: SessionGoal) => void
+    changed?: (goal: SessionGoal) => void,
+    by = 'daemon'
   ): SessionGoal {
     const keys = Object.keys(patch) as (keyof SessionGoalPatch)[];
     const completedAt =
@@ -134,7 +142,6 @@ export class SessionGoalRepository {
         ? []
         : [patch.status === 'completed' ? (goal.completedAt ?? now) : null];
     this.db.transaction(() => {
-      const compaction = patch.worksNote === undefined ? null : this.factState(goal.id);
       this.db
         .prepare(
           `UPDATE neo_goals SET ${keys.map((key) => `${COLUMNS[key]} = ?, `).join('')}updated_at = ?,
@@ -148,96 +155,16 @@ export class SessionGoalRepository {
           ...completedAt,
           goal.id
         );
-      if (compaction) {
-        this.db
-          .prepare('UPDATE neo_goals SET works_note_through = ? WHERE id = ?')
-          .run(compaction.entries, goal.id);
+      if (keys.length) {
+        const detail = { ...patch };
+        if (detail.doneTest === goal.doneTest) delete detail.doneTest;
+        appendGoalEvent(this.db, { goalId: goal.id, at: now, kind: 'edit', by, detail });
       }
       changed?.(this.get(goal.id)!);
     })();
     this.reactiveDb?.notifyChange('neo_goals');
+    if (keys.length) this.reactiveDb?.notifyChange('activity_marks');
     return this.get(goal.id)!;
-  }
-
-  appendJournal(
-    goalId: string,
-    sessionId: string | null,
-    draft: GoalJournalDraft,
-    now: number
-  ): GoalJournalEntry {
-    const runId = draft.runId ?? null;
-    const id = generateUUID();
-    this.db
-      .prepare(
-        `INSERT INTO goal_journal (id, goal_id, run_id, session_id, done, effect, evidence, worked, failed, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (goal_id, run_id) WHERE run_id IS NOT NULL DO UPDATE SET
-           session_id = excluded.session_id, done = excluded.done, effect = excluded.effect,
-           evidence = excluded.evidence, worked = excluded.worked, failed = excluded.failed`
-      )
-      .run(
-        id,
-        goalId,
-        runId,
-        sessionId,
-        draft.done,
-        draft.effect,
-        JSON.stringify(draft.evidence),
-        draft.worked,
-        draft.failed ?? null,
-        now
-      );
-    this.reactiveDb?.notifyChange('goal_journal');
-    return this.journalEntry(goalId, runId === null ? { id } : { runId })!;
-  }
-
-  factState(id: string): {
-    lines: string[];
-    note: string | null;
-    through: number | null;
-    entries: number;
-  } {
-    const row = this.db
-      .prepare(`SELECT facts_lines AS lines, works_note AS note, works_note_through AS through,
-        (SELECT COUNT(*) FROM goal_journal WHERE goal_id = neo_goals.id) AS entries
-        FROM neo_goals WHERE id = ?`)
-      .get(id) as {
-      lines: string | null;
-      note: string | null;
-      through: number | null;
-      entries: number;
-    };
-    return { ...row, lines: JSON.parse(row.lines ?? '[]') };
-  }
-
-  wakeSchedule(id: string): WakeSchedule | null {
-    const row = this.db
-      .prepare('SELECT wake_schedule AS config FROM neo_goals WHERE id = ?')
-      .get(id) as { config: string | null };
-    return row.config ? (JSON.parse(row.config) as WakeSchedule) : null;
-  }
-
-  saveWakeSchedule(id: string, config: WakeSchedule): void {
-    this.db
-      .prepare('UPDATE neo_goals SET wake_schedule = ? WHERE id = ?')
-      .run(JSON.stringify(config), id);
-  }
-
-  recentReviewEffects(
-    id: string,
-    after: string | undefined,
-    limit: number
-  ): { id: string; effect: string }[] {
-    return this.listJournal(id, null, limit, after ?? null).map(({ id, effect }) => ({
-      id,
-      effect,
-    }));
-  }
-
-  recordFacts(id: string, lines: readonly string[]): void {
-    this.db
-      .prepare('UPDATE neo_goals SET facts_lines = ? WHERE id = ?')
-      .run(JSON.stringify(lines), id);
   }
 
   journalEntry(goalId: string, key: { id: string } | { runId: string }): GoalJournalEntry | null {
@@ -245,10 +172,6 @@ export class SessionGoalRepository {
       .prepare(`${JOURNAL_SELECT} WHERE goal_id = ? AND ${'id' in key ? 'id' : 'run_id'} = ?`)
       .get(goalId, 'id' in key ? key.id : key.runId) as JournalRow | null;
     return row ? { ...row, evidence: JSON.parse(row.evidence) } : null;
-  }
-
-  async metricSnapshot(goalId: string, runId?: string) {
-    return gatewayFor(this.db).call(sessionGoalReviewReads, 'metric', goalId, runId);
   }
 
   listJournal(
@@ -275,11 +198,5 @@ export class SessionGoalRepository {
           limit
         ) as JournalRow[]
     ).map((row) => ({ ...row, evidence: JSON.parse(row.evidence) }));
-  }
-
-  async journalSinceReview(
-    goalId: string
-  ): Promise<{ entries: GoalJournalEntry[]; earlier: number; cursor: string }> {
-    return gatewayFor(this.db).call(sessionGoalReviewReads, 'journal', goalId);
   }
 }

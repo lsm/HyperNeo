@@ -21,20 +21,25 @@ daemon on exit. There is no model turn, network Git remote or real GitHub call.
 It uses the actual `operation.invoke` WebSocket surface, not a service-only test.
 
 The helper creates divergent `direction.md` commits. Read and save both refuse;
-there is exactly one human choice question, bounded compact diff and separate full
+there is exactly one standalone human choice question owned by Neo, with a compact diff and separate full
 version document. Both complete texts (including trailing spaces), commit IDs,
 local HEAD and clean status are checked. The RPC `neo.question.get` exposes that
 same document. The save request must not write its proposed notes file.
 
 Headless Chrome visits the actual built `/neo` at 1280 and 390 pixels, opens Your
 work on the phone width, waits for the real drawer and Markdown rendering, then
-opens View full report. It waits for the document animation before screenshots;
+opens View full report. It checks that the full diff header fits inside the code
+block and does not intersect the copy button, including with phone touch controls.
+It waits for the document animation before screenshots;
 the literal `<pre>` text must exactly equal the persisted document, markup must
-not execute, and answer controls remain usable (choice buttons include their A/B/C letter prefixes). This is unattended headless
+not execute, and answer controls remain usable (choice buttons include their A/B/C letter prefixes).
+It then switches the language setting to Simplified Chinese, reloads `/neo` at 1280 pixels and
+checks the same card reads `主目录同步冲突：` with `保留本地` and `用远端` buttons, while the
+file name and diff excerpt stay as recorded; it switches back to English afterwards. This is unattended headless
 verification, not an interactive GUI run. No human answer is sent by the browser.
 
 Evidence is under `$RUN/evidence/`: `neo-home-conflicts.json`,
-`neo-home-conflicts-web.json`, `conflict-card-{1280,390}.png` and
+`neo-home-conflicts-web.json`, `conflict-card-{1280,390,zh-Hans}.png` and
 `conflict-document-{1280,390}.png`. Read the screenshots before calling this a
 pass. A missing card/document, text mismatch, or offscreen settled card fails.
 

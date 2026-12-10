@@ -21,7 +21,8 @@ const { catalog, curatedOut } = vi.hoisted(() => ({
   curatedOut: vi.fn((model: string) => model.endsWith('-hidden')),
 }));
 
-vi.mock('../../../../src/lib/model-service.ts', () => ({
+vi.mock('../../../../src/lib/model-service.ts', async (original) => ({
+  ...(await original<typeof import('../../../../src/lib/model-service.ts')>()),
   getAvailableModels: () => catalog(),
   isCuratedOutModel: (_model: string, _provider: string) => curatedOut(_model),
 }));
@@ -282,11 +283,11 @@ describe('session.runtimeSettings.update on a cold chat and an OXAP provider', (
     h.sessions.set('codex', makeSession({ id: 'codex', config: oxapConfig }));
     const result = await run(h, 'session.runtimeSettings.update', {
       sessionId: 'codex',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
     expect(result).toEqual({
       ok: false,
-      reason: expect.stringContaining('OXAP Codex does not take a thinking level'),
+      reason: expect.stringContaining('does not publish support for this thinking level'),
     });
     expect(h.persisted.size).toBe(0);
   });
@@ -316,26 +317,26 @@ describe('session.runtimeSettings.update', () => {
     const result = await run(h, 'session.runtimeSettings.update', {
       sessionId: 'plain',
       model: 'claude-haiku-4-5',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
     expect(result.ok).toBe(true);
     expect(h.persisted.get('plain')).toMatchObject({
       model: 'claude-haiku-4-5',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
     expect((result.notes as string[]).join(' ')).toContain('starts under it next time');
     expect(result.appliesFrom).toBe('next-turn');
   });
 
-  test('persists a thinking effort label as its thinking-level ID', async () => {
+  test('preserves the requested canonical thinking level in storage and the receipt', async () => {
     const h = harness();
     h.sessions.set('plain', makeSession({ id: 'plain' }));
     const result = await run(h, 'session.runtimeSettings.update', {
       sessionId: 'plain',
       thinkingLevel: 'high',
     });
-    expect(result).toMatchObject({ ok: true, settings: { thinkingLevel: 'think24k' } });
-    expect(h.persisted.get('plain')?.thinkingLevel).toBe('think24k');
+    expect(result).toMatchObject({ ok: true, settings: { thinkingLevel: 'high' } });
+    expect(h.persisted.get('plain')?.thinkingLevel).toBe('high');
   });
 
   test('resolves a unique display name across providers regardless of case', async () => {
@@ -445,11 +446,11 @@ describe('session.runtimeSettings.update', () => {
     h.live.set('plain', makeLiveSession(h, 'plain', 'idle'));
     const result = await run(h, 'session.runtimeSettings.update', {
       sessionId: 'plain',
-      thinkingLevel: 'think32k',
+      thinkingLevel: 'xhigh',
     });
     expect(result.ok).toBe(true);
     expect((result.notes as string[]).join(' ')).toContain('no-op');
-    expect(h.persisted.get('plain')).toMatchObject({ thinkingLevel: 'think32k' });
+    expect(h.persisted.get('plain')).toMatchObject({ thinkingLevel: 'xhigh' });
     expect(h.liveConfigs).toHaveLength(0);
   });
 

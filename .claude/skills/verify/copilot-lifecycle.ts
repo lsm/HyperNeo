@@ -6,9 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { Result, WorkDelivery, WorkDetail, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
-import { NEO_DRIVER_REFRESH } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
-import { readWorkCompaction } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+import { queueNextTodo } from './worker-reuse-todo.ts';
 
 const [portText, runText, mode = 'all'] = process.argv.slice(2);
 assert(runText);
@@ -23,7 +22,7 @@ assert.equal(process.env.PATH?.split(':')[0], join(run, 'bin'));
 for (const dir of ['bin', 'evidence', 'workspace']) mkdirSync(join(run, dir), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/copilot-sdk.ts', import.meta.url));
-const installFixture = (flag = '') => writeFileSync(join(run, 'bin/copilot'), `#!/usr/bin/env bun\nprocess.argv.push('--production-version', ${JSON.stringify(flag)}); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+const installFixture = (...flags: string[]) => writeFileSync(join(run, 'bin/copilot'), `#!/usr/bin/env bun\nprocess.argv.push('--production-version', ...${JSON.stringify(flags)}); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 installFixture(mode === 'compact' ? '--durable-inputs' : '--idle-after-abort');
 process.env.COPILOT_CLI_PATH = join(run, 'bin/copilot');
 const observations: unknown[] = [];
@@ -51,8 +50,9 @@ function rpc(name: string, input: unknown): Promise<unknown> {
     ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
 }
+const requestStart = (message: string) => rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Promise<Result<WorkStarted>>;
 const start = async (message: string) => {
-  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-model', message }) as Result<WorkStarted>;
+  const reply = await requestStart(message);
   assert(reply.ok, JSON.stringify(reply)); return reply.value;
 };
 const status = async (work: WorkStarted) => {
@@ -60,34 +60,64 @@ const status = async (work: WorkStarted) => {
   assert(reply.ok, JSON.stringify(reply)); return reply.value;
 };
 async function verifyCompact(work: WorkStarted) {
-  const before = await status(work);
-  const db = app!.db.getDatabase();
-  const now = Date.now();
-  db.prepare("INSERT INTO neo_asks (id, session_id, title, request, created_at, updated_at) VALUES ('compact-ask', 'fixture-neo', 'Reuse worker', 'Run the fixture', ?, ?)").run(now, now);
-  db.prepare("INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at, finished_at) VALUES ('compact-todo', 'compact-ask', 1, 'Reuse worker', 'Settled', 'done', ?, ?, ?)").run(now, now, now);
-  db.prepare("INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES ('compact-todo', ?, ?)").run(
-    JSON.stringify({ verb: 'start', adapter: work.ref.adapter, place: work.place }),
-    JSON.stringify(work.ref)
-  );
-  assert.equal(readWorkCompaction(db, work.ref).compactedAt, null);
-  app!.jobQueue.enqueue({ queue: NEO_DRIVER_REFRESH, payload: { scope: 'neo' }, runAt: now });
-  let receipt = readWorkCompaction(db, work.ref);
-  for (let attempt = 0; receipt.compactedAt === null && !receipt.failure && attempt < 100; attempt++) {
-    await new Promise((done) => setTimeout(done, 50));
-    receipt = readWorkCompaction(db, work.ref);
-  }
-  observations.push({ neoCompactionReceipt: receipt });
-  assert((receipt.compactedAt ?? 0) >= now, JSON.stringify(receipt));
-  assert.deepEqual(await status(work), before);
-  const calls = readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  assert.equal(calls.filter(call => call.method === 'session.send').length, 1);
-  assert.equal(calls.filter(call => call.method === 'session.history.compact' && call.params.sessionId === work.ref.id).length, 1);
-  console.log('PASS Neo retained the owned Copilot worker after one compaction, preserving its original input and reply.');
+  const delivered = queueNextTodo(app!.db.getDatabase(), work, 'fixture-neo');
+  for (let attempt = 0; !delivered() && attempt < 200; attempt++) await new Promise((done) => setTimeout(done, 50));
+  assert(delivered(), 'the next todo never reached the worker');
+  const readOrder = () => readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).method)
+    .filter(method => ['session.send', 'session.history.compact'].includes(method));
+  for (let attempt = 0; readOrder().length < 3 && attempt < 200; attempt++) await new Promise((done) => setTimeout(done, 50));
+  const order = readOrder();
+  observations.push({ order });
+  assert.deepEqual(order, ['session.send', 'session.history.compact', 'session.send']);
+  console.log('PASS Neo compacted the owned Copilot worker once, then sent the next todo of the same ask.');
 }
 try {
   await connect();
   const catalog = await rpc('work.adapters', {}) as { value: { id: string; capabilities: string[] }[] };
-  assert.deepEqual(catalog.value.find(adapter => adapter.id === 'copilot-cli')?.capabilities, ['find', 'start', 'rename', 'send', 'steer', 'queue', 'withdraw', 'status', 'turns', 'stop', 'archive']);
+  assert.deepEqual(catalog.value.find(adapter => adapter.id === 'copilot-cli')?.capabilities, ['find', 'start', 'rename', 'send', 'steer', 'queue', 'withdraw', 'status', 'turns', 'stop', 'archive', 'unarchive']);
+  if (mode === 'protocol-four') {
+    installFixture('--next-version');
+    const unsupported = await requestStart('never delivered');
+    assert(!unsupported.ok && unsupported.reason === 'unreachable', JSON.stringify(unsupported));
+    assert.match(unsupported.detail ?? '', /Unsupported Copilot CLI runtime version 1\.0\.115/);
+    installFixture('--protocol-four', '--failed-version-probe');
+    const refused = await requestStart('never delivered');
+    assert(!refused.ok && refused.reason === 'unreachable', JSON.stringify(refused));
+    assert.match(refused.detail ?? '', /Could not read Copilot CLI runtime version/);
+    installFixture('--protocol-four', '--slow-version-probe');
+    const probeStarted = performance.now();
+    const timedOut = await requestStart('never delivered');
+    assert(!timedOut.ok && timedOut.reason === 'unreachable', JSON.stringify(timedOut));
+    assert.match(timedOut.detail ?? '', /Could not read Copilot CLI runtime version/);
+    assert(performance.now() - probeStarted < 5_000, 'version probe exhausted the worker startup budget');
+    installFixture('--protocol-four', '--durable-inputs', '--idle-after-abort');
+    const finished = await start('settled');
+    assert.equal((await status(finished)).lastReply, 'REPLY_1');
+    const sent = await rpc('work.send', { ref: finished.ref, message: 'hold' }) as Result<WorkDelivery>;
+    assert(sent.ok && sent.value.receipt, JSON.stringify(sent));
+    const active = { ...finished, receipt: sent.value.receipt };
+    assert.equal((await status(active)).status, 'running');
+    assert.deepEqual(await rpc('work.stop', { ref: active.ref }), { ok: true, value: { stopped: true } });
+    assert.equal((await status(active)).status, 'stopped');
+    const replied = await start('permission-send');
+    let reply = await status(replied);
+    const deadline = Date.now() + 5_000;
+    while (reply.status === 'running' && Date.now() < deadline) {
+      await Bun.sleep(30);
+      reply = await status(replied);
+    }
+    assert.equal(reply.status, 'done');
+    assert.equal(reply.lastReply, 'SENT');
+    const approval = await start('permission-shell');
+    const pending = await status(approval);
+    assert.equal(pending.status, 'needs_you');
+    assert.match(pending.turnQuestion?.id ?? '', /^permission:/);
+    assert.deepEqual(await rpc('work.stop', { ref: approval.ref }), { ok: true, value: { stopped: true } });
+    const decisions = readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n')
+      .map(line => JSON.parse(line)).filter(call => call.method === 'session.permissions.handlePendingPermissionRequest');
+    assert.deepEqual(decisions.map(call => call.params.result), [{ kind: 'approve-once' }]);
+    installFixture('--idle-after-abort');
+  }
   if (mode === 'steer') {
     const active = await start('hold');
     const traffic = () => readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8');
@@ -127,7 +157,7 @@ try {
   if (mode === 'file' || mode === 'all') {
     const folder = join(run, 'not-a-folder');
     writeFileSync(folder, 'file');
-    const refused = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder, name: 'Synthetic file' }, title: 'Invalid execution folder', model: 'synthetic-model', message: 'never delivered' }) as { ok: boolean; reason: string };
+    const refused = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder, name: 'Synthetic file' }, title: 'Invalid execution folder', model: 'synthetic-effort-model', effort: 'medium', message: 'never delivered' }) as { ok: boolean; reason: string };
     assert.equal(refused.ok, false); assert.equal(refused.reason, 'invalid_place');
     assert(!existsSync(join(run, 'not-a-folder/calls.jsonl')), 'folder admission must precede runtime spawn');
   }
@@ -190,13 +220,13 @@ try {
   assert.equal((await status(stopped)).status, 'stopped');
   assert.equal((await rpc('work.stop', { ref: { adapter: 'copilot-cli', id: crypto.randomUUID() } }) as { reason: string }).reason, 'not_found');
   installFixture('--logged-out');
-  const loggedOut = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'No login', model: 'synthetic-model', message: 'never delivered' }) as { ok: boolean; detail: string };
+  const loggedOut = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'No login', model: 'synthetic-effort-model', effort: 'medium', message: 'never delivered' }) as { ok: boolean; detail: string };
   assert.equal(loggedOut.ok, false); assert.match(loggedOut.detail, /copilot login/);
   installFixture('--no-models');
-  assert.equal((await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'No catalog', model: 'synthetic-model', message: 'never delivered' }) as { ok: boolean }).ok, false);
+  assert.equal((await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'No catalog', model: 'synthetic-effort-model', effort: 'medium', message: 'never delivered' }) as { ok: boolean }).ok, false);
   if (mode === 'model' || mode === 'all') {
     installFixture();
-    const refused = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'Unknown model', model: 'unknown-model', message: 'never delivered' }) as { ok: boolean; reason: string };
+    const refused = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'Unknown model', model: 'unknown-model', effort: 'medium', message: 'never delivered' }) as { ok: boolean; reason: string };
     assert.equal(refused.ok, false); assert.equal(refused.reason, 'unsupported_model');
     const calls = readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
     const pid = calls.at(-1).pid;
@@ -219,7 +249,7 @@ try {
     assert.equal(calls.filter(call => call.method === 'session.abort').length, 2, 'only active work may receive abort');
   }
   installFixture('--crash-on-ping');
-  const disconnected = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'Synthetic lost owner', model: 'synthetic-model', message: 'hold' }) as { ok: boolean; reason: string; detail: string };
+  const disconnected = await rpc('work.start', { adapter: 'copilot-cli', place: complete.place, title: 'Synthetic lost owner', model: 'synthetic-effort-model', effort: 'medium', message: 'hold' }) as { ok: boolean; reason: string; detail: string };
   assert.equal(disconnected.ok, false, 'a disconnected snapshot cannot return queued success');
   assert.equal(disconnected.reason, 'unreachable'); assert.match(disconnected.detail, /copilot-cli:[0-9a-f-]{36}/);
   installFixture();
@@ -234,7 +264,7 @@ try {
   assert.equal((await status(stopped)).status, 'stopped');
   const recovered = await rpc('work.status', { ref: active.ref, receipt: active.receipt }) as { ok: boolean; reason: string };
   assert.equal(recovered.ok, false); assert.equal(recovered.reason, 'unreachable');
-  assert.equal(readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').filter(line => JSON.parse(line).method === 'session.send').length, mode === 'all' ? 10 : mode === 'reap' ? 8 : mode === 'steer' ? 7 : ['stop-terminal', 'abort-window'].includes(mode) ? 6 : 5);
+  assert.equal(readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').filter(line => JSON.parse(line).method === 'session.send').length, mode === 'all' ? 10 : mode === 'protocol-four' ? 9 : mode === 'reap' ? 8 : mode === 'steer' ? 7 : ['stop-terminal', 'abort-window', 'compact'].includes(mode) ? 6 : 5);
   console.log(`PASS Copilot lifecycle mode=${mode}; observations=${observations.length}. ${run}/evidence/observed.json`);
 } finally {
   ws?.close(); await app?.cleanup();

@@ -44,8 +44,8 @@ try {
   const evidence = '完整 synthetic retained evidence '.repeat(5000);
   const hash = (value: string) => createHash('sha256').update(value).digest('hex');
   db.transaction(() => {
-    const ask = prepare(`INSERT INTO neo_asks (id,session_id,title,request,created_at,updated_at) VALUES (?,?,'Synthetic read card','',1,1)`);
-    const todo = prepare(`INSERT INTO neo_todos (id,ask_id,position,title,done_when,state,evidence,created_at,updated_at) VALUES (?, ?, ?, 'Synthetic read step', 'Observed', ?, ?, 1, 1)`);
+    const ask = prepare(`INSERT INTO neo_matters (id,session_id,title,request,created_at,updated_at) VALUES (?,?,'Synthetic read card','',1,1)`);
+    const todo = prepare(`INSERT INTO neo_todos (id,matter_id,position,title,done_when,state,evidence,created_at,updated_at) VALUES (?, ?, ?, 'Synthetic read step', 'Observed', ?, ?, 1, 1)`);
     const session = prepare(`INSERT INTO neo_todo_sessions(todo_id,target,ref) VALUES (?,'{}',?)`);
     for (let i = 0; i < 376; i++) ask.run(`a${i}`, root);
     for (let i = 0; i < 1213; i++) {
@@ -64,7 +64,7 @@ try {
   const snapshotMs = performance.now() - start;
   assert(snapshot.ok && snapshot.todoAsks.length > 0, 'populated Neo snapshot');
   const pageStart = performance.now();
-  const page = await rpc('operation.invoke', { name: 'neo.ask.doneTodos', input: { askId: 'a0', offset: 0, limit: 20 } }) as { ok: boolean; todos: { id: string; evidence: string }[]; doneCount: number; nextOffset: number | null };
+  const page = await rpc('operation.invoke', { name: 'neo.matter.doneTodos', input: { matterId: 'a0', offset: 0, limit: 20 } }) as { ok: boolean; todos: { id: string; evidence: string }[]; doneCount: number; nextOffset: number | null };
   const donePageMs = performance.now() - pageStart;
   assert(page.ok);
   assert.deepEqual(page.todos.map((todo) => todo.id), ['t0', 't1128']);

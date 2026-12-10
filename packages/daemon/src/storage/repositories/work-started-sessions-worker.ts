@@ -1,8 +1,12 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { WorkerReuseFacts } from '../../lib/drivers/worker-reuse.ts';
 import { workerWorkKey } from '../../lib/work-locations.ts';
 import { sdkMessageBodyAt } from './sdk-message-body-read.ts';
+
+const LINKED_PUBLICATION_MS = 60 * 60_000;
+const OPEN_LINKED_CARD_CAP_MS = 2 * LINKED_PUBLICATION_MS;
 
 export interface StartedWork {
   adapter: string;
@@ -12,6 +16,32 @@ export interface StartedWork {
 export interface StartedWorkFacts extends StartedWork {
   releasedAt: number | null;
   claimedBy: string | null;
+}
+
+export function readStartedIdentity(
+  db: BunDatabase,
+  ref: StartedWork
+): { provider?: string; model?: string; effort?: string } | null {
+  const row = db
+    .prepare(
+      'SELECT provider, model, effort FROM work_started_sessions WHERE adapter = ? AND id = ?'
+    )
+    .get(ref.adapter, ref.id) as
+    | { provider: string | null; model: string | null; effort: string | null }
+    | undefined;
+  return row
+    ? {
+        ...(row.provider ? { provider: row.provider } : {}),
+        ...(row.model ? { model: row.model } : {}),
+        ...(row.effort ? { effort: row.effort } : {}),
+      }
+    : null;
+}
+
+export function workerStartedIn(db: BunDatabase, machine: string, folder: string): boolean {
+  return !!db
+    .prepare('SELECT 1 FROM work_started_sessions WHERE machine = ? AND folder = ? LIMIT 1')
+    .get(machine, folder);
 }
 
 export function recordStartedWork(
@@ -43,38 +73,6 @@ export function recordStartedWork(
   );
 }
 
-export type WorkCompactionFailure = { count: number; attemptedAt: number; retryAt: number };
-
-export function readWorkCompaction(db: BunDatabase, ref: StartedWork) {
-  const row = db
-    .prepare(
-      `SELECT compacted_at AS at, (
-         SELECT value_json FROM pack_facts WHERE pack = 'core' AND key = 'compaction_failure'
-           AND json_extract(value_json, '$.worker.adapter') = ?1
-           AND json_extract(value_json, '$.worker.id') = ?2
-         ORDER BY json_extract(value_json, '$.attemptedAt') DESC, todo_id DESC LIMIT 1
-       ) AS failure FROM work_started_sessions WHERE adapter = ?1 AND id = ?2`
-    )
-    .get(ref.adapter, ref.id) as { at: number | null; failure: string | null } | null;
-  const compactedAt = row?.at ?? null;
-  const failure = row?.failure ? (JSON.parse(row.failure) as WorkCompactionFailure) : null;
-  const lateCompactedAt =
-    ref.adapter === 'hyperneo' &&
-    failure &&
-    (compactedAt === null || failure.attemptedAt > compactedAt) &&
-    db
-      .prepare(
-        `SELECT 1 FROM sdk_messages
-         WHERE session_id = ? AND timestamp >= ? AND message_type = 'result'
-           AND message_subtype = 'success' AND parent_tool_use_id IS NULL
-           AND internal_compaction_turn = 1 LIMIT 1`
-      )
-      .get(ref.id, new Date(failure.attemptedAt).toISOString())
-      ? failure.attemptedAt
-      : null;
-  return { compactedAt, failure, lateCompactedAt };
-}
-
 export function recordWorkerStarted(
   db: BunDatabase,
   ref: StartedWork,
@@ -98,7 +96,8 @@ export function recordWorkerStarted(
   db.transaction(() => {
     recordStartedWork(db, ref, Date.now(), false, false, undefined, 'worker');
     db.prepare(`UPDATE work_started_sessions SET started_by = ?, todo_id = ?,
-    ask_id = (SELECT ask_id FROM neo_todos WHERE id = ?), machine = ?, folder = ?, harness = ?,
+    matter_id = (SELECT matter_id FROM neo_todos WHERE id = ?), machine = ?,
+    folder = CASE WHEN exclusive_workspace IS NULL THEN ? ELSE folder END, harness = ?,
     provider = ?, model = ?, effort = ?, preparation = ? WHERE adapter = ? AND id = ?`).run(
       facts.startedBy,
       facts.todoId ?? null,
@@ -140,10 +139,11 @@ export function recordTodoRole(
 
 export function readTodoRoles(db: BunDatabase, todoId: string) {
   return db
-    .prepare(`SELECT role, adapter, id, model, effort FROM neo_todo_roles
+    .prepare(`SELECT role, adapter, id, model, effort, at FROM neo_todo_roles
     WHERE todo_id = ? ORDER BY at DESC, rowid DESC`)
     .all(todoId) as {
     role: string;
+    at: number;
     adapter: string;
     id: string;
     model: string | null;
@@ -303,26 +303,26 @@ export function readStartedWork(
   const history = reuse
     ? `WITH uses AS (
          SELECT json_extract(bound.ref, '$.adapter') AS adapter,
-                json_extract(bound.ref, '$.id') AS id, todo.ask_id AS askId,
+                json_extract(bound.ref, '$.id') AS id, todo.matter_id AS matterId,
                 MAX(todo.created_at,
                     COALESCE(todo.started_at, bound.started_at, todo.created_at)) AS usedAt,
-                CASE WHEN ask.status != 'open' THEN ask.settled_at END AS settledAt
+                CASE WHEN matter.status != 'open' THEN matter.settled_at END AS settledAt
          FROM neo_todo_sessions bound JOIN neo_todos todo ON todo.id = bound.todo_id
-         JOIN neo_asks ask ON ask.id = todo.ask_id
+         JOIN neo_matters matter ON matter.id = todo.matter_id
          WHERE bound.ref IS NOT NULL AND json_extract(bound.ref, '$.daemon') IS NULL
        ), request AS (
-         SELECT todo.ask_id FROM neo_todos todo JOIN neo_asks ask ON ask.id = todo.ask_id
-         WHERE todo.id = ?3 AND ask.session_id = ?4 AND ask.status = 'open'
+         SELECT todo.matter_id FROM neo_todos todo JOIN neo_matters matter ON matter.id = todo.matter_id
+         WHERE todo.id = ?3 AND matter.session_id = ?4 AND matter.status = 'open'
        )`
     : '';
   const ranks = reuse
     ? `, (
            SELECT MAX(usedAt) FROM uses, request
            WHERE uses.adapter = worker.adapter AND uses.id = worker.id
-             AND uses.askId = request.ask_id
-         ) AS sameAskAt, (
+             AND uses.matterId = request.matter_id
+         ) AS sameMatterAt, (
            SELECT settledAt FROM uses WHERE uses.adapter = worker.adapter AND uses.id = worker.id
-           ORDER BY usedAt DESC, askId DESC LIMIT 1
+           ORDER BY usedAt DESC, matterId DESC LIMIT 1
          ) AS settledAt`
     : '';
   const sql = `${history} SELECT worker.adapter, worker.id${ranks},
@@ -343,10 +343,10 @@ export function readStartedWork(
              AND (marked.unusable_at > ?2 OR marked.released_at IS NOT NULL))
          AND NOT EXISTS (SELECT 1 FROM neo_todo_sessions bound
            JOIN neo_todos todo ON todo.id = bound.todo_id
-           JOIN neo_asks ask ON ask.id = todo.ask_id
+           JOIN neo_matters matter ON matter.id = todo.matter_id
            WHERE json_extract(bound.ref, '$.adapter') = worker.adapter
              AND json_extract(bound.ref, '$.id') = worker.id
-             AND ask.status = 'open'
+             AND matter.status = 'open'
              AND todo.state NOT IN ('done', 'removed')))`;
   return db
     .prepare(sql)
@@ -384,13 +384,20 @@ export function readReusableWorkers(
   return new Map(
     readStartedWork(db, adapter, { todoId, sessionId }).map((worker) => [
       worker.id,
-      { sameAskAt: worker.sameAskAt ?? null, settledAt: worker.settledAt ?? null },
+      { sameMatterAt: worker.sameMatterAt ?? null, settledAt: worker.settledAt ?? null },
     ])
   );
 }
 
 class WorkStartedSessionReads {
   constructor(private readonly db: BunDatabase) {}
+
+  exclusiveWorkspace(id: string): { folder: string; identity: string } | undefined {
+    return this.db
+      .prepare(`SELECT folder, exclusive_workspace AS identity FROM work_started_sessions
+      WHERE adapter = 'hyperneo' AND id = ? AND exclusive_workspace IS NOT NULL`)
+      .get(id) as { folder: string; identity: string } | undefined;
+  }
 
   todoRoles(todoId: string) {
     return readTodoRoles(this.db, todoId);
@@ -402,6 +409,119 @@ class WorkStartedSessionReads {
 
   startedWork(): StartedWorkFacts[] {
     return readStartedWork(this.db);
+  }
+
+  startedIdentity(ref: StartedWork) {
+    return readStartedIdentity(this.db, ref);
+  }
+
+  trustedWorker(ref: StartedWork): boolean {
+    return readTrustedWorkers(this.db, [ref]).size > 0;
+  }
+
+  openClaudeCard(ref: { id: string; daemon?: string }): boolean {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM neo_questions
+         WHERE state = 'open'
+           AND json_extract(source_session_json, '$.adapter') = 'claude-desktop'
+           AND json_extract(source_session_json, '$.id') = ?
+           AND json_extract(source_session_json, '$.daemon') IS ?
+         LIMIT 1`
+      )
+      .get(ref.id, ref.daemon ?? null);
+  }
+
+  linkedClaudeSession(id: string, now: number): boolean {
+    return !!this.db
+      .prepare(
+        `SELECT 1 FROM neo_publications
+         WHERE conversation_id = (SELECT id FROM neo_conversation)
+           AND created_at > ?1
+           AND json_extract(payload_json, '$.session') IN (?2, 'claude-desktop:' || ?2)
+         UNION ALL
+         SELECT 1 FROM neo_questions
+         WHERE state = 'open' AND created_at > ?3
+           AND json_extract(source_session_json, '$.adapter') = 'claude-desktop'
+           AND json_extract(source_session_json, '$.id') = ?2
+           AND json_extract(source_session_json, '$.daemon') IS NULL
+         LIMIT 1`
+      )
+      .get(new Date(now - LINKED_PUBLICATION_MS).toISOString(), id, now - OPEN_LINKED_CARD_CAP_MS);
+  }
+
+  attachedClaudeLinks(now: number) {
+    const rows = this.db
+      .prepare(
+        `SELECT 'publication' AS kind, json_extract(payload_json, '$.session') AS publication,
+                NULL AS id, NULL AS daemon, created_at AS createdAt
+         FROM neo_publications
+         WHERE conversation_id = (SELECT id FROM neo_conversation)
+           AND created_at > ?1
+           AND json_extract(payload_json, '$.session') LIKE 'daemon:%'
+         UNION ALL
+         SELECT 'card', NULL, json_extract(source_session_json, '$.id'),
+                json_extract(source_session_json, '$.daemon'), created_at
+         FROM neo_questions
+         WHERE state = 'open' AND created_at > ?2
+           AND json_extract(source_session_json, '$.adapter') = 'claude-desktop'
+           AND json_extract(source_session_json, '$.daemon') <> ''`
+      )
+      .all(new Date(now - LINKED_PUBLICATION_MS).toISOString(), now - OPEN_LINKED_CARD_CAP_MS) as (
+      | { kind: 'publication'; publication: string; createdAt: string }
+      | { kind: 'card'; id: string; daemon: string; createdAt: number }
+    )[];
+    return rows.map((row) =>
+      row.kind === 'card'
+        ? {
+            ref: { adapter: 'claude-desktop', id: row.id, daemon: row.daemon },
+            publication: null,
+            until: row.createdAt + OPEN_LINKED_CARD_CAP_MS,
+          }
+        : {
+            ref: null,
+            publication: row.publication,
+            until: Date.parse(row.createdAt) + LINKED_PUBLICATION_MS,
+          }
+    );
+  }
+
+  slotWorkers(adapter: string): { id: string; released: boolean; named: boolean }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT w.id, w.released_at IS NOT NULL AS released,
+          EXISTS (SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+            WHERE json_extract(t.named, '$.session') IS NOT NULL
+              AND COALESCE(json_extract(s.ref, '$.adapter'), json_extract(s.target, '$.ref.adapter')) = w.adapter
+              AND COALESCE(json_extract(s.ref, '$.id'), json_extract(s.target, '$.ref.id')) = w.id) AS named
+        FROM work_started_sessions w WHERE w.adapter = ? AND w.kind = 'worker'`
+      )
+      .all(adapter) as { id: string; released: number; named: number }[];
+    return rows.map((row) => ({
+      id: row.id,
+      released: row.released === 1,
+      named: row.named === 1,
+    }));
+  }
+
+  archiveInputSince(ref: StartedWork): number | null {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE((
+        SELECT MAX(COALESCE(t.finished_at, t.updated_at))
+        FROM neo_todos t
+        WHERE t.state IN ('done', 'removed') AND (
+          t.id IN (w.todo_id, w.claimed_by) OR t.id IN (
+            SELECT s.todo_id FROM neo_todo_sessions s
+            WHERE json_extract(s.ref, '$.adapter') = ?1 AND json_extract(s.ref, '$.id') = ?2
+              AND json_extract(s.ref, '$.daemon') IS NULL
+          )
+        )
+      ), w.started_at) AS since
+      FROM work_started_sessions w WHERE w.adapter = ?1 AND w.id = ?2 AND w.kind = 'worker'`
+      )
+      .get(ref.adapter, ref.id) as { since: number } | null;
+    return row?.since ?? null;
   }
 
   startedByUs(ref: StartedWork): boolean {
@@ -426,6 +546,21 @@ class WorkStartedSessionReads {
   }
 }
 
+export const claimExclusiveWorkspace = (
+  superpipe({})('work.claim-exclusive-workspace') as PipelineAPI
+)
+  .input(['db', 'id', 'folder', 'identity'])
+  .pipe(
+    (db: BunDatabase, id: string, folder: string, identity: string) => {
+      db.prepare(`INSERT INTO work_started_sessions
+      (adapter, id, kind, started_at, folder, exclusive_workspace)
+      VALUES ('hyperneo', ?, 'worker', ?, ?, ?)`).run(id, Date.now(), folder, identity);
+    },
+    ['db', 'id', 'folder', 'identity'],
+    'done'
+  )
+  .end('done') as (db: BunDatabase, id: string, folder: string, identity: string) => void;
+
 class WorkStartedSessionWrites {
   constructor(private readonly db: BunDatabase) {}
 
@@ -436,16 +571,6 @@ class WorkStartedSessionWrites {
   ): void {
     recordWorkerStarted(this.db, ref, facts);
     if (directory) forgetWorkGone(this.db, directory);
-  }
-
-  recordCompacted(ref: StartedWork, at: number): void {
-    this.db
-      .prepare(
-        `UPDATE work_started_sessions SET compacted_at = ?1
-       WHERE adapter = ?2 AND id = ?3 AND kind = 'worker'
-         AND (compacted_at IS NULL OR compacted_at < ?1)`
-      )
-      .run(at, ref.adapter, ref.id);
   }
 
   markUnusable(ref: StartedWork, reason?: string): void {
@@ -464,10 +589,18 @@ export const workStartedSessionReads = defineRepositoryOp(
   [
     'startedWork',
     'startedByUs',
+    'archiveInputSince',
+    'trustedWorker',
+    'linkedClaudeSession',
+    'attachedClaudeLinks',
+    'openClaudeCard',
+    'slotWorkers',
+    'startedIdentity',
     'startedFolders',
     'reusableWorkers',
     'todoRoles',
     'workerPreparations',
+    'exclusiveWorkspace',
   ]
 );
 
@@ -475,43 +608,25 @@ export const workStartedSessionWrites = defineRepositoryOp(
   'work.startedSessionWrites',
   'write',
   WorkStartedSessionWrites,
-  ['recordStarted', 'markUnusable', 'recordArchived', 'recordCompacted']
+  ['recordStarted', 'markUnusable', 'recordArchived']
 );
 
 export function readReleaseReuseRow(db: BunDatabase, todoId: string) {
-  const row = db
+  return db
     .prepare(
-      `WITH uses AS (
-           SELECT json_extract(o.ref, '$.adapter') AS adapter, json_extract(o.ref, '$.id') AS id,
-             MAX(COALESCE(ot.finished_at, ot.updated_at)) AS usedAt,
-             MAX(json_extract(o.target, '$.place.folder')) AS folder,
-             MAX(ot.state IN ('todo', 'doing', 'blocked')) AS live
-           FROM neo_todo_sessions o JOIN neo_todos ot ON ot.id = o.todo_id
-           JOIN work_started_sessions w ON w.adapter = json_extract(o.ref, '$.adapter')
-             AND w.id = json_extract(o.ref, '$.id') AND w.kind = 'worker' AND w.released_at IS NULL
-           WHERE o.ref IS NOT NULL AND json_extract(o.ref, '$.daemon') IS NULL
-           GROUP BY 1, 2
-         )
-         SELECT a.status = 'open' AS askOpen, a.project_id AS projectId,
-           (SELECT mine.folder FROM uses mine WHERE mine.adapter = json_extract(s.ref, '$.adapter')
-             AND mine.id = json_extract(s.ref, '$.id')) IS NOT NULL AS hasFolder,
-           EXISTS (SELECT 1 FROM uses mine JOIN uses other
-               ON other.adapter = mine.adapter AND other.id <> mine.id AND other.folder = mine.folder
-             WHERE mine.adapter = json_extract(s.ref, '$.adapter') AND mine.id = json_extract(s.ref, '$.id')
-               AND NOT other.live
-               AND (other.usedAt > mine.usedAt OR (other.usedAt = mine.usedAt AND other.id > mine.id))
-           ) AS newerFree
+      `SELECT a.status = 'open' AS matterOpen, a.project_id AS projectId,
+           EXISTS (SELECT 1 FROM neo_todo_sessions o
+             JOIN work_started_sessions w ON w.adapter = json_extract(o.ref, '$.adapter')
+               AND w.id = json_extract(o.ref, '$.id') AND w.kind = 'worker' AND w.released_at IS NULL
+             WHERE json_extract(o.ref, '$.adapter') = json_extract(s.ref, '$.adapter')
+               AND json_extract(o.ref, '$.id') = json_extract(s.ref, '$.id')
+               AND json_extract(o.ref, '$.daemon') IS NULL
+               AND json_extract(o.target, '$.place.folder') IS NOT NULL) AS hasFolder
          FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
-         JOIN neo_asks a ON a.id = t.ask_id
+         JOIN neo_matters a ON a.id = t.matter_id
          WHERE s.todo_id = ?`
     )
-    .get(todoId) as {
-    askOpen: number;
-    projectId: string | null;
-    hasFolder: number;
-    newerFree: number;
-  } | null;
-  return row;
+    .get(todoId) as { matterOpen: number; projectId: string | null; hasFolder: number } | null;
 }
 
 export function readWorkerOwnershipRows(db: BunDatabase) {
@@ -529,9 +644,39 @@ export function markReviewedWorkers(db: BunDatabase, refs: StartedWork[]): void 
   for (const ref of refs) update.run(ref.adapter, ref.id);
 }
 
-export function readSameAskWorkers(
+export function readCleanWorkerRecord(
   db: BunDatabase,
-  askId: string,
+  todoId: string,
+  matterId: string,
+  ref: StartedWork
+) {
+  const record = db
+    .prepare(`SELECT machine, folder, provider, model, effort, preparation,
+      released_at AS releasedAt FROM work_started_sessions
+      WHERE adapter = ? AND id = ? AND kind = 'worker'`)
+    .get(ref.adapter, ref.id) as {
+    machine: string | null;
+    folder: string | null;
+    provider: string | null;
+    model: string | null;
+    effort: string | null;
+    preparation: string | null;
+    releasedAt: number | null;
+  } | null;
+  const role = db
+    .prepare('SELECT 1 FROM neo_todo_roles WHERE todo_id = ? AND adapter = ? AND id = ? LIMIT 1')
+    .get(todoId, ref.adapter, ref.id);
+  const sameMatter = db
+    .prepare(`SELECT 1 FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
+      WHERE t.matter_id = ? AND t.id <> ? AND json_extract(s.ref, '$.adapter') = ?
+      AND json_extract(s.ref, '$.id') = ? AND json_extract(s.ref, '$.daemon') IS NULL LIMIT 1`)
+    .get(matterId, todoId, ref.adapter, ref.id);
+  return { record, role, sameMatter };
+}
+
+export function readSameMatterWorkers(
+  db: BunDatabase,
+  matterId: string,
   todoId: string,
   adapter: string
 ): { id: string }[] {
@@ -541,9 +686,9 @@ export function readSameAskWorkers(
     FROM neo_todo_sessions s JOIN neo_todos t ON t.id = s.todo_id
     JOIN work_started_sessions w ON w.adapter = json_extract(s.ref, '$.adapter')
       AND w.id = json_extract(s.ref, '$.id') AND w.kind = 'worker'
-    WHERE t.ask_id = ? AND t.id <> ? AND json_extract(s.ref, '$.adapter') = ?
+    WHERE t.matter_id = ? AND t.id <> ? AND json_extract(s.ref, '$.adapter') = ?
       AND json_extract(s.ref, '$.daemon') IS NULL AND w.released_at IS NULL
       AND (w.unusable_at IS NULL OR w.unusable_at <= ?)
     GROUP BY w.adapter, w.id ORDER BY usedAt DESC`)
-    .all(askId, todoId, adapter, Date.now() - 3_600_000) as { id: string }[];
+    .all(matterId, todoId, adapter, Date.now() - 3_600_000) as { id: string }[];
 }

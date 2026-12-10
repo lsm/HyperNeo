@@ -1,3 +1,26 @@
+import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker-time.ts';
+import { runMigration580 } from './m580-neo-matter-proposals.ts';
+import { runMigration579 } from './m579-neo-session-message-sender-recipient.ts';
+import { runMigration577 } from './m577-work-turn-usage.ts';
+import { runMigration578 } from './m578-activity-marks.ts';
+import { runMigration569 } from './m569-browser-join-requests.ts';
+import { runMigration568 } from './m568-neo-turn-told.ts';
+import { runMigration571 } from './m571-neo-question-subject.ts';
+import { runMigration570 } from './m570-neo-todo-delivery-scope.ts';
+import { runMigration572 } from './m572-neo-matters.ts';
+import { runMigration573 } from './m573-neo-session-seen-wait.ts';
+import { runMigration574 } from './m574-matter-columns.ts';
+import { runMigration575 } from './m575-neo-todo-breakdown.ts';
+import { runMigration576 } from './m576-neo-told-episodes.ts';
+import { runMigration567 } from './m567-exclusive-worker-workspace.ts';
+import { runMigration566 } from './m566-thinking-levels.ts';
+import { runMigration565 } from './m565-neo-question-action.ts';
+import { runMigration564 } from './m564-standalone-questions.ts';
+import { runMigration563 } from './m563-neo-recent-answers.ts';
+import { runMigration562 } from './m562-goal-round-wait.ts';
+import { runMigration561 } from './m561-goal-round-measure.ts';
+import { runMigration560 } from './m560-goal-step-handoff.ts';
+import { runMigration559 } from './m559-neo-turn-list.ts';
 import { runMigration528 } from './m528-retire-session-strategy.ts';
 import { runMigration529 } from './m529-work-start-record.ts';
 import { runMigration526 } from './m526-neo-front-failure-reason.ts';
@@ -51,6 +74,29 @@ import { runMigration484 } from './m484-todo-approval-question.ts';
 import { runMigration482 } from './m482-todo-bound-at.ts';
 import { runMigration531 } from './m531-todo-roles.ts';
 import { runMigration535 } from './m535-neo-ask-desktop-apps.ts';
+import { runMigration536 } from './m536-remote-daemon-paired-identity.ts';
+import { runMigration537 } from './m537-neo-todo-plan.ts';
+import { runMigration538 } from './m538-neo-todo-hold.ts';
+import { runMigration539 } from './m539-mcp-oauth-auth.ts';
+import { runMigration540 } from './m540-repair-todo-plan-mcp-oauth.ts';
+import { runMigration541 } from './m541-work-adoptions.ts';
+import { runMigration542 } from './m542-neo-memories.ts';
+import { runMigration543 } from './m543-neo-memory-vectors.ts';
+import { runMigration544 } from './m544-goal-steps.ts';
+import { runMigration545 } from './m545-neo-todo-revision.ts';
+import { runMigration546 } from './m546-goal-rounds.ts';
+import { runMigration547 } from './m547-neo-todo-wait.ts';
+import { runMigration548 } from './m548-goal-questions.ts';
+import { runMigration549 } from './m549-goal-planner.ts';
+import { runMigration550 } from './m550-legacy-goal-rounds.ts';
+import { runMigration551 } from './m551-close-goal-schedules.ts';
+import { runMigration552 } from './m552-work-delivery-change-seq.ts';
+import { runMigration553 } from './m553-neo-session-message-report-kind.ts';
+import { runMigration554 } from './m554-work-session-change-seq.ts';
+import { runMigration555 } from './m555-neo-question-archive.ts';
+import { runMigration556 } from './m556-neo-todo-remaining.ts';
+import { runMigration557 } from './m557-neo-source-plan.ts';
+import { runMigration558 } from './m558-usage-ledger.ts';
 import { runMigration483 } from './m483-neo-session-seen-question.ts';
 import { runMigration481 } from './m481-agent-devices.ts';
 import { runMigration476 } from './m476-neo-todo-approved-at.ts';
@@ -1105,6 +1151,52 @@ export function runMigrations(
   run(migrationMarkerKey(533), () => runMigration533(db));
   run(migrationMarkerKey(534), () => runMigration534(db));
   run(migrationMarkerKey(535), () => runMigration535(db));
+  run(migrationMarkerKey(536), () => runMigration536(db));
+  run(migrationMarkerKey(537), () => runMigration537(db));
+  run(migrationMarkerKey(538), () => runMigration538(db));
+  run(migrationMarkerKey(539), () => runMigration539(db));
+  run(migrationMarkerKey(540), () => runMigration540(db));
+  run(migrationMarkerKey(541), () => runMigration541(db));
+  run(migrationMarkerKey(542), () => runMigration542(db));
+  run(migrationMarkerKey(543), () => runMigration543(db));
+  run(migrationMarkerKey(544), () => runMigration544(db));
+  run(migrationMarkerKey(545), () => runMigration545(db));
+  run(migrationMarkerKey(546), () => runMigration546(db));
+  run(migrationMarkerKey(547), () => runMigration547(db));
+  run(migrationMarkerKey(548), () => runMigration548(db));
+  run(migrationMarkerKey(549), () => runMigration549(db));
+  run(migrationMarkerKey(550), () => runMigration550(db));
+  run(migrationMarkerKey(551), () => runMigration551(db));
+  run(migrationMarkerKey(552), () => runMigration552(db));
+  run(migrationMarkerKey(553), () => runMigration553(db));
+  run(migrationMarkerKey(554), () => runMigration554(db));
+  run(migrationMarkerKey(555), () => runMigration555(db));
+  run(migrationMarkerKey(556), () => runMigration556(db));
+  run(migrationMarkerKey(557), () => runMigration557(db));
+  run(migrationMarkerKey(558), () => runMigration558(db));
+  run(migrationMarkerKey(559), () => runMigration559(db));
+  run(migrationMarkerKey(560), () => runMigration560(db));
+  run(migrationMarkerKey(561), () => runMigration561(db));
+  run(migrationMarkerKey(562), () => runMigration562(db));
+  run(migrationMarkerKey(563), () => runMigration563(db));
+  run(migrationMarkerKey(564), () => runMigration564(db));
+  run(migrationMarkerKey(565), () => runMigration565(db));
+  run(migrationMarkerKey(566), () => runMigration566(db));
+  run(migrationMarkerKey(567), () => runMigration567(db));
+  run(migrationMarkerKey(568), () => runMigration568(db));
+  run(migrationMarkerKey(569), () => runMigration569(db));
+  run(migrationMarkerKey(570), () => runMigration570(db));
+  run(migrationMarkerKey(571), () => runMigration571(db));
+  run(migrationMarkerKey(572), () => runMigration572(db));
+  run(migrationMarkerKey(573), () => runMigration573(db));
+  run(migrationMarkerKey(574), () => runMigration574(db));
+  run(migrationMarkerKey(575), () => runMigration575(db));
+  run(migrationMarkerKey(576), () => runMigration576(db));
+  run(migrationMarkerKey(577), () => runMigration577(db));
+  run(migrationMarkerKey(578), () => runMigration578(db));
+  run(migrationMarkerKey(579), () => runMigration579(db));
+  run(migrationMarkerKey(580), () => runMigration580(db));
+  run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
 }
@@ -1123,7 +1215,7 @@ function ensureMigrationMarkersTable(db: BunDatabase): void {
 }
 
 function hasMigrationMarker(db: BunDatabase, key: string): boolean {
-  return !!db.prepare(`SELECT key FROM migration_markers WHERE key = ?`).get(key);
+  return migrationAppliedAt(db, key) !== null;
 }
 
 function markMigration(db: BunDatabase, key: string): void {

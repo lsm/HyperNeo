@@ -1,10 +1,12 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 
 export const WORK_CLEANUP_QUEUE = 'work.cleanup.sweep';
-export const requestWorkCleanupSweep = (jobs: Pick<JobQueueRepository, 'enqueueUniquePending'>) =>
-  jobs.enqueueUniquePending({
+export const requestWorkCleanupSweep = (jobs: JobQueueRepository) =>
+  gatewayFor(jobs.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
     queue: WORK_CLEANUP_QUEUE,
     payload: { reason: 'disk' },
     matchPayload: { reason: 'disk' },

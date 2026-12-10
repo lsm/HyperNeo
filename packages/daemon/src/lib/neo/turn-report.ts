@@ -1,5 +1,10 @@
+import { parseNeoWorkerBlocker } from './worker-blocker.ts';
 import { neoSafeSessionLink } from '../../storage/repositories/neo-todo-session-repository.ts';
-import { skipEmptyNeoTurnReport, type NeoTurnReportFacts } from './turn-report-plan.ts';
+import {
+  isSilentNeoTurn,
+  skipEmptyNeoTurnReport,
+  type NeoTurnReportFacts,
+} from './turn-report-plan.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../drivers/types.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -87,7 +92,6 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
       ask: NeoAsk,
       todo: NeoTodo,
       dispatchId: string,
-      observation: { facts?: NeoTurnReportFacts },
       ref: WorkRef,
       live: Live,
       turn: Turn,
@@ -98,29 +102,31 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
         .trim()
         .slice(0, 200);
       const link =
-        neoSafeSessionLink(live?.remoteLink, true) ?? neoSafeSessionLink(live?.link, !!ref.daemon);
+        (ref.adapter === 'claude-desktop' ? null : neoSafeSessionLink(live?.remoteLink, true)) ??
+        neoSafeSessionLink(live?.link, !!ref.daemon);
       const worker = [`Worker: ${name ? `${name} (${fullRef(ref)})` : fullRef(ref)}`, link]
         .filter(Boolean)
         .join('\n');
       const owner = turn.notice ? 'a notice, no todo' : `todo ${todo.id}`;
       const context = `${owner}, dispatch ${dispatchId}, status ${live?.status ?? 'unknown'}`;
+      const message = isSilentNeoTurn(turn.message) ? '' : turn.message;
       if (turn.humanInput !== undefined)
-        return `The human worked directly in ${ref.adapter}:${ref.id} (ask ${ask.title}, todo ${todo.id}).\n\n${worker}\n\nThe human said: ${turn.humanInput}\n\nThe worker replied: ${turn.message || 'worker ended its turn with no reply'}\n\nWorker status: ${live?.status ?? 'unknown'}${live?.waitingFor ? `; waiting for: ${live.waitingFor}` : ''}`;
+        return `The human worked directly in ${ref.adapter}:${ref.id} (ask ${ask.title}, todo ${todo.id}).\n\n${worker}\n\nThe human said: ${turn.humanInput}\n\nThe worker replied: ${message || 'worker ended its turn with no reply'}\n\nWorker status: ${live?.status ?? 'unknown'}${live?.waitingFor ? `; waiting for: ${live.waitingFor}` : ''}`;
       return [
         statusOnly
           ? `Focused discussion status only (ask ${ask.id}, ${context}). Do not act, reply, forward or treat this as approval.`
           : `Worker turn report (${context}):`,
         worker,
         live?.waitingFor ? `Waiting for: ${live.waitingFor}` : '',
-        turn.message || 'worker ended its turn with no reply',
-        !statusOnly && !turn.notice && observation.facts?.blockedBy === 'needs-human'
+        message || 'worker ended its turn with no reply',
+        !statusOnly && !turn.notice && parseNeoWorkerBlocker(turn.message)?.kind === 'needs-human'
           ? 'If you can answer this, reply to the worker and continue the todo; if only the human can decide, use neo.question.ask with kind relay for a worker question waiting on this todo, otherwise ask them with neo.question.ask (a choice with one option to confirm or several to choose, or a reply) linked to this todo.'
           : '',
       ]
         .filter(Boolean)
         .join('\n\n');
     },
-    ['ask', 'todo', 'dispatchId', 'observation', 'ref', 'live', 'turn', 'statusOnly'],
+    ['ask', 'todo', 'dispatchId', 'ref', 'live', 'turn', 'statusOnly'],
     'text'
   )
   .pipe(
@@ -141,12 +147,14 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
         kind: 'turn.report',
         subject: turn.notice ? { type: 'worker', id: fullRef(ref) } : { type: 'todo', id: todo.id },
         since: 0,
+        reportedAt: turn.at,
         facts: {
           text,
           latestAt: latestAt !== undefined && latestAt > turn.at ? latestAt : undefined,
           status: live?.status,
           question: !!live?.turnQuestion,
           todoState: turn.notice ? undefined : todo.state,
+          limitWait: !turn.notice && todo.blockedBy === 'waiting' && !!todo.wait?.driverLimit,
           focused: statusOnly,
         },
       });

@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -31,7 +32,7 @@ try {
   }
   const handler = createOperationMcpHandler(() => registry, () => ({ sessionId: sender, role: 'neo' }));
   const invoke = async (name: string, input: unknown) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     assert(!reply.isError, reply.content[0].text);
     const result = JSON.parse(reply.content[0].text);
     assert.equal(result.ok, true, JSON.stringify(result));
@@ -41,10 +42,10 @@ try {
   const pack = await invoke('neo.pack.read', { id: 'coding' });
   for (const term of ['one PR per todo', 'queue starts', 'Example:', 'addUrls']) assert(pack.instructions.includes(term));
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({ id: 'ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Parser and callers', request: 'Track two PRs separately', createdAt: 1 });
+  store.openMatter({ id: 'ask', sessionId: sender, projectId: null, originMessageId: null, title: 'Parser and callers', sourcePlan: null, request: 'Track two PRs separately', createdAt: 1 });
   const check = { pack: 'coding', kind: 'pr_merged', params: {} };
-  const first = await invoke('neo.todo.add', { after: [], askId: 'ask', title: 'Extract parser', check });
-  const second = await invoke('neo.todo.add', { askId: 'ask', title: 'Update callers', after: [first.todo.id], check });
+  const first = await invoke('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Extract parser', check });
+  const second = await invoke('neo.todo.add', { askId: 'ask', title: 'Update callers', plan: false, after: [first.todo.id], check });
   assert.deepEqual(store.getTodo(first.todo.id)!.check?.params, {});
   assert.deepEqual(store.getTodo(second.todo.id)!.check?.params, {});
   await invoke('neo.todo.edit', { todoId: first.todo.id, addUrls: ['https://github.com/example/project/pull/123'] });

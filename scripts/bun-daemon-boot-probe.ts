@@ -158,7 +158,7 @@ try {
   }
   const { sessionId } = await hub.request<{ sessionId: string }>('session.create', {
     workspacePath: join(run, 'workspace'),
-    config: { queryMode: 'manual' },
+    config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' },
   });
   const created = await hub.request<{ accepted: boolean; goal?: { id: string } }>(
     'operation.invoke',
@@ -168,7 +168,8 @@ try {
         ownerSessionId: sessionId,
         title: 'Boot probe goal',
         doneTest: 'Listed after create',
-        cadence: { kind: 'every', everyMs: 900000 },
+        planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+        sink: { id: 'neo.todo', settings: {} },
       },
     }
   );

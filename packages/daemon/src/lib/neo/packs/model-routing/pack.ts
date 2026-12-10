@@ -1,4 +1,5 @@
-import { type RateLimitHoldReason, THINKING_OPTIONS } from '@hyperneo/shared';
+import { parseThinking } from '@hyperneo/shared/thinking';
+import { type RateLimitHoldReason } from '@hyperneo/shared';
 import type { Provider } from '@hyperneo/shared/provider';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
@@ -133,8 +134,8 @@ function readCooldowns(db: Database): Cooldown[] {
 }
 
 const effortOf = (level: unknown) => {
-  const option = THINKING_OPTIONS.find((entry) => entry.value === level);
-  return option ? { effort: option.label.toLowerCase() } : {};
+  const effort = parseThinking(level);
+  return effort ? { effort } : {};
 };
 
 const waitsOnSomeone = ({ reason, manualRetry }: Cooldown) =>
@@ -202,7 +203,9 @@ type Access = { availability: Availability; owner: Provider | undefined; account
 async function readAccess(provider: Provider | undefined): Promise<Access> {
   if (!provider) return { availability: 'not configured', owner: provider };
   const status = await provider.getAuthStatus?.();
-  const account = `${status?.method ?? ''}:${status?.user?.email ?? status?.user?.name ?? ''}`;
+  const account =
+    status?.credentialVersion?.toString() ??
+    `${status?.method ?? ''}:${status?.user?.email ?? status?.user?.name ?? ''}`;
   if (status && !status.isAuthenticated)
     return { availability: 'not signed in', owner: provider, account };
   return {
@@ -400,7 +403,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       kinds: [
         {
           id: LINE_HELD,
-          decide: () => 'wake',
+          decide: () => 3,
           render: ({ facts }) => String(facts.text),
           sent,
         },

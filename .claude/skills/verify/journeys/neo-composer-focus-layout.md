@@ -37,7 +37,8 @@ VERIFY_MOCK_PORT=19347 VERIFY_KEEP_RUN=1 \
 ```
 
 This uses fake microphone media and a delayed, numbered ASR fixture. Eight cases
-cover streaming/batch, phone/desktop and Stop/Send cancellation. Cancel restores
+cover phone/desktop and Stop/Send cancellation with batch and streaming daemon settings.
+The web composer uploads only after stop in both configurations. Cancel restores
 the original draft without a saved recording or sent message. A second recording
 starts before the cancelled response arrives and must retain its own capture.
 Batch cancellation must close the provider upload before the UI returns to idle.
@@ -45,13 +46,6 @@ The next recording submits immediately without waiting for the old provider
 response and completes with its own unique text. Run the same command with
 `19346 --cancel-only` after composer-behavior.sh to verify only cancellation.
 The fixture status reader only reports synthetic utterance counters.
-
-To cover cancellation after a streaming connection fails, pass `19346 --fallback-only`
-to composer-behavior.sh instead. The ASR fixture disconnects after its first interim
-text. Four phone/desktop and Stop/Send cases then enter the real HTTP fallback
-inside `voice.stream.stop`. Cancellation must close that provider connection
-before another recording is accepted. The next recording must immediately
-complete with its own text, without an admission error or stale result.
 
 A final real-time case records for four minutes. The timer starts at zero and
 advances through three minutes while capture remains active; the recorder then

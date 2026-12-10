@@ -28,8 +28,8 @@ describe('Neo publication persistence paths', () => {
     const service = readFileSync(join(SRC, 'lib/neo/service.ts'), 'utf8');
     expect(
       service.match(
-        /append: \(input, speaker\) =>\s*this\.db\.gateway\.call\(neoPublicationWrites, 'append', input, speaker\)/g
-      )
+        /this\.db\.gateway\.call\(\s*neoPublicationWrites,\s*'append',\s*input,\s*speaker,\s*\{\s*cardQuestionId\s*,?\s*\}\s*,?\s*\)/g
+      ) ?? []
     ).toHaveLength(1);
   });
 });

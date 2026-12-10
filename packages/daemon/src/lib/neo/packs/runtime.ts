@@ -7,6 +7,8 @@ import { CodingTodoPrRepository } from './coding/todo-prs.ts';
 import { hostname } from 'node:os';
 import type { Database } from '../../../storage/sqlite-compat.ts';
 import { BUILD_METADATA } from '../../build-metadata.ts';
+import { getDataDir } from '../../data-dir.ts';
+import { readDesktopAppBuild } from '../../desktop/app-build.ts';
 import { remoteDaemons } from '../../remote-daemons/registry.ts';
 import { readNeoDaemonCommits } from '../daemon-commits.ts';
 import { createCodingBranchPrReader } from './coding/branch-reader.ts';
@@ -35,6 +37,7 @@ import { createCodingConnectorPrReader } from './coding/connector-pr-reader.ts';
 import { createCodingPrStateReader } from './coding/pr-state-reader.ts';
 import { createLifeAdminPack } from './life-admin/pack.ts';
 import { createDelegationPack } from './delegation/pack.ts';
+import { createVoicePack } from './voice/pack.ts';
 import { createComputerUsePack } from './computer-use/pack.ts';
 import { createModelRoutingPack } from './model-routing/pack.ts';
 import { getProviderRegistry } from '../../providers/registry.ts';
@@ -49,8 +52,15 @@ export function createNeoCodingReaders(db: () => Database) {
   const readDeploys = (urls: readonly string[], heads?: NeoWorkPrReader) =>
     readGithubDeploys(
       urls,
-      () =>
-        readNeoDaemonCommits({ name: hostname(), commit: BUILD_METADATA.commit }, remoteDaemons),
+      async () =>
+        readNeoDaemonCommits(
+          {
+            name: hostname(),
+            commit: BUILD_METADATA.commit,
+            desktopApp: (await readDesktopAppBuild(getDataDir()))?.commit,
+          },
+          remoteDaemons
+        ),
       undefined,
       readMerge,
       readAncestry,
@@ -110,13 +120,14 @@ export function createNeoService(...args: NeoServiceArgs) {
               place: { machine: '', name: '' },
               title: '',
               message: '',
+              ...(target.provider ? { provider: target.provider } : {}),
               ...(target.model ? { model: target.model } : {}),
               ...(target.effort ? { effort: target.effort } : {}),
             })) ?? null,
         models: () => getAvailableModels('global'),
       };
       const { coding, lifeAdmin, delegation } = createNeoBuiltinPacks(db.getDatabase(), {
-        readPrs: (urls) => configured.readPrs(urls),
+        readPrs: (...args) => configured.readPrs(...args),
         readRefStates: (refs) => configured.readRefStates(refs),
         todoPrs,
         lines,
@@ -171,7 +182,8 @@ export function createNeoService(...args: NeoServiceArgs) {
         coding,
         lifeAdmin,
         delegation,
-        createComputerUsePack(),
+        createVoicePack(),
+        createComputerUsePack(() => db.getGlobalSettings().desktopControlModels ?? []),
         createModelRoutingPack({
           database: () => db.getDatabase(),
           provider: (id) => getProviderRegistry().get(id),

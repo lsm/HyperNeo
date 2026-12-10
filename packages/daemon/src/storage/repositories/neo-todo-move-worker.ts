@@ -62,7 +62,7 @@ class NeoTodoMoves {
     const todo = store.getTodo(move.todoId);
     if (
       todo?.state === 'doing' &&
-      store.getAsk(todo.askId)?.status === 'open' &&
+      store.getMatter(todo.askId)?.status === 'open' &&
       neoWorkerKey(sessions.readRef(move.todoId)) === neoWorkerKey(move.fromRef)
     )
       return true;
@@ -78,7 +78,7 @@ class NeoTodoMoves {
     const todo = store.getTodo(todoId);
     if (!todo) return { reason: 'not_found: no such todo.' };
     if (neoWorkerKey(sessions.readRef(todoId)) !== neoWorkerKey(fromRef)) return { todo };
-    if (todo?.state !== 'doing' || store.getAsk(todo.askId)?.status !== 'open')
+    if (todo?.state !== 'doing' || store.getMatter(todo.askId)?.status !== 'open')
       return { reason: 'move_not_doing: only ongoing work can move.' };
     if (sessions.get(todoId)?.verb !== 'start')
       return { reason: 'move_not_started: only started work can move.' };

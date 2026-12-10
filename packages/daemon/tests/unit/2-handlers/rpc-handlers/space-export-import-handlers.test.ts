@@ -38,7 +38,7 @@ interface SeedAgentParams {
   description?: string;
   model?: string;
   provider?: string;
-  thinkingLevel?: 'off' | 'think8k' | 'think16k' | 'think24k' | 'think32k';
+  thinkingLevel?: 'off' | 'low' | 'medium' | 'high' | 'xhigh';
   customPrompt?: string | null;
   tools?: string[] | null;
   settingSources?: Array<'user' | 'project' | 'local'> | null;
@@ -2490,7 +2490,7 @@ describe('Space Export/Import RPC Handlers', () => {
         const existing = seedAgent({
           spaceId: SPACE_ID,
           name: 'Coder',
-          thinkingLevel: 'think8k',
+          thinkingLevel: 'low',
         });
 
         const bundle = makeBundle([{ name: 'Coder', thinkingLevel: 'think16k' }], []);
@@ -2502,14 +2502,14 @@ describe('Space Export/Import RPC Handlers', () => {
         });
 
         const agent = longHorizonAgentRepo.getById(existing.id)!;
-        expect(agent.thinkingLevel).toBe('think16k');
+        expect(agent.thinkingLevel).toBe('medium');
       });
 
       it('clears thinkingLevel when not present in exported agent', async () => {
         const existing = seedAgent({
           spaceId: SPACE_ID,
           name: 'Coder',
-          thinkingLevel: 'think16k',
+          thinkingLevel: 'medium',
         });
 
         const bundle = makeBundle([{ name: 'Coder', role: 'coder' }], []);
@@ -3384,7 +3384,7 @@ describe('full export→import round-trip', () => {
     expect((wfCreatedEvents[0].data as any).workflow.name).toBe('Code Pipeline');
   });
 
-  it('v4 bundle round-trips worker agent config fields through import', async () => {
+  it('v8 bundle round-trips worker agent config fields through import', async () => {
     const workerAgent: SpaceLongHorizonAgent = {
       id: 'src-agent-v4',
       spaceId: 'other-space',
@@ -3393,7 +3393,7 @@ describe('full export→import round-trip', () => {
       description: 'Described worker',
       model: 'kimi-for-coding',
       provider: 'openrouter',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
       instructions: 'You write careful code.',
       toolPermissions: { tools: ['bash', 'read_file'] },
       settingSources: ['project'],
@@ -3420,15 +3420,15 @@ describe('full export→import round-trip', () => {
     };
 
     const bundle = exportBundle([workerAgent], [workflow], 'V4 Export');
-    expect(bundle.version).toBe(7);
+    expect(bundle.version).toBe(8);
     expect(bundle.agents[0]).toMatchObject({
-      version: 7,
+      version: 8,
       type: 'agent',
       name: 'V4 Worker',
       handle: 'legacy-handle',
       model: 'kimi-for-coding',
       provider: 'openrouter',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
       systemPrompt: 'You write careful code.',
       tools: ['bash', 'read_file'],
       modelPool: [{ model: 'kimi-for-coding', maxConcurrent: 2, weight: 1 }],
@@ -3449,7 +3449,7 @@ describe('full export→import round-trip', () => {
       description: 'Described worker',
       model: 'kimi-for-coding',
       provider: 'openrouter',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
       instructions: 'You write careful code.',
       toolPermissions: { tools: ['bash', 'read_file'] },
       settingSources: ['project'],

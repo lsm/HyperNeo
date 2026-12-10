@@ -628,7 +628,9 @@ describe('ProvidersSettings', () => {
 
   it('saves the selected harness through the OXAP operation', async () => {
     const provider = createMockProvider('1', 'anthropic-codex', { displayName: 'Codex' });
-    mockListProviders.mockResolvedValue({ providers: [provider] });
+    mockListProviders.mockResolvedValue({
+      providers: [{ ...provider, detectedHarnessExecutable: '/detected/codex' }],
+    });
     mockRequest.mockImplementation(async (method: string) =>
       method === 'operation.invoke'
         ? { accepted: true }
@@ -650,9 +652,10 @@ describe('ProvidersSettings', () => {
       target: { value: 'oxap-codex' },
     });
     expect(screen.getByText('OXAP is not installed')).toBeTruthy();
-    expect(screen.getByPlaceholderText('Absolute path to OXAP Codex executable')).toBeTruthy();
-    expect(screen.getByText('An absolute path is required.')).toBeTruthy();
-    fireEvent.input(screen.getByLabelText('Client executable'), {
+    const field = screen.getByLabelText('Codex CLI path') as HTMLInputElement;
+    expect(field.placeholder).toBe('Absolute path to codex');
+    expect(field.value).toBe('/detected/codex');
+    fireEvent.input(field, {
       target: { value: '/synthetic/codex' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save client' }));
@@ -675,6 +678,20 @@ describe('ProvidersSettings', () => {
     expect(screen.getByText('a'.repeat(64))).toBeTruthy();
   });
 
+  it('asks for the Copilot CLI path when Copilot runs on OXAP', async () => {
+    const provider = createMockProvider('1', 'anthropic-copilot', { displayName: 'Copilot' });
+    mockListProviders.mockResolvedValue({ providers: [provider] });
+    mockRequest.mockResolvedValue({ accepted: true });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByText('Copilot'));
+    fireEvent.change(screen.getByLabelText('Client', { exact: true }), {
+      target: { value: 'oxap-copilot' },
+    });
+    const field = screen.getByLabelText('Copilot CLI path') as HTMLInputElement;
+    expect(field.placeholder).toBe('Absolute path to copilot');
+    expect(screen.getByText('which copilot')).toBeTruthy();
+  });
+
   it('edits a saved executable while Claude Code is the default and no key is set', async () => {
     const provider = createMockProvider('1', 'deepseek', {
       displayName: 'DeepSeek',
@@ -687,7 +704,7 @@ describe('ProvidersSettings', () => {
     expect((screen.getByLabelText('Client', { exact: true }) as HTMLSelectElement).value).toBe(
       'sdk'
     );
-    const executable = screen.getByLabelText('Client executable') as HTMLInputElement;
+    const executable = screen.getByLabelText('DeepSeek harness path') as HTMLInputElement;
     expect(executable.value).toBe('/synthetic/dsh');
     fireEvent.input(executable, { target: { value: '/synthetic/dsh-updated' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save client' }));
@@ -1108,6 +1125,29 @@ describe('ProvidersSettings', () => {
     await waitFor(() => {
       expect(mockLoginProvider).toHaveBeenCalledWith('anthropic-copilot');
     });
+  });
+
+  it('shows the signed-in Claude account on the Anthropic provider row', async () => {
+    mockListProviders.mockResolvedValue({
+      providers: [createMockProvider('1', 'anthropic', { authType: 'oauth', available: true })],
+    });
+    mockListProviderAuthStatus.mockResolvedValue({
+      providers: [
+        {
+          id: 'anthropic',
+          displayName: 'Anthropic',
+          isAuthenticated: true,
+          method: 'oauth',
+          credentialSource: 'hyperneo',
+          user: { email: 'replacement@example.test' },
+        },
+      ],
+    });
+
+    render(<ProvidersSettings />);
+
+    expect(await screen.findByText('Signed in as replacement@example.test')).toBeTruthy();
+    expect(screen.getByText('Credential source: HyperNeo')).toBeTruthy();
   });
 
   it('shows OAuth logout button for authenticated OAuth provider', async () => {

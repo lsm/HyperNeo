@@ -1,9 +1,18 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree';
-import { cleanupOwnedWorktree } from '../../../../src/lib/drivers/work-placement';
+import { cleanupOwnedWorktree, WORKTREE_UNSAVED } from '../../../../src/lib/drivers/work-placement';
 
 const runs: string[] = [];
 afterEach(() => {
@@ -30,10 +39,9 @@ async function expectKept(owned: ReturnType<typeof ownedClone>) {
 }
 
 describe('owned clone removal', () => {
-  test('removes a clean, published clone with the marker', async () => {
+  test('keeps a clean, published legacy clone with the marker', async () => {
     const owned = ownedClone();
-    expect(await owned.cleanup()).toEqual({ directory: owned.folder, removed: true });
-    expect(existsSync(owned.folder)).toBe(false);
+    await expectKept(owned);
   });
 
   test('keeps a clone with an untracked file', async () => {
@@ -102,20 +110,31 @@ describe('owned clone removal', () => {
   test('keeps a clone that gains an untracked file while the fetch is in flight', async () => {
     const owned = ownedClone();
     const late = join(owned.folder, 'late.txt');
-    owned.git('remote', 'set-url', 'origin', `ssh://gate${owned.origin}`);
-    const prior = { command: process.env.GIT_SSH_COMMAND, variant: process.env.GIT_SSH_VARIANT };
-    process.env.GIT_SSH_COMMAND = `sleep 1; touch '${late}'; sh -c "$2" #`;
-    process.env.GIT_SSH_VARIANT = 'simple';
+    owned.git('--git-dir', owned.origin, 'update-server-info');
+    const server = createServer((request, response) => {
+      if (request.url?.split('?')[0] !== '/info/refs') {
+        response.writeHead(404).end();
+        return;
+      }
+      writeFileSync(late, 'local work');
+      response.end(readFileSync(join(owned.origin, 'info', 'refs')));
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     try {
-      await expectKept(owned);
-      expect(existsSync(late)).toBe(true);
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('Git fixture has no TCP port');
+      owned.git('remote', 'set-url', 'origin', `http://127.0.0.1:${address.port}`);
+      expect(await owned.cleanup()).toEqual({
+        directory: owned.folder,
+        removed: false,
+        reason: WORKTREE_UNSAVED[0],
+      });
+      expect(readFileSync(late, 'utf8')).toBe('local work');
     } finally {
-      for (const [key, value] of [
-        ['GIT_SSH_COMMAND', prior.command],
-        ['GIT_SSH_VARIANT', prior.variant],
-      ] as const)
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
+      server.closeAllConnections();
+      await new Promise<void>((done, reject) =>
+        server.close((error) => (error ? reject(error) : done()))
+      );
     }
   });
 

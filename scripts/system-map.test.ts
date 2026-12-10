@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { describeSourceStages } from './pipeline-source-map.ts';
 import {
   buildSystemMap,
   countPipelineRoutes,
@@ -285,27 +286,87 @@ test('where finds every space agent RPC handler by its registered name', () => {
   }
 });
 
-test('routes prints an exported pipeline and rejects a missing runner', () => {
-  const route = Bun.spawnSync([
-    'bun',
-    'scripts/system-map.ts',
-    'routes',
-    'packages/web/src/neo/neo-file-question.ts',
-    'neoFileQuestionText',
+test('routes shows pure decision calls and their test files', () => {
+  mapFixture(({ write, cli }) => {
+    const superpipe = Bun.resolveSync('superpipe', join(import.meta.dir, '../packages/daemon'));
+    write(
+      'node_modules/superpipe/index.ts',
+      `export { default } from ${JSON.stringify(superpipe)};`
+    );
+    const runner = 'packages/demo/src/runner.ts';
+    write(
+      runner,
+      `
+      import superpipe from 'superpipe';
+      import { decide } from './decision.ts';
+      const readClock = () => Date.now();
+      const plan = (time: number) => decide(time);
+      export const run = superpipe({})('demo.route')
+        .pipe((value: string) => value.trim(), 'input', 'normalized')
+        .pipe(readClock, 'normalized', 'time')
+        .pipe(plan, 'time', 'result')
+        .end('result');
+      `
+    );
+    write('packages/demo/src/decision.ts', 'export const decide = (time: number) => time > 0;');
+    write(
+      'packages/demo/src/decision.test.ts',
+      "import { decide as actual } from './decision.ts'; actual(1);"
+    );
+
+    const route = cli('routes', runner, 'run');
+    expect(route.exitCode).toBe(0);
+    const output = route.stdout.toString();
+    expect(output).toContain('demo.route');
+    expect(output).toContain('[pure]  inputs: "input"  outputs: "normalized"');
+    expect(output).toContain('readClock [effect]');
+    expect(output).toMatch(
+      /plan \[pure\][^\n]*\n {4}decide  packages\/demo\/src\/decision\.ts  tests: packages\/demo\/src\/decision\.test\.ts/
+    );
+
+    const missing = cli('routes', runner, 'missing');
+    expect(missing.exitCode).toBe(1);
+    expect(missing.stderr.toString()).toContain('not describable: export missing');
+  });
+});
+
+test('stage labels follow aliased functions and reject names that hide effects', () => {
+  const runner = 'packages/demo/src/runner.ts';
+  const helper = 'packages/demo/src/helpers.ts';
+  const testPath = 'packages/demo/src/runner.test.ts';
+  const sources = new Map([
+    [
+      runner,
+      `
+      import superpipe from 'superpipe';
+      import { decide as decideInput, planWithClock } from './helpers.ts';
+      export const run = superpipe({})('demo.route')
+        .pipe((input: number) => decideInput(input))
+        .pipe(planWithClock)
+        .end();
+    `,
+    ],
+    [
+      helper,
+      `
+      export function decide(input: number) { return input > 0; }
+      export function planWithClock() { return Date.now(); }
+    `,
+    ],
+    [
+      testPath,
+      `
+      import { decide as observed } from './helpers.ts';
+      function decide() { return false; }
+      decide(); observed(1); observed(0);
+    `,
+    ],
+    ['packages/demo/src/other.test.ts', 'function decide() { return false; } decide();'],
   ]);
-  expect(route.exitCode).toBe(0);
-  expect(route.stdout.toString()).toContain('neo-file-question-text');
-  expect(route.stdout.toString()).toContain('path');
-  expect(route.stdout.toString()).toContain('reference');
-  const missing = Bun.spawnSync([
-    'bun',
-    'scripts/system-map.ts',
-    'routes',
-    'packages/web/src/neo/neo-file-question.ts',
-    'missing',
+  expect(describeSourceStages(sources, runner, 'run')).toEqual([
+    { kind: 'pure', functions: [{ name: 'decide', file: helper, tests: [testPath] }] },
+    { kind: 'effect', functions: [] },
   ]);
-  expect(missing.exitCode).not.toBe(0);
-  expect(missing.stderr.toString()).toContain('not describable:');
 });
 
 test('operation route delimiters ignore object prototype method names', () => {

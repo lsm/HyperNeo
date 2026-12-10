@@ -6,10 +6,11 @@ const source = (path: string) =>
   readFileSync(new URL(`../../../../src/lib/${path}`, import.meta.url), 'utf8');
 const ref = { adapter: 'hyperneo' as const, id: 'synthetic-worker', daemon: 'synthetic-owner' };
 const draft = {
+  plan: false,
   after: [],
   title: 'Synthetic work',
   check: { pack: 'core', kind: 'evidence', params: {} },
-  instruction: null,
+  instruction: 'Do the work.',
   named: null,
   target: { verb: 'send' as const, ref },
   start: false,

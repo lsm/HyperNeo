@@ -34,13 +34,19 @@ preparation refusal. Run it serially with the worker and discovery tests using t
 daemon Vitest runner. No real Copilot, account session, credentials, provider or
 unattended GUI is used. This is protocol/operation proof with synthetic data.
 
-The accepted runtime is exactly CLI 1.0.105, matching installed SDK 1.0.28 package
-metadata; the fixture impersonates that version. A real pair has not been run in
-this slice. Other versions fail before creating a session. Models require an exact
+The bundled runtime is CLI 1.0.112, matching SDK 1.0.34 package metadata. The
+default fixture reads and impersonates that version. The `protocol-four` mode
+refuses an unsupported version before startup and returns a version diagnostic
+when the probe fails or exceeds its share of the startup budget. It then starts
+a CLI 1.0.114 peer, resumes its completed session with the original effort
+for a follow-up, and stops it. A plain reply command completes only after the
+permission callback approves it once. A chained command remains pending.
+Use the attended Copilot CLI questions journey
+to check a real installed runtime. Models require an exact
 runtime catalog ID; no default/effort is inferred. Preparation packs, strict steering, history and owned find overlay remain unwired.
 Terminal resume and send/queue are covered by copilot-owned-input-delivery.md.
-All tools are unavailable and permission callbacks reject: this slice grants no
-coding-tool access. Ownership JSON lives beside the daemon DB, never in Copilot's
+The runtime exposes the shell and ask-user tools. Shell permissions stay pending
+except for the scoped worker reply command. Ownership JSON lives beside the daemon DB, never in Copilot's
 own stores; it preserves IDs and read snapshots, not permission grants. A restart
 cannot recover unfinished work; an explicit follow-up may resume a recorded terminal session. No claim covers real app visibility, arbitrary child
 process containment or a failed OS-level shutdown.
@@ -86,11 +92,10 @@ the same 10-second bound used by worker RPCs. A shorter configured timeout still
 bounds ACK-only refusal. All three cases also run in the default journey. The unsupported-send check now
 uses explicit steer, which remains unadvertised and never falls back to queue.
 
-Run `copilot-lifecycle.ts <port> "$RUN" compact` to prove Neo's maintenance
-sweep retains an idle owned Copilot worker for reuse. The helper seeds a
-finished todo bound to the session created by public `work.start`, triggers
-the real driver refresh job, waits for the recorded compaction timestamp, and
-reads the original reply through `work.status`. The fixture observes one
-`session.history.compact` and one original send for that session. Focused
+Run `copilot-lifecycle.ts <port> "$RUN" compact` to prove Neo compacts an
+idle owned Copilot worker before reusing it. The helper seeds a finished todo
+bound to the session created by public `work.start` and the next todo of the same
+ask, then triggers the real driver refresh job. The fixture must observe the
+original send, one `session.history.compact`, then the next todo's send. Focused
 adapter tests cover busy refusal and explicit SDK failure. This uses a
 synthetic protocol peer.

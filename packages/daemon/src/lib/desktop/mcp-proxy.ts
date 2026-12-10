@@ -55,7 +55,7 @@ const explanations: Record<string, string> = {
     'The owner declined access to this app on the Mac. It will not be asked again for 10 minutes.',
   waiting_for_owner: 'The owner has not answered the desktop access request yet.',
   owner_declined: 'The owner declined desktop access to this app.',
-  desktop_busy: 'The desktop host is busy. Try again when the current call finishes.',
+  desktop_busy: 'Another task is using the desktop. Wait for it to finish, then call again.',
   desktop_timeout: 'The desktop request expired before input was sent. Try again.',
   app_not_grantable: 'HyperNeo cannot be given control of its own app.',
   driver_unavailable: 'The desktop driver is not available.',

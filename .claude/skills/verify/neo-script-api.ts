@@ -2,9 +2,10 @@ import { createServer } from 'node:http';
 
 const MARKER = 'verify-cross-repo';
 const ASK = {
-  name: 'neo.ask.propose',
+  name: 'neo.matter.propose',
   input: {
     title: 'Attach open PRs',
+    sourcePlan: null,
     request: 'Attach the open PRs to their sessions',
   },
 };
@@ -36,8 +37,8 @@ createServer(async (req, res) => {
   const last = JSON.stringify(content ?? '');
   const goalId = /verify-goal-ask:([a-zA-Z0-9-]+)/.exec(last)?.[1];
   const ask = goalId ? {
-    name: 'neo.ask.propose',
-    input: { title: 'Publish guide', request: 'Publish the adapter guide because the goal calls for it', goalId },
+    name: 'neo.matter.propose',
+    input: { title: 'Publish guide', sourcePlan: null, request: 'Publish the adapter guide because the goal calls for it', goalId },
   } : ASK;
   const block =
     invoke && (goalId || last.includes(MARKER)) && !toolResult

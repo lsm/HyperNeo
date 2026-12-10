@@ -137,7 +137,7 @@ describe('Copilot worker construction', () => {
     }
   });
 
-  test('a denied child-agent permission remains visible as needs_you', async () => {
+  test('a child-agent permission request remains visible as needs_you', async () => {
     const worker = await openCopilotWorker(config());
     try {
       await worker.submit('permission-agent');
@@ -264,7 +264,7 @@ describe('Copilot worker construction', () => {
     expect(calls.find((c) => c.method === 'session.create').params).toMatchObject({
       sessionId: cfg.sessionId,
       model: cfg.model,
-      availableTools: [],
+      availableTools: ['bash', 'ask_user'],
     });
     expect(calls[0].secretPresent).toBe(false);
   });
@@ -319,7 +319,7 @@ describe('Copilot worker construction', () => {
     expect(calls).not.toContain('session.create');
     expect(calls).toContain('runtime.shutdown');
   });
-  test('denies permissions without letting later idle hide the blocked state', async () => {
+  test('leaves permission pending through ordinary idle', async () => {
     const cfg = config();
     const worker = await openCopilotWorker(cfg);
     try {
@@ -329,29 +329,68 @@ describe('Copilot worker construction', () => {
         (v) => (v as { status: string }).status === 'needs_you'
       );
       const calls = readFileSync(join(cfg.cwd, 'calls.jsonl'), 'utf8');
-      expect(calls).toContain('"kind":"reject"');
+      expect(calls).not.toContain('"kind":"reject"');
+    } finally {
+      await worker.close();
+    }
+  });
+
+  const runtimes = [
+    ['fixture-1', ''],
+    ['1.0.114', '--protocol-four'],
+  ];
+  test.each(runtimes)('approves a plain reply on %s', async (version, flag) => {
+    const cfg = config(version, flag);
+    const worker = await openCopilotWorker(cfg);
+    try {
+      const receipt = await worker.submit('permission-send');
+      const state = (await eventually(
+        () => worker.snapshot(),
+        (v) => (v as { status: string }).status === 'done'
+      )) as Awaited<ReturnType<typeof worker.snapshot>>;
+      expect(state.inputs[receipt.inputId].replyReport).toBe('SENT');
+      const calls = readFileSync(join(cfg.cwd, 'calls.jsonl'), 'utf8');
+      expect(calls).toContain('"kind":"approve-once"');
+      expect(calls).not.toContain('"kind":"reject"');
+    } finally {
+      await worker.close();
+    }
+  });
+
+  test.each(runtimes)('leaves a chained command pending on %s', async (version, flag) => {
+    const cfg = config(version, flag);
+    const worker = await openCopilotWorker(cfg);
+    try {
+      await worker.submit('permission-shell');
+      await eventually(
+        () => worker.snapshot(),
+        (v) => (v as { status: string }).status === 'needs_you'
+      );
+      const calls = readFileSync(join(cfg.cwd, 'calls.jsonl'), 'utf8');
+      expect(calls).not.toContain('"kind":"reject"');
+      expect(calls).not.toContain('"kind":"approve-once"');
     } finally {
       await worker.close();
     }
   });
 
   for (const prompt of ['queued', 'hold'])
-    test(`refuses ${prompt} follow-up while permission-blocked without sending it`, async () => {
+    test(`accepts ${prompt} follow-up while a permission request is pending`, async () => {
       const cfg = config();
       const worker = await openCopilotWorker(cfg);
       try {
         const receipt = await worker.submit('permission');
         expect((await worker.snapshot()).status).toBe('needs_you');
-        await expect(worker.submit(prompt)).rejects.toThrow('permission');
+        const followUp = await worker.submit(prompt);
         const state = await worker.snapshot();
         expect(state.status).toBe('needs_you');
-        expect(Object.keys(state.inputs)).toEqual([receipt.inputId]);
+        expect(Object.keys(state.inputs)).toEqual([receipt.inputId, followUp.inputId]);
         expect(state.inputs[receipt.inputId].replyAvailability).toBe('incomplete');
         const calls = readFileSync(join(cfg.cwd, 'calls.jsonl'), 'utf8')
           .trim()
           .split('\n')
           .map((line) => JSON.parse(line));
-        expect(calls.filter((call) => call.method === 'session.send')).toHaveLength(1);
+        expect(calls.filter((call) => call.method === 'session.send')).toHaveLength(2);
       } finally {
         await worker.close();
       }

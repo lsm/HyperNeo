@@ -72,7 +72,7 @@ describe('voice recording retries through registered RPC handlers', () => {
 
   afterEach(async () => {
     vi.unstubAllGlobals();
-    db.close();
+    await db.close();
     await rm(directory, { recursive: true, force: true });
   });
 
@@ -103,7 +103,7 @@ describe('voice recording retries through registered RPC handlers', () => {
 
   it('survives database close and reopen without another ASR request', async () => {
     const first = await handler(input, context());
-    db.close();
+    await db.close();
     db = new Database(join(directory, 'daemon.db'));
     await db.initialize();
     handler = register();
@@ -122,15 +122,43 @@ describe('voice recording retries through registered RPC handlers', () => {
     expect(requests).toBe(1);
   });
 
-  it('retains a failed submission so a timeout retry cannot call ASR twice', async () => {
+  it('sends the recording again when Retry follows a refused connection', async () => {
+    let down = true;
     vi.stubGlobal('fetch', async () => {
       requests++;
-      throw new Error('synthetic response lost after acceptance');
+      if (down) throw new Error('ECONNREFUSED: Unable to connect');
+      return Response.json({ text: 'transcript after the service returned' });
     });
-    await expect(handler(input, context())).rejects.toThrow('synthetic response lost');
-    await expect(handler(input, context('reconnected-phone'))).rejects.toThrow(
-      'synthetic response lost'
-    );
+    await expect(handler(input, context())).rejects.toThrow('ECONNREFUSED');
+    await expect(handler(input, context())).rejects.toThrow('ECONNREFUSED');
+    down = false;
+    expect(await handler(input, context('retry'))).toEqual({
+      text: 'transcript after the service returned',
+    });
+    expect(await handler(input, context('replay'))).toEqual({
+      text: 'transcript after the service returned',
+    });
+    expect(requests).toBe(3);
+  });
+
+  it('sends a recording again whose failure was saved by an older daemon', async () => {
+    const hash = createHash('sha256')
+      .update(Buffer.from(input.audioBase64, 'base64'))
+      .digest('hex');
+    db.getDatabase()
+      .prepare(
+        'INSERT INTO voice_recordings (owner, recording_id, audio_sha256, created_at, dispatched_at, outcome_json, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      )
+      .run(
+        'synthetic-phone',
+        id,
+        hash,
+        Date.now(),
+        Date.now(),
+        JSON.stringify({ action: 'failed', error: 'ECONNREFUSED: Unable to connect' }),
+        Date.now()
+      );
+    expect(await handler(input, context('retry'))).toEqual({ text: 'synthetic result 1' });
     expect(requests).toBe(1);
   });
 

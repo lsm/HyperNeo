@@ -19,8 +19,8 @@ vi.mock('../../../lib/api-helpers.ts', () => ({
 import { NeoModelSettings } from '../NeoModelSettings.tsx';
 import { connectionState, globalSettings } from '../../../lib/state.ts';
 
-const primary = { model: 'opus', provider: 'anthropic', thinkingLevel: 'think24k' as const };
-const glm = { model: 'glm-5', provider: 'glm', thinkingLevel: 'think8k' };
+const primary = { model: 'opus', provider: 'anthropic', thinkingLevel: 'high' as const };
+const glm = { model: 'glm-5', provider: 'glm', thinkingLevel: 'low' };
 const copilot = { model: 'gpt-5', provider: 'anthropic-copilot', thinkingLevel: 'off' };
 const models = [primary, glm, copilot, { model: 'router/test', provider: 'openrouter' }].map(
   (m) => ({
@@ -30,8 +30,7 @@ const models = [primary, glm, copilot, { model: 'router/test', provider: 'openro
     description: '',
     available: true,
     contextWindow: 1_000_000,
-    thinkingLevels:
-      m.provider === 'anthropic-copilot' ? ['off', 'think32k'] : ['off', 'think8k', 'think24k'],
+    thinkingLevels: m.provider === 'anthropic-copilot' ? ['off', 'xhigh'] : ['off', 'low', 'high'],
   })
 );
 
@@ -67,7 +66,7 @@ async function editor() {
 
 test('edits each effort, reorders provider fallbacks and saves through the human operation', async () => {
   const ui = await editor();
-  expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('think24k');
+  expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('high');
   fireEvent.change(ui.getByLabelText('Neo model 2 thinking'), { target: { value: 'off' } });
   await waitFor(() =>
     expect(ui.getByLabelText('Neo model 1 thinking').hasAttribute('disabled')).toBe(false)
@@ -154,9 +153,9 @@ test('rolls back a refused save and reports the error', async () => {
       ? { models }
       : { ok: false, reason: 'invalid_model: provider unavailable' }
   );
-  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'think8k' } });
+  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'low' } });
   expect((await ui.findByRole('alert')).textContent).toContain('provider unavailable');
-  expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('think24k');
+  expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('high');
 });
 
 test('preserves an inherited fallback chain when only primary thinking is edited', async () => {
@@ -165,11 +164,11 @@ test('preserves an inherited fallback chain when only primary thinking is edited
   } as GlobalSettings;
   const ui = await editor();
   expect(ui.queryByLabelText('Neo model 2 thinking')).toBeNull();
-  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'think8k' } });
+  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'low' } });
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.preferences.set',
-      input: { ...primary, thinkingLevel: 'think8k' },
+      input: { ...primary, thinkingLevel: 'low' },
     })
   );
 });
@@ -191,15 +190,7 @@ test('lists only runnable providers and offers each model its thinking levels', 
     [...ui.getByLabelText(`Neo model ${index} thinking`).querySelectorAll('option')].map(
       (option) => option.value
     );
-  expect(values(1)).toEqual([
-    'off',
-    'think8k',
-    'think16k',
-    'think24k',
-    'think32k',
-    'think48k',
-    'think64k',
-  ]);
+  expect(values(1)).toEqual(['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
   expect(values(3)).toEqual(['off']);
 });
 
@@ -214,7 +205,7 @@ test('the first model added to an empty list becomes the primary', async () => {
   await waitFor(() =>
     expect(ui.getByLabelText('Neo model 1 thinking').hasAttribute('disabled')).toBe(false)
   );
-  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'think24k' } });
+  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'high' } });
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.preferences.set',
@@ -255,6 +246,28 @@ test('90 resets an explicit override to the unchanged provider default', async (
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.preferences.set',
       input: primary,
+    })
+  );
+});
+
+test('a fallback displays the Neo default until it has its own percentage', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: { preferences: { ...primary, autoCompactPercent: 35, fallbacks: [glm] } },
+  } as GlobalSettings;
+  const ui = await editor();
+  const fallback = ui.getByLabelText('Neo model 2 auto-compact percentage') as HTMLInputElement;
+  expect(fallback.value).toBe('35');
+  expect(fallback.title).toBe('35% ≈ 350K of 1M tokens');
+  fireEvent.input(fallback, { target: { value: '90' } });
+  fireEvent.focusOut(fallback);
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.preferences.set',
+      input: {
+        ...primary,
+        autoCompactPercent: 35,
+        fallbacks: [{ ...glm, autoCompactPercent: 90 }],
+      },
     })
   );
 });
@@ -340,8 +353,8 @@ test('offers only what each model supports and keeps an unsupported saved level'
     neo: {
       preferences: {
         ...primary,
-        thinkingLevel: 'think32k',
-        fallbacks: [{ ...glm, thinkingLevel: 'think24k' }],
+        thinkingLevel: 'xhigh',
+        fallbacks: [{ ...glm, thinkingLevel: 'high' }],
       },
     },
   } as GlobalSettings;
@@ -362,10 +375,10 @@ test('offers only what each model supports and keeps an unsupported saved level'
       (option) => option.value
     );
 
-  await waitFor(() => expect(values(1)).toEqual(['off', 'think8k', 'think24k', 'think32k']));
-  expect(values(2)).toEqual(['off', 'think24k']);
-  expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('think32k');
-  expect((ui.getByLabelText('Neo model 2 thinking') as HTMLSelectElement).value).toBe('think24k');
+  await waitFor(() => expect(values(1)).toEqual(['off', 'low', 'high', 'xhigh']));
+  expect(values(2)).toEqual(['off', 'high']);
+  expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('xhigh');
+  expect((ui.getByLabelText('Neo model 2 thinking') as HTMLSelectElement).value).toBe('high');
   expect(ui.getAllByText(/not supported by this model/).length).toBe(2);
   expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
 
@@ -378,8 +391,8 @@ test('offers only what each model supports and keeps an unsupported saved level'
       'operation.invoke',
       expect.objectContaining({
         input: expect.objectContaining({
-          thinkingLevel: 'think32k',
-          fallbacks: [expect.objectContaining({ thinkingLevel: 'think24k' })],
+          thinkingLevel: 'xhigh',
+          fallbacks: [expect.objectContaining({ thinkingLevel: 'high' })],
         }),
       })
     )
@@ -415,11 +428,11 @@ test('automatically saves primary thinking without a disclosure and preserves in
   );
   expect(ui.queryByRole('button', { name: 'Save Neo models' })).toBeNull();
   expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
-  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'think8k' } });
+  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'low' } });
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.preferences.set',
-      input: { ...primary, thinkingLevel: 'think8k' },
+      input: { ...primary, thinkingLevel: 'low' },
     })
   );
 });
@@ -481,11 +494,11 @@ test('chooses the first model and changes primary and thinking without a disclos
   await waitFor(() =>
     expect(ui.getByLabelText('Neo model 1 thinking').hasAttribute('disabled')).toBe(false)
   );
-  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'think8k' } });
+  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'low' } });
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.preferences.set',
-      input: { model: 'router/test', provider: 'openrouter', thinkingLevel: 'think8k' },
+      input: { model: 'router/test', provider: 'openrouter', thinkingLevel: 'low' },
     })
   );
   expect(ui.queryByText('Advanced')).toBeNull();
@@ -501,14 +514,14 @@ test('disables controls during an outstanding save and rolls back a rejected cha
         })
       : Promise.resolve({ models })
   );
-  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'think8k' } });
+  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'low' } });
   expect(ui.getByRole('button', { name: 'Change Neo primary' }).hasAttribute('disabled')).toBe(
     true
   );
   expect(ui.getByLabelText('Neo model 2 thinking').hasAttribute('disabled')).toBe(true);
   finish({ ok: false, reason: 'unavailable' });
   expect((await ui.findByRole('alert')).textContent).toContain('unavailable');
-  expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('think24k');
+  expect((ui.getByLabelText('Neo model 1 thinking') as HTMLSelectElement).value).toBe('high');
   expect(ui.getByRole('button', { name: 'Change Neo primary' }).hasAttribute('disabled')).toBe(
     false
   );
@@ -589,7 +602,7 @@ test('keeps a pending confirmation when the connection drops and saves after rec
   );
 });
 
-test('changing primary via picker does not transfer the previous model compaction override', async () => {
+test('changing primary via picker keeps the configured Neo compaction default', async () => {
   (globalSettings as { value: GlobalSettings | null }).value = {
     neo: { preferences: { ...primary, autoCompactPercent: 70, fallbacks: [glm, copilot] } },
   } as GlobalSettings;
@@ -604,12 +617,13 @@ test('changing primary via picker does not transfer the previous model compactio
         ...primary,
         model: 'router/test',
         provider: 'openrouter',
+        autoCompactPercent: 70,
         fallbacks: [glm, copilot],
       },
     })
   );
   expect((ui.getByLabelText('Neo model 1 auto-compact percentage') as HTMLInputElement).value).toBe(
-    '90'
+    '70'
   );
 });
 
@@ -714,7 +728,7 @@ test('a failed save retains a newer pushed preference instead of restoring stale
         })
       : Promise.resolve({ models })
   );
-  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'think8k' } });
+  fireEvent.change(ui.getByLabelText('Neo model 1 thinking'), { target: { value: 'low' } });
   act(() => {
     (globalSettings as { value: GlobalSettings | null }).value = {
       neo: {
@@ -773,7 +787,7 @@ test('chooses a separate provider/model through the targeted front operation', a
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.front.model.set',
-      input: { ...glm, thinkingLevel: 'think24k' },
+      input: { ...glm, thinkingLevel: 'high' },
     })
   );
   expect(globalSettings.value?.neo?.preferences?.model).toBe('opus');
@@ -827,7 +841,7 @@ test('the Front compact percentage saves through the targeted front operation', 
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.front.model.set',
-      input: { ...primary, thinkingLevel: 'think24k', autoCompactPercent: 65 },
+      input: { ...primary, thinkingLevel: 'high', autoCompactPercent: 65 },
     })
   );
 });
@@ -898,7 +912,7 @@ test.each(['percent', 'thinking'])(
       fireEvent.focusOut(input);
     } else {
       fireEvent.change(front.getByLabelText('fast reply model thinking'), {
-        target: { value: 'think8k' },
+        target: { value: 'low' },
       });
     }
     await waitFor(() =>
@@ -906,7 +920,7 @@ test.each(['percent', 'thinking'])(
         name: 'neo.front.model.set',
         input: {
           ...primary,
-          ...(control === 'percent' ? { autoCompactPercent: 65 } : { thinkingLevel: 'think8k' }),
+          ...(control === 'percent' ? { autoCompactPercent: 65 } : { thinkingLevel: 'low' }),
         },
       })
     );

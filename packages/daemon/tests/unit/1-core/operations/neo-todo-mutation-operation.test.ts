@@ -14,6 +14,9 @@ import { createTodoCheckPacks } from '../../helpers/todo-check-packs.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import type { NeoRequestReply } from '../../../../src/lib/neo/request-todo.ts';
 import { vi } from 'vitest';
+import type { AdapterIdentity } from '../../../../src/lib/drivers/types.ts';
+import { neoRemainingKey } from '../../../../src/lib/neo/todo-remaining.ts';
+import { neoPlanCheckWrites } from '../../../../src/storage/repositories/neo-plan-check-worker.ts';
 
 type Receipt = { ok: false; reason: string } | { ok: true; todo: NeoTodo; records?: string[] };
 describe('Writer-backed todo operation activation', () => {
@@ -27,8 +30,11 @@ describe('Writer-backed todo operation activation', () => {
   let beforeWrite: (() => void) | null;
   let checkDone: boolean;
   let workerRemotes: string[] | undefined;
+  let identity: AdapterIdentity | undefined;
   let advance: () => Promise<unknown>;
+  let askedDoers: string[];
   let call: (name: string, input: object, role?: 'neo' | 'direct_task_worker') => Promise<Receipt>;
+  let registry: ReturnType<typeof createOperationRegistry>;
   beforeEach(() => {
     db = new Database(':memory:');
     runMigrations(db, () => {});
@@ -41,7 +47,9 @@ describe('Writer-backed todo operation activation', () => {
     duringStop = null;
     beforeWrite = null;
     checkDone = true;
+    askedDoers = [];
     workerRemotes = undefined;
+    identity = undefined;
     gateway.onChanges = () => {
       order.push('commit');
     };
@@ -50,7 +58,7 @@ describe('Writer-backed todo operation activation', () => {
       done: checkDone,
       evidence: null,
     });
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -105,7 +113,7 @@ describe('Writer-backed todo operation activation', () => {
         undefined,
         writeHold
       );
-    const registry = createOperationRegistry(
+    registry = createOperationRegistry(
       wireNeoTodoMutations(legacy, {
         gateway,
         write: (...args) => {
@@ -116,7 +124,11 @@ describe('Writer-backed todo operation activation', () => {
         artifact: () => null,
         stop,
         resolveTarget: async (ref) => ({ value: ref, workerRemotes }),
+        identity: async () => identity,
         advance: () => advance(),
+        askDoer: async (todoId) => {
+          askedDoers.push(todoId);
+        },
         changed: () => {
           order.push('announce');
         },
@@ -168,6 +180,39 @@ describe('Writer-backed todo operation activation', () => {
     expect(order).toEqual([]);
   });
 
+  test.each([
+    { verb: 'start', adapter: 'codex-desktop', model: 'gpt-x' },
+    { verb: 'send', ref: { adapter: 'codex-desktop', id: 'worker' }, effort: 'high' },
+  ])('an edit giving a local $verb target without the triple is refused', async (target) => {
+    identity = { fixedProvider: 'openai', configurable: true };
+    const before = store.getTodo('first');
+    expect(
+      await call('neo.todo.edit', { todoId: 'first', instruction: 'Implement it', target })
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/^identity_required: .*missing: /),
+    });
+    expect(store.getTodo('first')).toEqual(before);
+    expect(new NeoTodoSessionRepository(db).get('first')).toBeNull();
+  });
+
+  test('an edit giving a complete local send target is admitted', async () => {
+    identity = { fixedProvider: 'openai', configurable: true };
+    advance = async () => undefined;
+    expect(
+      await call('neo.todo.edit', {
+        todoId: 'first',
+        instruction: 'Implement it',
+        target: {
+          verb: 'send',
+          ref: { adapter: 'codex-desktop', id: 'worker' },
+          model: 'gpt-x',
+          effort: 'high',
+        },
+      })
+    ).toMatchObject({ ok: true });
+  });
+
   test('a repo-less edit inherits its sibling repository and requires a start place', async () => {
     db.prepare('UPDATE pack_coding_todos SET repo = ? WHERE todo_id = ?').run(
       'github.com/example/repo',
@@ -187,9 +232,10 @@ describe('Writer-backed todo operation activation', () => {
   });
 
   test('edited check clues take precedence over a historical ask repository', async () => {
-    db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run('github.com/example/old', 'ask');
+    db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run('github.com/example/old', 'ask');
     workerRemotes = ['https://github.com/example/new.git'];
     advance = async () => undefined;
+    checkDone = false;
     expect(
       await call('neo.todo.edit', {
         todoId: 'first',
@@ -213,75 +259,146 @@ describe('Writer-backed todo operation activation', () => {
     expect(order.slice(0, 2)).toEqual(['commit', 'announce']);
   });
 
+  test('an edit closing a todo with a doer waits for the doer to say nothing remains', async () => {
+    new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
+    checkDone = false;
+    for (const done of ['met', 'reported'])
+      expect(
+        await call('neo.todo.edit', { todoId: 'first', done, evidence: 'PR 1 merged' })
+      ).toMatchObject({ ok: true, todo: { state: 'blocked', blockedBy: 'check' } });
+    expect(askedDoers).toEqual([]);
+    checkDone = true;
+    for (const done of ['met', 'reported'])
+      expect(
+        await call('neo.todo.edit', { todoId: 'first', done, evidence: 'PR 1 merged' })
+      ).toMatchObject({ ok: false, reason: expect.stringMatching(/^remaining_unreported:/) });
+    expect(askedDoers).toEqual(['first', 'first']);
+    const key = neoRemainingKey(store.getTodo('first')!);
+    const asked = { at: 5, key, input: null, doer: 'hyperneo:worker' };
+    await gateway.run(neoPlanCheckWrites, { method: 'recordAsked', args: ['first', asked] });
+    await gateway.run(neoPlanCheckWrites, {
+      method: 'recordRemaining',
+      args: ['first', { at: 6, session: 'worker', items: [] }],
+    });
+    expect(
+      await call('neo.todo.edit', { todoId: 'first', done: 'met', evidence: 'All PRs merged' })
+    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+  });
+
+  test('done overrides a doer that has not answered', async () => {
+    new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
+    expect(
+      await call('neo.todo.done', { todoId: 'first', reason: 'Verified merged' })
+    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+    expect(askedDoers).toEqual([]);
+  });
+
+  test('an agent waits and the human holds, each in its own record', async () => {
+    await call('neo.todo.wait', {
+      todoId: 'first',
+      reason: 'Wait for the deploy.',
+      reviewAt: Date.now() + 3_600_000,
+    });
+    expect(store.getTodo('first')).toMatchObject({
+      blockedBy: 'waiting',
+      wait: { since: expect.any(Number) },
+    });
+    await call('neo.todo.wait', { todoId: 'first', reason: null });
+    const human = await invokeOperation(
+      registry,
+      'neo.todo.hold',
+      { todoId: 'first', reason: 'Not now.' },
+      { source: 'rpc', principal: 'local', device: { deviceId: 'phone', kind: 'human' } }
+    );
+    expect(human.kind).toBe('completed');
+    expect(store.getTodo('first')).toMatchObject({
+      blockedBy: 'held',
+      hold: { heldAt: expect.any(Number) },
+    });
+    expect(store.getTodo('first')).not.toHaveProperty('wait');
+  });
+
+  test('neo.todo.wait refuses a probe for a HyperNeo worker and leaves the todo doing', async () => {
+    new NeoTodoSessionRepository(db).bind('first', { adapter: 'hyperneo', id: 'worker' }, 3);
+    store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
+
+    expect(
+      await call('neo.todo.wait', {
+        todoId: 'first',
+        reason: 'Wait for the queue to drain.',
+        reviewAt: Date.now() + 3_600_000,
+        probe: { every: 10, ask: 'Check whether the queue is idle.' },
+      })
+    ).toMatchObject({ ok: false, reason: expect.stringMatching(/^probe_unsupported_worker\b/) });
+    expect(store.getTodo('first')).toMatchObject({ state: 'doing' });
+    expect(store.getTodo('first')).not.toHaveProperty('wait');
+  });
+
+  test('neo.todo.wait rolls back a probed wait when its schedule job cannot be saved', async () => {
+    new NeoTodoSessionRepository(db).bind('first', { adapter: 'codex-desktop', id: 'worker' }, 3);
+    const before = store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
+    db.exec(`CREATE TRIGGER refuse_probe_job BEFORE INSERT ON job_queue
+      WHEN NEW.queue = 'sessionSchedule.fire' BEGIN SELECT RAISE(ABORT, 'job write failed'); END`);
+
+    await expect(
+      call('neo.todo.wait', {
+        todoId: 'first',
+        reason: 'Wait for the queue to drain.',
+        reviewAt: Date.now() + 3_600_000,
+        probe: { every: 10, ask: 'Check whether the queue is idle.' },
+      })
+    ).rejects.toThrow('job write failed');
+    expect(store.getTodo('first')).toEqual(before);
+    expect(
+      db.prepare("SELECT id FROM session_schedules WHERE source_kind = 'wait_probe'").all()
+    ).toEqual([]);
+  });
+
   test('a todo change returns only the changed todo', async () => {
-    const result = await call('neo.todo.hold', { todoId: 'first', reason: 'Human said wait.' });
+    const result = await call('neo.todo.wait', {
+      todoId: 'first',
+      reason: 'Human said wait.',
+      reviewAt: Date.now() + 3_600_000,
+    });
     expect(result).toMatchObject({
       ok: true,
-      todo: { id: 'first', state: 'blocked', blockedBy: 'held', worker: null },
+      todo: { id: 'first', state: 'blocked', blockedBy: 'waiting', worker: null },
     });
     expect(JSON.stringify(result)).not.toContain('Next task');
     expect('todos' in result).toBe(false);
   });
 
-  test('hold opens a hold card; pausing a running todo stops its worker first', async () => {
-    expect(
-      await call('neo.todo.hold', { todoId: 'peer', reason: 'Human said wait.', decision: true })
-    ).toMatchObject({ ok: true, todo: { id: 'peer', state: 'todo' } });
-    expect(store.todoCards(store.getTodo('peer')!)).toMatchObject([
-      {
-        state: 'open',
-        cause: 'hold',
-        text: 'Human said wait.',
-      },
-    ]);
-    expect(order).toEqual([]);
-    store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
-    stopFailure = 'stop_failed: the driver refused';
-    expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Pause it.', decision: true })
-    ).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining('stop_failed'),
-    });
-    const firstCards = () =>
-      store.todoCards(store.getTodo('first')!).filter((card) => card.todos.includes('first'));
-    expect(firstCards()).toEqual([]);
-    stopFailure = null;
-    expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Pause it.', decision: true })
-    ).toMatchObject({
-      ok: true,
-      todo: { id: 'first', state: 'doing' },
-    });
-    expect(firstCards()).toMatchObject([
-      { state: 'open', cause: 'pause', options: ['Resume', 'Remove'] },
-    ]);
-    expect(order).toEqual(['stop', 'stop']);
-  });
-
-  test('passive hold stops a running worker without asking a question, and releases explicitly', async () => {
+  test('a wait stops a running worker without asking a question, and ends explicitly', async () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
     stopFailure = 'stop_failed';
     expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Wait for a prerequisite.' })
+      await call('neo.todo.wait', {
+        todoId: 'first',
+        reason: 'Wait for a prerequisite.',
+        reviewAt: Date.now() + 3_600_000,
+      })
     ).toMatchObject({ ok: false });
     expect(store.getTodo('first')?.state).toBe('doing');
     stopFailure = null;
     expect(
-      await call('neo.todo.hold', { todoId: 'first', reason: 'Wait for a prerequisite.' })
+      await call('neo.todo.wait', {
+        todoId: 'first',
+        reason: 'Wait for a prerequisite.',
+        reviewAt: Date.now() + 3_600_000,
+      })
     ).toMatchObject({
       ok: true,
-      todo: { state: 'blocked', blockedBy: 'held' },
+      todo: { state: 'blocked', blockedBy: 'waiting' },
     });
     expect(store.todoCards(store.getTodo('first')!)).toEqual([]);
-    expect(await call('neo.todo.hold', { todoId: 'first', reason: null })).toMatchObject({
+    expect(await call('neo.todo.wait', { todoId: 'first', reason: null })).toMatchObject({
       ok: true,
       todo: { state: 'blocked', blockedBy: 'worker' },
     });
   });
 
   test.each([false, true])(
-    'passive hold refuses an open card, including one opened during stop: %s',
+    'a wait refuses an open card, including one opened during stop: %s',
     async (late) => {
       store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
       const open = () =>
@@ -301,30 +418,48 @@ describe('Writer-backed todo operation activation', () => {
         );
       if (late) duringStop = open;
       else open();
-      expect(await call('neo.todo.hold', { todoId: 'first', reason: 'Wait.' })).toMatchObject({
+      expect(
+        await call('neo.todo.wait', {
+          todoId: 'first',
+          reason: 'Wait.',
+          reviewAt: Date.now() + 3_600_000,
+        })
+      ).toMatchObject({
         ok: false,
         reason: expect.stringContaining('already_waiting'),
       });
-      expect(store.getTodo('first')?.state).toBe('doing');
+      expect(store.getTodo('first')?.blockedBy).toBe('waiting');
       expect(store.getQuestion('decision')?.state).toBe('open');
       expect(order).toEqual(late ? ['stop'] : []);
     }
   );
 
-  test('a passive hold refuses a worker started after planning', async () => {
+  test('a wait refuses a worker started after planning', async () => {
     beforeWrite = () =>
       store.updateTodo(store.getTodo('peer')!, { state: 'doing', startedAt: 4 }, 4);
-    expect(await call('neo.todo.hold', { todoId: 'peer', reason: 'Wait.' })).toMatchObject({
+    expect(
+      await call('neo.todo.wait', {
+        todoId: 'peer',
+        reason: 'Wait.',
+        reviewAt: Date.now() + 3_600_000,
+      })
+    ).toMatchObject({
       ok: false,
       reason: expect.stringContaining('todo_changed'),
     });
     expect(store.getTodo('peer')).toMatchObject({ state: 'doing', startedAt: 4 });
   });
 
-  test('a passive hold refuses a worker that changed while stopping', async () => {
+  test('a wait refuses a worker that changed while stopping', async () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 3 }, 3);
     duringStop = () => store.updateTodo(store.getTodo('first')!, { startedAt: 4 }, 4);
-    expect(await call('neo.todo.hold', { todoId: 'first', reason: 'Wait.' })).toMatchObject({
+    expect(
+      await call('neo.todo.wait', {
+        todoId: 'first',
+        reason: 'Wait.',
+        reviewAt: Date.now() + 3_600_000,
+      })
+    ).toMatchObject({
       ok: false,
       reason: expect.stringContaining('todo_changed'),
     });
@@ -337,9 +472,15 @@ describe('Writer-backed todo operation activation', () => {
       { state: 'blocked', blockedBy: 'held', blockedReason: 'Not ticked.' },
       2
     );
-    expect(await call('neo.todo.hold', { todoId: 'peer', reason: null })).toMatchObject({
-      ok: true,
-      todo: { id: 'peer', state: 'todo', blockedBy: null },
+    const released = await invokeOperation(
+      registry,
+      'neo.todo.hold',
+      { todoId: 'peer', reason: null },
+      { source: 'rpc', principal: 'local' }
+    );
+    expect(released).toMatchObject({
+      kind: 'completed',
+      value: { ok: true, todo: { id: 'peer', state: 'todo', blockedBy: null } },
     });
     expect(order).toEqual(['commit', 'announce']);
   });
@@ -366,7 +507,7 @@ describe('Writer-backed todo operation activation', () => {
       reason:
         'card_unanswered: card late is still waiting for the human. Its session may have stopped; the todo is unchanged.',
     });
-    expect(store.getTodo('first')?.state).toBe('todo');
+    expect(store.getTodo('first')?.blockedBy).toBe('waiting');
     expect(store.getQuestion('late')?.state).toBe('open');
     expect(order).toEqual(['stop']);
   });
@@ -378,15 +519,33 @@ describe('Writer-backed todo operation activation', () => {
     expect(store.getTodo('peer')?.state).toBe('doing');
   });
 
-  test('done marks a never-started todo with an unmet check done, with no reason, and its dependent starts', async () => {
-    checkDone = false;
-    const result = await call('neo.todo.done', { todoId: 'first' });
-    expect(result).toMatchObject({
-      ok: true,
-      todo: { id: 'first', state: 'done', startedAt: null, evidence: null, blockedBy: null },
+  test('done closes a checkless tracked todo', async () => {
+    const todo = store.updateTodo(
+      store.getTodo('first')!,
+      { check: null, state: 'doing', startedAt: 2 },
+      2
+    );
+    new NeoTodoSessionRepository(db).create(todo.id, {
+      verb: 'adopt',
+      ref: { adapter: 'hyperneo', id: 'tracked-session' },
     });
-    expect(order).toEqual(['stop', 'commit', 'announce', 'start:peer']);
-    expect(store.getTodo('peer')?.state).toBe('doing');
+    expect(
+      await call('neo.todo.done', { todoId: todo.id, reason: 'The session reported its result' })
+    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+  });
+
+  test('done refuses an unmet check and leaves the todo and successor unchanged', async () => {
+    checkDone = false;
+    const before = store.getTodo('first');
+    expect(
+      await call('neo.todo.done', { todoId: 'first', reason: 'A local note says it merged' })
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/^check_unmet:/),
+    });
+    expect(store.getTodo('first')).toEqual(before);
+    expect(order).toEqual([]);
+    expect(store.getTodo('peer')?.state).toBe('todo');
   });
 
   test('done refuses an unanswered linked card and succeeds after its answer', async () => {
@@ -405,19 +564,20 @@ describe('Writer-backed todo operation activation', () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 2 }, 2);
     store.updateTodo(
       store.getTodo('first')!,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Answer first' },
+      { state: 'blocked', blockedBy: 'waiting', wait: { since: 2 }, blockedReason: 'Answer first' },
       3
     );
-    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     expect(await call('neo.todo.done', { todoId: 'first', reason: 'No longer needed' })).toEqual({
       ok: false,
       reason: 'card_unanswered: card own is still waiting for the human.',
     });
-    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'needs-human' });
+    expect(store.getTodo('first')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
     expect(store.getQuestion('own')?.state).toBe('open');
     expect(store.getQuestion('shared')?.state).toBe('open');
     expect(order).toEqual([]);
     store.answerQuestion(store.getQuestion('own')!, ['Continue'], 'button', 4);
+    checkDone = true;
     expect(
       await call('neo.todo.done', { todoId: 'first', reason: 'No longer needed' })
     ).toMatchObject({
@@ -446,7 +606,7 @@ describe('Writer-backed todo operation activation', () => {
     store.updateTodo(store.getTodo('first')!, { state: 'doing', startedAt: 2 }, 2);
     store.updateTodo(
       store.getTodo('first')!,
-      { state: 'blocked', blockedBy: 'needs-human', blockedReason: 'Answer first' },
+      { state: 'blocked', blockedBy: 'waiting', wait: { since: 2 }, blockedReason: 'Answer first' },
       3
     );
     expect(await call('neo.todo.done', { todoId: 'first' })).toMatchObject({
@@ -571,7 +731,7 @@ describe('Writer-backed todo operation activation', () => {
   });
 
   test('a settled ask stays a successful no-op without stop, announce or dispatch', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'done', 'Human settled it', 2);
+    store.settleMatter(store.getMatter('ask')!, 'done', 'Human settled it', 2);
     expect(await call('neo.todo.done', { todoId: 'first', reason: 'Ignored' })).toMatchObject({
       ok: true,
       todo: { worker: null },
@@ -583,7 +743,7 @@ describe('Writer-backed todo operation activation', () => {
 
   test('a SQL failure never announces a successful mutation', async () => {
     db.exec(
-      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+      "CREATE TRIGGER refuse_ask_touch BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
     );
     await expect(call('neo.todo.edit', { todoId: 'first', title: 'Ignored' })).rejects.toThrow();
     expect(store.getTodo('first')!.title).toBe('first');

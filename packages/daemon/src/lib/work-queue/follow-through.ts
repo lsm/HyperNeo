@@ -1,3 +1,7 @@
+import type { NeoQuestionActionSnapshot } from '@hyperneo/shared/types/neo-ask';
+import type { WorkerAction } from '../desktop/worker-action.ts';
+import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
+
 const STEP = 20 * 60_000;
 
 export interface StagedWorkerQuestion {
@@ -6,16 +10,17 @@ export interface StagedWorkerQuestion {
   options: string[];
   language: 'en' | 'zh-Hans';
   report: string;
+  action?: WorkerAction;
+  snapshot?: NeoQuestionActionSnapshot;
+  fromTurn?: true;
+  answerInApp?: true;
 }
 
 export type FollowThroughIncident = {
-  stallReminder?: {
-    since: number;
-    delivered: { id: string; at: number }[];
-    pending?: string;
-    sessionId?: string;
-  };
   turnQuestion?: string;
+  turnQuestionWait?: number;
+  turnQuestionWake?: NeoAttentionEvent;
+  turnQuestionCard?: { questionId: string; cardId: string };
   workerQuestion?: StagedWorkerQuestion;
   blockerReport?: {
     id: string;
@@ -33,12 +38,55 @@ export type FollowThroughIncident = {
   liveSince?: number;
 };
 
+export type TurnQuestionStage = {
+  id: string;
+  wait: number;
+  question: StagedWorkerQuestion | undefined;
+};
+
+export function turnQuestionStage(
+  incident: FollowThroughIncident | null
+): TurnQuestionStage | null {
+  return incident?.turnQuestion && incident.turnQuestionWait !== undefined
+    ? {
+        id: incident.turnQuestion,
+        wait: incident.turnQuestionWait,
+        question: incident.workerQuestion,
+      }
+    : null;
+}
+
 export function mayRedispatch(running: number, lastMovedAt: number, now: number, limit: number) {
   return running < limit && now - lastMovedAt >= 60_000;
 }
 
+export function preserveFollowThroughStatus(
+  incident: FollowThroughIncident,
+  prior: FollowThroughIncident | null
+): FollowThroughIncident {
+  const blockerReport = incident.blockerReport ?? prior?.blockerReport;
+  const liveSince =
+    incident.liveSince ?? (prior?.live === incident.live ? prior?.liveSince : undefined);
+  return {
+    ...incident,
+    ...(blockerReport ? { blockerReport } : {}),
+    ...(liveSince !== undefined ? { liveSince } : {}),
+  };
+}
+
 function continuesIncident(prior: FollowThroughIncident, since: number) {
   return since <= prior.since || (prior.at !== undefined && since - prior.at < STEP / 2);
+}
+
+export function liveTurnQuestionStage(prior: FollowThroughIncident | null) {
+  if (prior?.turnQuestionWait === undefined) return {};
+  return {
+    turnQuestion: prior.turnQuestion,
+    turnQuestionWait: prior.turnQuestionWait,
+    turnQuestionWake: prior.turnQuestionWake,
+    turnQuestionCard: prior.turnQuestionCard,
+    workerQuestion: prior.workerQuestion,
+  };
 }
 
 function planFollowThrough(
@@ -59,14 +107,20 @@ export function advanceFollowThrough(
   now: number,
   follow: { remind: boolean; redispatch: boolean; move: boolean }
 ) {
+  const stage = liveTurnQuestionStage(prior);
   const incident =
     prior && continuesIncident(prior, worker.since)
       ? { ...prior, nudges: Math.min(prior.nudges, 2) }
-      : { since: worker.since, nudges: 0, ...(prior?.redispatched ? { redispatched: true } : {}) };
+      : {
+          ...stage,
+          since: worker.since,
+          nudges: 0,
+          ...(prior?.redispatched ? { redispatched: true } : {}),
+        };
   const plan = worker.idle ? planFollowThrough(incident, now, follow) : null;
   const next: FollowThroughIncident =
     plan?.kind === 'redispatch'
-      ? { since: now, nudges: 0, redispatched: true }
+      ? { ...stage, since: now, nudges: 0, redispatched: true }
       : {
           ...incident,
           live: worker.live,

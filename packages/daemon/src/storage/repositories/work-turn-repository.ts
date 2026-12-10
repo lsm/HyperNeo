@@ -3,7 +3,7 @@ import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 
-const storedRef = ({ adapter, daemon, id }: WorkRef) =>
+export const workTurnRefKey = ({ adapter, daemon, id }: WorkRef) =>
   JSON.stringify({ adapter, id, ...(daemon ? { daemon } : {}) });
 
 const urlKey = (url: string) => url.toLowerCase().replace(/^https?:\/\//, '');
@@ -13,15 +13,15 @@ export const recordWorkTurns = defineDbOp({
   mode: 'write',
   run: (db: Database, { ref, turns }: { ref: WorkRef; turns: readonly WorkTurnFact[] }): void => {
     const write = db.prepare(`INSERT OR REPLACE INTO work_turns
-      (ref, id, started_at, ended_at, ended, inputs, urls, final_urls, complete, cursor)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      (ref, id, started_at, ended_at, ended, inputs, urls, final_urls, complete, cursor, usage)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const index = db.prepare(
       'INSERT OR IGNORE INTO work_turn_urls (url, ref, turn_id) VALUES (?, ?, ?)'
     );
     for (const turn of turns) {
-      for (const url of turn.urls) index.run(urlKey(url), storedRef(ref), turn.id);
+      for (const url of turn.urls) index.run(urlKey(url), workTurnRefKey(ref), turn.id);
       write.run(
-        storedRef(ref),
+        workTurnRefKey(ref),
         turn.id,
         turn.startedAt,
         turn.endedAt,
@@ -30,17 +30,19 @@ export const recordWorkTurns = defineDbOp({
         JSON.stringify(turn.urls),
         JSON.stringify(turn.finalUrls),
         Number(turn.complete),
-        turn.cursor
+        turn.cursor,
+        turn.usage ? JSON.stringify(turn.usage) : null
       );
     }
   },
 });
 
-type TurnRow = Omit<WorkTurnFact, 'inputs' | 'urls' | 'finalUrls' | 'complete'> & {
+type TurnRow = Omit<WorkTurnFact, 'inputs' | 'urls' | 'finalUrls' | 'complete' | 'usage'> & {
   inputs: string;
   urls: string;
   finalUrls: string;
   complete: number;
+  usage: string | null;
 };
 
 export type WorkTurnMention = WorkTurnFact & {
@@ -49,14 +51,21 @@ export type WorkTurnMention = WorkTurnFact & {
 };
 
 const TURN_COLUMNS = `id, started_at AS startedAt, ended_at AS endedAt, ended, inputs, urls,
-  final_urls AS finalUrls, complete, cursor`;
+  final_urls AS finalUrls, complete, cursor, usage`;
 
-const readTurnRow = (row: TurnRow): WorkTurnFact => ({
+const readTurnRow = ({ usage, ...row }: TurnRow): WorkTurnFact => ({
   ...row,
   inputs: JSON.parse(row.inputs),
   urls: JSON.parse(row.urls),
   finalUrls: JSON.parse(row.finalUrls),
   complete: !!row.complete,
+  ...(usage ? { usage: JSON.parse(usage) } : {}),
+});
+
+export const readWorkTurnCursor = defineDbOp({
+  name: 'work.turn.cursor',
+  mode: 'read',
+  run: (db: Database, ref: WorkRef) => new WorkTurnRepository(db).cursor(ref),
 });
 
 export class WorkTurnRepository {
@@ -71,21 +80,28 @@ export class WorkTurnRepository {
       .prepare(`SELECT cursor FROM work_turns WHERE ref = ?
         ORDER BY json_extract(cursor, '$.seq') DESC,
           json_extract(cursor, '$.consumed') DESC LIMIT 1`)
-      .get(storedRef(ref)) as { cursor: string } | null;
+      .get(workTurnRefKey(ref)) as { cursor: string } | null;
     return row?.cursor ?? null;
   }
 
   lastEndedAt(ref: WorkRef): number | null {
     const row = this.db
       .prepare('SELECT MAX(ended_at) AS endedAt FROM work_turns WHERE ref = ?')
-      .get(storedRef(ref)) as { endedAt: number | null };
+      .get(workTurnRefKey(ref)) as { endedAt: number | null };
     return row.endedAt;
   }
 
-  list(ref: WorkRef): WorkTurnFact[] {
+  list(ref: WorkRef, interval?: { since?: number; until: number }): WorkTurnFact[] {
+    const since = interval?.since;
+    const lower = since === undefined ? '' : 'AND ended_at >= ?';
+    const upper = interval ? 'AND ended_at < ?' : '';
+    const bounds = [...(since === undefined ? [] : [since]), ...(interval ? [interval.until] : [])];
     const rows = this.db
-      .prepare(`SELECT ${TURN_COLUMNS} FROM work_turns WHERE ref = ? ORDER BY ended_at`)
-      .all(storedRef(ref)) as TurnRow[];
+      .prepare(
+        `SELECT ${TURN_COLUMNS} FROM work_turns WHERE ref = ? ${lower} ${upper}
+          ORDER BY ended_at, CASE WHEN json_valid(cursor) THEN cursor ->> '$.seq' END, cursor, id`
+      )
+      .all(workTurnRefKey(ref), ...bounds) as TurnRow[];
     return rows.map(readTurnRow);
   }
 

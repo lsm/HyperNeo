@@ -5,7 +5,7 @@ PORT=${1:?usage: session-cli.sh <port> <run-dir>}
 RUN=${2:?usage: session-cli.sh <port> <run-dir>}
 cd "$(dirname "$0")/../../.."
 DOOR="$RUN/data/session-door.sock"
-B=$(VERIFY_PORT=$PORT bun .claude/skills/verify/rpc.ts rpc:session.create '{"workspacePath":"/tmp","title":"Recipient B"}' | sed -n 's/.*"sessionId": "\([^"]*\)".*/\1/p' | head -1)
+B=$(VERIFY_PORT=$PORT bun .claude/skills/verify/rpc.ts rpc:session.create '{"config":{"provider":"anthropic","model":"sonnet","thinkingLevel":"off"},"workspacePath":"/tmp","title":"Recipient B"}' | sed -n 's/.*"sessionId": "\([^"]*\)".*/\1/p' | head -1)
 cli() { env -i PATH="$PATH" HOME="$RUN/home" HYPERNEO_SESSION_DOOR="$DOOR" "$@"; }
 echo "B=$B"
 echo "--- codex sender"

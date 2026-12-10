@@ -1,5 +1,6 @@
-import { normalizeThinkingLevel, THINKING_OPTIONS } from '@hyperneo/shared';
-import type { ModelInfo, ThinkingLevel } from '@hyperneo/shared';
+import { parseThinking, THINKING_LABELS, thinkingRank } from '@hyperneo/shared/thinking';
+import { readThinkingLevel } from '@hyperneo/shared';
+import type { ModelInfo, Thinking } from '@hyperneo/shared';
 import type { ProviderAuthStatus } from '@hyperneo/shared/provider';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useModelSwitcher, filterModelsForPicker } from '../hooks/useModelSwitcher.ts';
@@ -36,7 +37,8 @@ export function NeoPreferences({
   forSession?: boolean;
 }) {
   const pending = store.sessionInfo.value?.metadata?.pendingModelSwitch ?? null;
-  const model = useModelSwitcher(sessionId, pending);
+  const config = store.sessionInfo.value?.config;
+  const model = useModelSwitcher(sessionId, pending, config);
   const [open, setOpen] = useState(false);
   useEffect(() => onMenuOpenChange?.(open), [open, onMenuOpenChange]);
   const [saving, setSaving] = useState(false);
@@ -54,18 +56,9 @@ export function NeoPreferences({
           item.provider === pending.provider
       )
     : undefined;
-  const chosen = neo
-    ? model.availableModels.find(
-        (item) =>
-          (item.id === neo.model || item.alias === neo.model) && item.provider === neo.provider
-      )
-    : undefined;
-  const info = chosen ?? model.currentModelInfo;
-  const currentId = neo?.model || model.currentModel;
-  const level = normalizeThinkingLevel(
-    neo?.thinkingLevel || store.sessionInfo.value?.config?.thinkingLevel
-  );
-  const options = THINKING_OPTIONS;
+  const info = model.currentModelInfo;
+  const currentId = model.currentModel;
+  const level = readThinkingLevel(pending?.thinkingLevel ?? config?.thinkingLevel);
   const busy = saving || model.loading || !connected;
   useClickOutside(ref, () => setOpen(false), open);
   useEffect(() => {
@@ -93,7 +86,7 @@ export function NeoPreferences({
   const name = pending
     ? shortenModelName(pendingInfo?.name || pending.model)
     : shortenModelName(info?.name || currentId || 'Model');
-  const thinking = options.find((option) => option.value === level)?.label ?? 'Off';
+  const thinking = THINKING_LABELS[parseThinking(level) ?? 'off'];
 
   async function save(next: NeoModelPreference, picked = false) {
     setSaving(true);
@@ -108,7 +101,7 @@ export function NeoPreferences({
           );
           if (!switched.success) throw new Error(switched.error || t('session.modelFailed'));
         }
-        if (next.thinkingLevel !== level)
+        if (thinkingRank(next.thinkingLevel) !== thinkingRank(level))
           await hub.request('session.thinking.set', { sessionId, level: next.thinkingLevel });
         await Promise.all([model.reload(), store.refresh()]);
         return;
@@ -153,7 +146,7 @@ export function NeoPreferences({
     await save({ model: next.id, provider: next.provider, thinkingLevel: level }, true);
   }
 
-  async function changeThinking(next: ThinkingLevel) {
+  async function changeThinking(next: Thinking) {
     if (busy) return;
     if (!info || !currentId) {
       onError(
@@ -163,7 +156,14 @@ export function NeoPreferences({
       );
       return;
     }
-    await save({ model: currentId, provider: info.provider, thinkingLevel: next });
+    const kept = forSession
+      ? null
+      : neoThinkingTarget(pending, neo, store.sessionInfo.value?.metadata?.modelLimits);
+    await save({
+      model: kept?.model ?? currentId,
+      provider: kept?.provider ?? info.provider,
+      thinkingLevel: next,
+    });
   }
 
   return (
@@ -229,4 +229,14 @@ export function NeoPreferences({
       )}
     </div>
   );
+}
+
+function neoThinkingTarget(
+  pending: { model: string; provider: string } | null,
+  preference: NeoModelPreference | null | undefined,
+  limits: Record<string, unknown> | undefined
+): { model: string; provider: string } | null {
+  if (pending) return pending;
+  if (preference && limits?.[`${preference.provider}/${preference.model}`]) return preference;
+  return null;
 }

@@ -32,14 +32,16 @@ type Message = {
   text: string;
 };
 
-function replayWindow(
+export function replayWindow(
+  prefix: string,
   sessionId: string,
   around: string | undefined,
   before: number,
   after: number,
   cursor: Cursor
 ) {
-  const anchor = !cursor && around ? Number(/^agy:(\d+)$/.exec(around)?.[1]) : undefined;
+  const anchor =
+    !cursor && around ? Number(new RegExp(`^${prefix}:(\\d+)$`).exec(around)?.[1]) : undefined;
   if (anchor !== undefined && (!Number.isSafeInteger(anchor) || anchor < 1)) return null;
   const resume = cursor?.resume;
   if (
@@ -62,12 +64,8 @@ function replayWindow(
     if (messages.length > limit) messages.shift();
   };
 
-  const accept = (params: unknown) => {
-    const parsed = Replay.safeParse(params);
-    if (!parsed.success || parsed.data.sessionId !== sessionId) return;
-    const { sessionUpdate, messageId, content } = parsed.data.update;
-    if (!content.text) return;
-    const role = sessionUpdate === 'user_message_chunk' ? 'user' : 'assistant';
+  const append = (role: Message['role'], text: string, messageId?: string) => {
+    if (!text) return;
     if (
       !current ||
       current.role !== role ||
@@ -85,9 +83,16 @@ function replayWindow(
       };
     }
     const start = Math.max(0, current.offset - current.size);
-    if (start < content.text.length && current.text.length < TEXT_LIMIT)
-      current.text += content.text.slice(start, start + TEXT_LIMIT - current.text.length);
-    current.size += content.text.length;
+    if (start < text.length && current.text.length < TEXT_LIMIT)
+      current.text += text.slice(start, start + TEXT_LIMIT - current.text.length);
+    current.size += text.length;
+  };
+
+  const accept = (params: unknown) => {
+    const parsed = Replay.safeParse(params);
+    if (!parsed.success || parsed.data.sessionId !== sessionId) return;
+    const { sessionUpdate, messageId, content } = parsed.data.update;
+    append(sessionUpdate === 'user_message_chunk' ? 'user' : 'assistant', content.text, messageId);
   };
 
   const page = (): WorkTurnPage => {
@@ -110,7 +115,7 @@ function replayWindow(
       const textComplete = offset === message.size;
       if (text) {
         turns.push({
-          messageId: `agy:${message.seq}`,
+          messageId: `${prefix}:${message.seq}`,
           role: message.role,
           at: 0,
           text,
@@ -135,22 +140,24 @@ function replayWindow(
       ? { turns, availability: 'incomplete', nextCursor: { sessionId, before: boundary } }
       : { turns, availability: 'complete' };
   };
-  return { accept, page };
+  return { accept, append, page };
 }
 
-export function createAntigravityHistory(
+export function createAcpReplayHistory(
   executable: string,
+  args: readonly string[],
+  prefix: string,
   readOwnedFolder: (id: string) => Promise<string | undefined>
 ): ReadTurns {
   return async (sessionId, around, before, after, cursor) => {
     const cwd = await readOwnedFolder(sessionId);
     if (!cwd || !isAbsolute(cwd)) return null;
-    const window = replayWindow(sessionId, around, before, after, cursor);
+    const window = replayWindow(prefix, sessionId, around, before, after, cursor);
     if (!window) return unavailable;
     let loading = false;
     const transport = new ProcessJsonRpcTransport({
       command: executable,
-      args: ['acp', '--sandbox', '--disable-telemetry'],
+      args: [...args],
       cwd,
       env: buildSafeProcessEnv(),
       replaceEnv: true,
@@ -184,3 +191,14 @@ export function createAntigravityHistory(
     }
   };
 }
+
+export const createAntigravityHistory = (
+  executable: string,
+  readOwnedFolder: (id: string) => Promise<string | undefined>
+): ReadTurns =>
+  createAcpReplayHistory(
+    executable,
+    ['acp', '--sandbox', '--disable-telemetry'],
+    'agy',
+    readOwnedFolder
+  );

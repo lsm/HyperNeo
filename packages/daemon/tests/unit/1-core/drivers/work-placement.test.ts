@@ -15,6 +15,12 @@ import { createPushedWorkerRepo } from '../../../helpers/native-worker-worktree'
 import {
   cleanupOwnedWorktree,
   planWorkPlacement,
+  planOwnedWorktreeCleanup,
+  WORKTREE_IN_USE,
+  WORKTREE_MARKED,
+  WORKTREE_REFERENCED,
+  WORKTREE_SUBMODULES,
+  WORKTREE_UNSAVED,
   procFolderInUse,
 } from '../../../../src/lib/drivers/work-placement';
 import { workerWorkKey, workerWorkLocations } from '../../../../src/lib/work-locations';
@@ -35,6 +41,36 @@ describe('planWorkPlacement', () => {
     ],
   ] as const)('%s', (_label, checkout, expected) => {
     expect(planWorkPlacement(checkout)).toEqual(expected);
+  });
+});
+
+describe('planOwnedWorktreeCleanup', () => {
+  const facts = {
+    dirty: false,
+    pushed: true,
+    submodules: false,
+    inUse: false,
+    otherCloneState: false,
+  };
+  test.each([
+    ['clean and published', {}, { value: true }],
+    ['unsaved edits', { dirty: true }, { reason: WORKTREE_UNSAVED[0] }],
+    ['unpublished commit', { pushed: false }, { reason: WORKTREE_UNSAVED[1] }],
+    [
+      'clone stash or secondary worktree',
+      { otherCloneState: true },
+      { reason: WORKTREE_UNSAVED[2] },
+    ],
+    ['submodule', { submodules: true }, { reason: WORKTREE_SUBMODULES }],
+    ['running process', { inUse: true }, { reason: WORKTREE_IN_USE }],
+    [
+      'open card or session',
+      { protectedReason: WORKTREE_REFERENCED },
+      { reason: WORKTREE_REFERENCED },
+    ],
+    ['existing keep marker', { protectedReason: WORKTREE_MARKED }, { reason: WORKTREE_MARKED }],
+  ] as const)('%s', (_label, overrides, expected) => {
+    expect(planOwnedWorktreeCleanup({ ...facts, ...overrides })).toEqual(expected);
   });
 });
 
@@ -116,7 +152,7 @@ describe('submodule archive retention', () => {
   );
 });
 
-describe('archive removes the worker work folders', () => {
+describe('legacy worktree archive preserves worker files', () => {
   const priorDataDir = process.env.HYPERNEO_DATA_DIR;
   afterEach(() => {
     process.env.HYPERNEO_DATA_DIR = priorDataDir;
@@ -146,57 +182,67 @@ describe('archive removes the worker work folders', () => {
     return { run, parent, workers, folder, places: locationsWithLegacyEvidence(folder), sibling };
   }
 
-  test('a removed worktree takes its builds, scratch and gh-config folders with it', async () => {
-    const { workers, folder, places, sibling } = setup('removed');
-    expect(await cleanupOwnedWorktree(folder, [workers])).toEqual({
-      directory: folder,
-      removed: true,
-    });
-    expect(existsSync(places.builds)).toBe(false);
-    expect(existsSync(places.scratch)).toBe(false);
-    expect(existsSync(places.ghConfig)).toBe(false);
-    expect(readFileSync(join(places.evidence, 'synthetic'), 'utf8')).toBe('synthetic');
-    const others = locationsWithLegacyEvidence(sibling);
-    for (const place of [others.builds, others.scratch, others.ghConfig, others.evidence])
-      expect(readFileSync(join(place, 'synthetic'), 'utf8')).toBe('synthetic');
-    expect(await cleanupOwnedWorktree(folder, [workers])).toEqual({
-      directory: folder,
-      removed: true,
-    });
+  test('a locked clean legacy worktree stays locked', async () => {
+    const { parent, workers, folder } = setup('locked');
+    parent.git('worktree', 'lock', folder);
+    expect(await cleanupOwnedWorktree(folder, [workers])).toMatchObject({ removed: false });
+    expect(existsSync(folder)).toBe(true);
+    expect(parent.git('worktree', 'list', '--porcelain')).toContain('\nlocked');
   });
 
-  test('a retained worktree keeps its work folders', async () => {
-    const { workers, folder, places } = setup('retained');
-    writeFileSync(join(folder, 'unsaved'), 'local work');
+  test('a clean legacy checkout and its sibling retain their work files', async () => {
+    const { workers, folder, places, sibling } = setup('clean');
     expect(await cleanupOwnedWorktree(folder, [workers])).toMatchObject({
       directory: folder,
       removed: false,
+      reason: expect.stringContaining('Exclusive ownership'),
     });
-    for (const place of [places.builds, places.scratch, places.ghConfig])
-      expect(readFileSync(join(place, 'synthetic'), 'utf8')).toBe('synthetic');
+    const others = locationsWithLegacyEvidence(sibling);
+    for (const entry of [places, others])
+      for (const place of [entry.builds, entry.scratch, entry.ghConfig, entry.evidence])
+        expect(readFileSync(join(place, 'synthetic'), 'utf8')).toBe('synthetic');
   });
 
-  test('a linked work folder is unlinked without touching its target', async () => {
-    const { run, workers, folder, places } = setup('linked');
+  test.each(['dirty', 'unpushed'] as const)(
+    'a locked %s worktree keeps its lock and work folders',
+    async (state) => {
+      const { parent, workers, folder, places } = setup('retained');
+      parent.git('worktree', 'lock', folder);
+      if (state === 'dirty') writeFileSync(join(folder, 'unsaved'), 'local work');
+      else parent.git('-C', folder, 'commit', '--allow-empty', '-m', 'local commit');
+      expect(await cleanupOwnedWorktree(folder, [workers])).toMatchObject({
+        directory: folder,
+        removed: false,
+      });
+      expect(parent.git('worktree', 'list', '--porcelain')).toContain('\nlocked');
+      for (const place of [places.builds, places.scratch, places.ghConfig])
+        expect(readFileSync(join(place, 'synthetic'), 'utf8')).toBe('synthetic');
+    }
+  );
+
+  test('a missing checkout keeps a symlink in place without touching its target', async () => {
+    const { run, parent, workers, folder, places } = setup('linked');
+    parent.git('worktree', 'remove', folder);
     const outside = join(run, 'outside');
     mkdirSync(outside);
     writeFileSync(join(outside, 'kept'), 'kept');
     rmSync(places.builds, { recursive: true, force: true });
     symlinkSync(outside, places.builds);
     expect(await cleanupOwnedWorktree(folder, [workers])).toMatchObject({ removed: true });
-    expect(existsSync(places.builds)).toBe(false);
+    expect(existsSync(places.builds)).toBe(true);
     expect(readFileSync(join(outside, 'kept'), 'utf8')).toBe('kept');
   });
 
   test('a linked parent folder never leads cleanup into evidence', async () => {
-    const { workers, folder, places } = setup('parent-linked');
+    const { parent, workers, folder, places } = setup('parent-linked');
+    parent.git('worktree', 'remove', folder);
     const buildsParent = dirname(places.builds);
     rmSync(buildsParent, { recursive: true, force: true });
     symlinkSync(dirname(places.evidence), buildsParent);
     expect(await cleanupOwnedWorktree(folder, [workers])).toMatchObject({ removed: true });
     expect(readFileSync(join(places.evidence, 'synthetic'), 'utf8')).toBe('synthetic');
-    expect(existsSync(places.scratch)).toBe(false);
-    expect(existsSync(places.ghConfig)).toBe(false);
+    expect(existsSync(places.scratch)).toBe(true);
+    expect(existsSync(places.ghConfig)).toBe(true);
   });
 });
 

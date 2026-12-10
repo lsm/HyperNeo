@@ -1,7 +1,10 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { DevicePairingRepository } from './device-pairing-repository.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { isLocalUser } from '../../lib/operations/caller.ts';
+import type { OperationCaller } from '../../lib/operations/registry.ts';
 import {
   decidePairingComplete,
   verifyBoundCancel,
@@ -14,6 +17,7 @@ import {
   type PairingRequestRow,
   type PairingRequestState,
 } from '../../lib/pairing/pair-request-v2.ts';
+import { laterLinkGeneration } from '../../lib/pairing/later-device-link.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -32,6 +36,9 @@ type RawRow = {
   granted_at: number | null;
   denied_at: number | null;
   cancelled_at: number | null;
+  browser_join: number;
+  client_address: string | null;
+  device_id: string | null;
 };
 
 const toRow = (raw: RawRow): PairingRequestRow => ({
@@ -49,6 +56,9 @@ const toRow = (raw: RawRow): PairingRequestRow => ({
   grantedAt: raw.granted_at,
   deniedAt: raw.denied_at,
   cancelledAt: raw.cancelled_at,
+  browserJoin: raw.browser_join === 1,
+  clientAddress: raw.client_address,
+  deviceId: raw.device_id,
 });
 
 export type PairingCompleteResult =
@@ -67,13 +77,40 @@ export type PairingCompleteResult =
         | 'not_found';
     };
 
+type LaterGrant = { deviceId: string; credential: string };
+type LaterDraft = { name: string; generation: string; now: number };
+
+const grantLaterDevice = (superpipe({})('device.setup.later.grant') as PipelineAPI)
+  .input(['db', 'draft'])
+  .pipe((db: Database) => new PairingRequestRepository(db).laterLinkGeneration(), 'db', 'current')
+  .pipe(
+    (current: string | null, draft: LaterDraft) =>
+      current === draft.generation ? { value: draft } : { reason: null },
+    ['current', 'draft'],
+    'result:granted'
+  )
+  .pipe(
+    (db: Database, draft: LaterDraft): LaterGrant => {
+      const credential = randomBytes(32).toString('base64url');
+      const deviceId = randomUUID();
+      db.prepare(
+        `INSERT INTO paired_devices (id, name, kind, secret_hash, created_at, owner)
+         VALUES (?, ?, 'human', ?, ?, 0)`
+      ).run(deviceId, draft.name, hash(credential), draft.now);
+      return { deviceId, credential };
+    },
+    ['db', 'granted'],
+    'granted'
+  )
+  .end('granted') as (db: Database, draft: LaterDraft) => LaterGrant | null;
+
 export class PairingRequestRepository {
   constructor(private readonly db: Database) {}
 
-  private rowById(id: string): PairingRequestRow | null {
+  private rowById(id: string, browserJoin = false): PairingRequestRow | null {
     const raw = this.db
-      .prepare('SELECT * FROM pairing_requests WHERE id = ?')
-      .get(id) as RawRow | null;
+      .prepare('SELECT * FROM pairing_requests WHERE id = ? AND browser_join = ?')
+      .get(id, browserJoin ? 1 : 0) as RawRow | null;
     return raw && toRow(raw);
   }
 
@@ -144,7 +181,7 @@ export class PairingRequestRepository {
     const bound = this.db
       .prepare(
         `UPDATE pairing_requests SET bound_at = ?, phone_key = ?, bind_nonce = ?, name = ?
-         WHERE ticket_hash = ? AND bound_at IS NULL AND granted_at IS NULL
+         WHERE ticket_hash = ? AND browser_join = 0 AND bound_at IS NULL AND granted_at IS NULL
            AND denied_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
          RETURNING id, expires_at`
       )
@@ -175,7 +212,7 @@ export class PairingRequestRepository {
           `UPDATE pairing_requests SET approved_at = ?, approved_by = ?, grants_owner = 0
            WHERE id = ? AND bound_at IS NOT NULL AND approved_at IS NULL AND granted_at IS NULL
              AND denied_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
-             AND first_device = 0`
+             AND first_device = 0 AND browser_join = 0`
         )
         .run(now, approver, requestId, now);
       return approved.changes > 0 ? 'approved' : 'not_pending';
@@ -187,7 +224,8 @@ export class PairingRequestRepository {
       this.db
         .prepare(
           `UPDATE pairing_requests SET denied_at = ?, expires_at = ?
-           WHERE id = ? AND granted_at IS NULL AND denied_at IS NULL AND cancelled_at IS NULL`
+           WHERE id = ? AND browser_join = 0 AND granted_at IS NULL AND denied_at IS NULL
+             AND cancelled_at IS NULL`
         )
         .run(now, now, requestId).changes > 0
     );
@@ -198,7 +236,8 @@ export class PairingRequestRepository {
       this.db
         .prepare(
           `UPDATE pairing_requests SET cancelled_at = ?, expires_at = ?
-           WHERE id = ? AND granted_at IS NULL AND denied_at IS NULL AND cancelled_at IS NULL`
+           WHERE id = ? AND browser_join = 0 AND granted_at IS NULL AND denied_at IS NULL
+             AND cancelled_at IS NULL`
         )
         .run(now, now, requestId).changes > 0
     );
@@ -243,7 +282,7 @@ export class PairingRequestRepository {
          FROM pairing_requests
          WHERE granted_at IS NULL AND denied_at IS NULL AND cancelled_at IS NULL
            AND approved_at IS NULL AND bound_at IS NOT NULL AND expires_at > ?
-           AND first_device = 0
+           AND first_device = 0 AND browser_join = 0
          ORDER BY created_at ASC`
       )
       .all(now) as {
@@ -346,12 +385,78 @@ export class PairingRequestRepository {
     })();
   }
 
-  setupWindow(): string | null {
-    if (!this.firstDeviceOpen()) return null;
+  pendingJoins(now: number): {
+    requestId: string;
+    browser: string;
+    address: string;
+    expiresAt: number;
+  }[] {
+    return this.db
+      .prepare(
+        `SELECT id AS requestId, name AS browser, client_address AS address,
+           expires_at AS expiresAt
+         FROM pairing_requests
+         WHERE browser_join = 1 AND granted_at IS NULL AND denied_at IS NULL
+           AND cancelled_at IS NULL AND approved_at IS NULL AND expires_at > ?
+           AND created_at > COALESCE((SELECT MAX(reset_at) FROM human_device_resets), 0)
+         ORDER BY created_at ASC`
+      )
+      .all(now) as { requestId: string; browser: string; address: string; expiresAt: number }[];
+  }
+
+  joinRow(id: string): PairingRequestRow | null {
+    return this.rowById(id, true);
+  }
+
+  terminalPendingJoins() {
+    if (!new DevicePairingRepository(this.db).terminalMayApprove()) return null;
+    return this.db
+      .prepare(
+        `SELECT id AS requestId, name AS browser, client_address AS address, expires_at AS expiresAt
+         FROM pairing_requests
+         WHERE browser_join = 1 AND approved_at IS NULL AND granted_at IS NULL
+           AND denied_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
+           AND COALESCE(created_at > (
+             SELECT reset_at FROM human_device_resets ORDER BY rowid DESC LIMIT 1
+           ), 1)
+         ORDER BY created_at, id`
+      )
+      .all(Date.now()) as {
+      requestId: string;
+      browser: string | null;
+      address: string | null;
+      expiresAt: number;
+    }[];
+  }
+
+  lastResetAt(): number | null {
+    const reset = this.db
+      .prepare('SELECT reset_at FROM human_device_resets ORDER BY rowid DESC LIMIT 1')
+      .get() as { reset_at: number } | null;
+    return reset?.reset_at ?? null;
+  }
+
+  private humanGeneration(): string {
     const reset = this.db
       .prepare('SELECT id FROM human_device_resets ORDER BY rowid DESC LIMIT 1')
       .get() as { id: string } | null;
     return reset ? `reset:${reset.id}` : 'initial';
+  }
+
+  setupWindow(): string | null {
+    return this.firstDeviceOpen() ? this.humanGeneration() : null;
+  }
+
+  laterLinkGeneration(): string | null {
+    return laterLinkGeneration({
+      firstDeviceOpen: this.firstDeviceOpen(),
+      terminalMayApprove: new DevicePairingRepository(this.db).terminalMayApprove(),
+      generation: this.humanGeneration(),
+    });
+  }
+
+  grantLaterDevice(name: string, generation: string, now: number): LaterGrant | null {
+    return this.db.transaction(() => grantLaterDevice(this.db, { name, generation, now }))();
   }
 
   grantSetupDevice(
@@ -388,7 +493,11 @@ export const pairingRequestReads = defineRepositoryOp(
     'activePhoneCount',
     'firstDeviceOpen',
     'setupWindow',
+    'laterLinkGeneration',
     'pendingForApproval',
+    'pendingJoins',
+    'joinRow',
+    'terminalPendingJoins',
   ] as const
 );
 
@@ -405,5 +514,47 @@ export const pairingRequestWrites = defineRepositoryOp(
     'cancelBoundRequest',
     'completeRequest',
     'grantSetupDevice',
+    'grantLaterDevice',
   ] as const
 );
+
+type RenameCaller = Pick<OperationCaller, 'source' | 'principal' | 'device'>;
+type RenameReceipt = { ok: true } | { ok: false; reason: string };
+
+const renameRefused = {
+  ok: false as const,
+  reason: 'not_paired: rename this device from a paired phone or browser.',
+};
+
+const renameDevice = (superpipe({})('device.rename') as PipelineAPI)
+  .input(['db', 'name', 'caller'])
+  .pipe(
+    (caller: RenameCaller) =>
+      isLocalUser(caller) && caller.device?.kind === 'human'
+        ? { value: caller.device.deviceId }
+        : { reason: renameRefused },
+    'caller',
+    'result:renamed'
+  )
+  .pipe(
+    (db: Database, name: string, deviceId: string) =>
+      db
+        .prepare(
+          "UPDATE paired_devices SET name = ? WHERE id = ? AND kind = 'human' AND revoked_at IS NULL"
+        )
+        .run(name, deviceId).changes > 0,
+    ['db', 'name', 'renamed'],
+    'updated'
+  )
+  .pipe(
+    (updated: boolean): RenameReceipt => (updated ? { ok: true } : renameRefused),
+    'updated',
+    'renamed'
+  )
+  .end('renamed') as (db: Database, name: string, caller: RenameCaller) => RenameReceipt;
+
+export const renameDeviceWrite = defineDbOp({
+  name: 'device.rename',
+  mode: 'write',
+  run: (db, input: RenameCaller & { name: string }) => renameDevice(db, input.name, input),
+});

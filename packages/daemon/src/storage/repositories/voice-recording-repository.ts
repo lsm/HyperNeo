@@ -74,7 +74,7 @@ export class VoiceRecordingRepository {
     return (
       this.db
         .prepare(
-          'UPDATE voice_recordings SET dispatched_at = ?, outcome_json = NULL, completed_at = NULL WHERE owner = ? AND recording_id = ? AND dispatched_at IS NULL'
+          "UPDATE voice_recordings SET dispatched_at = ?, outcome_json = NULL, completed_at = NULL WHERE owner = ? AND recording_id = ? AND (dispatched_at IS NULL OR json_extract(outcome_json, '$.action') <> 'transcribed')"
         )
         .run(Date.now(), owner, id).changes === 1
     );

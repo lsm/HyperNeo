@@ -77,12 +77,13 @@ try {
     kind: 'neo',
     projectId: null,
   });
-  await app.db.updateGlobalSettings({ language: 'en' });
+  await app.db.updateGlobalSettings({ language: 'system' });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  for (const id of ['finish', 'unfinished', 'stop-failure']) {
-    store.openAsk({
+  const askIds = ['finish', 'unfinished', 'stop-failure', 'legacy-removed'];
+  for (const id of askIds) {
+    store.openMatter({
       id,
-      title: `Synthetic ${id}`,
+      title: id === 'unfinished' ? 'Prepare the weekly report' : `Synthetic ${id}`,
       request: 'Synthetic human confirmation',
       sessionId: root,
       projectId: null,
@@ -93,14 +94,32 @@ try {
       id,
       id,
       {
-        title: 'Unfinished stage',
-        doneWhen: 'Not yet met',
+        title: id === 'unfinished' ? 'Review the draft' : 'Unfinished stage',
+        doneWhen: 'Check evidence at /tmp/synthetic-report.md',
         check: null,
         instruction: null,
         named: null,
       },
       Date.now()
     );
+    if (id === 'legacy-removed') store.updateTodo(todo, { state: 'removed' }, Date.now());
+    if (id === 'unfinished') {
+      for (const [stepId, title] of [
+        ['send', 'Send the report'],
+        ['complete', 'Collect the notes'],
+        ['obsolete', 'Print a copy'],
+      ]) {
+        const step = store.addTodo(`unfinished-${stepId}`, id, {
+          title,
+          doneWhen: 'Synthetic outcome',
+          check: null,
+          instruction: null,
+          named: null,
+        }, Date.now());
+        if (stepId === 'complete') store.updateTodo(step, { state: 'done', evidence: 'Collected' }, Date.now());
+        if (stepId === 'obsolete') store.updateTodo(step, { state: 'removed', reason: 'Use a digital copy' }, Date.now());
+      }
+    }
     if (id === 'finish' && mode === 'verify') store.updateTodo(todo, { state: 'done', evidence: 'Synthetic outcome observed' }, Date.now());
     if (id === 'stop-failure') {
       const sessions = new NeoTodoSessionRepository(app.db.getDatabase());
@@ -117,12 +136,13 @@ try {
     { stdout: 'inherit', stderr: 'inherit' }
   );
   assert.equal(await child.exited, 0, 'headless Mark done journey');
-  evidence.asks = ['finish', 'unfinished', 'stop-failure'].map((id) => store.getAsk(id));
+  evidence.asks = askIds.map((id) => store.getMatter(id));
   if (mode === 'verify') {
-    assert.equal(store.getAsk('finish')?.status, 'done');
-    assert.equal(store.getAsk('stop-failure')?.status, 'open');
-    assert.equal(store.getAsk('unfinished')?.status, 'open');
-  } else assert.equal(store.getAsk('finish')?.status, 'open');
+    assert.equal(store.getMatter('finish')?.status, 'done');
+    assert.equal(store.getMatter('stop-failure')?.status, 'open');
+    assert.equal(store.getMatter('unfinished')?.status, 'open');
+    assert.equal(store.getMatter('legacy-removed')?.status, 'open');
+  } else assert.equal(store.getMatter('finish')?.status, 'open');
   evidence.verified = true;
 } finally {
   front.stop(true);

@@ -1,9 +1,10 @@
 import type { ResolvedQuestion } from './state-types.ts';
 import type { SDKConfig, ToolsPresetConfig } from './types/sdk-config.ts';
-import type { ChatDisplayMode, SettingSource } from './types/settings.ts';
+import type { ChatDisplayMode, FallbackModelEntry, SettingSource } from './types/settings.ts';
 import type { DeclarativeToolGuard } from './types/space.ts';
 import type { OxapHarnessId } from './types/oxap-harnesses.ts';
 import type { SessionToolProfile, SessionToolSelection } from './types/session-tool-choice.ts';
+import { parseThinking, THINKING, THINKING_LABELS, type Thinking } from './thinking.ts';
 
 export type {
   ProviderCapabilities,
@@ -13,6 +14,7 @@ export type {
 } from './provider/types.ts';
 export type {
   AppMcpServer,
+  AppMcpServerAuth,
   AppMcpServerSourceType,
   CreateAppMcpServerRequest,
   UpdateAppMcpServerRequest,
@@ -139,37 +141,11 @@ export interface ProviderInfo {
   available: boolean;
 }
 
-export const THINKING_LEVELS = [
-  'off',
-  'think8k',
-  'think16k',
-  'think24k',
-  'think32k',
-  'think48k',
-  'think64k',
-] as const;
+export type { Thinking } from './thinking.ts';
 
-export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
-
-export const THINKING_LEVEL_TOKENS: Record<ThinkingLevel, number | undefined> = {
-  off: undefined,
-  think8k: 8000,
-  think16k: 16000,
-  think24k: 24000,
-  think32k: 31999,
-  think48k: 48000,
-  think64k: 63999,
-};
-
-export const THINKING_LEVEL_LABELS: Record<ThinkingLevel, string> = {
-  off: 'Off',
-  think8k: 'Low',
-  think16k: 'Medium',
-  think24k: 'High',
-  think32k: 'Extra High',
-  think48k: 'Max',
-  think64k: 'Ultra',
-};
+export function readThinkingLevel(level: unknown): Thinking {
+  return parseThinking(level) ?? 'off';
+}
 
 export const PROVIDER_THINKING_MODES: Record<Provider, 'off' | 'on' | 'granular'> = {
   anthropic: 'granular',
@@ -185,12 +161,6 @@ export const PROVIDER_THINKING_MODES: Record<Provider, 'off' | 'on' | 'granular'
   'anthropic-codex': 'granular',
 };
 
-export function normalizeThinkingLevel(level: string | undefined | null): ThinkingLevel {
-  if (level === 'auto') return 'off';
-  if ((THINKING_LEVELS as readonly string[]).includes(level ?? '')) return level as ThinkingLevel;
-  return 'off';
-}
-
 export type ThinkingEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export const THINKING_EFFORTS: readonly ThinkingEffort[] = [
@@ -201,29 +171,7 @@ export const THINKING_EFFORTS: readonly ThinkingEffort[] = [
   'max',
 ];
 
-export const THINKING_LEVEL_EFFORT: Record<ThinkingLevel, ThinkingEffort | undefined> = {
-  off: undefined,
-  think8k: 'low',
-  think16k: 'medium',
-  think24k: 'high',
-  think32k: 'xhigh',
-  think48k: 'max',
-  think64k: 'max',
-};
-
-export function effortForThinkingLevel(
-  level: ThinkingLevel,
-  supported: readonly ThinkingEffort[]
-): ThinkingEffort | undefined {
-  const levels = THINKING_LEVELS.slice(1, THINKING_LEVELS.indexOf(level) + 1).reverse();
-  return levels
-    .map((candidate) => THINKING_LEVEL_EFFORT[candidate])
-    .find((effort): effort is ThinkingEffort => !!effort && supported.includes(effort));
-}
-
-export const THINKING_OPTIONS: Array<{ value: ThinkingLevel; label: string }> = THINKING_LEVELS.map(
-  (value) => ({ value, label: THINKING_LEVEL_LABELS[value] })
-);
+export const THINKING_OPTIONS = THINKING.map((value) => ({ value, label: THINKING_LABELS[value] }));
 
 export interface SessionConfig extends Omit<SDKConfig, 'tools'> {
   harness?: 'sdk' | OxapHarnessId;
@@ -247,7 +195,7 @@ export interface SessionConfig extends Omit<SDKConfig, 'tools'> {
 
   coordinatorMode?: boolean;
 
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
 
   autoCompactPercent?: number;
 
@@ -337,7 +285,7 @@ export interface SessionProgress {
 }
 
 export interface PendingModelSwitch {
-  thinkingLevel?: ThinkingLevel;
+  thinkingLevel?: Thinking;
   model: string;
   provider: string;
   requestedAt: number;
@@ -349,6 +297,14 @@ export interface ModelLimit {
 }
 
 export interface SessionMetadata {
+  pendingHandoff?: {
+    note: string;
+    inputId: string;
+    resumeId: string;
+    sourceSdkId: string;
+  };
+  workerTemplate?: string;
+  desktopControlChain?: FallbackModelEntry[];
   queryFailureEpisode?: {
     id: string;
     failures: number;
@@ -401,6 +357,8 @@ export interface SessionMetadata {
     createdAt?: string;
     completedAt?: string;
   };
+  worktreeCleanup?: { directory: string; removed: boolean; reason?: string };
+  exclusiveWorkspaceReleased?: true;
   archivedWorktree?: {
     mainRepoPath: string;
     worktreePath: string;
@@ -558,6 +516,11 @@ export interface HealthStatus {
     active: number;
     total: number;
   };
+  desktopApp?: {
+    version: string | null;
+    commit: string | null;
+    matchesDaemon: boolean;
+  } | null;
 }
 
 export type AuthMethod = 'oauth' | 'oauth_token' | 'api_key' | 'none';

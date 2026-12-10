@@ -1,3 +1,4 @@
+import { DESKTOP_OPERATIONS } from '../tools/session-tool-profiles.ts';
 import { enabledOperationPacks } from './registry.ts';
 import { isLocalUser } from './caller.ts';
 import { normalizeOperationInput } from './normalize-input.ts';
@@ -74,11 +75,25 @@ function unknownOperationMessage(
     : `Unknown operation: ${name}. Did you mean: ${suggestions.join(', ')}?`;
 }
 
+function forbiddenOperation(name: string, caller?: OperationCaller): { reason: OperationFailure } {
+  const kind = caller?.device?.kind;
+  const recipient = kind && kind !== 'human' ? `a paired ${kind} device` : 'this caller';
+  return {
+    reason: {
+      kind: 'failed',
+      code: 'forbidden',
+      message: `Operation ${name} is not available to ${recipient}`,
+    },
+  };
+}
+
 export function resolveOperation(
   registry: OperationRegistry,
   name: string,
   caller?: OperationCaller
 ): Gate<OperationDefinition> {
+  if (caller?.profile === 'desktop' && !DESKTOP_OPERATIONS.has(name))
+    return forbiddenOperation(name, caller);
   const operation = registry.get(name);
   return operation
     ? { value: operation }
@@ -124,18 +139,22 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
   agent: new Set(),
   relay: new Set([
     'neo.snapshot',
-    'neo.ask.read',
-    'neo.ask.history',
+    'neo.matter.read',
+    'neo.matter.history',
     'neo.publication.read',
     'client.list',
   ]),
   daemon: new Set([
     'operations.list',
     'message.send',
+    'neo.session.archive',
+    'neo.session.unarchive',
     'work.adapters',
     'work.find',
     'work.queue',
     'work.read',
+    'work.remoteControl',
+    'work.remoteControl.hold',
     'work.rename',
     'work.send',
     'work.start',
@@ -164,7 +183,9 @@ export function isOperationAdmitted(
       (!policy?.roles || policy.roles.includes('neo')) &&
       (!operation.pack || enabledPacks.includes(operation.pack.id)));
   return (
+    (caller.profile !== 'desktop' || DESKTOP_OPERATIONS.has(operation.name)) &&
     neoAdmitted &&
+    (caller.role !== 'goal_round' || policy?.roles?.includes('goal_round') === true) &&
     isDeviceAdmitted(operation, caller) &&
     (operation.policy?.caller !== 'local_user' || isLocalUser(caller))
   );
@@ -178,13 +199,7 @@ export function admitOperationCaller(
   const enabled = caller.role === 'neo' && operation.pack ? enabledOperationPacks(registry) : [];
   return isOperationAdmitted(operation, caller, enabled)
     ? { value: operation }
-    : {
-        reason: {
-          kind: 'failed',
-          code: 'forbidden',
-          message: `Operation ${operation.name} is not available to this caller`,
-        },
-      };
+    : forbiddenOperation(operation.name, caller);
 }
 
 export async function executeOperation(

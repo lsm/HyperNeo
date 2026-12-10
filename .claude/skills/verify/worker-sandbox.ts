@@ -1,10 +1,8 @@
-import { verifyCleanupWriteBoundary } from './worker-sandbox-cleanup.ts';
-import { verifyConcurrentRuntimeRemoval } from './worker-sandbox-removal.ts';
-import { prepareWorkerSandbox, releaseWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
+import { releaseWorkerSandbox } from '../../../packages/daemon/src/lib/drivers/worker-sandbox.ts';
 import { QueryOptionsBuilder } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, renameSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -64,7 +62,7 @@ git(remote, 'commit', '-am', 'new base');
 const latest = git(remote, 'rev-parse', 'HEAD');
 writeFileSync(join(source, 'code.txt'), 'human dirty bytes');
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/claude-b1-cli.ts', import.meta.url));
-writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && process.argv[process.argv.indexOf('-n') + 1] !== 'desktop-wake') writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd());\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) process.exit(1);\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd());\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) process.exit(1);\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/script'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\nif (existsSync(${JSON.stringify(join(run, 'fail-import'))})) { writeFileSync(join(process.cwd(), 'retained-human-note.txt'), 'Synthetic human bytes during handoff'); process.exit(1); }\nprocess.argv.push('--synthetic-desktop-import');\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 for (const name of ['open', 'gh']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const evidence: unknown[] = [];
@@ -80,8 +78,6 @@ QueryOptionsBuilder.prototype.build = async function (...args) {
   return { ...options, spawnClaudeCodeProcess: (child) => spawn(child.command, child.args, { cwd: child.cwd, env: { ...child.env, ANTHROPIC_BASE_URL: sdkBaseUrl }, stdio: ['pipe', 'pipe', 'pipe'], signal: child.signal }) };
 };
 try {
-  await verifyConcurrentRuntimeRemoval(run);
-  await verifyCleanupWriteBoundary(run);
   app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
   assert.notEqual(app.server.port, 8399);
   ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
@@ -104,6 +100,7 @@ try {
     adapter: 'claude-desktop',
     place: { machine: hostname(), folder: source, name: 'Synthetic source' },
     title: 'Synthetic prepared clone', message: 'Synthetic task only',
+    model: 'claude-opus-5-5', effort: 'medium',
     preparation: { pack: 'coding', parameters: { target: 'dev', prerequisiteCommits: [before] } },
   };
   await rpc('rpc:settings.global.update', { updates: { workerSandbox: 'always' } });
@@ -127,7 +124,7 @@ try {
     'The shared worktrees root must stay outside worker writable roots'
   );
   const runtime = originalPolicy.env.TMPDIR;
-  await releaseWorkerSandbox(worker);
+  renameSync(runtime, join(run, 'synthetic-retained-runtime'));
   const next = await rpc('work.start', { ...request, title: 'Sibling after runtime release' }) as Result<WorkStarted>;
   assert(next.ok, JSON.stringify(next));
   assert(!existsSync(runtime), 'Sibling start must not resurrect a released runtime');
@@ -138,7 +135,8 @@ try {
   assert.deepEqual(preserved.env, originalPolicy.env);
   assert.deepEqual(preserved.sandbox, originalPolicy.sandbox);
   await releaseWorkerSandbox(worker);
-  writeFileSync(join(run, 'evidence/sibling-runtime.json'), JSON.stringify({ releasedRuntimeNotResurrected: true, unusableSiblingRuntimeIgnored: true, existingEnvAndSandboxPreserved: true }, null, 2));
+  assert.equal(readFileSync(runtime, 'utf8'), 'synthetic unusable runtime');
+  writeFileSync(join(run, 'evidence/sibling-runtime.json'), JSON.stringify({ absentRuntimeNotResurrected: true, unusableSiblingRuntimeRetained: true, existingEnvAndSandboxPreserved: true }, null, 2));
   const codexWorker = join(run, 'codex-worker');
   git(run, 'clone', '--no-hardlinks', remote, codexWorker);
   const codex = createCodexDesktopAdapter({
@@ -251,27 +249,26 @@ try {
     writeFileSync(join(run, 'evidence/archive-error.json'), JSON.stringify({ error: String(error), status: app.db.getSession(sdk.value.ref.id)?.status, runtimeRetained: existsSync(sdkSettings.env.TMPDIR) }, null, 2));
     throw error;
   } finally {
-    if (existsSync(locked)) chmodSync(locked, 0o700);
     if (process.platform === 'darwin' && existsSync(sdkSettings.env.TMPDIR)) spawnSync('/usr/bin/chflags', ['-RP', 'nouchg,nouappnd', sdkSettings.env.TMPDIR]);
+    if (existsSync(locked)) chmodSync(locked, 0o700);
   }
   assert.equal(app.db.getSession(sdk.value.ref.id)?.status, 'archived');
-  assert(!existsSync(sdkSettings.env.TMPDIR), 'Archive must release private temp root');
-  assert(!existsSync(sdkSettings.env.XDG_CACHE_HOME), 'Archive must release private cache root');
+  assert(existsSync(locked), 'Archive must retain the locked runtime contents');
+  assert(existsSync(sdkSettings.env.XDG_CACHE_HOME), 'Archive must retain the private cache root');
   assert(existsSync(sdkWorker), 'Archive must preserve the private clone');
-  await prepareWorkerSandbox(sdkWorker);
   await app.sessionManager.unregisterSession(sdk.value.ref.id);
   const retry = await rpc('neo.session.archive', { ref: sdk.value.ref }) as Result<{ archived: boolean }>;
-  assert.deepEqual(retry, { ok: true, value: { archived: false } });
-  assert(!existsSync(sdkSettings.env.TMPDIR), 'Archive retry must release legacy SDK temp leftovers');
-  assert(!existsSync(sdkSettings.env.XDG_CACHE_HOME), 'Archive retry must release legacy SDK cache leftovers');
-  writeFileSync(join(run, 'evidence/archive-retry.json'), JSON.stringify({ retry, tempReleased: true, cacheReleased: true }, null, 2));
+  assert(retry.ok && retry.value.archived === false, JSON.stringify(retry));
+  assert(existsSync(locked), 'Archive retry must retain legacy SDK temp contents');
+  assert(existsSync(sdkSettings.env.XDG_CACHE_HOME), 'Archive retry must retain the cache');
+  writeFileSync(join(run, 'evidence/archive-retry.json'), JSON.stringify({ retry, tempRetained: true, cacheRetained: true }, null, 2));
   await app.jobProcessor.stop();
   const afterArchive = await rpc('work.start', { ...request, adapter: 'hyperneo', title: 'Sibling after actual SDK archive' }) as Result<WorkStarted>;
   assert(afterArchive.ok, JSON.stringify(afterArchive));
-  assert(!existsSync(sdkSettings.env.TMPDIR), 'A later sibling must not resurrect archived temp roots');
-  assert(!existsSync(sdkSettings.env.XDG_CACHE_HOME), 'A later sibling must not resurrect archived cache roots');
+  assert(existsSync(locked), 'A later sibling must preserve archived runtime contents');
+  assert(existsSync(sdkSettings.env.XDG_CACHE_HOME), 'A later sibling must preserve archived cache roots');
   await rpc('rpc:session.archive', { sessionId: afterArchive.value.ref.id, confirmed: true });
-  writeFileSync(join(run, 'evidence/runtime-cleanup.json'), JSON.stringify({ archived, lockedNonemptyDirectoryReleased: true, immutableRuntimeReleased: process.platform === 'darwin' && process.env.VERIFY_IMMUTABLE_RUNTIME !== '0', tempReleased: true, cacheReleased: true, cloneRetained: true, notResurrectedByLaterSibling: true }, null, 2));
+  writeFileSync(join(run, 'evidence/runtime-cleanup.json'), JSON.stringify({ archived, lockedNonemptyDirectoryRetained: true, tempRetained: true, cacheRetained: true, cloneRetained: true, preservedByLaterSibling: true }, null, 2));
   console.log(`PASS Codex Desktop, Claude Desktop and real HyperNeo SDK outside refusal + inside/Git/temp/cache/network: ${run}/evidence`);
 
 

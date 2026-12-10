@@ -311,6 +311,17 @@ describe('Claude Desktop mods control', () => {
     }
   );
 
+  test.each([
+    ['2.1.299', true],
+    ['2.1.331', true],
+    ['2.1.330', false],
+    ['2.1.332', false],
+  ])('Desktop engine %s queues through the plugin: %p', async (version, accepted) => {
+    await writeFile(join(dir, '456.json'), JSON.stringify({ ...registration, version }));
+    expect(await control.queue(sid, 'next', context)).toMatchObject({ ok: accepted });
+    expect(commands()).toHaveLength(accepted ? 1 : 0);
+  });
+
   test('probe failure propagates without creating a command', async () => {
     deps.liveSessions = async () => {
       throw new Error('probe failed');

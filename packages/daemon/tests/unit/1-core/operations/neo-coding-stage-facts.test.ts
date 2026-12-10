@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { THINKING_LEVEL_LABELS } from '@hyperneo/shared';
+import { THINKING_LABELS } from '@hyperneo/shared/thinking';
 import { withCodingWorkerProvenance } from '../../../../src/lib/neo/packs/coding/worker-provenance.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -34,7 +34,7 @@ function setup() {
   createTables(db);
   createCodingPackTables(db);
   db.exec(
-    "INSERT INTO neo_asks (id, session_id, title, request, created_at, updated_at) VALUES ('ask-7', 'synthetic', 'Stages', 'Stages', 1, 1)"
+    "INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at) VALUES ('ask-7', 'synthetic', 'Stages', 'Stages', 1, 1)"
   );
   return { db, ledger: new CodingPrLedgerRepository(db), todos: new CodingTodoPrRepository(db) };
 }
@@ -53,7 +53,7 @@ describe('coding stage facts', () => {
     const { db, ledger, todos } = setup();
     try {
       db.prepare(
-        "INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)"
+        "INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)"
       ).run();
       db.prepare('UPDATE neo_todos SET check_json = ? WHERE id = ?').run(
         JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [url] } }),
@@ -84,7 +84,7 @@ describe('coding stage facts', () => {
     const { db, ledger, todos } = setup();
     try {
       db.prepare(
-        "INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)"
+        "INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)"
       ).run();
       ledger.replace('synthetic/stages', [row('head-a')], 1);
       ledger.recordStage(fact);
@@ -134,7 +134,7 @@ describe('coding stage facts', () => {
 });
 
 describe('coding provenance policy', () => {
-  test.each(Object.values(THINKING_LEVEL_LABELS).map((label) => label.toLowerCase()))(
+  test.each(Object.values(THINKING_LABELS).map((label) => label.toLowerCase()))(
     'accepts the emitted HyperNeo signature with recorded effort %s',
     (effort) => {
       const { db, ledger } = setup();

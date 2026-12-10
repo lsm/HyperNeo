@@ -14,8 +14,10 @@ though the snapshot omits it. Use persistent headed Playwright at 1280x900 light
 and 390x844 touch dark. Import verifyWorkItemNavigation from
 neo-work-item-navigation-web.mjs and pass {phase,evidence:'<run>/evidence',touch}.
 
-Before the fix, the completed-todo quote does nothing and the two settled-card
-notices show unavailable. Preserve those screenshots and commit the failing
+The settled questions are reached through human messages that quote them; the
+chat no longer shows card-reply notices as links. Before the fix, the
+completed-todo quote does nothing and the two settled-question quotes show
+unavailable. Preserve those screenshots and commit the failing
 reproduction first. After rebuilding, repeat with phase after in fresh evidence.
 Each link must open the named All dialog, page through offset 20 for todo 25,
 and focus/highlight the exact todo, answered question or retired question.
@@ -23,10 +25,11 @@ Inspect all six screenshots for readable selected rows, viewport fit and usable
 scrolling. Existing open-question controls and replacement links must still work.
 
 Import verifyWorkReferenceRecovery from the same browser helper. In separate
-contexts at both widths it checks repeated activation, a synthetic read refusal
-followed by retry, and Back to chat while an exact read is held. It releases the
-real request and waits for its response before asserting the late result cannot
-reopen Work. Save browser.json with phase after and passed
+contexts at both widths it checks repeated activation and a synthetic read
+refusal followed by retry. Desktop shows no Back to chat, since the chat stays
+visible. On touch it also uses Back to chat while an exact read is held, releases
+the real request and waits for its response before asserting the late result
+cannot reopen Work. Save browser.json with phase after and passed
 true only after functional and visual review. Close owned contexts, signal the
 helper PID with SIGUSR1 and require wrapper exit zero. Run Work-scene, card and
 public-conversation suites, build and full checks. Deployment smoke requires an

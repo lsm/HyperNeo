@@ -12,7 +12,7 @@ export function readCodingUnownedClaims(db: Database, rows: readonly CodingUnown
     .all(JSON.stringify(rows)) as { url: string }[];
   const linked = db
     .prepare(`WITH active AS (
-    SELECT t.check_json FROM neo_todos t JOIN neo_asks a ON a.id = t.ask_id
+    SELECT t.check_json FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
     WHERE a.status = 'open' AND t.state IN ('todo', 'doing', 'blocked')
       AND json_extract(t.check_json, '$.pack') = 'coding')
     SELECT urls.value AS url FROM active, json_each(active.check_json, '$.params.urls') urls

@@ -17,6 +17,7 @@ export interface CustomEndpointModelCapabilities {
   streamUsage: boolean;
   chatTemplateKwargs?: Record<string, unknown>;
   thinkingOffEffort?: ThinkingOffEffort;
+  namedEffort?: boolean;
 }
 
 export interface CustomEndpointModel {
@@ -33,6 +34,7 @@ export interface CustomEndpointConfig {
   baseUrl: string;
   apiKey?: string;
   headers?: Record<string, string>;
+  llamaCppThinkingOff?: boolean;
   models: CustomEndpointModel[];
   defaultModelId?: string;
 }

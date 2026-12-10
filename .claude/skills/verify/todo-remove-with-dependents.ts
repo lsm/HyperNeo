@@ -1,4 +1,5 @@
-import { acceptProposalFixture } from './accepted-ask-fixtures.ts';
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
+import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -30,7 +31,7 @@ try {
     const registry = () => app.sessionManager.getOperationRegistry();
     const handler = createOperationMcpHandler(registry, () => ({ sessionId: sender, role: 'neo' }));
     const invoke = async (step: string, name: string, input: unknown) => {
-      const reply = await handler({ name, input });
+      const reply = await handler({ name, input: withTodoOperationWork(name, input) });
       const result = JSON.parse(reply.content[0].text);
       evidence.push({ step, name, input, result });
       console.log(`${step}: ${result.ok ? 'ok' : `refused ${result.reason ?? JSON.stringify(result).slice(0, 200)}`}`);
@@ -38,17 +39,17 @@ try {
     };
     const rows = (askId: string) =>
       Object.fromEntries(
-        (db.prepare('SELECT title, state, depends_on AS dependsOn FROM neo_todos WHERE ask_id = ? ORDER BY position').all(askId) as { title: string; state: string; dependsOn: string }[])
+        (db.prepare('SELECT title, state, depends_on AS dependsOn FROM neo_todos WHERE matter_id = ? ORDER BY position').all(askId) as { title: string; state: string; dependsOn: string }[])
           .map((row) => [row.title, `${row.state} ${row.dependsOn}`])
       );
     const cards = (askId: string) =>
-      (db.prepare('SELECT id, state, kind, options, todos, cause, text FROM neo_questions WHERE ask_id = ? AND cause IS NOT NULL').all(askId) as { id: string; state: string; kind: string; options: string; todos: string; cause: string; text: string }[]);
+      (db.prepare('SELECT id, state, kind, options, todos, cause, text FROM neo_questions WHERE matter_id = ? AND cause IS NOT NULL').all(askId) as { id: string; state: string; kind: string; options: string; todos: string; cause: string; text: string }[]);
     const chain = async (name: string) => {
-      const ask = await invoke(`${name}: open the ask`, 'neo.ask.propose', { title: `Synthetic ${name}`, request: `Synthetic request for ${name}` });
+      const ask = await invoke(`${name}: open the ask`, 'neo.matter.propose', { title: `Synthetic ${name}`, sourcePlan: null, request: `Synthetic request for ${name}` });
       assert.equal(ask.ok, true, JSON.stringify(ask));
-      acceptProposalFixture(new NeoAskTodoRepository(db), ask.ask.id);
+      const matter = await approveStandaloneProposal(new NeoAskTodoRepository(db), ask);
       const add = async (title: string, after: string[]) => {
-        const added = await invoke(`${name}: add ${title}`, 'neo.todo.add', { askId: ask.ask.id, title, check, after });
+        const added = await invoke(`${name}: add ${title}`, 'neo.todo.add', { askId: matter.id, title, check, plan: false, after });
         assert.equal(added.ok, true, JSON.stringify(added));
         return added.todo.id as string;
       };
@@ -56,7 +57,7 @@ try {
       const b = await add('B', [a]);
       const c = await add('C', [a]);
       const d = await add('D', [b]);
-      return { askId: ask.ask.id as string, a, b, c, d };
+      return { askId: matter.id, a, b, c, d };
     };
     const human = async (step: string, questionId: string, answer: string[]) => {
       const outcome = await invokeOperation(registry(), 'neo.question.answer', { questionId, answer }, { source: 'rpc', principal: 'local' });
@@ -66,10 +67,10 @@ try {
     };
 
     const plain = await chain('no after');
-    const missing = await invoke('no after: add without after', 'neo.todo.add', { askId: plain.askId, title: 'E', check });
+    const missing = await invoke('no after: add without after', 'neo.todo.add', { plan: false, askId: plain.askId, title: 'E', check });
     assert.notEqual(missing.ok, true, JSON.stringify(missing));
     assert.deepEqual(Object.keys(rows(plain.askId)), ['A', 'B', 'C', 'D']);
-    const free = await invoke('no after: add with an empty after', 'neo.todo.add', { askId: plain.askId, title: 'E', check, after: [] });
+    const free = await invoke('no after: add with an empty after', 'neo.todo.add', { askId: plain.askId, title: 'E', check, plan: false, after: [] });
     assert.equal(free.ok, true, JSON.stringify(free));
     assert.equal(rows(plain.askId).E, 'todo []');
 

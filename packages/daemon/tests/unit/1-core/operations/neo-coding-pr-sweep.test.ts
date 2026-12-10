@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 import {
   CodingPrSweepRepository,
   codingFindingsText,
-  codingPrNudgeText,
   planCodingPrNudge,
   sweepCodingPrs,
 } from '../../../../src/lib/neo/packs/coding/pr-sweep.ts';
@@ -115,7 +114,7 @@ describe('PR sweep ladder', () => {
         minutes * MIN
       );
     }
-    expect(notes.wakes()).toEqual([expect.stringContaining('has made no progress')]);
+    expect(notes.stuck()).toEqual([expect.stringContaining('has made no progress')]);
     db.close();
   });
 
@@ -142,7 +141,7 @@ describe('PR sweep ladder', () => {
         minutes * MIN
       );
     }
-    expect(notes.wakes()).toEqual([
+    expect(notes.stuck()).toEqual([
       expect.stringContaining('could not be reached or has made no progress'),
     ]);
     db.close();
@@ -164,14 +163,14 @@ describe('PR sweep ladder', () => {
     await at(20);
     expect(told).toHaveLength(1);
     db.prepare(
-      "UPDATE pack_coding_pr_ledger SET state = 'waiting_review', state_since = ?, nudges = 0"
+      "UPDATE pack_coding_pr_ledger SET state = 'changes_requested', state_since = ?, nudges = 0"
     ).run(35 * MIN);
     await at(54);
     expect(told).toHaveLength(1);
     await at(55);
     expect(told.map((item) => item.key.split(':').slice(-2).join(':'))).toEqual([
       'failing:1',
-      'waiting_review:1',
+      'changes_requested:1',
     ]);
     db.close();
   });
@@ -238,31 +237,8 @@ describe('sweepCodingPrs', () => {
   });
 });
 
-describe('codingPrNudgeText', () => {
-  test('pending CI text never tells the owner to merge', () => {
-    expect(
-      codingPrNudgeText(
-        {
-          repo: 'lsm/open-agent-protocol',
-          number: 1266,
-          title: 'hub',
-          head: 'abcdef1234',
-          state: 'approved_pending',
-          stateSince: 0,
-          readAt: 0,
-          nudges: 0,
-          owner,
-        },
-        65 * MIN
-      )
-    ).toBe(
-      'lsm/open-agent-protocol#1266 "hub" has been approved with CI still pending for 65 min on head abcdef1. CI is still running; fix it if it fails.'
-    );
-  });
-});
-
 describe('planCodingPrNudge', () => {
-  test('uses the same 20 minute interval for every actionable state', () => {
+  test('keeps review, CI under 65 minutes, and inactive PR states quiet', () => {
     const row = (state: string, minutes: number) =>
       planCodingPrNudge(
         {
@@ -279,11 +255,40 @@ describe('planCodingPrNudge', () => {
         minutes * MIN
       );
     expect(row('approved_pending', 19)).toBeNull();
-    expect(row('approved_pending', 20)).toEqual({ kind: 'remind', nudges: 1 });
+    expect(row('approved_pending', 20)).toBeNull();
+    expect(row('waiting_ci', 40)).toBeNull();
+    expect(row('approved_pending', 64)).toBeNull();
+    expect(row('waiting_ci', 64)).toBeNull();
+    expect(row('waiting_ci', 65)).toEqual({ kind: 'remind', nudges: 1 });
+    expect(row('approved_pending', 105)).toEqual({ kind: 'escalate', nudges: 3 });
     expect(row('waiting_review', 19)).toBeNull();
-    expect(row('waiting_review', 20)).toEqual({ kind: 'remind', nudges: 1 });
+    expect(row('waiting_review', 20)).toBeNull();
+    expect(row('waiting_review', 60)).toBeNull();
     expect(row('merged', 600)).toBeNull();
     expect(row('unreviewed', 600)).toBeNull();
+  });
+});
+
+describe('sweepCodingPrs stalled CI', () => {
+  test('a head with no CI result tells its owner at 65 and 85 minutes, then wakes Neo once', async () => {
+    const { insert, told, woken, at, db } = setup();
+    insert(11, 'approved_pending');
+    for (const minutes of [20, 40, 64, 65, 70, 84, 85, 104, 105, 180]) await at(minutes);
+    expect(told.map((item) => item.key)).toEqual([
+      'neo-pr-sweep:lsm/hyperneo#11:abc1234def:approved_pending:1',
+      'neo-pr-sweep:lsm/hyperneo#11:abc1234def:approved_pending:2',
+    ]);
+    expect(told[0].text).toBe(
+      'lsm/hyperneo#11 "Fix login" has been approved with CI still pending for 65 min on head abc1234. No CI result has arrived for this head. Read its workflow runs: if a run failed to start or sits queued, push an empty commit to start CI again; if CI is still running, leave it.'
+    );
+    expect(woken).toEqual([
+      {
+        kind: 'coding.pr_sweep',
+        subject: 'https://github.com/lsm/hyperneo/pull/11@abc1234def',
+        text: 'PR sweep: lsm/hyperneo#11 "Fix login" has been approved with CI still pending since 1970-01-01T00:00:00.000Z on head abc1234 with no CI result, and its owner claude-desktop:worker-1 could not be reached or did not restart CI. Read the head\'s workflow runs; if a run failed to start or sits queued, have its owner push an empty commit to start CI again. Reassign it only if its owner is gone.',
+      },
+    ]);
+    db.close();
   });
 });
 

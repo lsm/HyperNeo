@@ -41,19 +41,19 @@ try{
   await app.db.createSession({id:source.id,title:source.name,workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   const ref={adapter:source.adapter,id:source.id,...(source.id==='remote-worker'?{daemon:'synthetic-remote'}:{})};
   const askId=`open-${source.id}`,session={...source,...ref,label:source.name};
-  store.openAsk({id:askId,title:`Review ${source.name}`,sessionId:root,projectId:null,originMessageId:null,request:'Synthetic open control check',createdAt:now});
-  store.focusAsk(askId,session,now);
+  store.openMatter({id:askId,title:`Review ${source.name}`,sessionId:root,projectId:null,originMessageId:null,request:'Synthetic open control check',createdAt:now});
+  store.focusMatter(askId,session,now);
   store.askQuestion(`question-${source.id}`,askId,{kind:'yesno',text:`Review the ${source.name} decision?`,options:null,multiple:false,noLabel:'Wait',yesLabel:'Continue',sourceSession:session},now);
   const todo=store.addTodo(`todo-${source.id}`,askId,{title:`Follow ${source.name}`,doneWhen:'Observed result',check:null,instruction:null,named:null},now);
   links.bind(todo.id,ref,now);
   links.recordRef(todo.id,ref,now,source.link);
  }
  const retained={...sessions[3],label:'Local worker'};
- store.openAsk({id:'retired-focus',title:'Retired focused discussion',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic retained navigation',createdAt:now+1});
- store.focusAsk('retired-focus',retained,now+1);
+ store.openMatter({id:'retired-focus',title:'Retired focused discussion',sessionId:root,projectId:null,originMessageId:null,request:'Synthetic retained navigation',createdAt:now+1});
+ store.focusMatter('retired-focus',retained,now+1);
  const retired=store.askQuestion('retired-focus-question','retired-focus',{kind:'reply',text:'Prepared focused context',options:null,multiple:false,noLabel:null,yesLabel:null,sourceSession:retained},now+1);
  store.retireQuestion(retired,'Discuss directly',null,now+2);
- const entry=await hub.request<{ok:boolean;entry:{questions:{sourceSession?:unknown}[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'open-codex-worker'}});assert(entry.ok && entry.entry.questions[0].sourceSession);
+ const entry=await hub.request<{ok:boolean;entry:{questions:{sourceSession?:unknown}[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'open-codex-worker'}});assert(entry.ok && entry.entry.questions[0].sourceSession);
  writeFileSync(join(run,'workspace/report.md'),'# Synthetic report\nPreview body\n');
  const preview=legacyAttachmentFixture(()=>db,join(run,'data')).execute({requestId:'open-controls-preview',context:{kind:'todo',id:'todo-local-worker'},path:'report.md',title:'Report'});assert(preview.accepted,JSON.stringify(preview));db.prepare(`UPDATE neo_questions SET artifacts_json=? WHERE id='question-local-worker'`).run(JSON.stringify([preview.artifact]));
  const dist=resolve('packages/web/dist');assert(existsSync(join(dist,'neo/index.html')));

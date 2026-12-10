@@ -1,8 +1,20 @@
+import { scheduleUniqueJob } from './storage/repositories/job-enqueue-writes.ts';
 import type { NeoAttentionEvent } from './lib/neo/attention/decide.ts';
 import { NEO_FRONT_INFERENCE } from './lib/job-queue-constants.ts';
 import { NEO_DRIVER_REFRESH } from './lib/neo/driver-refresh.ts';
+import {
+  runUsageIngest,
+  scheduleUsageIngest,
+  USAGE_INGEST,
+  usageRoots,
+} from './lib/usage/ingest.ts';
 import { createPeerPairRoute } from './routes/neo-peer.ts';
 import { collectDaemonScratch } from './lib/drivers/daemon-scratch.ts';
+import {
+  readClaudeDesktopRecords,
+  type ClaudeRecordCache,
+} from './lib/drivers/claude-desktop-adapter.ts';
+import { getAvailableModels, setProviderRepository } from './lib/model-service.ts';
 import { createCodexSetupHost } from './lib/drivers/codex-setup-host.ts';
 import { createCodexSetup } from './lib/drivers/codex-setup.ts';
 import {
@@ -10,13 +22,16 @@ import {
   reportGitHubWatchHealth,
 } from './lib/external-events/github/github-watch-inventory.ts';
 import { CodingPrLedgerRepository } from './lib/neo/packs/coding/pr-ledger.ts';
+import { desktopContextHandoffReads } from './storage/repositories/desktop-context-handoff-worker.ts';
 import { createSessionScheduleFire } from './lib/scheduler/session-schedule-fire.ts';
 import { createScheduleDelivery } from './lib/scheduler/session-schedule-delivery.ts';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import { startSessionDoor } from './lib/messaging/session-door.ts';
 import { stampActiveAttempt } from './lib/tasks/direct-attempt-flag.ts';
 import { homedir } from 'os';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { mkdir, rm } from 'node:fs/promises';
 import { codexStatePath } from './storage/codex-desktop-read.ts';
 import { parsePositiveInt, type Config } from './config.ts';
 import type { WebSocketData } from './types/websocket.ts';
@@ -24,12 +39,19 @@ import { createHttpWsServer, type ServerHandle } from './lib/runtime-server/inde
 import { releaseFailedStartup } from './lib/startup-cleanup.ts';
 import { createPairRoute } from './lib/pairing/pair-route.ts';
 import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/setup-token.ts';
+import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
+import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
+import { createJoinRoute } from './lib/pairing/join-route.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
 import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
 import { ensureLocalCredential } from './lib/pairing/local-credential.ts';
 import { createMessageImageHandler } from './lib/rpc-handlers/message-image-route.ts';
+import {
+  createAttachmentUpload,
+  stagedAttachmentDirectory,
+} from './lib/rpc-handlers/attachment-upload-route.ts';
 import { createAgentReadGuard } from './lib/pairing/agent-read.ts';
 import { daemonPairingLimiter } from './lib/pairing/pairing-limiter.ts';
 import { daemonPairWaits } from './lib/pairing/pair-waits.ts';
@@ -46,7 +68,8 @@ import { DaemonConfigService } from './lib/daemon-config-service.ts';
 import { SettingsManager } from './lib/settings-manager.ts';
 import { StateProjectionService } from './lib/state-projection-service.ts';
 import { BUILD_METADATA } from './lib/build-metadata.ts';
-import { dialableHost, writeRuntimeDescriptor } from './lib/runtime-descriptor.ts';
+import { runtimeUrl, writeRuntimeDescriptor } from './lib/runtime-descriptor.ts';
+import { pairingRequestReads } from './storage/repositories/pairing-request-repository.ts';
 import { createClientEventBridge } from './lib/client-event-bridge.ts';
 import {
   MAX_GITHUB_POLLING_INTERVAL_SECONDS,
@@ -55,6 +78,7 @@ import {
 } from '@hyperneo/shared';
 import type { ProviderRecord } from '@hyperneo/shared';
 import type { Provider, ProviderCredentials } from '@hyperneo/shared/provider';
+import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   createDaemonInternalEventBus,
@@ -67,6 +91,9 @@ import {
   type InternalCommandBus,
 } from './lib/internal-command-bus.ts';
 import { createInternalQueryBus, type DaemonQueryMap } from './lib/internal-query-bus.ts';
+import { clearCacheAndNotifyProvidersChanged } from './lib/rpc-handlers/auth-handlers.ts';
+import { CLAUDE_DESKTOP_SESSIONS } from './lib/rpc-handlers/family-operations/drivers.ts';
+import { emitChanged } from './lib/rpc-handlers/app-mcp-handlers.ts';
 import { setupRPCHandlers } from './lib/rpc-handlers/index.ts';
 import { DaemonExtensions } from './lib/extensions/contract.ts';
 import { isSpaceEnabled, registerSchemaExtension } from './storage/schema/extensions.ts';
@@ -83,7 +110,10 @@ import {
   ingestSessionEvent,
 } from './lib/external-events/index.ts';
 import type { ExternalEventStore } from '../../space/src/external-events/external-event-store.ts';
-import { mailSessionEvent } from './lib/external-events/session-event-delivery.ts';
+import {
+  mailSessionEvent,
+  type SessionEventDelivery,
+} from './lib/external-events/session-event-delivery.ts';
 import { readLatestSessionPrState } from './lib/external-events/session-external-event-store.ts';
 import { replaySessionTerminals } from './lib/external-events/session-terminal-replay.ts';
 import {
@@ -122,16 +152,17 @@ import {
   disableBuiltInProvidersWithoutEnabledRecord,
 } from './lib/providers/factory.js';
 import { releaseSessionKeyBridges } from './lib/providers/provider-key-bridge.js';
+import { OpencodeProvider } from './lib/providers/opencode-provider.ts';
 import { getProviderRegistry } from './lib/providers/registry.js';
-import { setRateLimitEventReader } from './lib/providers/anthropic-usage-source.ts';
-import { anthropicRateLimitEventsRead } from './storage/repositories/anthropic-usage-read.ts';
 import { OAuthRefreshScheduler } from './lib/credentials/oauth-refresh-scheduler.js';
+import { createMcpOAuthOperations } from './lib/connections/mcp-oauth-operations.ts';
 import { createGoogleConnectionRefreshLoop } from './lib/connections/refresh-loop.ts';
 import { ProviderCredentialManager } from './lib/credentials/provider-credential-manager.js';
 import { KeychainUnavailableError } from './lib/credentials/credential-store.js';
 import { sameCredentialIdentity } from './lib/credentials/credential-identity.js';
 import { stripPersistedDiscovery } from './lib/providers/discovery-refresh-pipeline.js';
 import { syncAllProviders } from './lib/providers/provider-sync.js';
+import { AnthropicProvider } from './lib/providers/anthropic-provider.ts';
 import {
   clearProviderFailureRecords,
   subscribeProviderFailureChanges,
@@ -170,7 +201,6 @@ import {
   JobQueueRepository,
   jobQueueWrites,
 } from './storage/repositories/job-queue-repository.ts';
-import { purgeWorkFeedSessions } from './storage/work-feed.ts';
 import { JobQueueProcessor, applyStaleReclaimJitter } from './storage/job-queue-processor.ts';
 import { createCleanupHandler } from './lib/job-handlers/cleanup.handler.ts';
 import {
@@ -217,7 +247,9 @@ import { sweepOrphanedAgentChildren } from './lib/agent/orphan-child-sweep.ts';
 import { AgentChildProcessRepository } from './storage/repositories/agent-child-process-repository.ts';
 import { remoteDaemons } from './lib/remote-daemons/registry.ts';
 import { RemoteDaemonSecretRepository } from './storage/repositories/remote-daemon-secret-repository.ts';
+import { artifactIdentityWrites } from './storage/repositories/artifact-file-identity-write.ts';
 import { OxapEngine } from './lib/oxap/oxap-engine.ts';
+import { bindingHasNoToolSources } from './lib/oxap/oxap-reopen.ts';
 import { createOxapRuntime } from './lib/oxap/oxap-query.ts';
 import { readHubOptions, type OxapSettingsDeps } from './lib/oxap/oxap-settings.ts';
 import { installOxapHub, type OxapHubBinary } from './lib/oxap/oxap-install.ts';
@@ -309,6 +341,20 @@ export async function applyStoredProviderCredentials(
 ): Promise<void> {
   for (const provider of providers) {
     try {
+      if (provider instanceof AnthropicProvider) {
+        if (
+          db.providers.getProviderByProviderId(provider.id)?.authType === 'oauth' ||
+          (await credentialManager.hasAnthropicSettingsLogin())
+        ) {
+          provider.requireOwnLogin();
+        }
+        const version = provider.credentialVersion;
+        const credentials = await credentialManager.getCredentials(provider.id);
+        if (credentials && version === provider.credentialVersion && !provider.getCredentials()) {
+          provider.setCredentials(credentials);
+        }
+        continue;
+      }
       const providerCredentials = await provider.getCredentials?.();
       if (providerCredentials?.type === 'oauth' || providerCredentials?.type === 'api_key') {
         await runReconcilePersistedDiscovery({
@@ -381,8 +427,10 @@ export interface DaemonAppContext {
   handlePair: (req: Request) => Promise<Response>;
   handleSetup: (req: Request) => Promise<Response>;
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
+  handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
+  handleAttachmentUpload: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   authenticateUpgrade: (
     req: Request,
     remoteAddress: string | null
@@ -422,6 +470,7 @@ export interface DaemonAppContext {
 }
 
 async function invalidateInFlightModelLoads(): Promise<void> {
+  setProviderRepository(null);
   try {
     const { clearModelsCache } = await import('./lib/model-service.ts');
     clearModelsCache();
@@ -513,8 +562,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const reactiveDb = createReactiveDatabase(db);
     startupTimer.start('database + auth initialize');
     await db.initialize(reactiveDb);
-    const usageDb = db.getDatabase();
-    setRateLimitEventReader(() => gatewayFor(usageDb).run(anthropicRateLimitEventsRead, 200));
+    setProviderRepository(db.providers);
     if (process.env['NODE_ENV'] !== 'test') db.warmEmbedder();
     const cutOffSessionIds = db.listProcessingSessionIds();
     const interruptedTurns = await db.markRestartInterruptedTurns();
@@ -567,6 +615,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       maxConcurrent,
       staleThresholdMs: 5 * 60 * 1000,
     });
+    const usageIngestStop = new AbortController();
     const driverRefreshProcessor = new JobQueueProcessor(jobQueue, {
       db: db.gateway,
       pollIntervalMs: 1000,
@@ -633,10 +682,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       return Math.min(MAX_GITHUB_POLLING_INTERVAL_SECONDS, Math.max(0, Math.trunc(value)));
     };
     applyProviderModelAllowlistsToEnv(settingsManager.getGlobalSettings().providerModelAllowlists);
+    const daemonId = await db.gateway.call(artifactIdentityWrites, 'ensure', randomUUID());
     remoteDaemons.restore(
       settingsManager.getGlobalSettings().attachedDaemons ?? [],
       (attachedDaemons) => settingsManager.updateGlobalSettings({ attachedDaemons }),
-      new RemoteDaemonSecretRepository(db.getDatabase())
+      new RemoteDaemonSecretRepository(db.getDatabase()),
+      daemonId
     );
 
     const credentialManager = ProviderCredentialManager.create(db.getDatabase());
@@ -690,10 +741,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       logError('[Daemon] Provider sync failed (non-fatal):', err);
     }
 
-    const authStatus = await authManager.getAuthStatus();
     const anthropicProvider = providerRegistry.get('anthropic');
-    const hasAnthropicAuth =
-      authStatus.isAuthenticated || (anthropicProvider?.isAvailable() ?? false);
+    const hasAnthropicAuth = anthropicProvider?.isAvailable() ?? false;
 
     if (hasAnthropicAuth) {
       void import('./lib/model-service.ts')
@@ -833,6 +882,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     }
 
     const oxapStateDirectory = join(getDataDir(), 'oap');
+    const capabilityDirectory = join(oxapStateDirectory, 'session-tool-sources');
+    await rm(capabilityDirectory, { recursive: true, force: true });
+    await mkdir(capabilityDirectory, { recursive: true, mode: 0o700 });
     let installingOxap: Promise<OxapHubBinary> | undefined;
     const oxapSettings: OxapSettingsDeps = {
       settings: () => settingsManager.getGlobalSettings(),
@@ -842,8 +894,11 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         await providerWriter(db.providers).call(providerRpcWrites, 'updateProvider', id, {
           configJson,
         });
+        await clearCacheAndNotifyProvidersChanged(internalEventBus);
       },
       key: async (providerId) => {
+        const provider = providerRegistry.get(providerId);
+        if (provider instanceof OpencodeProvider) return provider.getApiKey();
         const credentials = await credentialManager.getCredentials(providerId);
         return credentials?.type === 'api_key' ? credentials.apiKey : undefined;
       },
@@ -858,7 +913,18 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       engine: oxapEngine,
       stateDirectory: oxapStateDirectory,
       environment: process.env,
+      copilotModels: async () => [
+        ...new Set([
+          ...getAvailableModels()
+            .filter((model) => model.provider === 'anthropic-copilot')
+            .map((model) => model.id),
+          ...(await db.listOxapSessionModels('oxap-copilot')),
+        ]),
+      ],
     };
+    const mcpOAuth = createMcpOAuthOperations(db, credentialManager.getCredentialStore(), () =>
+      emitChanged(internalEventBus)
+    );
     startupTimer.start('session manager');
     sessionManager = new SessionManager(
       reactiveDb.db,
@@ -871,7 +937,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         maxTokens: config.maxTokens,
         temperature: config.temperature,
         disableWorktrees: config.disableWorktrees,
-        readOxapProviderKey: oxapSettings.key,
+        oxapCredentials: oxapSettings,
       },
       jobQueue,
       jobProcessor,
@@ -892,8 +958,15 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         internalEventBus,
         reactiveDb.db,
         messageHub,
-        (providerId) => db.providers.getProviderByProviderId(providerId)
-      )
+        (providerId) => db.providers.getProviderByProviderId(providerId),
+        undefined,
+        async (sessionId, reopen) => {
+          if (reopen && (await bindingHasNoToolSources(oxapStateDirectory, sessionId)))
+            return undefined;
+          return sessionManager!.attachOperationMcp(sessionId, capabilityDirectory);
+        }
+      ),
+      mcpOAuth.sessionProxy
     );
 
     sessionManager.setLoginRecovery(loginRecoveryPort);
@@ -943,32 +1016,15 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     let gitHubService: GitHubService | null = null;
     const shouldEnableGitHub = config.githubWebhookSecret || getGitHubPollingIntervalSeconds() > 0;
 
-    if (hasAnthropicAuth) {
-      const storedCredentials = await anthropicProvider?.getCredentials?.();
-      const apiKey =
-        config.anthropicApiKey ||
-        config.claudeCodeOAuthToken ||
-        config.anthropicAuthToken ||
-        (storedCredentials?.type === 'api_key' ? storedCredentials.apiKey : undefined) ||
-        (storedCredentials?.type === 'oauth' ? storedCredentials.accessToken : undefined);
-      const apiKeyType: 'api_key' | 'oauth' | undefined =
-        storedCredentials?.type === 'api_key'
-          ? 'api_key'
-          : storedCredentials?.type === 'oauth'
-            ? 'oauth'
-            : apiKey === config.claudeCodeOAuthToken || apiKey === config.anthropicAuthToken
-              ? 'oauth'
-              : apiKey === config.anthropicApiKey
-                ? 'api_key'
-                : undefined;
-
-      if (apiKey) {
+    if (anthropicProvider instanceof AnthropicProvider) {
+      const sdkEnv = () =>
+        anthropicProvider.isAvailable() ? anthropicProvider.buildSdkConfig().envVars : null;
+      if (hasAnthropicAuth) {
         gitHubService = createGitHubService({
           db,
           internalEventBus,
           config,
-          apiKey,
-          apiKeyType,
+          sdkEnv,
           githubToken: process.env.GITHUB_TOKEN,
           collectPollPage: collectGitHubPollPage,
           jobQueue,
@@ -1006,6 +1062,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       (event) => db.gateway.run(ingestSessionEvent, event)
     );
     const sessionEventSubscriptions = new SessionEventSubscriptionRepository(db.getDatabase());
+    let attendSessionExternalEvent:
+      | ((delivery: SessionEventDelivery) => Promise<boolean>)
+      | undefined;
     const sessionEventRouteDeps: SessionEventRouteDeps = {
       readEvent: (eventId) => sessionExternalEventStore.getById(eventId),
       listSubscriptions: () => sessionEventSubscriptions.listAll(),
@@ -1013,6 +1072,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         (sessionManager?.getCachedSession(sessionId)?.getProcessingState().status ?? 'idle') !==
         'idle',
       deliver: async (delivery) => {
+        if (await attendSessionExternalEvent?.(delivery)) return;
         const outcome = await mailSessionEvent(db.getJobQueueRepo(), delivery);
         if (outcome.kind === 'rejected') {
           const reason = `[Daemon] External event for session ${delivery.sessionId} was rejected: ${outcome.reason}`;
@@ -1029,8 +1089,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       },
       { subscriberName: 'session-external-events', namespaceId: SESSION_EVENT_SCOPE }
     );
+    const usesOxap = (sessionId: string) => isOxapHarness(db.getSession(sessionId)?.config.harness);
+    const desktopHandoffs = new Set(
+      await db.gateway.call(desktopContextHandoffReads, 'listPending')
+    );
     const restartRecoveryDeps: RestartRecoveryDeps = {
       readEvidence: async (sessionId) => {
+        if (desktopHandoffs.has(sessionId) || usesOxap(sessionId)) return null;
         await db.waitForSdkMessageColumns(sessionId);
         return db.getSDKMessageRepo().readRestartRecoveryEvidence(sessionId);
       },
@@ -1210,6 +1275,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             }
           )
         : undefined;
+    let setupLink: (SetupLink & { origin: string }) | null = null;
+    let setupOrigin: string | null = null;
+    const laterLinks = createLaterLinks();
     const rpcHandlers = await setupRPCHandlers(
       {
         admitCodexWork:
@@ -1219,8 +1287,16 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             return codexHost.admit(send);
           }),
         codexSetup,
+        setupLinkOperation: createSetupLinkOperation(
+          () => setupLink,
+          () => db.gateway.call(pairingRequestReads, 'setupWindow'),
+          {
+            generation: () => db.gateway.call(pairingRequestReads, 'laterLinkGeneration'),
+            mint: (generation) => laterLinks.mint(generation, Date.now()),
+            origin: () => setupOrigin,
+          }
+        ),
         extensions,
-        purgeClaudeFeed: (sessionIds) => purgeWorkFeedSessions(db.gateway, 'claude', sessionIds),
         deviceOf: (clientId) => transport.deviceOf(clientId),
         watchSessionRepo: async (owner, repo) =>
           (await githubEventExtension?.watchSessionRepo(owner, repo)) ?? null,
@@ -1239,10 +1315,12 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         externalEventExtensionContext: extensionContext,
         jobQueue,
         jobProcessor,
+        restartCutSessionIds: cutOffSessionIds,
         reactiveDb,
         liveQueries,
         skillsManager,
         mcpImportService,
+        mcpOAuthOperations: mcpOAuth.operations,
         oxapSettings,
       },
       spaceModule && spaceManager && spaceExternalEvents
@@ -1260,6 +1338,17 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     );
     jobProcessor.register(NEO_FRONT_INFERENCE, rpcHandlers.frontInference);
     driverRefreshProcessor.register(NEO_DRIVER_REFRESH, rpcHandlers.driverRefresh);
+    jobProcessor.register(USAGE_INGEST, (_job, context) =>
+      runUsageIngest(
+        jobQueue,
+        usageRoots(),
+        AbortSignal.any([usageIngestStop.signal, ...(context ? [context.signal] : [])])
+      )
+    );
+    for (const id of desktopHandoffs)
+      void sessionManager
+        .getSessionAsync(id)
+        .catch((error) => logError('[Daemon] Desktop context handoff recovery failed:', error));
     void recoverRestartCutTurns(cutOffSessionIds, restartRecoveryDeps)
       .then((results) => {
         const acted = results.filter((result) => result.resumed).length;
@@ -1284,6 +1373,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     });
     const { cleanup: rpcHandlerCleanup, space } = rpcHandlers;
     attendPollingConcern = rpcHandlers.attendPollingConcern;
+    attendSessionExternalEvent = rpcHandlers.attendSessionExternalEvent;
     taskAgentManager = space?.taskAgentManager ?? null;
 
     startupTimer.start('space runtime ready kickoff + HTTP/WS server bind');
@@ -1315,17 +1405,18 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const pairing = new DevicePairingRepository(db.getDatabase());
     const handlePeerPair = createPeerPairRoute(db.gateway);
     const handlePair = createPairRoute({
+      daemonId,
       repo: pairing,
       limiter: daemonPairingLimiter,
       now: Date.now,
       waits: daemonPairWaits,
     });
-    let setupLink: SetupLink | null = null;
     const handleSetup = createSetupRoute({
       db: db.gateway,
       limiter: daemonPairingLimiter,
       now: Date.now,
       link: () => setupLink,
+      later: laterLinks,
     });
     const authenticateUpgrade = createUpgradeAuthenticator({
       db: () => db.gateway,
@@ -1340,6 +1431,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
           })
         : null;
+    const handleJoin = createJoinRoute({
+      db: db.gateway,
+      now: Date.now,
+      port: () => server?.port ?? config.port,
+      httpsHosts: () => settingsManager.getGlobalSettings().allowedHosts ?? [],
+      authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
+    });
     const handleAskMarkdown = createAskMarkdownHandler(
       () => sessionManager.getOperationRegistry(),
       createUpgradeAuthenticator({ db: () => db.gateway, now: Date.now, agentRead: true })
@@ -1358,6 +1456,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     });
     const guardAgent = createAgentReadGuard(() => db.gateway);
     const guardRequest = async (req: Request) => guardOrigin(req) ?? (await guardAgent(req));
+    const attachments = createAttachmentUpload(
+      stagedAttachmentDirectory(config.dbPath),
+      authenticateUpgrade
+    );
+    const stopAttachmentSweep = await attachments.startSweep((error) =>
+      logError('[Daemon] Could not sweep staged attachments:', error)
+    );
 
     let server: ServerHandle | undefined;
     let removeRuntimeDescriptorFile = () => {};
@@ -1366,6 +1471,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       startupAborted = true;
       const extensionsStopped = extensions.stop();
       await releaseFailedStartup([
+        stopAttachmentSweep,
         () => server?.stop(true),
         () => removeRuntimeDescriptorFile(),
         () => sessionDoor?.close(),
@@ -1378,6 +1484,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         () => clientEventBridge.stop(),
         () => processWatchdog.stop(),
         () => jobProcessor.stopPolling(),
+        () => usageIngestStop.abort(),
         () => driverRefreshProcessor.stopPolling(),
         () => mailboxExpireProcessor.stopPolling(),
         () => messageDeliveryProcessor.stopPolling(),
@@ -1440,6 +1547,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         if (markdown) return markdown;
         const image = await handleMessageImage(req, client?.remoteAddress ?? null);
         if (image) return image;
+        const attachment = await attachments.handle(req, client?.remoteAddress ?? null);
+        if (attachment) return attachment;
 
         if (url.pathname === '/ws') {
           const device = await authenticateUpgrade(req, client?.remoteAddress ?? null);
@@ -1482,7 +1591,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         }
 
         if (url.pathname === '/pair' && req.method === 'POST') return handlePair(req);
-        if (url.pathname === '/setup' && req.method === 'POST') return handleSetup(req);
+        if (url.pathname === '/setup' && (req.method === 'POST' || req.method === 'HEAD'))
+          return handleSetup(req);
+        const joined = await handleJoin(req, client?.remoteAddress ?? null);
+        if (joined) return joined;
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
         if (url.pathname === '/neo-peer/message' && req.method === 'POST')
@@ -1532,12 +1644,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     removeRuntimeDescriptorFile =
       process.env.NODE_ENV === 'test' ? () => {} : writeRuntimeDescriptor(config.host, server.port);
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_DATA_DIR) {
-      await ensureLocalCredential(
-        db.gateway,
-        'agent',
-        new URL(`http://${dialableHost(config.host)}:${server.port}`).origin
-      );
-      setupLink = await mintSetupToken(db.gateway);
+      setupOrigin = new URL(runtimeUrl(config.host, server.port)).origin;
+      await ensureLocalCredential(db.gateway, 'agent', setupOrigin);
+      const link = await mintSetupToken(db.gateway);
+      if (link) setupLink = { ...link, origin: setupOrigin };
     }
 
     startupTimer.start('post-bind jobs + background services');
@@ -1576,6 +1686,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       );
     registerMailboxJobs({
       jobQueue,
+      attendSessionAttention: rpcHandlers.attendSessionAttention,
       jobProcessor,
       mailboxExpireProcessor,
       db,
@@ -1611,12 +1722,16 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         ),
     });
 
+    const { prepare: prepareSdkHumanSend } = humanSend;
     messageDeliveryProcessor.register(
       MESSAGE_DELIVERY,
       createMessageDeliveryHandler({
         jobQueue,
-        prepareHumanSend: humanSend.prepare,
-        watchHumanSend: humanSend.watch,
+        prepareHumanSend: async (sessionId) =>
+          usesOxap(sessionId) ? 'deliver' : prepareSdkHumanSend(sessionId),
+        watchHumanSend: (sessionId, uuid) => {
+          if (!usesOxap(sessionId)) humanSend.watch(sessionId, uuid);
+        },
         getSession: async (sessionId: string) => {
           const indexed = taskAgentManager?.getSubSession(sessionId);
           if (indexed && sessionManager?.getCachedSession(sessionId) === indexed) {
@@ -1704,7 +1819,11 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
-        ...createScheduleDelivery(db, () => sessionManager.getOperationRegistry()),
+        ...createScheduleDelivery(
+          db,
+          () => sessionManager.getOperationRegistry(),
+          rpcHandlers.attendSessionAttention
+        ),
       })
     );
 
@@ -1716,21 +1835,17 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       logInfo('[Daemon] OAuth refresh scheduler skipped: test daemon without the human login');
     }
 
-    const pendingCleanup = jobQueue.listJobs({
-      queue: JOB_QUEUE_CLEANUP,
-      status: 'pending',
-      limit: 1,
-    });
-    if (pendingCleanup.length === 0) {
-      jobQueue.enqueue({ queue: JOB_QUEUE_CLEANUP, payload: {}, runAt: Date.now() });
+    if (await scheduleUniqueJob(jobQueue, JOB_QUEUE_CLEANUP, Date.now())) {
       logInfo('[Daemon] Enqueued initial job_queue.cleanup job');
     }
     if (spaceEnabled) {
-      enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
+      await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
       logInfo('[Daemon] Ensured initial memory_consolidation job');
     }
-    enqueueMailboxExpireIfMissing(jobQueue, Date.now());
+    await enqueueMailboxExpireIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial mailbox.expire job');
+    if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_TEST_USAGE_INGEST === '1')
+      await scheduleUsageIngest(jobQueue, Date.now());
     await extensions.start();
     jobProcessor.start();
     logInfo('[Daemon] Job queue processor started');
@@ -1740,16 +1855,20 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     logInfo('[Daemon] Mailbox expiration job processor started');
     messageDeliveryProcessor.start();
     logInfo('[Daemon] Message-delivery job processor started');
+    const sessionDoorDesktopCache: ClaudeRecordCache = new Map();
     sessionDoor =
       process.env.NODE_ENV === 'test' && !process.env.HYPERNEO_DATA_DIR
         ? null
         : await startSessionDoor(
             () => sessionManager.getOperationRegistry(),
-            authenticateUpgrade
+            authenticateUpgrade,
+            undefined,
+            () => readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, sessionDoorDesktopCache)
           ).catch((error: unknown) => {
             logError('[Daemon] Session door not started:', error);
             return null;
           });
+    if (setupLink && sessionDoor) logInfo('Run hyperneo open to finish setup.');
     if (process.env.NODE_ENV !== 'test') {
       processWatchdog.start();
       logInfo('[Daemon] Process watchdog started');
@@ -1763,6 +1882,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         return;
       }
       isCleanedUp = true;
+      await rpcHandlers.drainTodoStarts();
+      await stopAttachmentSweep();
       db.stopSdkMessageColumnsBackfill();
       startupLogCaptureCleanup = null;
       for (const timer of cooldownResumeTimers) clearTimeout(timer);
@@ -1823,6 +1944,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         mailboxExpireProcessor.stopPolling();
         logInfo('[Daemon] Mailbox expiration job polling stopped');
         jobProcessor.stopPolling();
+        usageIngestStop.abort();
         logInfo('[Daemon] Job queue polling stopped');
         driverRefreshProcessor.stopPolling();
         logInfo('[Daemon] Driver refresh job polling stopped');
@@ -1936,8 +2058,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handlePair,
       handleSetup,
       handlePair2,
+      handleJoin,
       handleAskMarkdown,
       handleMessageImage,
+      handleAttachmentUpload: attachments.handle,
       authenticateUpgrade,
       guardRequest,
       db,

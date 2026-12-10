@@ -20,7 +20,7 @@ mkdirSync(worker, { recursive: true });
 mkdirSync(join(run, 'evidence'), { recursive: true });
 const git = spawnSync('git', ['init', '--initial-branch=dev'], { cwd: worker, encoding: 'utf8' });
 assert.equal(git.status, 0, git.stderr);
-await prepareWorkerSandbox(worker);
+const { TMPDIR: scratch } = await prepareWorkerSandbox(worker);
 const signing = startSigningAgent(run);
 const model = spawn('python3', [fileURLToPath(new URL('./worker-sandbox-model.py', import.meta.url)), run, worker, 'codex-app-server'], {
   env: { ...process.env, VERIFY_LOOPBACK: '1', VERIFY_SECRET_READ: '1', ...signing.env }, stdio: ['ignore', 'pipe', 'pipe'],
@@ -100,7 +100,7 @@ try {
   model.kill();
   await modelDone;
   await releaseWorkerSandbox(worker);
-  writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ appServerClosed: true, modelClosed: true, runtimeReleased: true }));
+  writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ appServerClosed: true, modelClosed: true, scratchRetained: existsSync(scratch) }));
   writeFileSync(join(run, 'evidence/model.log'), modelLog);
   writeFileSync(join(run, 'evidence/queue-calls.json'), JSON.stringify(calls, null, 2));
 }

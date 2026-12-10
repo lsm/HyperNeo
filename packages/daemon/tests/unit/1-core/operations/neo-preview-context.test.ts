@@ -78,7 +78,7 @@ beforeEach(() => {
     )
     .run(sessionId);
   const work = new NeoAskTodoRepository(sql);
-  work.openAsk({
+  work.openMatter({
     id: 'ask',
     projectId: null,
     sessionId,

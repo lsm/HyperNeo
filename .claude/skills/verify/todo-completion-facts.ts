@@ -25,7 +25,7 @@ fs.appendFileSync(root+'/evidence/gh.log', JSON.stringify(args)+'\\n');
 if (args[0] === 'pr' && args[1] === 'view') {
   const url = args.find(x => x.startsWith('https://'));
   if (!url || !url.startsWith('https://github.com/synthetic/facts/pull/')) process.exit(2);
-  const closed = url.endsWith('/9') || url.endsWith('/10') || url.endsWith('/11');
+  const closed = url.endsWith('/9') || url.endsWith('/11');
   process.stdout.write(JSON.stringify({ url, state: closed ? 'CLOSED' : url.endsWith('/6') ? 'OPEN' : 'MERGED', headRefOid: 'a'.repeat(40),
     mergeCommit: closed ? null : { oid: 'b'.repeat(40) }, reviews: [], statusCheckRollup: [], createdAt: url.endsWith('/102') ? '2026-10-20T00:01:00Z' : '2026-10-20T00:00:00Z', closedAt: '2026-10-21T00:00:00Z', mergedAt: closed ? null : '2026-10-21T00:00:00Z' }));
 } else if (args[0] === 'api' && args[1] === 'graphql' && args.includes('o=synthetic') && args.includes('n=facts')) {
@@ -53,7 +53,11 @@ const cases = [
   { id: 'failed-preserved', kind: 'pr_merged', state: 'blocked', blocker: 'failure', done: false },
   { id: 'merged-failed', kind: 'pr_merged', state: 'blocked', blocker: 'failure', done: true },
   { id: 'named-replacement', kind: 'pr_merged', state: 'doing', done: true },
-].filter(item => !process.argv.includes('named') || ['merged-delivery', 'named-replacement'].includes(item.id));
+  { id: 'merged-plan', kind: 'pr_merged', state: 'doing', done: true, plan: true, designOnly: true },
+  { id: 'build-plan', kind: 'pr_merged', state: 'doing', done: true, plan: true },
+  { id: 'legacy-design', kind: 'pr_merged', state: 'doing', done: true, plan: true, legacy: true },
+].filter(item => process.argv.includes('plan') ? item.plan :
+  !process.argv.includes('named') || ['merged-delivery', 'named-replacement'].includes(item.id));
 const evidence: unknown[] = [];
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
@@ -76,10 +80,12 @@ try {
     VALUES (?, 'Synthetic completion facts', ?, '2026-10-26T00:00:00Z', '2026-10-26T00:00:00Z', 'active', '{"queryMode":"manual"}', '{}')`).run(root, run);
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   for (const [index, item] of cases.entries()) {
-    store.openAsk({ id: item.id, title: item.id, request: 'Observe completion', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
+    store.openMatter({ id: item.id, title: item.id, request: 'Observe completion', sessionId: root, projectId: null, originMessageId: null, createdAt: 1 });
     const url = `https://github.com/synthetic/facts/pull/${item.id === 'named-replacement' ? 11 : index + 1}`;
     const todo = store.addTodo(item.id, item.id, { title: item.id, doneWhen: 'Declared check passes', instruction: null, named: null,
+      ...(item.plan ? { plan: true } : {}), ...(item.designOnly ? { deliveryScope: 'design' as const } : {}),
       check: { pack: item.kind === 'conflicting' ? 'synthetic-legacy' : 'coding', kind: item.kind, params: item.kind === 'pr_merged' ? { urls: [url] } : { issue: 'synthetic/facts#219' } } }, 1);
+    if (item.legacy) db.prepare('UPDATE neo_todos SET delivery_scope=NULL, produces_follow_up=0 WHERE id=?').run(todo.id);
     db.prepare('UPDATE neo_todos SET state=?, blocked_by=?, blocked_reason=?, next_action=?, report=? WHERE id=?')
       .run(item.state, item.blocker ?? null, item.blocker ? 'Old blocker' : null, item.blocker ? 'Answer' : null, 'Preserve the complete worker report', todo.id);
     if (item.blocker === 'needs-human') store.askQuestion(`question-${item.id}`, item.id, {
@@ -134,9 +140,63 @@ try {
   const observed = cases.map(item => ({ id: item.id, todo: store.getTodo(item.id), question: store.getQuestion(`question-${item.id}`) }));
   evidence.push({ observed });
   for (const item of cases) {
-    const response = await rpc('neo.ask.read', { askId: item.id });
-    const entry = response.entry as { todos: { id: string; state: string }[] };
-    assert.equal(entry.todos.find(todo => todo.id === item.id)?.state, item.expected ?? (item.done ? 'done' : item.state), item.id);
+    const response = await rpc('neo.matter.read', { matterId: item.id });
+    const entry = response.entry as { todos: { id: string; state: string; plan?: true; evidence: string | null }[] };
+    const todo = entry.todos.find(todo => todo.id === item.id);
+    assert.equal(todo?.state, item.expected ?? (item.done ? 'done' : item.state), item.id);
+    if (item.plan) {
+      assert.equal(todo?.plan, true);
+      assert.match(todo?.evidence ?? '', /^#\d+ merged$/);
+      if (!item.designOnly) {
+        assert.equal(store.getTodo(item.id)?.deliveryScope, 'implementation');
+        const refused = await rpc('neo.matter.settle', { matterId: item.id, status: 'done', outcome: 'Design merged' });
+        assert.equal(refused.ok, false, JSON.stringify(refused));
+        assert.match(String(refused.reason), /^successor_missing/);
+        if (item.legacy) {
+          const scope = () => store.getTodo(item.id)?.deliveryScope;
+          const settle = () => rpc('neo.matter.settle', { matterId: item.id, status: 'done', outcome: 'Design merged' });
+          const ask = async () => {
+            const asked = await rpc('neo.question.ask', { askId: item.id, todoId: item.id, kind: 'choice', designScope: true, options: ['Yes'], text: 'Approve?' });
+            assert.equal(asked.ok, true, JSON.stringify(asked));
+            return asked.question as { id: string; cause?: string; text: string; options: string[] };
+          };
+          const neoOnly = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
+          assert.match(String(neoOnly.reason), /^design_scope_human/, JSON.stringify(neoOnly));
+          assert.equal(scope(), 'implementation');
+          const mixed = await rpc('neo.question.ask', { askId: item.id, todoId: item.id, kind: 'choice', designScope: true, options: ['Yes'], text: 'Approve?', replaces: 'question-other' });
+          assert.match(String(mixed.reason), /^design_scope_kind/, JSON.stringify(mixed));
+          const card = await ask();
+          assert.equal(card.cause, 'plan-design-scope');
+          assert.match(card.text, /^Stop plan "legacy-design" at its design\? Its implementation will no longer be required/);
+          assert.deepEqual(card.options, ['Stop at the design']);
+          const retired = await rpc('neo.question.retire', { questionId: card.id, reason: 'Neo decides' });
+          assert.match(String(retired.reason), /^human_decision_required/, JSON.stringify(retired));
+          const pressed = await rpc('neo.question.answer', { questionId: card.id, answer: 'Stop at the design' });
+          assert.equal(pressed.ok, true, JSON.stringify(pressed));
+          assert.equal(scope(), 'design');
+          const tightened = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'implementation' });
+          assert.equal(tightened.ok, true, JSON.stringify(tightened));
+          assert.match(String((await settle()).reason), /^successor_missing/);
+          const replayed = await rpc('neo.todo.edit', { todoId: item.id, deliveryScope: 'design' });
+          assert.match(String(replayed.reason), /^design_scope_human/, JSON.stringify(replayed));
+          const again = await rpc('neo.question.answer', { questionId: card.id, answer: 'Stop at the design' }).catch((error: Error) => ({ ok: false, reason: error.message }));
+          assert.equal(again.ok, false, JSON.stringify(again));
+          assert.equal(scope(), 'implementation');
+          const fresh = await ask();
+          assert.equal((await rpc('neo.question.answer', { questionId: fresh.id, answer: 'Stop at the design' })).ok, true);
+          assert.equal(scope(), 'design');
+          const settledLegacy = await settle();
+          assert.equal(settledLegacy.ok, true, JSON.stringify(settledLegacy));
+          continue;
+        }
+        const slice = store.addTodo(`${item.id}-slice`, item.id, { title: 'Build the next slice', doneWhen: 'Built', instruction: null, named: null, check: null, dependsOn: [item.id] }, 2);
+        const waiting = await rpc('neo.matter.settle', { matterId: item.id, status: 'done', outcome: 'Design merged' });
+        assert.match(String(waiting.reason), /^todos_unfinished: Build the next slice/, JSON.stringify(waiting));
+        store.updateTodo(slice, { state: 'done' }, 3);
+      }
+      const settled = await rpc('neo.matter.settle', { matterId: item.id, status: 'done', outcome: 'Design merged' });
+      assert.equal(settled.ok, true, JSON.stringify(settled));
+    }
   }
   for (const item of cases) {
     const todo = store.getTodo(item.id)!;
@@ -151,8 +211,10 @@ try {
     }
   }
   await refresh();
-  assert.deepEqual(cases.filter(item => item.done).map(item => store.getTodo(item.id)), observed.filter(item => cases.find(entry => entry.id === item.id)!.done).map(item => item.todo));
-  console.log(process.argv.includes('named')
+  assert.deepEqual(cases.filter(item => item.done && !item.legacy).map(item => store.getTodo(item.id)), observed.filter(item => { const entry = cases.find(entry => entry.id === item.id)!; return entry.done && !entry.legacy; }).map(item => item.todo));
+  console.log(process.argv.includes('plan')
+    ? 'PASS: merged design-only plan settled; merged implementation plan finished its design step, refused settle with successor_missing, waited on the successor step and settled once it finished; an upgraded unscoped design plan refused settle and the Neo-only design edit; the daemon-worded card replaced the Neo-written text, Neo could not retire it, the human press set design scope, a later downgrade after tightening needed a fresh press, then the ask settled; exit_code=0'
+    : process.argv.includes('named')
     ? `PASS: named_pr_todos=${cases.length} incidental_unknown_prs=1 owned_replacements=1 public_rpc_done=${cases.length} repeat_refresh_stable=1 exit_code=0`
     : 'PASS: scheduled refresh and real RPC show passed checks as done despite old gates, while a legacy done+failed result remains failed.');
 } catch (error) { evidence.push({ error: String(error) }); throw error; }

@@ -2,7 +2,12 @@ import { afterEach, expect, mock, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createCoreTodoPack, neoLinkExists } from '../../../../src/lib/neo/core-todo-checks.ts';
+import {
+  createCoreTodoPack,
+  neoCardWaitResult,
+  neoLinkExists,
+} from '../../../../src/lib/neo/core-todo-checks.ts';
+import { planNeoTodoDependencies } from '../../../../src/lib/neo/todo-dependencies.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { ArtifactFileRepository } from '../../../../src/storage/repositories/artifact-file-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -18,7 +23,7 @@ function fixture() {
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -200,4 +205,108 @@ test('new artifact evidence is refused while an unchanged stored check remains e
   expect(
     pack.todos!.refuse!(legacy, [checked('evidence', { path: '/synthetic/current.md' })])
   ).toContain('invalid_core_check');
+});
+
+test('todo_done waits until the named todo is done and fails once it is removed', async () => {
+  const { db, store, pack } = fixture();
+  const wait = pack.todos!.wait!;
+  const until = (todoId: string) => ({ pack: 'core', kind: 'todo_done', params: { todoId } });
+  store.addTodo(
+    'design',
+    'ask',
+    { title: 'Design', doneWhen: 'Merged', instruction: null, named: null, check: null },
+    1
+  );
+  expect(wait.accepts(until('design'), 'todo')).toBe(true);
+  expect(wait.accepts(until('missing'), 'todo')).toBe(false);
+  expect(wait.accepts({ pack: 'core', kind: 'todo_done', params: {} }, 'todo')).toBe(false);
+  expect(wait.accepts(until('todo'), 'todo')).toBe(false);
+  db.prepare(`UPDATE neo_todos SET depends_on = '["todo"]' WHERE id = 'design'`).run();
+  expect(wait.accepts(until('design'), 'todo')).toBe(false);
+  db.prepare('UPDATE neo_todos SET depends_on = NULL WHERE id = ?').run('design');
+  expect(await wait.read(until('design'), 'todo')).toBe('pending');
+  db.prepare("UPDATE neo_todos SET state = 'done' WHERE id = 'design'").run();
+  expect(await wait.read(until('design'), 'todo')).toEqual({
+    url: 'todo design',
+    merged: true,
+    event: 'is done',
+  });
+  db.prepare("UPDATE neo_todos SET state = 'removed' WHERE id = 'design'").run();
+  expect(wait.accepts(until('design'), 'todo')).toBe(false);
+  expect(await wait.read(until('design'), 'todo')).toEqual({
+    url: 'todo design',
+    merged: false,
+    reason: 'was removed',
+  });
+});
+
+test('a todo_done wait fails once its target waits back on the waiter, and after edits see wait edges', async () => {
+  const { db, store, pack } = fixture();
+  const wait = pack.todos!.wait!;
+  const until = { pack: 'core', kind: 'todo_done', params: { todoId: 'todo' } };
+  store.addTodo(
+    'design',
+    'ask',
+    { title: 'Design', doneWhen: 'Merged', instruction: null, named: null, check: null },
+    1
+  );
+  expect(await wait.read(until, 'design')).toBe('pending');
+  db.prepare(`UPDATE neo_todos SET depends_on = '["design"]' WHERE id = 'todo'`).run();
+  expect(await wait.read(until, 'design')).toEqual({
+    url: 'todo todo',
+    merged: false,
+    reason: 'waits for this todo in turn',
+  });
+  const waiting = { ...store.getTodo('design')!, wait: { since: 1, until } };
+  const family = [store.getTodo('todo')!, waiting].map((todo) => ({ ...todo, dependsOn: null }));
+  expect(planNeoTodoDependencies(family, 'todo', ['design'])).toBe('dependency_cycle');
+  expect(planNeoTodoDependencies(family.slice(0, 1), 'todo', [])).toEqual([]);
+});
+
+test('card_answered waits on an open card of the matter until the human answers it', async () => {
+  const { store, pack } = fixture();
+  const wait = pack.todos!.wait!;
+  const until = (questionId: string) => ({
+    pack: 'core',
+    kind: 'card_answered',
+    params: { questionId },
+  });
+  const draft = {
+    text: 'Which region?',
+    kind: 'reply' as const,
+    options: null,
+    multiple: false,
+    noLabel: null,
+    yesLabel: null,
+  };
+  const card = store.askQuestion('card', 'ask', draft, 1);
+  expect(wait.accepts(until('card'), 'todo')).toBe(true);
+  expect(wait.accepts(until('missing'), 'todo')).toBe(true);
+  expect(wait.accepts({ pack: 'core', kind: 'card_answered', params: {} }, 'todo')).toBe(false);
+  expect(await wait.read(until('missing'), 'todo')).toEqual({
+    url: 'card missing',
+    merged: false,
+    reason: 'is not a card of this matter',
+  });
+  expect(await wait.read(until('card'), 'todo')).toBe('pending');
+  store.answerQuestion(card, 'West', 'chat', 2);
+  expect(await wait.read(until('card'), 'todo')).toEqual({
+    url: 'card card',
+    merged: true,
+    event: 'was answered',
+  });
+});
+
+test('a card wait ends without an answer once the card is withdrawn', () => {
+  expect(neoCardWaitResult({ askId: 'a', state: 'retired' }, 'a', 'q')).toEqual({
+    url: 'card q',
+    merged: false,
+    reason: 'was withdrawn without an answer',
+  });
+  expect(neoCardWaitResult(null, 'a', 'q')).toMatchObject({ merged: false });
+  expect(neoCardWaitResult({ askId: 'other', state: 'open' }, 'a', 'q')).toEqual({
+    url: 'card q',
+    merged: false,
+    reason: 'is not a card of this matter',
+  });
 });

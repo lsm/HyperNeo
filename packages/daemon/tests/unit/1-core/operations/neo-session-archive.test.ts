@@ -23,6 +23,12 @@ describe('neo.session.archive', () => {
   let repo: NeoRepository;
   const ref = { adapter: 'test', id: 'worker' };
   const user: OperationCaller = { source: 'rpc', principal: 'local' };
+  const peer: OperationCaller = {
+    source: 'rpc',
+    principal: 'local',
+    clientId: 'peer-daemon',
+    device: { deviceId: 'peer-daemon', kind: 'daemon' },
+  };
   let caller: OperationCaller;
   const archive = mock(
     async (_ref: WorkRef, admit: ArchiveAdmission) =>
@@ -32,7 +38,7 @@ describe('neo.session.archive', () => {
     list: () => [],
     invoke: mock(async () => ({ ok: true, value: { archived: true } })),
   };
-  const invoke = (target = ref, who = user, capable = true) =>
+  const invoke = (target: WorkRef = ref, who = user, capable = true) =>
     invokeOperation(
       createOperationRegistry([
         createNeoSessionArchiveOperation({
@@ -113,14 +119,14 @@ describe('neo.session.archive', () => {
     expect(await invoke()).toMatchObject({ kind: 'completed', value: result });
   });
 
-  test.each(['human', 'neo'] as const)(
+  test.each(['human', 'neo', 'paired daemon'] as const)(
     'refuses a doing todo for %s until it is done',
     async (kind) => {
-      const actor = kind === 'human' ? user : caller;
+      const actor = { human: user, neo: caller, 'paired daemon': peer }[kind];
       const todo = (target: WorkRef) => {
-        db.getDatabase().exec(`INSERT INTO neo_asks (id, session_id, title, request, status, created_at, updated_at)
+        db.getDatabase().exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
           VALUES ('ask', 'root', 'Ship', 'Ship it', 'open', 1, 1);
-        INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
+        INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
           VALUES ('todo', 'ask', 0, 'Fix the loader', 'Merged', 'doing', 1, 1)`);
         db.getDatabase()
           .prepare('INSERT INTO neo_todo_sessions (todo_id, target, ref) VALUES (?, ?, ?)')
@@ -181,6 +187,21 @@ describe('neo.session.archive', () => {
     recordWorkerStarted(raw, ref);
     expect(await watched(() => invoke(ref, caller))).toMatchObject({ value: { ok: true } });
     expect(direct).toEqual([]);
+  });
+
+  test('lets a paired daemon archive only workers started here', async () => {
+    expect(await invoke(ref, peer)).toMatchObject({
+      value: { ok: false, reason: 'not_started_by_us' },
+    });
+    expect(archive).not.toHaveBeenCalled();
+    recordWorkerStarted(db.getDatabase(), ref);
+    expect(await invoke(ref, peer)).toMatchObject({
+      value: { ok: true, value: { archived: true } },
+    });
+    expect(await invoke({ ...ref, daemon: 'onward' }, peer)).toMatchObject({
+      value: { ok: false, reason: 'invalid_place' },
+    });
+    expect(remote.invoke).not.toHaveBeenCalled();
   });
 
   test('forwards a remote Neo archive without a local ownership record', async () => {

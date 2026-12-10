@@ -15,7 +15,7 @@ describe('shared Chinese card and message search', () => {
   function card(id: string, title: string, request = '', at = 1) {
     facade
       .getDatabase()
-      .prepare(`INSERT INTO neo_asks
+      .prepare(`INSERT INTO neo_matters
       (id,session_id,title,request,created_at,updated_at) VALUES (?, 'neo:cjk', ?, ?, ?, ?)`)
       .run(id, title, request, at, at);
   }
@@ -127,7 +127,7 @@ describe('shared Chinese card and message search', () => {
     expect(
       db.prepare("SELECT applied_at FROM migration_markers WHERE key='migration_462'").get()
     ).toEqual(marker);
-    db.exec("UPDATE neo_asks SET title='历史发布版本' WHERE id='old'");
+    db.exec("UPDATE neo_matters SET title='历史发布版本' WHERE id='old'");
     expect(cards('发布版').results).toHaveLength(1);
     expect(cards('构建版').results).toHaveLength(0);
     db.exec("DELETE FROM message_search_content WHERE source_id='old-message'");

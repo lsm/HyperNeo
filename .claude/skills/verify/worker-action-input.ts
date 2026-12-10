@@ -1,0 +1,409 @@
+process.env.HYPERNEO_SPACE ??= 'on';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { copyFileSync, chmodSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { request } from 'node:http';
+import { createServer } from 'node:net';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { sessionDoorPath } from '../../../packages/daemon/src/lib/messaging/session-door.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+
+const run = resolve(process.argv.at(-1)!);
+const proveCard = process.argv.includes('--card');
+const proveDispatch = process.argv.includes('--dispatch');
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data/daemon.db')));
+mkdirSync(join(run, 'data/desktop'), { recursive: true });
+mkdirSync(join(run, 'evidence'), { recursive: true });
+const ghStub = join(run, 'bin/gh');
+copyFileSync(join(import.meta.dir, 'gh-stub.sh'), ghStub);
+chmodSync(ghStub, 0o700);
+
+const neo = `neo:${crypto.randomUUID()}`;
+const worker = 'fixture-worker';
+const askId = 'fixture-ask';
+const todoId = 'fixture-todo';
+const spaceId = 'fixture-space';
+const chrome = 'com.google.Chrome';
+const helper = 'com.1password.1password';
+const args = { pid: 42, window_id: 7, key: 'Return', ui_tree_revision: 5 };
+const action = {
+  kind: 'send',
+  app: chrome,
+  summary: 'Send the prepared message',
+  call: { tool: 'press_key', args: { ...args, element_token: 's00000005:9' } },
+};
+const freshToken = 's00000006:3';
+const recipient = 'To: Example Recipient';
+const draft = 'Prepared message';
+const windowTitle = 'Example conversation';
+const windowIdentity = { pid: args.pid, window_id: args.window_id };
+const row = { role: 'AXTextField', label: 'Message', value: draft };
+const snapshot = {
+  window: windowTitle,
+  target: { role: row.role, label: row.label, at: [0, 0, 60, 20], scroll_path: [] },
+  rows: [{ role: 'AXStaticText', label: recipient }, row],
+};
+const requests: { callId: string; apps: string[]; tool: string; arguments: unknown; approvedCard?: string }[] = [];
+const receipts: unknown[] = [];
+let hostRefusal: string | null = null;
+let hostDisconnect = false;
+let currentRecipient = recipient;
+let currentTarget = row.label;
+let currentDraft = draft;
+let currentBundle = chrome;
+let duplicateTarget = false;
+let truncated = false;
+let windowReplyDelay = 0;
+let beforeReadReply: (() => void) | undefined;
+let beforeEffectReply: (() => void) | undefined;
+function snapshotReply(locate: boolean) {
+  const targetRow = { ...row, label: currentTarget, value: currentDraft, walk_order: locate ? 2 : 3, element_token: freshToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
+  return {
+    ...windowIdentity,
+    window_title: windowTitle,
+    window_bounds: { x: 100, y: 200, width: 300, height: 100 },
+    screenshot_scale: 2,
+    ui_tree_revision: 6,
+    located: locate ? 2 : undefined,
+    truncated,
+    elements: [targetRow, ...(duplicateTarget ? [{ ...targetRow, walk_order: 4, element_token: 's00000006:4' }] : [])],
+    observations: [
+      { role: 'AXStaticText', walk_order: 0, label: currentRecipient },
+      { role: 'AXStaticText', walk_order: 1, label: 'Earlier transcript message', scroll_path: [1] },
+      ...(!locate ? [{ role: 'AXStaticText', walk_order: 2, label: 'New transcript message', scroll_path: [1] }] : []),
+    ],
+  };
+}
+const host = createServer((socket) => {
+  let line = '';
+  socket.on('data', (chunk) => {
+    line += chunk;
+    if (!line.includes('\n')) return;
+    const read = JSON.parse(line);
+    requests.push(read);
+    if (hostDisconnect) {
+      socket.end();
+      return;
+    }
+    if (read.tool === 'get_window_state') beforeReadReply?.();
+    else if (read.approvedCard) beforeEffectReply?.();
+    const reply = JSON.stringify({ ok: true, result: {
+      call_id: read.callId, bundle_id: currentBundle, class: 'observe',
+      decision: hostRefusal ? 'refused' : 'allowed', reason: hostRefusal, dispatched: !hostRefusal,
+      structuredContent: read.tool === 'get_window_state'
+        ? snapshotReply(read.arguments.locate !== undefined)
+        : { effect: 'confirmed' },
+    } }) + '\n';
+    if (read.tool === 'get_window_state' && windowReplyDelay)
+      setTimeout(() => { if (!socket.destroyed) socket.end(reply); }, windowReplyDelay).unref();
+    else socket.end(reply);
+  });
+});
+
+function send(input: unknown) {
+  return new Promise<{ kind: string; reason?: string }>((resolve, reject) => {
+    const call = request({ socketPath: sessionDoorPath(), path: '/', method: 'POST', agent: false, headers: { authorization: `Bearer ${readLocalCredential()}`, 'content-type': 'application/json', connection: 'close' } }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => { body += chunk; });
+      response.on('end', () => {
+        try {
+          const result = JSON.parse(body);
+          receipts.push(result);
+          resolve(result.kind === 'completed' ? result.value : result);
+        } catch (error) { reject(error); }
+      });
+    });
+    call.on('error', reject);
+    call.end(JSON.stringify({ sender: worker, name: 'message.send', input }));
+  });
+}
+
+const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run });
+const app = await createDaemonApp({ config, verbose: false });
+async function rpc(name: string, input: unknown) {
+  const call = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), name, JSON.stringify(input)], {
+    env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit',
+  });
+  const output = await new Response(call.stdout).text();
+  assert.equal(await call.exited, 0);
+  return JSON.parse(output).reply;
+}
+
+try {
+  await app.spaceRuntimeService.ready();
+  await app.jobProcessor.stop();
+  host.listen(join(run, 'data/desktop/control.sock'));
+  await once(host, 'listening');
+  const db = app.db.getDatabase();
+  for (const id of [neo, worker])
+    db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, ?, ?, '2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z', 'active', '{}', '{}')`).run(id, id, run);
+  db.prepare('UPDATE sessions SET session_context = ? WHERE id = ?').run(JSON.stringify({ spaceId }), worker);
+  new NeoRepository(db).reserveBinding({ sessionId: neo, projectId: null, kind: 'neo' });
+  const store = new NeoAskTodoRepository(db);
+  store.openMatter({ id: askId, sessionId: neo, projectId: null, originMessageId: null, title: 'Fixture', request: 'Send a message', createdAt: 1 });
+  const appGrant = (bundleId: string) => ({ bundleId, name: bundleId, seen: 'all' });
+  const addFixtureTodo = (id: string) => {
+    const todo = store.addTodo(id, askId, { title: 'Send', doneWhen: 'Sent', instruction: null, check: null, named: null }, 1);
+    new NeoTodoSessionRepository(db).bind(id, { adapter: 'hyperneo', id: worker }, 2);
+    db.prepare("UPDATE neo_todos SET state = 'doing', approved_at = 2, desktop_apps = ? WHERE id = ?").run(JSON.stringify([appGrant(chrome)]), id);
+    return todo;
+  };
+  const todo = addFixtureTodo(todoId);
+  db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);
+  const report = (approval: unknown, language = 'en', id = todoId) => send({ to: neo, kind: 'question', text: 'Message prepared.', question: {
+    todoId: id, title: 'Send the message?', options: ['Yes', 'No'], language, action: approval,
+  } });
+  assert.deepEqual(await report({ ...action, app: helper }), { kind: 'rejected', reason: 'action_app_not_approved' });
+  assert.deepEqual(await report({ ...action, call: { tool: 'press_key', args } }), { kind: 'rejected', reason: 'action_target_required' });
+  assert.deepEqual(await report({ ...action, call: { tool: 'click', args: { pid: 42, window_id: 7, x: 0, y: 0 } } }), { kind: 'rejected', reason: 'target_unverified' });
+  assert.equal((await report({ ...action, summary: 'Send\nnow' })).kind, 'failed');
+  assert.equal((await report({ ...action, snapshot })).kind, 'failed');
+  assert.equal((await report({ ...action, call: { ...action.call, approvedCard: 'forged' } })).kind, 'failed');
+  assert.equal((await report({ ...action, call: { ...action.call, args: { ...action.call.args, repeatable: true } } })).kind, 'failed');
+  assert.equal(requests.length, 0);
+  db.prepare("UPDATE neo_todos SET desktop_apps = ? WHERE id = ?").run(JSON.stringify([appGrant(chrome), appGrant(helper)]), todo.id);
+  hostRefusal = 'app_not_in_todo_scope';
+  assert.deepEqual(await report(action), { kind: 'rejected', reason: hostRefusal });
+  hostRefusal = null;
+  hostDisconnect = true;
+  assert.equal((await report(action)).kind, 'failed');
+  hostDisconnect = false;
+  const { key: _key, ...window } = args;
+  assert.equal((await report({ ...action, call: { tool: 'click', args: { ...window, x: 0, y: 0 } } })).kind, 'accepted');
+  const drag = await report({ ...action, call: { tool: 'drag', args: { ...window, from_x: 0, from_y: 0, to_x: 2, to_y: 2 } } });
+  assert.equal(drag.kind, 'accepted', JSON.stringify(drag));
+  const zoom = await report({ ...action, call: { tool: 'zoom', args: { pid: window.pid, window_id: window.window_id, x1: 0, y1: 0, x2: 2, y2: 2 } } });
+  assert.equal(zoom.kind, 'accepted', JSON.stringify(zoom));
+  assert.equal((await report(action)).kind, 'accepted');
+  assert.equal(requests.length, 6);
+  for (const read of requests) {
+    assert.deepEqual(read.apps, [chrome]);
+    assert.equal(read.tool, 'get_window_state');
+    const readArgs = read.arguments as Record<string, unknown>;
+    assert.equal(readArgs.pid, args.pid);
+    assert.equal(readArgs.window_id, args.window_id);
+    assert(!('key' in readArgs));
+    for (const key of ['x', 'y', 'from_x', 'from_y', 'to_x', 'to_y', 'x1', 'y1', 'x2', 'y2'])
+      assert(!(key in readArgs));
+  }
+  assert.equal(store.listQuestions(askId).length, 0);
+  const audit = await rpc('space.audit.list', { spaceId, sessionId: worker });
+  receipts.push(audit);
+  assert.equal(audit.ok, true, JSON.stringify(audit));
+  const entries = audit.entries.filter((entry: { toolName: string }) => entry.toolName === 'desktop.call');
+  assert.equal(entries.length, 6, 'Each host read attempt needs a desktop.call entry');
+  const summaries = entries.map((entry: { sessionId: string; paramsSummary: string }) => {
+    assert.equal(entry.sessionId, worker);
+    const summary = JSON.parse(entry.paramsSummary);
+    const keys = ['app', 'callId', 'class', 'decision', 'dispatched', 'reason', 'session', 'todo', 'tool'];
+    if (summary.decision === 'unknown') {
+      keys.push('error');
+      assert.equal(summary.error, 'Desktop host closed without a reply.');
+    }
+    assert.deepEqual(Object.keys(summary).sort(), keys.sort());
+    assert.equal(summary.todo, todoId);
+    assert.equal(summary.session, worker);
+    assert.equal(summary.tool, 'get_window_state');
+    assert.equal(summary.app, chrome);
+    assert.equal(summary.class, 'observe');
+    return summary;
+  });
+  assert.deepEqual(summaries.map((summary: { callId: string }) => summary.callId).sort(), requests.map((request) => request.callId).sort());
+  for (const [decision, reason, dispatched, count] of [
+    ['allowed', null, true, 4],
+    ['refused', 'app_not_in_todo_scope', false, 1],
+    ['unknown', 'desktop_host_error', 'unknown', 1],
+  ]) assert.equal(summaries.filter((summary: { decision: string; reason: string | null; dispatched: boolean | string }) =>
+    summary.decision === decision && summary.reason === reason && summary.dispatched === dispatched
+  ).length, count);
+  console.log('PASS worker action input: scope and target refusals=3 schema refusals=4 host refusals=1 host disconnects=1 scoped window reads=6 audit entries=6 effect calls=0 cards=0');
+  if (proveCard || proveDispatch) {
+    const { key: _key, ...target } = action.call.args;
+    const exactText = '  **actual** <strong>literal</strong>  ';
+    const proposed = {
+      ...action,
+      summary: 'Type the word draft',
+      call: { tool: 'type_text', args: { ...target, text: exactText } },
+    };
+    assert.equal((await report(proposed)).kind, 'accepted');
+    const ask = (input: unknown) => invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask', input, { source: 'mcp', sessionId: neo, role: 'neo' });
+    const relay = await ask({ kind: 'relay', todoId, text: 'Neo changed the title', options: ['Yes', 'No'] });
+    receipts.push(relay);
+    assert(relay.kind === 'completed' && (relay.value as { ok?: boolean })?.ok, JSON.stringify(relay));
+    const card = (relay.value as { question: { id: string; action: unknown; text: string; options: string[] } }).question;
+    assert.deepEqual(card.action, { ...proposed, snapshot });
+    assert.deepEqual(card.options, ['Approve', "Don't approve"]);
+    assert(card.text.includes(proposed.summary) && card.text.includes(chrome));
+    assert(!card.text.includes('Neo changed the title'));
+    const neoCall = (name: string, input: unknown) => invokeOperation(app.sessionManager.getOperationRegistry(), name, input, { source: 'mcp', sessionId: neo, role: 'neo' });
+    for (const [name, input, reason] of [
+      ['neo.question.recordReply', { questionId: card.id, messageId: crypto.randomUUID(), answer: 'Approve' }, 'button_required'],
+      ['neo.question.retire', { questionId: card.id, reason: 'Synthetic retirement' }, 'human_decision_required'],
+      ['neo.question.ask', { askId, todoId, kind: 'choice', text: 'Replace the action?', options: ['Replace'], replaces: card.id, retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'not-created') } } }, 'human_decision_required'],
+    ] as const) {
+      const result = await neoCall(name, input);
+      receipts.push(result);
+      assert(result.kind === 'completed' && (result.value as { reason?: string }).reason?.startsWith(reason), JSON.stringify(result));
+    }
+    const persisted = await rpc('neo.question.get', { questionId: card.id });
+    assert.equal(persisted.question.state, 'open');
+    const answerWakes = () => app.db.getJobQueueRepo().listActiveByPayload('mailbox', {
+      'to.sessionId': neo,
+      messageUuid: `neo-question:${card.id}`,
+    });
+    let wakesDuringEffect: number | undefined;
+    beforeEffectReply = () => { wakesDuringEffect = answerWakes().length; };
+    const openMatter = await rpc('neo.matter.read', { questionId: card.id });
+    assert(openMatter.ok, JSON.stringify(openMatter));
+    assert.deepEqual(openMatter.entry.questions.find((item: { id: string }) => item.id === card.id).action, { ...proposed, snapshot });
+    if (proveCard) {
+      const dist = resolve('packages/web/dist');
+      assert(existsSync(join(dist, 'neo/index.html')), 'Build web before the card journey');
+      const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request, server) {
+        const refusal = await app.guardRequest(request);
+        if (refusal) return refusal;
+        const path = new URL(request.url).pathname;
+        if (path === '/ws') {
+          const device = await app.authenticateUpgrade(request, '127.0.0.1');
+          if (!device) return new Response('Unauthorized', { status: 401 });
+          if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
+          return new Response('Upgrade failed', { status: 500 });
+        }
+        const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
+        return await file.exists() ? new Response(file) : new Response('Not found', { status: 404 });
+      }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
+      try {
+        const pair = await rpc('device.pair.create', { kind: 'human', name: 'Synthetic action-card browser' });
+        assert(pair.ok);
+        const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id: card.id, chrome, summary: proposed.summary, tool: proposed.call.tool, token: target.element_token, exactText, windowTitle, recipient, draft };
+        const browser = Bun.spawn(['node', join(import.meta.dir, 'worker-action-card-web.mjs'), run], {
+          stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit',
+        });
+        assert.equal(await browser.exited, 0, 'Browser journey');
+      } finally { front.stop(true); }
+    } else {
+      await rpc('neo.question.answer', { questionId: card.id, answer: ['Approve'] });
+    }
+    const answered = await rpc('neo.question.get', { questionId: card.id });
+    const wakesAfterEffect = answerWakes().length;
+    assert.equal(wakesDuringEffect, 0, 'Neo must not wake while the desktop effect is pending');
+    assert.equal(wakesAfterEffect, 1, 'Neo wakes once after the outcome is recorded');
+    console.log(`PASS approval wake: during effect=${wakesDuringEffect}, after outcome=${wakesAfterEffect}`);
+    assert.deepEqual(answered.question.answer, ['Approve']);
+    assert.equal(answered.answeredByHuman, true);
+    const answeredAsk = await rpc('neo.matter.read', { questionId: card.id });
+    assert(answeredAsk.ok, JSON.stringify(answeredAsk));
+    assert.deepEqual(answeredAsk.entry.questions.find((item: { id: string }) => item.id === card.id).action, {
+      ...proposed,
+      snapshot,
+      outcome: { done: 'Desktop host confirmed the action.' },
+    });
+    assert.equal(answered.answerDelivery[0].state, 'pending');
+    const effects = () => requests.filter(({ tool }) => tool && tool !== 'get_window_state');
+    const reads = requests.filter(({ tool }) => tool === 'get_window_state').map(
+      ({ arguments: input }) => input as {
+        session: string; locate?: { element_token: string }; max_elements: number;
+      }
+    );
+    const dispatchedArgs = effects()[0]?.arguments as { session?: string } | undefined;
+    const freshRead = reads.find(({ session }) => session === dispatchedArgs?.session);
+    const stagingRead = reads.findLast(({ locate }) => !!locate);
+    assert(freshRead && stagingRead);
+    assert.equal(stagingRead.locate?.element_token, target.element_token);
+    assert.equal(stagingRead.max_elements, 600);
+    assert.notEqual(stagingRead.session, freshRead.session);
+    assert.match(freshRead.session, /^hyperneo-approval-/);
+    assert.equal(freshRead.locate, undefined);
+    assert.deepEqual(effects().map(({ apps, tool, arguments: input, approvedCard }) => ({
+      apps, tool, arguments: input, approvedCard,
+    })), [{
+      apps: [chrome],
+      tool: proposed.call.tool,
+      arguments: { ...proposed.call.args, element_token: freshToken, ui_tree_revision: 6, session: freshRead.session },
+      approvedCard: card.id,
+    }]);
+    const effectAudit = await rpc('space.audit.list', { spaceId, sessionId: worker });
+    const recordedEffect = effectAudit.entries.map(
+      (entry: { paramsSummary: string }) => JSON.parse(entry.paramsSummary)
+    ).filter((entry: { approvedCard?: string }) => entry.approvedCard === card.id);
+    assert.equal(recordedEffect.length, 1);
+    assert.equal(recordedEffect[0].callId, effects()[0].callId);
+    const withdrawConsent = () => {
+      db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([{ ...appGrant(chrome), seen: 'active' }]), askId);
+    };
+    const refusals = [
+      ['recipient', 'context_changed', () => { currentRecipient = 'To: Different Recipient'; }],
+      ['draft', 'context_changed', () => { currentDraft = 'Different message'; }],
+      ['control', 'target_changed', () => { currentTarget = 'Different control'; }],
+      ['ambiguous', 'target_changed', () => { duplicateTarget = true; }],
+      ['partial', 'context_incomplete', () => { truncated = true; }],
+      ['bundle', 'app_not_in_todo_scope', () => { currentBundle = helper; }],
+      ['consent', 'desktop_consent_outdated', withdrawConsent],
+      ['consent-during-read', 'desktop_consent_outdated', () => { beforeReadReply = withdrawConsent; }],
+      ['slow-host', 'desktop_host_error', () => { windowReplyDelay = 8000; }],
+    ] as const;
+    for (const [scenario, reason, change] of refusals) {
+      const refusingTodo = addFixtureTodo(scenario);
+      assert.equal((await report(proposed, 'en', refusingTodo.id)).kind, 'accepted');
+      const relayed = await ask({ kind: 'relay', todoId: refusingTodo.id, text: 'Review desktop action', options: [] });
+      assert(relayed.kind === 'completed');
+      const question = (relayed.value as { question: { id: string } }).question;
+      change();
+      const started = performance.now();
+      await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] });
+      if (scenario === 'slow-host') {
+        const elapsed = Math.round(performance.now() - started);
+        console.log(`Slow host approval returned in ${elapsed}ms`);
+        assert(elapsed < windowReplyDelay, 'Approval waits past its desktop deadline');
+      }
+      const refused = await rpc('neo.matter.read', { questionId: question.id });
+      assert.deepEqual(refused.entry.questions.find((item: { id: string }) => item.id === question.id).action.outcome, { refused: reason });
+      currentRecipient = recipient;
+      currentTarget = row.label;
+      currentDraft = draft;
+      currentBundle = chrome;
+      duplicateTarget = false;
+      truncated = false;
+      windowReplyDelay = 0;
+      beforeReadReply = undefined;
+      db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([appGrant(chrome), appGrant(helper)]), askId);
+    }
+    const sweeper = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+    try {
+      await sweeper.deliverQuestionAnswers();
+    } finally {
+      await sweeper.dispose();
+    }
+    assert.equal(effects().length, 1, 'Refused and spent cards must never dispatch on the sweep');
+
+    await app.db.updateGlobalSettings({ language: 'zh-Hans' });
+    const localizedTodo = addFixtureTodo('fixture-localized-todo');
+    const localized = { ...action, summary: '发送准备好的消息' };
+    const localizedReport = await report(localized, 'zh-Hans', localizedTodo.id);
+    assert.equal(localizedReport.kind, 'accepted', JSON.stringify(localizedReport));
+    const localizedRelay = await ask({ kind: 'relay', todoId: localizedTodo.id, text: 'Review desktop action', options: [] });
+    receipts.push(localizedRelay);
+    assert(localizedRelay.kind === 'completed' && (localizedRelay.value as { ok?: boolean })?.ok, JSON.stringify(localizedRelay));
+    const localizedCard = (localizedRelay.value as { question: { text: string; options: string[] } }).question;
+    assert.equal(localizedCard.text, `发送 · ${chrome}\n${localized.summary}`);
+    assert.deepEqual(localizedCard.options, ['批准', '不批准']);
+    console.log(`PASS worker action card: 2 languages, 1 exact dispatch, ${refusals.length} spent refusals, 3 card mutations refused`);
+  }
+} finally {
+  if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));
+  await app.cleanup();
+  writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({ receipts, requests }, null, 2));
+  writeFileSync(join(run, 'evidence/cleanup.json'), JSON.stringify({ stopped: true }));
+}

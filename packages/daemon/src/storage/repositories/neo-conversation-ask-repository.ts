@@ -3,7 +3,6 @@ import { NeoFrontInputRepository } from './neo-front-input-worker.ts';
 import { SettingsRepository } from './settings-repository.ts';
 import type { NeoPreviewReference } from '@hyperneo/shared/types/neo-preview-context';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
-import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 import { sdkNeoIntake } from './sdk-message-transactions.ts';
 import type {
   NeoConversationAsk,
@@ -23,6 +22,7 @@ import {
 import type { JobQueueRepository } from './job-queue-repository.ts';
 import type { SDKMessageRepository } from './sdk-message-repository.ts';
 import type { Database } from '../sqlite-compat.ts';
+import type { PreparedVideo } from '../../lib/neo/staged-video.ts';
 
 const NEO_HUMAN_DELIVERY_PRIORITY = 1;
 
@@ -49,7 +49,7 @@ const page = z.object({
   before: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
 });
 
-function decode(row: Row): NeoConversationAsk {
+export function decodeNeoConversationAsk(row: Row): NeoConversationAsk {
   const parsed = admitNeoConversationAsk(JSON.parse(row.payloadJson));
   if ('reason' in parsed) throw new Error('Invalid stored Neo conversation ask');
   return { ...parsed.value, sequence: row.sequence, createdAt: row.createdAt };
@@ -73,7 +73,7 @@ function appendImmutable(
         .get(input.conversationId, input.requestId) as Row | null);
     if (!row) throw new Error('Neo conversation ask append lost its reservation');
     return row.payloadJson === payload
-      ? { accepted: true, created: !!inserted, ask: decode(row) }
+      ? { accepted: true, created: !!inserted, ask: decodeNeoConversationAsk(row) }
       : { accepted: false, reason: 'ask_conflict' };
   })();
 }
@@ -107,7 +107,7 @@ const read = (superpipe({})('neo-conversation-ask-page') as PipelineAPI)
       WHERE conversation_id = ? AND sequence < ? ORDER BY sequence DESC LIMIT ?) ORDER BY sequence`
           )
           .all(input.conversationId, input.before ?? input.after, input.limit) as Row[]
-      ).map(decode),
+      ).map(decodeNeoConversationAsk),
     ['db', 'asks'],
     'asks'
   )
@@ -163,14 +163,6 @@ export function persistNeoIntakeTransaction(
     }
     if (new NeoFrontInputRepository(db).get(ask.conversationId, ask.requestId)?.eligible)
       return stored;
-    if (stored.created)
-      new NeoWakeQueueRepository(db).release(ask.askOrigin.sessionId, {
-        at: Date.parse(stored.ask.createdAt) - 1,
-        sdkMessageRepo,
-        jobQueue,
-        hold,
-        deferPostSaveSideEffects,
-      });
     const prompt = ensurePromptInTransaction({
       db,
       sdkMessageRepo,
@@ -301,7 +293,7 @@ export class NeoConversationAskRepository {
       .prepare(`SELECT ${columns} FROM neo_conversation_asks
       WHERE conversation_id = ? AND sequence = ?`)
       .get(conversationId, sequence) as Row | null;
-    return row ? decode(row) : null;
+    return row ? decodeNeoConversationAsk(row) : null;
   }
 
   find(conversationId: string, requestId: string): NeoConversationAsk | null {
@@ -309,7 +301,7 @@ export class NeoConversationAskRepository {
       .prepare(`SELECT ${columns} FROM neo_conversation_asks
       WHERE conversation_id = ? AND request_id = ?`)
       .get(conversationId, requestId) as Row | null;
-    return row ? decode(row) : null;
+    return row ? decodeNeoConversationAsk(row) : null;
   }
 
   newestFrom(conversationId: string, sessionId: string): NeoConversationAsk | null {
@@ -318,7 +310,7 @@ export class NeoConversationAskRepository {
       WHERE conversation_id = ? AND json_extract(payload_json, '$.askOrigin.sessionId') = ?
       ORDER BY sequence DESC LIMIT 1`)
       .get(conversationId, sessionId) as Row | null;
-    return row ? decode(row) : null;
+    return row ? decodeNeoConversationAsk(row) : null;
   }
 
   async acceptPrompt(
@@ -326,14 +318,15 @@ export class NeoConversationAskRepository {
     message: IntakePrompt,
     hold: PromptHold,
     _sdkMessageRepo: SDKMessageRepository,
-    _jobQueue: JobQueueRepository
+    _jobQueue: JobQueueRepository,
+    videos: PreparedVideo[] = []
   ): Promise<NeoConversationAskAppendResult> {
     const ask = prepareNeoIntakeAsk(conversationId, message);
     if ('reason' in ask) return ask.reason;
     if ('inTransaction' in this.db ? this.db.inTransaction : this.db.isTransaction)
       throw new Error('Public ask intake must own its commit boundary');
     try {
-      return await gatewayFor(this.db).run(sdkNeoIntake, { ask: ask.value, message, hold });
+      return await gatewayFor(this.db).run(sdkNeoIntake, { ask: ask.value, message, hold, videos });
     } catch (error) {
       if (error instanceof Error && error.message.endsWith('already exists with different content'))
         return { accepted: false, reason: 'ask_conflict' };

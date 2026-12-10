@@ -34,7 +34,7 @@ try {
   const { skill } = await hub.request<{ skill: AppSkill }>('skill.create', { params: { name: 'fixture-guide', displayName: 'Fixture Guide', description: 'Synthetic default fixture', sourceType: 'builtin', config: { type: 'builtin', commandName: 'fixture-guide' }, enabled: false, validationStatus: 'valid' } });
   const defaults = { version: 1 as const, choices: { [`mcp:${server.id}`]: { selected: true }, [`skill:${skill.id}`]: { selected: true } } };
   app.db.updateGlobalSettings({ toolSelectionDefaults: defaults });
-  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { title: 'Frozen default fixture', workspacePath: join(run, 'workspace'), config: { queryMode: 'manual' } });
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { title: 'Frozen default fixture', workspacePath: join(run, 'workspace'), config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } });
   const frozen = (await hub.request<{ session: Session }>('session.get', { sessionId })).session.config.toolSelection;
   evidence.initial = { defaults, server, skill, frozen };
   const { Hono } = await import(Bun.resolveSync('hono', resolve(import.meta.dir, '../../../packages/cli')));

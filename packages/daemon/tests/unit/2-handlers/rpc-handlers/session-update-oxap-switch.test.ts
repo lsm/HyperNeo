@@ -74,6 +74,14 @@ describe('raw session.update provider switches', () => {
     expect(updateSession).not.toHaveBeenCalled();
   });
 
+  it('names the provider switch when an OXAP chat moves to a Claude model with thinking', async () => {
+    stored = { model: 'gpt-5.5', provider: 'anthropic-codex', harness: 'oxap-codex' };
+    await expect(
+      update({ provider: 'anthropic', model: 'haiku', thinkingLevel: 'medium' })
+    ).rejects.toThrow(/OXAP Codex chat cannot change its provider/);
+    expect(updateSession).not.toHaveBeenCalled();
+  });
+
   it('refuses moving an OXAP chat to another provider on the same harness', async () => {
     stored = { model: 'gpt-5.5', provider: 'anthropic-codex', harness: 'oxap-codex' };
     await expect(update({ provider: 'synthetic-codex' })).rejects.toThrow(
@@ -123,7 +131,7 @@ describe('raw session.update provider switches', () => {
       provider: 'synthetic-memory' as never,
       harness: 'oxap-synthetic' as never,
     };
-    await update({ thinkingLevel: 'think16k' });
-    expect(updateSession).toHaveBeenCalledWith('s1', { config: { thinkingLevel: 'think16k' } });
+    await update({ thinkingLevel: 'medium' });
+    expect(updateSession).toHaveBeenCalledWith('s1', { config: { thinkingLevel: 'medium' } });
   });
 });

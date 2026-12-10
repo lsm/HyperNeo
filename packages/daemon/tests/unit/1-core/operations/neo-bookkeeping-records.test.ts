@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { existingTodoTarget } from '../../helpers/todo-check-packs.ts';
 import { historicalAsk } from '../../helpers/accepted-ask.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -10,7 +11,7 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations.ts';
-import { createNeoAskRecordOperations } from '../../../../src/lib/neo/ask-record-operations.ts';
+import { createNeoMatterRecordOperations } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
@@ -22,7 +23,7 @@ function setup() {
   createCodingPackTables(db);
   const store = new NeoAskTodoRepository(db),
     sessions = new NeoTodoSessionRepository(db);
-  const ask = store.openAsk({
+  const ask = store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -73,7 +74,7 @@ function setup() {
       () => createTodoCheckPacks(db),
       () => null
     ),
-    ...createNeoAskRecordOperations(
+    ...createNeoMatterRecordOperations(
       store,
       sessions,
       {
@@ -101,7 +102,7 @@ function setup() {
     }
   );
   const call = async (name: string, input: unknown) => {
-    const reply = await handler({ name, input });
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     expect(reply.isError, reply.content[0].text).not.toBe(true);
     return JSON.parse(reply.content[0].text);
   };
@@ -114,11 +115,13 @@ describe('todo and ask bookkeeping records through MCP', () => {
     try {
       historicalAsk(h.store, 'neo', 'Existing worker');
       const ref = { adapter: 'hyperneo', id: '10000000-0000-4000-8000-000000000001' };
-      const result = await h.call('neo.ask.propose', {
+      const result = await h.call('neo.matter.propose', {
+        sourcePlan: null,
         title: 'Existing worker',
         request: 'Track its result',
         todos: [
           {
+            plan: false,
             after: [],
             title: 'Worker task',
             check: pendingTodoCheck,
@@ -175,16 +178,18 @@ describe('todo and ask bookkeeping records through MCP', () => {
     }
   });
   test.each(['neo.todo.add', 'neo.todo.edit', 'neo.todo.continue', 'neo.todo.remove'])(
-    '%s on a settled ask records without mutation',
+    '%s on a settled ask answers without mutation',
     async (name) => {
       const h = setup();
       try {
-        h.store.settleAsk(h.ask, 'dropped', 'Human dropped it', 2);
+        h.store.settleMatter(h.ask, 'dropped', 'Human dropped it', 2);
         const before = h.store.listTodos(h.ask.id);
         expect(
           await h.call(name, {
+            plan: false,
             after: [],
             check: pendingTodoCheck,
+            instruction: 'Do the step.',
             askId: h.ask.id,
             todoId: h.todo.id,
             title: 'Extra',
@@ -193,9 +198,13 @@ describe('todo and ask bookkeeping records through MCP', () => {
             reason: 'Recorded',
             ref: { adapter: 'hyperneo', id: 'worker' },
           })
-        ).toMatchObject({ ok: true, records: [expect.stringContaining('ask_settled:')] });
+        ).toMatchObject(
+          name === 'neo.todo.add'
+            ? { ok: false, reason: expect.stringContaining('ask_settled:') }
+            : { ok: true, records: [expect.stringContaining('ask_settled:')] }
+        );
         expect(h.store.listTodos(h.ask.id)).toEqual(before);
-        expect(h.store.getAsk(h.ask.id)?.status).toBe('dropped');
+        expect(h.store.getMatter(h.ask.id)?.status).toBe('dropped');
         expect(h.calls).toEqual([]);
       } finally {
         h.db.close();

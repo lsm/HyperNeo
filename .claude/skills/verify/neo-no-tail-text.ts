@@ -12,7 +12,7 @@ import { createNeoPublicationOperation } from '../../../packages/daemon/src/lib/
 import { createOperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 import { createOperationMcpHandler, OperationMcpInvocationSchema } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { createDiscoveryOperations } from '../../../packages/daemon/src/lib/operations/discovery.ts';
-import { NEO_GOAL_CYCLE, NEO_ROOT_TURN_END } from '../../../packages/prompts/src/mod.ts';
+import { NEO_ROOT_TURN_END } from '../../../packages/prompts/src/mod.ts';
 
 const run = resolve(process.argv[3] ?? '');
 const verify = process.argv[2] === 'verify';
@@ -82,7 +82,7 @@ try {
       ];
       return new Response(events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
     } });
-    const stream = query({ prompt: scenario === 'transcript' ? 'Deliver this and give me a transcript.' : scenario === 'scheduled-wake' ? `${NEO_ROOT_TURN_END}\n\n${NEO_GOAL_CYCLE}\n\nSynthetic scheduled goal wake: goalId=fixture; runId=fixture-run.` : 'Synthetic delivery probe.', options: {
+    const stream = query({ prompt: scenario === 'transcript' ? 'Deliver this and give me a transcript.' : scenario === 'scheduled-wake' ? `${NEO_ROOT_TURN_END}\n\nSynthetic scheduled goal wake: goalId=fixture; runId=fixture-run.` : 'Synthetic delivery probe.', options: {
       cwd: join(run, 'workspace'), pathToClaudeCodeExecutable: resolveSDKCliPath(), model: 'claude-sonnet-4-20250514',
       tools: [], permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, settingSources: [],
       env: { ...process.env, ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`, ANTHROPIC_API_KEY: 'sk-devproxy-test-key', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' },

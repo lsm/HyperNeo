@@ -12,6 +12,7 @@ import type { codexSetupQuestion } from './codex-setup-question.ts';
 type Settings = NonNullable<GlobalSettings['codexAppServerBridge']>;
 type Request = { undo?: boolean; noRemoteControl?: boolean };
 const log = new Logger('codex-setup');
+const RECOVERY_RETRY_MS = 60_000;
 
 function originalEnvironment(value: string | null, port: number) {
   const legacy = /^ws:\/\/(?:127\.0\.0\.1|localhost):47912(?:\/rpc|\/)?$/;
@@ -30,6 +31,11 @@ export function createCodexSetup(
   let pendingCheck = false;
   let checkAgain = false;
   let used = false;
+  let recovery: Promise<boolean> | undefined;
+  const pendingSetupApproved = (state: Settings) =>
+    state.decision !== 'approved' ||
+    !state.questionId ||
+    question?.answer(state.questionId) === true;
   const url = (port: number, token: Buffer) => `ws://127.0.0.1:${port}/rpc?token=${token}`;
   const enqueue = <T>(run: () => Promise<T>) => {
     const job = tail.then(run);
@@ -39,6 +45,31 @@ export function createCodexSetup(
     );
     return job;
   };
+
+  function recover(): Promise<boolean> {
+    const state = read();
+    if (
+      shutdown.signal.aborted ||
+      !state?.enabled ||
+      state.unconfirmed ||
+      !pendingSetupApproved(state)
+    )
+      return Promise.resolve(false);
+    recovery ??= host.startManaged().then(
+      () => {
+        recovery = undefined;
+        return true;
+      },
+      (error) => {
+        log.warn('Could not bring the Codex app-server back.', error);
+        setTimeout(() => {
+          recovery = undefined;
+        }, RECOVERY_RETRY_MS).unref?.();
+        return false;
+      }
+    );
+    return recovery;
+  }
 
   async function apply({ undo, noRemoteControl }: Request, approved = false) {
     const state = read() ?? { enabled: false };
@@ -71,7 +102,7 @@ export function createCodexSetup(
     const removed = await host.migrate(signal);
     await host.startManaged();
     const token = await loadCodexBridgeToken(!approved);
-    await host.startBridge(port, token);
+    await host.startBridge(port, token, () => void recover());
     const configured: Settings = {
       enabled: true,
       port,
@@ -79,7 +110,14 @@ export function createCodexSetup(
       remoteControl: noRemoteControl ? 'skipped' : 'enabled',
     };
     write(
-      approved ? { ...configured, decision: 'approved', questionId: state.questionId } : configured
+      approved
+        ? {
+            ...configured,
+            decision: 'approved',
+            questionId: state.questionId,
+            unconfirmed: state.unconfirmed,
+          }
+        : configured
     );
     await host.setEnvironment(url(port, token));
     if (!noRemoteControl && !(await host.remoteEnabled())) await host.enableRemote(signal);
@@ -112,26 +150,35 @@ export function createCodexSetup(
     void enqueue(async () => {
       if (shutdown.signal.aborted) return;
       let state = read() ?? { enabled: false };
+      const askAgain = async (next: Settings) => {
+        const questionId = crypto.randomUUID();
+        write({ ...next, questionId, decision: 'asked' });
+        await card.open(questionId);
+      };
       if (state.decision === 'declined') {
         if (state.questionId) card.retire(state.questionId, false);
         return;
       }
       if (!state.decision) {
-        if ((await configured(state).catch(() => false)) || shutdown.signal.aborted) return;
-        state = { ...state, questionId: crypto.randomUUID(), decision: 'asked' };
-        write(state);
+        const ready = () => configured(state).catch(() => false);
+        if ((await ready()) || ((await recover()) && (await ready()))) return;
+        if (shutdown.signal.aborted) return;
+        return askAgain(state);
       }
-      if (state.decision === 'asked' && state.questionId) {
+      if (!pendingSetupApproved(state)) return askAgain({ ...state, unconfirmed: true });
+      if (state.decision === 'asked') {
         const id = state.questionId;
-        await card.open(id);
+        if (!id) return askAgain(state);
         const accepted = card.answer(id);
+        if (accepted === null) return askAgain(state);
         if (accepted === undefined) return;
-        state = { ...state, decision: accepted ? 'approved' : 'declined' };
-        write(state);
         if (!accepted) {
+          write({ ...state, decision: 'declined', enabled: state.enabled && !state.unconfirmed });
           card.retire(id, false);
           return;
         }
+        state = { ...state, decision: 'approved' };
+        write(state);
       }
       if (state.decision === 'approved') {
         if (state.questionId) card.retire(state.questionId, true);
@@ -171,16 +218,17 @@ export function createCodexSetup(
     },
     async login() {
       const state = read();
-      if (!state?.enabled) return;
+      if (!state?.enabled || state.unconfirmed || !pendingSetupApproved(state)) return;
       const port = state.port ?? CODEX_BRIDGE_PORT;
       const token = await readCodexBridgeToken(true);
       if (!token) return;
       if (state.originalUrl === undefined)
         write({ ...state, originalUrl: originalEnvironment(await host.environment(), port) });
       await host.setEnvironment(url(port, token));
-      await host.startManaged();
-      await host.startBridge(port, token);
+      await host.startBridge(port, token, () => void recover());
+      void recover();
     },
+    recover,
     async close() {
       shutdown.abort();
       await tail;

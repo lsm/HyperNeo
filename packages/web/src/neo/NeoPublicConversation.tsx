@@ -1,14 +1,22 @@
 import { PhotoThumbnail } from '../components/PhotoLightbox.tsx';
 import { neoSentWords, neoSplitSentMessage, type NeoSentFile } from './neo-attachments.ts';
-import { NeoSentFiles } from './NeoAttachments.tsx';
+import { NeoFileChip, NeoSentFiles } from './NeoAttachments.tsx';
 import { previewLinkedReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
-import type { NeoReplyTo } from '@hyperneo/shared/types/neo-ask';
+import {
+  formatNeoAnsweredCard,
+  type NeoAnsweredCard,
+} from '@hyperneo/shared/types/neo-answered-card';
+import {
+  type NeoQuestionAnswer,
+  type NeoQuestionEntry,
+  type NeoReplyTo,
+} from '@hyperneo/shared/types/neo-ask';
 import type {
   NeoConversationAskPageItem,
   NeoConversationImageRef,
 } from '@hyperneo/shared/types/neo-conversation-ask';
-import type { NeoCardReply } from '@hyperneo/shared/types/neo-publication';
 import type { NeoSessionNoticeGroup } from '@hyperneo/shared/types/neo-snapshot';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ArtifactCards } from '../components/artifacts/ArtifactCards.tsx';
 import { FileReferenceCards } from '../components/artifacts/FileReferenceCards.tsx';
@@ -17,7 +25,7 @@ import { ContentDisclosureControl } from '../components/ui/ContentDisclosureCont
 import { CopyButton } from '../components/ui/CopyButton.tsx';
 import { openArtifactPreview } from '../lib/artifact-preview-store.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
-import { t } from '../lib/i18n/index.ts';
+import { isMessageKey, t } from '../lib/i18n/index.ts';
 import { copyToClipboard } from '../lib/utils.ts';
 import { type NeoAskItem, readNeoConversationImage } from './conversation-ask-client.ts';
 import {
@@ -25,6 +33,7 @@ import {
   NEO_MESSAGE_STATUS_TITLES,
   type NeoMessageStatus,
 } from './message-status.ts';
+import { neoQuestionAnswerLabel, QuestionBox } from './NeoAskTodos.tsx';
 import { NeoSessionMark } from './NeoCardParts.tsx';
 import { NeoClampedText } from './NeoClampedText.tsx';
 import { NeoIcon } from './NeoIcon.tsx';
@@ -45,7 +54,12 @@ import type {
   NeoPublicConversation as Conversation,
   NeoPublicEntry,
 } from './public-conversation.ts';
-import { neoCardReplyTitle } from './public-conversation.ts';
+import {
+  type NeoCardReplyLine,
+  neoCardReplyTitle,
+  type NeoPublicationCardDisplay,
+  type NeoPublicationCardLine,
+} from './public-conversation.ts';
 import { neoMessageAnchor } from './reply-context.ts';
 import {
   handoffNativeSessionLink,
@@ -380,6 +394,197 @@ function NoticeRow({
 const FLASH_MS = 1500;
 const SEEK_PAGES = 9;
 
+export type NeoChatQuestionActions = {
+  disabled: boolean;
+  onAnswer: (questionId: string, answer: NeoQuestionAnswer) => void;
+  onHold: (questionId: string, held: boolean) => void;
+  onDiscard?: (questionId: string) => void;
+  onReply?: (question: NeoQuestionEntry) => void;
+  onOpen?: (link: string, title: string) => void;
+};
+
+function ChatQuestionRow({
+  title,
+  question,
+  actions,
+  onOpenCard,
+  labels,
+  onSeek,
+}: {
+  title: string;
+  question: NeoQuestionEntry;
+  actions: NeoChatQuestionActions;
+  onOpenCard?: () => void;
+  labels: ReadonlyMap<string, { label: string; askId: string }>;
+  onSeek: (messageId: string) => void;
+}) {
+  const source = question.replyTo?.[0];
+  const words = (source && labels.get(`message:${source}`)?.label.trim()) || undefined;
+  return (
+    <div class="rounded-2xl border border-line p-4" data-chat-question={question.id}>
+      {source && (
+        <div data-reply-to={`message:${source}`}>
+          <NeoQuoteBar
+            excerpt={
+              words === undefined
+                ? t('chat.cardReplyQuoteMissing')
+                : t('chat.cardReplyQuote', { words })
+            }
+            onOpen={() => onSeek(source)}
+          />
+        </div>
+      )}
+      {(onOpenCard || title !== question.text) && (
+        <button
+          type="button"
+          class="block w-full break-words text-left text-sm font-medium text-fg hover:underline focus-visible:outline-accent"
+          disabled={!onOpenCard}
+          onClick={onOpenCard}
+        >
+          {title}
+        </button>
+      )}
+      <QuestionBox
+        question={question}
+        anchored={false}
+        disabled={actions.disabled}
+        onOpen={actions.onOpen}
+        onAnswer={(answer) => actions.onAnswer(question.id, answer)}
+        onDiscard={actions.onDiscard && (() => actions.onDiscard!(question.id))}
+        onReply={actions.onReply && (() => actions.onReply!(question))}
+        hold={{ held: false, toggle: () => actions.onHold(question.id, true) }}
+      />
+    </div>
+  );
+}
+
+const cardReplyLineClass = 'break-words px-px text-sm text-fg-faint';
+const chatRecapWidth = 'max-w-[94%] max-md:max-w-full';
+
+function CardReplyText({ asked, outcome }: { asked: string; outcome: string }) {
+  return (
+    <>
+      <span class="block">{asked}</span>
+      {outcome && <span class="block">{outcome}</span>}
+    </>
+  );
+}
+
+function AnsweredCardLine({
+  card,
+  onOpen,
+}: {
+  card: NeoAnsweredCard;
+  onOpen?: (anchor: string) => void;
+}) {
+  const { question, answer } = formatNeoAnsweredCard(card, (key, params) =>
+    isMessageKey(key) ? t(key, params) : key
+  );
+  return (
+    <button
+      type="button"
+      data-chat-answer={card.questionId}
+      class={`block text-left hover:underline ${chatRecapWidth} ${cardReplyLineClass}`}
+      disabled={!onOpen}
+      onClick={() => onOpen?.(`neo-ref-question-${card.questionId}`)}
+    >
+      <CardReplyText
+        asked={t('chat.cardReplyAsked', { title: question })}
+        outcome={t('chat.cardReplyChose', { answer })}
+      />
+    </button>
+  );
+}
+
+function CardReplyLine({
+  line,
+  anchor,
+  onOpen,
+}: {
+  line: NeoCardReplyLine;
+  anchor?: { 'data-message-ref': string; id: string };
+  onOpen?: () => void;
+}) {
+  const question = line.question;
+  const answer =
+    question &&
+    neoQuestionAnswerLabel(
+      {
+        ...question,
+        answeredBy:
+          'answeredBy' in question
+            ? question.answeredBy
+            : question.answerProvenance
+              ? 'chat'
+              : 'button',
+      },
+      line.todos
+    );
+  const asked = t('chat.cardReplyAsked', { title: line.title.split('\n')[0].slice(0, 120) });
+  const outcome =
+    line.outcome === 'answered' && answer !== null
+      ? t('chat.cardReplyChose', { answer })
+      : line.outcome === 'held'
+        ? t('chat.cardReplyHeld')
+        : line.outcome === 'withdrawn'
+          ? t('chat.cardReplyWithdrawn')
+          : '';
+  return onOpen ? (
+    <button
+      type="button"
+      data-card-reply-line
+      class={`block max-w-full text-left hover:underline ${cardReplyLineClass}`}
+      onClick={onOpen}
+    >
+      <CardReplyText asked={asked} outcome={outcome} />
+    </button>
+  ) : (
+    <p data-card-reply-line {...anchor} class={`${chatRecapWidth} ${cardReplyLineClass}`}>
+      <CardReplyText asked={asked} outcome={outcome} />
+    </p>
+  );
+}
+
+function PublicationCard({
+  card,
+  actions,
+  labels,
+  onSeek,
+  onOpenWork,
+}: {
+  card: NeoPublicationCardDisplay;
+  actions?: NeoChatQuestionActions;
+  labels: ReadonlyMap<string, { label: string; askId: string }>;
+  onSeek: (messageId: string) => void;
+  onOpenWork?: (anchor: string) => void;
+}) {
+  const { id } = card.display === 'result' ? card.line.question : card.question;
+  const onOpen = onOpenWork && (() => onOpenWork(`neo-ref-question-${id}`));
+  if (card.display === 'result') return <CardReplyLine line={card.line} onOpen={onOpen} />;
+  if (card.display === 'chip')
+    return (
+      <button
+        type="button"
+        class="inline-flex max-w-full items-baseline gap-2 rounded-full border border-line px-3 py-1 text-left text-sm hover:bg-fill-soft focus-visible:outline-accent"
+        onClick={onOpen}
+        disabled={!onOpen}
+      >
+        <span class="min-w-0 break-words">{card.title}</span>
+        <span class="shrink-0 text-xs text-fg-muted">{t('chat.cardChipOpen')}</span>
+      </button>
+    );
+  return actions ? (
+    <ChatQuestionRow
+      title={card.title}
+      question={card.question}
+      actions={actions}
+      onOpenCard={onOpen}
+      labels={labels}
+      onSeek={onSeek}
+    />
+  ) : null;
+}
+
 function flashMessage(target: Element) {
   const disclosure = target.closest('details');
   if (disclosure) disclosure.open = true;
@@ -445,11 +650,13 @@ function PublicEntry({
   onOpenWork,
   onOpenSession,
   status,
+  cardContent,
 }: {
   entry: NeoPublicEntry;
+  cardContent?: ComponentChildren;
   arrive?: boolean;
   status?: NeoMessageStatus;
-  onOpenWork?: (anchor: string, cardReply?: NeoCardReply) => void;
+  onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
   onSeek?: (messageId: string) => void;
   replyLabels?: ReadonlyMap<string, { label: string; askId: string }>;
@@ -476,9 +683,10 @@ function PublicEntry({
   const full = publication?.fullText.trim() ?? '';
   const hasDetails = !!short && !!full && full !== short && publication?.verbatim !== true;
   const photos = ask ? publicAskPhotos(ask.content) : [];
-  const sent = neoSplitSentMessage(ask ? publicAskText(ask.content) : '');
+  const words = ask ? publicAskText(ask.content) : '';
+  const sent = neoSplitSentMessage(words);
   const copyText = ask
-    ? neoSentWords(publicAskText(ask.content), photos.length > 0)
+    ? neoSentWords(words, photos.length > 0)
     : hasDetails
       ? `${short}\n\n${full}`
       : full || short;
@@ -589,6 +797,9 @@ function PublicEntry({
         )}
       </div>
       <SentMedia photos={photos} files={sent.files} conversationId={ask?.conversationId ?? ''} />
+      {ask?.videoAttachments?.map((reference) => (
+        <NeoPreviewReference key={reference.artifactId} reference={reference} />
+      ))}
       {(!ask || text || ask.replyTo || ask.previewContext) && (
         <div
           class={`neo-message-bubble rounded-2xl border px-4 py-3 ${ask ? 'rounded-tr-sm' : 'rounded-tl-sm'} ${undelivered ? '!border-danger' : ''}`}
@@ -606,28 +817,6 @@ function PublicEntry({
           )}
 
           {(() => {
-            if (publication?.cardReply)
-              return (
-                <button
-                  type="button"
-                  class="text-left text-accent hover:underline focus-visible:outline-accent"
-                  disabled={!onOpenWork}
-                  onClick={() =>
-                    onOpenWork?.(
-                      `neo-ref-question-${publication.cardReply!.questionId}`,
-                      publication.cardReply
-                    )
-                  }
-                >
-                  {t('chat.cardReply')}
-                  <span class="block text-sm text-fg">
-                    {neoCardReplyTitle(
-                      publication,
-                      replyLabels?.get(`question:${publication.cardReply.questionId}`)?.label
-                    )}
-                  </span>
-                </button>
-              );
             const fold = (
               <div class="mt-1 flow-root">
                 <ContentDisclosureControl
@@ -698,6 +887,7 @@ function PublicEntry({
           })()}
         </div>
       )}
+      {cardContent && <div class="mt-2">{cardContent}</div>}
       {publication &&
       !publication.cardReply &&
       (publication.editedAt || publication.revisions?.length) ? (
@@ -728,7 +918,9 @@ function PublicEntry({
           {ask?.delivery?.supersededBy && <span class="ml-2">{t('chat.retried')}</span>}
         </div>
       )}
-      <div class={`mt-1 flex items-center gap-3 ${ask ? 'justify-end' : ''}`}>
+      <div
+        class={`neo-message-tools ${undelivered ? '' : 'neo-message-quiet-tools'} mt-1 flex items-center gap-2 ${ask ? 'justify-end' : ''}`}
+      >
         {undelivered &&
           ask?.delivery?.reason &&
           !ask.delivery.supersededBy &&
@@ -750,7 +942,7 @@ function PublicEntry({
               {t('chat.retry')}
             </button>
           )}
-        {undelivered && onEditUndelivered && !restored && (
+        {undelivered && onEditUndelivered && !restored && !ask?.videoAttachments?.length && (
           <button
             type="button"
             aria-label={t('chat.editResend')}
@@ -803,7 +995,6 @@ function PublicEntry({
           at={menu.at}
           actions={neoMessageMenuActions({
             hasText: !!copyText.trim(),
-            canShare: typeof navigator !== 'undefined' && typeof navigator.share === 'function',
             canReply: !!onQuote && !!copyText.trim(),
           })}
           onClose={menu.close}
@@ -818,7 +1009,6 @@ function PublicEntry({
                 void copyToClipboard(copyText).then((ok) => {
                   if (ok) setCopiedAt(Date.now());
                 }),
-              share: () => void navigator.share?.({ text: copyText }).catch(() => {}),
               reply: () =>
                 onQuote?.({ author: ask ? 'You' : 'Neo', text: quoteText, anchor, replyTo }),
             })[action]()
@@ -890,6 +1080,14 @@ export function PendingAsk({
         )}
       </div>
       <SentMedia photos={photos} files={sent.files} conversationId={ask.sessionId} />
+      {ask.videos?.map((video, index) => (
+        <div
+          key={index}
+          class="mb-3 ml-auto flex w-fit items-center gap-2 rounded-xl border border-line bg-surface px-2 py-2"
+        >
+          <NeoFileChip name={video.name} size={video.size} />
+        </div>
+      ))}
       {(words || ask.quote || ask.previewContext) && (
         <div
           class={`neo-message-bubble rounded-2xl rounded-tr-sm border px-4 py-3 ${failed ? '!border-danger' : ''}`}
@@ -961,8 +1159,12 @@ export function NeoPublicConversation({
   replyLabels,
   mute,
   onQuote,
+  questions,
+  cardReplyLines,
 }: {
   conversation: Conversation;
+  questions?: NeoChatQuestionActions;
+  cardReplyLines?: ReadonlyMap<string, NeoPublicationCardLine | null>;
   skipArrival?: ReadonlySet<string>;
   replyLabels?: ReadonlyMap<string, { label: string; askId: string }>;
   statuses?: ReadonlyMap<string, NeoMessageStatus>;
@@ -972,10 +1174,15 @@ export function NeoPublicConversation({
   onRetryUndelivered?: NeoRetryUndelivered;
   onRetry?: () => void;
   onLoadEarlier?: () => void;
-  onOpenWork?: (anchor: string, cardReply?: NeoCardReply) => void;
+  onOpenWork?: (anchor: string) => void;
   onOpenSession?: (link: string, label: string) => void;
 }) {
   const labels = new Map([...neoMessageReplyLabels(conversation.entries), ...(replyLabels ?? [])]);
+  const inlineQuestions = new Set(
+    [...(cardReplyLines?.values() ?? [])].flatMap((line) =>
+      line && 'display' in line && line.display === 'buttons' ? [line.question.id] : []
+    )
+  );
   const [seeking, setSeeking] = useState<string | null>(null);
   const seekPages = useRef(0);
   useEffect(() => setSeeking(null), [conversation.conversationId]);
@@ -996,7 +1203,7 @@ export function NeoPublicConversation({
     setSeeking(messageId);
   };
   return (
-    <div class="space-y-6" aria-label={t('chat.public')}>
+    <div class="space-y-4" aria-label={t('chat.public')}>
       {conversation.status !== 'ready' &&
         (conversation.status === 'unavailable' || conversation.entries.length === 0) && (
           <p role="status" class="text-sm text-fg-muted">
@@ -1025,8 +1232,61 @@ export function NeoPublicConversation({
           {t('chat.loadEarlier')}
         </button>
       )}
-      {conversation.entries.map((entry) =>
-        entry.kind === 'wake' ? null : entry.kind === 'notices' ? (
+      {conversation.entries.map((entry) => {
+        const line =
+          entry.kind === 'publication'
+            ? cardReplyLines?.get(entry.publication.publicationId)
+            : null;
+        return entry.kind === 'wake' ? null : entry.kind === 'question' ? (
+          questions && !inlineQuestions.has(entry.question.id) ? (
+            <ChatQuestionRow
+              key={entry.key}
+              title={entry.entry.ask.title}
+              question={entry.question}
+              actions={questions}
+              onOpenCard={onOpenWork && (() => onOpenWork(`neo-ref-question-${entry.question.id}`))}
+              labels={labels}
+              onSeek={seek}
+            />
+          ) : null
+        ) : entry.kind === 'answer' ? (
+          <AnsweredCardLine key={entry.key} card={entry.answer} onOpen={onOpenWork} />
+        ) : entry.kind === 'publication' &&
+          entry.publication.cardReply &&
+          !entry.publication.card ? (
+          (() => {
+            const { publicationId, conversationId } = entry.publication;
+            const ref = {
+              'data-message-ref': publicationId,
+              id: neoMessageAnchor(conversationId, `publication-${publicationId}`),
+            };
+            if (line && 'display' in line) {
+              return (
+                <div key={entry.key} {...ref}>
+                  <PublicationCard card={line} actions={questions} labels={labels} onSeek={seek} />
+                </div>
+              );
+            }
+            return line === null ? (
+              <div key={entry.key} {...ref} class="!mt-0" />
+            ) : (
+              <CardReplyLine
+                key={entry.key}
+                anchor={ref}
+                line={
+                  line
+                    ? line
+                    : {
+                        title: neoCardReplyTitle(entry.publication),
+                        outcome: null,
+                        question: null,
+                        todos: [],
+                      }
+                }
+              />
+            );
+          })()
+        ) : entry.kind === 'notices' ? (
           <NoticeRow key={entry.key} entryKey={entry.key} group={entry.group} mute={mute} />
         ) : (
           <PublicEntry
@@ -1040,10 +1300,22 @@ export function NeoPublicConversation({
             replyLabels={labels}
             onSeek={seek}
             onQuote={onQuote}
+            cardContent={
+              line &&
+              'display' in line && (
+                <PublicationCard
+                  card={line}
+                  actions={questions}
+                  labels={labels}
+                  onSeek={seek}
+                  onOpenWork={onOpenWork}
+                />
+              )
+            }
             status={entry.kind === 'ask' ? statuses?.get(entry.ask.requestId) : undefined}
           />
-        )
-      )}
+        );
+      })}
       {conversation.hasMore && onRetry && (
         <button
           type="button"

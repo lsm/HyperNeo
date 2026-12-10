@@ -15,7 +15,7 @@ function fixture() {
   runMigrations(db, () => {});
   createTables(db);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     sessionId: 'neo',
     projectId: null,
@@ -438,4 +438,36 @@ test('CI-only zero checks need a repository opt-in and revoke with it', async ()
     r.state.policy = { mergePolicy: 'ci_only', allowNoChecksMerge: false };
   };
   expect((await r.check()).done).toBe(false);
+});
+
+test('a saved cross-model review is part of approval, even when CI alone approves', async () => {
+  const body = 'Agent: claude-opus-5-5 (effort: high) via claude-code';
+  const run: LedgerQuotaRun = async (args) =>
+    args[2] === 'view'
+      ? { ok: true, data: { headRefOid: headA, state: 'OPEN', body } }
+      : { ok: true, data: [] };
+  const policy: CodingMergePolicy = {
+    mergePolicy: 'ci_only',
+    allowNoChecksMerge: true,
+    crossModelReview: true,
+  };
+  const facts: unknown[] = [];
+  const approved = () =>
+    checkCodingPrApproved(
+      url,
+      () => policy,
+      run,
+      () => facts as never
+    );
+  expect(await approved()).toEqual({ done: false, evidence: null });
+  facts.push({
+    url,
+    head: headA,
+    stage: 'review',
+    actor: { kind: 'agent', id: 'reviewer', model: 'gpt-6.1-sol', harness: 'codex' },
+    verdict: 'pass',
+    acceptanceContract: 'Review the head.',
+    evidence: [url + '#issuecomment-1'],
+  });
+  expect(await approved()).toMatchObject({ done: true });
 });

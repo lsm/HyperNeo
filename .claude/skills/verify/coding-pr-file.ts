@@ -46,7 +46,7 @@ try {
   db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES ('synthetic-neo','Synthetic Neo',?,'2026-10-24T00:00:00Z','2026-10-24T00:00:00Z','active','{}','{}')`).run(join(run, 'workspace'));
   new NeoRepository(db).reserveBinding({ sessionId: 'synthetic-neo', projectId: null, kind: 'neo' });
   const repo = new NeoAskTodoRepository(db);
-  repo.openAsk({ id: 'synthetic-ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Review document', request: 'Review full document', createdAt: 1 });
+  repo.openMatter({ id: 'synthetic-ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Review document', request: 'Review full document', createdAt: 1 });
   repo.addTodo('synthetic-todo', 'synthetic-ask', { title: 'Review', instruction: '', doneWhen: '', check: null, named: null }, 1);
   const mcp = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId: 'synthetic-neo', role: 'neo' }));
   const call = async (name: string, input: unknown) => {
@@ -107,7 +107,7 @@ try {
   writeFileSync(join(run, 'pr.json'), JSON.stringify(pr));
   const revoked = createCodingPrFileOperation(() => db, join(run, 'data'), join(run, 'home'), undefined, async (target) => {
     const result = await readBoundGitBlob(target);
-    db.prepare(`UPDATE neo_asks SET session_id='other' WHERE id='synthetic-ask'`).run();
+    db.prepare(`UPDATE neo_matters SET session_id='other' WHERE id='synthetic-ask'`).run();
     return result;
   });
   const beforeRace = (db.prepare('SELECT COUNT(*) AS n FROM artifact_files').get() as { n: number }).n;

@@ -1,4 +1,4 @@
 ---
 id: NEO_QUICK_ACK_LISTENING
 ---
-Human input while listening: before time-consuming work, call neo.speech.say with one short natural acknowledgment. For a quick answer, publish with spoken instead of a separate say. Then continue.
+Publish a linked reply to this message in this turn with spoken. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.

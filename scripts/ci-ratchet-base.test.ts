@@ -44,6 +44,16 @@ test('a tag uses its parent baseline even when dev has since lowered it', () => 
     GIT_COMMITTER_NAME: 'Fixture',
     GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
   };
+  const baseline = (unreadable: number) =>
+    JSON.stringify({
+      missing: 0,
+      misnamed: 0,
+      dynamic: 0,
+      unreadable,
+      outside: 0,
+      shell: 0,
+      web: 0,
+    });
   const git = (...args: string[]) => {
     const result = Bun.spawnSync(['git', ...args], {
       cwd: root,
@@ -59,20 +69,14 @@ test('a tag uses its parent baseline even when dev has since lowered it', () => 
     'packages/demo/src/main.ts',
     "defineOperation({ name: 'demo.run', execute: externalHandler });\n"
   );
-  put(
-    'scripts/pipeline-ratchet-baseline.json',
-    JSON.stringify({ missing: 0, misnamed: 0, dynamic: 0, unreadable: 1 })
-  );
+  put('scripts/pipeline-ratchet-baseline.json', baseline(1));
   git('add', '.');
   const parent = git('commit-tree', git('write-tree'), '-m', 'parent');
   const tag = git('commit-tree', git('write-tree'), '-p', parent, '-m', 'tag');
   git('update-ref', 'HEAD', tag);
   git('tag', 'v0.60.1', tag);
   put('packages/demo/src/main.ts', 'export const value = 1;\n');
-  put(
-    'scripts/pipeline-ratchet-baseline.json',
-    JSON.stringify({ missing: 0, misnamed: 0, dynamic: 0, unreadable: 0 })
-  );
+  put('scripts/pipeline-ratchet-baseline.json', baseline(0));
   git('add', '.');
   const later = git('commit-tree', git('write-tree'), '-p', tag, '-m', 'later');
   git('update-ref', 'refs/remotes/origin/dev', later);
@@ -89,10 +93,7 @@ test('a tag uses its parent baseline even when dev has since lowered it', () => 
   expect(selected).toMatchObject({ code: 0, value: `${tag}^1` });
   expect(check(selected.value).exitCode).toBe(0);
 
-  put(
-    'scripts/pipeline-ratchet-baseline.json',
-    JSON.stringify({ missing: 0, misnamed: 0, dynamic: 0, unreadable: 2 })
-  );
+  put('scripts/pipeline-ratchet-baseline.json', baseline(2));
   git('add', '.');
   const raised = git('commit-tree', git('write-tree'), '-p', tag, '-m', 'raised baseline');
   git('read-tree', '--reset', '-u', raised);

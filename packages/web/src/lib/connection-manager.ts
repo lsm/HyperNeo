@@ -1,4 +1,5 @@
 import { MessageHub, WebSocketClientTransport } from '@hyperneo/shared';
+import { followActivity } from './activity-store';
 import type { ConnectionState } from './state';
 import { ConnectionNotReadyError, ConnectionTimeoutError } from './errors';
 import { createDeferred } from './timeout';
@@ -523,4 +524,7 @@ export class ConnectionManager {
   }
 }
 
-export const connectionManager = new ConnectionManager();
+export const connectionManager = new ConnectionManager(
+  undefined,
+  createDefaultConnectionApplication(followActivity)
+);

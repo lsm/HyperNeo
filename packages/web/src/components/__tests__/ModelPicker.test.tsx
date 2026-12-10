@@ -95,16 +95,16 @@ describe('ModelPicker', () => {
 
   describe('thinking', () => {
     it('shows the chosen level on the trigger and reports a new one from the menu', async () => {
-      const { container } = renderPicker({ thinkingLevel: 'think16k' });
+      const { container } = renderPicker({ thinkingLevel: 'medium' });
       expect(container.querySelector('[aria-label="Thinking: Medium"]')).toBeTruthy();
-      expect(container.querySelector('[data-thinking-level="think16k"] svg.absolute')).toBeTruthy();
+      expect(container.querySelector('[data-thinking-level="medium"] svg.absolute')).toBeTruthy();
 
       await openDropdown(container);
       const slider = container.querySelector('input[type="range"][aria-label="Thinking"]')!;
       expect(slider.getAttribute('aria-valuetext')).toBe('Medium');
       fireEvent.change(slider, { target: { value: '6' } });
 
-      expect(onSelectThinking).toHaveBeenCalledWith('think64k');
+      expect(onSelectThinking).toHaveBeenCalledWith('ultra');
     });
 
     it('offers the full level range even for an on/off-only model', async () => {
@@ -118,7 +118,7 @@ describe('ModelPicker', () => {
 
     it('keeps the chosen level even when the model has no thinking controls', () => {
       const { container } = renderPicker({
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
         activeModelInfo: { ...activeModelInfo, thinkingModes: 'off' },
       });
       expect(container.querySelector('[aria-label="Thinking: Medium"]')).toBeTruthy();

@@ -1,5 +1,11 @@
 import type { NeoWorkGoal } from '@hyperneo/shared/types/neo-snapshot';
-import type { NeoAsk, NeoTodo, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
+import type {
+  NeoAsk,
+  NeoQuestion,
+  NeoStatusCode,
+  NeoTodo,
+  NeoTodoCheck,
+} from '@hyperneo/shared/types/neo-ask';
 import type { NeoDriverTarget, NeoTodoAddTarget, NeoTodoTarget } from './driver-work.ts';
 import type { OperationOutcome } from '../operations/invoke.ts';
 import type { WorkExecutionPreparation } from '../drivers/start-preparation.ts';
@@ -9,8 +15,6 @@ import type { NeoStatusLine } from './status-codes.ts';
 import type { OperationDefinition } from '../operations/registry.ts';
 import type { DescribedRunner } from 'superpipe';
 import type { NeoAttentionEvent, NeoAttentionKind } from './attention/decide.ts';
-import type { z } from 'zod';
-import type { PackPreferenceInput } from './preference-operations.ts';
 import type { NeoStepFacts } from './attention/owner.ts';
 
 export interface NeoPackBrief {
@@ -29,7 +33,7 @@ export interface NeoTodoCheckResult {
 }
 
 export type NeoTodoJudgement =
-  | { state: 'done'; evidence: string | null }
+  | { state: 'done'; evidence: string | null; completesStandalonePlan?: true }
   | { state: 'failed'; reason: string }
   | { state: 'blocked'; reason: string }
   | { state: 'no_opinion' };
@@ -51,25 +55,55 @@ export type NeoTodoPolicyScope = {
   start?: true;
 };
 
+export type NeoTodoWaitResult =
+  | 'pending'
+  | { url: string; merged: true; event?: string }
+  | { url: string; merged: false; reason: string };
+
+export type NeoPlanReadiness =
+  | { ready: true; revision: string; merged?: true; manual?: true }
+  | { reason: string; terminal?: true };
+
+export type NeoTodoCheckPeer = Pick<NeoTodo, 'id' | 'state' | 'check' | 'title'>;
+
 export interface NeoTodoPack {
+  wait?: {
+    accepts(condition: NeoTodoCheck, todoId: string): boolean;
+    read(condition: NeoTodoCheck, todoId: string): Promise<NeoTodoWaitResult | null>;
+    fromWorkerReport?(reason: string): NeoTodoCheck | null;
+  };
   schema(db: Database): void;
   writerAdd?: true;
+  plan?: {
+    ready(todo: NeoTodo): Promise<NeoPlanReadiness>;
+    consentNeeded(todo: NeoTodo): boolean;
+    breakdownBrief?(todo: NeoTodo, revision: string): string;
+  };
+  planConsentNeeded?(todo: NeoTodo): boolean;
+  planRevision?(todo: NeoTodo): string | null;
+  planFacts?(todo: NeoTodo, steps: readonly NeoTodo[]): Promise<string | null>;
   check(todo: NeoTodo, context?: { readOnly: true }): Promise<NeoTodoCheckResult | null>;
   statusLine(todo: NeoTodo): NeoStatusLine | null;
   repository?(draft: NeoTodoRepositoryDraft, scope?: NeoTodoPolicyScope): string | null;
+  openPr?(todoId: string): Promise<string | null>;
   waiting?(todos: readonly NeoTodo[]): Promise<ReadonlySet<string>>;
   parked?(todos: readonly NeoTodo[]): Promise<ReadonlySet<string>>;
   doneWhen?(check: NeoTodoCheck): string | null;
   addUrls?(todo: NeoTodo, urls: readonly string[]): NeoTodoCheck | null;
   refuse?(
-    draft: Pick<NeoTodo, 'check' | 'instruction'> & Partial<NeoTodoRepositoryDraft>,
-    peers?: readonly NeoTodo[],
+    draft: Pick<NeoTodo, 'check' | 'instruction'> &
+      Partial<NeoTodoRepositoryDraft> & { boundWorker?: boolean },
+    peers?: readonly NeoTodoCheckPeer[],
     scope?: NeoTodoPolicyScope
   ): string | null;
   record?(
     draft: Pick<NeoTodo, 'check' | 'instruction'> & { id?: string },
-    peers?: readonly NeoTodo[]
+    peers?: readonly NeoTodoCheckPeer[]
   ): string | null;
+}
+
+export function neoAcceptsTodoWait(packs: readonly NeoPack[], condition: NeoTodoCheck, id: string) {
+  return packs.find((pack) => pack.id === condition.pack)?.todos?.wait?.accepts(condition, id);
 }
 
 export function neoTodoRepository(
@@ -83,7 +117,9 @@ export function neoTodoRepository(
 export type NeoPackPreferenceLabel = { en: string; 'zh-Hans': string };
 
 type WorkerStartExclusions = { value: readonly WorkRef[] } | { reason: string };
-export type NeoWorkerTargetDecision = { value: NeoTodoTarget; note?: string } | { reason: string };
+export type NeoWorkerTargetDecision =
+  | { value: NeoTodoTarget | null; note?: string }
+  | { reason: string };
 
 export interface NeoPackPreferenceDeclaration {
   label: NeoPackPreferenceLabel;
@@ -114,7 +150,11 @@ export type NeoLineRanking = {
   skipped: readonly { line: NeoLine; reason: string }[];
   exhausted: boolean;
 };
-export type NeoWorkKind = { id: string; label: NeoPackPreferenceLabel };
+export type NeoWorkKind = {
+  id: string;
+  label: NeoPackPreferenceLabel;
+  estimate: 'files' | 'steps' | 'none';
+};
 
 export type NeoTrackerOwner = { kind: 'ask' | 'todo'; ask: NeoAsk; todo?: NeoTodo };
 export type NeoTrackerItem = { home: string; title: string; body: string; marker: string };
@@ -132,7 +172,52 @@ export type NeoPackOperation = OperationDefinition & {
   readonly pipelineRunner?: DescribedRunner;
 };
 
+type NeoPlanSignoffRequest = { kind: 'planSignoff'; todo: NeoTodo; revision: string };
+
+export type NeoPlanSignoffPolicy = {
+  kind: 'planSignoff';
+  retireWhen: NeoTodoCheck;
+  design: string;
+};
+
+export type NeoCardPolicyRequest =
+  | NeoPlanSignoffRequest
+  | {
+      kind: 'open';
+      proposal: {
+        kind: NeoQuestion['kind'];
+        intent?: Pick<NeoTodoCheck, 'pack' | 'kind'>;
+        buttonOnly?: boolean;
+        confirm?: unknown;
+        archive?: unknown;
+        retireWhen?: NeoTodoCheck;
+        askId?: string;
+        todoId?: string;
+        input?: string;
+      };
+    }
+  | { kind: 'answer' | 'sweep' | 'discard' | 'withdraw'; question: NeoQuestion };
+
+export type NeoCardPolicyRejection = { kind: 'reject'; reason: string; retire?: true };
+
+export type NeoCardPolicyDecision =
+  | NeoPlanSignoffPolicy
+  | { kind: 'scope'; askId: string; todoId: string }
+  | { kind: 'standalone'; verify: () => Promise<NeoCardPolicyRejection | null> }
+  | NeoCardPolicyRejection
+  | { kind: 'discard' }
+  | { kind: 'withdraw' };
+
+export type NeoTodoWorkAccount = {
+  size?: { files: number; lines: number; testLines: number };
+  rework?: Readonly<Record<string, number>>;
+};
+
 export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
+  readWorkAccounts?(todos: readonly NeoTodo[]): Promise<ReadonlyMap<string, NeoTodoWorkAccount>>;
+  buttonOnlyCard?(question: NeoQuestion): boolean;
+  readonly systemCards?: NeoSystemCards;
+  cardPolicy?(request: NeoCardPolicyRequest): NeoCardPolicyDecision | null;
   forgetRepositories?(repos: readonly string[]): void;
   operations?: readonly NeoPackOperation[];
   preferences?: Record<string, NeoPackPreferenceDeclaration>;
@@ -143,10 +228,11 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     scope: NeoLineScope
   ): NeoLineRanking | Promise<NeoLineRanking>;
   todos?: NeoTodoPack;
-  matter?(ask: Pick<NeoAsk, 'title' | 'request' | 'projectId'>): string | null;
+  matterKey?(matter: Pick<NeoAsk, 'title' | 'request' | 'projectId'>): string | null;
   tracker?: NeoTrackerAdapter;
   linkExists?(url: string): Promise<boolean | null>;
   sweep?(now: number): Promise<void>;
+  finishedWorktreeOwners?(): Promise<readonly WorkRef[]>;
   attention?: {
     kinds: readonly NeoAttentionKind[];
     scan?(
@@ -162,16 +248,14 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   ): Record<string, string | number | null>[];
   workerRules?: string;
   workerContext?(): string | null;
+  workerTemplate?(todo: NeoTodo): string | undefined;
+  workerTemplateBrief?(todo: NeoTodo): string;
+  workerTemplateContext?(template: string): string | null;
   workerStartExclusions?(todo: NeoTodo): WorkerStartExclusions | Promise<WorkerStartExclusions>;
   workerTarget?(
     todo: NeoTodo,
     target: NeoTodoTarget,
-    status: (ref: WorkRef) => Promise<OperationOutcome>,
-    askSetting: (input: {
-      requestId: string;
-      hold?: false;
-      alternatives: z.infer<typeof PackPreferenceInput>[][];
-    }) => Promise<OperationOutcome>
+    status: (ref: WorkRef) => Promise<OperationOutcome>
   ): Promise<NeoWorkerTargetDecision>;
   workerTargetRefused?(todo: NeoTodo): void | Promise<void>;
   workerStartBrief?(
@@ -194,6 +278,15 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
 }
 
 export type NeoExecutionPreparation = WorkExecutionPreparation;
+
+export type NeoSystemCard = Pick<
+  NeoQuestion,
+  'cause' | 'text' | 'todos' | 'options' | 'todoId' | 'subject'
+>;
+export type NeoSystemCardCodes = { textCodes?: NeoStatusCode[]; optionCodes?: NeoStatusCode[] };
+export type NeoSystemCards = Readonly<
+  Record<string, { codes(card: NeoSystemCard, family: readonly NeoTodo[]): NeoSystemCardCodes }>
+>;
 
 export interface NeoPackRuntime {
   packs: NeoPack[];

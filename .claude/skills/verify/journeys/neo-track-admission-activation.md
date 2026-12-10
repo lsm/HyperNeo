@@ -16,7 +16,7 @@ The fixed journey must prove the real local-human neo.session.track operation:
 
 - Creates a complete adopted doing Work card, with original Unicode title/request,
   worker ref/link and follow anchor. Compare the 324000-byte title and hash through
-  public neo.ask.read. Observe an actual immediate mailbox kickoff with matching
+  public neo.matter.read. Observe an actual immediate mailbox kickoff with matching
   committed root/message/ask/todo identifiers and full notice-derived prompt text.
 - Emits exactly one `neo.changed` to the connected WebSocket client after commit,
   before attempting kickoff. A synthetic kickoff failure must still refresh the

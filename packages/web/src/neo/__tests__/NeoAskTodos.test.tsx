@@ -1,12 +1,15 @@
 import type { NeoAskEntry, NeoQuestionEntry, NeoTodoEntry } from '@hyperneo/shared/types/neo-ask';
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { locale } from '../../lib/i18n/index.ts';
+import { connectionManager } from '../../lib/connection-manager.ts';
+import { locale, t } from '../../lib/i18n/index.ts';
 import * as clipboard from '../../lib/utils.ts';
-import { NeoAskTodos, neoQuestionAnswerLabel } from '../NeoAskTodos.tsx';
+import { NeoAskTodos, QuestionBox, neoQuestionAnswerLabel } from '../NeoAskTodos.tsx';
 import { neoAskEntriesInOrder, neoAskEntryGroup, neoDonePageMerge } from '../neo-asks.ts';
 import { neoRelativeTime } from '../neo-time.ts';
 import guidanceQuestions from './fixtures/question-guidance.json';
+
+type AttachedQuestionEntry = NeoQuestionEntry & { askId: string };
 
 beforeEach(() => {
   locale.value = 'zh-Hans';
@@ -51,7 +54,7 @@ const todo = (id: string, patch: Partial<NeoTodoEntry> = {}): NeoTodoEntry => ({
   ...patch,
 });
 
-const question = (id: string, patch: Partial<NeoQuestionEntry>): NeoQuestionEntry => ({
+const question = (id: string, patch: Partial<AttachedQuestionEntry>): AttachedQuestionEntry => ({
   id,
   askId: 'ask',
   text: `Question ${id}`,
@@ -295,9 +298,9 @@ describe('NeoAskTodos', () => {
   });
 
   it.each([
-    ['en', 'Ask actions', 'Copy link', 'open', 'https://cards.example.test'],
+    ['en', 'Matter actions', 'Copy link', 'open', 'https://cards.example.test'],
     ['zh-Hans', '更多操作', '复制链接', 'done', 'http://127.0.0.1:43210'],
-    ['en', 'Ask actions', 'Copy link', 'dropped', 'https://other.example.test:9443'],
+    ['en', 'Matter actions', 'Copy link', 'dropped', 'https://other.example.test:9443'],
   ] as const)(
     'copies the card link (%s, %s, %s, %s, %s)',
     async (language, menu, label, status, origin) => {
@@ -377,7 +380,7 @@ describe('NeoAskTodos', () => {
     const app = render(
       <NeoAskTodos entry={data} onAnswer={vi.fn()} onReplyAsk={reply} onSettle={settle} />
     );
-    fireEvent.click(app.getByRole('button', { name: 'Ask actions' }));
+    fireEvent.click(app.getByRole('button', { name: 'Matter actions' }));
     expect(app.queryByRole('menuitem', { name: 'Mark done' }) !== null).toBe(status === 'open');
     fireEvent.click(app.getByRole('menuitem', { name: 'Reply', exact: true }));
     expect(reply).toHaveBeenCalledOnce();
@@ -425,7 +428,7 @@ describe('NeoAskTodos', () => {
     const app = render(
       <NeoAskTodos entry={entry({})} disabled onAnswer={vi.fn()} onReplyAsk={reply} />
     );
-    fireEvent.click(app.getByRole('button', { name: 'Ask actions' }));
+    fireEvent.click(app.getByRole('button', { name: 'Matter actions' }));
     expect((app.getByRole('menuitem', { name: 'Reply' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(app.getByRole('menuitem', { name: 'Reply' }));
     expect(reply).not.toHaveBeenCalled();
@@ -582,6 +585,43 @@ describe('NeoAskTodos', () => {
       expect(onAnswer).toHaveBeenCalledWith('source', 'yes');
     }
   );
+
+  it('keeps the same Desktop link subscription when a card snapshot refreshes', async () => {
+    locale.value = 'en';
+    const source = {
+      adapter: 'claude-desktop',
+      id: 'worker',
+      name: 'Review worker',
+      label: 'Claude Desktop · Review worker',
+      provider: 'Claude',
+      link: null,
+    };
+    const request = vi.fn(async () => source);
+    const unsubscribe = vi.fn();
+    const onEvent = vi.fn(() => unsubscribe);
+    const hub = vi
+      .spyOn(connectionManager, 'getHub')
+      .mockResolvedValue({ request, onEvent, onConnection: () => () => {} } as never);
+    const card = (text: string) => (
+      <NeoAskTodos
+        entry={entry({ questions: [question('source', { text, sourceSession: { ...source } })] })}
+        onAnswer={vi.fn()}
+        onOpen={vi.fn()}
+      />
+    );
+    try {
+      const app = render(card('First snapshot'));
+      const button = await app.findByRole('button', { name: 'Open session: Review worker' });
+      expect(button.hasAttribute('disabled')).toBe(false);
+      app.rerender(card('Updated snapshot'));
+      await app.findByText('Updated snapshot');
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(onEvent).toHaveBeenCalledTimes(1);
+      expect(unsubscribe).not.toHaveBeenCalled();
+    } finally {
+      hub.mockRestore();
+    }
+  });
 
   it.each([
     { link: null, opener: true },
@@ -761,7 +801,9 @@ describe('NeoAskTodos', () => {
     expect(
       lit.map((icon) => icon.closest('[data-ask-todo]')?.getAttribute('data-ask-todo'))
     ).toEqual(['b']);
-    expect(lit[0].getAttribute('title')).toBe('Can use Chrome on this computer. Click to stop.');
+    expect(lit[0].getAttribute('title')).toBe(
+      'Can use Chrome, 1Password on this computer. Click to stop.'
+    );
     expect(app.queryByRole('checkbox')).toBeNull();
     fireEvent.click(lit[0]);
     expect(onDesktopControl).not.toHaveBeenCalled();
@@ -1274,7 +1316,7 @@ describe('NeoAskTodos', () => {
       fireEvent.click(app.getByRole('menuitem', { name: '标记做完' }));
       await waitFor(() =>
         expect(app.getByRole('alert').textContent).toContain(
-          failure instanceof Error ? failure.message : '请求没能关闭，请重试。'
+          failure instanceof Error ? failure.message : '事项没能关闭，请重试。'
         )
       );
       await waitFor(() => expect(app.queryByRole('menu')).toBeNull());
@@ -1286,7 +1328,7 @@ describe('NeoAskTodos', () => {
   );
 
   it('marks an open ask done or drops it from its menu', () => {
-    const dropLabel = '放弃这件事';
+    const dropLabel = '放弃此事项';
     const onSettle = vi.fn();
     const app = render(<NeoAskTodos entry={entry({})} onAnswer={() => {}} onSettle={onSettle} />);
     fireEvent.click(app.getByRole('button', { name: '更多操作' }));
@@ -1428,6 +1470,37 @@ describe('neoQuestionAnswerLabel', () => {
 });
 
 describe('NeoAskTodos open cards', () => {
+  it('localizes the discard capability declared by the server', () => {
+    const protectedChoice = question('protected', {
+      kind: 'choice',
+      options: ['Keep working'],
+      cause: 'button-only',
+    });
+    const onDiscard = vi.fn();
+    const view = render(
+      <QuestionBox question={protectedChoice} onAnswer={vi.fn()} onDiscard={onDiscard} />
+    );
+    const remove = t('question.daemonRemove');
+    expect(view.getByRole('button', { name: 'Keep working' })).toBeDefined();
+    expect(view.queryByRole('button', { name: remove })).toBeNull();
+
+    view.rerender(
+      <QuestionBox
+        question={{ ...protectedChoice, discardAction: true }}
+        onAnswer={vi.fn()}
+        onDiscard={onDiscard}
+      />
+    );
+    fireEvent.click(view.getByRole('button', { name: remove }));
+    const dialog = view.getByRole('dialog', { name: remove });
+    expect(
+      within(dialog).getByText(t('question.retired', { question: protectedChoice.text }))
+    ).toBeDefined();
+    expect(onDiscard).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: t('question.confirm') }));
+    expect(onDiscard).toHaveBeenCalledOnce();
+  });
+
   it('shows the newest unanswered card first and held cards last', () => {
     const app = render(
       <NeoAskTodos
@@ -1740,7 +1813,7 @@ describe('done todos on a card', () => {
     expect(rows(app)).toEqual(['a']);
   });
 
-  it('pages done todos the snapshot left out through neo.ask.doneTodos', async () => {
+  it('pages done todos the snapshot left out through neo.matter.doneTodos', async () => {
     const onLoadDone = vi
       .fn()
       .mockResolvedValueOnce({
@@ -1787,7 +1860,7 @@ describe('NeoAskTodos in English', () => {
     );
     expect(app.getByText('Waiting on you')).toBeTruthy();
     expect(app.getByRole('button', { name: 'Open Todo a' }).textContent).toContain('Open');
-    expect(app.getByRole('button', { name: 'Ask actions' })).toBeTruthy();
+    expect(app.getByRole('button', { name: 'Matter actions' })).toBeTruthy();
     expect(app.container.textContent).not.toMatch(/[\u4e00-\u9fff]/);
   });
 });
@@ -1937,7 +2010,7 @@ describe('Question full-version document', () => {
                 confirm: { path: 'direction.md', sha256: 'a'.repeat(64) },
                 state,
                 document,
-              } as Partial<NeoQuestionEntry>),
+              } as Partial<AttachedQuestionEntry>),
             ],
           })}
           onAnswer={() => {}}
@@ -2021,4 +2094,53 @@ it.each([
   expect(app.getByText('Monday evening ET')).toBeTruthy();
   expect(app.getByText('pick B').textContent).toBe(words);
   expect(app.getByText(/Beta/)).toBeTruthy();
+});
+
+it('shows the exact chat words underneath the recorded choice without relay metadata', () => {
+  const words = '  Use Beta this time.  ';
+  const app = render(
+    <NeoAskTodos
+      entry={entry({
+        questions: [
+          question('from-chat', {
+            kind: 'choice',
+            options: ['Alpha', 'Beta'],
+            state: 'answered',
+            answer: ['Beta'],
+            answeredBy: 'chat',
+            answerProvenance: {
+              words,
+              via: 'neo-chat',
+              viaName: 'Neo',
+              where: 'message-from-chat',
+              when: '2026-01-02T00:00:00.000Z',
+              at: 1767312000000,
+            },
+          }),
+        ],
+      })}
+      onAnswer={vi.fn()}
+    />
+  );
+  toggleAll(app);
+  expect(app.getByText('Use Beta this time.').textContent).toBe(words);
+  expect(app.getByText(/Beta$/)).toBeTruthy();
+  expect(
+    app.queryByText(/Relayed by|经 Neo 转达|message-from-chat|2026-01-02T00:00:00.000Z/)
+  ).toBeNull();
+});
+
+it('counts only the unfinished todos on the card', () => {
+  const app = render(
+    <NeoAskTodos
+      entry={entry({
+        summary: { todoCount: 28, questionCount: 0, openQuestionCount: 0 },
+        doneCount: 26,
+        todos: [todo('one'), todo('two'), todo('done', { state: 'done' })],
+      })}
+      onAnswer={vi.fn()}
+    />
+  );
+  expect(app.container.querySelector('[data-ask-status]')?.textContent).toContain('· 2 个待办');
+  expect(app.container.textContent).not.toContain('28 个待办');
 });

@@ -18,13 +18,20 @@ import {
 } from '../mailbox/address.ts';
 import { createMailboxEntry, toMailboxMessage } from '../mailbox/entry.ts';
 import { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
+import { WorkerActionSchema } from '../desktop/worker-action.ts';
+import {
+  CopySteps,
+  requireVerifiedCopy,
+  type ClipboardEvidenceRead,
+} from '../desktop/clipboard-evidence.ts';
 import { handoffPromptToMailbox, type MailboxHandoffOutcome } from '../mailbox/handoff.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { AgentReferenceSchema } from './agent-reference-schema.ts';
 import { sessionUnavailable } from '../session-resolution/session-lookup.ts';
 import { wrapSessionContent } from './session-envelope.ts';
+import { PlanBreakdownSteps } from '../neo/plan-breakdown.ts';
 
-const ContentBlockSchema = z.discriminatedUnion('type', [
+export const ContentBlockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string().min(1) }),
   z.object({
     type: z.literal('image'),
@@ -48,6 +55,12 @@ export const SessionContentSchema = z.union([
   z.string().min(1),
   z.array(ContentBlockSchema).min(1),
 ]);
+
+export const PlanCheckReportSchema = z.object({
+  verdict: z.enum(['pass', 'fail']),
+  stepIds: z.array(z.string().min(1)),
+  attempt: z.string().min(1).optional(),
+});
 
 export const SendMessageInputSchema = z
   .object({
@@ -83,12 +96,17 @@ export const SendMessageInputSchema = z
     to: z.union([MessageSessionIdSchema, AgentReferenceSchema]).optional(),
     text: z.string().min(1).optional(),
     kind: z.enum(WORKER_REPORT_KINDS).optional(),
+    copySteps: CopySteps.optional(),
+    check: PlanCheckReportSchema.optional(),
+    steps: PlanBreakdownSteps.optional(),
+    remaining: z.strictObject({ todoId: z.string().min(1), items: z.array(z.string()) }).optional(),
     question: z
       .strictObject({
         todoId: z.string().min(1),
         title: z.string().min(1),
         options: z.array(z.string()),
         language: z.enum(['en', 'zh-Hans']),
+        action: WorkerActionSchema.optional(),
       })
       .optional(),
     files: z
@@ -105,6 +123,15 @@ export const SendMessageInputSchema = z
   .superRefine((input, ctx) => {
     if (input.question && !['question', 'blocked'].includes(input.kind ?? ''))
       ctx.addIssue({ code: 'custom', message: 'question requires kind question or blocked' });
+    if (input.remaining && input.kind !== 'done')
+      ctx.addIssue({ code: 'custom', message: 'remaining requires kind done' });
+    if (input.steps && (input.kind !== 'done' || input.check || input.remaining))
+      ctx.addIssue({
+        code: 'custom',
+        message: 'steps requires kind done without check or remaining',
+      });
+    if (input.copySteps && input.kind !== 'done')
+      ctx.addIssue({ code: 'custom', message: 'copySteps requires kind done' });
     const simple = input.to !== undefined || input.text !== undefined || input.files !== undefined;
     const valid = simple
       ? input.to !== undefined &&
@@ -148,6 +175,7 @@ export const SendMessageResultSchema = z.discriminatedUnion('kind', [
     files: z.array(HandoffReference).optional(),
   }),
   z.object({ kind: z.literal('rejected'), reason: z.string() }),
+  z.object({ kind: z.literal('recorded'), todoId: z.string() }),
 ]);
 
 type SendRequest = z.infer<typeof SendMessageInputSchema>;
@@ -217,6 +245,7 @@ export type SessionSent = {
   toSession: string;
   text: string;
   at: number;
+  reportKind?: (typeof WORKER_REPORT_KINDS)[number];
 };
 export type SessionSentObserver = (sent: SessionSent) => void | Promise<void>;
 
@@ -240,6 +269,7 @@ export async function reportSessionSend(
       toSession: admitted.sessionId,
       text: admitted.handoff?.text ?? plainText(admitted.message.message.content),
       at: Date.now(),
+      ...(admitted.kind ? { reportKind: admitted.kind } : {}),
     });
 }
 
@@ -326,12 +356,45 @@ export function requireNeoProjectTarget(
     : { value: input };
 }
 
+export const NEO_REPORT_KIND_REQUIRED =
+  'report_kind_required: a message to Neo needs kind done (a result or progress), blocked, failed, or question (ask Neo, or ask it to arrange new work)';
+
+export function requireNeoReportKind(
+  input: SendInput,
+  origin: string,
+  isNeo: (sessionId: string) => boolean
+): { value: SendInput } | { reason: SendResult } {
+  return sessionSender(origin) !== null && !input.kind && !input.check && isNeo(input.sessionId)
+    ? { reason: { kind: 'rejected', reason: NEO_REPORT_KIND_REQUIRED } }
+    : { value: input };
+}
+
 function admitOperationMessage(
   input: SendRequest,
   caller: OperationCaller
 ): { value: SendRequest } | { reason: SendResult } {
   return caller.source === 'mcp' && input.message.inputKind === 'human'
     ? { reason: { kind: 'rejected', reason: 'MCP callers cannot claim human input provenance' } }
+    : { value: input };
+}
+
+function readCopyEvidence(input: SendInput, origin: string, read: ClipboardEvidenceRead) {
+  const worker = input.kind === 'done' ? sessionSender(origin) : undefined;
+  return worker ? read(worker, input.sessionId) : { attempts: [] };
+}
+
+function requireCopyEvidence(
+  input: SendInput,
+  evidence: Awaited<ReturnType<ClipboardEvidenceRead>>
+) {
+  if (input.kind !== 'done') return { value: input };
+  const reason = requireVerifiedCopy(
+    evidence,
+    input.copySteps ?? [],
+    plainText(input.message.message.content)
+  );
+  return reason
+    ? { reason: { kind: 'rejected' as const, reason: `clipboard_unchanged: ${reason}` } }
     : { value: input };
 }
 
@@ -520,15 +583,20 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
     'sent',
     'report',
     'inNeoProject',
+    'readClipboardEvidence',
+    'isNeo',
   ])
   .pipe(admitOperationMessage, ['input', 'caller'], 'result:receipt')
   .pipe(selectSendOrigin, ['input', 'caller'], 'origin')
   .pipe(retryIdentity, ['input', 'origin'], 'retry')
   .pipe(replaySend, ['receipt', 'retry', 'jobQueue'], 'result:receipt')
   .pipe(resolveMessageTarget, ['receipt', 'resolveAgent'], 'result:receipt')
+  .pipe(readCopyEvidence, ['receipt', 'origin', 'readClipboardEvidence'], 'clipboardEvidence')
+  .pipe(requireCopyEvidence, ['receipt', 'clipboardEvidence'], 'result:receipt')
   .pipe(forwardRemoteMessage, ['receipt', 'origin', 'forwardRemote'], 'result:receipt')
   .pipe(requireTargetSession, ['receipt', 'sessionStatus'], 'result:receipt')
   .pipe(requireNeoProjectTarget, ['receipt', 'caller', 'inNeoProject'], 'result:receipt')
+  .pipe(requireNeoReportKind, ['receipt', 'origin', 'isNeo'], 'result:receipt')
   .pipe(admitSessionSend, ['receipt', 'origin', 'limit'], 'result:receipt')
   .pipe((admitted: SendInput) => admitted, 'receipt', 'admitted')
   .pipe(prepareHandoff, ['receipt', 'caller', 'origin', 'limit'], 'result:receipt')
@@ -567,7 +635,9 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
   limit: SessionSendLimiter,
   sent: SessionSentObserver,
   report: SessionReportHandler,
-  inNeoProject: (sessionId: string) => boolean
+  inNeoProject: (sessionId: string) => boolean,
+  readClipboardEvidence: ClipboardEvidenceRead,
+  isNeo: (sessionId: string) => boolean
 ) => Promise<SendResult>;
 
 export function createSendMessageOperation(
@@ -579,7 +649,8 @@ export function createSendMessageOperation(
   sent: SessionSentObserver = () => {},
   isNeo: (sessionId: string) => boolean = () => false,
   report: SessionReportHandler = async () => null,
-  inNeoProject: (sessionId: string) => boolean = () => true
+  inNeoProject: (sessionId: string) => boolean = () => true,
+  readClipboardEvidence: ClipboardEvidenceRead = () => ({ attempts: [] })
 ) {
   const ordinaryLimit = createSessionSendLimiter();
   const limit: SessionSendLimiter = {
@@ -599,8 +670,8 @@ export function createSendMessageOperation(
   return defineOperation({
     name: 'message.send',
     description:
-      'For question/blocked reports to Neo requiring a human decision, include question:{todoId,title,options,language}; title and each of 2–6 options are one line of at most 80 characters in the human language (en or zh-Hans). This holds the todo and wakes Neo, who answers you or puts the question to the human. Send coordination questions (order, slots, who goes first) to Neo with kind question and no question envelope, never a human card. Unattributed reports wake Neo once for triage. ' +
-      'Send {to, text, kind?, files?}; kind is the structured worker milestone done, blocked, question or failed (use done for PR milestones). Send reports through this operation instead of encoding a kind in text. files contains published handoff references. Text over 4 KiB UTF-8 is published in full in the bound sender outbox; accepted receipts include files. Optional idempotencyKey replays the same durable receipt, and conflicts if reused for different input. Same-user tampering is detected by hash, not prevented by OS isolation. The legacy SDK envelope also persists a message for a session, addressed by session id or by agent {space, agent}, and not restricted to the caller Space. An agent target names the space by id, slug or name and the agent by id, @handle or display name; it finds or starts that agent\'s session, and an unknown or ambiguous name is rejected with the candidates. Rejects an unknown session id and a session that is archived or ended. A session on an attached remote daemon is addressed as "daemon:<daemonId>::session:<sessionId>"; that send is forwarded to the remote daemon, whose mailbox owns the message, and fails if the daemon is unattached or unreachable. Acceptance means the message is queued for that session, not that the session has processed it or replied. A message from a session reaches the recipient as task input inside a daemon-written <session-message from-session=… from-name=…> envelope saying it is not from the human; it is injected into a running turn at the next tool round or wakes an idle session. Sends from a session to ordinary recipients are limited to 6 a minute, and identical text within 10 minutes is refused as a duplicate. Neo retains every report; unstructured notes wait for one ordered batch. Batches over 64 KiB are delivered as complete hash-checked files read with handoff.read. from is set by a daemon forwarding a send, as daemon:<sender daemon>::session:<id>; it is honored only from the RPC door, which is trusted as the local user, and only when it is an address.',
+      'For question/blocked reports to Neo requiring a human decision, include question:{todoId,title,options,language}; title and each of 2–6 options are one line of at most 80 characters in the human language (en or zh-Hans). This holds the todo and wakes Neo, who answers you or puts the question to the human. Send coordination questions (order, slots, who goes first) to Neo with kind question and no question envelope, never a human card. When Neo asks what remains of your todo instruction, reply with kind done and remaining:{todoId,items}: items lists what is still not done, or [] when all of it is; a todo with a doer finishes only after its check passes and you answer []. Unattributed reports wake Neo once for triage. ' +
+      'Send {to, text, kind?, files?}; kind is the structured worker milestone done, blocked, question or failed (use done for PR milestones). A message from a session to Neo must carry a kind; to ask Neo to arrange new work, send kind question. Send reports through this operation instead of encoding a kind in text. files contains published handoff references. Text over 4 KiB UTF-8 is published in full in the bound sender outbox; accepted receipts include files. Optional idempotencyKey replays the same durable receipt, and conflicts if reused for different input. Same-user tampering is detected by hash, not prevented by OS isolation. The legacy SDK envelope also persists a message for a session, addressed by session id or by agent {space, agent}, and not restricted to the caller Space. An agent target names the space by id, slug or name and the agent by id, @handle or display name; it finds or starts that agent\'s session, and an unknown or ambiguous name is rejected with the candidates. Rejects an unknown session id and a session that is archived or ended. A session on an attached remote daemon is addressed as "daemon:<daemonId>::session:<sessionId>"; that send is forwarded to the remote daemon, whose mailbox owns the message, and fails if the daemon is unattached or unreachable. Acceptance means the message is queued for that session, not that the session has processed it or replied. A message from a session reaches the recipient as task input inside a daemon-written <session-message from-session=… from-name=…> envelope saying it is not from the human; it is injected into a running turn at the next tool round or wakes an idle session. Sends from a session to ordinary recipients are limited to 6 a minute, and identical text within 10 minutes is refused as a duplicate. Neo retains every report. Batches over 64 KiB are delivered as complete hash-checked files read with handoff.read. from is set by a daemon forwarding a send, as daemon:<sender daemon>::session:<id>; it is honored only from the RPC door, which is trusted as the local user, and only when it is an address.',
     inputSchema: SendMessageInputSchema,
     resultSchema: SendMessageResultSchema,
     execute: (input, caller) =>
@@ -615,7 +686,9 @@ export function createSendMessageOperation(
         limit,
         sent,
         report,
-        inNeoProject
+        inNeoProject,
+        readClipboardEvidence,
+        isNeo
       ),
   });
 }

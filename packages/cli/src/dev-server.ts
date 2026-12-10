@@ -212,7 +212,10 @@ export async function startDevServer(config: Config) {
       }
 
       if (url.pathname === '/pair' && req.method === 'POST') return daemonContext.handlePair(req);
-      if (url.pathname === '/setup' && req.method === 'POST') return daemonContext.handleSetup(req);
+      if (url.pathname === '/setup' && (req.method === 'POST' || req.method === 'HEAD'))
+        return daemonContext.handleSetup(req);
+      const joined = await daemonContext.handleJoin(req, server.requestIP(req)?.address ?? null);
+      if (joined) return joined;
       if (daemonContext.handlePair2 && url.pathname.startsWith('/pair2/'))
         return daemonContext.handlePair2(req, server.requestIP(req)?.address ?? null);
 
@@ -253,6 +256,11 @@ export async function startDevServer(config: Config) {
         server.requestIP(req)?.address ?? null
       );
       if (image) return image;
+      const attachment = await daemonContext.handleAttachmentUpload(
+        req,
+        server.requestIP(req)?.address ?? null
+      );
+      if (attachment) return attachment;
 
       try {
         const entry = resolveNeoEntry(url);

@@ -44,14 +44,14 @@ try {
     });
   const started = (await rpc('operation.invoke', {
     name: 'work.start',
-    input: { adapter: 'hyperneo', place: { machine: hostname(), folder, name: 'Synthetic' }, title: 'Synthetic worker', message: 'Synthetic task only' },
+    input: { adapter: 'hyperneo', place: { machine: hostname(), folder, name: 'Synthetic' }, title: 'Synthetic worker', provider: 'anthropic', model: 'claude-haiku-5-5', effort: 'medium', message: 'Synthetic task only' },
   })) as Result<WorkStarted>;
   assert(started.ok, JSON.stringify(started));
-  const manual = (await rpc('session.create', { workspacePath: folder, title: 'Synthetic manual' })) as { sessionId: string };
+  const manual = (await rpc('session.create', { workspacePath: folder, title: 'Synthetic manual', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' } })) as { sessionId: string };
   const spoofed = await rpc('session.create', {
     workspacePath: folder,
     title: 'Synthetic spoof',
-    config: { toolProfile: 'worker' },
+    config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', toolProfile: 'worker' },
   }).then(
     () => 'accepted',
     (error: Error) => error.message
@@ -59,7 +59,7 @@ try {
   const listed = async (sessionId: string) => {
     const session = await app.sessionManager.getSessionAsync(sessionId);
     assert(session, `session ${sessionId} not found`);
-    const reply = await operationInvoke(session.getOperationMcpServer())({ name: 'operations.list' });
+    const reply = await operationInvoke(await session.getOperationMcpServer())({ name: 'operations.list' });
     const content = reply.content[0];
     assert(content.type === 'text');
     return (JSON.parse(content.text) as { name: string }[]).map((entry) => entry.name).sort();

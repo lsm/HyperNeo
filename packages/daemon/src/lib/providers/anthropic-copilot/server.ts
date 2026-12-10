@@ -13,6 +13,7 @@ import { isAnthropicRequest, type AnthropicMessage, type AnthropicRequest } from
 import {
   collectImages,
   messageTopLevelImages,
+  messageTopLevelText,
   formatAnthropicPrompt,
   extractSystemText,
   extractToolResultIds,
@@ -21,7 +22,6 @@ import { createVisionGate, omittedImageText } from './vision.js';
 import { ConversationManager } from './conversation.js';
 import {
   createReasoningSupport,
-  fitReasoningEffort,
   reasoningEffortForLevel,
   type ReasoningEffort,
 } from './reasoning-effort.js';
@@ -259,15 +259,6 @@ async function handleMessages(
         );
         return;
       }
-      if (pendingImages.length > 0) {
-        sendJsonError(
-          out,
-          400,
-          'invalid_request_error',
-          'Image blocks outside tool_result content cannot be forwarded while a tool call is pending'
-        );
-        return;
-      }
       try {
         collectImages(body.messages);
       } catch (err) {
@@ -279,7 +270,7 @@ async function handleMessages(
         );
         return;
       }
-      const deliveredImages = toolResults.flatMap((r) => r.images ?? []);
+      const deliveredImages = [...toolResults.flatMap((r) => r.images ?? []), ...pendingImages];
       const fit = await visionGate(body.model, deliveredImages);
       if ('error' in fit) {
         sendJsonError(out, 400, 'invalid_request_error', fit.error);
@@ -293,6 +284,20 @@ async function handleMessages(
         const notes = Array.from({ length: drop }, () => omittedImageText(fit.limit));
         return { ...r, result: [r.result, ...notes].join('\n'), images: r.images?.slice(drop) };
       });
+      const keptUserImages = pendingImages.slice(skip);
+      const userInput = keptUserImages.length
+        ? {
+            text: [
+              lastMessage ? messageTopLevelText(lastMessage) : '',
+              ...Array.from({ length: pendingImages.length - keptUserImages.length }, () =>
+                omittedImageText(fit.limit)
+              ),
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            images: keptUserImages,
+          }
+        : undefined;
       const usageKey = requestUsageKey(req, cwd, body.model);
       manager.acknowledgeContinuation(
         conv,
@@ -312,7 +317,8 @@ async function handleMessages(
             store: contextUsageStore,
             requestKey: usageKey,
             outputTokenLimit: body.max_tokens,
-          }
+          },
+          userInput
         );
         if (outcome.kind === 'completed') {
           manager.cleanupConversation(conv);
@@ -370,12 +376,11 @@ async function handleMessages(
 
   const requestCwd = resolveRequestCwd(req, cwd);
   const sessionId = req.headers[SESSION_HEADER];
-  const wanted = reasoningEffortForLevel(
-    typeof sessionId === 'string' ? thinkingFor(sessionId) : undefined
-  );
-  const reasoningEffort = wanted
-    ? fitReasoningEffort(wanted, await reasoningSupport(body.model))
-    : undefined;
+  const level = typeof sessionId === 'string' ? thinkingFor(sessionId) : undefined;
+  const reasoningEffort =
+    level === undefined
+      ? undefined
+      : reasoningEffortForLevel(level, await reasoningSupport(body.model));
   if (hasTools) {
     await handleNewToolConversation(
       req,

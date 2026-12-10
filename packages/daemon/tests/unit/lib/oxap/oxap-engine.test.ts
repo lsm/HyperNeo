@@ -78,18 +78,16 @@ describe('OxapEngine', () => {
     const pid = (await first.request('ping')) as number;
     expect(await readFile(calls, 'utf8')).toBe('start\nping\n');
     const launch = JSON.parse(await readFile(join(root, 'launch.json'), 'utf8'));
-    expect(launch.args).toEqual([
-      'serve',
-      '--stdio',
-      '--config',
-      join(root, 'state', 'oap-serve.json'),
-      '--session-history',
-      join(root, 'state', 'session-history.jsonl'),
-    ]);
+    expect(launch.args).toEqual(['serve', '--config', join(root, 'state', 'oap-serve.json')]);
     delete launch.env.__CF_USER_TEXT_ENCODING;
     expect(launch.env).toEqual(options.hub.environment);
     expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toEqual({
-      adapters: options.hub.adapters,
+      agent: {
+        stdio: 'multi_session',
+        adapters: options.hub.adapters,
+        session_history: join(root, 'state', 'session-history.jsonl'),
+        session_tool_sources: join(root, 'state', 'session-tool-sources'),
+      },
     });
     await engine.close();
     expect(() => process.kill(pid, 0)).toThrow();
@@ -106,7 +104,10 @@ describe('OxapEngine', () => {
     expect(existsSync(join(root, 'unverified-executed'))).toBe(false);
     expect(await readFile(options.binaryPath, 'utf8')).toContain('unverified-executed');
     await engine.close();
-    expect(await readdir(options.stateDirectory)).toEqual(['oap-serve.json']);
+    expect(await readdir(options.stateDirectory)).toEqual([
+      'oap-serve.json',
+      'session-tool-sources',
+    ]);
   });
 
   test('removes a stale snapshot from a hard crash before starting a fresh hub', async () => {
@@ -120,7 +121,11 @@ describe('OxapEngine', () => {
     expect(typeof (await hub.request('ping'))).toBe('number');
     expect(await readFile(join(options.stateDirectory, 'unrelated'), 'utf8')).toBe('keep');
     await engine.close();
-    expect((await readdir(options.stateDirectory)).sort()).toEqual(['oap-serve.json', 'unrelated']);
+    expect((await readdir(options.stateDirectory)).sort()).toEqual([
+      'oap-serve.json',
+      'session-tool-sources',
+      'unrelated',
+    ]);
   });
 
   test('rejects a mismatched binary before starting or writing configuration', async () => {
@@ -136,7 +141,28 @@ describe('OxapEngine', () => {
     const { engine, options, read } = await fixture();
     await mkdir(join(options.stateDirectory, 'oap-serve.json'), { recursive: true });
     await expect(engine.getHub(read())).rejects.toThrow();
-    expect(await readdir(options.stateDirectory)).toEqual(['oap-serve.json']);
+    expect(await readdir(options.stateDirectory)).toEqual([
+      'oap-serve.json',
+      'session-tool-sources',
+    ]);
+  });
+
+  test('refuses a managed DeepSeek home that holds saved credentials', async () => {
+    const { engine, options, root, calls, read } = await fixture();
+    const home = join(root, 'dsh-home');
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, '.credentials.yaml'), 'synthetic: true');
+    const deepseek = {
+      ...options,
+      hub: {
+        adapters: { deepseek: { type: 'dsh', model_provider: 'synthetic-provider' } },
+        environment: { ...options.hub.environment, DSH_HOME: home },
+      },
+    } as unknown as OxapEngineOptions;
+    await expect(engine.getHub(read(deepseek))).rejects.toThrow(
+      'The managed OXAP DeepSeek home must be free of .credentials.yaml'
+    );
+    expect(existsSync(calls)).toBe(false);
   });
 
   test('rejects an incomplete expected binary identity', async () => {
@@ -185,9 +211,44 @@ describe('OxapEngine', () => {
     expect(second).not.toBe(first);
     expect(engine.isCurrentHub(first)).toBe(false);
     await second.request('ping');
-    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toEqual({
-      adapters: changed.hub.adapters,
+    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject(
+      {
+        agent: { adapters: changed.hub.adapters },
+      }
+    );
+    expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
+  });
+
+  test('starts the first Copilot models on a hub that had none, then keeps it for later models', async () => {
+    const { engine, options, calls, root, read } = await fixture();
+    const withModels = (...models: string[]) => ({
+      ...options,
+      hub: {
+        ...options.hub,
+        adapters: {
+          ...options.hub.adapters,
+          ...Object.fromEntries(
+            models.map((model) => [`anthropic-copilot:${model}`, { type: 'acp' }])
+          ),
+        },
+      },
     });
+    expect(engine.servesAdapter('anthropic-copilot:gpt-5')).toBe(true);
+    const empty = await engine.getHub(read());
+    await empty.request('ping');
+    expect(engine.servesAdapter('anthropic-copilot:gpt-5')).toBe(true);
+    const first = await engine.getHub(read(withModels('gpt-5')));
+    expect(first).not.toBe(empty);
+    await first.request('ping');
+    expect(await engine.getHub(read(withModels('gpt-5', 'gpt-5.5')))).toBe(first);
+    expect(engine.isCurrentHub(first)).toBe(true);
+    expect(engine.servesAdapter('anthropic-copilot:gpt-5')).toBe(true);
+    expect(engine.servesAdapter('anthropic-copilot:gpt-5.5')).toBe(false);
+    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject(
+      {
+        agent: { adapters: withModels('gpt-5').hub.adapters },
+      }
+    );
     expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
   });
 
@@ -208,9 +269,11 @@ describe('OxapEngine', () => {
     const second = await engine.getHub(read(saved));
     expect(engine.isCurrentHub(second)).toBe(true);
     await second.request('ping');
-    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toEqual({
-      adapters: saved.hub.adapters,
-    });
+    expect(JSON.parse(await readFile(join(root, 'state', 'oap-serve.json'), 'utf8'))).toMatchObject(
+      {
+        agent: { adapters: saved.hub.adapters },
+      }
+    );
     expect(await readFile(calls, 'utf8')).toBe('start\nping\nstart\nping\n');
   });
 

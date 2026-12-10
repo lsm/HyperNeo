@@ -1,12 +1,15 @@
-import type { GlobalSettings, ProviderRecord, SessionConfig } from '@hyperneo/shared';
+import type { GlobalSettings, ProviderRecord, SessionConfig, Thinking } from '@hyperneo/shared';
 import {
   isOxapHarness,
+  copilotAdapter,
   isOxapModelLocked,
   OXAP_HARNESSES,
   oxapHarness,
   type OxapHarness,
 } from '@hyperneo/shared/types/oxap-harnesses';
+import { parseThinking, toNative } from '@hyperneo/shared/thinking';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { findInModels, getAvailableModels } from '../model-service.ts';
 import { savedOxapAdapter } from '../oxap/oxap-hub-config.ts';
 
 export type SessionEngine = NonNullable<SessionConfig['harness']>;
@@ -153,7 +156,7 @@ export const decideSwitch = (superpipe({})('session.switch.admission') as Pipeli
 ) => true | string;
 
 function openGate(
-  config: Pick<SessionConfig, 'harness' | 'provider'>,
+  config: Pick<SessionConfig, 'harness' | 'provider' | 'model'>,
   record: Pick<ProviderRecord, 'configJson'> | null
 ) {
   const harness = selectSessionEngine(config.harness);
@@ -164,37 +167,79 @@ function openGate(
     return {
       reason: `This chat ran on ${oxapHarness(harness).label}, which this provider no longer uses; start a new chat`,
     };
-  return { value: { adapter: config.provider } };
+  if (oxapHarness(harness).adapter !== 'acp') return { value: { adapter: config.provider } };
+  if (!config.model) return { reason: 'This Copilot chat has no model.' };
+  return { value: { adapter: copilotAdapter(config.model) } };
 }
 
 export const decideOxapOpen = (superpipe({})('oap.session.open') as PipelineAPI)
   .input(['config', 'record'])
   .pipe(openGate, ['config', 'record'], 'result:open')
   .end('open') as (
-  config: Pick<SessionConfig, 'harness' | 'provider'>,
+  config: Pick<SessionConfig, 'harness' | 'provider' | 'model'>,
   record: Pick<ProviderRecord, 'configJson'> | null
 ) => { adapter: string } | string;
 
+function publishedCodexModel(model: string | undefined) {
+  return model
+    ? findInModels(
+        getAvailableModels().filter((entry) => entry.provider === 'anthropic-codex'),
+        model
+      )
+    : undefined;
+}
+
+export function savedOxapCodexReasoning(model: string, thinkingLevel: Thinking | undefined) {
+  const thinking = parseThinking(thinkingLevel);
+  return (
+    thinking &&
+    toNative(thinking, {
+      harness: 'oxap-codex',
+      publishedEfforts: publishedCodexModel(model)?.codexReasoning?.levels,
+      reopening: true,
+    })
+  );
+}
+
 export function thinkingRefusal(
   harness: SessionConfig['harness'],
-  thinkingLevel: unknown
+  thinkingLevel: unknown,
+  model?: string
 ): string | undefined {
-  if (thinkingLevel === undefined || thinkingLevel === 'off' || !isOxapHarness(harness))
-    return undefined;
+  if (thinkingLevel === undefined || !isOxapHarness(harness)) return undefined;
+  const thinking = parseThinking(thinkingLevel);
+  if (harness === 'oxap-codex') {
+    const publishedEfforts = publishedCodexModel(model)?.codexReasoning?.levels;
+    if (thinking === 'ultra' && publishedEfforts?.includes('ultra'))
+      return 'OXAP cannot send ultra to this Codex model.';
+    return thinking && toNative(thinking, { harness, publishedEfforts })
+      ? undefined
+      : `OXAP Codex model ${model ?? 'selection'} does not publish support for this thinking level.`;
+  }
+  if (thinking === 'off') return undefined;
   const row = oxapHarness(harness);
   return row.thinking ? undefined : `${row.label} does not take a thinking level.`;
 }
 
 export function oxapModelSwitchRefusal(
-  config: Pick<SessionConfig, 'harness' | 'model'>,
+  config: Pick<SessionConfig, 'harness' | 'model' | 'thinkingLevel'>,
   nativeSessionId: string | null | undefined,
-  model: string | undefined
+  model: string | undefined,
+  thinkingLevel = config.thinkingLevel
 ): string | undefined {
   if (
     model !== undefined &&
     model !== config.model &&
     isOxapModelLocked(config.harness, nativeSessionId)
   )
-    return 'This DeepSeek thread has a fixed model. Start a new chat to use another model.';
+    return `This ${config.harness === 'oxap-copilot' ? 'Copilot' : 'DeepSeek'} thread has a fixed model. Start a new chat to use another model.`;
+  if (
+    config.harness === 'oxap-codex' &&
+    model &&
+    model !== config.model &&
+    !thinkingRefusal(config.harness, config.thinkingLevel, config.model)
+  ) {
+    return thinkingRefusal(config.harness, thinkingLevel, model);
+  }
   return undefined;
 }

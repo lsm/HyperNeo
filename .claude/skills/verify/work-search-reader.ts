@@ -56,7 +56,7 @@ let probe: ReturnType<typeof spawn> | undefined;
 const evidence: Record<string, unknown> = { waitMs, limitation: 'The explicit executing-thread wait models slow storage; it does not reproduce or attribute the live 4.3s physical disk cause. No-delay control is separate.' };
 try {
   await transport.initialize();
-  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { title: 'Synthetic vector history', workspacePath: join(run, 'home'), config: { queryMode: 'manual' } });
+  const { sessionId } = await hub.request<{ sessionId: string }>('session.create', { title: 'Synthetic vector history', workspacePath: join(run, 'home'), config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } });
   const embedder = app.db.getEmbedder();
   const vector = Float32Array.from({ length: embedder.dimensions }, (_, i) => i === 0 ? 1 : 0);
   embedder.embedQuery = async () => vector;

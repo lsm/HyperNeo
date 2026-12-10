@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoAsk, NeoQuestion } from '@hyperneo/shared/types/neo-ask';
-import { noNeoInputReads, resolveNeoInputAsk } from '../../../../src/lib/neo/input-ask.ts';
+import { noNeoInputReads, resolveNeoInputMatter } from '../../../../src/lib/neo/input-matter.ts';
 import {
   proposalCardRecord,
   proposalQuestionId,
@@ -42,7 +42,7 @@ describe('approval hints', () => {
   });
 
   test('passing the message text as input says to pass the human-message id', async () => {
-    const result = await resolveNeoInputAsk(
+    const result = await resolveNeoInputMatter(
       {} as NeoAskTodoRepository,
       noNeoInputReads,
       { source: 'mcp', sessionId: 'neo:s' } as never,

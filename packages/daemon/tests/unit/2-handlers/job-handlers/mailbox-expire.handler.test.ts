@@ -138,9 +138,9 @@ describe('enqueueMailboxExpireIfMissing', () => {
     mailbox.close();
   });
 
-  test('re-seeds a missing sweep without duplicating a pending one', () => {
-    enqueueMailboxExpireIfMissing(mailbox.jobQueue, 100);
-    enqueueMailboxExpireIfMissing(mailbox.jobQueue, 200);
+  test('re-seeds a missing sweep without duplicating a pending one', async () => {
+    await enqueueMailboxExpireIfMissing(mailbox.jobQueue, 100);
+    await enqueueMailboxExpireIfMissing(mailbox.jobQueue, 200);
 
     const pending = mailbox.jobQueue.listJobs({
       queue: MAILBOX_EXPIRE_FIRE,

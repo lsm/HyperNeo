@@ -252,7 +252,7 @@ export async function verifySpentAdmission(
             await hub!.request<{ sessionId: string }>('session.create', {
               workspacePath: run,
               title: 'Spent admission ordinary control',
-              config: { model: 'haiku', provider: 'anthropic' },
+              config: { thinkingLevel: 'off', model: 'haiku', provider: 'anthropic' },
             })
           ).sessionId;
     evidence.sessionId = sessionId;

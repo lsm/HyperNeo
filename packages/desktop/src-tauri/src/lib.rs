@@ -1,3 +1,4 @@
+mod desktop_join;
 mod desktop_permissions;
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
 mod permissions_page;
@@ -63,7 +64,7 @@ fn last_daemon_error<R: Runtime>(app: &tauri::AppHandle<R>) -> Option<String> {
 		.and_then(|state| state.last_daemon_error.lock().ok().and_then(|guard| guard.clone()))
 }
 
-#[cfg(all(target_os = "macos", not(debug_assertions)))]
+#[cfg(target_os = "macos")]
 fn spawn_sidecar(
 	command: tauri_plugin_shell::process::Command,
 ) -> std::io::Result<(
@@ -121,6 +122,9 @@ fn spawn_sidecar(
 }
 
 const DAEMON_PORT: u16 = 9283;
+const LOCAL_DAEMON_HOST: &str = "127.0.0.1";
+// Must match DEVICE_COOKIE in packages/daemon/src/lib/pairing/upgrade-auth.ts.
+const DEVICE_COOKIE: &str = "hyperneo_device";
 
 #[derive(serde::Deserialize)]
 struct RuntimeDescriptor {
@@ -208,6 +212,15 @@ impl DesktopSettings {
 		self.data_dir.join("runtime.json")
 	}
 
+	fn has_local_data(&self) -> bool {
+		let database = self
+			.daemon_env
+			.get("DB_PATH")
+			.map(PathBuf::from)
+			.unwrap_or_else(|| self.data_dir.join("data/daemon.db"));
+		self.runtime_descriptor_path().exists() || database.exists()
+	}
+
 	fn sidecar_args(&self) -> [String; 4] {
 		[
 			"--port".into(),
@@ -282,17 +295,27 @@ fn read_runtime_descriptor(settings: &DesktopSettings) -> Option<RuntimeDescript
 }
 
 fn daemon_url(port: u16) -> String {
-	format!("http://127.0.0.1:{port}")
+	format!("http://{LOCAL_DAEMON_HOST}:{port}")
 }
 
 // Bounded per attempt: an advertised host may be non-loopback, and a
 // black-holed address would otherwise stall on the OS TCP timeout.
 fn health_client() -> reqwest::Client {
+	daemon_client().build().unwrap_or_else(|_| reqwest::Client::new())
+}
+
+fn joined_client() -> reqwest::Client {
+	daemon_client()
+		.connect_timeout(Duration::from_secs(5))
+		.timeout(Duration::from_secs(5))
+		.build()
+		.unwrap_or_else(|_| reqwest::Client::new())
+}
+
+fn daemon_client() -> reqwest::ClientBuilder {
 	reqwest::Client::builder()
 		.connect_timeout(Duration::from_secs(2))
 		.timeout(Duration::from_secs(2))
-		.build()
-		.unwrap_or_else(|_| reqwest::Client::new())
 }
 
 async fn probe_daemon(client: &reqwest::Client, url: &str, attempts: u32, delay: Duration) -> bool {
@@ -310,12 +333,135 @@ async fn probe_daemon(client: &reqwest::Client, url: &str, attempts: u32, delay:
 	false
 }
 
-fn navigate<R: Runtime>(window: &tauri::WebviewWindow<R>, url: &str, startup: &StartupState) {
+fn valid_device_secret(value: &str) -> bool {
+	value.len() == 43
+		&& value
+			.bytes()
+			.all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+async fn first_run_url(
+	client: &reqwest::Client,
+	daemon: &tauri::Url,
+	settings: &DesktopSettings,
+) -> Option<tauri::Url> {
+	let mut setup = daemon.join("/setup").ok()?;
+	let response = client.head(setup.clone()).send().await.ok()?;
+	if response.status() != reqwest::StatusCode::NO_CONTENT || response.url() != &setup {
+		return None;
+	}
+	let token = std::fs::read_to_string(settings.data_dir.join("setup-token")).ok()?;
+	if !valid_device_secret(&token) {
+		return None;
+	}
+	setup.set_fragment(Some(&token));
+	Some(setup)
+}
+
+async fn needs_local_sign_in<R: Runtime>(
+	window: &tauri::WebviewWindow<R>,
+	client: &reqwest::Client,
+	daemon: &tauri::Url,
+) -> bool {
+	// WebKit's URL-scoped lookup compares DNS domains, which IP addresses lack.
+	let Ok(cookies) = window.cookies() else {
+		log::warn!("Skipping local sign-in fallback because the webview cookies could not be read");
+		return false;
+	};
+	let Some(cookie) = cookies.iter().find(|cookie| {
+		cookie.name() == DEVICE_COOKIE
+			&& cookie.domain() == Some(LOCAL_DAEMON_HOST)
+			&& cookie.path() == Some("/")
+	}) else {
+		return true;
+	};
+	let Ok(target) = daemon.join("/ws") else {
+		log::warn!("Skipping local sign-in fallback because the daemon probe URL is invalid");
+		return false;
+	};
+	let probe = client
+		.get(target)
+		.header(reqwest::header::COOKIE, format!("{}={}", cookie.name(), cookie.value()))
+		.send()
+		.await;
+	match probe.map(|response| response.status()) {
+		Ok(reqwest::StatusCode::UNAUTHORIZED) => true,
+		Ok(reqwest::StatusCode::NO_CONTENT) => false,
+		Ok(status) => {
+			log::warn!("Keeping the stored device cookie after the sign-in probe returned {status}");
+			false
+		}
+		Err(_) => {
+			log::warn!("Keeping the stored device cookie because the sign-in probe failed");
+			false
+		}
+	}
+}
+
+fn authorize_local_device<R: Runtime>(window: &tauri::WebviewWindow<R>, settings: &DesktopSettings) {
+	let Some(credential) = std::fs::read_to_string(settings.data_dir.join("local-rpc.credential"))
+		.ok()
+		.map(|raw| raw.trim().to_string())
+		.filter(|value| valid_device_secret(value))
+	else {
+		log::warn!("No local device credential found; the window will show the pairing page");
+		return;
+	};
+	let cookie = tauri::webview::cookie::Cookie::build((DEVICE_COOKIE, credential))
+		.domain(LOCAL_DAEMON_HOST)
+		.path("/")
+		.http_only(true)
+		.same_site(tauri::webview::cookie::SameSite::Strict)
+		.build();
+	if let Err(error) = window.set_cookie(cookie) {
+		log::error!("Failed to sign the window in as the local device: {}", error);
+	}
+}
+
+async fn navigate<R: Runtime>(
+	window: &tauri::WebviewWindow<R>,
+	url: &str,
+	startup: &StartupState,
+	settings: &DesktopSettings,
+) {
+	let parsed = tauri::Url::parse(url);
+	let local_client = match &parsed {
+		Ok(daemon) if daemon.host_str() == Some(LOCAL_DAEMON_HOST) => daemon_client()
+			.no_proxy()
+			.redirect(reqwest::redirect::Policy::none())
+			.build()
+			.inspect_err(|_| {
+				log::warn!("Skipping local sign-in because the daemon probe client could not be created");
+			})
+			.ok(),
+		_ => None,
+	};
+	let (setup, sign_in) = match (&parsed, local_client.as_ref()) {
+		(Ok(daemon), Some(client)) => {
+			let setup = first_run_url(client, daemon, settings).await;
+			let sign_in = setup.is_none() && needs_local_sign_in(window, client, daemon).await;
+			(setup, sign_in)
+		}
+		_ => (None, false),
+	};
 	if startup.finished.swap(true, Ordering::SeqCst) {
 		return;
 	}
-	match tauri::Url::parse(url) {
+	match parsed {
 		Ok(parsed) => {
+			if let Some(setup) = setup {
+				if window.navigate(setup).is_err() {
+					log::error!("Failed to open the first-run setup page");
+				}
+				return;
+			}
+			if sign_in {
+				authorize_local_device(window, settings);
+			} else if parsed.host_str() != Some(LOCAL_DAEMON_HOST) {
+				log::warn!(
+					"Automatic sign-in skipped for the advertised daemon host. Pair manually if prompted."
+				);
+			}
 			if let Err(error) = window.navigate(parsed) {
 				log::error!("Failed to navigate the window to {}: {}", url, error);
 			}
@@ -366,11 +512,26 @@ fn fail_startup<R: Runtime>(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-	let app = tauri::Builder::default()
-		.invoke_handler(tauri::generate_handler![
-			desktop_permissions::desktop_permission_status,
-			desktop_permissions::open_desktop_permission_settings
-		])
+	let builder = tauri::Builder::default();
+	#[cfg(not(all(target_os = "macos", not(debug_assertions))))]
+	let builder = builder.invoke_handler(tauri::generate_handler![
+		desktop_permissions::desktop_permission_status,
+		desktop_permissions::open_desktop_permission_settings,
+		desktop_join::pending_choice,
+		desktop_join::run_here,
+		desktop_join::connect_server
+	]);
+	#[cfg(all(target_os = "macos", not(debug_assertions)))]
+	let builder = builder.invoke_handler(tauri::generate_handler![
+		desktop_permissions::open_desktop_permission_settings,
+		permissions_page::desktop_setup_status,
+		permissions_page::setup_locked_use,
+		permissions_page::finish_desktop_setup,
+		desktop_join::pending_choice,
+		desktop_join::run_here,
+		desktop_join::connect_server
+	]);
+	let app = builder
 		.plugin(tauri_plugin_shell::init())
 		.plugin(session_links::plugin())
 		.plugin(tauri_plugin_notification::init())
@@ -379,6 +540,7 @@ pub fn run() {
 			child: Default::default(),
 		})
 		.manage(StartupState::default())
+		.manage(desktop_join::ChoiceGate::default())
 		.setup(|app| {
 			// Setup logging.
 			app.handle().plugin(
@@ -402,12 +564,20 @@ pub fn run() {
 					app.state::<SidecarState>().child.clone(),
 					{
 						#[cfg(not(debug_assertions))]
-						{
-							let handle = app.handle().clone();
-							std::sync::Arc::new(move || permissions_page::ready_or_show(&handle))
-						}
+						let ready = permissions_page::ready;
 						#[cfg(debug_assertions)]
-						std::sync::Arc::new(|| true)
+						let ready = || true;
+						std::sync::Arc::new(ready)
+					},
+					{
+						#[cfg(not(debug_assertions))]
+						let show = {
+							let handle = app.handle().clone();
+							move || permissions_page::show_when_needed(&handle)
+						};
+						#[cfg(debug_assertions)]
+						let show = || {};
+						std::sync::Arc::new(show)
 					},
 				)) {
 					app.manage(control);
@@ -419,13 +589,29 @@ pub fn run() {
 			let hide_item = MenuItem::with_id(app, "hide", "Hide HyperNeo", true, None::<&str>)?;
 			let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
 
-			let menu = Menu::with_items(app, &[&show_item, &hide_item, &quit_item])?;
+			let servers = desktop_join::server_menu(app.handle())?;
+			let menu = Menu::with_items(app, &[&show_item, &hide_item, &servers, &quit_item])?;
+			app.manage(desktop_join::ServerMenu(servers));
+			#[cfg(all(target_os = "macos", not(debug_assertions)))]
+			if let Ok(settings) = &settings {
+				let setup = MenuItem::with_id(app, "desktop_setup", "Set up desktop control…", true, None::<&str>)?;
+				menu.insert(&setup, 2)?;
+				let marker = settings.data_dir.join("desktop-setup-complete");
+				let first_launch = !marker.exists();
+				app.manage(permissions_page::SetupMarker(marker));
+				if first_launch {
+					if let Err(error) = permissions_page::show(app.handle(), false) {
+						log::error!("Could not show desktop setup: {error}");
+					}
+				}
+			}
 			#[cfg(target_os = "macos")]
 			let locked_use = match locked_use_install::app_bundle() {
 				Some(bundle) => {
 					let label = locked_use_install::label(locked_use_install::installed());
 					let item = MenuItem::with_id(app, "locked_use", label, true, None::<&str>)?;
-					menu.insert(&item, 2)?;
+					menu.insert(&item, menu.items()?.len() - 1)?;
+					app.manage(item.clone());
 					Some((item, bundle))
 				}
 				None => None,
@@ -436,6 +622,12 @@ pub fn run() {
 				.menu(&menu)
 				.show_menu_on_left_click(false)
 				.on_menu_event(move |app, event| match event.id.as_ref() {
+					#[cfg(all(target_os = "macos", not(debug_assertions)))]
+					"desktop_setup" => {
+						if let Err(error) = permissions_page::show(app, true) {
+							log::error!("Could not show desktop setup: {error}");
+						}
+					}
 					#[cfg(target_os = "macos")]
 					"locked_use" => {
 						if let Some((item, bundle)) = locked_use.clone() {
@@ -463,6 +655,7 @@ pub fn run() {
 						kill_sidecar(app);
 						app.exit(0);
 					}
+					id if id.starts_with("server:") => desktop_join::switch(app, id),
 					_ => {}
 				})
 				.on_tray_icon_event(|tray, event| {
@@ -522,9 +715,8 @@ pub fn run() {
 			// Attach-first keeps the configured data dir off a running daemon's
 			// SQLite PID lock; a stale or absent advert leaves the sidecar to fail
 			// there, and that failure is reported in the window.
-			// In debug mode the developer runs `make dev` separately and the webview
-			// points straight at devUrl, so there's nothing to spawn.
-			#[cfg(not(debug_assertions))]
+			// Debug builds follow the same attach-or-spawn path so a dev build can
+			// start its own daemon, without a separate `make dev`.
 			{
 				use tauri_plugin_shell::process::CommandEvent;
 				use tauri_plugin_shell::ShellExt;
@@ -537,6 +729,35 @@ pub fn run() {
 				tauri::async_runtime::spawn(async move {
 					let startup = app_handle.state::<StartupState>();
 					let client = health_client();
+
+					let joined = desktop_join::store_path().and_then(|path| desktop_join::last_joined(&path));
+					let mut choice = desktop_join::decide_startup(settings.has_local_data(), joined);
+					let mut unreachable = None;
+					if let desktop_join::Startup::Joined(server) = &choice {
+						let reopened = if probe_daemon(&joined_client(), &server.url, 3, Duration::from_millis(500)).await {
+							desktop_join::open(&window, server)
+						} else {
+							Err(format!("{} did not answer", server.url))
+						};
+						match reopened {
+							Ok(()) => return,
+							Err(error) => {
+								log::warn!("Could not reopen the joined HyperNeo, asking again: {error}");
+								unreachable = Some(server.url.clone());
+								choice = desktop_join::Startup::Ask;
+							}
+						}
+					}
+					match choice {
+						desktop_join::Startup::Local | desktop_join::Startup::Joined(_) => {}
+						desktop_join::Startup::Ask => {
+							let chosen = app_handle.state::<desktop_join::ChoiceGate>().open(unreachable);
+							desktop_join::ask(&window);
+							if chosen.await.is_err() {
+								return;
+							}
+						}
+					}
 
 					// 1. Prefer a daemon that is already running, so the desktop app
 					// shares one dataset with a CLI or launchd daemon.
@@ -552,7 +773,7 @@ pub fn run() {
 						);
 						if probe_daemon(&client, &url, 6, Duration::from_millis(200)).await {
 							log::info!("Attaching to the running daemon at {}", url);
-							navigate(&window, &url, &startup);
+							navigate(&window, &url, &startup, &settings).await;
 							return;
 						}
 						log::warn!("The advertised daemon at {} did not answer; spawning one", url);
@@ -665,7 +886,7 @@ pub fn run() {
 					// 3. Wait for the daemon, then move the webview off the splash.
 					let url = daemon_url(settings.port);
 					if probe_daemon(&client, &url, 30, Duration::from_millis(500)).await {
-						navigate(&window, &url, &startup);
+						navigate(&window, &url, &startup, &settings).await;
 					} else {
 						fail_startup(
 							&app_handle,
@@ -677,15 +898,6 @@ pub fn run() {
 				});
 			}
 
-			#[cfg(debug_assertions)]
-			{
-				log::info!(
-					"Development mode: expecting hyperneo daemon at {}",
-					daemon_url(DAEMON_PORT)
-				);
-				log::info!("Run 'make dev PORT=9283' from the monorepo root to start the daemon");
-			}
-
 			Ok(())
 		})
 		.on_window_event(|window, event| {
@@ -693,6 +905,10 @@ pub fn run() {
 			if let tauri::WindowEvent::CloseRequested { api, .. } = event {
 				#[cfg(not(debug_assertions))]
 				{
+					#[cfg(target_os = "macos")]
+					if window.label() == permissions_page::WINDOW_LABEL {
+						return;
+					}
 					let _ = window.hide();
 					api.prevent_close();
 				}

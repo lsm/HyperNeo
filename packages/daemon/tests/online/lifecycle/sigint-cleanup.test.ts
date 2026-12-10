@@ -24,6 +24,7 @@ describe('SDK SIGINT Cleanup (Online)', () => {
       'should complete cleanup when SIGINT received during active query',
       async () => {
         const sessionResult = (await daemon.messageHub.request('session.create', {
+          config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
           workspacePath: `${TMP_DIR}/test-sigint-active-query`,
           title: 'SIGINT Cleanup Test',
         })) as { sessionId: string };

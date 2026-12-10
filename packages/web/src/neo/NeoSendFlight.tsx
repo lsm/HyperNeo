@@ -155,7 +155,11 @@ export function NeoSendFlight({
           ) : (
             <NeoFileChip
               name={item.file.name}
-              size={new TextEncoder().encode(item.file.text).length}
+              size={
+                item.file.kind === 'text'
+                  ? new TextEncoder().encode(item.file.text).length
+                  : item.file.size
+              }
             />
           )}
         </div>

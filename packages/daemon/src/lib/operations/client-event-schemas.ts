@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { WorkActivityEventSchema } from '../drivers/work-activity.ts';
+import { NeoWorkingSessionSchema } from '../neo/working.ts';
 import { SessionEventSchema, SettingsEventSchema } from './client-state-event-schemas.ts';
 
 const SpeechIdentity = { id: z.string(), sessionId: z.string() };
@@ -36,9 +38,11 @@ export const CLIENT_EVENT_SCHEMAS = {
   'liveQuery.snapshot': z.object({ ...Query, rows: Rows }),
   'neo.changed': z.object({}),
   'neo.speech': SpeechEvent,
+  'neo.working': z.object({ working: z.array(NeoWorkingSessionSchema) }),
   'state.session': SessionEventSchema,
   'state.settings': SettingsEventSchema,
   'voice.stream.text': z.object({ streamId: z.string(), text: z.string(), isFinal: z.boolean() }),
+  'work.activity': WorkActivityEventSchema,
 } as const;
 export type ClientEventData<Method extends keyof typeof CLIENT_EVENT_SCHEMAS> = z.infer<
   (typeof CLIENT_EVENT_SCHEMAS)[Method]

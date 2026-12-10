@@ -12,10 +12,10 @@ export function ArtifactCards({
 }) {
   if (!artifacts?.length) return null;
   return (
-    <ul aria-label={t('artifact.attached')} class="mt-3 flex flex-col items-start gap-1.5">
+    <ul aria-label={t('artifact.attached')} class="mt-3 flex flex-col items-stretch gap-1.5">
       {artifacts.map((artifact) =>
         'type' in artifact ? (
-          <li key={JSON.stringify(artifact)} class="max-w-full">
+          <li key={JSON.stringify(artifact)} class="w-full">
             <button
               type="button"
               disabled={!source}
@@ -27,7 +27,7 @@ export function ArtifactCards({
                   artifact.name
                 )
               }
-              class="max-w-full break-words rounded-lg border border-line px-3 py-1.5 text-left text-sm hover:bg-fill-soft disabled:opacity-60"
+              class="w-full break-words rounded-[10px] border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-fill-soft disabled:opacity-60"
             >
               <span class="text-fg-muted">{t('artifact.workerFile')}</span>
               {' · '}
@@ -38,7 +38,7 @@ export function ArtifactCards({
             </button>
           </li>
         ) : (
-          <li key={artifact.artifactId} class="max-w-full">
+          <li key={artifact.artifactId} class="w-full">
             <button
               type="button"
               aria-label={t('artifact.openNamed', { name: artifact.title })}
@@ -49,7 +49,7 @@ export function ArtifactCards({
                   artifact.title
                 )
               }
-              class="max-w-full break-words rounded-lg border border-line px-3 py-1.5 text-left text-sm hover:bg-fill-soft"
+              class="w-full break-words rounded-[10px] border border-line bg-surface px-3 py-2 text-left text-sm hover:bg-fill-soft"
             >
               <span class="text-fg-muted">{t('artifact.savedAttachment')}</span>
               {' · '}

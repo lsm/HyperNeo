@@ -44,7 +44,7 @@ try {
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId: 'synthetic-neo', projectId: null, kind: 'neo' });
   const store = new NeoAskTodoRepository(app.db.getDatabase());
   const sessions = new NeoTodoSessionRepository(app.db.getDatabase());
-  store.openAsk({ id: 'synthetic-ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: 1 });
+  store.openMatter({ id: 'synthetic-ask', sessionId: 'synthetic-neo', projectId: null, originMessageId: null, title: 'Synthetic plan', request: 'Build', createdAt: 1 });
   const write = createNeoWorkerQuestionWriter(store, sessions, () => 'en', async (ref) => ({ ...ref, name: ref.id, label: ref.id, provider: 'Synthetic', link: null }));
   const seed = async (id: string, adapter: string, worker: string, daemon?: string) => {
     const todo = store.addTodo(id, 'synthetic-ask', { title: id, doneWhen: 'Done', instruction: null, check: null, named: null }, Date.now());
@@ -60,11 +60,11 @@ try {
   const sweep = createNeoQuestionAnswerDelivery(store, sessions,
     (caller, name, input) => invokeOperation(registry, name, input, caller),
     async () => {},
-    async (todo) => store.recompute(todo, {}, Date.now(), { state: 'no_opinion' }, async () => {}),
     (error) => { throw error; });
   answer = rpc('neo.question.answer', { questionId: target.id, answer: ['Staging'] });
   assert.equal((await answer as { ok: boolean }).ok, true);
   assert.equal(store.questionAnswers.list(target.id)[0].state, 'pending');
+  assert.equal(store.getTodo('target')?.state, 'doing');
   await sweep();
   assert.equal(sessions.inputs.list('target').length, 1, 'the competing sweep must retain one queued input');
   app.jobProcessor.start();
@@ -78,7 +78,7 @@ try {
   assert.equal(observed.target.answerDelivery[0].state, 'accepted');
   assert.equal(observed.todo?.state, 'doing');
   assert.equal(observed.inputs.length, 1);
-  console.log('PASS: overlapping answer delivery and sweep retain one native submission and release the hold after admission');
+  console.log('PASS: the card releases the wait, and overlapping delivery and sweep retain one native submission');
 } finally {
   await answer;
   await app.cleanup();

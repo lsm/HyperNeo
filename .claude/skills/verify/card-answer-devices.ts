@@ -20,7 +20,7 @@ try {
   assert.notEqual(app.server.port, 8399);
   const socket = join(run, 'data/session-door.sock');
   const store = new NeoAskTodoRepository(app.db.getDatabase());
-  store.openAsk({ id: 'synthetic-ask', sessionId: 'neo:synthetic', projectId: null, originMessageId: null, title: 'Synthetic card', request: 'Choose a result', createdAt: 1 });
+  store.openMatter({ id: 'synthetic-ask', sessionId: 'neo:synthetic', projectId: null, originMessageId: null, title: 'Synthetic card', request: 'Choose a result', createdAt: 1 });
   store.askQuestion('synthetic-card', 'synthetic-ask', { text: 'Which one?', kind: 'choice', options: ['Alpha', 'Beta'], multiple: false, noLabel: null, yesLabel: null }, 1);
   const cli = Bun.spawn([process.execPath, 'packages/cli/main.ts', 'relay', 'synthetic-card', '--where', 'here', '--when', 'now', '--', 'Beta'], { env: { ...process.env, HYPERNEO_SESSION_ID: 'synthetic', HYPERNEO_SESSION_DOOR: socket }, stdout: 'pipe', stderr: 'pipe' });
   const [stdout, stderr, exitCode] = await Promise.all([new Response(cli.stdout).text(), new Response(cli.stderr).text(), cli.exited]);

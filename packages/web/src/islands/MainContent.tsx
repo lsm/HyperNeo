@@ -1,4 +1,3 @@
-import { SessionSchedules } from '../components/SessionSchedules.tsx';
 import { lazy, Suspense } from 'preact/compat';
 import { useEffect } from 'preact/hooks';
 import { currentSessionIdSignal, navSectionSignal, settingsSectionSignal } from '../lib/signals.ts';
@@ -82,8 +81,8 @@ const SessionsHarnessSettings = lazy(() =>
     default: m.SessionsHarnessSettings,
   }))
 );
-const UsageAnalytics = lazy(() =>
-  import('../components/settings/UsageAnalytics.tsx').then((m) => ({ default: m.UsageAnalytics }))
+const UsageLedger = lazy(() =>
+  import('../components/settings/UsageLedger.tsx').then((m) => ({ default: m.UsageLedger }))
 );
 const AboutSection = lazy(() =>
   import('../components/settings/AboutSection.tsx').then((m) => ({ default: m.AboutSection }))
@@ -142,11 +141,7 @@ export default function MainContent() {
     if (sessionId) {
       return (
         <Suspense fallback={lazyFallback}>
-          <ChatContainer
-            key={sessionId}
-            sessionId={sessionId}
-            headerExtra={<SessionSchedules sessionId={sessionId} />}
-          />
+          <ChatContainer key={sessionId} sessionId={sessionId} />
         </Suspense>
       );
     }
@@ -201,7 +196,7 @@ export default function MainContent() {
                 )}
                 {settingsSection === 'neo-model' && <NeoModelSettings />}
                 {settingsSection === 'harness' && <SessionsHarnessSettings />}
-                {settingsSection === 'usage' && <UsageAnalytics />}
+                {settingsSection === 'usage' && <UsageLedger />}
                 {settingsSection === 'shortcuts' && <ShortcutsSettings />}
                 {settingsSection === 'about' && <AboutSection />}
               </Suspense>

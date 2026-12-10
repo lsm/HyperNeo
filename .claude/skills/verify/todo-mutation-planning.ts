@@ -30,7 +30,7 @@ const transport = new WebSocketClientTransport({ createSocket: createLocalSocket
 hub.registerTransport(transport);
 const db = app.db.getDatabase(), store = new NeoAskTodoRepository(db), prepare = db.prepare.bind(db);
 let recording = false, mainSql = 0, announcements = 0;
-db.prepare = ((sql: string) => { if (recording && /neo_todos|neo_asks|neo_questions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
+db.prepare = ((sql: string) => { if (recording && /neo_todos|neo_matters|neo_questions|pack_coding_pr_claims/.test(sql)) mainSql++; return prepare(sql); }) as typeof db.prepare;
 const off = hub.onEvent('neo.changed', () => { announcements++; });
 type Outcome = {ok: false; reason: string} | {ok: true; todo: NeoTodo; patch?: Partial<NeoTodo>; records?: string[]};
 const read: DbOp<{method: string; args: unknown[]}, Outcome> = {
@@ -38,7 +38,7 @@ const read: DbOp<{method: string; args: unknown[]}, Outcome> = {
   run: () => { throw new Error('The planner must run in the real reader worker'); },
 };
 const plan = (input: unknown) => app.db.gateway.run(read, {method:'plan',args:[input,10,[]]});
-const visible = () => hub.request<{ok: true; entry: {todos: NeoTodo[]}}>('operation.invoke',{name:'neo.ask.read',input:{askId:'ask'}});
+const visible = () => hub.request<{ok: true; entry: {todos: NeoTodo[]}}>('operation.invoke',{name:'neo.matter.read',input:{matterId:'ask'}});
 const report: Record<string, unknown> = {mode, plannerRegistered: false, mutationRpcActivated: false};
 try {
   await app.spaceRuntimeService.ready();
@@ -47,7 +47,7 @@ try {
   const root = 'neo:10000000-0000-4000-8000-000000009015';
   await app.db.createSession({id:root,title:'Synthetic mutation planning',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
-  store.openAsk({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Planning only',request:'Preserve the card',createdAt:1});
+  store.openMatter({id:'ask',projectId:null,sessionId:root,originMessageId:null,title:'Planning only',request:'Preserve the card',createdAt:1});
   const check = {pack:'coding',kind:'pr_merged',params:{urls:[]}};
   const first = store.addTodo('first','ask',{ approvedAt: 1,title:'Original title',doneWhen:'Merged',check,instruction:'Continue',named:null},1);
   const text = 'Complete stored report 🦊\n'.repeat(20000).trim();
@@ -63,10 +63,11 @@ try {
     await assert.rejects(plan({kind:'edit',todoId:'first',title:'Proposed'}), /unknown.*neo.todoMutationReads/i);
     report.missingPlannerReproduced = true;
   } else {
-    const planned = await plan({kind:'edit',todoId:'first',title:'Proposed',addUrls:['https://github.com/synthetic/planning/pull/1']});
+    const denied = await plan({kind:'edit',todoId:'first',title:'Proposed',addUrls:['https://github.com/synthetic/planning/pull/1']});
+    assert(!denied.ok && denied.reason.includes('pr_already_tracked:'));
+    const planned = await plan({kind:'edit',todoId:'first',title:'Proposed',addUrls:['https://github.com/synthetic/planning/pull/2']});
     assert(planned.ok && planned.patch);
     assert.equal(planned.patch.title,'Proposed');
-    assert(planned.records?.some(record => record.startsWith('pr_already_tracked:')));
     assert.equal(planned.todo.report,text);
     const proposed = await plan({kind:'edit',todoId:'first',check:{pack:'core',kind:'evidence',params:{path:join(run,'not-created')}}});
     assert(proposed.ok && proposed.patch);
@@ -76,7 +77,7 @@ try {
     assert(!completion.ok && completion.reason.startsWith('card_unanswered:'), 'planning must refuse completion while a todo card is unanswered');
     report.unansweredCompletionRefused = true;
     report.plannerRegistered = true;
-    report.records = planned.records;
+    report.duplicateRefusal = denied.reason;
     report.derivedCheck = proposed.patch.check;
   }
   recording = false;

@@ -149,14 +149,17 @@ export const admitCodingSmoke = (superpipe({})('coding.record-smoke') as Pipelin
         return refuse('matching_merge_commit_required');
       if (smoke.verdict === 'inapplicable')
         return smoke.reason ? { value: smoke } : refuse('inapplicability_reason_required');
-      return deploys.daemons.some(
+      const running = deploys.daemons.find(
         (daemon) =>
           daemon.daemon === smoke.build?.daemon &&
           daemon.commit === smoke.build?.commit &&
           daemon.contains.includes(smoke.mergeCommit)
-      )
+      );
+      if (!running) return refuse('running_build_must_contain_merge');
+      return running.desktopApp === undefined ||
+        running.desktopAppContains?.includes(smoke.mergeCommit)
         ? { value: smoke }
-        : refuse('running_build_must_contain_merge');
+        : refuse('desktop_app_must_contain_merge');
     },
     ['delivery', 'input', 'deploys'],
     'result:result'

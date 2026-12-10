@@ -943,7 +943,7 @@ describe('SpaceTemplatesPanel — template CRUD', () => {
       target: { value: 'claude-sonnet-4-6' },
     });
     const thinkingSelect = getByTestId('template-model-fields-thinking-level') as HTMLSelectElement;
-    thinkingSelect.value = 'think16k';
+    thinkingSelect.value = 'medium';
     fireEvent.change(thinkingSelect);
     fireEvent.click(getByRole('button', { name: 'Create template' }));
 
@@ -953,7 +953,7 @@ describe('SpaceTemplatesPanel — template CRUD', () => {
         model: 'claude-sonnet-4-6',
         provider: 'anthropic',
         modelPool: null,
-        thinkingLevel: 'think16k',
+        thinkingLevel: 'medium',
       })
     );
   });

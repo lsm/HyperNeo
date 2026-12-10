@@ -82,9 +82,33 @@ The helper saves coding-daemon-merge-sweep.json and the exact CLI invocation log
 stops its daemon and preserves evidence before the wrapper removes synthetic data.
 No GUI, live GitHub merge or installed daemon deployment is exercised.
 
+Run the helper with `plan-readiness` to verify the coding pack's readiness
+read. It returns the exact head for an open design that is waiting for human
+sign-off under either daemon or owner merge. Missing CI data, a changed head
+and stale bot approval hold readiness. Closing the PR gives a terminal
+reason. After a daemon merge, readiness reads the head from the persisted
+merge receipt even after its notification was sent. Check the invocation
+log for zero merge commands from this journey.
+
+Run the same helper with `plan-breakdown` to verify the automatic breakdown of
+an implementation plan. The design still needs sign-off when the worker starts.
+Replaying the sweep and restarting the daemon with the same database preserve
+one job. A moved head rejects the old worker's report even if the ledger changes
+after readiness was read. The next sweep stops the old worker and starts one
+worker for the new head. Cyclic drafts and drafts with invalid
+completion checks, duplicate PR claims or more than 20 steps or dependencies
+per step are refused in full. A valid draft derives its completion
+criteria from the pack, records its dependencies and finishes the breakdown
+while the design is open. The replacement worker submits the valid draft
+through the CLI session door with `hyperneo send --breakdown`. A step with a PR
+in a different repository keeps that repository for worker placement.
+The scheduler and send operation are real. GitHub and work-driver responses
+are synthetic, so the journey does not run a model.
+
 Add `zero-required` to reproduce repositories whose reported CI is not required.
 The fake CLI must return exit 1, empty stdout, and the exact
-`no required checks reported on the 'fixture' branch` stderr. The real facts
+`no required checks reported on the 'fixture' branch` stderr. The PR view must
+report a check on the same head. The real facts
 reader and pack sweep must issue one SHA-pinned squash and one confirmation,
 preserve preferences, and never repeat the command on the next sweep. Unit
 regressions cover both owned and unowned PRs, failed/pending required CI, and
@@ -167,10 +191,13 @@ bound remains; oversized patch fixtures must not be downloaded by this reader.
 
 Add `no-checks` to cover repositories with no CI at all. The fake CLI returns
 exit 1, empty stdout and exactly `no checks reported on the 'fixture' branch`
-on stderr. Before admitting that empty required set, the real daemon sweep must
-hold HTTP 502 and 504 failures with no attempt receipt or merge command. After
-restoring the exact no-checks response, it must merge once with the full pinned
-head and persist the daemon receipt, without changing saved preferences.
+on stderr. The real daemon sweep must hold HTTP 502 and 504 failures with no
+attempt receipt or merge command. With an empty check rollup,
+a current-head bot approval must produce zero attempts when
+`allowNoChecksMerge` is false under both CLI diagnostics. Set the preference to
+true through the synthetic
+repository's RPC and verify one squash pinned to the full head and one confirmed
+receipt. The sweep itself leaves preferences unchanged.
 Both no-checks diagnostics still require exit 1 and empty stdout; extra error
 lines, wrong exit codes, invalid JSON, auth errors and timeouts remain unreadable.
 
@@ -201,8 +228,9 @@ existing notice would require the publication's explicit edit/correction path.
 
 Add `approved-no-checks` for a bot-approved PR whose ledger still says
 approved_pending because a check suite exists but no status rollup does. It must
-reach the fresh required-check reader; a known empty set plus current-head bot
-approval must execute one pinned squash, persist the daemon receipt and never
+reach the fresh required-check reader. The PR view's rollup confirms a check
+exists on that head. With current-head bot approval, the
+sweep must execute one pinned squash, persist the daemon receipt and never
 repeat the command. Pending required CI, unreadable checks and an old-head bot
 review remain held. The pending-ledger exception admits only a known zero required
 count; it does not substitute cached review/CI or promote pending nonempty CI.
@@ -293,6 +321,14 @@ make no GitHub calls because the ledger's `updatedAt` and state did not change.
 After the synthetic list reports a newer `updatedAt` with the review on the head,
 the next sweep reads fresh facts and merges once. Facts outside the list
 (review threads) are still refreshed after ten minutes.
+
+Run `merge-status-settles` with the same wrapper to reproduce a PR whose ledger
+is already approved and green while GitHub still reports `BLOCKED`. Run again
+with the additional `unknown` argument for `UNKNOWN` merge status with a
+`MERGEABLE` conflict check. The first sweep must hold. Change only GitHub's merge
+status to `CLEAN` and advance one five-minute sweep. The daemon must run one
+SHA-pinned squash, confirm it and preserve preferences even though the head,
+ledger state and update timestamp are unchanged.
 
 Add `label-invalidation-race` to pause a synthetic GitHub label read, remove the
 label through the real human-merge operation, then release the stale read. The

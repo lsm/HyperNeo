@@ -9,6 +9,7 @@ import {
   WorkStatusInputSchema,
   WorkStatusResultSchema,
   createWorkVerbOperations,
+  type WorkVerbDeps,
 } from '../../../../src/lib/drivers/work-operations';
 import type { WorkAdapter, WorkSummary, WorkDetail } from '../../../../src/lib/drivers/types';
 import {
@@ -61,6 +62,12 @@ const desktop: WorkAdapter = {
   send: async () => ({ ok: true, value: { delivered: false } }),
 };
 
+const codexCatalogEntry = {
+  id: 'codex-desktop',
+  capabilities: ['start'],
+  identity: { fixedProvider: 'openai', configurable: true },
+};
+
 type Invoke = (
   daemonId: string,
   name: string,
@@ -73,7 +80,8 @@ async function call(
   input: unknown,
   invoke: Invoke = async () => ({}),
   caller: OperationCaller = { source: 'rpc' },
-  adapters: readonly WorkAdapter[] = [hyperneo, desktop]
+  adapters: readonly WorkAdapter[] = [hyperneo, desktop],
+  extra?: Pick<WorkVerbDeps, 'preparePlanCheck' | 'syncSessions'>
 ) {
   const registry = createOperationRegistry(
     createWorkVerbOperations({
@@ -83,6 +91,7 @@ async function call(
       isOpenTodo: (todoId) => todoId === 'open-todo',
       acceptedTodo: (todoId) => todoId === 'open-todo',
       noticeReply: () => true,
+      ...extra,
     })
   );
   const outcome = await invokeOperation(registry, name, input, caller);
@@ -105,6 +114,68 @@ describe('work verb operations', () => {
       expect(description).toContain('never a task title');
     }
   });
+
+  test.each(['legacy', 'cli-only', 'both'] as const)(
+    'starts on a remote Desktop only when the server advertises that choice (%s)',
+    async (availability) => {
+      const copilotClients =
+        availability === 'legacy'
+          ? undefined
+          : availability === 'cli-only'
+            ? ['cli']
+            : ['desktop', 'cli'];
+      const forwarded: { name: string; input: unknown }[] = [];
+      const remote: Invoke = async (_daemon, name, input) => {
+        forwarded.push({ name, input });
+        return name === 'work.adapters'
+          ? {
+              ok: true,
+              value: [
+                {
+                  id: 'copilot-cli',
+                  capabilities: ['start'],
+                  copilotClients,
+                  identity: { fixedProvider: 'github-copilot', configurable: true },
+                },
+              ],
+            }
+          : {
+              ok: true,
+              value: { ...summary('copilot-cli', 'desktop-session'), copilotClient: 'desktop' },
+            };
+      };
+      const result = await call(
+        'work.start',
+        {
+          adapter: 'copilot-cli',
+          copilotClient: 'desktop',
+          place: { ...place, daemon: 'laptop' },
+          title: 'Copilot work',
+          message: 'Start here',
+          model: 'gpt-5.4',
+          effort: 'high',
+        },
+        remote
+      );
+      if (copilotClients?.includes('desktop')) {
+        expect(result).toMatchObject({
+          ok: true,
+          value: { copilotClient: 'desktop', ref: { daemon: 'laptop' } },
+        });
+        expect(forwarded[1]).toMatchObject({
+          name: 'work.start',
+          input: { copilotClient: 'desktop', model: 'gpt-5.4', effort: 'high' },
+        });
+      } else {
+        expect(result).toMatchObject({
+          ok: false,
+          notSent: true,
+          reason: copilotClients ? 'unreachable' : 'unsupported',
+        });
+        expect(forwarded.map(({ name }) => name)).toEqual(['work.adapters']);
+      }
+    }
+  );
 
   test.each(['before-connect', 'after-dispatch'] as const)(
     'remote work.send preserves certainty for a failure %s',
@@ -369,7 +440,10 @@ describe('work verb operations', () => {
       value: [
         {
           id: 'copilot-cli',
+          displayName: 'Copilot',
+          copilotClients: [],
           capabilities: ['find', 'status', 'turns'],
+          identity: { fixedProvider: 'github-copilot', configurable: true },
           unsupportedCapabilities: expect.objectContaining({ steer: expect.any(String) }),
         },
       ],
@@ -442,7 +516,7 @@ describe('work verb operations', () => {
     expect(received).toEqual([
       [
         ref,
-        'next\n\nMessage Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings. Use: hyperneo send self --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.',
+        'next\n\nMessage Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings. Use: hyperneo send self --from claude-desktop:d1 --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.',
         { from: 'session:self', caller },
       ],
       [ref, 'q1', { from: 'session:self', caller }],
@@ -496,7 +570,7 @@ describe('work verb operations', () => {
           ...(verb === 'queue'
             ? {
                 message:
-                  'next\n\nMessage Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings. Use: hyperneo send daemon:imac::session:self --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.',
+                  'next\n\nMessage Neo only at milestones (PR opened, merged or closed; blocked; a question; done; failed), with no acknowledgments and no progress pings. Use: hyperneo send daemon:imac::session:self --from claude-desktop:d1 --kind <kind> "<text>" (not SendMessage). Choose kind done, blocked, question or failed; use done for a PR milestone. Keep working after you send.',
               }
             : {}),
           ref: { adapter: desktop.id, id: 'd1' },
@@ -527,6 +601,45 @@ describe('work verb operations', () => {
       });
     }
   );
+
+  test('syncs the local adapter right after a verb changes work, never for a failure or a remote ref', async () => {
+    const synced: string[] = [];
+    const extra = { syncSessions: (adapter: string) => void synced.push(adapter) };
+    const local = { adapter: 'hyperneo', id: 's1' };
+    const remote: Invoke = async () => ({ ok: true, value: { stopped: true } });
+    await call(
+      'work.start',
+      { adapter: 'hyperneo', place, title: 't', message: 'go' },
+      undefined,
+      undefined,
+      undefined,
+      extra
+    );
+    await call('work.send', { ref: local, message: 'hi' }, undefined, undefined, undefined, extra);
+    await call('work.stop', { ref: local }, undefined, undefined, undefined, extra);
+    expect(synced).toEqual(['hyperneo', 'hyperneo', 'hyperneo']);
+    expect(
+      await call(
+        'work.send',
+        { ref: { ...local, id: 'gone' }, message: 'hi' },
+        undefined,
+        undefined,
+        undefined,
+        extra
+      )
+    ).toMatchObject({ ok: false });
+    expect(
+      await call(
+        'work.stop',
+        { ref: { ...local, daemon: 'laptop' } },
+        remote,
+        undefined,
+        undefined,
+        extra
+      )
+    ).toEqual({ ok: true, value: { stopped: true } });
+    expect(synced).toHaveLength(3);
+  });
 
   test('runs each verb on the adapter named by the ref', async () => {
     expect(
@@ -596,7 +709,6 @@ describe('work verb operations', () => {
     const capable: WorkAdapter = {
       ...hyperneo,
       supportsStartPreparation: true,
-      supportsStartEffort: true,
       start: async (request) => {
         received.push(request);
         return { ok: true, value: summary('hyperneo', 's1') };
@@ -649,8 +761,18 @@ describe('work verb operations', () => {
             title: 't',
             message: 'm',
             preparation: { pack: 'coding', parameters: { target: 'dev' } },
+            provider: 'kimi',
+            model: 'kimi-for-coding',
+            effort: 'high',
           },
-          async () => {
+          async (_daemon, name) => {
+            if (name === 'work.adapters')
+              return {
+                ok: true,
+                value: [
+                  { id: 'hyperneo', capabilities: ['start'], identity: { configurable: true } },
+                ],
+              };
             forwards++;
             return { ok: true, value: summary('hyperneo', 's1') };
           },
@@ -663,12 +785,89 @@ describe('work verb operations', () => {
     }
   );
 
+  test.each([
+    ['an adapter without it', undefined, false],
+    ['an adapter that lists other modes', ['bypassPermissions'] as const, false],
+    ['a remote daemon', ['acceptEdits'] as const, true],
+  ])('refuses a permission mode on %s before any dispatch', async (_case, modes, remote) => {
+    let starts = 0;
+    let forwards = 0;
+    const adapter: WorkAdapter = {
+      ...hyperneo,
+      permissionModes: modes,
+      start: async () => {
+        starts++;
+        return { ok: true, value: summary('hyperneo', 's1') };
+      },
+    };
+    expect(
+      await call(
+        'work.start',
+        {
+          adapter: adapter.id,
+          place: remote ? { ...place, daemon: 'laptop' } : place,
+          title: 't',
+          message: 'm',
+          permissionMode: 'acceptEdits',
+          provider: 'kimi',
+          model: 'kimi-for-coding',
+          effort: 'high',
+        },
+        async (_daemon, name) => {
+          if (name === 'work.adapters')
+            return {
+              ok: true,
+              value: [
+                { id: 'hyperneo', capabilities: ['start'], identity: { configurable: true } },
+              ],
+            };
+          forwards++;
+          return { ok: true, value: summary('hyperneo', 's1') };
+        },
+        undefined,
+        [adapter]
+      )
+    ).toMatchObject({ ok: false, reason: 'unsupported', notSent: true });
+    expect(starts).toBe(0);
+    expect(forwards).toBe(0);
+  });
+
+  test('passes a permission mode the adapter lists and returns the applied mode', async () => {
+    const received: unknown[] = [];
+    const adapter: WorkAdapter = {
+      ...hyperneo,
+      permissionModes: ['acceptEdits'],
+      start: async (request) => {
+        received.push(request);
+        return { ok: true, value: { ...summary('hyperneo', 's1'), permissionMode: 'acceptEdits' } };
+      },
+    };
+    expect(
+      await call(
+        'work.start',
+        {
+          adapter: adapter.id,
+          place,
+          title: 't',
+          message: 'm',
+          permissionMode: 'acceptEdits',
+          provider: 'kimi',
+          model: 'kimi-for-coding',
+          effort: 'high',
+        },
+        undefined,
+        undefined,
+        [adapter]
+      )
+    ).toMatchObject({ ok: true, value: { permissionMode: 'acceptEdits' } });
+    expect(received).toMatchObject([{ permissionMode: 'acceptEdits' }]);
+  });
+
   test('passes explicit effort only to an opted-in local adapter and retains its receipt', async () => {
     const received: unknown[] = [];
     const capable: WorkAdapter = {
       ...hyperneo,
       id: 'codex-desktop',
-      supportsStartEffort: true,
       start: async (request) => {
         received.push(request);
         return {
@@ -699,40 +898,32 @@ describe('work verb operations', () => {
     expect(received).toEqual([expect.objectContaining({ model: 'sol 6.1', effort: 'medium' })]);
   });
 
-  test.each([false, undefined])(
-    'refuses effort before executing an adapter with support %s',
-    async (supportsStartEffort) => {
-      let starts = 0;
-      const unsupported: WorkAdapter = {
-        ...hyperneo,
-        supportsStartEffort,
-        start: async () => {
-          starts++;
-          return { ok: true, value: summary('hyperneo', 's1') };
-        },
-      };
-      expect(
-        await call(
-          'work.start',
-          {
-            adapter: unsupported.id,
-            place,
-            title: 't',
-            message: 'm',
-            effort: 'medium',
-          },
-          undefined,
-          undefined,
-          [unsupported]
-        )
-      ).toMatchObject({ ok: false, reason: 'unsupported_effort' });
-      expect(starts).toBe(0);
-    }
-  );
+  test('lets a non-Neo caller pass effort to an adapter that never advertised it', async () => {
+    let starts = 0;
+    const plain: WorkAdapter = {
+      ...hyperneo,
+      start: async () => {
+        starts++;
+        return { ok: true, value: summary('hyperneo', 's1') };
+      },
+    };
+    expect(
+      await call(
+        'work.start',
+        { adapter: plain.id, place, title: 't', message: 'm', effort: 'medium' },
+        undefined,
+        undefined,
+        [plain]
+      )
+    ).toMatchObject({ ok: true });
+    expect(starts).toBe(1);
+  });
 
-  test('refuses unverified remote effort without forwarding even when the local adapter supports it', async () => {
+  test('refuses remote effort without forwarding when that daemon advertises no identity facts', async () => {
     let forwarded = 0;
-    const remote: Invoke = async () => {
+    const remote: Invoke = async (_daemon, name) => {
+      if (name === 'work.adapters')
+        return { ok: true, value: [{ id: 'codex-desktop', capabilities: ['start'] }] };
       forwarded++;
       return { ok: true, value: summary('codex-desktop', 't1') };
     };
@@ -748,14 +939,37 @@ describe('work verb operations', () => {
         },
         remote,
         undefined,
-        [{ ...hyperneo, id: 'codex-desktop', supportsStartEffort: true }]
+        [{ ...hyperneo, id: 'codex-desktop' }]
       )
     ).toMatchObject({
       ok: false,
-      reason: 'unsupported_effort',
+      reason: 'unsupported_model',
     });
     expect(forwarded).toBe(0);
   });
+
+  test.each([{ source: 'rpc' } as const, { source: 'internal', role: 'neo' } as const])(
+    'refuses a bare remote start without forwarding when that daemon advertises no identity facts (%o)',
+    async (caller) => {
+      const names: string[] = [];
+      const remote: Invoke = async (_daemon, name) => {
+        names.push(name);
+        return name === 'work.adapters'
+          ? { ok: true, value: [{ id: 'hyperneo', capabilities: ['start'] }] }
+          : { ok: true, value: summary('hyperneo', 'remote') };
+      };
+      expect(
+        await call(
+          'work.start',
+          { adapter: 'hyperneo', place: { ...place, daemon: 'laptop' }, title: 't', message: 'm' },
+          remote,
+          caller,
+          []
+        )
+      ).toMatchObject({ ok: false, reason: 'unsupported_model' });
+      expect(names).toEqual(['work.adapters']);
+    }
+  );
 
   test.each([undefined, 'medium'])(
     'refuses an unverified remote model with effort %s before forwarding',
@@ -765,7 +979,6 @@ describe('work verb operations', () => {
       const capable: WorkAdapter = {
         ...hyperneo,
         id: 'codex-desktop',
-        supportsStartEffort: true,
         start: async () => {
           started++;
           return { ok: true, value: summary('codex-desktop', 'local') };
@@ -782,7 +995,9 @@ describe('work verb operations', () => {
             model: 'gpt-6.1-sol',
             ...(effort ? { effort } : {}),
           },
-          async () => {
+          async (_daemon, name) => {
+            if (name === 'work.adapters')
+              return { ok: true, value: [{ id: 'codex-desktop', capabilities: ['start'] }] };
             forwarded++;
             return { ok: true, value: summary('codex-desktop', 'remote') };
           },
@@ -795,11 +1010,113 @@ describe('work verb operations', () => {
     }
   );
 
+  test.each([
+    [{ configurable: true }, { provider: 'kimi' }, true],
+    [{ fixedProvider: 'anthropic', configurable: false }, {}, true],
+    [undefined, { provider: 'kimi' }, false],
+  ])(
+    'forwards a remote model and effort only when that daemon advertises the adapter identity (%o)',
+    async (identity, provider, forwards) => {
+      const forwarded: { name: string; input: unknown }[] = [];
+      const remote: Invoke = async (_daemon, name, input) => {
+        forwarded.push({ name, input });
+        return name === 'work.adapters'
+          ? {
+              ok: true,
+              value: [
+                { id: 'hyperneo', capabilities: ['start'], ...(identity ? { identity } : {}) },
+              ],
+            }
+          : {
+              ok: true,
+              value: { ...summary('hyperneo', 'remote'), model: 'kimi-for-coding', effort: 'high' },
+            };
+      };
+      const result = await call(
+        'work.start',
+        {
+          adapter: 'hyperneo',
+          place: { ...place, daemon: 'laptop' },
+          title: 't',
+          message: 'm',
+          ...provider,
+          model: 'kimi-for-coding',
+          effort: 'high',
+        },
+        remote,
+        { source: 'rpc' },
+        []
+      );
+      if (forwards) {
+        expect(result).toMatchObject({
+          ok: true,
+          value: { model: 'kimi-for-coding', effort: 'high', ref: { daemon: 'laptop' } },
+        });
+        expect(forwarded[1]).toMatchObject({
+          name: 'work.start',
+          input: { model: 'kimi-for-coding', effort: 'high' },
+        });
+      } else {
+        expect(result).toMatchObject({ ok: false, reason: 'unsupported_model' });
+        expect(forwarded.map(({ name }) => name)).toEqual(['work.adapters']);
+      }
+    }
+  );
+
+  test.each(
+    [
+      { source: 'internal', role: 'neo' } as const,
+      { source: 'rpc' } as const,
+      { source: 'internal', role: 'neo', checkPlan: true } as const,
+    ].flatMap((caller) =>
+      (
+        [
+          [{}, false],
+          [{ model: 'kimi-for-coding', effort: 'high' }, false],
+          [{ provider: 'kimi', model: 'kimi-for-coding', effort: 'high' }, true],
+        ] as [Record<string, string>, boolean][]
+      ).map(([identity, forwards]) => [caller, identity, forwards] as const)
+    )
+  )('requires the full identity on a remote start by %o (%o)', async (from, identity, forwards) => {
+    const { checkPlan, ...caller } = { checkPlan: false, ...from };
+    const names: string[] = [];
+    const remote: Invoke = async (_daemon, name) => {
+      names.push(name);
+      return name === 'work.adapters'
+        ? {
+            ok: true,
+            value: [{ id: 'hyperneo', capabilities: ['start'], identity: { configurable: true } }],
+          }
+        : { ok: true, value: summary('hyperneo', 'remote') };
+    };
+    const result = await call(
+      'work.start',
+      {
+        adapter: 'hyperneo',
+        place: { ...place, daemon: 'laptop' },
+        title: 't',
+        message: 'm',
+        ...identity,
+        ...(checkPlan ? { role: 'check', todoId: 'plan' } : {}),
+      },
+      remote,
+      caller,
+      [],
+      checkPlan ? { preparePlanCheck: async (input) => ({ value: input }) } : undefined
+    );
+    if (forwards) {
+      expect(result).toMatchObject({ ok: true, value: { ref: { daemon: 'laptop' } } });
+      expect(names).toEqual(['work.adapters', 'work.start']);
+    } else {
+      expect(result).toMatchObject({ ok: false, reason: 'identity_required' });
+      expect(names).toEqual(['work.adapters']);
+    }
+  });
+
   test('validates effort input before invoking the driver', async () => {
     let starts = 0;
     const capable: WorkAdapter = {
       ...hyperneo,
-      supportsStartEffort: true,
       start: async () => {
         starts++;
         return { ok: true, value: summary('hyperneo', 's1') };
@@ -828,7 +1145,6 @@ describe('work verb operations', () => {
   test('normalizes numeric effort before invoking the driver', async () => {
     const capable: WorkAdapter = {
       ...hyperneo,
-      supportsStartEffort: true,
       start: async (request) => ({
         ok: true,
         value: { ...summary('hyperneo', 's1'), effort: request.effort },
@@ -1112,29 +1428,51 @@ describe('work verb operations', () => {
 
   test('starts work on the daemon that owns the place', async () => {
     const calls: unknown[] = [];
+    const identity = { model: 'gpt-6.1-sol', effort: 'high' };
     await call(
       'work.start',
-      { adapter: 'codex-desktop', place: { ...place, daemon: 'laptop' }, title: 't', message: 'm' },
+      {
+        adapter: 'codex-desktop',
+        place: { ...place, daemon: 'laptop' },
+        title: 't',
+        message: 'm',
+        ...identity,
+      },
       async (daemonId, name, input) => {
         calls.push({ daemonId, name, input });
-        return { ok: true, value: summary('codex-desktop', 't2') };
+        return name === 'work.adapters'
+          ? { ok: true, value: [codexCatalogEntry] }
+          : { ok: true, value: summary('codex-desktop', 't2') };
       }
     );
-    expect(calls).toEqual([
-      {
-        daemonId: 'laptop',
-        name: 'work.start',
-        input: { adapter: 'codex-desktop', place, title: 't', message: 'm', from: 'chat' },
+    expect(calls.at(-1)).toEqual({
+      daemonId: 'laptop',
+      name: 'work.start',
+      input: {
+        adapter: 'codex-desktop',
+        place,
+        title: 't',
+        message: 'm',
+        ...identity,
+        from: 'chat',
       },
-    ]);
+    });
   });
 
   test('gives a remote start time to create its session and warns it may have started', async () => {
     const timeouts: unknown[] = [];
     const result = await call(
       'work.start',
-      { adapter: 'hyperneo', place: { ...place, daemon: 'laptop' }, title: 't', message: 'm' },
-      async (_daemonId, _name, _input, options) => {
+      {
+        adapter: 'codex-desktop',
+        place: { ...place, daemon: 'laptop' },
+        title: 't',
+        message: 'm',
+        model: 'gpt-6.1-sol',
+        effort: 'high',
+      },
+      async (_daemonId, name, _input, options) => {
+        if (name === 'work.adapters') return { ok: true, value: [codexCatalogEntry] };
         timeouts.push(options);
         throw new Error('Request timeout');
       }

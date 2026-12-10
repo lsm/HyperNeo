@@ -1,5 +1,6 @@
 import { DELEGATION_PACK_BRIEF } from '../../../../src/lib/neo/packs/delegation/pack.ts';
 import { COMPUTER_USE_PACK_BRIEF } from '../../../../src/lib/neo/packs/computer-use/pack.ts';
+import { VOICE_PACK_BRIEF } from '../../../../src/lib/neo/packs/voice/pack.ts';
 import { describe, expect, test } from 'bun:test';
 import {
   loadNeoFilePacks,
@@ -171,6 +172,7 @@ describe('neoSettingsPackBriefs', () => {
         skill: 'coding-pack',
       },
       DELEGATION_PACK_BRIEF,
+      VOICE_PACK_BRIEF,
       COMPUTER_USE_PACK_BRIEF,
     ]);
     adoptNeoFilePacks(
@@ -182,16 +184,19 @@ describe('neoSettingsPackBriefs', () => {
     );
     expect(neoSettingsPackBriefs({ packs: ['inbox-triage'] }).map((brief) => brief.id)).toEqual([
       'delegation',
+      'voice',
       'computer-use',
       'inbox-triage',
     ]);
     expect(neoSettingsPackBriefs().map((brief) => brief.id)).toEqual([
       'coding',
       'delegation',
+      'voice',
       'computer-use',
     ]);
     expect(neoSettingsPackBriefs({ packs: [] }).map((brief) => brief.id)).toEqual([
       'delegation',
+      'voice',
       'computer-use',
     ]);
     adoptNeoFilePacks([]);

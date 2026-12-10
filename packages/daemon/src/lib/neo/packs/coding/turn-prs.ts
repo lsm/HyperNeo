@@ -1,5 +1,5 @@
 import type { ReactiveDatabase } from '../../../../storage/reactive-database.ts';
-import { NeoAskTodoRepository } from '../../../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../../../storage/repositories/neo-matter-repository.ts';
 import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import { codingPrKey } from './pr-key.ts';
 import {
@@ -14,6 +14,7 @@ import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../../storage/db-gateway/db-op.ts';
 import { WorkDeliveryInputRepository } from '../../../../storage/repositories/work-delivery-input-repository.ts';
 import { WorkTurnRepository } from '../../../../storage/repositories/work-turn-repository.ts';
+import { readTurnTodoFacts } from '../../../../storage/repositories/work-turn-todo-worker.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import type { NeoWorkPrReader } from './work-prs.ts';
@@ -33,23 +34,8 @@ import {
 
 type Delivery = ReturnType<WorkDeliveryInputRepository['list']>[number];
 
-const PENDING_RECEIPT = /^desktop-pending:\d+:([a-f0-9]+)$/;
-
-function deliveryKeys({ outcome }: Delivery): string[] {
-  const reply = outcome as {
-    receipt?: { inputId?: string };
-    delivery?: { startedTurnId?: string; steeredIntoTurnId?: string };
-  } | null;
-  const input = reply?.receipt?.inputId;
-  const pending = input && PENDING_RECEIPT.exec(input);
-  return [
-    ...(pending ? [`desktop-pending:${pending[1]}`] : input ? [input] : []),
-    ...(reply?.delivery?.startedTurnId ? [reply.delivery.startedTurnId] : []),
-    ...(reply?.delivery?.steeredIntoTurnId ? [reply.delivery.steeredIntoTurnId] : []),
-  ];
-}
-
-const deliveryRef = ({ outcome }: Delivery) => (outcome as { ref?: WorkRef } | null)?.ref ?? null;
+const deliveryRef = ({ outcome, target }: Delivery) =>
+  (outcome as { ref?: WorkRef } | null)?.ref ?? ('ref' in target ? target.ref : null);
 
 type AttachmentCandidate = {
   id: string;
@@ -99,13 +85,7 @@ export class CodingTurnPrRepository {
   }
 
   private todosOf(ref: WorkRef) {
-    return Object.fromEntries(
-      this.deliveries
-        .list(ref)
-        .flatMap((row) =>
-          row.todoId ? deliveryKeys(row).map((key) => [key, row.todoId as string]) : []
-        )
-    );
+    return readTurnTodoFacts(this.db, ref);
   }
 
   private bindsOf(ref: WorkRef): CodingTurnBind[] {
@@ -174,11 +154,11 @@ export class CodingTurnPrRepository {
     rows: readonly { repo: string; number: number; createdAt: number | null }[],
     mentions: CodingTurnMentions
   ): void {
-    const store = new NeoAskTodoRepository(
+    const store = new NeoMatterRepository(
       this.db,
       () => {
         this.changes?.notifyChange('neo_todos');
-        this.changes?.notifyChange('neo_asks');
+        this.changes?.notifyChange('neo_matters');
       },
       undefined,
       undefined,
@@ -186,7 +166,7 @@ export class CodingTurnPrRepository {
     );
     const active = this.db
       .prepare(`SELECT t.id, s.ref FROM neo_todos t
-      JOIN neo_asks a ON a.id = t.ask_id
+      JOIN neo_matters a ON a.id = t.matter_id
       JOIN neo_todo_sessions s ON s.todo_id = t.id
       WHERE a.status = 'open' AND t.state = 'doing'
         AND json_extract(t.check_json, '$.pack') = 'coding' AND s.ref IS NOT NULL`)
@@ -203,7 +183,7 @@ export class CodingTurnPrRepository {
     });
     const claims = this.db
       .prepare(`WITH active AS (
-      SELECT t.check_json FROM neo_todos t JOIN neo_asks a ON a.id = t.ask_id
+      SELECT t.check_json FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id
       WHERE a.status = 'open' AND t.state IN ('todo', 'doing', 'blocked'))
       SELECT urls.value AS url FROM active, json_each(active.check_json, '$.params.urls') urls
       UNION SELECT json_extract(check_json, '$.params.url') AS url FROM active

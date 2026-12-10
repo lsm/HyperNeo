@@ -22,7 +22,7 @@ export async function presentNeoCardQuotes(
           ? (await store.read('getQuestion', ref.id))?.text
           : ref.kind === 'todo'
             ? (await store.read('getTodo', ref.id))?.title
-            : (await store.read('getAsk', ref.id))?.title;
+            : (await store.read('getMatter', ref.id))?.title;
       return { ...item, replyTo: snapshotNeoCardQuote(ref, text) };
     })
   );

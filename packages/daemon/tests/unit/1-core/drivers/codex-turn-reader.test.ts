@@ -34,7 +34,148 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
+const callUsage = {
+  input_tokens: 30,
+  cached_input_tokens: 10,
+  cache_write_input_tokens: 5,
+  output_tokens: 2,
+};
+const usageRecord = (
+  second: number,
+  response: string,
+  usage = callUsage,
+  totals?: typeof callUsage,
+  model?: string
+) =>
+  JSON.stringify({
+    type: 'token_usage_record',
+    timestamp: at(second),
+    payload: {
+      turn_id: 'turn-1',
+      root_turn_id: 'turn-1',
+      response_id: response,
+      model,
+      usage,
+      turn_token_usage: totals,
+    },
+  });
+const modelContext = (second: number) =>
+  JSON.stringify({
+    type: 'turn_context',
+    timestamp: at(second),
+    payload: { turn_id: 'turn-1', model: 'fixture-model' },
+  });
+
 describe('readCodexTurnFacts', () => {
+  test.each([false, true])(
+    'reconciles distinct responses against cumulative usage (final totals present: %s)',
+    async (withFinalTotals) => {
+      const finalTotals = {
+        input_tokens: 60,
+        cached_input_tokens: 20,
+        cache_write_input_tokens: 10,
+        output_tokens: 4,
+      };
+      write(
+        started(1, 'turn-1'),
+        modelContext(2),
+        usageRecord(3, 'first', callUsage, callUsage),
+        usageRecord(4, 'second'),
+        usageRecord(5, 'second', callUsage, withFinalTotals ? finalTotals : undefined),
+        completed(6, 'turn-1')
+      );
+
+      const [turn] = await readCodexTurnFacts(path);
+      expect(turn.usage).toEqual({
+        models: [
+          {
+            model: 'fixture-model',
+            rounds: 2,
+            input: 30,
+            cacheRead: 20,
+            cacheWrite: 10,
+            output: 4,
+          },
+        ],
+        context: { first: 30, peak: 30 },
+        usageComplete: withFinalTotals,
+      });
+    }
+  );
+
+  test.each(['compaction-model', undefined])(
+    'records compaction usage before turn context when the record supplies model %s',
+    async (model) => {
+      write(
+        started(1, 'turn-1'),
+        usageRecord(2, 'compaction', callUsage, callUsage, model),
+        JSON.stringify({ timestamp: at(3), type: 'compacted', payload: { message: '' } }),
+        modelContext(4),
+        completed(5, 'turn-1', '')
+      );
+
+      const [turn] = await readCodexTurnFacts(path);
+      expect(turn.usage).toEqual(
+        model
+          ? {
+              models: [{ model, rounds: 1, input: 15, cacheRead: 10, cacheWrite: 5, output: 2 }],
+              context: { first: 30, peak: 30 },
+              usageComplete: true,
+            }
+          : undefined
+      );
+    }
+  );
+
+  test.each([
+    ['missing model', usageRecord(2, 'invalid'), modelContext(3)],
+    [
+      'cache exceeds input',
+      modelContext(2),
+      usageRecord(3, 'invalid', { ...callUsage, cached_input_tokens: 31 }),
+    ],
+  ])('keeps known usage incomplete when a response has %s', async (_reason, first, second) => {
+    write(started(1, 'turn-1'), first, second, usageRecord(4, 'valid'), completed(5, 'turn-1'));
+    const [turn] = await readCodexTurnFacts(path);
+    expect(turn.usage).toEqual({
+      models: [
+        { model: 'fixture-model', rounds: 1, input: 15, cacheRead: 10, cacheWrite: 5, output: 2 },
+      ],
+      context: { first: 30, peak: 30 },
+      usageComplete: false,
+    });
+  });
+
+  test('adds the client id Codex writes for a user item that ran, and nothing without one', async () => {
+    const ranAs = (second: number, turn: string, clientId?: string) =>
+      event(second, {
+        type: 'item_completed',
+        thread_id: 'thread',
+        turn_id: turn,
+        item: {
+          type: 'UserMessage',
+          id: `item-${second}`,
+          ...(clientId ? { client_id: clientId } : {}),
+          content: [{ type: 'text', text: 'queued work', text_elements: [] }],
+        },
+      });
+    write(
+      started(1, 't1'),
+      said(2, 'msg_a', 'queued work'),
+      ranAs(3, 't1', 'client-a'),
+      completed(4, 't1'),
+      started(5, 't2'),
+      said(6, 'msg_b', 'typed by the human'),
+      ranAs(7, 't2'),
+      completed(8, 't2')
+    );
+    const turns = await readCodexTurnFacts(path);
+    expect(turns.map(({ id, inputs }) => ({ id, inputs }))).toEqual([
+      { id: 't1', inputs: ['msg_a', 'client-a'] },
+      { id: 't2', inputs: ['msg_b'] },
+    ]);
+  });
+
   test('reads a turn from real log shapes', async () => {
     write(
       JSON.stringify({ timestamp: at(0), type: 'session_meta', payload: { id: 'thread' } }),

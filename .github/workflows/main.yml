@@ -62,7 +62,7 @@ jobs:
     runs-on: macos-latest
     needs: [changes]
     if: always() && needs.changes.result != 'failure' && (github.event_name != 'pull_request' || needs.changes.outputs.desktop == 'true')
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - name: Check Locked Use covers with synthetic displays
@@ -70,6 +70,8 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           bun-version: 1.4.4
+      - name: Check Windows dev sidecar layout with a synthetic build
+        run: bash packages/desktop/tests/dev-sidecar-layout.sh
       - name: Compare native process identity with the macOS SDK and ps
         working-directory: packages/desktop
         run: bun test tests/runtime-process-identity.test.ts
@@ -102,9 +104,10 @@ jobs:
             WorkerDrivers.test_missing_startup_paths_allow_desktop_setup_to_continue \
             WorkerDrivers.test_restart_retires_leftover_driver_before_serving_requests \
             WorkerDrivers.test_restart_leaves_reused_driver_pid_alone \
+            WorkerDrivers.test_restart_leaves_a_driver_pid_reused_by_another_user_alone \
             WorkerDrivers.test_restart_serves_requests_with_an_exited_driver_awaiting_reap
-      - name: Test daemon child lifetime
-        run: "cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml -- peer_tests:: leases::"
+      - name: Test desktop host contracts
+        run: "cargo test --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml -- peer_tests:: leases:: desk:: target::tests:: aim:: delivery::tests:: tabs::"
       - name: Test desktop startup settings
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/packages/desktop/tests/driver-host/target
@@ -113,6 +116,7 @@ jobs:
           touch "packages/desktop/src-tauri/binaries/hyperneo-$(rustc --print host-tuple)"
           cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib startup_config_tests::attach_uses_configured_data_directory -- --exact
           cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib locked_use::
+          cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib desktop_join::
           cargo test --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib locked_use_install::tests::tray_does_not_show_a_second_icon_without_the_locked_use_menu -- --exact
       - name: Build isolated embedded-host fixture
         run: cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml --bin desktop-driver-fixture -- --cfg test
@@ -162,9 +166,6 @@ jobs:
           PREVIOUS_DEV: ${{ github.event.before }}
         run: git fetch --no-tags --depth=1 origin "$PREVIOUS_DEV"
 
-      - name: Test main-thread DB ratchet CLI
-        run: bun run test:db-main-thread
-
       - name: Test getDatabase ratchet CLI
         run: bun run test:get-database
 
@@ -181,6 +182,9 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Test main-thread DB ratchet CLI
+        run: bun run test:db-main-thread
 
       - name: Test pipeline ratchet CLI
         run: bun run test:pipeline-ratchet
@@ -538,6 +542,29 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Verify Copilot Desktop startup through daemon RPC
+        if: matrix.shard == 'daemon-a'
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          status=0
+          for mode in defaults manual permission-fallback mode-fallback permission-rejected mode-rejected managed-defaults; do
+            evidence="$RUNNER_TEMP/copilot-startup-$mode"
+            bash .claude/skills/verify/proof-run.sh "$evidence" .claude/skills/verify/copilot-desktop.ts 9386 "control-$mode" || status=1
+            cat "$evidence/proof.log" "$evidence/run-status.json" || status=1
+          done
+          exit "$status"
+
+      - name: Verify Neo's computer-use guidance through MCP
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/neo-resident-tools"
+          status=0
+          TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/neo-resident-tools.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
       - name: Run daemon + shared unit tests (${{ matrix.shard }})
         timeout-minutes: 45
         run: >-
@@ -566,6 +593,30 @@ jobs:
           name: daemon-unit-log-${{ matrix.shard }}
           path: test-results/daemon/output-${{ matrix.shard }}.log
           retention-days: 7
+
+      - name: Verify Claude Desktop wake recovery through daemon RPC
+        if: matrix.shard == 'shared'
+        run: |
+          TMPDIR=/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh \
+            "$RUNNER_TEMP/desktop-wake-recovery" .claude/skills/verify/claude-desktop-wake-recovery.ts
+        timeout-minutes: 4
+
+      - name: Upload Claude Desktop wake recovery evidence
+        if: always() && matrix.shard == 'shared'
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-wake-recovery
+          path: ${{ runner.temp }}/desktop-wake-recovery
+
+      - name: Verify background Remote Control for new Neo session links
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/desktop-link-warmup"
+          status=0
+          TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/claude-desktop-link-warmup.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
 
   # ============================================
   # WEB TESTS

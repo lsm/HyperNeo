@@ -44,7 +44,7 @@ describe('Data-only atomic runner state commands', () => {
     gateway.onChanges = (events) => {
       changes.push(...events.map((event) => event.table));
     };
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -84,7 +84,7 @@ describe('Data-only atomic runner state commands', () => {
     return gateway.run(op, { method, args });
   };
   const snapshot = () => ({
-    asks: store.listOpenAsks(),
+    asks: store.listOpenMatters(),
     todos: store.listTodos('ask'),
     cards: store.listQuestions('ask'),
     target: sessions.get('first'),
@@ -214,7 +214,7 @@ describe('Data-only atomic runner state commands', () => {
   });
 
   test('claim keeps the original ask and preserves the report across repositories', async () => {
-    db.prepare("UPDATE neo_asks SET repo='github.com/synthetic/base' WHERE id='ask'").run();
+    db.prepare("UPDATE neo_matters SET repo='github.com/synthetic/base' WHERE id='ask'").run();
     const report = 'Full report before claim';
     store.updateTodo(
       store.getTodo('first')!,
@@ -235,11 +235,11 @@ describe('Data-only atomic runner state commands', () => {
       ask: { id: 'ask', parentId: null },
       changed: true,
     });
-    expect(db.prepare('SELECT repo FROM neo_asks WHERE id = ?').get('ask')).toEqual({
+    expect(db.prepare('SELECT repo FROM neo_matters WHERE id = ?').get('ask')).toEqual({
       repo: 'github.com/synthetic/base',
     });
     expect(result.ok && result.todo.askId).toBe('ask');
-    expect(store.listChildAsks('ask')).toEqual([]);
+    expect(store.listChildMatters('ask')).toEqual([]);
     expect(sessions.readRef('first')).toBeNull();
   });
 
@@ -249,7 +249,7 @@ describe('Data-only atomic runner state commands', () => {
       startCard();
       const before = snapshot();
       db.exec(
-        "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
+        "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END"
       );
       await expect(
         run(
@@ -265,7 +265,7 @@ describe('Data-only atomic runner state commands', () => {
   );
 
   test('a settled ask is a successful unchanged claim receipt', async () => {
-    store.settleAsk(store.getAsk('ask')!, 'done', 'Settled', 3);
+    store.settleMatter(store.getMatter('ask')!, 'done', 'Settled', 3);
     const before = snapshot();
     expect(await run<Claim>('claim', ['first', 10])).toMatchObject({
       ok: true,

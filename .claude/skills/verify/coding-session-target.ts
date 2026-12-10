@@ -39,7 +39,7 @@ try {
     });
     ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method, data, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
-  const session = async (title: string): Promise<WorkRef> => ({ adapter: 'hyperneo', id: ((await rpc('session.create', { title, workspacePath: join(run, 'workspace'), config: { queryMode: 'manual' } })) as { sessionId: string }).sessionId });
+  const session = async (title: string): Promise<WorkRef> => ({ adapter: 'hyperneo', id: ((await rpc('session.create', { title, workspacePath: join(run, 'workspace'), config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } })) as { sessionId: string }).sessionId });
   const status = async (ref: WorkRef) => ({ kind: 'completed' as const, value: await rpc('operation.invoke', { name: 'work.status', input: { ref } }) });
   const [front, back] = [await session('frontend'), await session('backend')];
   const neo = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
@@ -48,7 +48,7 @@ try {
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
   for (const id of ['feature', 'earlier'])
-    store.openAsk({ id, projectId: null, sessionId: 'neo', originMessageId: null, title: id, request: 'Synthetic', createdAt: 1 });
+    store.openMatter({ id, projectId: null, sessionId: 'neo', originMessageId: null, title: id, request: 'Synthetic', createdAt: 1 });
   const todo = (askId: string) => store.addTodo(crypto.randomUUID(), askId, { title: 'Slice', instruction: 'Synthetic', named: null, check: null, doneWhen: 'Done' }, 2, repo);
   const worked = (askId: string, ref: WorkRef, name?: string) => {
     const item = todo(askId);
@@ -57,7 +57,7 @@ try {
     return item;
   };
   const decide = async (label: string, item: ReturnType<typeof todo>, target: Parameters<NonNullable<typeof pack.workerTarget>>[1]) => {
-    const decision = await pack.workerTarget!(item, target, status, async () => ({ kind: 'completed' as const, value: { ok: true } }));
+    const decision = await pack.workerTarget!(item, target, status);
     evidence.push({ surface: 'coding pack workerTarget', label, target, decision });
     return decision;
   };

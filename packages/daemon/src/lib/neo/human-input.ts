@@ -1,7 +1,13 @@
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
-import type { NeoService } from './service.ts';
+import type { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
+import type { NeoRepository } from '../../storage/repositories/neo-repository.ts';
+import type { SDKMessageRepository } from '../../storage/repositories/sdk-message-repository.ts';
 
-type Reads = Pick<NeoService, 'repo' | 'asks' | 'db'>;
+type Reads = {
+  repo: Pick<NeoRepository, 'conversationId' | 'defaultBinding'>;
+  asks: Pick<NeoConversationAskRepository, 'find'>;
+  db: { getSDKMessageRepo(): Pick<SDKMessageRepository, 'getMessageByStatusAndUuid'> };
+};
 
 export function receivedNeoHumanInput(
   reads: Reads,

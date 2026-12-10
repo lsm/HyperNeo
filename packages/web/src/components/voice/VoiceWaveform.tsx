@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useVisibleTick } from '../../hooks/useVisibleTick.ts';
-import { t } from '../../lib/i18n/index.ts';
 
 const BAR_PITCH_WIDE = 5;
 const BAR_PITCH_NARROW = 4;
@@ -10,27 +9,20 @@ const SAMPLE_MS = 1000 / 60;
 
 interface VoiceWaveformProps {
   getLevel: () => number;
-  isRecording: boolean;
-  isTranscribing: boolean;
   onCancel: () => void;
   startedAt?: number | null;
   appearance?: 'neo';
-  canCancel?: boolean;
+}
+
+function samplesDue(elapsed: number): number {
+  return Math.floor((elapsed + 0.001) / SAMPLE_MS);
 }
 
 function formatElapsed(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds) % 60).padStart(2, '0')}`;
 }
 
-export function VoiceWaveform({
-  getLevel,
-  isRecording,
-  isTranscribing,
-  onCancel,
-  startedAt,
-  appearance,
-  canCancel,
-}: VoiceWaveformProps) {
+export function VoiceWaveform({ getLevel, onCancel, startedAt, appearance }: VoiceWaveformProps) {
   const neo = appearance === 'neo';
   const [isNarrow] = useState(
     () =>
@@ -41,7 +33,7 @@ export function VoiceWaveform({
   useLayoutEffect(() => {
     const row = rowRef.current;
     if (!row) return;
-    const pitch = isNarrow ? BAR_PITCH_NARROW : BAR_PITCH_WIDE;
+    const pitch = isNarrow && !neo ? BAR_PITCH_NARROW : BAR_PITCH_WIDE;
     const update = () => {
       const next = Math.max(1, Math.floor(row.clientWidth / pitch));
       if (histRef.current.length > next) histRef.current = histRef.current.slice(-next);
@@ -51,9 +43,10 @@ export function VoiceWaveform({
     const ro = new ResizeObserver(update);
     ro.observe(row);
     return () => ro.disconnect();
-  }, [isNarrow]);
+  }, [isNarrow, neo]);
   const barsRef = useRef<(HTMLDivElement | null)[]>([]);
   const histRef = useRef<number[]>([]);
+  const lastSample = useRef<number>();
   const valsRef = useRef<Float32Array>(new Float32Array(0));
   if (valsRef.current.length !== barCount) valsRef.current = new Float32Array(barCount);
   const [elapsed, setElapsed] = useState(0);
@@ -66,19 +59,17 @@ export function VoiceWaveform({
   }, [barCount]);
 
   useEffect(() => {
-    if (!isRecording || isTranscribing) return;
     startTimestampRef.current = startedAt ?? Date.now();
     setElapsed(Math.min(MAX_SECONDS, Math.floor((Date.now() - startTimestampRef.current) / 1000)));
-  }, [isRecording, isTranscribing, startedAt]);
+  }, [startedAt]);
 
-  useVisibleTick(1000, isRecording && !isTranscribing, () =>
+  useVisibleTick(1000, true, () =>
     setElapsed(Math.min(MAX_SECONDS, Math.floor((Date.now() - startTimestampRef.current) / 1000)))
   );
 
   useEffect(() => {
     let raf = 0;
     let active = true;
-    let lastSample: number | undefined;
     let lastFrame: number | undefined;
     const reduced =
       typeof window !== 'undefined' &&
@@ -88,7 +79,6 @@ export function VoiceWaveform({
       for (const bar of barsRef.current) {
         if (!bar) continue;
         bar.style.transform = 'scaleY(0.25)';
-        bar.style.opacity = isTranscribing ? '0.45' : '1';
       }
       return () => {
         active = false;
@@ -107,7 +97,6 @@ export function VoiceWaveform({
         vals[i] = cur + (target - cur) * blend;
         const v = Math.min(1, Math.max(FLOOR, vals[i]));
         bar.style.transform = `scaleY(${v})`;
-        bar.style.opacity = isTranscribing ? '0.45' : '1';
       }
     };
 
@@ -115,15 +104,15 @@ export function VoiceWaveform({
       if (!active) return;
       const delta = lastFrame === undefined ? SAMPLE_MS : now - lastFrame;
       lastFrame = now;
-      if (!isRecording || isTranscribing) {
-        paint(delta);
-        return;
-      }
-      if (lastSample === undefined || now - lastSample >= SAMPLE_MS - 0.5) {
-        lastSample = now;
+      lastSample.current ??= now - SAMPLE_MS;
+      const samples = samplesDue(now - lastSample.current);
+      if (samples > 0) {
+        lastSample.current += samples * SAMPLE_MS;
+        const hist = histRef.current;
+        const count = Math.min(samples, barCount);
         const level = getLevel();
-        histRef.current.push(level);
-        if (histRef.current.length > barCount) histRef.current.shift();
+        hist.splice(0, Math.max(0, hist.length + count - barCount));
+        for (let i = 0; i < count; i++) hist.push(level);
       }
       paint(delta);
       raf = requestAnimationFrame(loop);
@@ -133,7 +122,7 @@ export function VoiceWaveform({
       active = false;
       cancelAnimationFrame(raf);
     };
-  }, [getLevel, isRecording, isTranscribing, barCount]);
+  }, [getLevel, barCount]);
 
   return (
     <div
@@ -143,7 +132,6 @@ export function VoiceWaveform({
       <button
         type="button"
         onClick={onCancel}
-        disabled={!(canCancel ?? !isTranscribing)}
         title="Discard recording"
         aria-label="Cancel recording"
         class={`grid flex-none place-items-center text-fg-muted transition hover:text-fg-soft disabled:cursor-not-allowed disabled:opacity-40 ${
@@ -162,43 +150,25 @@ export function VoiceWaveform({
       </button>
       <div
         ref={rowRef}
-        class={`flex h-8 min-w-0 flex-1 items-center overflow-hidden ${isNarrow ? 'gap-px' : 'gap-0.5'}`}
-        data-testid={isTranscribing && neo ? 'voice-transcribing' : 'voice-bars'}
-        role={isTranscribing && neo ? 'status' : undefined}
+        class={`flex h-8 min-w-0 flex-1 items-center overflow-hidden ${neo ? 'justify-end gap-0.5' : isNarrow ? 'gap-px' : 'gap-0.5'}`}
+        data-testid="voice-bars"
       >
-        {isTranscribing && neo ? (
-          <span class="w-full text-center text-sm text-fg-muted">{t('composer.transcribing')}</span>
-        ) : (
-          Array.from({ length: barCount }, (_, i) => (
-            <div
-              key={i}
-              class="h-8 min-w-0 flex-1 origin-center rounded-full bg-recording-waveform"
-              ref={(el) => {
-                barsRef.current[i] = el;
-              }}
-            />
-          ))
-        )}
+        {Array.from({ length: barCount }, (_, i) => (
+          <div
+            key={i}
+            class={`origin-center rounded-full bg-recording-waveform ${neo ? 'h-6 w-0.75 flex-none' : 'h-8 min-w-0 flex-1'}`}
+            ref={(el) => {
+              barsRef.current[i] = el;
+            }}
+          />
+        ))}
       </div>
-      {isTranscribing ? (
-        !neo && (
-          <span
-            class="inline-flex flex-none items-center gap-1.5 text-xs text-danger"
-            data-testid="voice-transcribing"
-            aria-label={t('composer.transcribing')}
-          >
-            <span class="h-2.5 w-2.5 animate-spin rounded-full border-2 border-danger/40 border-t-danger" />
-            {!isNarrow && t('composer.transcribing')}
-          </span>
-        )
-      ) : (
-        <span
-          class={`flex-none tabular-nums text-fg ${isNarrow ? 'text-2xs' : 'text-xs'}`}
-          data-testid="voice-timer"
-        >
-          {formatElapsed(neo ? elapsed : MAX_SECONDS - elapsed)}
-        </span>
-      )}
+      <span
+        class={`flex-none tabular-nums ${neo ? 'text-xs text-fg-muted' : `text-fg ${isNarrow ? 'text-2xs' : 'text-xs'}`}`}
+        data-testid="voice-timer"
+      >
+        {formatElapsed(neo ? elapsed : MAX_SECONDS - elapsed)}
+      </span>
     </div>
   );
 }

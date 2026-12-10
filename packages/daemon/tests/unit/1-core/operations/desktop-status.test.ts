@@ -29,12 +29,12 @@ beforeEach(async () => {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   alive = true;
   db = new Database(':memory:');
-  db.exec(`CREATE TABLE neo_asks(id TEXT, status TEXT, desktop_apps TEXT);
-    CREATE TABLE neo_todos(id TEXT, ask_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
+  db.exec(`CREATE TABLE neo_matters(id TEXT, status TEXT, desktop_apps TEXT, session_id TEXT);
+    CREATE TABLE neo_todos(id TEXT, matter_id TEXT, title TEXT, state TEXT, approved_at INTEGER, named TEXT, desktop_apps TEXT DEFAULT '[{"bundleId":"org.example.app","name":"app"}]');
     CREATE TABLE neo_todo_sessions(todo_id TEXT, ref TEXT);
-    INSERT INTO neo_asks VALUES('ask', 'open', '[{"bundleId":"org.example.app","name":"app"}]');`);
+    INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask', 'open', '[{"bundleId":"org.example.app","name":"app","seen":"all"}]');`);
   db.prepare(
-    'INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES(?,?,?,?,?,?)'
+    'INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES(?,?,?,?,?,?)'
   ).run('todo', 'ask', 'Book the dentist', 'doing', 1, JSON.stringify({ desktopControl: true }));
   db.prepare('INSERT INTO neo_todo_sessions VALUES(?,?)').run(
     'todo',
@@ -113,7 +113,7 @@ test('without a worker it reads every worker on a running todo', async () => {
   await openApp();
   await recordDriver();
   db.prepare(
-    'INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES(?,?,?,?,?,?)'
+    'INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES(?,?,?,?,?,?)'
   ).run('other', 'ask', 'Plain', 'doing', 1, '{"desktopControl":false}');
   db.prepare('INSERT INTO neo_todo_sessions VALUES(?,?)').run(
     'other',
@@ -142,7 +142,7 @@ test('a todo still starting without a worker does not break the list', async () 
   await openApp();
   await recordDriver();
   db.prepare(
-    'INSERT INTO neo_todos(id, ask_id, title, state, approved_at, named) VALUES(?,?,?,?,?,?)'
+    'INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES(?,?,?,?,?,?)'
   ).run('starting', 'ask', 'Starting', 'doing', 1, JSON.stringify({ desktopControl: true }));
   db.prepare('INSERT INTO neo_todo_sessions VALUES(?,?)').run('starting', null);
   expect(await status({})).toMatchObject(one('running'));

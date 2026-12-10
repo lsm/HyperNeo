@@ -2,10 +2,9 @@
 
 When Neo calls `work.start`, the daemon first looks for a recorded worker of the same
 adapter, idle (`done`) in the same folder, that holds no open todo and was never marked
-unusable. If one exists, it receives the message and the receipt says `reused: true` with
-its ref. A todo first prefers its ask's most recently used eligible worker;
-different-ask reuse prefers the worker whose latest ask settled longest ago.
-Unknown settlement history remains a fallback. Otherwise a new session starts.
+unusable, and that already worked on the same ask. If one exists, it is compacted when its
+adapter confirms compaction, receives the message, and the receipt says `reused: true` with its
+ref. Otherwise a new session starts; a worker of another ask is never reused.
 A human start always creates a new session. Use ask-worker-affinity.md for the
 recorded-history and pack-exclusion proof.
 
@@ -24,7 +23,9 @@ folder and a synthetic open ask naming a repository. It calls `work.start` on th
 Neo again. Then it binds both workers to open todos and calls it as Neo once more.
 Last, it leases that new worker too, opens a session in the folder the way a human
 does, binds it to a finished review todo, and calls `work.start` as Neo for a build
-todo. No model turn or provider key is needed.
+todo. Every start names provider, model and effort; the helper registers the
+local mock Anthropic API as the provider so those starts pass the identity gate.
+No real provider key is needed.
 
 End state, from `evidence/work-start-reuse.json`:
 - `first.record` records the starter, ask, todo, machine, folder and harness for the new worker.
@@ -38,8 +39,9 @@ End state, from `evidence/work-start-reuse.json`:
   database gateway, with no started-session SQL on the daemon's main connection.
 
 `evidence/session-reuse-dispatch.json` additionally records a fresh session under
-`per_todo` and a doing todo returning to the queue when its ask's workers are busy
-under `per_ask`.
+`per_todo` and a fresh worker under `per_ask` when the ask's workers hold other todos.
+It also makes one worker's compaction return unconfirmed and checks that the next
+todo starts fresh and records `not_confirmed` in its `worker_reuse` fact.
 When an assigned role is busy, a new round does not start a different worker;
 if the todo cannot be queued, the refusal says no message was sent.
 The helper also forwards a start through the destination's real RPC door while

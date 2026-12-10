@@ -1,13 +1,15 @@
 import { NEO_NON_CODING_FILES } from '@hyperneo/prompts';
+import { DESKTOP_WORKER_TEMPLATE_KEY } from '../desktop/worker-profile.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { homedir } from 'node:os';
 import { existsSync, mkdirSync } from 'node:fs';
 import { isAbsolute, normalize } from 'node:path';
-import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
+import { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 import { NeoConversationAskRepository } from '../../storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../storage/repositories/neo-repository.ts';
 import { extractTextBlockContents } from '../../storage/repositories/sdk-message-projections.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
+import { workerStartedIn } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { ensureStartFolder } from '../drivers/start-folder.ts';
 import { reject, type WorkVerbDeps } from '../drivers/work-operations.ts';
 import { neoUserFolder } from './folder.ts';
@@ -67,14 +69,16 @@ export function neoStartPlace(deps: {
 }): NonNullable<WorkVerbDeps['startPlace']> {
   return (input, caller) => {
     if (caller.role !== 'neo' && input.place) return { value: { ...input, place: input.place } };
-    const store = new NeoAskTodoRepository(deps.db);
+    const store = new NeoMatterRepository(deps.db);
     const todo = input.todoId ? store.getTodo(input.todoId) : null;
-    const candidate = todo ? store.getAsk(todo.askId) : null;
+    const candidate = todo ? store.getMatter(todo.askId) : null;
     const ask =
       candidate?.sessionId === caller.sessionId && candidate?.status === 'open' ? candidate : null;
     const repo = new NeoRepository(deps.db);
     const here = input.place && !input.place.daemon && input.place.machine === deps.machine;
-    const decision = deps.policy(todo, ask, here ? input.place?.folder : undefined);
+    const decision = caller.planCheckAttempt
+      ? 'shared-home'
+      : deps.policy(todo, ask, here ? input.place?.folder : undefined);
     if (typeof decision === 'object') return { reason: reject('invalid_place', decision.refused) };
     const explicit = decision === 'explicit';
     if (explicit && input.place) return { value: { ...input, place: input.place } };
@@ -101,6 +105,7 @@ export function neoStartPlace(deps: {
     if (
       input.place &&
       (!local || folder !== home) &&
+      !(local && folder && workerStartedIn(deps.db, deps.machine, folder)) &&
       (!caller.sessionId || !userNamedPath(deps.db, repo, caller.sessionId, folder ?? place.name))
     )
       return {
@@ -141,7 +146,10 @@ export function neoStartPlace(deps: {
     return {
       value: {
         ...input,
-        message: `${input.message}\n\n${NEO_NON_CODING_FILES}`,
+        message:
+          caller.source === 'internal' && caller.workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY
+            ? input.message
+            : `${input.message}\n\n${NEO_NON_CODING_FILES}`,
         place,
         prepareFolder,
         inPlace: local && folder === home,

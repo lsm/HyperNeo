@@ -42,6 +42,7 @@ import type { MessageHub, Session } from '@hyperneo/shared';
 import type { QueryRunnerContext } from '../../../../src/lib/agent/query-runner';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
 import type { AskUserQuestionHandler } from '../../../../src/lib/agent/ask-user-question-handler';
+import { ClaudeSettingsPolicyError } from '../../../../src/lib/drivers/claude-native-writes';
 import { MessageQueue } from '../../../../src/lib/agent/message-queue';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
@@ -52,7 +53,7 @@ import type { QueryLike } from '../../../../src/lib/agent/query-like';
 import { QueryAttemptRegistry } from '../../../../src/lib/agent/query-attempt-token';
 import type { QueryOptionsBuilder } from '../../../../src/lib/agent/query-options-builder';
 import type { SDKMessageHandler } from '../../../../src/lib/agent/sdk-message-handler';
-import type { ErrorManager } from '../../../../src/lib/error-manager';
+import { ErrorCategory, type ErrorManager } from '../../../../src/lib/error-manager';
 import type { Logger } from '../../../../src/lib/logger';
 import type { Database } from '../../../../src/storage/database';
 
@@ -282,6 +283,28 @@ describe('QueryRunner startup gate', () => {
     resetSdkStartupGateForTests();
   });
 
+  it('reports a terminal error with recovery guidance when the sandbox policy is tracked', async () => {
+    const { runner, ctx } = createRunner('tracked-settings');
+    const refused = new ClaudeSettingsPolicyError('tracked');
+    ctx.optionsBuilder.build = async () => {
+      throw refused;
+    };
+
+    await runner.start();
+    await ctx.queryPromise;
+
+    expect(spawned).toHaveLength(0);
+    expect(handleErrorSpy).toHaveBeenCalledWith(
+      'tracked-settings',
+      expect.objectContaining({ name: 'MessageDeliveryTerminalTurnError' }),
+      ErrorCategory.VALIDATION,
+      expect.stringContaining('untracked'),
+      expect.any(Object),
+      { kind: 'worker_settings_policy_refused' },
+      expect.any(Function)
+    );
+  });
+
   async function startObservedRunner(id: string) {
     const created = createRunner(id);
     void created.runner.start();
@@ -412,7 +435,7 @@ describe('QueryRunner startup gate', () => {
   it('applies MCP choices to the owning query and refreshes observed status without interruption', async () => {
     const { runner, controlled, ctx } = await startObservedRunner('activate-tools');
     const servers = { selected: { command: 'synthetic-not-executed' } };
-    ctx.optionsBuilder.getEffectiveMcpServers = () => servers;
+    ctx.optionsBuilder.getEffectiveMcpServers = async () => servers;
     controlled.queryObject.setMcpServers = mock(async () => ({
       added: ['selected'],
       removed: [],

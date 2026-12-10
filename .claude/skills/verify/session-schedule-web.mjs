@@ -49,8 +49,7 @@ try {
     assert((await row.innerText()).includes('Skipped · Session busy'));
     assert.equal(await row.locator('time').count(),2);
     assert((await strip.innerText()).includes('0 9 * * * · UTC'));
-    await row.getByRole('button',{ name:surface.title, exact:true }).click();
-    await row.getByText('Guide publicly available').waitFor();
+    assert((await row.innerText()).includes(surface.title));
     await row.getByRole('button',{ name:'Pause', exact:true }).click();
     await row.getByRole('button',{ name:'Resume', exact:true }).waitFor();
     assert.equal(list(surface.sessionId).find(item => item.id === surface.scheduleId).status,'paused');
@@ -62,12 +61,11 @@ try {
     await row.getByRole('button',{ name:'Pause', exact:true }).waitFor();
     await page.waitForFunction(id => !document.querySelector(`[data-session-schedules="${id}"] > div > button`)?.disabled, surface.sessionId);
     if (mode !== 'reproduce' && width === 1280 && surface.name === 'neo') {
-      const goalId = list(surface.sessionId).find(item => item.id === surface.scheduleId).sourceId;
-      assert(rpc('goal.session.update', { ownerSessionId:surface.sessionId, goalId, title:'Guide renamed externally' }).accepted);
-      await row.getByRole('button',{ name:'Guide renamed externally', exact:true }).waitFor({ timeout:45000 });
-      assert(rpc('goal.session.update', { ownerSessionId:surface.sessionId, goalId, title:surface.title }).accepted);
+      assert(rpc('schedule.session.pause', { scheduleId:surface.scheduleId }).ok);
+      await row.getByRole('button',{ name:'Resume', exact:true }).waitFor({ timeout:45000 });
+      assert(rpc('schedule.session.resume', { scheduleId:surface.scheduleId }).ok);
       await strip.getByRole('button',{ name:'Refresh schedules', exact:true }).click();
-      await row.getByRole('button',{ name:surface.title, exact:true }).waitFor();
+      await row.getByRole('button',{ name:'Pause', exact:true }).waitFor();
     }
     const box = await strip.boundingBox();
     assert(box && box.x >= 0 && box.x + box.width <= width + 1,JSON.stringify(box));
@@ -95,5 +93,5 @@ try {
     assert(entry.text.includes(entry.surface === 'neo' ? 'Nudge due' : 'Nudge in 2'),entry.text);
     assert(!entry.text.includes('Nudge in -'),entry.text);
   }
-  console.log(`PASS: session and Neo strips at desktop/mobile widths; facts, goal definition, target isolation and RPC-backed controls. ${run}/evidence/schedule-web.json`);
+  console.log(`PASS: session and Neo strips at desktop/mobile widths; facts, labels, target isolation, visible refresh and RPC-backed controls. ${run}/evidence/schedule-web.json`);
 } finally { await browser.close(); }

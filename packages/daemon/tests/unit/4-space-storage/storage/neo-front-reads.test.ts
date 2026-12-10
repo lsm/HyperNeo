@@ -23,18 +23,18 @@ beforeEach(async () => {
       (id,title,summary,context,revision,created_at,updated_at) VALUES (?,?,'Visible status','Private context',1,0,10)`)
       .run(id, text);
     sql
-      .prepare(`INSERT INTO neo_asks
+      .prepare(`INSERT INTO neo_matters
       (id,session_id,title,request,status,outcome,created_at,updated_at)
       VALUES (?,'synthetic',?,'Private instructions',?,'Visible outcome',0,10)`)
       .run(id, text, n === 0 ? 'done' : 'open');
     sql
       .prepare(`INSERT INTO neo_todos
-      (id,ask_id,position,title,done_when,state,blocked_reason,instruction,created_at,updated_at)
+      (id,matter_id,position,title,done_when,state,blocked_reason,instruction,created_at,updated_at)
       VALUES (?,?,0,?,'Done condition',?,'Visible blocker','Private instructions',0,10)`)
       .run(id, id, text, n === 0 ? 'done' : 'todo');
     sql
       .prepare(`INSERT INTO neo_questions
-      (id,ask_id,text,kind,state,options,created_at) VALUES (?,?,?,'choice',?,'["One","Two"]',10)`)
+      (id,matter_id,text,kind,state,options,created_at) VALUES (?,?,?,'choice',?,'["One","Two"]',10)`)
       .run(id, id, text, n === 0 ? 'answered' : 'open');
   }
 });
@@ -182,7 +182,7 @@ test('reader-visible edits between search pages stay fresh without skips or repe
     if (!first || !('items' in first) || !first.nextCursor) throw new Error('Expected page');
     const table = {
       projects: 'neo_concerns',
-      asks: 'neo_asks',
+      asks: 'neo_matters',
       cards: 'neo_questions',
       todos: 'neo_todos',
     }[kind];
@@ -297,11 +297,11 @@ test('front FTS backfills existing records and follows title edits and deletes',
   sql.prepare("UPDATE neo_concerns SET title='Renamed project' WHERE id='item-00'").run();
   expect(await read('projects', { text: 'Unique archived' })).toHaveProperty('total', 0);
   expect(await collect('projects', { text: 'Renamed' })).toMatchObject([{ id: 'item-00' }]);
-  sql.prepare("UPDATE neo_asks SET title='Renamed ask' WHERE id='item-00'").run();
+  sql.prepare("UPDATE neo_matters SET title='Renamed ask' WHERE id='item-00'").run();
   expect(await collect('asks', { text: 'Renamed' })).toMatchObject([{ id: 'item-00' }]);
   sql.prepare("DELETE FROM neo_concerns WHERE id='item-00'").run();
   expect(await read('projects', { text: 'Renamed' })).toHaveProperty('total', 0);
-  sql.prepare("DELETE FROM neo_asks WHERE id='item-00'").run();
+  sql.prepare("DELETE FROM neo_matters WHERE id='item-00'").run();
   expect(await read('asks', { text: 'Renamed' })).toHaveProperty('total', 0);
 });
 
@@ -309,7 +309,7 @@ test('pages newest creation time first across a boundary regardless of UUID orde
   for (const kind of kinds) {
     const table = {
       projects: 'neo_concerns',
-      asks: 'neo_asks',
+      asks: 'neo_matters',
       cards: 'neo_questions',
       todos: 'neo_todos',
     }[kind];
@@ -430,11 +430,11 @@ test('forward-only discovery restarts to include a project renamed behind the cu
 
 test('forward-only open lists restart to include an ask reopened behind the cursor', async () => {
   const sql = db.getDatabase();
-  sql.prepare("UPDATE neo_asks SET status='done' WHERE id='item-23'").run();
+  sql.prepare("UPDATE neo_matters SET status='done' WHERE id='item-23'").run();
   const first = await read('asks');
   if (!first || !('items' in first) || !first.nextCursor) throw new Error('Expected window');
   expect(first.items.some((item) => item.id === 'item-23')).toBe(false);
-  sql.prepare("UPDATE neo_asks SET status='open' WHERE id='item-23'").run();
+  sql.prepare("UPDATE neo_matters SET status='open' WHERE id='item-23'").run();
   expect(
     (await collect('asks', { cursor: first.nextCursor })).some((item) => item.id === 'item-23')
   ).toBe(false);

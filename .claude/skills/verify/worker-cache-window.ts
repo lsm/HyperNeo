@@ -33,7 +33,7 @@ try {
   const workers: Record<string, { adapter: string; id: string }> = {};
   const folder = join(run, 'project');
   for (const name of ['cold', 'warm']) {
-    store.openAsk({ id: `ask-${name}`, projectId: null, sessionId: caller.sessionId, originMessageId: null, title: name, request: 'Synthetic', createdAt: 1 });
+    store.openMatter({ id: `ask-${name}`, projectId: null, sessionId: caller.sessionId, originMessageId: null, title: name, request: 'Synthetic', createdAt: 1 });
     store.addTodo(name, `ask-${name}`, { title: name, doneWhen: 'Observed', check: null, instruction: 'Synthetic', named: null }, 1);
     const outcome = await invokeOperation(registry, 'work.start', { adapter: 'hyperneo', place: { machine: hostname(), folder, name }, title: name, message: 'Synthetic', todoId: name }, caller);
     assert.equal(outcome.kind, 'completed', JSON.stringify(outcome));

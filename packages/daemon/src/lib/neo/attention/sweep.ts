@@ -2,13 +2,18 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import { planWorkQueue } from '../../work-queue/capacity.ts';
+import { neoStepParked, neoStepPlace } from '../human-queue.ts';
 import type { NeoPack } from '../pack-contract.ts';
+import { neoAskPlanGap } from '../todo-follow-up.ts';
+import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
 import { type NeoStepFacts, nextStepOwner } from './owner.ts';
+import { type NeoTurnEntry, neoTurnList } from './turn-list.ts';
 
 export type NeoStepRow = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo'> };
 export type NeoStepRead = { todo: NeoTodo; facts: Omit<NeoStepFacts, 'todo' | 'now'> };
 type Facts = ReturnType<NeoTodoSessionRepository['neoStepFacts']>;
+export type NeoStepSnapshot = { facts: Facts; steps: NeoStepRow[] };
 type Limits = { running: number; perGroup: number; hold?: string | null };
 
 const owner = ({ todo, facts }: NeoStepRow) => nextStepOwner({ ...facts, todo });
@@ -30,10 +35,13 @@ export async function neoPackWaiting(
   return waiting;
 }
 
-export function planNeoQueueHolds(facts: Facts, limits: Limits): NeoStepRead[] {
-  const { queued } = planWorkQueue(facts.candidates, facts.running, limits);
+export function planNeoQueueHolds(facts: Facts, { running, perGroup }: Limits): NeoStepRead[] {
+  const { queued } = planWorkQueue(facts.candidates, facts.running, { running, perGroup });
   return facts.steps.map((row) =>
-    queued.includes(row.todo.id) ? { ...row, facts: { ...row.facts, start: 'held' } } : row
+    queued.includes(row.todo.id) ||
+    (row.facts.start === 'ready' && isNeoTodoWorkerWait(row.todo.reason))
+      ? { ...row, facts: { ...row.facts, start: 'held' } }
+      : row
   );
 }
 
@@ -50,7 +58,7 @@ export async function readNeoSteps(
     deps.packs(),
     steps.flatMap((row) => {
       const next = owner(row);
-      return next.owner === 'neo' && next.reason !== 'check_overdue' ? [row.todo] : [];
+      return !row.facts.held && next.owner === 'neo' ? [row.todo] : [];
     })
   );
   return steps.map((row) =>
@@ -58,51 +66,82 @@ export async function readNeoSteps(
   );
 }
 
-export const neoStepOwners = (steps: readonly NeoStepRow[]) =>
-  new Map(steps.map((row) => [row.todo.id, owner(row)]));
-
-export function planNeoSweepEvents(
-  steps: readonly NeoStepRow[],
-  { followUps, unapproved }: Pick<Facts, 'followUps' | 'unapproved'>
-): NeoAttentionEvent[] {
-  return [
-    ...steps.flatMap((row) => {
-      const next = owner(row);
-      return next.owner === 'neo' && (row.todo.approvedAt !== null || row.todo.startedAt !== null)
-        ? [
-            {
-              kind: 'todo.neo_step',
-              subject: { type: 'todo', id: row.todo.id },
-              since: next.since,
-              facts: {
-                title: row.todo.title,
-                reason: next.reason,
-                requestFrom: row.todo.named?.requestFrom,
-                detail:
-                  next.reason === 'failed'
-                    ? (row.todo.blockedReason ?? row.todo.reason ?? '').replace(/[.。\s]+$/, '')
-                    : '',
-              },
-            },
-          ]
-        : [];
-    }),
-    ...followUps.map(({ ask, todo }) => ({
-      kind: 'todo.follow_up_missing',
-      subject: { type: 'ask', id: ask.id },
-      since: todo.finishedAt ?? todo.updatedAt,
-      facts: { title: todo.title, todoId: todo.id, askTitle: ask.title },
-    })),
-    ...unapproved.map((todo) => ({
-      kind: 'todo.unworked',
-      subject: { type: 'todo', id: todo.id },
-      since: todo.updatedAt,
-      facts: {
-        reason: 'unapproved',
-        text: `Todo "${todo.title}" (${todo.id}) cannot start: it was not approved. Review it with neo.todo.read.`,
+export const neoStepOwners = (steps: readonly NeoStepRow[], cards: Facts['cards']) =>
+  new Map(
+    steps.map((row) => [
+      row.todo.id,
+      {
+        ...owner(row),
+        place: neoStepPlace({
+          ...row.facts,
+          todo: row.todo,
+          parked: neoStepParked(row.todo.id, cards),
+        }),
       },
-    })),
-  ];
+    ])
+  );
+
+export function neoTurnListOf(
+  steps: readonly NeoStepRow[],
+  { cards, followUpAsks, finishedAsks }: Pick<Facts, 'cards' | 'followUpAsks' | 'finishedAsks'>,
+  now: number,
+  messages: readonly NeoTurnEntry[] = []
+): NeoTurnEntry[] {
+  const eligible = steps.filter(
+    ({ todo }) =>
+      todo.approvedAt !== null || todo.startedAt !== null || todo.blockedBy === 'waiting'
+  );
+  const owners = new Map(
+    [...neoStepOwners(eligible, cards)].flatMap(([id, { place }]) =>
+      place.state === 'working' && place.mover === 'neo'
+        ? [[id, { owner: 'neo' as const, reason: place.reason, since: place.since }] as const]
+        : []
+    )
+  );
+  const gaps = followUpAsks.flatMap(({ ask, family }) => {
+    const gap = neoAskPlanGap(ask.id, family);
+    if (!gap) return [];
+    const { todo } = gap;
+    return [
+      {
+        id: todo.id,
+        title: todo.title,
+        askId: ask.id,
+        since: todo.finishedAt ?? todo.updatedAt,
+        reason: 'follow_up_missing' as const,
+      },
+    ];
+  });
+  const gapAsks = new Set(gaps.map((entry) => entry.askId));
+  const finished = finishedAsks
+    .filter(({ id }) => !gapAsks.has(id))
+    .map(
+      ({ id, title, since }): NeoTurnEntry => ({
+        id,
+        title,
+        since,
+        askId: id,
+        reason: 'ask_finished',
+      })
+    );
+  return neoTurnList(
+    steps.map((row) => row.todo),
+    owners,
+    now,
+    [...gaps, ...finished, ...messages]
+  );
+}
+
+function planNeoSweepEvents({ unapproved }: Pick<Facts, 'unapproved'>): NeoAttentionEvent[] {
+  return unapproved.map((todo) => ({
+    kind: 'todo.unworked',
+    subject: { type: 'todo', id: todo.id },
+    since: todo.updatedAt,
+    facts: {
+      reason: 'unapproved',
+      text: `Todo "${todo.title}" (${todo.id}) cannot start: it was not approved. Review it with neo.todo.read.`,
+    },
+  }));
 }
 
 export function createNeoAttentionSweep(deps: {
@@ -112,10 +151,15 @@ export function createNeoAttentionSweep(deps: {
   scan(now: number, waiting: readonly NeoStepRow[]): Promise<readonly NeoAttentionEvent[]>;
   tell(event: NeoAttentionEvent, now: number): Promise<unknown>;
   failed(event: NeoAttentionEvent, error: unknown): void;
+  round?(snapshot: NeoStepSnapshot): Promise<void> | undefined;
 }) {
   return (superpipe({})('neo.attention.sweep') as PipelineAPI)
     .input(['now'])
-    .pipe(() => deps.sessions.read('neoStepFacts'), 'now', 'facts')
+    .pipe(
+      () => deps.sessions.read('neoStepFacts', { includeFinishedAsks: !!deps.round }),
+      'now',
+      'facts'
+    )
     .pipe((facts: Facts, now: number) => readNeoSteps(facts, deps, now), ['facts', 'now'], 'steps')
     .pipe(
       (now: number, steps: NeoStepRow[]) =>
@@ -127,20 +171,21 @@ export function createNeoAttentionSweep(deps: {
       'scanned'
     )
     .pipe(
-      (steps: NeoStepRow[], facts: Facts, scanned: readonly NeoAttentionEvent[]) => [
-        ...planNeoSweepEvents(steps, facts),
+      (facts: Facts, scanned: readonly NeoAttentionEvent[]) => [
+        ...planNeoSweepEvents(facts),
         ...scanned,
       ],
-      ['steps', 'facts', 'scanned'],
+      ['facts', 'scanned'],
       'events'
     )
     .pipe(
-      async (events: NeoAttentionEvent[], now: number) => {
+      async (events: NeoAttentionEvent[], now: number, facts: Facts, steps: NeoStepRow[]) => {
         for (const event of events)
           await deps.tell(event, now).catch((error) => deps.failed(event, error));
+        await deps.round?.({ facts, steps });
       },
-      ['events', 'now'],
-      'told'
+      ['events', 'now', 'facts', 'steps'],
+      'delivered'
     )
-    .endAsync('told') as (now: number) => Promise<void>;
+    .endAsync('delivered') as (now: number) => Promise<void>;
 }

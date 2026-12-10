@@ -10,7 +10,7 @@ export async function verifyAllReadError(page, fixture, { phase, evidence, touch
     const server = ws.connectToServer();
     ws.onMessage(raw => {
       const request = JSON.parse(String(raw));
-      if (request.type === 'REQ' && request.data?.name === 'neo.ask.read' && refused.has(request.data.input.askId)) {
+      if (request.type === 'REQ' && request.data?.name === 'neo.matter.read' && refused.has(request.data.input.matterId)) {
         reads++;
         ws.send(JSON.stringify({ ...request, id: randomUUID(), requestId: request.id, type: 'RSP', data: undefined, error: 'Synthetic All read unavailable' }));
       } else server.send(raw);

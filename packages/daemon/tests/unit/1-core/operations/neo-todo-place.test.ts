@@ -1,35 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
-import { neoWorkCounts, projectNeoAskEntries } from '../../../../src/lib/neo/ask-entries.ts';
-import { planNeoBlockCards } from '../../../../src/lib/neo/block-cards.ts';
+import { neoWorkCounts, projectNeoMatterEntries } from '../../../../src/lib/neo/matter-entries.ts';
 import { neoTodoStartRefusal } from '../../../../src/lib/neo/todo-start-gate.ts';
-import {
-  NEO_TODO_STALLED_CARD_TAIL,
-  neoTodoAwaitsHuman,
-  neoTodoPlace,
-} from '../../../../src/lib/neo/todo-state.ts';
+import { decideNeoTodoNudge } from '../../../../src/lib/neo/nudge.ts';
+import { neoTodoCovered, neoTodoPlace } from '../../../../src/lib/neo/todo-state.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const card = (state: 'open' | 'answered' | 'retired', todos: string[]) => ({ state, todos });
-
-const stored = (
-  id: string,
-  blockedBy: NeoTodo['blockedBy'],
-  patch: Partial<NeoTodo> = {}
-): Parameters<typeof planNeoBlockCards>[0][number] => ({
-  id,
-  askId: 'ask',
-  title: id,
-  state: 'blocked',
-  blockedBy,
-  blockedReason: `${id} reason`,
-  startedAt: 5,
-  report: null,
-  ...patch,
-});
 
 describe('neoTodoPlace', () => {
   test('a live todo waits on the human exactly when an open card covers it', () => {
@@ -44,8 +24,8 @@ describe('neoTodoPlace', () => {
       step('todo'),
       step('doing', { startedAt: 5 }),
       step('blocked', { blockedBy: 'check', startedAt: 5 }),
-      step('blocked', { blockedBy: 'question' }),
-      step('blocked', { blockedBy: 'question', startedAt: 5 }),
+      step('blocked', { blockedBy: 'waiting' }),
+      step('blocked', { blockedBy: 'waiting', startedAt: 5 }),
       step('done', { startedAt: 5 }),
       step('removed'),
     ];
@@ -57,77 +37,19 @@ describe('neoTodoPlace', () => {
       null,
     ]);
     expect(places([card('answered', ['step']), card('open', ['other']), card('open', [])])).toEqual(
-      ['queued', 'running', null, 'queued', 'running', null, null]
+      ['queued', 'running', null, null, null, null, null]
     );
   });
 });
 
-describe('planNeoBlockCards', () => {
-  test('gives a stored block its own card unless a recorded fact ties an open card to it', () => {
-    const cards = [
-      { text: 'Which release?', todos: ['asked', 'unrelated', 'lost', 'gone'], bound: [] },
-      { text: 'Which database?', todos: ['reported'], bound: ['reported'] },
-      { text: `"quiet"${NEO_TODO_STALLED_CARD_TAIL}`, todos: ['quiet'], bound: [] },
-    ];
-    const plan = planNeoBlockCards(
-      [
-        stored('asked', 'question'),
-        stored('reported', 'needs-human'),
-        stored('lost', 'needs-human', { report: 'The worker asked which database to use.' }),
-        stored('quiet', 'stalled'),
-        stored('gone', 'stalled'),
-        stored('unrelated', 'check'),
-        stored('broken', 'failure'),
-        stored('offline', 'environment', { blockedReason: null }),
-        stored('idle', 'worker'),
-        stored('parked', 'held', { startedAt: null }),
-        stored('paused', 'held'),
-        stored('running', null, { state: 'doing' }),
-      ],
-      cards
-    );
-    expect(plan.map((item) => [item.todoId, item.text, item.options, item.document])).toEqual([
-      ['lost', '"lost": lost reason', null, 'The worker asked which database to use.'],
-      ['gone', '"gone": gone reason', null, null],
-      ['unrelated', '"unrelated": unrelated reason', null, null],
-      ['broken', '"broken": broken reason', null, null],
-      ['offline', '"offline": It is blocked.', null, null],
-      ['idle', '"idle": idle reason', null, null],
-      ['parked', '"parked" is on hold: parked reason', ['Start', 'Remove'], null],
-      ['paused', '"paused" is on hold: paused reason', ['Resume', 'Remove'], null],
-    ]);
-    expect(plan.map((item) => [item.askId, item.kind])).toEqual([
-      ...Array.from({ length: 6 }, () => ['ask', 'reply']),
-      ['ask', 'choice'],
-      ['ask', 'choice'],
-    ]);
-  });
-
-  test('a todo with a failed check and an unrelated open question is still held by its check card after that question is answered', () => {
-    const question = { text: 'Which release?', todos: ['ship'], bound: [] };
-    const [check] = planNeoBlockCards(
-      [stored('ship', 'check', { blockedReason: 'check_failed: the build is red' })],
-      [question]
-    );
-    expect(check).toMatchObject({ todoId: 'ship', text: '"ship": check_failed: the build is red' });
-    const migrated = { id: 'ship', state: 'doing' as const, blockedBy: null, startedAt: 5 };
-    const checkCard = card('open', [check!.todoId]);
-    expect(neoTodoPlace(migrated, [card('open', question.todos), checkCard])).toBe('waiting');
-    expect(neoTodoPlace(migrated, [card('answered', question.todos), checkCard])).toBe('waiting');
-    expect(
-      neoTodoPlace(migrated, [card('answered', question.todos), card('answered', ['ship'])])
-    ).toBe('running');
-  });
-});
-
-describe('NeoTodoSessionRepository.claimNudge', () => {
+describe('todo place and nudge admission', () => {
   test('a started todo under an open stalled card waits in the list and is not nudged', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -157,7 +79,7 @@ describe('NeoTodoSessionRepository.claimNudge', () => {
       'stalled',
       'ask',
       {
-        text: `"step"${NEO_TODO_STALLED_CARD_TAIL}`,
+        text: 'Where should "step" continue?',
         kind: 'reply',
         options: null,
         multiple: false,
@@ -170,17 +92,17 @@ describe('NeoTodoSessionRepository.claimNudge', () => {
     const read = () => {
       const step = store.getTodo('step')!;
       const snapshot = store.snapshot(undefined, 10, true);
+      const facts = sessions.nudgeFacts(step.id)!;
+      const nudge = decideNeoTodoNudge(
+        facts,
+        { status: 'stopped', lastActivityAt: 0 },
+        21 * 60_000,
+        true
+      );
       return {
         place: neoTodoPlace(step, store.todoCards(step)),
-        section: projectNeoAskEntries(snapshot.asks, snapshot.facts, [])[0]?.state,
-        nudged: !!sessions.claimNudge(
-          'step',
-          ref,
-          { status: 'stopped', lastActivityAt: 0 },
-          21 * 60_000,
-          step.updatedAt,
-          true
-        ),
+        section: projectNeoMatterEntries(snapshot.matters, snapshot.facts, [])[0]?.state,
+        nudged: !!nudge?.plan && sessions.claimNudge(facts, nudge.next),
       };
     };
     expect(read()).toEqual({ place: 'waiting', section: 'waiting', nudged: false });
@@ -190,7 +112,7 @@ describe('NeoTodoSessionRepository.claimNudge', () => {
   });
 });
 
-describe('projectNeoAskEntries', () => {
+describe('projectNeoMatterEntries', () => {
   test('the sections, the counts and the runner agree on a child todo that a parent card covers', () => {
     const db = new Database(':memory:');
     runMigrations(db, () => {});
@@ -198,7 +120,7 @@ describe('projectNeoAskEntries', () => {
     const store = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
     const open = (id: string, parentId?: string) =>
-      store.openAsk({
+      store.openMatter({
         id,
         projectId: null,
         sessionId: 'neo',
@@ -252,10 +174,10 @@ describe('projectNeoAskEntries', () => {
     const facts = () => {
       const snapshot = store.snapshot(undefined, 10, true);
       const step = store.getTodo('step')!;
-      const detail = store.askFacts({ askId: 'child' });
+      const detail = store.matterFacts({ matterId: 'child' });
       return {
-        detail: projectNeoAskEntries([detail.ask!], detail, [])[0],
-        section: projectNeoAskEntries(snapshot.asks, snapshot.facts, []).find(
+        detail: projectNeoMatterEntries([detail.matter!], detail, [])[0],
+        section: projectNeoMatterEntries(snapshot.matters, snapshot.facts, []).find(
           (entry) => entry.ask.id === 'child'
         )?.state,
         needsYou: neoWorkCounts(
@@ -269,7 +191,7 @@ describe('projectNeoAskEntries', () => {
           store.listFamilyTodos('child'),
           store.gateQuestions(child)
         )?.split(':')[0],
-        awaits: neoTodoAwaitsHuman(step, store.todoCards(step)),
+        awaits: neoTodoCovered(step, store.todoCards(step)),
         queued: sessions.queueFacts().candidates.map((candidate) => candidate.id),
       };
     };
@@ -283,11 +205,11 @@ describe('projectNeoAskEntries', () => {
       awaits: true,
       queued: [],
     });
-    expect(store.updateTodo(store.getTodo('step')!, {}, 3).blockedBy).toBe('question');
+    expect(store.updateTodo(store.getTodo('step')!, {}, 3).blockedBy).toBe('waiting');
     store.answerQuestion(store.getQuestion('card')!, 'The next one', 'button', 4);
     expect(read()).toEqual({
-      section: 'doing',
-      detail: 'doing',
+      section: 'todo',
+      detail: 'todo',
       detailCards: 0,
       needsYou: 0,
       place: 'queued',

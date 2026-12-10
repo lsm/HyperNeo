@@ -1,3 +1,4 @@
+import { createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import {
   mkdirSync,
@@ -41,7 +42,10 @@ import { neoSecretReadRules } from '../../../../src/lib/neo/secret-read-rules';
 
 import { getProviderRegistry, resetProviderRegistry } from '../../../../src/lib/providers/registry';
 import { KimiProvider } from '../../../../src/lib/providers/kimi-provider';
-import { customProviderIdFor } from '../../../../src/lib/providers/custom-endpoint-provider';
+import {
+  CustomEndpointProvider,
+  customProviderIdFor,
+} from '../../../../src/lib/providers/custom-endpoint-provider';
 import type { SettingsManager } from '../../../../src/lib/settings-manager';
 import type { SkillsManager } from '../../../../src/lib/skills-manager';
 import type { AppMcpServerRepository } from '../../../../src/storage/repositories/app-mcp-server-repository';
@@ -2024,8 +2028,8 @@ describe('QueryOptionsBuilder', () => {
       expect(result.resume).toBe('sdk-session-123');
     });
 
-    it('should add thinking tokens based on thinkingLevel', async () => {
-      mockSession.config.thinkingLevel = 'think24k';
+    it('sends the 24k thinking budget for High', async () => {
+      Object.assign(mockSession.config, { thinkingLevel: 'high' });
       const options = await builder.build();
       const result = builder.addSessionStateOptions(options);
 
@@ -2044,7 +2048,7 @@ describe('QueryOptionsBuilder', () => {
           .run(mockSession.id, 'neo');
         mockSession.config.provider = 'glm';
         mockSession.config.model = 'glm-5';
-        mockSession.config.thinkingLevel = 'think8k';
+        mockSession.config.thinkingLevel = 'low';
         const configured = new QueryOptionsBuilder({
           ...mockContext,
           db: {
@@ -2056,7 +2060,7 @@ describe('QueryOptionsBuilder', () => {
                 preferences: {
                   model: 'opus',
                   provider: 'anthropic',
-                  thinkingLevel: 'think24k',
+                  thinkingLevel: 'high',
                   fallbacks: [],
                 },
               },
@@ -2077,12 +2081,12 @@ describe('QueryOptionsBuilder', () => {
       provider.getModelEffortLevels = () => ['low', 'medium', 'high', 'max'];
       try {
         mockSession.config.provider = 'anthropic';
-        mockSession.config.thinkingLevel = 'think32k';
+        mockSession.config.thinkingLevel = 'xhigh';
         const options = await builder.build();
         const result = builder.addSessionStateOptions(options);
         expect(result.thinking).toEqual({ type: 'adaptive' });
         expect(result.effort).toBe('high');
-        mockSession.config.thinkingLevel = 'think64k';
+        mockSession.config.thinkingLevel = 'ultra';
         expect(builder.addSessionStateOptions(options).effort).toBe('max');
         mockSession.config.thinkingLevel = 'off';
         const off = builder.addSessionStateOptions({ ...options, effort: 'max' });
@@ -2093,8 +2097,45 @@ describe('QueryOptionsBuilder', () => {
       }
     });
 
+    it('sends the chosen named effort to a custom Messages model that accepts one', async () => {
+      const endpoint = (namedEffort?: boolean) =>
+        new CustomEndpointProvider({
+          id: 'local-llama',
+          type: 'anthropic-messages',
+          name: 'Local llama',
+          baseUrl: 'http://127.0.0.1:8080',
+          models: [{ id: 'bonsai', capabilities: namedEffort ? { namedEffort } : {} }],
+        });
+      mockSession.config.provider = customProviderIdFor(
+        'local-llama'
+      ) as Session['config']['provider'];
+      mockSession.config.model = 'bonsai';
+      try {
+        getProviderRegistry().register(endpoint(true));
+        mockSession.config.thinkingLevel = 'low';
+        const low = builder.addSessionStateOptions({});
+        expect(low.thinking).toEqual({ type: 'adaptive' });
+        expect(low.effort).toBe('low');
+        mockSession.config.thinkingLevel = 'xhigh';
+        expect(builder.addSessionStateOptions({}).effort).toBe('high');
+        mockSession.config.thinkingLevel = 'off';
+        const off = builder.addSessionStateOptions({});
+        expect(off.thinking).toEqual({ type: 'disabled' });
+        expect(off.effort).toBeUndefined();
+
+        getProviderRegistry().unregister(customProviderIdFor('local-llama'));
+        getProviderRegistry().register(endpoint());
+        mockSession.config.thinkingLevel = 'low';
+        const budget = builder.addSessionStateOptions({});
+        expect(budget.thinking).toEqual({ type: 'enabled', budgetTokens: 8000 });
+        expect(budget.effort).toBeUndefined();
+      } finally {
+        getProviderRegistry().unregister(customProviderIdFor('local-llama'));
+      }
+    });
+
     it('should use global thinking level when session has no override', async () => {
-      mockSettingsManager.getGlobalSettings = mock(() => ({ thinkingLevel: 'think16k' })) as never;
+      mockSettingsManager.getGlobalSettings = mock(() => ({ thinkingLevel: 'medium' })) as never;
       const options = await builder.build();
       const result = builder.addSessionStateOptions(options);
 
@@ -2110,7 +2151,7 @@ describe('QueryOptionsBuilder', () => {
     });
 
     it('drops the thinking-off env once a level is chosen', async () => {
-      mockSession.config.thinkingLevel = 'think16k';
+      mockSession.config.thinkingLevel = 'medium';
       const options = await builder.build();
       const result = builder.addSessionStateOptions({
         ...options,
@@ -2121,7 +2162,7 @@ describe('QueryOptionsBuilder', () => {
     });
 
     it('prefers the persisted thinkingLevel over a stale in-memory config', async () => {
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       mockContext.db!.getSession = mock(
         () => ({ ...mockSession, config: { ...mockSession.config, thinkingLevel: 'off' } }) as never
       );
@@ -2133,15 +2174,18 @@ describe('QueryOptionsBuilder', () => {
     });
 
     it('falls back to the in-memory config when the persisted row is missing', () => {
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       mockContext.db!.getSession = mock(() => null) as never;
 
-      expect(builder.getEffectiveThinkingLevel()).toBe('think8k');
+      expect(builder.resolveThinkingOptions().thinking).toEqual({
+        type: 'enabled',
+        budgetTokens: 8000,
+      });
     });
 
     it('should omit thinking config for providers with thinkingModes=off', async () => {
       mockSession.config.provider = 'minimax';
-      mockSession.config.thinkingLevel = 'think32k';
+      mockSession.config.thinkingLevel = 'xhigh';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2151,7 +2195,7 @@ describe('QueryOptionsBuilder', () => {
 
     it('should preserve selected budget for providers with thinkingModes=on', async () => {
       mockSession.config.provider = 'anthropic';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2196,7 +2240,7 @@ describe('QueryOptionsBuilder', () => {
     it('omits thinking entirely for small-capacity discovered moonshot models', async () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'moonshot-v1-32k';
-      mockSession.config.thinkingLevel = 'think16k';
+      mockSession.config.thinkingLevel = 'medium';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2207,7 +2251,7 @@ describe('QueryOptionsBuilder', () => {
     it('emits adaptive thinking with the level effort for kimi K3 when a level is selected', async () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'kimi-k3';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2219,7 +2263,7 @@ describe('QueryOptionsBuilder', () => {
     it('emits adaptive thinking with the level effort for k3-256k when a level is selected', async () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'k3-256k';
-      mockSession.config.thinkingLevel = 'think32k';
+      mockSession.config.thinkingLevel = 'xhigh';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2231,7 +2275,7 @@ describe('QueryOptionsBuilder', () => {
     it('emits adaptive thinking with the level effort for moonshot-k3 prefix aliases when a level is selected', async () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'moonshot-k3-preview';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
       );
@@ -2272,7 +2316,7 @@ describe('QueryOptionsBuilder', () => {
       try {
         mockSession.config.provider = 'custom:per-model-thinking';
         mockSession.config.model = 'plain';
-        mockSession.config.thinkingLevel = 'think8k';
+        mockSession.config.thinkingLevel = 'low';
         const result = builder.addSessionStateOptions(
           {} as import('@anthropic-ai/claude-agent-sdk').Options
         );
@@ -2304,7 +2348,7 @@ describe('QueryOptionsBuilder', () => {
       try {
         mockSession.config.provider = 'custom:per-model-thinking-2';
         mockSession.config.model = 'reasoner';
-        mockSession.config.thinkingLevel = 'think8k';
+        mockSession.config.thinkingLevel = 'low';
         const result = builder.addSessionStateOptions(
           {} as import('@anthropic-ai/claude-agent-sdk').Options
         );
@@ -2426,7 +2470,7 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'kimi-for-coding';
       mockSession.config.fallbackModel = 'kimi-for-coding';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       expect(
         builder.addSessionStateOptions({} as import('@anthropic-ai/claude-agent-sdk').Options)
           .thinking
@@ -2444,7 +2488,7 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'kimi-k3';
       mockSession.config.fallbackModel = 'kimi-k2.7-code-highspeed';
-      mockSession.config.thinkingLevel = 'think24k';
+      mockSession.config.thinkingLevel = 'high';
 
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
@@ -2496,7 +2540,7 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.provider = 'kimi';
       mockSession.config.model = 'kimi-k3';
       mockSession.config.fallbackModel = 'k3';
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
 
       const result = builder.addSessionStateOptions(
         {} as import('@anthropic-ai/claude-agent-sdk').Options
@@ -2521,13 +2565,13 @@ describe('QueryOptionsBuilder', () => {
       expect(builder.addSessionStateOptions({}).effort).toBe('high');
       expect(builder.addSessionStateOptions({}).thinking).toEqual({ type: 'adaptive' });
 
-      mockSession.config.thinkingLevel = 'think24k';
+      mockSession.config.thinkingLevel = 'high';
       expect(builder.addSessionStateOptions({}).effort).toBe('high');
 
-      mockSession.config.thinkingLevel = 'think48k';
+      mockSession.config.thinkingLevel = 'max';
       expect(builder.addSessionStateOptions({}).effort).toBe('max');
 
-      mockSession.config.thinkingLevel = 'think8k';
+      mockSession.config.thinkingLevel = 'low';
       expect(builder.addSessionStateOptions({}).effort).toBe('low');
     });
 
@@ -2603,9 +2647,9 @@ describe('QueryOptionsBuilder', () => {
     it('maps DeepSeek levels onto its effort scale', () => {
       mockSession.config.provider = 'deepseek';
       mockSession.config.model = 'deepseek-v4-pro';
-      mockSession.config.thinkingLevel = 'think48k';
+      mockSession.config.thinkingLevel = 'max';
       expect(builder.addSessionStateOptions({}).effort).toBe('max');
-      mockSession.config.thinkingLevel = 'think16k';
+      mockSession.config.thinkingLevel = 'medium';
       expect(builder.addSessionStateOptions({}).effort).toBe('medium');
     });
 
@@ -2897,7 +2941,7 @@ describe('QueryOptionsBuilder', () => {
               'mcp__hyperneo-operations__neo_work',
               'mcp__hyperneo-operations__neo_todo',
               'mcp__hyperneo-operations__neo_publish',
-              'mcp__hyperneo-operations__neo_ask',
+              'mcp__hyperneo-operations__neo_matter',
               'mcp__hyperneo-operations__neo_question',
               'mcp__hyperneo-operations__neo_session',
               'mcp__hyperneo-operations__neo_speech',
@@ -2959,6 +3003,39 @@ describe('QueryOptionsBuilder', () => {
         }
       }
     );
+
+    it('gives a live Neo clone the Neo runtime rules of its parent, minus chat publish', async () => {
+      const sqlite = new BunDatabase(':memory:');
+      try {
+        createNeoTables(sqlite);
+        const parent = `neo:${generateUUID()}`;
+        sqlite
+          .prepare(
+            'INSERT INTO neo_session_bindings (session_id,concern_id,kind) VALUES (?,NULL,?)'
+          )
+          .run(parent, 'neo');
+        mockSession.id = `neo:clone:${generateUUID()}`;
+        const clone = { ...mockSession, status: 'active' as const, parentSessionId: parent };
+        const build = (status: 'active' | 'ended') =>
+          new QueryOptionsBuilder({
+            ...mockContext,
+            db: Object.assign({}, mockContext.db!, {
+              getDatabase: () => sqlite,
+              getSession: (id: string) => (id === clone.id ? { ...clone, status } : null),
+            }),
+          }).build();
+        const live = await build('active');
+        expect(live.disallowedTools).toEqual(neoSecretReadRules());
+        expect(live.allowedTools).toContain('mcp__hyperneo-operations__neo_todo');
+        expect(live.allowedTools).not.toContain('mcp__hyperneo-operations__neo_publish');
+        expect(live.env?.TMPDIR).toBe(
+          join(tmpdir(), 'hyperneo-neo', clone.id.replaceAll(':', '-'))
+        );
+        expect((await build('ended')).disallowedTools).toBeUndefined();
+      } finally {
+        sqlite.close();
+      }
+    });
 
     it('should include sdkToolsPreset when configured', async () => {
       mockSession.config.sdkToolsPreset = 'full';
@@ -3053,7 +3130,7 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.disallowedTools = ['mcp__exa'];
       const options = await builder.build();
       expect(options.mcpServers?.exa).toBeUndefined();
-      expect(builder.getEffectiveMcpServers()?.exa).toBeUndefined();
+      expect((await builder.getEffectiveMcpServers())?.exa).toBeUndefined();
     });
 
     it('excludes a configured Exa server from Front attachment', async () => {
@@ -3070,7 +3147,7 @@ describe('QueryOptionsBuilder', () => {
       };
       const options = await builder.build();
       expect(options.mcpServers?.exa).toBeUndefined();
-      expect(builder.getEffectiveMcpServers()?.exa).toBeUndefined();
+      expect((await builder.getEffectiveMcpServers())?.exa).toBeUndefined();
       expect(options.mcpServers?.kept).toEqual(kept);
     });
 
@@ -3079,9 +3156,9 @@ describe('QueryOptionsBuilder', () => {
       enableExaSettings();
       useNonNativeProvider();
       await builder.build();
-      expect(builder.getEffectiveMcpServers()?.exa).toBeDefined();
+      expect((await builder.getEffectiveMcpServers())?.exa).toBeDefined();
       mockSession.config.disallowedTools = ['mcp__exa'];
-      expect(builder.getEffectiveMcpServers()?.exa).toBeUndefined();
+      expect((await builder.getEffectiveMcpServers())?.exa).toBeUndefined();
     });
 
     it('keeps automatic Exa when work_on is listed without an Exa veto', async () => {
@@ -3095,7 +3172,7 @@ describe('QueryOptionsBuilder', () => {
         type: 'http',
         url: `https://mcp.exa.ai/mcp?exaApiKey=${EXA_TEST_KEY}`,
       });
-      expect(builder.getEffectiveMcpServers()?.exa).toBeDefined();
+      expect((await builder.getEffectiveMcpServers())?.exa).toBeDefined();
     });
 
     it('honors an explicit automatic Exa veto without a Front tool', async () => {
@@ -3105,7 +3182,7 @@ describe('QueryOptionsBuilder', () => {
       mockSession.config.disallowedTools = ['mcp__exa'];
       const options = await builder.build();
       expect(options.mcpServers?.exa).toBeUndefined();
-      expect(builder.getEffectiveMcpServers()?.exa).toBeUndefined();
+      expect((await builder.getEffectiveMcpServers())?.exa).toBeUndefined();
     });
 
     it('does not attach exa for providers with native web tools', async () => {
@@ -4274,6 +4351,37 @@ describe('QueryOptionsBuilder', () => {
       return { server, skills, on, context, builder: new QueryOptionsBuilder(context) };
     }
 
+    it.each([
+      ['canonical', 'frozen-browser'],
+      ['skill', 'wrapper-browser'],
+      ['registry', 'registry-browser'],
+    ] as const)('uses the OAuth SDK proxy in the %s path', async (path, alias) => {
+      const { context, server, skills } = fixture();
+      Object.assign(server, {
+        sourceType: 'http',
+        enabled: true,
+        url: 'https://example.com/mcp',
+        headers: { Authorization: 'synthetic-static-header' },
+        auth: { kind: 'oauth', generation: 1, active: true, preset: 'test' },
+      });
+      if (path !== 'canonical') {
+        mockSession.config.toolSelection = undefined;
+        mockSession.config.tools = {};
+        Object.assign(context, { mcpEnablementRepo: { listForScopes: () => [] } });
+      }
+      if (path === 'skill') skills[0].enabled = true;
+      if (path === 'registry') skills.shift();
+
+      const proxy = createSdkMcpServer({ name: alias });
+      let available = true;
+      context.mcpOAuthProxy = async (id, name) =>
+        available && id === server.id && name === alias ? proxy : undefined;
+      const builder = new QueryOptionsBuilder(context);
+      expect((await builder.getEffectiveMcpServers())?.[alias]).toBe(proxy);
+      available = false;
+      expect(await builder.getEffectiveMcpServers()).toBeUndefined();
+    });
+
     it('uses frozen choices despite old global and session preference flags', async () => {
       const f = fixture();
       const options = await f.builder.build();
@@ -4321,19 +4429,19 @@ describe('QueryOptionsBuilder', () => {
       expect(options.plugins ?? []).toEqual([]);
     });
 
-    it('keeps frozen aliases when server and wrapper names change', () => {
+    it('keeps frozen aliases when server and wrapper names change', async () => {
       const f = fixture();
       f.server.name = 'renamed-registry';
       f.skills[0].name = 'renamed-wrapper';
-      expect(f.builder.getEffectiveMcpServers()).toEqual({
+      expect(await f.builder.getEffectiveMcpServers()).toEqual({
         'frozen-browser': { command: 'not-executed', args: [] },
       });
     });
 
-    it('still refuses an invalid selected transport', () => {
+    it('still refuses an invalid selected transport', async () => {
       const f = fixture();
       f.server.command = ' ';
-      expect(f.builder.getEffectiveMcpServers() ?? {}).toEqual({});
+      expect((await f.builder.getEffectiveMcpServers()) ?? {}).toEqual({});
     });
 
     it('uses the supplied query snapshot instead of a later session selection', async () => {
@@ -4343,7 +4451,7 @@ describe('QueryOptionsBuilder', () => {
       const options = await f.builder.build({ session: captured });
       expect(options.mcpServers).toHaveProperty('frozen-browser');
       expect(options.plugins).toHaveLength(2);
-      expect(f.builder.getEffectiveMcpServers() ?? {}).toEqual({});
+      expect((await f.builder.getEffectiveMcpServers()) ?? {}).toEqual({});
     });
 
     it('captures one selection before asynchronous settings preparation', async () => {
@@ -4354,13 +4462,15 @@ describe('QueryOptionsBuilder', () => {
       const options = await f.builder.build();
       expect(options.mcpServers).toHaveProperty('frozen-browser');
       expect(options.plugins).toHaveLength(2);
-      expect(f.builder.getEffectiveMcpServers() ?? {}).toEqual({});
+      expect((await f.builder.getEffectiveMcpServers()) ?? {}).toEqual({});
     });
 
-    it('fails closed on an unsupported saved version', () => {
+    it('fails closed on an unsupported saved version', async () => {
       const f = fixture();
       mockSession.config.toolSelection = { version: 2, choices: {} } as never;
-      expect(() => f.builder.getEffectiveMcpServers()).toThrow('selection_version_unsupported');
+      await expect(f.builder.getEffectiveMcpServers()).rejects.toThrow(
+        'selection_version_unsupported'
+      );
     });
   });
 
@@ -5134,10 +5244,10 @@ describe('QueryOptionsBuilder', () => {
       const ctx = buildRegistryContext(registry);
       const builder = new QueryOptionsBuilder(ctx);
 
-      expect(builder.getEffectiveMcpServers()?.['doomed-srv']).toBeDefined();
+      expect((await builder.getEffectiveMcpServers())?.['doomed-srv']).toBeDefined();
 
       registry.pop();
-      expect(builder.getEffectiveMcpServers()?.['doomed-srv']).toBeUndefined();
+      expect((await builder.getEffectiveMcpServers())?.['doomed-srv']).toBeUndefined();
     });
 
     it('detaches the old name when a registry server is renamed', async () => {
@@ -5153,10 +5263,10 @@ describe('QueryOptionsBuilder', () => {
       const ctx = buildRegistryContext(registry);
       const builder = new QueryOptionsBuilder(ctx);
 
-      expect(builder.getEffectiveMcpServers()?.['old-name']).toBeDefined();
+      expect((await builder.getEffectiveMcpServers())?.['old-name']).toBeDefined();
 
       registry[0]!.name = 'new-name';
-      const eff = builder.getEffectiveMcpServers();
+      const eff = await builder.getEffectiveMcpServers();
       expect(eff?.['old-name']).toBeUndefined();
       expect(eff?.['new-name']).toBeDefined();
     });
@@ -5264,7 +5374,7 @@ describe('QueryOptionsBuilder', () => {
       const ctx = buildRegistryContext([server]);
       const builder = new QueryOptionsBuilder(ctx);
 
-      expect(builder.getEffectiveMcpServers()?.['codebase-memory-mcp']).toBeDefined();
+      expect((await builder.getEffectiveMcpServers())?.['codebase-memory-mcp']).toBeDefined();
 
       server.enabled = false;
       const options = await builder.build();
@@ -5982,19 +6092,21 @@ describe('liveThinkingUpdate', () => {
 
   it('keeps an explicit budget', () => {
     expect(
-      liveThinkingUpdate({ thinking: { type: 'enabled', budgetTokens: 16000 } }, 'think16k')
+      liveThinkingUpdate({ thinking: { type: 'enabled', budgetTokens: 16000 } }, 'medium')
         .maxThinkingTokens
     ).toBe(16000);
   });
 
   it('re-enables adaptive thinking with the level budget and passes effort through', () => {
-    expect(
-      liveThinkingUpdate({ thinking: { type: 'adaptive' }, effort: 'high' }, 'think24k')
-    ).toEqual({ maxThinkingTokens: 24000, effortLevel: 'high', disableThinking: false });
+    expect(liveThinkingUpdate({ thinking: { type: 'adaptive' }, effort: 'high' }, 'high')).toEqual({
+      maxThinkingTokens: 24000,
+      effortLevel: 'high',
+      disableThinking: false,
+    });
   });
 
   it('sends nothing when the provider omits thinking', () => {
-    expect(liveThinkingUpdate({}, 'think8k')).toEqual({
+    expect(liveThinkingUpdate({}, 'low')).toEqual({
       maxThinkingTokens: undefined,
       effortLevel: undefined,
       disableThinking: undefined,

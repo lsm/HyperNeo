@@ -24,7 +24,13 @@ function extractParentToolUseId(content: string | MessageContent[]): string | nu
   return toolResult?.tool_use_id ?? null;
 }
 
-function isUserCompactCommand(content: string | MessageContent[]): boolean {
+export const DESKTOP_CONTEXT_NOTICE =
+  'Context is 70% full. Finish the step you are on, then call `blue_pill` with a handoff note (task, where you got to, next step) and end your turn.';
+
+export const COMPACT_SUMMARY_COMMAND =
+  '/compact Keep the summary near 2,000 tokens, with only the goal, the state reached, open steps, and the last observation.';
+
+export function isCompactCommand(content: string | MessageContent[]): boolean {
   const text =
     typeof content === 'string'
       ? content
@@ -57,6 +63,7 @@ export class MessageQueue {
   private waiters: Array<() => void> = [];
   private running: boolean = false;
   private timeoutMs: number = MESSAGE_QUEUE_TIMEOUT_MS;
+  private handoffResumeId?: string;
   private deliveryGate: Promise<void> | null = null;
   private stopEpoch: number = 0;
   private userInterruptEpoch: number = 0;
@@ -103,7 +110,7 @@ export class MessageQueue {
       this.internalCompactionBuffered = this.outstandingCompactionBoundaries.length > 0;
       this.outstandingCompactionBoundaries.push({ kind: 'daemon', id: message.id });
     } else {
-      if (isUserCompactCommand(message.content)) {
+      if (isCompactCommand(message.content)) {
         this.outstandingCompactionBoundaries.push({ kind: 'user' });
       }
     }
@@ -113,7 +120,7 @@ export class MessageQueue {
     return (
       message.internal === true &&
       typeof message.content === 'string' &&
-      message.content === '/compact'
+      isCompactCommand(message.content)
     );
   }
 
@@ -268,6 +275,11 @@ export class MessageQueue {
   hasOutstandingInternalCompaction(): boolean {
     if (this.internalCompactionsAwaitingBoundary > 0) return true;
     return this.hasQueuedInternalCompaction() || this.hasInFlightInternalCompaction();
+  }
+
+  setHandoffResumeId(id?: string): void {
+    this.handoffResumeId = id;
+    this.wakeWaiters();
   }
 
   setDeliveryGate(gate: Promise<void>): void {
@@ -821,8 +833,11 @@ export class MessageQueue {
         if (!this.running || this.generation !== generation) return null;
       }
 
-      const bypassIndex =
-        this.deliveryGate || this.hasOutstandingInternalCompaction() ? this.gatedBypassIndex() : 0;
+      const bypassIndex = this.handoffResumeId
+        ? this.queue.findIndex((message) => message.id === this.handoffResumeId)
+        : this.deliveryGate || this.hasOutstandingInternalCompaction()
+          ? this.gatedBypassIndex()
+          : 0;
 
       if (bypassIndex === -1) {
         await Promise.race([

@@ -23,7 +23,9 @@ assert.equal(process.env.PATH?.split(':')[0], join(run, 'bin'));
 for (const dir of ['bin', 'evidence', 'workspace']) mkdirSync(join(run, dir), { recursive: true });
 writeFileSync(join(run, 'bin/gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/copilot-sdk.ts', import.meta.url));
-writeFileSync(join(run, 'bin/copilot'), `#!/usr/bin/env bun\nprocess.argv.push('--production-version', '--durable-inputs'); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+const fixtureFlags = ['--production-version', '--durable-inputs'];
+if (mode === 'protocol-four') fixtureFlags.push('--protocol-four');
+writeFileSync(join(run, 'bin/copilot'), `#!/usr/bin/env bun\nprocess.argv.push(...${JSON.stringify(fixtureFlags)}); await import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/opencode'), '#!/bin/sh\nexit 19\n', { mode: 0o700 });
 process.env.COPILOT_CLI_PATH = join(run, 'bin/copilot');
 const network = globalThis.fetch;
@@ -63,7 +65,7 @@ function rpc(name: string, input: unknown): Promise<unknown> {
   });
 }
 const start = async (message: string) => {
-  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-model', message }) as Result<WorkStarted>;
+  const reply = await rpc('work.start', { adapter: 'copilot-cli', place: { machine: hostname(), folder: join(run, 'workspace'), name: 'Synthetic project' }, title: 'Synthetic Copilot work', model: 'synthetic-effort-model', effort: 'medium', message }) as Result<WorkStarted>;
   assert(reply.ok, JSON.stringify(reply)); return reply.value;
 };
 const calls = () => readFileSync(join(run, 'workspace/calls.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
@@ -165,7 +167,7 @@ try {
   const items = found.places.flatMap(p => p.work);
   assert.deepEqual(items.filter(w => w.ref.id === work.ref.id).map(w => [w.title, w.status]), [['Synthetic Copilot work', 'done']]);
   assert.equal(items.find(w => w.ref.id === blocked.ref.id)?.status, 'needs_you');
-  assert.equal(items.filter(w => w.ref.id === 'external-read-only').length, 1);
+  assert.deepEqual(items.filter(w => w.ref.id === 'external-read-only').map(w => w.title), ['External task']);
   const prior = calls().length;
   await restart();
   assert.deepEqual(await rpc('work.read', { sessionId: work.ref.id, before: 10, after: 10 }), read);

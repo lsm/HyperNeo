@@ -18,7 +18,7 @@ describe('firstAgentFieldError', () => {
         sessionId: 'session-1',
         status: 'active',
         tools: ['Read', 'Grep'],
-        thinkingLevel: 'think8k',
+        thinkingLevel: 'low',
         settingSources: ['user', 'project'],
         autonomyLevel: 3,
       })
@@ -26,7 +26,7 @@ describe('firstAgentFieldError', () => {
   });
 
   test('accepts every thinking level from Low to Ultra and rejects unknown ones', () => {
-    for (const thinkingLevel of ['think8k', 'think24k', 'think32k', 'think48k', 'think64k'])
+    for (const thinkingLevel of ['low', 'high', 'xhigh', 'max', 'ultra'])
       expect(firstAgentFieldError({ thinkingLevel })).toBeNull();
     expect(firstAgentFieldError({ thinkingLevel: 'think128k' })).toBe(
       'Invalid thinkingLevel: think128k'

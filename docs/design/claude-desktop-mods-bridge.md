@@ -116,7 +116,9 @@ its TypeScript directly. It uses only the documented mods API:
 
 Public references: [mods reference](https://code.claude.com/docs/en/plugins/mods/reference)
 and [plugin configuration](https://code.claude.com/docs/en/plugins/manifest-reference#user-configuration).
-Manifest validation and engine probes use Desktop's bundled Claude Code 2.1.299.
+Manifest validation and engine probes used Desktop's bundled Claude Code 2.1.299;
+queue and stop were later proven on bundled engine 2.1.331. The bridge accepts
+only those proven engine versions.
 CLI-engine verification does not substitute for installed Desktop/UI verification.
 
 ## Explicit enablement
@@ -176,7 +178,7 @@ socket cleanup from unlinking a replacement published endpoint.
 
 The `exchange-claude-desktop-mods` pipeline authenticates the pairing token,
 validates the v1 frame, and reuses `readClaudeInboxEndpoint` to freshly verify the
-unique live Desktop2.1.299 registration on every exchange. CLI, unknown,
+unique live Desktop registration on a proven engine version on every exchange. CLI, unknown,
 ambiguous or conflicting owners fail closed before persistence. The injected
 `persist(exchange, ownerPid, observedIdle)` must commit its event/command transaction before
 resolving; failures receive no ACK. Returned ACKs and command instances are

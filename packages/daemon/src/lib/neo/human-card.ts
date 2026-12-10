@@ -8,11 +8,11 @@ import type {
 export function openHumanCard(
   store: NeoAskTodoRepository,
   id: string,
-  askId: string,
+  owner: string | { sessionId: string },
   draft: NeoQuestionDraft,
   now: number
 ): NeoQuestion {
-  return store.askQuestion(id, askId, draft, now);
+  return store.askQuestion(id, owner, draft, now);
 }
 
 export function applyOrKeepCard(text: string, apply: string, keep: string): NeoQuestionDraft {
@@ -66,6 +66,8 @@ const shortEnough = (card: Card) =>
   card.text.length < NEO_CARD_MAX_CHARS + 1
     ? null
     : `card_too_long: keep text to ${NEO_CARD_MAX_CHARS} characters and put the rest in document.`;
+
+export const humanCardTooLong = (text: string) => shortEnough({ text, kind: 'yesno' });
 
 const noInternalId = (card: Card) =>
   !card.confirm && INTERNAL_ID.test(card.text)

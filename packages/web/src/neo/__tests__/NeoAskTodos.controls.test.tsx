@@ -69,6 +69,23 @@ const step = (app: ReturnType<typeof render>, title: string) =>
   fireEvent.click(app.getByRole('button', { name: `Step actions: ${title}` }));
 
 describe('NeoAskTodos step controls', () => {
+  it.each([
+    ['Hold', null, { since: 1, reviewAt: 2 }],
+    [
+      'Pause',
+      1,
+      { since: 1, until: { pack: 'core', kind: 'todo_done', params: { todoId: 'other' } } },
+    ],
+  ] as const)('omits %s for an independent wait', (action, startedAt, wait) => {
+    const waiting = todo('wait', { state: 'blocked', blockedBy: 'waiting', startedAt, wait });
+    const app = render(
+      <NeoAskTodos entry={entry({ todos: [waiting] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+    );
+    step(app, 'Todo wait');
+    expect(app.getByRole('menu')).toBeTruthy();
+    expect(app.queryByRole('menuitem', { name: action })).toBeNull();
+  });
+
   it('Done, Pause, priority and Cancel on a running step each call its control', async () => {
     const running = todo('run', { state: 'doing', startedAt: 2, status: 'Working' });
     const onControl = vi.fn(async () => {});
@@ -113,19 +130,59 @@ describe('NeoAskTodos step controls', () => {
     expect(app.queryByRole('menuitem', { name: 'Pause' })).toBeNull();
   });
 
-  it('a paused step shows Paused with a pause mark, not In progress', () => {
+  it('a paused step shows Paused with a pause mark and a Resume button', async () => {
     const paused = todo('run', {
-      state: 'doing',
+      state: 'blocked',
+      blockedBy: 'held',
       startedAt: 2,
       status: 'Paused',
-      statusCodes: [{ code: 'todo.paused', params: {} }],
+      statusCodes: [{ code: 'todo.held', params: {} }],
     });
+    const onControl = vi.fn(async () => {});
     const app = render(
-      <NeoAskTodos entry={entry({ todos: [paused] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+      <NeoAskTodos entry={entry({ todos: [paused] })} onAnswer={vi.fn()} onControl={onControl} />
     );
     const row = app.container.querySelector('[data-ask-todo="run"]')!;
     expect(row.querySelector('[data-todo-status]')?.textContent).toBe('Paused');
     expect(row.querySelector('[aria-hidden="true"]')?.textContent).toBe('‖');
+    fireEvent.click(row.querySelector('[data-todo-resume]')!);
+    await waitFor(() =>
+      expect(onControl).toHaveBeenCalledWith(expect.objectContaining({ id: 'run' }), {
+        kind: 'resume',
+      })
+    );
+  });
+
+  it('a step paused by a card has no Resume button', () => {
+    const carded = todo('run', {
+      state: 'blocked',
+      blockedBy: 'waiting',
+      startedAt: 2,
+      statusCodes: [{ code: 'todo.held', params: {} }],
+    });
+    const app = render(
+      <NeoAskTodos entry={entry({ todos: [carded] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+    );
+    expect(app.container.querySelector('[data-todo-resume]')).toBeNull();
+  });
+
+  it.each([
+    ['neo', false],
+    ['daemon', false],
+    ['earlier_step', true],
+    ['pack', true],
+    ['condition', true],
+  ])('a queued step labeled %s shows the waiting clock: %s', (mover, waiting) => {
+    const step = todo('run', {
+      state: 'doing',
+      startedAt: 2,
+      statusCodes: [{ code: `queue.waitingOn.${mover}`, params: {} }],
+    });
+    const app = render(
+      <NeoAskTodos entry={entry({ todos: [step] })} onAnswer={vi.fn()} onControl={vi.fn()} />
+    );
+    const row = app.container.querySelector('[data-ask-todo="run"]')!;
+    expect(row.querySelector('[data-todo-mark]')?.textContent).toBe(waiting ? '◷' : '');
   });
 
   it('a failed step offers no Pause, since the daemon would refuse it', () => {
@@ -170,18 +227,20 @@ describe('NeoAskTodos step controls', () => {
 });
 
 describe('neoTodoControlCall', () => {
-  it('asks a hold or pause question in the language the human uses', () => {
+  it('pauses with a plain hold in the language the human uses, and resumes by releasing it', () => {
     locale.value = 'zh-Hans';
     try {
-      expect(neoTodoControlCall({ id: 't', startedAt: null }, { kind: 'hold' }).input.reason).toBe(
-        '你暂缓了这一步。开始，还是移除？'
-      );
-      expect(neoTodoControlCall({ id: 't', startedAt: 1 }, { kind: 'hold' }).input.reason).toBe(
-        '你暂停了这一步。继续，还是移除？'
-      );
+      expect(neoTodoControlCall({ id: 't' }, { kind: 'hold' })).toEqual({
+        name: 'neo.todo.hold',
+        input: { todoId: 't', reason: '你暂停了这一步。' },
+      });
     } finally {
       locale.value = 'en';
     }
+    expect(neoTodoControlCall({ id: 't' }, { kind: 'resume' })).toEqual({
+      name: 'neo.todo.hold',
+      input: { todoId: 't', reason: null },
+    });
   });
 
   it('maps each control to the operation the daemon runs', () => {
@@ -192,10 +251,7 @@ describe('neoTodoControlCall', () => {
     });
     expect(neoTodoControlCall(waiting, { kind: 'cancel' }).name).toBe('neo.todo.remove');
     expect(neoTodoControlCall(waiting, { kind: 'hold' }).input.reason).toBe(
-      'You put this on hold. Start it, or remove it?'
-    );
-    expect(neoTodoControlCall({ id: 't', startedAt: 1 }, { kind: 'hold' }).input.reason).toBe(
-      'You paused this. Resume it, or remove it?'
+      'You paused this step.'
     );
     expect(neoTodoControlCall(waiting, { kind: 'priority', priority: 'low' })).toEqual({
       name: 'neo.todo.edit',
@@ -208,9 +264,11 @@ describe('neoTodoHoldable', () => {
   it('matches the states the daemon holds or pauses', () => {
     const at = (patch: Partial<NeoTodoEntry>) => neoTodoHoldable(todo('t', patch));
     expect(at({})).toBe(true);
-    expect(at({ state: 'blocked', blockedBy: 'question' })).toBe(true);
+    expect(at({ state: 'blocked', blockedBy: 'waiting', wait: { since: 1 } })).toBe(true);
     expect(at({ state: 'doing', startedAt: 2 })).toBe(true);
-    expect(at({ state: 'blocked', blockedBy: 'needs-human', startedAt: 2 })).toBe(true);
+    expect(at({ state: 'blocked', blockedBy: 'waiting', startedAt: 2, wait: { since: 3 } })).toBe(
+      true
+    );
     expect(at({ state: 'blocked', blockedBy: 'failure', startedAt: 2 })).toBe(false);
     expect(at({ state: 'blocked', blockedBy: 'worker', startedAt: 2 })).toBe(false);
     expect(at({ state: 'blocked', blockedBy: 'check' })).toBe(false);

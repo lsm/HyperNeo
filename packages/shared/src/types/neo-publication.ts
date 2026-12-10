@@ -15,9 +15,14 @@ export const neoCharCount = (value: string): number => [...value].length;
 
 export interface NeoCardReply {
   readonly sourceMessageIds: readonly string[];
-  readonly askId: string;
+  readonly askId?: string;
   readonly questionId: string;
   readonly mutationId: string;
+}
+
+export interface NeoPublicationCard {
+  readonly askId: string;
+  readonly questionId: string;
 }
 
 export interface NeoPublicationLink {
@@ -28,6 +33,7 @@ export interface NeoPublicationLink {
 
 export interface NeoPublicationRevision {
   readonly revisionId: string;
+  readonly card?: NeoPublicationCard;
   readonly shortText?: string;
   readonly fullText: string;
   readonly session?: string;
@@ -40,6 +46,7 @@ export interface NeoPublicationRevision {
 
 export interface NeoPublicationInput {
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
+  readonly card?: NeoPublicationCard;
   readonly cardReply?: NeoCardReply;
   readonly conversationId: string;
   readonly publicationId: string;
@@ -75,6 +82,8 @@ export interface NeoPublication extends NeoPublicationInput {
 
 export type NeoPublicationAppendResult =
   | { accepted: true; created: boolean; publication: NeoPublication }
+  | { accepted: false; reason: 'unknown_card' }
+  | { accepted: false; reason: 'card_not_open' | 'card_stale'; detail: string }
   | {
       accepted: false;
       reason: 'invalid_publication' | 'publication_conflict' | 'publication_superseded';

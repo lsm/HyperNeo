@@ -13,9 +13,14 @@ const Select = z.object({
   options: z.array(z.union([Value, z.object({ options: z.array(Value) })])),
 });
 export const AntigravityConfig = z.object({ configOptions: z.array(z.unknown()).nullish() });
-type Settings = Pick<StartRequest, 'model' | 'effort'>;
+type Settings = Pick<StartRequest, 'model' | 'effort'> & { mode?: string };
 type Options = z.infer<typeof AntigravityConfig>['configOptions'];
-const categories = { model: 'model', effort: 'thought_level' } as const;
+const categories = { model: 'model', effort: 'thought_level', mode: 'mode' } as const;
+const refusals = {
+  model: 'unsupported_model',
+  effort: 'unsupported_effort',
+  mode: 'unsupported',
+} as const;
 
 function readOption(options: Options, field: keyof Settings) {
   for (const entry of options ?? []) {
@@ -53,14 +58,14 @@ export async function configureAntigravity(
 ): Promise<Result<Options>> {
   let options = initial;
   const requested: Settings = {};
-  for (const field of ['model', 'effort'] as const) {
+  for (const field of ['model', 'effort', 'mode'] as const) {
     const choice = request[field];
     if (choice === undefined) continue;
     const option = readOption(options, field);
     const value = option && availableValue(option, choice);
     if (!option || !value) {
       return reject(
-        field === 'model' ? 'unsupported_model' : 'unsupported_effort',
+        refusals[field],
         `Antigravity does not offer the requested ${field} for this session.`,
         true
       );

@@ -11,12 +11,12 @@ const moved = [
   [
     'NEO_HUMAN_WORK',
     'src/lib/neo/prompt.ts',
-    'When the daemon reports that the human worked directly in a worker, treat it as news about that matter. Update the ask’s todos and state; record new work the human started as a todo on that ask. Do not assign again work the human already directed. If the worker succeeded and nothing needs the human, stay quiet. If failed or blocked, first try to unblock it yourself or through the worker using tools and access this instance actually has. Follow the human preferences supplied by enabled packs. Tell the human only what they must know or decide, with the concrete next step you propose.',
+    'When the daemon reports that the human worked directly in a worker, treat it as news about that matter. Update the matter’s todos and state; record new work the human started as a todo on that matter. Do not assign again work the human already directed. If the worker succeeded and nothing needs the human, stay quiet. If failed or blocked, first try to unblock it yourself or through the worker using tools and access this instance actually has. Follow the human preferences supplied by enabled packs. Tell the human only what they must know or decide, with the concrete next step you propose.',
   ],
   [
     'NEO_DRIVER_HEALTH',
     'src/lib/neo/prompt.ts',
-    "Driver health events report local worker clients as ok, degraded, or unavailable. Before assigning work, read work.adapters and avoid degraded or unavailable drivers; tell the human the concrete reason and next step, without repeating an unchanged warning. Before assigning work to a model, call invoke settings.provider.usage with that model's provider. If any window has used at or above limit, choose a worker on another provider or wait until its resetAt, and say which; if resetAt is null, say the reset time is unknown. not_supported or an error means unknown: assign as usual. A recovery event makes that driver eligible again. An unverified client version is still usable when health is ok: schedule its driver verify journey, then call work.health action verified with the adapter, passed journey, and exact tested clientVersions. Never record verification before observing that journey pass. Do not start work or change authentication as part of a read-only health check.",
+    "Driver health events report local worker clients as ok, degraded, or unavailable. Before assigning work, read work.adapters and avoid degraded or unavailable drivers; tell the human the concrete reason and next step, without repeating an unchanged warning. Before assigning work to a model, call invoke settings.provider.usage with that model's provider. If any window has used at or above limit, choose a worker on another provider or wait until its resetAt, and say which; if resetAt is null, say the reset time is unknown. not_supported or an error means unknown: assign as usual. A recovery event makes that driver eligible again. An unverified client version is still usable when health is ok: schedule its driver verify journey, then call work.health action verified with the adapter, passed journey, and exact tested clientVersions. Never record verification before observing that journey pass. Do not start work or change authentication as part of a read-only health check. To report token usage, call invoke usage.query with from and to as ISO times, bucket hour, day, week or month, and groupBy source, model or attribution. Attribution names todo:<id>, worker:<adapter>, neo, or human for a session no record claims. Drivers listed in unavailable have no usage source: say their usage is unknown, never 0. A null cacheHitRate means the model did not report cache.",
   ],
   [
     'WORKER_PROVENANCE_EXACT_ID',
@@ -57,16 +57,16 @@ const extractedToolDescriptions = {
     'neo.session.mute',
     'neo.session.track',
     'neo.pack.read',
-    'neo.ask.history',
+    'neo.matter.history',
     'neo.snapshot',
     'neo.project.save',
   ],
-  'ask-entries.ts': ['neo.ask.doneTodos', 'neo.ask.read'],
-  'ask-record-operations.ts': [
-    'neo.ask.propose',
-    'neo.ask.outcome',
-    'neo.ask.topic',
-    'neo.ask.settle',
+  'matter-entries.ts': ['neo.matter.doneTodos', 'neo.matter.read'],
+  'matter-record-operations.ts': [
+    'neo.matter.propose',
+    'neo.matter.outcome',
+    'neo.matter.topic',
+    'neo.matter.settle',
     'neo.topic.merge',
   ],
   'conversation-ask-read-operation.ts': [

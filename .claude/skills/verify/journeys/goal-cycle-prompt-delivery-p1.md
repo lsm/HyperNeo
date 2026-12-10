@@ -17,9 +17,8 @@ daemon and fixture in finally.
 `evidence/neo-goal-cycle-sdk.json` records the actual model-facing system prompt,
 human input, tool receipts and the publication read back through RPC. The ordinary model-facing system prompt
 must include standing-outcome setup (home init, human-bound mandate save and an
-explicit 15-minute/nudgeEvery1-2 goal), but must not include the full scheduled
-goal-cycle instructions. The cycle now travels only in the goal wake content;
-run journey 27 for the real scheduled delivery. Focused contracts cover packs
+explicit 15-minute/nudgeEvery1-2 goal). The goal-cycle prompt no longer exists.
+Focused contracts cover packs
 both enabled and disabled, reminders remaining unchanged and the exact run id.
 The root remains under 350 words, including the setup entry point and the
 home-editing instruction. Run the focused prompt contracts against the PR merge

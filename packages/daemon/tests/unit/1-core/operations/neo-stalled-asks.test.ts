@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
+import { createMailboxDeliveryHandler } from '../../../../src/lib/mailbox/delivery.ts';
 import { createCleanupHandler } from '../../../../src/lib/job-handlers/cleanup.handler.ts';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb } from '../../../helpers/database.ts';
@@ -12,9 +14,7 @@ let clock: number;
 let db: Awaited<ReturnType<typeof createTestDb>>;
 let service: ReturnType<typeof createNeoService>;
 let now: ReturnType<typeof spyOn>;
-const note = 'This ask has nothing in progress. Add the next todo, or settle it.';
-const finishedNote =
-  'All todos are finished: write the outcome with neo.ask.settle, or add the next todo.';
+const note = 'This matter has nothing in progress. Add the next todo, or settle it.';
 const root = 'neo-root';
 function session(id: string, at = clock) {
   db.getDatabase()
@@ -54,7 +54,7 @@ afterEach(async () => {
   db.close();
 });
 function ask(id: string, at = clock - 2 * hour, sessionId = root) {
-  return service.todos.openAsk({
+  return service.todos.openMatter({
     id,
     sessionId,
     projectId: null,
@@ -83,7 +83,7 @@ const told = (queue: 'mailbox' | 'neo_notes') =>
       .all(queue, root) as { text: string | null }[]
   )
     .map((row) => String(row.text))
-    .filter((text) => text.startsWith('Ask: '))
+    .filter((text) => text.startsWith('Matter: '))
     .sort();
 const mailed = () =>
   (
@@ -96,8 +96,7 @@ const mailed = () =>
   ).map((row) => String(row.text));
 const wakes = () => told('mailbox');
 const digests = () => told('neo_notes');
-const idle = (id: string) => `Ask: ${id} (${id})\n${note}`;
-const finished = (id: string) => `Ask: ${id} (${id})\n${finishedNote}`;
+const idle = (id: string) => `Matter: ${id} (${id})\n${note}`;
 const failTell = (times: number) => {
   const entry = service as unknown as { attention(...args: unknown[]): Promise<unknown> };
   const tell = entry.attention;
@@ -108,7 +107,24 @@ const failTell = (times: number) => {
   });
 };
 
-test('an idle ask with no todo left is a digest line and a finished ask wakes Neo', async () => {
+const deliverRound = async () => {
+  await service.events.publish('session.updated', {
+    sessionId: root,
+    processingState: { status: 'idle' },
+  });
+  const jobQueue = db.getJobQueueRepo();
+  const deliver = createMailboxDeliveryHandler({
+    db: db.getDatabase(),
+    jobQueue,
+    sdkMessageRepo: db.getSDKMessageRepo(),
+    getSession: async (id) => db.getSession(id),
+    isSessionArchived: () => false,
+  });
+  for (const job of jobQueue.dequeue('mailbox', 20))
+    jobQueue.complete(job.id, (await deliver(job)) ?? undefined, job.claimToken);
+};
+
+test('only the idle ask contributes a digest line', async () => {
   ask('empty');
   ask('recent', clock - 2 * hour + 1);
   for (const state of ['todo', 'doing', 'blocked', 'done'] as const) {
@@ -135,50 +151,50 @@ test('an idle ask with no todo left is a digest line and a finished ask wakes Ne
     clock - 2 * hour
   );
   const closed = ask('closed');
-  service.todos.settleAsk(closed, 'done', 'Settled', clock - 2 * hour);
+  service.todos.settleMatter(closed, 'done', 'Settled', clock - 2 * hour);
   await service.refreshDriverWork();
   await service.refreshDriverWork();
   expect(digests()).toEqual([idle('empty')]);
-  expect(wakes()).toEqual([finished('done')]);
-});
-
-test('Neo is woken when the last todo ends, once more a day later, and again after new work', async () => {
-  ask('finished', clock);
-  todo('finished', 'doing');
-  await service.refreshDriverWork();
   expect(wakes()).toEqual([]);
-  clock += 1;
-  service.todos.updateTodo(service.todos.getTodo('todo-finished')!, { state: 'done' }, clock);
-  await service.refreshDriverWork();
-  await service.refreshDriverWork();
-  expect(wakes()).toEqual([finished('finished')]);
-  clock += 4 * hour;
-  await service.refreshDriverWork();
-  expect(wakes()).toHaveLength(1);
-  clock += 20 * hour;
-  await service.refreshDriverWork();
-  expect(wakes()).toHaveLength(2);
-  clock += 48 * hour;
-  await service.refreshDriverWork();
-  expect(wakes()).toHaveLength(2);
-  const item = service.todos.getTodo('todo-finished')!;
-  service.todos.updateTodo(item, { state: 'doing' }, clock);
-  clock += 1;
-  service.todos.updateTodo(service.todos.getTodo(item.id)!, { state: 'done' }, clock);
-  await service.refreshDriverWork();
-  expect(wakes()).toHaveLength(3);
-  expect(digests()).toEqual([]);
 });
 
-test('writing the outcome does not wake Neo about the same finish again', async () => {
-  ask('finished', clock);
-  todo('finished', 'done');
-  await service.refreshDriverWork();
-  clock += 60_000;
-  service.todos.recordAskOutcome('finished', 'Shipped', clock);
-  await service.refreshDriverWork();
-  expect(wakes()).toEqual([finished('finished')]);
-});
+test.each(['active', 'paused'] as const)(
+  'an ask whose goal is %s is not told as finished or idle until the goal ends',
+  async (status) => {
+    const goals = new SessionGoalRepository(db.getDatabase());
+    const goal = goals.create(root, { title: 'Synthetic goal' }, clock);
+    if (status === 'paused') goals.update(goal, { status }, clock);
+    for (const id of ['goal-finished', 'goal-empty'])
+      service.todos.openMatter({
+        id,
+        goalId: goal.id,
+        sessionId: root,
+        projectId: null,
+        originMessageId: null,
+        title: id,
+        request: 'Synthetic work',
+        createdAt: clock - 2 * hour,
+      });
+    todo('goal-finished', 'done');
+    ask('plain-finished');
+    todo('plain-finished', 'done');
+    await service.refreshDriverWork();
+    await service.sweepPacks();
+    expect(mailed()).toHaveLength(1);
+    expect(mailed()[0]).toContain('Ask "plain-finished"');
+    expect(mailed()[0]).not.toContain('Ask "goal-finished"');
+    expect(digests()).toEqual([]);
+    goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
+    await service.refreshDriverWork();
+    clock += 30 * 60_000;
+    await service.sweepPacks();
+    expect(mailed()).toHaveLength(3);
+    expect(mailed()[1]).toContain('Ask "goal-finished"');
+    expect(mailed()[1]).toContain('A clone is handling this: Ask "plain-finished"');
+    expect(mailed()[2]).toMatch(/did not finish[\s\S]*Ask "plain-finished"/);
+    expect(digests()).toEqual([idle('goal-empty')]);
+  }
+);
 
 test('an unfinished ask still waits two hours', async () => {
   ask('removed', clock);
@@ -217,9 +233,7 @@ test('an ask with a failed todo is the todo’s own step, not an idle ask', asyn
   await service.sweepPacks();
   await service.refreshDriverWork();
   expect(digests()).toEqual([]);
-  expect(
-    mailed().filter((text) => text.includes('(todo-failed) needs your next step'))
-  ).toHaveLength(1);
+  expect(mailed().filter((text) => text.includes('(todo-failed): it failed'))).toHaveLength(1);
 });
 
 test('an idle ask is told again after a card is answered, with no todo change', async () => {
@@ -262,8 +276,7 @@ test('an idle ask whose reminder was read settles once the card answer is read, 
   ask('quiet', clock - 2 * hour);
   todo('quiet', 'removed');
   await service.refreshDriverWork();
-  clock += 16 * 60_000;
-  await service.refreshDriverWork();
+  await deliverRound();
   const raw = db.getDatabase();
   let turn = 0;
   const row = (kind: 'user' | 'result', uuid?: string) =>
@@ -285,7 +298,7 @@ test('an idle ask whose reminder was read settles once the card answer is read, 
   expect(
     raw
       .prepare(`UPDATE sdk_messages SET consumed_seq = 10, send_status = 'consumed'
-        WHERE session_id = ? AND message_type = 'user' AND sdk_message LIKE '%Ask: quiet (quiet)%'`)
+        WHERE session_id = ? AND message_type = 'user' AND sdk_message LIKE '%Matter: quiet (quiet)%'`)
       .run(root).changes
   ).toBe(1);
   const card = service.todos.askQuestion(
@@ -308,15 +321,15 @@ test('an idle ask whose reminder was read settles once the card answer is read, 
   );
   row('result');
   await service.refreshDriverWork();
-  expect(service.todos.getAsk('quiet')?.status).toBe('open');
+  expect(service.todos.getMatter('quiet')?.status).toBe('open');
   clock += hour;
   service.todos.answerQuestion(card, true as never, 'button', clock);
   await service.refreshDriverWork();
-  expect(service.todos.getAsk('quiet')?.status).toBe('open');
+  expect(service.todos.getMatter('quiet')?.status).toBe('open');
   row('user', 'neo-question:card');
   row('result');
   await service.refreshDriverWork();
-  expect(service.todos.getAsk('quiet')?.status).toBe('dropped');
+  expect(service.todos.getMatter('quiet')?.status).toBe('dropped');
   expect(digests()).toEqual([idle('quiet')]);
 });
 
@@ -324,7 +337,7 @@ test('a parent with an open child is not finished', async () => {
   ask('parent', clock);
   todo('parent', 'done');
   service.todos.updateTodo(service.todos.getTodo('todo-parent')!, { state: 'done' }, clock);
-  service.todos.openAsk({
+  service.todos.openMatter({
     id: 'child',
     sessionId: root,
     projectId: null,
@@ -419,7 +432,7 @@ test('asks whose own session is deleted or archived are not told', async () => {
 
 test('a stalled-ask query failure never suppresses the independent session watcher', async () => {
   ask('live');
-  spyOn(service.todos, 'listStalledAsks').mockImplementation(() => {
+  spyOn(service.todos, 'listStalledMatters').mockImplementation(() => {
     throw new Error('Synthetic query fault');
   });
   await service.refreshDriverWork();
@@ -445,22 +458,21 @@ test('an idle ask is not delivered a third time once its queue rows are cleaned 
           "SELECT sdk_message AS body FROM sdk_messages WHERE session_id = ? AND message_type = 'user'"
         )
         .all(root) as { body: string }[]
-    ).filter((row) => row.body.includes('Ask: empty (empty)')).length;
-  const refreshAndFlush = async () => {
+    ).filter((row) => row.body.includes('Matter: empty (empty)')).length;
+  const refreshAndDeliver = async () => {
     await service.refreshDriverWork();
-    clock += 16 * 60_000;
-    await service.refreshDriverWork();
+    await deliverRound();
   };
-  await refreshAndFlush();
+  await refreshAndDeliver();
   expect(delivered()).toBe(1);
   clock += 22 * hour;
-  await refreshAndFlush();
-  expect(delivered()).toBe(2);
+  await refreshAndDeliver();
+  expect(delivered()).toBe(3);
   clock += 8 * 24 * hour;
   const cleaned = await createCleanupHandler(db.getJobQueueRepo())({} as Job);
   expect(cleaned.deletedJobs).toBeGreaterThanOrEqual(2);
   expect(digests()).toEqual([]);
-  await refreshAndFlush();
+  await refreshAndDeliver();
   expect(digests()).toEqual([]);
-  expect(delivered()).toBe(2);
+  expect(delivered()).toBe(3);
 });

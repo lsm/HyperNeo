@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -47,7 +48,7 @@ async function rpc(name: string, input: unknown) {
           type: 'REQ',
           sessionId: 'global',
           method: 'operation.invoke',
-          data: { name, input },
+          data: { name, input: withTodoOperationWork(name, input) },
           timestamp: new Date().toISOString(),
           version: '1.0.0',
         })
@@ -74,9 +75,10 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   app.db.updateGlobalSettings({ neo: { packs: ['life-admin'] } });
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     title: 'Check outcomes',
+    sourcePlan: null,
     request: 'Verify outcomes',
     sessionId: owner,
     projectId: null,
@@ -88,7 +90,7 @@ try {
     ws!.onopen = () => done();
     ws!.onerror = () => fail(new Error('WebSocket open failed'));
   });
-  const missing = await rpc('neo.todo.add', { after: [],
+  const missing = await rpc('neo.todo.add', { plan: false, after: [],
     askId: 'ask',
     title: 'Missing check',
     doneWhen: 'Remember it',
@@ -96,10 +98,10 @@ try {
   assert.notEqual(missing.ok, true, 'adding a todo without a check must be rejected');
   assert.match(JSON.stringify(missing), /check/);
   const check = { pack: 'core', kind: 'evidence', params: { path: join(run, 'result.txt') } };
-  const added = await rpc('neo.todo.add', { after: [], askId: 'ask', title: 'Observe result', check });
+  const added = await rpc('neo.todo.add', { plan: false, after: [], askId: 'ask', title: 'Observe result', check });
   assert(added.ok && added.todo, JSON.stringify(added));
   assert.equal(added.todo.doneWhen, `File ${check.params.path} exists.`);
-  const unknown = await rpc('neo.todo.add', { after: [],
+  const unknown = await rpc('neo.todo.add', { plan: false, after: [],
     askId: 'ask',
     title: 'Unknown',
     check: { ...check, pack: 'unknown' },

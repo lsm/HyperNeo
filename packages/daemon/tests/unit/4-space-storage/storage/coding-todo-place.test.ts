@@ -9,7 +9,7 @@ let db: Database;
 let store: NeoAskTodoRepository;
 const draft = { title: 'Work', doneWhen: 'Observed', check: null, instruction: null, named: null };
 const ask = (id: string, repo: string | null) => {
-  store.openAsk({
+  store.openMatter({
     id,
     title: id,
     request: id,
@@ -18,7 +18,7 @@ const ask = (id: string, repo: string | null) => {
     originMessageId: null,
     createdAt: 1,
   });
-  db.prepare('UPDATE neo_asks SET repo = ? WHERE id = ?').run(repo, id);
+  db.prepare('UPDATE neo_matters SET repo = ? WHERE id = ?').run(repo, id);
 };
 const decide = (scope: Parameters<typeof neoTodoRepository>[2], start = draft) =>
   neoTodoRepository(start, neoTodoPolicies(db), scope);
@@ -36,7 +36,7 @@ test('core asks and todos carry no repository field', () => {
   const todo = store.addTodo('own', 'history', draft, 2, 'github.com/synthetic/own');
   expect(todo).not.toHaveProperty('repo');
   expect(store.getTodo('own')).not.toHaveProperty('repo');
-  expect(store.getAsk('history')).not.toHaveProperty('repo');
+  expect(store.getMatter('history')).not.toHaveProperty('repo');
 });
 
 test('the coding pack reads stored places from its own facts given only ids', () => {

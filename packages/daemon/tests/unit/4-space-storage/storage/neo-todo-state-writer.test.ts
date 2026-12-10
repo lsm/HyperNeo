@@ -16,7 +16,7 @@ function fixture(state: NeoTodo['state'] = 'doing', humanBlocked = false, askClo
   const gateway = new DbGateway(':memory:', db);
   bindGateway(db, gateway);
   const store = new NeoAskTodoRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -42,11 +42,11 @@ function fixture(state: NeoTodo['state'] = 'doing', humanBlocked = false, askClo
   db.prepare(
     'UPDATE neo_todos SET state=?, started_at=2, report=?, blocked_by=?, blocked_reason=?, next_action=? WHERE id=?'
   ).run(
-    state,
+    humanBlocked ? 'doing' : state,
     'Complete report 🦊\n'.repeat(20_000),
-    humanBlocked ? 'needs-human' : null,
-    humanBlocked ? 'A human decision is required' : null,
-    humanBlocked ? 'Answer' : null,
+    null,
+    null,
+    null,
     'first'
   );
   store.askQuestion(
@@ -63,7 +63,7 @@ function fixture(state: NeoTodo['state'] = 'doing', humanBlocked = false, askClo
     },
     3
   );
-  if (askClosed) db.prepare("UPDATE neo_asks SET status='done' WHERE id='ask'").run();
+  if (askClosed) db.prepare("UPDATE neo_matters SET status='done' WHERE id='ask'").run();
   return {
     db,
     gateway,
@@ -134,9 +134,9 @@ const cases: {
     next: null,
   },
   {
-    name: 'unchanged live work does not advance',
+    name: 'a card wait does not advance',
     judgement: { state: 'no_opinion' },
-    expected: 'doing',
+    expected: 'blocked',
     next: null,
   },
 ];
@@ -173,7 +173,7 @@ test.each(cases)(
       expect(writer.store.getQuestion('stale-start')).toEqual(
         legacy.store.getQuestion('stale-start')
       );
-      expect(writer.store.getAsk('ask')).toEqual(legacy.store.getAsk('ask'));
+      expect(writer.store.getMatter('ask')).toEqual(legacy.store.getMatter('ask'));
       expect(writer.store.getTodo('next')?.state).toBe('todo');
     } finally {
       await legacy.close();
@@ -188,10 +188,10 @@ test('a refused ask stamp rolls back pruning and todo changes before returning',
     const before = {
       todo: f.store.getTodo('first'),
       question: f.store.getQuestion('stale-start'),
-      ask: f.store.getAsk('ask'),
+      ask: f.store.getMatter('ask'),
     };
     f.db.exec(
-      "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_asks BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END"
+      "CREATE TRIGGER refuse_ask_stamp BEFORE UPDATE OF updated_at ON neo_matters BEGIN SELECT RAISE(ABORT, 'synthetic ask stamp refusal'); END"
     );
     await expect(
       f.store.write('commitState', 'first', {}, 10, { state: 'done', evidence: 'Complete' })
@@ -199,7 +199,7 @@ test('a refused ask stamp rolls back pruning and todo changes before returning',
     expect({
       todo: f.store.getTodo('first'),
       question: f.store.getQuestion('stale-start'),
-      ask: f.store.getAsk('ask'),
+      ask: f.store.getMatter('ask'),
     }).toEqual(before);
   } finally {
     await f.close();
@@ -216,7 +216,7 @@ test.each(['unknown', 'deleted'] as const)(
       const before = {
         todos: f.store.listTodos('ask'),
         questions: f.store.listQuestions('ask'),
-        ask: f.store.getAsk('ask'),
+        ask: f.store.getMatter('ask'),
       };
       const result = await f.store.write('commitState', id, {}, 20, {
         state: 'done',
@@ -226,7 +226,7 @@ test.each(['unknown', 'deleted'] as const)(
       expect({
         todos: f.store.listTodos('ask'),
         questions: f.store.listQuestions('ask'),
-        ask: f.store.getAsk('ask'),
+        ask: f.store.getMatter('ask'),
       }).toEqual(before);
     } finally {
       await f.close();
@@ -234,7 +234,7 @@ test.each(['unknown', 'deleted'] as const)(
   }
 );
 
-test('a needs-human block does not outlive its retired card', async () => {
+test('a card wait does not outlive its retired card', async () => {
   const f = fixture('blocked', true);
   try {
     f.store.retireQuestion(f.store.getQuestion('stale-start')!, 'superseded', null, 4);
@@ -265,7 +265,7 @@ test('a needs-human block does not outlive its retired card', async () => {
       async () => {}
     );
     expect(held?.state).toBe('blocked');
-    expect(held?.blockedBy).toBe('needs-human');
+    expect(held?.blockedBy).toBe('waiting');
     f.store.retireQuestion(f.store.getQuestion('card')!, 'Neo decided per the human', null, 12);
     const released = await f.store.recompute(
       f.store.getTodo('first')!,
@@ -274,14 +274,13 @@ test('a needs-human block does not outlive its retired card', async () => {
       { state: 'no_opinion' },
       async () => {}
     );
-    expect(released?.blockedBy).not.toBe('needs-human');
     expect(['todo', 'doing']).toContain(released?.state);
   } finally {
     await f.close();
   }
 });
 
-test('a needs-human block waits out an undelivered answer', async () => {
+test('a pending answer survives after the card releases the step', async () => {
   const f = fixture('blocked', true);
   try {
     f.store.retireQuestion(f.store.getQuestion('stale-start')!, 'superseded', null, 4);
@@ -318,8 +317,8 @@ test('a needs-human block waits out an undelivered answer', async () => {
       { state: 'no_opinion' },
       async () => {}
     );
-    expect(held?.state).toBe('blocked');
-    expect(held?.blockedBy).toBe('needs-human');
+    expect(held).toMatchObject({ state: 'doing', blockedBy: null });
+    expect(f.store.questionAnswers.pending()).toHaveLength(1);
   } finally {
     await f.close();
   }

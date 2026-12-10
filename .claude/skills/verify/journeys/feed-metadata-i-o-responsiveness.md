@@ -20,6 +20,6 @@ metadata must show max heartbeat lag over 1 s. Fixed code must keep max lag
 below 1 s and health latency below 250 ms. The unfinished old transcript must
 still be read despite its age; content, file sizes, complete offsets and mtimes
 are asserted in `observed.json`. The retained-path prune must not change offsets.
-The helper closes its own socket and daemon in `finally`. It uses no model or
-credentials and never reads the real session directories. Feed content reads
+The helper closes its own socket and daemon in `finally`. It authenticates the socket with the isolated daemon's local credential, uses
+no model and never reads the real session directories. Feed content reads
 remain synchronous in this slice; this journey verifies metadata I/O only.

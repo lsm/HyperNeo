@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
 import { runMigration431 } from '../../../../src/storage/schema/m431-work-delivery-inputs.ts';
+import { runMigration552 } from '../../../../src/storage/schema/m552-work-delivery-change-seq.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 test('delivery intents retain original targets and deadlines after reopen and idempotent migration', async () => {
@@ -18,6 +19,7 @@ test('delivery intents retain original targets and deadlines after reopen and id
     const db = new Database(path);
     try {
       runMigration431(db);
+      runMigration552(db);
       const inputs = new WorkDeliveryInputRepository(db);
       id = await inputs.accept('todo', 'neo', target, 'Original instruction', 1000);
       await inputs.recordOutcome(

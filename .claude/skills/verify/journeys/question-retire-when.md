@@ -20,11 +20,20 @@ same pack policy as todo checks. A deferred coding check without PR URLs must re
 `retireWhen: {pack, kind, params}`, the same request opens an unlinked card and
 blocks a waiting todo. Run the actual pack sweep: the missing evidence file
 leaves that card open and the hold intact. Create the synthetic file and sweep
-again. `neo.question.get` and `neo.ask.read` must show retirement with the check's
-evidence, no fabricated human answer, and a released todo. The existing durable mailbox queue receives the Neo line in the same write
-transaction. Force its enqueue to fail: the card and its hold must roll back
-together. Remove the fault and sweep again: retirement and exactly one notice
-must commit. Another sweep must not duplicate it.
+again. `neo.question.get` and `neo.matter.read` must show retirement with the check's
+evidence, no fabricated human answer, and a released todo. The checked
+retirement holds a P4 notice for Neo in the same write. Inject a held-note
+write failure and observe the card and todo hold roll back together.
+Remove the fault and sweep again to commit the retirement and its notice.
+
+Force the first preference notice write to fail. The save fails and the
+setting stays unset. Remove the fault, retry the same setting through the
+human RPC, then save a second value and repeat that save. The RPC reader
+shows the current value and human provenance.
+Neither the preference changes nor the retirements wake Neo alone. Hold a
+P1 event and read the resulting input through `session.messages.byStatus`.
+Both preference transitions and both checked retirements appear once under
+P4. A legacy pending retirement notice still reaches the session on its own.
 
 Keep `observed.json`, `receipts.json`, `proof.log` and the wrapper's real exit
 status. Focused tests cover linked-check defaults, explicit overrides, failed

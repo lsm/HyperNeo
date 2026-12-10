@@ -2,28 +2,27 @@ import { describe, expect, it } from 'bun:test';
 import type { CopilotClient } from '@github/copilot-sdk';
 import {
   createReasoningSupport,
-  fitReasoningEffort,
   reasoningEffortForLevel,
 } from '../../../../../src/lib/providers/anthropic-copilot/reasoning-effort';
 
 describe('reasoningEffortForLevel', () => {
   it('maps each HyperNeo thinking level to an effort, and nothing without a level', () => {
     expect(
-      ['off', 'think8k', 'think16k', 'think24k', 'think32k', 'think48k', 'think64k'].map(
-        reasoningEffortForLevel
+      ['off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map((level) =>
+        reasoningEffortForLevel(level, ['low', 'medium', 'high', 'xhigh'])
       )
     ).toEqual(['low', 'low', 'medium', 'high', 'xhigh', 'xhigh', 'xhigh']);
-    expect(reasoningEffortForLevel(undefined)).toBeUndefined();
+    expect(reasoningEffortForLevel(undefined, ['low'])).toBeUndefined();
   });
 });
 
-describe('fitReasoningEffort', () => {
+describe('reasoningEffortForLevel', () => {
   it('uses the highest supported effort at or below the request, else the lowest', () => {
-    expect(fitReasoningEffort('xhigh', ['low', 'medium', 'high'])).toBe('high');
-    expect(fitReasoningEffort('medium', ['high', 'low'])).toBe('low');
-    expect(fitReasoningEffort('low', ['medium', 'high'])).toBe('medium');
-    expect(fitReasoningEffort('high', [])).toBeUndefined();
-    expect(fitReasoningEffort(undefined, ['low'])).toBeUndefined();
+    expect(reasoningEffortForLevel('xhigh', ['low', 'medium', 'high'])).toBe('high');
+    expect(reasoningEffortForLevel('medium', ['high', 'low'])).toBe('low');
+    expect(reasoningEffortForLevel('low', ['medium', 'high'])).toBe('medium');
+    expect(reasoningEffortForLevel('high', [])).toBeUndefined();
+    expect(reasoningEffortForLevel(undefined, ['low'])).toBeUndefined();
   });
 });
 

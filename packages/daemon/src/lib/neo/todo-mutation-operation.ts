@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { neoToolDescription } from '@hyperneo/prompts';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { FallbackModelEntry } from '@hyperneo/shared';
 import type { ArtifactRef } from '@hyperneo/shared/types/artifact-file';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
@@ -16,15 +17,24 @@ import {
   type OperationDefinition,
 } from '../operations/registry.ts';
 import type { ArtifactRefReader } from '../artifacts/read-operations.ts';
+import type { AdapterIdentity } from '../drivers/types.ts';
+import { canonicalNeoTarget, neoTargetIdentityRefusal } from './driver-work.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 import { getDataDir } from '../data-dir.ts';
+import { planDesktopTodoTarget } from './todo-add-operation.ts';
+import { livePlanSteps } from './todo-follow-up.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
-import { readNeoTodoCompletion } from './todo-completion.ts';
+import {
+  readNeoTodoCompletion,
+  readNeoTodoDraftCheck,
+  requireNeoTodoCheckUnmet,
+  requireNeoTodoMayFinish,
+} from './todo-completion.ts';
 import {
   NeoTodoDoneInput,
   TodoResult,
   type NeoTodoControls,
-  type WriteNeoTodoHold,
+  type WriteNeoTodoPause,
 } from './todo-operations.ts';
 
 type Input = Parameters<InstanceType<typeof neoTodoMutationReads.Repository>['plan']>[0];
@@ -39,7 +49,10 @@ interface Dependencies {
   userFolder: string;
   stop(todo: NeoTodo): Promise<string | null>;
   resolveTarget: NeoTodoControls['resolveTarget'];
+  identity?(adapter: string, daemon?: string): Promise<AdapterIdentity | undefined>;
+  desktopModels?: NeoTodoControls['desktopModels'];
   advance(): Promise<unknown>;
+  askDoer?(todoId: string): Promise<void>;
   changed(): void;
   project<T extends NeoTodo>(todos: readonly T[]): Promise<T[]>;
 }
@@ -60,26 +73,68 @@ async function presentMutation(deps: Dependencies, result: Result): Promise<Resu
 
 function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFactory>) {
   return (pipeline as PipelineAPI)
-    .input(['raw', 'caller'])
-    .pipe((raw: Input) => raw, 'raw', 'request')
+    .input(['request', 'caller'])
     .pipe(
       async (request: Input) => {
-        if (request.kind !== 'edit' || request.target?.verb !== 'send') return { value: request };
-        const resolved = await deps.resolveTarget(request.target.ref);
-        return 'reason' in resolved
-          ? { reason: resolved.reason }
-          : {
-              value: {
+        const todo =
+          request.kind === 'edit' && request.target
+            ? await deps.gateway.call(neoTodoReads, 'getTodo', request.todoId)
+            : null;
+        return todo?.desktopApps?.length ? (deps.desktopModels?.() ?? []) : null;
+      },
+      'request',
+      'desktopModels'
+    )
+    .pipe(
+      async (request: Input, desktopModels: readonly FallbackModelEntry[] | null) => {
+        if (request.kind !== 'edit' || !request.target) return { value: request };
+        if (desktopModels) {
+          const target = planDesktopTodoTarget(request.target, desktopModels);
+          return 'reason' in target ? target : { value: { ...request, target: target.value } };
+        }
+        const resolved =
+          request.target.verb === 'send' ? await deps.resolveTarget(request.target.ref) : null;
+        if (resolved && 'reason' in resolved) return { reason: resolved.reason };
+        const edited =
+          resolved && request.target.verb === 'send'
+            ? {
                 ...request,
                 target: { ...request.target, ref: resolved.value },
                 workerRemotes: resolved.workerRemotes,
-              },
-            };
+              }
+            : request;
+        const target = canonicalNeoTarget(edited.target);
+        if ('reason' in target) return { reason: { ok: false as const, reason: target.reason } };
+        const refused =
+          deps.identity && (await neoTargetIdentityRefusal(target.value, deps.identity));
+        return refused
+          ? { reason: { ok: false as const, reason: refused } }
+          : { value: { ...edited, target: target.value } };
       },
-      'request',
+      ['request', 'desktopModels'],
       'result:outcome'
     )
-    .pipe((outcome: Input) => outcome, 'outcome', 'input')
+    .pipe(
+      async (request: Input) => {
+        if (request.kind !== 'done') return request;
+        const todo = await deps.gateway.call(neoTodoReads, 'getTodo', request.todoId);
+        if (!todo?.plan || !['todo', 'doing', 'blocked'].includes(todo.state)) return request;
+        const family = await deps.gateway.call(neoTodoReads, 'listFamilyTodos', todo.askId);
+        if (livePlanSteps(todo.id, family).length) return request;
+        const pack = deps.packs().find((entry) => entry.id === todo.check?.pack);
+        return pack && pack.readFacts && pack.judge
+          ? {
+              ...request,
+              judged: {
+                check: todo.check,
+                judgement: pack.judge(todo, await pack.readFacts(todo)),
+              },
+            }
+          : request;
+      },
+      'outcome',
+      'input'
+    )
     .pipe(
       (input: Input, caller: OperationCaller) =>
         input.kind === 'edit'
@@ -114,16 +169,42 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
     )
     .pipe(
       (plan: Plan, input: Input) =>
-        plan.patch.state === 'done' && input.kind !== 'done'
+        input.kind === 'edit' && (input.check || input.addUrls)
+          ? readNeoTodoDraftCheck(deps.packs(), plan.todo)
+          : null,
+      ['outcome', 'input'],
+      'held'
+    )
+    .pipe(
+      (plan: Plan, held: NeoTodoCheckResult | null) =>
+        requireNeoTodoCheckUnmet(plan, held, plan.todo.startedAt),
+      ['outcome', 'held'],
+      'result:outcome'
+    )
+    .pipe(
+      (plan: Plan, input: Input) =>
+        plan.patch.state === 'done' && (input.kind !== 'done' || plan.todo.check)
           ? readNeoTodoCompletion(deps.packs(), plan.todo)
           : null,
       ['outcome', 'input'],
       'completion'
     )
     .pipe(
+      (plan: Plan, input: Input, completion: NeoTodoCheckResult | null) => {
+        if (input.kind !== 'done' || !plan.todo.check) return { value: plan };
+        const checked = requireNeoTodoMayFinish(plan, completion);
+        if ('reason' in checked) return checked;
+        const reason = checked.value.patch.blockedReason;
+        return reason ? { reason: { ok: false as const, reason } } : { value: checked.value };
+      },
+      ['outcome', 'input', 'completion'],
+      'result:outcome'
+    )
+    .pipe(
       async (plan: Plan, input: Input) => {
         const shouldStop =
-          input.kind !== 'edit' || (input.hold != null && plan.todo.startedAt !== null);
+          input.kind !== 'edit' ||
+          ((input.hold ?? input.wait) != null && plan.todo.startedAt !== null);
         const failure = shouldStop ? await deps.stop(plan.todo) : null;
         return failure
           ? {
@@ -148,11 +229,22 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
           input,
           checked: { check: plan.todo.check, result: completion },
           holdStartedAt:
-            input.kind === 'edit' && input.hold != null ? plan.todo.startedAt : undefined,
+            input.kind === 'edit' && (input.hold ?? input.wait) != null
+              ? plan.todo.startedAt
+              : undefined,
           now: Date.now(),
           registered,
         }),
       ['input', 'outcome', 'completion', 'registered'],
+      'outcome'
+    )
+    .pipe(
+      async (result: Result, input: Input) => {
+        if (!result.ok && result.reason.startsWith('remaining_unreported:'))
+          await deps.askDoer?.(input.todoId);
+        return result;
+      },
+      ['outcome', 'input'],
       'outcome'
     )
     .pipe(
@@ -194,13 +286,13 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
 }
 
 export function wireNeoTodoMutations(
-  createDefinitions: (writeHold: WriteNeoTodoHold) => readonly OperationDefinition[],
+  createDefinitions: (writePause: WriteNeoTodoPause) => readonly OperationDefinition[],
   deps: Dependencies
 ): OperationDefinition[] {
   const mutate = buildTodoMutation(deps, superpipe({})('neo.todo.mutate-through-writer'));
   const done = buildTodoMutation(deps, superpipe({})('neo.todo.done'));
-  const definitions = createDefinitions(({ todoId, reason }, caller) =>
-    mutate({ todoId, hold: reason, kind: 'edit' }, caller)
+  const definitions = createDefinitions((request, caller) =>
+    mutate({ ...request, kind: 'edit' }, caller)
   );
   const operations = definitions.map<OperationDefinition>((entry) => {
     const kind = kinds.get(entry.name);

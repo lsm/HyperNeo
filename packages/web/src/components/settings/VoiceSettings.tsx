@@ -4,11 +4,6 @@ import { updateGlobalSettings } from '../../lib/api-helpers.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { globalSettings } from '../../lib/state.ts';
 import { toast } from '../../lib/toast.ts';
-import {
-  getVoiceLanguage,
-  setVoiceLanguage,
-  type VoiceLanguage,
-} from '../../lib/voice/voice-language.ts';
 import { FORM_CONTROL_CLASS } from '../ui/FormField.tsx';
 import { SettingsGroup, SettingsRow, SettingsSection, SettingsToggle } from './SettingsSection.tsx';
 
@@ -47,8 +42,58 @@ function hasLiveRoute(voice: VoiceSettingsConfig): boolean {
   }
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function formParts(voice: VoiceSettingsConfig) {
+  return {
+    recorded: voice.recorded ?? {
+      provider: 'openai' as const,
+      endpoint: voice.endpoint,
+      model: voice.model,
+    },
+    live: voice.live ?? {
+      provider: voice.streamProtocol ?? 'deepgram',
+      endpoint: voice.streamEndpoint ?? '',
+    },
+    speech: voice.speech ?? {
+      provider: 'openai' as const,
+      endpoint: '',
+      model: '',
+      voice: '',
+    },
+  };
+}
+
+function reapplyEdit(
+  fresh: VoiceSettingsConfig | null,
+  baseline: VoiceSettingsConfig | null,
+  edited: VoiceSettingsConfig
+): VoiceSettingsConfig {
+  const shown = baseline ?? DEFAULT_VOICE;
+  const before = { ...shown, ...formParts(shown) } as Record<string, unknown>;
+  const latest = fresh ?? DEFAULT_VOICE;
+  const next = { ...latest } as Record<string, unknown>;
+  const latestParts = formParts(latest) as Record<string, unknown>;
+  for (const [key, value] of Object.entries(edited)) {
+    const old = before[key];
+    if (same(value, old)) continue;
+    const base = next[key] ?? latestParts[key];
+    next[key] =
+      value && typeof value === 'object' && old && typeof old === 'object' && base
+        ? {
+            ...base,
+            ...Object.fromEntries(
+              Object.entries(value).filter(
+                ([field, part]) => !same(part, (old as Record<string, unknown>)[field])
+              )
+            ),
+          }
+        : value;
+  }
+  return next as unknown as VoiceSettingsConfig;
+}
+
 export function VoiceSettings() {
-  const [language, updateLanguage] = useState(getVoiceLanguage);
   const settings = globalSettings.value?.voice ?? DEFAULT_VOICE;
   const [draft, setDraft] = useState<VoiceSettingsConfig>(settings);
   const liveRoute = hasLiveRoute(settings);
@@ -57,10 +102,26 @@ export function VoiceSettings() {
   const [hostKeys, setHostKeys] = useState<Record<string, string>>({});
   const pendingSaveRef = useRef<Promise<void>>(Promise.resolve());
   const lastSaveFailedRef = useRef(false);
+  const baselineRef = useRef<VoiceSettingsConfig | null>(globalSettings.value?.voice ?? null);
+  const pendingSavesRef = useRef(0);
 
   useEffect(() => {
     setDraft(globalSettings.value?.voice ?? DEFAULT_VOICE);
+    if (!pendingSavesRef.current) baselineRef.current = globalSettings.value?.voice ?? null;
   }, [settings]);
+
+  const commitVoice = async (voice: VoiceSettingsConfig, baseline: VoiceSettingsConfig | null) => {
+    let result = await updateGlobalSettings({ voice }, { timeout: 120_000 }, baseline);
+    if (result.reason === 'voice_changed_since_edit') {
+      const fresh = result.settings.voice ?? null;
+      const retried = reapplyEdit(fresh, baseline, voice);
+      const { hostKey: _omitHostKey, apiKey: _omitApiKey, ...display } = retried;
+      setDraft(display);
+      result = await updateGlobalSettings({ voice: retried }, { timeout: 120_000 }, fresh);
+    }
+    if (!result.success) throw new Error('Failed to save voice settings');
+    baselineRef.current = result.settings.voice ?? null;
+  };
 
   const save = async (
     next: VoiceSettingsConfig,
@@ -73,17 +134,20 @@ export function VoiceSettings() {
       setDraft((d) => ({ ...d, apiKey: '' }));
     }
     if (!options?.silent) setSaving(true);
+    pendingSavesRef.current += 1;
+    const baseline = baselineRef.current;
     const run = async () => {
       try {
-        const result = await updateGlobalSettings({ voice: payload }, { timeout: 120_000 });
-        if (!result.success) throw new Error('Failed to save voice settings');
+        await commitVoice(payload, baseline);
         lastSaveFailedRef.current = false;
         if (options?.successMessage) toast.success(options.successMessage);
       } catch (error) {
         setDraft(globalSettings.value?.voice ?? DEFAULT_VOICE);
+        baselineRef.current = globalSettings.value?.voice ?? null;
         toast.error(error instanceof Error ? error.message : 'Failed to save voice settings');
         lastSaveFailedRef.current = true;
       } finally {
+        pendingSavesRef.current -= 1;
         if (!options?.silent) setSaving(false);
       }
     };
@@ -97,34 +161,19 @@ export function VoiceSettings() {
 
   const removeKey = async () => {
     setSaving(true);
+    pendingSavesRef.current += 1;
     try {
-      await updateGlobalSettings(
-        { voice: { ...draft, hasApiKey: false, apiKey: undefined } },
-        { timeout: 120_000 }
-      );
+      await commitVoice({ ...draft, hasApiKey: false, apiKey: undefined }, baselineRef.current);
       setDraft({ ...draft, hasApiKey: false, apiKey: undefined });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to remove voice key');
     } finally {
+      pendingSavesRef.current -= 1;
       setSaving(false);
     }
   };
 
-  const recorded = draft.recorded ?? {
-    provider: 'openai' as const,
-    endpoint: draft.endpoint,
-    model: draft.model,
-  };
-  const live = draft.live ?? {
-    provider: draft.streamProtocol ?? 'deepgram',
-    endpoint: draft.streamEndpoint ?? '',
-  };
-  const speech = draft.speech ?? {
-    provider: 'openai' as const,
-    endpoint: '',
-    model: '',
-    voice: '',
-  };
+  const { recorded, live, speech } = formParts(draft);
   const hosts = [
     ...new Set(
       [
@@ -235,30 +284,6 @@ export function VoiceSettings() {
             onChange={(enabled) => patch({ enabled })}
             disabled={saving}
           />
-        </SettingsRow>
-
-        <SettingsRow
-          label="Live transcription language"
-          description="Saved in this browser. Applies to the next live ASR connection only, excluding batch transcription and fallback. Auto keeps server defaults."
-        >
-          <select
-            aria-label="Live transcription language"
-            value={language}
-            onChange={(event) => {
-              const next = event.currentTarget.value as VoiceLanguage;
-              try {
-                setVoiceLanguage(next);
-                updateLanguage(next);
-              } catch {
-                toast.error('Could not save voice language in this browser');
-              }
-            }}
-            class={FORM_CONTROL_CLASS}
-          >
-            <option value="auto">Auto</option>
-            <option value="zh">中文</option>
-            <option value="en">English</option>
-          </select>
         </SettingsRow>
 
         <SettingsRow label="Preset" description="Prefill endpoint and model for common backends.">

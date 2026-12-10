@@ -1,10 +1,11 @@
 import { testAskEntry, testTodo } from './neo-test-views.ts';
 import type { NeoSnapshot } from '@hyperneo/shared/types/neo-snapshot';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { signal } from '@preact/signals';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeArtifactPreview, openArtifactPreview } from '../../lib/artifact-preview-store.ts';
 import { connectionState } from '../../lib/state.ts';
+import { deleteVoiceRecord } from '../../lib/voice/voice-audio-store.ts';
 import { SessionStore } from '../../lib/session-store.ts';
 import { NeoLive } from '../NeoLive.tsx';
 import type { MessageHub } from '@hyperneo/shared';
@@ -35,7 +36,9 @@ vi.mock('../../hooks/useVoiceRecorder.ts', () => ({
     isStarting: false,
     durationLimitHit: false,
     start: voice.start,
-    stop: vi.fn(),
+    stop: vi.fn(async () => {
+      voice.recording = false;
+    }),
     cancel: vi.fn(),
     getLevel: () => 0,
     recordingStartedAt: null,
@@ -67,6 +70,7 @@ let slowLoad: Promise<unknown> | null = null;
 beforeEach(() => {
   vi.clearAllMocks();
   voice.submit.mockReset();
+  vi.mocked(deleteVoiceRecord).mockReset().mockResolvedValue(true);
   voice.recording = false;
   voice.enabled = false;
   voice.start.mockResolvedValue(undefined);
@@ -634,7 +638,11 @@ describe('Neo real composer draft recovery', () => {
     expect(screen.getByRole('region', { name: 'Conversation with Neo' })).toBeTruthy();
     expect(container.querySelector('.neo-progress-slot, .neo-progress, .neo-activity')).toBeNull();
     expect(screen.queryByRole('note', { name: 'Neo activity' })).toBeNull();
-    expect(screen.queryByText(/Neo is working|Syncing…|Working on it/)).toBeNull();
+    expect(
+      within(screen.getByRole('region', { name: 'Conversation with Neo' })).queryByText(
+        /Neo is working|Syncing…|Working on it/
+      )
+    ).toBeNull();
     type('Another human message mid-turn');
     expect(value()).toBe('Another human message mid-turn');
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
@@ -663,7 +671,6 @@ describe('Neo real composer draft recovery', () => {
       const stop = await screen.findByRole('button', {
         name: 'Stop recording and keep the text as a draft',
       });
-      voice.recording = false;
       fireEvent.click(stop);
       await waitFor(() => expect(voice.submit).toHaveBeenCalledOnce());
       if (choice === 'remove') {
@@ -701,22 +708,34 @@ describe('Neo real composer draft recovery', () => {
       const latest = capturedDraft();
       const expected = latest.previewContext;
       expect(expected?.artifactId ?? null).toBe(choice === 'rebind' ? 'report-b' : null);
-      await act(async () =>
-        release({
-          kind: 'routed',
-          recordId: 'delayed-preview-transcript',
-          outcome: {
-            kind: 'insert',
-            transcript: 'Later voice addition',
-            autoSend: false,
-          },
+      let finishCleanup!: (deleted: boolean) => void;
+      vi.mocked(deleteVoiceRecord).mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishCleanup = resolve;
         })
       );
-      await waitFor(() => expect(value()).toBe(`${latest.text}\nLater voice addition`));
-      expect(capturedDraft()).toMatchObject({ text: value(), previewContext: expected });
-      fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-      await waitFor(() => expect(view.model.value.send).toHaveBeenCalledOnce());
-      expect(view.model.value.send.mock.calls[0][0].previewContext).toEqual(expected ?? undefined);
+      try {
+        await act(async () =>
+          release({
+            kind: 'routed',
+            recordId: 'delayed-preview-transcript',
+            outcome: {
+              kind: 'insert',
+              transcript: 'Later voice addition',
+              autoSend: false,
+            },
+          })
+        );
+        await waitFor(() => expect(value()).toBe(`${latest.text}\nLater voice addition`));
+        expect(capturedDraft()).toMatchObject({ text: value(), previewContext: expected });
+        fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+        await waitFor(() => expect(view.model.value.send).toHaveBeenCalledOnce());
+        expect(view.model.value.send.mock.calls[0][0].previewContext).toEqual(
+          expected ?? undefined
+        );
+      } finally {
+        await act(async () => finishCleanup(true));
+      }
     }
   );
 
@@ -770,7 +789,6 @@ describe('Neo real composer draft recovery', () => {
         const stop = await screen.findByRole('button', {
           name: 'Stop recording and keep the text as a draft',
         });
-        voice.recording = false;
         fireEvent.click(stop);
         await waitFor(() => expect(value()).toBe('Voice-bound draft\nVoice addition'));
         expect(capturedDraft()).toMatchObject({
@@ -1377,7 +1395,6 @@ describe('Neo real composer draft recovery', () => {
     const stop = screen.getByRole('button', {
       name: 'Stop recording and keep the text as a draft',
     });
-    voice.recording = false;
     fireEvent.click(stop);
     await waitFor(() => expect(value()).toBe('Current fictional transcript'));
     expect(capturedDraft()).toMatchObject({

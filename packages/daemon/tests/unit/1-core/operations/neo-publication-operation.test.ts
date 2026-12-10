@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { subscribeToStructuredLogs, type StructuredLogEvent } from '@hyperneo/shared';
-import { createNeoPublicationOperation } from '../../../../src/lib/neo/publication-operation.ts';
+import {
+  createNeoPublicationOperation,
+  publicationIdFor,
+} from '../../../../src/lib/neo/publication-operation.ts';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { NeoFrontInputRepository } from '../../../../src/storage/repositories/neo-front-input-worker.ts';
@@ -9,8 +12,10 @@ import { NeoPublicationRepository } from '../../../../src/storage/repositories/n
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins.ts';
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
+import { runMigration289 } from '../../../../src/storage/schema/m289-neo-conversation-asks.ts';
 import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { runMigration496 } from '../../../../src/storage/schema/m496-neo-front-inputs.ts';
+import { runMigration515 } from '../../../../src/storage/schema/m515-neo-question-held.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
@@ -20,6 +25,7 @@ import { publishHandoff, publicHandoffReference } from '../../../../src/lib/hand
 import { DELIVERABLE_CHAR_LIMIT } from '../../../../src/lib/neo/publication.ts';
 import { NEO_REPLY_CHAR_LIMIT, neoCharCount } from '@hyperneo/shared/types/neo-publication';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
+import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const root = { sessionId: `neo:${conversationId}`, kind: 'neo' as const, projectId: null };
@@ -33,6 +39,8 @@ const report = {
 };
 const video = { ...report, artifactId: 'video', kind: 'video' as const };
 const caller = { source: 'mcp' as const, sessionId: root.sessionId, role: 'neo' as const };
+
+const question = { id: 'question', askId: 'ask' };
 
 describe('Neo publication without runtime input attribution', () => {
   let mailbox: MailboxTestDb;
@@ -52,8 +60,13 @@ describe('Neo publication without runtime input attribution', () => {
     createNeoTables(mailbox.db);
     runMigration283(mailbox.db);
     runMigration288(mailbox.db);
+    runMigration289(mailbox.db);
     runMigration387(mailbox.db);
     runMigration496(mailbox.db);
+    runMigration515(mailbox.db);
+    mailbox.db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
+    mailbox.db.exec('ALTER TABLE neo_questions ADD COLUMN session_id TEXT');
+    mailbox.db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
     const repo = new NeoRepository(mailbox.db);
     mailbox.db.prepare('INSERT INTO sessions(id) VALUES (?)').run(root.sessionId);
     repo.reserveBinding(root);
@@ -72,14 +85,14 @@ describe('Neo publication without runtime input attribution', () => {
       getBinding: (id) => repo.getBindingBySession(id),
       getRootBinding: () => repo.defaultBinding(),
       hasProject: (id) => !!repo.getProject(id),
-      publication: (conversation: string, id: string) => ledger.get(conversation, id),
+      publication: (conversation, id) => ledger.get(conversation, id),
       lookupSession: (id: string) =>
         id === 'worker' || id === root.sessionId ? 'found' : 'not_found',
       sourceSession: () => sourceSession,
-      append: async (input) => {
+      append: async (input, _speaker, cardQuestionId) => {
         if (held) await held;
         if (failWrite) throw new Error('writer failed');
-        return ledger.append(input);
+        return ledger.append(input, undefined, { cardQuestionId });
       },
       speech: async () => ({ listening: 'no', spokenDelivered: false }),
       notify,
@@ -97,6 +110,115 @@ describe('Neo publication without runtime input attribution', () => {
         payload_json: string;
       }
     ).payload_json;
+
+  test('refuses unavailable cards without taking the request ID', async () => {
+    const input = { ...draft, card: { questionId: question.id } };
+    expect(await publish(input, caller)).toEqual({ accepted: false, reason: 'unknown_card' });
+    mailbox.db
+      .prepare(
+        "INSERT INTO neo_matters(id, session_id, title, request, status, created_at, updated_at) VALUES (?, ?, 'Proceed', '', 'open', 1, 1)"
+      )
+      .run(question.askId, root.sessionId);
+    mailbox.db
+      .prepare(
+        "INSERT INTO neo_questions(id, matter_id, text, kind, start_todos, created_at) VALUES (?, ?, 'Proceed?', 'yesno', '[]', 1)"
+      )
+      .run(question.id, question.askId);
+    const setState = mailbox.db.prepare(
+      'UPDATE neo_questions SET state = ?, held_at = ? WHERE id = ?'
+    );
+    for (const [state, heldAt, reason] of [
+      ['open', 1, 'held'],
+      ['answered', null, 'answered'],
+      ['retired', null, 'retired'],
+    ] as const) {
+      setState.run(state, heldAt, question.id);
+      expect(await publish(input, caller)).toEqual({
+        accepted: false,
+        reason: 'card_not_open',
+        detail: expect.stringContaining('is ' + reason),
+      });
+    }
+    expect(ledger.list(conversationId)).toEqual([]);
+    setState.run('open', null, question.id);
+    const first = await publish(input, caller);
+    expect(first).toMatchObject({
+      accepted: true,
+      created: true,
+      publication: { card: { askId: question.askId, questionId: question.id } },
+    });
+    setState.run('answered', null, question.id);
+    expect(await publish(input, caller)).toMatchObject({ ...first, created: false });
+    expect(await publish({ ...input, card: { questionId: 'different' } }, caller)).toEqual({
+      accepted: false,
+      reason: 'publication_conflict',
+    });
+  });
+
+  test('refuses a card the human replied to after it was written', async () => {
+    mailbox.db
+      .prepare(
+        "INSERT INTO neo_matters(id, session_id, title, request, status, created_at, updated_at) VALUES (?, ?, 'Design', '', 'open', 1, 1)"
+      )
+      .run(question.askId, root.sessionId);
+    mailbox.db
+      .prepare(
+        "INSERT INTO neo_questions(id, matter_id, text, kind, options, start_todos, created_at) VALUES (?, ?, 'Sign the design: notice at 60%', 'choice', '[\"Sign\"]', '[]', ?)"
+      )
+      .run(question.id, question.askId, Date.parse('2026-01-01T10:00:00.000Z'));
+    const input = { ...draft, card: { questionId: question.id } };
+    const humanReply = (requestId: string, at: string, replyTo: object) =>
+      mailbox.db
+        .prepare(
+          'INSERT INTO neo_conversation_asks(conversation_id, request_id, payload_json, created_at) VALUES (?, ?, ?, ?)'
+        )
+        .run(
+          conversationId,
+          requestId,
+          JSON.stringify({
+            conversationId,
+            requestId,
+            content: [{ type: 'text', text: 'Use 70% instead' }],
+            replyTo,
+          }),
+          at
+        );
+    humanReply('10000000-0000-4000-8000-0000000000a1', '2026-01-01T10:05:00.000Z', {
+      kind: 'message',
+      id: 'other',
+    });
+    humanReply('10000000-0000-4000-8000-0000000000a2', '2026-01-01T09:00:00.000Z', {
+      kind: 'question',
+      id: question.id,
+    });
+    humanReply('10000000-0000-4000-8000-0000000000a3', '2026-01-01T10:10:00.000Z', {
+      kind: 'question',
+      id: 'another-card',
+    });
+    expect(await publish({ ...input, requestId: 'before-reply' }, caller)).toMatchObject({
+      accepted: true,
+      publication: { card: { questionId: question.id } },
+    });
+    humanReply('10000000-0000-4000-8000-0000000000a4', '2026-01-01T10:15:00.000Z', {
+      kind: 'question',
+      id: question.id,
+    });
+    expect(await publish({ ...input, requestId: 'after-reply' }, caller)).toEqual({
+      accepted: false,
+      reason: 'card_stale',
+      detail: expect.stringMatching(/replaces: question.+drop card/),
+    });
+    expect(ledger.get(conversationId, publicationIdFor(root.sessionId, 'after-reply'))).toBeNull();
+  });
+
+  test('refuses a card on a front publication even when front is the speaker', async () => {
+    const sessionId = frontSessionId(conversationId);
+    runtime.getBinding = () => ({ ...root, sessionId });
+    runtime.isPublicationSpeaker = (id) => id === sessionId;
+    expect(
+      await publish({ ...draft, card: { questionId: question.id } }, { ...caller, sessionId })
+    ).toEqual({ accepted: false, reason: 'invalid_publication' });
+  });
 
   test('presents successful operation receipts without changing internal publication', async () => {
     const present = vi.fn(async (items: NeoPublication[]) =>
@@ -307,6 +429,15 @@ describe('Neo publication without runtime input attribution', () => {
     }
   );
 
+  test('refuses a Neo clone acting as the Neo session', async () => {
+    const clone = { ...caller, cloneSessionId: 'neo:clone:one' };
+    expect(await publish(draft, clone)).toMatchObject({
+      accepted: false,
+      reason: 'avatar_required',
+    });
+    expect(ledger.list(conversationId)).toHaveLength(0);
+  });
+
   test('refuses a human transport even with the Neo session id', async () => {
     expect(await publish(draft, { ...caller, source: 'rpc' })).toMatchObject({ accepted: false });
   });
@@ -377,27 +508,32 @@ describe('Neo publication without runtime input attribution', () => {
     expect(ledger.list(conversationId)).toEqual([expect.objectContaining({ links })]);
   });
 
-  test('session null is the same as no session', async () => {
+  test('session null is rejected as an invalid publication', async () => {
     const handler = createOperationMcpHandler(createOperationRegistry([operation]), () => caller);
     const reply = JSON.parse(
       (await handler({ name: 'neo.publication.publish', input: { ...draft, session: null } }))
         .content[0].text
     );
-    expect(reply).toMatchObject({ accepted: true, created: true });
-    expect(ledger.list(conversationId)[0].session).toBeUndefined();
+    expect(reply.accepted).toBe(false);
+    expect(reply.reason).toStartWith('invalid_publication');
+    expect(ledger.list(conversationId)).toHaveLength(0);
   });
 
-  test('Open never points at Neo: its own session is dropped, a worker is kept', async () => {
+  test('Open never points at Neo: its own session is rejected, a worker is kept', async () => {
     const own = await publish({ ...draft, session: root.sessionId }, caller);
-    expect(own).toMatchObject({ accepted: true, created: true });
-    expect(ledger.list(conversationId)[0].session).toBeUndefined();
+    expect(own).toEqual({
+      accepted: false,
+      reason: 'unknown_session',
+      detail: `Unknown session: ${root.sessionId}`,
+    });
+    expect(ledger.list(conversationId)).toHaveLength(0);
 
     sourceSession = root.sessionId;
     await publish({ ...draft, requestId: 'send-two' }, caller);
-    expect(ledger.list(conversationId)[1].session).toBeUndefined();
+    expect(ledger.list(conversationId)[0].session).toBeUndefined();
 
     await publish({ ...draft, requestId: 'send-three', session: 'worker' }, caller);
-    expect(ledger.list(conversationId)[2].session).toBe('worker');
+    expect(ledger.list(conversationId)[1].session).toBe('worker');
   });
 
   test('a stored Neo session is hidden from readers and left in the row', async () => {
@@ -516,7 +652,7 @@ describe('Neo publication without runtime input attribution', () => {
     received = new Set([source]);
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,ask_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
       )
       .run();
     const cardReply = {

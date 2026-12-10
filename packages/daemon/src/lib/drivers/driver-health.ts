@@ -50,6 +50,9 @@ function newer(installed: string, verified?: string): boolean {
   return false;
 }
 
+const nextCheck = (health: DriverHealth) =>
+  Math.min(health.checkedAt + 86_400_000, health.limitedUntil ?? Infinity);
+
 export function createDriverHealthMonitor(deps: Dependencies) {
   let checking: Promise<void> | undefined;
   let checkingForced = false;
@@ -64,7 +67,8 @@ export function createDriverHealthMonitor(deps: Dependencies) {
   };
   const checkDriver = async (id: string, force: boolean) => {
     const previous = (await deps.read())[id];
-    if (!force && previous && deps.now() - previous.checkedAt < 86_400_000) return;
+    if (!force && previous && deps.now() < nextCheck(previous)) return;
+    const limited = previous?.limitedUntil !== undefined && previous.limitedUntil > deps.now();
     const observation = await deps.probe(id).catch(
       (error: unknown): Observation => ({
         status: 'unavailable',
@@ -72,9 +76,11 @@ export function createDriverHealthMonitor(deps: Dependencies) {
         clientVersions: previous?.clientVersions ?? {},
       })
     );
+    const { limitedUntil: _ended, ...rest } = previous ?? {};
     const health: DriverHealth = {
-      ...previous,
+      ...(limited ? previous : rest),
       ...observation,
+      ...(limited ? { status: 'unavailable' as const, reason: previous!.reason } : {}),
       checkedAt: deps.now(),
       unverifiedVersion: Object.entries(observation.clientVersions).some(([name, version]) =>
         newer(version, previous?.verifiedVersions?.[name])
@@ -101,11 +107,10 @@ export function createDriverHealthMonitor(deps: Dependencies) {
     }, 'force')
     .endAsync() as (force: boolean) => Promise<void>;
   return {
+    exclusive,
     async nextCheckAt(): Promise<number> {
       const results = Object.values(await deps.read());
-      return results.length
-        ? Math.min(...results.map((result) => result.checkedAt + 86_400_000))
-        : deps.now() + 60_000;
+      return results.length ? Math.min(...results.map(nextCheck)) : deps.now() + 60_000;
     },
     check(force = false): Promise<void> {
       if (checking) {

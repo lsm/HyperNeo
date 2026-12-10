@@ -1,4 +1,8 @@
+#[path = "build_commit.rs"]
+mod build_commit;
+
 fn main() {
+	build_commit::stamp_build_commit();
 	if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
 		println!("cargo:rustc-link-arg=-Wl,-rpath,/usr/lib/swift");
 		println!("cargo:rerun-if-changed=src/desktop_permissions_hint.m");

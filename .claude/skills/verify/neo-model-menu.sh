@@ -14,7 +14,7 @@ cp "$REPO/.claude/skills/verify/gh-stub.sh" "$RUN/bin/gh"
 cd "$REPO"
 trap 'bash .claude/skills/verify/stop.sh "$RUN"' EXIT
 clean=(env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin" NODE_ENV=test TMPDIR="$RUN" HYPERNEO_USE_DEV_PROXY=0)
-"${clean[@]}" bun .claude/skills/verify/neo-model-settings-mock.ts "$MOCK" > "$RUN/mock-api.log" 2>&1 &
+"${clean[@]}" bun .claude/skills/verify/"${VERIFY_NEO_MODEL_MOCK:-neo-model-settings-mock.ts}" "$MOCK" "$RUN" > "$RUN/mock-api.log" 2>&1 &
 echo $! > "$RUN/mock-api.pid"
 ENTRY=packages/cli/main.ts
 if [[ "${VERIFY_ANTHROPIC_1M:-0}" == 1 ]]; then ENTRY=.claude/skills/verify/anthropic-1m-settings.ts; fi
@@ -28,4 +28,4 @@ for _ in $(seq 1 60); do
   sleep 0.5
 done
 [[ "$ready" == true ]]
-node .claude/skills/verify/neo-model-menu.mjs "$PORT" "$RUN"
+HYPERNEO_DATA_DIR="$RUN/data" VERIFY_MOCK_PORT="$MOCK" node .claude/skills/verify/"${VERIFY_NEO_MODEL_SCRIPT:-neo-model-menu.mjs}" "$PORT" "$RUN"

@@ -26,7 +26,7 @@ describe('Read-only todo mutation plans', () => {
     createCodingPackTables(db);
     gateway = new DbGateway(':memory:', db);
     store = new NeoAskTodoRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask',
       projectId: null,
       sessionId: 'neo',
@@ -58,7 +58,7 @@ describe('Read-only todo mutation plans', () => {
     db.close();
   });
   const snapshot = () => ({
-    ask: store.getAsk('ask'),
+    ask: store.getMatter('ask'),
     todos: store.listTodos('ask'),
     questions: store.listQuestions('ask'),
   });
@@ -97,7 +97,7 @@ describe('Read-only todo mutation plans', () => {
   test.each(['done', 'dropped'] as const)(
     'a %s ask returns successful unchanged bookkeeping',
     async (status) => {
-      store.settleAsk(store.getAsk('ask')!, status, 'Human settled it', 2);
+      store.settleMatter(store.getMatter('ask')!, status, 'Human settled it', 2);
       const result = await plan({ kind: 'edit', todoId: 'first', title: 'Ignored' });
       expect(result).toMatchObject({
         ok: true,
@@ -178,12 +178,11 @@ describe('Read-only todo mutation plans', () => {
     });
   });
 
-  test('explicit check replacement and URLs use current peer ownership records', async () => {
+  test('explicit check replacement refuses URLs held by a live merge todo', async () => {
     const check = { pack: 'coding', kind: 'pr_merged', params: { urls: [url(2)] } };
     expect(await plan({ kind: 'edit', todoId: 'first', check, addUrls: [url(1)] })).toMatchObject({
-      ok: true,
-      patch: { check: { params: { urls: [url(2), url(1)] } } },
-      records: [expect.stringContaining('pr_already_tracked:')],
+      ok: false,
+      reason: expect.stringContaining('pr_already_tracked:'),
     });
   });
 

@@ -4,6 +4,8 @@ import { sessionDoorPath } from '@hyperneo/daemon/lib/messaging/session-door';
 import { readLocalCredential } from '@hyperneo/daemon/lib/pairing/local-credential';
 import { spawnProcess } from '@hyperneo/daemon/lib/runtime-spawn';
 import { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
+import { approveBrowserJoin } from './approve-browser-join.ts';
+import { showSetupLink } from './open-setup.ts';
 import { runPairQr } from './pair-qr.ts';
 import { readCard } from './read-card.ts';
 import { SESSION_CLI_USAGE } from './session-cli-commands.ts';
@@ -33,14 +35,74 @@ export function resolveSender(env: Env): string | null {
   if (env.HYPERNEO_SESSION_ID) return env.HYPERNEO_SESSION_ID;
   if (env.CODEX_THREAD_ID) return `codex-desktop:${env.CODEX_THREAD_ID}`;
   if (env.CLAUDE_CODE_SESSION_ID) return `claude-code:${env.CLAUDE_CODE_SESSION_ID}`;
+  if (env.COPILOT_AGENT_SESSION_ID) return `copilot-cli:${env.COPILOT_AGENT_SESSION_ID}`;
+  if (env.CURSOR_CONVERSATION_ID) return `cursor-cli:${env.CURSOR_CONVERSATION_ID}`;
   return null;
+}
+
+export function takeSendFrom(args: string[]): { args: string[]; from: string | null } {
+  return args[0] === 'send' && args[2] === '--from' && args[3]?.trim() && !args[3].startsWith('-')
+    ? { args: [args[0], args[1], ...args.slice(4)], from: args[3].trim() }
+    : { args, from: null };
 }
 
 export function planSessionCommand(
   args: string[],
-  sender: string
+  sender: string,
+  now = Date.now()
 ): { value: { name: string; input: unknown } } | { reason: string } {
   const [command, target, ...rest] = args;
+  if (command === 'usage') return planUsageCommand(args.slice(1), now);
+  if (
+    command === 'send' &&
+    (target === '--from' || target === '--breakdown' || rest.includes('--from'))
+  )
+    return { reason: SESSION_CLI_USAGE };
+  if (command === 'send' && target && rest[0] === '--breakdown') {
+    const [, json, ...message] = rest;
+    const text = message.join(' ');
+    if (!json || !text.trim() || message.some((arg) => arg.startsWith('--')))
+      return { reason: SESSION_CLI_USAGE };
+    try {
+      const steps: unknown = JSON.parse(json);
+      if (Array.isArray(steps) && steps.length)
+        return {
+          value: { name: 'message.send', input: { to: target, text, kind: 'done', steps } },
+        };
+    } catch {}
+    return { reason: '--breakdown requires a nonempty JSON array of steps.' };
+  }
+  if (command === 'send' && rest.includes('--breakdown')) return { reason: SESSION_CLI_USAGE };
+  if (command === 'send' && target && rest[0] === '--check') {
+    const [, verdict, flag, steps, ...tail] = rest;
+    const hasAttempt = tail[0] === '--attempt';
+    const attempt = hasAttempt ? tail[1] : undefined;
+    const message = hasAttempt ? tail.slice(2) : tail;
+    const stepIds = steps?.split(',').map((id) => id.trim());
+    const text = message.join(' ');
+    return (verdict === 'pass' || verdict === 'fail') &&
+      flag === '--steps' &&
+      stepIds?.every(Boolean) &&
+      (!hasAttempt || !!attempt?.trim()) &&
+      !message.some((arg) => arg.startsWith('--')) &&
+      text.trim()
+      ? {
+          value: {
+            name: 'message.send',
+            input: {
+              to: target,
+              text,
+              check: { verdict, stepIds, ...(attempt ? { attempt } : {}) },
+            },
+          },
+        }
+      : { reason: SESSION_CLI_USAGE };
+  }
+  if (
+    command === 'send' &&
+    (rest.includes('--check') || rest.includes('--steps') || rest.includes('--attempt'))
+  )
+    return { reason: SESSION_CLI_USAGE };
   if (command === 'send' && target && rest[0] === '--kind') {
     const kind = WORKER_REPORT_KINDS.find((value) => value === rest[1]);
     const text = rest.slice(2).join(' ');
@@ -63,6 +125,8 @@ export function planSessionCommand(
     return { value: { name: 'system.build', input: {} } };
   if (command === 'reserve-restart' && !target && !rest.length)
     return { value: { name: 'system.restart.reserve', input: {} } };
+  if (command === 'open' && !rest.length && (!target || target === '--print'))
+    return { value: { name: 'device.setup.link', input: {} } };
   if (
     command === 'codex-setup' &&
     !rest.length &&
@@ -82,7 +146,69 @@ export function planSessionCommand(
     return { value: { name: 'device.revoke', input: { deviceId: rest[0] } } };
   if (command === 'question' && target && !rest.length)
     return { value: { name: 'neo.question.get', input: { questionId: target } } };
+  if (command === 'wake') return planWakeCommand(target, rest, now);
   return { reason: SESSION_CLI_USAGE };
+}
+
+export function planWakeCommand(
+  mode: string | undefined,
+  rest: string[],
+  now: number
+): { value: { name: string; input: unknown } } | { reason: string } {
+  if (mode === 'list' && !rest.length) return { value: { name: 'schedule.self.list', input: {} } };
+  if (mode === 'delete' && rest.length === 1 && rest[0])
+    return { value: { name: 'schedule.self.delete', input: { scheduleId: rest[0] } } };
+  const [minutes, ...words] = rest;
+  const note = words.join(' ').trim();
+  if ((mode !== 'in' && mode !== 'every') || !/^\d{1,6}$/.test(minutes ?? '') || !note)
+    return { reason: SESSION_CLI_USAGE };
+  const ms = Number(minutes) * 60_000;
+  if (ms < 60_000) return { reason: 'hyperneo wake: <minutes> must be at least 1.' };
+  return {
+    value: {
+      name: 'schedule.self.create',
+      input: {
+        cadence: mode === 'in' ? { kind: 'once', at: now + ms } : { kind: 'every', everyMs: ms },
+        note,
+      },
+    },
+  };
+}
+
+const USAGE_FLAGS: Record<string, (value: string) => boolean> = {
+  '--from': (value) => !Number.isNaN(Date.parse(value)),
+  '--to': (value) => !Number.isNaN(Date.parse(value)),
+  '--days': (value) => /^\d{1,5}$/.test(value) && Number(value) > 0,
+  '--bucket': (value) => ['hour', 'day', 'week', 'month'].includes(value),
+  '--by': (value) => ['source', 'model', 'attribution'].includes(value),
+};
+
+function planUsageCommand(
+  args: string[],
+  now: number
+): { value: { name: string; input: unknown } } | { reason: string } {
+  const flags: Record<string, string> = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const [flag, value] = [args[i], args[i + 1]];
+    if (!value || !Object.hasOwn(USAGE_FLAGS, flag) || !USAGE_FLAGS[flag](value))
+      return { reason: SESSION_CLI_USAGE };
+    flags[flag] = value;
+  }
+  const to = flags['--to'] ? Date.parse(flags['--to']) : now;
+  const from = flags['--from']
+    ? Date.parse(flags['--from'])
+    : to - Number(flags['--days'] ?? 7) * 86_400_000;
+  return {
+    value: {
+      name: 'usage.query',
+      input: {
+        from: new Date(from).toISOString(),
+        to: new Date(to).toISOString(),
+        bucket: flags['--bucket'] ?? 'day',
+        groupBy: flags['--by'] ?? 'source',
+      },
+    },
+  };
 }
 
 function planPairCommand(
@@ -134,29 +260,47 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
     return 0;
   }
   if (args[0] === 'read') return readCard(args.slice(1), env.HYPERNEO_DATA_DIR);
+  if (args[0] === 'service') {
+    if (process.platform !== 'darwin') {
+      console.error('hyperneo service requires macOS.');
+      return 1;
+    }
+    const { runService } = await import('./service-cli.ts');
+    return runService(args.slice(1));
+  }
   if (args[0] === 'codex-setup' && process.platform !== 'darwin') {
     console.error('Codex setup requires macOS.');
     return 1;
   }
+  const explicit = takeSendFrom(args);
+  args = explicit.args;
   const sender =
+    explicit.from ??
     resolveSender(env) ??
-    (['pair', 'devices', 'reserve-restart', 'codex-setup'].includes(args[0]) ? 'cli' : null);
+    (['pair', 'devices', 'open', 'reserve-restart', 'codex-setup', 'usage'].includes(args[0])
+      ? 'cli'
+      : null);
   if (!sender) {
     console.error(
-      'hyperneo send: no sender. Run it inside a HyperNeo, Codex or Claude Code session (HYPERNEO_SESSION_ID, CODEX_THREAD_ID or CLAUDE_CODE_SESSION_ID).'
+      `hyperneo ${args[0] ?? 'send'}: no sender. ${args[0] === 'send' ? 'Pass --from <session-id>, or run' : 'Run'} it inside a HyperNeo, Codex, Claude Code, Copilot or Cursor session (HYPERNEO_SESSION_ID, CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, COPILOT_AGENT_SESSION_ID or CURSOR_CONVERSATION_ID).`
     );
     return 1;
   }
   const door = env.HYPERNEO_SESSION_DOOR ?? sessionDoorPath();
+  const call = async (name: string, input: unknown) => {
+    const reply = await post(door, { sender, name, input }).catch((error: Error) => ({
+      body: { error: `the HyperNeo daemon is not reachable at ${door}: ${error.message}` },
+    }));
+    const { kind, value, error, message } = reply.body as Record<string, unknown>;
+    return kind === 'completed'
+      ? value
+      : { ok: false, accepted: false, reason: error ?? message ?? kind };
+  };
+  if (args.length === 2 && args[0] === 'devices' && args[1] === 'approve')
+    return approveBrowserJoin(call);
   if (args[0] === 'pair' && args.includes('--qr'))
     return runPairQr(args.slice(1), {
-      call: async (name, input) => {
-        const reply = await post(door, { sender, name, input }).catch((error: Error) => ({
-          body: { error: `the HyperNeo daemon is not reachable at ${door}: ${error.message}` },
-        }));
-        const { kind, value, error, message } = reply.body as Record<string, unknown>;
-        return kind === 'completed' ? value : { ok: false, reason: error ?? message ?? kind };
-      },
+      call,
       tailscale,
       ask: async (question) => prompt(question) ?? '',
       print: (text) => console.log(text),
@@ -182,7 +326,22 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
     console.error(outcome.error ?? outcome.message ?? JSON.stringify(outcome));
     return 1;
   }
-  const value = outcome.value as { kind?: string; ok?: boolean; reason?: string; health?: string };
+  const value = outcome.value as {
+    kind?: string;
+    ok?: boolean;
+    accepted?: boolean;
+    reason?: string;
+    health?: string;
+    url?: string;
+  };
+  if (args[0] === 'open') {
+    if (!value.accepted || !value.url) {
+      console.error(value.reason ?? 'The daemon did not return a setup link.');
+      return 1;
+    }
+    await showSetupLink(value.url, args[1] === '--print', env);
+    return 0;
+  }
   console.log(JSON.stringify(value, null, 2));
   return value.kind === 'rejected' || value.ok === false || value.health === 'fail' ? 1 : 0;
 }

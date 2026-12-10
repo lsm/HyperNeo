@@ -21,17 +21,28 @@ ROOT=$(sqlite3 -readonly "$DB" "SELECT session_id FROM neo_session_bindings WHER
 NOW=$(($(date +%s) * 1000))
 TARGET="{\"verb\":\"start\",\"adapter\":\"hyperneo\",\"place\":{\"machine\":\"local\",\"name\":\"Fixture\",\"folder\":\"$RUN/home\"}}"
 sqlite3 "$DB" "
-INSERT INTO neo_asks (id, session_id, title, request, status, parent_id, created_at, updated_at) VALUES
+INSERT INTO neo_matters (id, session_id, title, request, status, parent_id, created_at, updated_at) VALUES
   ('ask-parent', '$ROOT', 'Parent', 'Parent', 'open', NULL, $NOW, $NOW),
   ('ask-child', '$ROOT', 'Child', 'Child', 'open', 'ask-parent', $NOW, $NOW),
   ('ask-free', '$ROOT', 'Free', 'Free', 'open', NULL, $NOW, $NOW);
-INSERT INTO neo_todos (id, ask_id, position, title, done_when, instruction, state, approved_at, created_at, updated_at) VALUES
+INSERT INTO neo_todos (id, matter_id, position, title, done_when, instruction, state, approved_at, created_at, updated_at) VALUES
   ('covered', 'ask-child', 1, 'Covered step', 'Seen', 'Do it', 'todo', $NOW, $NOW, $NOW),
   ('free', 'ask-free', 1, 'Free step', 'Seen', 'Do it', 'todo', $NOW, $NOW, $NOW);
 INSERT INTO neo_todo_sessions (todo_id, target) VALUES
-  ('covered', '$TARGET'), ('free', '$TARGET');
-INSERT INTO neo_questions (id, ask_id, text, kind, todos, created_at) VALUES
-  ('q-parent', 'ask-parent', 'Which release?', 'reply', '[\"covered\"]', $NOW);"
+  ('covered', '$TARGET'), ('free', '$TARGET');"
+env -i HOME="$RUN/home" PATH="$PATH" NODE_ENV=test bun -e '
+  import { Database } from "./packages/daemon/src/storage/sqlite-compat.ts";
+  import { NeoAskTodoRepository } from "./packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts";
+  const db = new Database(process.argv[1]);
+  try {
+    new NeoAskTodoRepository(db).askQuestion("q-parent", "ask-parent", {
+      text: "Which release?", kind: "reply", options: null, multiple: false,
+      noLabel: null, yesLabel: null, todos: ["covered"],
+    }, Number(process.argv[2]));
+  } finally { db.close(); }
+' "$DB" "$NOW"
+stored_wait() { sqlite3 -readonly "$DB" "SELECT blocked_by || ':' || wait_json FROM neo_todos WHERE id = 'covered'"; }
+[ "$(stored_wait)" = "waiting:{\"since\":$NOW}" ]
 echo "seeded: a card on the parent ask covers the child ask's only todo"
 
 "$HERE/launch.sh" "$PORT" "$RUN"
@@ -61,6 +72,7 @@ echo "runner before the answer: covered=$(started covered) free=$(started free)"
 bun "$HERE/rpc.ts" neo.question.answer '{"questionId":"q-parent","answer":"The next one"}' >/dev/null
 [ "$(sqlite3 -readonly "$DB" "SELECT state FROM neo_questions WHERE id = 'q-parent'")" = answered ]
 wait_started covered || { echo "the covered todo never started after its card was answered"; exit 1; }
+[ "$(stored_wait)" = '' ]
 after=$(view)
 echo "list after the answer: $after   covered=$(started covered)"
 case "$after" in *waiting*) echo "an ask still shows as waiting with no open card"; exit 1 ;; esac

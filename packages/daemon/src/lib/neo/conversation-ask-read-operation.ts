@@ -22,6 +22,7 @@ import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { NeoConversationAskSchema, NeoReplyToSchema } from './conversation-ask.ts';
 import { neoImageSize } from './image-size.ts';
+import { stagedVideoProjection } from './staged-video-projection.ts';
 import {
   NeoConversationPageInput,
   NeoConversationPageShape,
@@ -50,16 +51,15 @@ const StoredAsk = z
   .preprocess(
     (value) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-      const { sequence, createdAt, delivery, messageStatus, ...ask } = value as Record<
-        string,
-        unknown
-      >;
-      return { sequence, createdAt, delivery, messageStatus, ask };
+      const { sequence, createdAt, delivery, messageStatus, videoAttachments, ...ask } =
+        value as Record<string, unknown>;
+      return { sequence, createdAt, delivery, messageStatus, videoAttachments, ask };
     },
     z.object({
       sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
       createdAt: z.iso.datetime(),
       messageStatus: z.enum(NEO_MESSAGE_STATUSES).optional(),
+      videoAttachments: z.array(NeoPreviewReferenceSchema).optional(),
       delivery: z
         .object({
           state: z.literal('failed'),
@@ -71,12 +71,13 @@ const StoredAsk = z
       ask: NeoConversationAskSchema,
     })
   )
-  .transform(({ sequence, createdAt, delivery, messageStatus, ask }) => ({
+  .transform(({ sequence, createdAt, delivery, messageStatus, videoAttachments, ask }) => ({
     ...ask,
     sequence,
     createdAt,
     ...(delivery ? { delivery } : {}),
     ...(messageStatus ? { messageStatus } : {}),
+    ...(videoAttachments ? { videoAttachments } : {}),
   }));
 
 const ImageRefSchema = z
@@ -104,6 +105,7 @@ export const NeoConversationAskPageSchema = z.object({
   createdAt: z.iso.datetime(),
   replyTo: NeoReplyToSchema.optional(),
   previewContext: NeoPreviewReferenceSchema.optional(),
+  videoAttachments: z.array(NeoPreviewReferenceSchema).optional(),
   retryOf: z.uuid().optional(),
   delivery: z
     .object({
@@ -129,6 +131,19 @@ async function readAskStatus(
     items: database
       ? await Promise.all(items.map((ask) => presentNeoPreviewAsk(ask, database, caller)))
       : items,
+  };
+}
+
+function readAskVideos(
+  result: Result,
+  ledger: NeoConversationAskRepository,
+  database: Database | undefined,
+  caller: OperationCaller
+): Result {
+  if (!result.ok || !database || !isLocalUser(caller)) return result;
+  return {
+    ...result,
+    items: result.items.map(stagedVideoProjection(database, ledger, result.items)),
   };
 }
 
@@ -211,6 +226,7 @@ const read = (superpipe({})('neo.conversation.asks.read') as PipelineAPI)
   )
   .pipe(readAskStatus, ['page', 'presentStatus', 'database', 'caller'], 'page')
   .pipe(readAskImageRefs, ['request', 'page', 'ledger'], 'page')
+  .pipe(readAskVideos, ['page', 'ledger', 'database', 'caller'], 'page')
   .endAsync('page') as (
   request: AskPage,
   caller: OperationCaller,

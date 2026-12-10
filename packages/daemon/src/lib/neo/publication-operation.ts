@@ -17,6 +17,7 @@ export function publicationIdFor(sessionId: string, requestId: string): string {
 }
 import {
   foldPublicationDetails,
+  NeoPublicationCardDraft,
   NeoPublicationObject,
   NeoPublicationReplyFields,
   NeoPublicationResultSchema,
@@ -25,6 +26,7 @@ import {
 } from './publication.ts';
 
 export const NeoPublicationDraft = NeoPublicationObject.omit({
+  card: true,
   conversationId: true,
   publicationId: true,
   askOrigin: true,
@@ -45,6 +47,7 @@ export const NeoPublicationDraft = NeoPublicationObject.omit({
 })
   .extend({
     ...NeoPublicationReplyFields,
+    card: NeoPublicationCardDraft.optional(),
     requestId: z.string().min(1).max(160),
     deliverable: z
       .literal(true)
@@ -63,11 +66,14 @@ export const NeoPublicationDraft = NeoPublicationObject.omit({
       .default([]),
   })
   .superRefine((value, ctx) => {
-    if (value.progress && (value.replyTo?.length !== 1 || value.text.length > 150))
+    if (
+      value.progress &&
+      (value.replyTo?.length !== 1 || value.text.length > 150 || value.cardReply)
+    )
       ctx.addIssue({
         code: 'custom',
         message:
-          'Progress requires one replyTo ID and a brief acknowledgment of at most 150 characters.',
+          'Progress requires one replyTo ID and a brief acknowledgment of at most 150 characters, without cardReply.',
       });
   });
 const Draft = NeoPublicationDraft;
@@ -100,7 +106,11 @@ interface NeoPublicationRuntime {
     publicationId: string
   ): Pick<NeoPublicationInput, 'session'> | null;
   sourceSession(sessionId: string): string | undefined;
-  append(input: NeoPublicationInput, speaker?: string): Receipt | Promise<Receipt>;
+  append(
+    input: NeoPublicationInput,
+    speaker: string,
+    cardQuestionId?: string
+  ): Receipt | Promise<Receipt>;
   speech(
     sessionId: string,
     version: string,
@@ -127,6 +137,7 @@ export function requirePublicationProducer(
   isSpeaker: (sessionId: string) => boolean = (id) => id === root?.sessionId
 ): { value: Producer } | { reason: Rejection } {
   return caller.source === 'mcp' &&
+    !caller.cloneSessionId &&
     binding &&
     binding.sessionId === caller.sessionId &&
     isMainNeoBinding(root) &&
@@ -257,7 +268,8 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
     )
     .pipe(
       async (draft: Draft, proof: Proof, caller: OperationCaller) => {
-        const worker = workerSession(draft.session);
+        const worker = draft.session;
+        if (worker === null) return { reason: { accepted: false, reason: 'invalid_publication' } };
         const prior =
           worker === undefined
             ? runtime.publication(
@@ -267,7 +279,8 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
             : null;
         if (prior) return { value: { ...proof, session: prior.session } };
         const session = worker ?? workerSession(runtime.sourceSession(caller.sessionId!));
-        const status = session ? await runtime.lookupSession(session) : 'not_found';
+        const target = workerSession(session);
+        const status = target ? await runtime.lookupSession(target) : 'not_found';
         return worker && status !== 'found'
           ? {
               reason: {
@@ -302,6 +315,14 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       'draft'
     )
     .pipe(
+      (draft: Draft, proof: Proof): { value: Proof } | { reason: Rejection } =>
+        draft.card && proof.binding.sessionId === frontSessionId(proof.root.sessionId.slice(4))
+          ? { reason: { accepted: false, reason: 'invalid_publication' } }
+          : { value: proof },
+      ['draft', 'publication'],
+      'result:publication'
+    )
+    .pipe(
       (proof: Proof, caller: OperationCaller) =>
         requirePublicationLifetime(
           proof,
@@ -313,9 +334,10 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
       'result:publication'
     )
     .pipe(
-      (draft: Draft, proof: Proof, workOn?: boolean) => {
+      (draft: Draft, proof: Proof, frontWorkOn?: boolean) => {
         const {
           requestId,
+          card,
           spoken: _spoken,
           progress,
           deliverable: _deliverable,
@@ -327,16 +349,9 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
           text: _rawText,
           details: _rawDetails,
         });
+        const workOn = progress ?? frontWorkOn;
         return runtime.append(
           {
-            ...(progress
-              ? {
-                  producerInput: {
-                    sessionId: proof.root.sessionId,
-                    messageId: message.replyTo![0],
-                  },
-                }
-              : {}),
             ...message,
             ...(details === undefined
               ? message.cardReply
@@ -345,7 +360,6 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
               : { shortText: text, fullText: details }),
             ...(_deliverable === undefined ? {} : { deliverable: _deliverable }),
             session: message.session ?? undefined,
-            replyTo: progress ? undefined : message.replyTo,
             publicationId: publicationIdFor(
               proof.binding.sessionId,
               progress ? frontProgressRequest(message.replyTo!) : requestId
@@ -353,7 +367,8 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
             conversationId: proof.root.sessionId.slice(4),
             ...(workOn === undefined ? {} : { workOn }),
           },
-          proof.binding.sessionId
+          proof.binding.sessionId,
+          card?.questionId
         );
       },
       ['draft', 'publication', 'workOn'],

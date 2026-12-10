@@ -1,14 +1,20 @@
-import { existsSync, realpathSync } from 'node:fs';
-import simpleGit from 'simple-git';
+import { existsSync } from 'node:fs';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { NEO_TODO_RELEASE_PRINCIPAL } from './session-archive-operation.ts';
 import {
-  branchesHeldElsewhere,
+  archiveInputRefusal,
+  checksArchiveInput,
+  NEO_TODO_RELEASE_PRINCIPAL,
+} from './session-archive-operation.ts';
+import {
   WORKTREE_IN_USE,
+  WORKTREE_REFERENCED,
   WORKTREE_UNVERIFIED,
+  worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
-import type { WorkAdapter, WorkRef } from '../drivers/types.ts';
-import type { OperationOutcome } from '../operations/invoke.ts';
+import type { Result, WorkAdapter, WorkDetail, WorkRef, WorkSummary } from '../drivers/types.ts';
+import { workerWorkKey, workerWorkLocations } from '../work-locations.ts';
+import type { OperationFailure, OperationOutcome } from '../operations/invoke.ts';
+import { errorMessage } from '../utils/error-message.ts';
 import type { OperationCaller } from '../operations/registry.ts';
 import {
   neoWorkerKey,
@@ -25,55 +31,22 @@ export type WorkerCompact = (
   adapter: string
 ) => Pick<WorkAdapter, 'compact' | 'cacheUntil'> | undefined;
 type ReuseDecision = ReturnType<typeof followSessionReuse>;
+type Wake = (row: FinishedWorker, reason: string) => Promise<void>;
 type KeptWorker = {
   ref: WorkRef;
   decision: ReuseDecision;
   hasLookup: boolean;
-  compact: WorkAdapter['compact'];
+  canCompact: boolean;
+  keepsCold: boolean;
   lastUse: number;
-  compactedAt: number | null;
   cacheUntil: number | null;
 };
-type ReuseRelease =
-  | { value: WorkRef }
-  | { reason: Kept }
-  | { compact: NonNullable<WorkAdapter['compact']>; ref: WorkRef; kept: Kept; lastUse: number };
-const COMPACT_RETRY_MS = 5 * 60_000;
-const MAX_COMPACTION_ATTEMPTS = 3;
 const DEFAULT_CACHE_MS = 60 * 60_000;
-let compactionInFlight = false;
 
-export function releaseColdWorker(kept: KeptWorker, now: number): KeptWorker {
-  if ('value' in kept.decision || !kept.compact) return kept;
-  if (kept.compactedAt !== null && kept.compactedAt >= kept.lastUse) return kept;
+export function planKeptWorker(kept: KeptWorker, now: number): ReuseDecision {
+  if ('value' in kept.decision || !kept.hasLookup) return kept.decision;
   const until = kept.cacheUntil ?? kept.lastUse + DEFAULT_CACHE_MS;
-  return now > until ? { ...kept, decision: { value: kept.ref } } : kept;
-}
-
-function planKeptCompaction({
-  ref,
-  decision,
-  hasLookup,
-  compact,
-  lastUse,
-}: KeptWorker): ReuseRelease {
-  if ('value' in decision || !hasLookup) return decision;
-  return compact ? { compact, ref, kept: decision.reason, lastUse } : { value: ref };
-}
-
-function nextCompactionAttempt(
-  facts: ReturnType<NeoTodoSessionRepository['workerCompactionFacts']>,
-  lastUse: number,
-  now: number
-): number | null {
-  if (!facts) return null;
-  const compactedAt = facts.lateCompactedAt ?? facts.compactedAt;
-  if (compactedAt !== null && compactedAt >= lastUse) return null;
-  const { failure } = facts;
-  if (!failure || failure.attemptedAt < lastUse) return 1;
-  return failure.count < MAX_COMPACTION_ATTEMPTS && failure.retryAt <= now
-    ? failure.count + 1
-    : null;
+  return kept.canCompact && (kept.keepsCold || now <= until) ? kept.decision : { value: kept.ref };
 }
 
 type Released = { released: unknown };
@@ -82,25 +55,26 @@ type Kept = {
     | 'named_by_human'
     | 'bound_to_live_todo'
     | 'remote_worker'
-    | 'worker_folder_unknown'
     | 'sent_to_existing'
     | 'not_started_by_us'
-    | 'kept_for_reuse';
+    | 'kept_for_reuse'
+    | 'human_input';
 };
 type ReuseFacts = Awaited<ReturnType<NeoTodoSessionRepository['reuseFacts']>>;
-type Folder = { ref: WorkRef; directory: string | null; dirty: boolean; unpushed: number };
 type Pending = {
   pending: string;
   code:
-    | 'dirty'
-    | 'unpushed'
     | 'archive_refused'
+    | 'archive_not_delivered'
+    | 'input_unverified'
     | 'worktree_in_use'
     | 'worktree_unverified'
     | 'error';
 };
+type Waiting = { waiting: number };
 
 const RELEASE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const NOT_DELIVERED_RETRY_MS = 10 * 60_000;
 const daemon: OperationCaller = {
   source: 'internal',
   role: 'neo',
@@ -116,54 +90,109 @@ export function planNeoTodoRelease(row: FinishedWorker): { value: WorkRef } | { 
   return { value: row.ref };
 }
 
-export function requireNeoWorkerSaved(
-  folder: Folder
-): { value: WorkRef } | { reason: Kept | Pending } {
-  if (folder.directory === null) return { reason: { kept: 'worker_folder_unknown' } };
-  if (folder.dirty)
-    return { reason: { code: 'dirty', pending: `uncommitted changes in ${folder.directory}` } };
-  if (folder.unpushed > 0)
-    return {
-      reason: {
-        code: 'unpushed',
-        pending: `${folder.unpushed} unpushed commits in ${folder.directory}`,
-      },
-    };
-  return { value: folder.ref };
+export function planReleaseRetry(
+  ref: WorkRef,
+  row: FinishedWorker,
+  now: number
+): { value: WorkRef } | { reason: Waiting } {
+  const at = row.pending?.code === 'archive_not_delivered' ? row.pending.at : undefined;
+  return at !== undefined && now - at < NOT_DELIVERED_RETRY_MS
+    ? { reason: { waiting: at + NOT_DELIVERED_RETRY_MS } }
+    : { value: ref };
+}
+
+export function unsavedWorkReport(released: unknown): string | null {
+  const worktree = (released as { value?: { worktree?: { directory?: string; reason?: string } } })
+    ?.value?.worktree;
+  return worktree?.directory && worktree.reason && worktreeKeptUnsaved(worktree.reason)
+    ? `was archived with unsaved work kept at ${worktree.directory}: ${worktree.reason} Neo decides with the human whether to save or discard it`
+    : null;
 }
 
 export function followSessionReuse(
   facts: ReuseFacts,
   ref: WorkRef
 ): { value: WorkRef } | { reason: Kept } {
-  const keep =
-    facts?.mode === 'per_ask'
-      ? facts.hasFolder && facts.askOpen
-      : facts?.mode === 'long_lived'
-        ? facts.hasFolder && !facts.newerFree
-        : false;
+  const keep = facts && facts.mode !== 'per_todo' && facts.hasFolder && facts.matterOpen;
   return keep ? { reason: { kept: 'kept_for_reuse' } } : { value: ref };
 }
 
-async function readWorkerFolder(ref: WorkRef, invoke: Invoke): Promise<{ value: Folder }> {
-  const outcome = await invoke(daemon, 'work.status', { ref });
-  const status =
+export function planProbeSessions(
+  found: { places?: { work: Pick<WorkSummary, 'ref' | 'place'>[] }[] } | null,
+  worker: WorkRef,
+  roots: string[]
+): WorkRef[] {
+  return (found?.places ?? [])
+    .flatMap((group) => group.work)
+    .filter(({ ref, place }) => {
+      const inside = roots.some((root) => place.folder?.startsWith(`${root}/`));
+      return inside && !ref.daemon && (ref.adapter !== worker.adapter || ref.id !== worker.id);
+    })
+    .map(({ ref }) => ref);
+}
+
+async function archiveProbeSessions(
+  ref: WorkRef,
+  directory: string | undefined,
+  row: FinishedWorker,
+  invoke: Invoke,
+  sessions: NeoTodoSessionRepository
+): Promise<{ value: WorkRef } | { reason: Pending }> {
+  if (directory === undefined) return { value: ref };
+  const outcome = await invoke(daemon, 'work.find', {
+    text: workerWorkKey(directory),
+    localOnly: true,
+    limit: 50,
+  });
+  const { scratch, builds } = workerWorkLocations(directory);
+  const found =
     outcome.kind === 'completed'
-      ? (outcome.value as { value?: { execution?: { directory?: string } } } | null)
+      ? (outcome.value as Parameters<typeof planProbeSessions>[0])
       : null;
-  const directory = status?.value?.execution?.directory ?? null;
-  const clean = { ref, directory, dirty: false, unpushed: 0 };
-  if (!directory) return { value: clean };
-  if (!existsSync(directory)) return { value: { ...clean, directory: null } };
-  const git = simpleGit(directory);
-  if (!(await git.checkIsRepo())) return { value: clean };
-  const own = realpathSync((await git.revparse(['--show-toplevel'])).trim());
-  const held = branchesHeldElsewhere(await git.raw(['worktree', 'list', '--porcelain']), own);
-  const [state, unpushed] = await Promise.all([
-    git.status(['--ignore-submodules=none']),
-    git.raw(['rev-list', '--count', 'HEAD', '--not', '--remotes', '--tags', ...held]),
-  ]);
-  return { value: { ...clean, dirty: !state.isClean(), unpushed: Number(unpushed.trim()) } };
+  for (const probe of planProbeSessions(found, ref, [scratch, builds])) {
+    const checked = await readWorkerReleaseStatus(probe, row, invoke);
+    if ('reason' in checked) continue;
+    await sessions.write('recordProbe', probe, row.todoId);
+    const archived = readProbeArchive(await invoke(daemon, 'neo.session.archive', { ref: probe }));
+    if ('reason' in archived) return archived;
+  }
+  return { value: ref };
+}
+
+function readProbeArchive(
+  outcome: OperationOutcome
+): { value: Released | 'unsupported' } | { reason: Pending } {
+  const reply = outcome.kind === 'completed' ? (outcome.value as { reason?: string }) : null;
+  return ['unsupported', 'human_input', 'input_unverified'].includes(reply?.reason ?? '')
+    ? { value: 'unsupported' }
+    : readNeoTodoArchive(outcome);
+}
+
+async function readWorkerReleaseStatus(
+  ref: WorkRef,
+  row: FinishedWorker,
+  invoke: Invoke
+): Promise<{ value: { ref: WorkRef; folder?: string } } | { reason: Kept | Pending }> {
+  const since = checksArchiveInput(ref) ? row.finishedAt : undefined;
+  const outcome = await invoke(
+    daemon,
+    'work.status',
+    since === undefined ? { ref } : { ref, since }
+  ).catch((error: unknown): OperationFailure => {
+    if (since === undefined) throw error;
+    return { kind: 'failed', code: 'execution_failed', message: errorMessage(error) };
+  });
+  const status = outcome.kind === 'completed' ? (outcome.value as Result<WorkDetail>) : null;
+  const refused =
+    since === undefined
+      ? null
+      : archiveInputRefusal(status, outcome.kind === 'failed' ? outcome.message : undefined);
+  if (refused)
+    return refused.reason === 'human_input'
+      ? { reason: { kept: 'human_input' } }
+      : { reason: { code: 'input_unverified', pending: refused.detail } };
+  const directory = status?.ok ? status.value.execution?.directory : undefined;
+  return { value: { ref, folder: directory && existsSync(directory) ? directory : undefined } };
 }
 
 export function readNeoTodoArchive(
@@ -174,42 +203,42 @@ export function readNeoTodoArchive(
       ? (outcome.value as {
           ok?: boolean;
           reason?: string;
-          value?: { worktree?: { reason?: string } };
+          detail?: string;
+          value?: { worktree?: { directory?: string; reason?: string } };
         })
       : null;
   if (result?.reason === 'not_started_by_us')
     return { value: { released: { kept: 'not_started_by_us' } } };
   const kept = result?.value?.worktree?.reason;
-  return result?.ok && kept !== WORKTREE_IN_USE && !kept?.startsWith(WORKTREE_UNVERIFIED)
+  const inUse = kept === WORKTREE_IN_USE || kept === WORKTREE_REFERENCED;
+  return result?.ok && !inUse && !kept?.startsWith(WORKTREE_UNVERIFIED)
     ? { value: { released: result } }
     : {
         reason: {
-          code:
-            kept === WORKTREE_IN_USE
-              ? 'worktree_in_use'
-              : kept?.startsWith(WORKTREE_UNVERIFIED)
-                ? 'worktree_unverified'
-                : 'archive_refused',
-          pending: JSON.stringify(result ?? outcome).slice(0, 300),
+          code: inUse
+            ? 'worktree_in_use'
+            : kept?.startsWith(WORKTREE_UNVERIFIED)
+              ? 'worktree_unverified'
+              : result?.reason === 'not_delivered'
+                ? 'archive_not_delivered'
+                : result?.reason === 'input_unverified'
+                  ? 'input_unverified'
+                  : 'archive_refused',
+          pending:
+            [result?.reason, result?.detail, kept, result?.value?.worktree?.directory]
+              .filter(Boolean)
+              .join(': ') || JSON.stringify(result ?? outcome).slice(0, 300),
         },
       };
 }
 
 const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
-  .input(['row', 'invoke', 'sessions', 'workerCompact', 'now', 'warn'])
-  .pipe(
-    async (row: FinishedWorker, sessions: NeoTodoSessionRepository) => {
-      if (!row.releasedBy) return { value: row };
-      const released = { released: { sameWorkerAs: row.releasedBy } };
-      await sessions.write('recordReleased', row.todoId, released.released);
-      return { reason: released };
-    },
-    ['row', 'sessions'],
-    'result:release'
-  )
-  .pipe(planNeoTodoRelease, 'release', 'result:release')
-  .pipe(readWorkerFolder, ['release', 'invoke'], 'result:release')
-  .pipe(requireNeoWorkerSaved, 'release', 'result:release')
+  .input(['row', 'invoke', 'sessions', 'workerCompact', 'now', 'wake'])
+  .pipe(planNeoTodoRelease, 'row', 'result:release')
+  .pipe(planReleaseRetry, ['release', 'row', 'now'], 'result:release')
+  .pipe(readWorkerReleaseStatus, ['release', 'row', 'invoke'], 'result:release')
+  .pipe((checked: { ref: WorkRef; folder?: string }) => checked.folder, 'release', 'folder')
+  .pipe((checked: { ref: WorkRef }) => ({ value: checked.ref }), 'release', 'result:release')
   .pipe(
     async (
       ref: WorkRef,
@@ -217,77 +246,26 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
       sessions: NeoTodoSessionRepository,
       lookup: WorkerCompact | undefined
     ): Promise<KeptWorker> => {
-      const decision = followSessionReuse(await sessions.read('reuseFacts', row.todoId), ref);
+      const reuse =
+        row.releaseScope === null ? await sessions.read('reuseFacts', row.todoId) : null;
+      const decision = followSessionReuse(reuse, ref);
       const adapter = 'reason' in decision ? lookup?.(ref.adapter) : undefined;
-      const compact = adapter?.compact;
-      const facts = compact ? await sessions.read('workerCompactionFacts', ref) : null;
-      const cacheUntil = compact ? ((await adapter?.cacheUntil?.(ref)) ?? null) : null;
-      const hasLookup = !!lookup;
-      const lateCompactedAt = facts?.lateCompactedAt;
-      if (lateCompactedAt != null && lateCompactedAt >= row.lastUse)
-        await sessions.recordWorkerCompacted(ref, lateCompactedAt);
-      const compactedAt = lateCompactedAt ?? facts?.compactedAt ?? null;
-      return { ref, decision, hasLookup, compact, lastUse: row.lastUse, compactedAt, cacheUntil };
+      const canCompact = !!adapter?.compact;
+      const cacheUntil = canCompact ? ((await adapter.cacheUntil?.(ref)) ?? null) : null;
+      return {
+        ref,
+        decision,
+        hasLookup: !!lookup,
+        canCompact,
+        keepsCold: reuse?.mode === 'per_ask',
+        lastUse: row.lastUse,
+        cacheUntil,
+      };
     },
     ['release', 'row', 'sessions', 'workerCompact'],
     'kept'
   )
-  .pipe(releaseColdWorker, ['kept', 'now'], 'kept')
-  .pipe(planKeptCompaction, 'kept', 'compaction')
-  .pipe(
-    async (
-      plan: ReuseRelease,
-      row: FinishedWorker,
-      sessions: NeoTodoSessionRepository,
-      now: number,
-      warn: (message: string, error: unknown) => void
-    ) => {
-      if (!('compact' in plan)) return plan;
-      const kept = { reason: plan.kept };
-      if (compactionInFlight) return kept;
-      compactionInFlight = true;
-      let launched = false;
-      try {
-        const facts = await sessions.read('workerCompactionFacts', plan.ref);
-        const count = nextCompactionAttempt(facts, plan.lastUse, now);
-        if (count === null) return kept;
-        const at = Date.now();
-        const key = neoWorkerKey(plan.ref);
-        const run = async () => {
-          try {
-            const result = await plan.compact(plan.ref, { caller: daemon, from: 'neo' });
-            if (!result.ok) {
-              if (['busy', 'not_open', 'not_found', 'unreachable'].includes(result.reason)) return;
-              throw new Error(`${result.reason}: ${result.detail}`);
-            }
-            if (!result.value.compacted) return;
-            await sessions.recordWorkerCompacted(plan.ref, at);
-          } catch (error) {
-            warn(
-              `Worker ${key} compaction attempt ${count}/${MAX_COMPACTION_ATTEMPTS} failed`,
-              error
-            );
-            await sessions.write('recordCompactionFailure', row.todoId, plan.ref, {
-              count,
-              attemptedAt: at,
-              retryAt: Date.now() + COMPACT_RETRY_MS,
-            });
-          } finally {
-            compactionInFlight = false;
-          }
-        };
-        launched = true;
-        void run().catch((error) =>
-          warn(`Worker ${key} compaction failure could not be recorded`, error)
-        );
-        return kept;
-      } finally {
-        if (!launched) compactionInFlight = false;
-      }
-    },
-    ['compaction', 'row', 'sessions', 'now', 'warn'],
-    'result:release'
-  )
+  .pipe(planKeptWorker, ['kept', 'now'], 'result:release')
   .pipe(
     async (ref: WorkRef, sessions: NeoTodoSessionRepository) => {
       const fence = await sessions.write('fenceWorkerRelease', ref, Date.now());
@@ -302,15 +280,33 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
     ['release', 'sessions'],
     'result:release'
   )
+  .pipe(archiveProbeSessions, ['release', 'folder', 'row', 'invoke', 'sessions'], 'result:release')
   .pipe(
-    async (ref: WorkRef, invoke: Invoke) =>
-      readNeoTodoArchive(await invoke(daemon, 'neo.session.archive', { ref })),
+    async (ref: WorkRef, invoke: Invoke) => {
+      const outcome = await invoke(daemon, 'neo.session.archive', { ref });
+      const reason =
+        outcome.kind === 'completed' ? (outcome.value as { reason?: string })?.reason : undefined;
+      if (reason === 'human_input') {
+        const kept: Kept = { kept: reason };
+        return { reason: kept };
+      }
+      return readNeoTodoArchive(outcome);
+    },
     ['release', 'invoke'],
     'result:release'
   )
   .pipe(
+    async (released: Released, row: FinishedWorker, wake: Wake | undefined) => {
+      const unsaved = unsavedWorkReport(released.released);
+      if (unsaved && wake) await wake(row, unsaved);
+      return { value: released };
+    },
+    ['release', 'row', 'wake'],
+    'result:release'
+  )
+  .pipe(
     async (released: Released, row: FinishedWorker, sessions: NeoTodoSessionRepository) => {
-      await sessions.write('recordReleased', row.todoId, released.released);
+      await sessions.write('recordReleased', row.todoId, released.released, row.releaseScope);
       return { value: released };
     },
     ['release', 'row', 'sessions'],
@@ -322,15 +318,15 @@ const releaseWorker = (superpipe({})('neo.todo.release-worker') as PipelineAPI)
   sessions: NeoTodoSessionRepository,
   workerCompact: WorkerCompact | undefined,
   now: number,
-  warn: (message: string, error: unknown) => void
-) => Promise<Released | Kept | Pending>;
+  wake: Wake | undefined
+) => Promise<Released | Kept | Pending | Waiting>;
 
 export async function releaseNeoTodoWorkers(
   sessions: NeoTodoSessionRepository,
   invoke: Invoke,
   warn: (message: string, error: unknown) => void,
   now = Date.now(),
-  wake?: (row: FinishedWorker, reason: string) => Promise<void>,
+  wake?: Wake,
   workerCompact?: WorkerCompact
 ): Promise<void> {
   const rows = await sessions.read('finishedWorkers', now - RELEASE_WINDOW_MS);
@@ -339,38 +335,41 @@ export async function releaseNeoTodoWorkers(
   );
   for (const row of rows) {
     try {
-      const outcome = await releaseWorker(row, invoke, sessions, workerCompact, now, warn).catch(
+      const outcome = await releaseWorker(row, invoke, sessions, workerCompact, now, wake).catch(
         (error: unknown): Pending => ({
           code: 'error',
-          pending: error instanceof Error ? error.message : String(error),
+          pending: errorMessage(error),
         })
       );
       if ('kept' in outcome && outcome.kept === 'kept_for_reuse') {
         await sessions.write('recordReleaseKept', row.todoId, outcome);
       } else if ('kept' in outcome && outcome.kept !== 'bound_to_live_todo') {
-        await sessions.write('recordReleased', row.todoId, outcome);
+        await sessions.write('recordReleased', row.todoId, outcome, row.releaseScope);
       } else if ('pending' in outcome) {
         const pending = {
           code: outcome.code,
           reason: outcome.pending,
           since: row.pending?.since ?? now,
+          at: now,
           notified: row.pending?.notified ?? false,
         };
         if (row.pending?.code !== pending.code)
           warn(`Finished todo ${row.todoId} worker archive pending`, pending.reason);
-        await sessions.write('recordReleasePending', row.todoId, pending);
+        await sessions.write('recordReleasePending', row.todoId, pending, row.releaseScope);
         if (
           wake &&
           !notified.has(neoWorkerKey(row.ref)) &&
           now - pending.since >= 24 * 60 * 60 * 1000
         ) {
           try {
-            await wake(row, pending.reason);
+            await wake(row, `has been pending release for 24 hours: ${pending.reason}`);
             notified.add(neoWorkerKey(row.ref));
-            await sessions.write('recordReleasePending', row.todoId, {
-              ...pending,
-              notified: true,
-            });
+            await sessions.write(
+              'recordReleasePending',
+              row.todoId,
+              { ...pending, notified: true },
+              row.releaseScope
+            );
           } catch (error) {
             warn(`Finished todo ${row.todoId} worker notification pending`, error);
           }

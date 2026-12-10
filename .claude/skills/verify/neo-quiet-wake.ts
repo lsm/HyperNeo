@@ -98,7 +98,7 @@ try {
   assert.equal(modelTurns, 2);
   const ref = { adapter: 'codex-desktop', id: 'synthetic-worker' };
   const now = Date.now();
-  const ask = service.todos.openAsk({ id: 'synthetic-ask', projectId: null, sessionId: root, originMessageId: 'synthetic-origin', title: 'Discussion', request: 'Discuss', createdAt: now });
+  const ask = service.todos.openMatter({ id: 'synthetic-ask', projectId: null, sessionId: root, originMessageId: 'synthetic-origin', title: 'Discussion', request: 'Discuss', createdAt: now });
   const todo = service.todos.addTodo('synthetic-todo', ask.id, { title: 'Discuss', doneWhen: 'Human decides', instruction: null, named: null, check: null }, now);
   service.todos.updateTodo(todo, { state: 'doing', startedAt: now }, now);
   service.todoSessions.bind(todo.id, ref, now);
@@ -135,7 +135,7 @@ try {
   turnEnds = firstNewTurn;
   await expectTurns('firstNotifyFalseReport', 3);
   assert(latestInput().includes(heartbeat), 'the unchanged heartbeat must reach Neo inline');
-  service.todos.focusAsk(ask.id, { ...ref, name: 'Discussion', label: 'Discussion', provider: 'Codex', link: 'codex://threads/synthetic-worker' }, Date.now());
+  service.todos.focusMatter(ask.id, { ...ref, name: 'Discussion', label: 'Discussion', provider: 'Codex', link: 'codex://threads/synthetic-worker' }, Date.now());
   turnEnds = [{ id: 'focused', at: now + 2, message: 'Prepared discussion.' }];
   await expectTurns('firstFocusedReport', 4);
   assert(latestInput().includes('Do not act, reply, forward or treat this as approval.'));

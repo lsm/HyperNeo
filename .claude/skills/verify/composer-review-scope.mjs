@@ -16,7 +16,7 @@ try {
   assert.equal((await pair.request.post(`${base}/pair`, { headers: { origin: base }, data: { code: made.code, name: 'Synthetic scope browser' } })).status(), 200);
   const storageState = await pair.storageState();
   await pair.close();
-  const session = rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Classic recording proof', config: { queryMode: 'manual' } });
+  const session = rpc('rpc:session.create', { workspacePath: `${run}/home`, title: 'Classic recording proof', config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off', queryMode: 'manual' } });
   assert(session.sessionId, JSON.stringify(session));
   for (const theme of ['light', 'dark']) for (const width of [390, 1280]) {
     const context = await browser.newContext({ storageState, viewport: { width, height: 900 }, hasTouch: width === 390, permissions: ['microphone'] });
@@ -36,11 +36,12 @@ try {
     await page.getByRole('button', { name: 'Stop recording and transcribe', exact: true }).click();
     const status = page.getByTestId('voice-transcribing');
     await status.waitFor();
-    assert.equal(await bars.isVisible(), true);
-    assert.equal(await status.locator('.animate-spin').count(), 1);
+    assert.equal(await bars.count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Start voice input', exact: true }).count(), 0);
+    assert(await page.getByRole('button', { name: 'Transcribing', exact: true }).isDisabled());
     await page.screenshot({ path: `${run}/evidence/classic-${theme}-${width}.png` });
-    await page.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
-    receipts.push({ surface: 'classic', theme, width, redBars: true, filledCancel: true, inlineSpinner: true });
+    await status.waitFor({ state: 'hidden' });
+    receipts.push({ surface: 'classic', theme, width, redBars: true, filledCancel: true, micLocked: true, waveformHidden: true });
     await context.close();
   }
   assert(rpc('rpc:settings.global.update', { updates: { language: 'zh-Hans' } }).success);
@@ -50,7 +51,6 @@ try {
     await page.goto(`${base}/neo`);
     await page.locator('#neo-thought').fill('Synthetic localized preview.');
     await page.getByRole('button', { name: 'Start voice input', exact: true }).click();
-    await page.getByTestId('voice-recording-draft').getByText('Preview transcript.', { exact: true }).waitFor();
     const initialTimer = await page.getByTestId('voice-timer').innerText();
     await page.waitForFunction(initial => document.querySelector('[data-testid=voice-timer]')?.textContent !== initial, initialTimer);
     await page.getByRole('button', { name: 'Stop recording and keep the text as a draft', exact: true }).click();
@@ -58,7 +58,7 @@ try {
     await status.waitFor();
     assert.equal(await status.innerText(), '正在转写…');
     await page.screenshot({ path: `${run}/evidence/neo-zh-${width}.png` });
-    await page.getByRole('button', { name: 'Start voice input', exact: true }).waitFor();
+    await status.waitFor({ state: 'hidden' });
     receipts.push({ surface: 'neo', width, localized: true });
     await context.close();
   }

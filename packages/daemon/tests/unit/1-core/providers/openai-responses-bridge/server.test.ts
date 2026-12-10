@@ -4298,19 +4298,31 @@ describe('openai-responses-bridge server', () => {
       },
     });
 
-    const resp = await fetch(`http://127.0.0.1:${server.port}/v1/messages`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: 'gpt-5.3-codex',
-        max_tokens: 128,
-        messages: [{ role: 'user', content: 'Think deeply.' }],
-        thinking: { type: 'enabled', budget_tokens: 16000 },
-      }),
-    });
+    const request = (budget: unknown) =>
+      fetch(`http://127.0.0.1:${server?.port}/v1/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'gpt-5.3-codex',
+          max_tokens: 128,
+          messages: [{ role: 'user', content: 'Think deeply.' }],
+          thinking: { type: 'enabled', budget_tokens: budget },
+        }),
+      });
 
-    expect(resp.status).toBe(200);
-    expect(capturedBody?.reasoning).toEqual({ effort: 'medium', summary: 'auto' });
+    for (const [budget, effort] of [
+      [16000, 'medium'],
+      ['16000', 'medium'],
+      [0, 'low'],
+      ['0', 'low'],
+      [null, 'low'],
+      [false, 'low'],
+    ]) {
+      const resp = await request(budget);
+      expect(resp.status).toBe(200);
+      await resp.text();
+      expect(capturedBody?.reasoning).toEqual({ effort, summary: 'auto' });
+    }
     expect(capturedBody?.include).toEqual([
       'reasoning.encrypted_content',
       'reasoning.summary_text',

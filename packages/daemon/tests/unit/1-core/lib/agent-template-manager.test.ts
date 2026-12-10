@@ -6,6 +6,7 @@ import type {
 } from '@hyperneo/shared';
 import { setModelsCache } from '../../../../src/lib/model-service';
 import {
+  getBuiltInSpaceAgentTemplates,
   resolveEffectiveSpaceAgentTemplate,
   runCreateTemplate,
   runDeleteTemplate,
@@ -21,6 +22,7 @@ import { runMigration246 } from '../../../../src/storage/schema/m246-template-ve
 import { runMigration243 } from '../../../../src/storage/schema/m243-space-agent-template-space-key';
 import { createSpaceAgentTemplatesTable } from '../../../../src/storage/schema/space-agent-templates';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
+import desktopCatalog from '../../../../src/lib/desktop/tool-catalog.json' with { type: 'json' };
 
 const OWNER = 'space-owner';
 
@@ -55,7 +57,7 @@ function fullParams(): CreateSpaceAgentTemplateParams {
     model: 'claude-opus-5',
     provider: 'anthropic',
     modelPool: [{ model: 'claude-opus-5', provider: 'anthropic', maxConcurrent: 2, weight: 3 }],
-    thinkingLevel: 'think16k',
+    thinkingLevel: 'medium',
     settingSources: ['user', 'project'],
     tools: ['Read', 'Grep', 'Glob'],
   };
@@ -97,6 +99,25 @@ describe('SpaceAgentTemplateManager', () => {
     test('includes built-in templates', () => {
       expect(manager.listIn(OWNER).some((template) => template.key === 'builtin.default')).toBe(
         true
+      );
+    });
+
+    test('keeps the desktop worker template out of Spaces', () => {
+      expect(getBuiltInSpaceAgentTemplates()).toContainEqual(
+        expect.objectContaining({
+          key: 'worker.desktop',
+          tools: [
+            'mcp__desktop__report',
+            'mcp__desktop__blue_pill',
+            'mcp__desktop__schedule_self_create',
+            'mcp__desktop__schedule_self_list',
+            'mcp__desktop__schedule_self_delete',
+            ...desktopCatalog.map(({ name }) => `mcp__desktop__${name}`),
+          ],
+        })
+      );
+      expect(new SpaceAgentTemplateManager(repo).listIn(OWNER).map(({ key }) => key)).not.toContain(
+        'worker.desktop'
       );
     });
 

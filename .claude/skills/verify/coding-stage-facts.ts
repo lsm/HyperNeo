@@ -55,7 +55,7 @@ try {
         ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
       });
       if (phase === 'initial') {
-        db.exec("INSERT INTO neo_asks (id, session_id, title, request, created_at, updated_at) VALUES ('ask-7', 'synthetic', 'Stages', 'Stages', 1, 1); INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)");
+        db.exec("INSERT INTO neo_matters (id, session_id, title, request, created_at, updated_at) VALUES ('ask-7', 'synthetic', 'Stages', 'Stages', 1, 1); INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at) VALUES ('todo-7', 'ask-7', 1, 'Stages', 'Merged', 'doing', 1, 1)");
         db.prepare('UPDATE neo_todos SET check_json = ? WHERE id = ?').run(JSON.stringify({ pack: 'coding', kind: 'pr', params: {} }), 'todo-7');
         const ref = { adapter: 'codex-desktop', id: 'signature-fixture' };
         db.prepare('INSERT INTO neo_todo_sessions (todo_id, target, ref, actual_model, actual_effort) VALUES (?, ?, ?, ?, ?)').run('todo-7', JSON.stringify({ verb: 'send', ref }), JSON.stringify(ref), 'gpt-6.1-sol', 'high');

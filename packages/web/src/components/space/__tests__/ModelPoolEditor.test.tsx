@@ -300,13 +300,13 @@ describe('ModelPoolEditor', () => {
     const { getAllByTestId } = render(
       <ModelPoolEditor
         modelPool={[
-          { model: 'claude-opus-5', maxConcurrent: 1, weight: 100, thinkingLevel: 'think16k' },
+          { model: 'claude-opus-5', maxConcurrent: 1, weight: 100, thinkingLevel: 'medium' },
         ]}
         onModelPoolChange={vi.fn()}
       />
     );
     expect((getAllByTestId('pool-entry-thinking-select')[0] as HTMLSelectElement).value).toBe(
-      'think16k'
+      'medium'
     );
   });
 
@@ -322,10 +322,10 @@ describe('ModelPoolEditor', () => {
       />
     );
     const select = getAllByTestId('pool-entry-thinking-select')[1] as HTMLSelectElement;
-    fireEvent.input(select, { target: { value: 'think32k' } });
+    fireEvent.input(select, { target: { value: 'xhigh' } });
     expect(onModelPoolChange).toHaveBeenCalledWith([
       { model: 'claude-opus-5', maxConcurrent: 1, weight: 100 },
-      { model: 'claude-sonnet-5', maxConcurrent: 2, weight: 50, thinkingLevel: 'think32k' },
+      { model: 'claude-sonnet-5', maxConcurrent: 2, weight: 50, thinkingLevel: 'xhigh' },
     ]);
   });
 
@@ -334,7 +334,7 @@ describe('ModelPoolEditor', () => {
     const { getAllByTestId } = render(
       <ModelPoolEditor
         modelPool={[
-          { model: 'claude-opus-5', maxConcurrent: 1, weight: 100, thinkingLevel: 'think8k' },
+          { model: 'claude-opus-5', maxConcurrent: 1, weight: 100, thinkingLevel: 'low' },
         ]}
         onModelPoolChange={onModelPoolChange}
       />
@@ -355,8 +355,8 @@ describe('ModelPoolEditor', () => {
     const values = [
       ...(getAllByTestId('pool-entry-thinking-select')[0] as HTMLSelectElement).options,
     ].map((option) => option.value);
-    expect(values).toContain('think16k');
-    expect(values).toContain('think24k');
+    expect(values).toContain('medium');
+    expect(values).toContain('high');
   });
 
   it('offers every level for a model with no granular modes', () => {
@@ -369,7 +369,7 @@ describe('ModelPoolEditor', () => {
     const values = [
       ...(getAllByTestId('pool-entry-thinking-select')[0] as HTMLSelectElement).options,
     ].map((option) => option.value);
-    expect(values).toContain('think16k');
+    expect(values).toContain('medium');
   });
 
   it('retains a stored level the current model no longer offers', () => {
@@ -381,15 +381,15 @@ describe('ModelPoolEditor', () => {
             provider: 'kimi',
             maxConcurrent: 1,
             weight: 100,
-            thinkingLevel: 'think24k',
+            thinkingLevel: 'high',
           },
         ]}
         onModelPoolChange={vi.fn()}
       />
     );
     const select = getAllByTestId('pool-entry-thinking-select')[0] as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toContain('think24k');
-    expect(select.value).toBe('think24k');
+    expect([...select.options].map((o) => o.value)).toContain('high');
+    expect(select.value).toBe('high');
   });
   it('keeps the chosen level when switching to an on/off-only model', () => {
     const onModelPoolChange = vi.fn();
@@ -401,7 +401,7 @@ describe('ModelPoolEditor', () => {
             provider: 'kimi',
             maxConcurrent: 1,
             weight: 100,
-            thinkingLevel: 'think24k',
+            thinkingLevel: 'high',
           },
         ]}
         onModelPoolChange={onModelPoolChange}
@@ -416,7 +416,7 @@ describe('ModelPoolEditor', () => {
         provider: 'kimi',
         maxConcurrent: 1,
         weight: 100,
-        thinkingLevel: 'think24k',
+        thinkingLevel: 'high',
       },
     ]);
   });

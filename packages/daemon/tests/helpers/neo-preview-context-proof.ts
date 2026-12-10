@@ -112,7 +112,7 @@ try {
     })
   );
   const work = new NeoAskTodoRepository(database().getDatabase());
-  work.openAsk({
+  work.openMatter({
     id: 'preview-ask',
     sessionId,
     projectId: null,

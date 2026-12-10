@@ -9,6 +9,7 @@ import { RightPanel, RightPanelToggle } from './islands/RightPanel.tsx';
 import ToastContainer from './islands/ToastContainer.tsx';
 import { CommandPalette } from './islands/CommandPalette.tsx';
 import { ConnectionOverlay } from './components/ConnectionOverlay.tsx';
+import { JoinRequestsCard } from './components/pairing/JoinRequestsCard.tsx';
 import { connectionManager } from './lib/connection-manager.ts';
 import { initializeApplicationState } from './lib/state.ts';
 import './lib/default-commands.ts';
@@ -106,6 +107,8 @@ export function App() {
       </div>
 
       <ToastContainer />
+
+      <JoinRequestsCard />
 
       <CommandPalette />
 

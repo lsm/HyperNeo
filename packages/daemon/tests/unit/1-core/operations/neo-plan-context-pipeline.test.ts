@@ -58,10 +58,27 @@ describe('neo.plan.context', () => {
     }, 1);
     const full = await context('startup');
     for (const ask of asks) expect(full).toContain(`Ask ${ask.id} `);
-    expect(full).toContain('neo.ask.read ask-0');
+    expect(full).toContain('neo.matter.read ask-0');
     fail = true;
     await expect(context('prompt')).rejects.toThrow('Synthetic read failed');
     fail = false;
     expect(await context('prompt')).toBe('');
   });
+});
+
+test('keeps missed replies in prompts alongside plan changes', async () => {
+  const context = createNeoPlanContext(
+    async () => ({ asks, todos: [step], questions: [] }),
+    12_000,
+    {
+      now: () => 2_000_000,
+      missedReplies: async () => ['unanswered-message'],
+    }
+  );
+  const prompt = await context('prompt');
+  expect(prompt).toContain('Human messages left without a reply: unanswered-message');
+  expect(prompt).toContain('Ask ask-0 ');
+  const compact = await context('compact');
+  expect(compact).toContain('Ask ask-0 ');
+  expect(compact).not.toContain('Human messages left without a reply');
 });

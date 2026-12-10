@@ -53,7 +53,7 @@ describe('buildAgentSessionConfig — long-horizon arm', () => {
         {
           model: 'pool-first',
           provider: 'openrouter',
-          thinkingLevel: 'think8k',
+          thinkingLevel: 'low',
           weight: 1,
           maxConcurrent: 1,
         },
@@ -66,21 +66,21 @@ describe('buildAgentSessionConfig — long-horizon arm', () => {
     );
     expect(config.model).toBe('pool-first');
     expect(config.provider).toBe('openrouter');
-    expect(config.thinkingLevel).toBe('think8k');
+    expect(config.thinkingLevel).toBe('low');
   });
 
   test('keeps scalar configuration precedence over a legacy pool', async () => {
     const agent = makeAgent('scalar', {
       model: 'scalar-model',
       provider: 'glm',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
       modelPool: [{ model: 'pool-model', provider: 'openrouter', weight: 1, maxConcurrent: 1 }],
     });
     const config = await buildAgentSessionConfig({ agent }, mockSpace);
     expect(config).toMatchObject({
       model: 'scalar-model',
       provider: 'glm',
-      thinkingLevel: 'think16k',
+      thinkingLevel: 'medium',
     });
   });
 
@@ -110,7 +110,7 @@ describe('buildAgentSessionConfig — long-horizon arm', () => {
     const agent = makeAgent('lh-set', {
       model: 'model-x',
       provider: 'openrouter',
-      thinkingLevel: 'think8k',
+      thinkingLevel: 'low',
       instructions: '  Own the goal.  ',
       toolPermissions: { tools: ['Read'] },
     });
@@ -119,7 +119,7 @@ describe('buildAgentSessionConfig — long-horizon arm', () => {
 
     expect(config.model).toBe('model-x');
     expect(config.provider).toBe('openrouter');
-    expect(config.thinkingLevel).toBe('think8k');
+    expect(config.thinkingLevel).toBe('low');
     expect(config.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' });
   });
 });

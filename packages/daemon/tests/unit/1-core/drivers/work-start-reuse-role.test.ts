@@ -14,6 +14,7 @@ import {
   readReusableWorkers,
   readTodoRoles,
   readWorkerPreparations,
+  readStartedIdentity,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker';
 
@@ -29,7 +30,7 @@ function setup(
   createTables(db);
   const store = new NeoAskTodoRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
-  store.openAsk({
+  store.openMatter({
     id: 'ask',
     projectId: null,
     sessionId: 'neo',
@@ -53,6 +54,7 @@ function setup(
   const adapter: WorkAdapter = {
     id: 'claude-desktop',
     supportsStartPreparation: true,
+    identity: { fixedProvider: 'anthropic', configurable: false },
     capabilities: ['find', 'start', 'send'],
     find: () => [
       {
@@ -101,13 +103,14 @@ function setup(
   const registry = createOperationRegistry(
     createWorkVerbOperations({
       adapters: () => [adapter],
+      startedIdentity: async (ref) => readStartedIdentity(db, ref),
       remote: { list: () => [], invoke: async () => ({}) },
       daemonName: 'imac',
       recordStarted: (ref, _directory, facts) => recordWorkerStarted(db, ref, facts),
       freeWorkers: (id, todoId, sessionId) => readReusableWorkers(db, id, todoId, sessionId),
       ...(perAsk
         ? {
-            reusePolicy: async () => ({ mode: 'per_ask' as const, sameAsk: [...idle] }),
+            reusePolicy: async () => ({ mode: 'per_ask' as const, sameMatter: [...idle] }),
             todoWorker: { on: () => false, wait: async () => 'message' as const },
           }
         : {}),
@@ -139,6 +142,9 @@ function setup(
         title: 'repo',
         message: 'Build it.',
         todoId,
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        effort: 'medium',
         ...(role ? { role } : {}),
         ...(preparation ? { preparation } : {}),
       },
@@ -164,7 +170,7 @@ describe('work.start reuses only sessions the daemon started', () => {
     expect(h.sent).toEqual([]);
   });
 
-  test('a free session that work.start started is reused', async () => {
+  test('starts fresh when the free worker cannot compact', async () => {
     const h = setup();
     h.todo('first', 'todo');
     const worker = await h.start('first');
@@ -172,8 +178,8 @@ describe('work.start reuses only sessions the daemon started', () => {
     h.idle.push(worker);
     h.todo('build', 'todo');
 
-    expect(await h.start('build')).toBe(worker);
-    expect(h.sent).toEqual([worker]);
+    expect(await h.start('build')).toBe('fresh-2');
+    expect(h.sent).toEqual([]);
   });
 
   test('reuses a prepared reviewer for a new head but not a different stable preparation', async () => {

@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCursorDiscovery } from '../../../../src/lib/drivers/cursor-discovery.ts';
 
-const peer = vi.hoisted(() => ({ request: vi.fn(), close: vi.fn() }));
+const peer = vi.hoisted(() => ({ created: vi.fn(), request: vi.fn(), close: vi.fn() }));
 
 vi.mock('../../../../src/lib/process-json-rpc.ts', () => ({
   ProcessJsonRpcTransport: class {
+    constructor(options: unknown) {
+      peer.created(options);
+    }
     sendRequest = peer.request;
     close = peer.close;
   },
@@ -65,6 +68,87 @@ describe('Cursor CLI discovery', () => {
       .mockResolvedValueOnce(handshake)
       .mockResolvedValueOnce({ result: { sessions: [{ sessionId: 'invalid', cwd: 'relative' }] } });
     await expect(adapter.find(query)).rejects.toThrow('invalid session metadata');
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
+
+  it('waits through a slow cursor-agent cold start before giving up on a request', async () => {
+    let answer!: (value: unknown) => void;
+    peer.request
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValueOnce({ result: { sessions: [first] } });
+    vi.useFakeTimers();
+    try {
+      const found = adapter.find(query);
+      await vi.advanceTimersByTimeAsync(12_000);
+      answer(handshake);
+      expect((await found).map(({ place }) => place.folder)).toEqual(['/first']);
+      expect(peer.created).toHaveBeenCalledWith(
+        expect.objectContaining({ requestTimeoutMs: 15_000 })
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('Cursor CLI steer', () => {
+  it('offers steer as best effort with no queue', () => {
+    expect(adapter.capabilities).toContain('steer');
+    expect(adapter.capabilities).not.toContain('queue');
+    expect(adapter.steerBehavior).toBe('best_effort');
+    expect(adapter.steer).toBeTypeOf('function');
+    expect(adapter.unsupportedCapabilities?.queue).toMatch(/cancels that turn/);
+  });
+});
+
+describe('Cursor CLI history', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('replays an owned session over ACP into ordered turns and skips unowned ones', async () => {
+    const owned = createCursorDiscovery('cursor-agent', '/fixture', 'test', async () => [
+      ['owned', '/work'],
+    ]);
+    expect(await owned.readTurns!('other', undefined, 5, 0)).toBeNull();
+    expect(peer.created).not.toHaveBeenCalled();
+
+    const chunk = (sessionUpdate: string, text: string) => ({
+      method: 'session/update',
+      params: { sessionId: 'owned', update: { sessionUpdate, content: { type: 'text', text } } },
+    });
+    peer.request.mockImplementation(async (method: string, _params: unknown, options) => {
+      if (method === 'initialize')
+        return { result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } };
+      const { onNotification } = peer.created.mock.calls[0][0] as {
+        onNotification: (message: unknown) => void;
+      };
+      for (const message of [
+        chunk('user_message_chunk', 'Fix the fictional bug'),
+        chunk('agent_message_chunk', 'Looking. '),
+        chunk('agent_message_chunk', 'Fixed.'),
+        chunk('user_message_chunk', 'Thanks'),
+      ])
+        onNotification(message);
+      options?.onResponseFrame?.();
+      return { result: {} };
+    });
+
+    const page = await owned.readTurns!('owned', undefined, 5, 0);
+    expect(peer.created).toHaveBeenCalledWith(
+      expect.objectContaining({ command: 'cursor-agent', args: ['acp'], cwd: '/work' })
+    );
+    expect(peer.request).toHaveBeenCalledWith(
+      'session/load',
+      { sessionId: 'owned', cwd: '/work', mcpServers: [] },
+      expect.anything()
+    );
+    expect(page?.availability).toBe('complete');
+    expect(page?.turns.map(({ messageId, role, text }) => [messageId, role, text])).toEqual([
+      ['cursor:1', 'user', 'Fix the fictional bug'],
+      ['cursor:2', 'assistant', 'Looking. Fixed.'],
+      ['cursor:3', 'user', 'Thanks'],
+    ]);
     expect(peer.close).toHaveBeenCalledOnce();
   });
 });

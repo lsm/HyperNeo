@@ -1,15 +1,17 @@
 import { existsSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { JsonRpcNotification } from '@hyperneo/shared';
+import type { JsonRpcNotification, JsonRpcRequest } from '@hyperneo/shared';
 import WebSocket from 'ws';
 import { Logger } from '../logger.ts';
+import { WORKER_COMPACTION_TIMEOUT_MS } from './worker-compaction.ts';
 import { ProcessJsonRpcTransport } from '../process-json-rpc.ts';
 import { selectCodexConfiguration } from './codex-start-configuration.ts';
 
 const log = new Logger('codex-send');
 const CALL_TIMEOUT_MS = 30_000;
 const CLOSE_RETENTION_MS = 30 * 60_000;
+const CONNECT_DEADLINE_MS = 60_000;
 
 export class CodexRequestError extends Error {
   constructor(
@@ -20,6 +22,8 @@ export class CodexRequestError extends Error {
   }
 }
 
+export class CodexConnectError extends Error {}
+
 export interface CodexSocketFile {
   exists: boolean;
   target?: string;
@@ -29,7 +33,7 @@ export function codexConnectError(
   socketPath: string,
   cause: unknown,
   socket: CodexSocketFile
-): Error {
+): CodexConnectError {
   const detail =
     socket.exists === false && socket.target
       ? `it points to ${socket.target}, which no longer exists`
@@ -40,9 +44,10 @@ export function codexConnectError(
           : typeof (cause as { message?: unknown } | null)?.message === 'string'
             ? (cause as { message: string }).message
             : String(cause);
-  return new Error(`Could not connect to the Codex app-server at ${socketPath}: ${detail}`, {
-    cause,
-  });
+  return new CodexConnectError(
+    `Could not connect to the Codex app-server at ${socketPath}: ${detail}`,
+    { cause }
+  );
 }
 
 function readCodexSocketFile(socketPath: string): CodexSocketFile {
@@ -59,19 +64,27 @@ export interface CodexAppServer {
   call(method: string, params: Record<string, unknown>): Promise<unknown>;
   close(): void | Promise<void>;
   onNotification?(listener: (notification: JsonRpcNotification) => void): () => void;
+  onRequest?(listener: (request: JsonRpcRequest) => void): () => void;
   selectConfiguration?: (
     request: Parameters<typeof selectCodexConfiguration>[0]
   ) => ReturnType<typeof selectCodexConfiguration>;
 }
 
+export function syncOnCodexTurns(server: CodexAppServer, sync: () => void): CodexAppServer {
+  server.onNotification?.(({ method }) => {
+    if (method === 'turn/started' || method === 'turn/completed') sync();
+  });
+  return server;
+}
+
 export async function compactCodexThread(
   server: CodexAppServer,
   threadId: string
-): Promise<boolean> {
-  if (!server.onNotification) return false;
+): Promise<string | null> {
+  if (!server.onNotification) return null;
   await server.call('thread/resume', { threadId });
-  let complete!: (compacted: boolean) => void;
-  const completed = new Promise<boolean>((resolve) => {
+  let complete!: (turnId: string | null) => void;
+  const completed = new Promise<string | null>((resolve) => {
     complete = resolve;
   });
   let startedTurn: unknown;
@@ -97,9 +110,9 @@ export async function compactCodexThread(
       typeof compactedTurn === 'string' &&
       params.turn?.id === compactedTurn
     )
-      complete(params.turn.status === 'completed');
+      complete(params.turn.status === 'completed' ? compactedTurn : null);
   });
-  const timeout = setTimeout(() => complete(false), 60_000);
+  const timeout = setTimeout(() => complete(null), WORKER_COMPACTION_TIMEOUT_MS);
   try {
     await server.call('thread/compact/start', { threadId });
     return await completed;
@@ -122,6 +135,8 @@ export function codexCommand() {
   );
 }
 
+export class CodexBootstrapError extends Error {}
+
 export async function startCodexBootstrapServer(
   command = codexCommand(),
   onNotification?: (notification: JsonRpcNotification) => void,
@@ -130,6 +145,8 @@ export async function startCodexBootstrapServer(
   let endInput = () => {};
   let resolveExit = () => {};
   let closing: Promise<void> | undefined;
+  let startupStderr = '';
+  let initialized = false;
   const exited = new Promise<void>((resolve) => {
     resolveExit = resolve;
   });
@@ -138,6 +155,10 @@ export async function startCodexBootstrapServer(
     command,
     args: ['app-server', '--listen', 'stdio://'],
     requestTimeoutMs: CALL_TIMEOUT_MS,
+    onStderr: (text) => {
+      if (initialized) log.warn('Codex app-server stderr:', text.trimEnd());
+      else startupStderr = (startupStderr + text).trimStart().slice(0, 4096);
+    },
     onNotification: (notification) => {
       onNotification?.(notification);
       for (const listener of listeners) listener(notification);
@@ -183,10 +204,18 @@ export async function startCodexBootstrapServer(
       capabilities: { experimentalApi: true },
     });
     transport.sendNotification('initialized', {});
+    initialized = true;
     return server;
   } catch (error) {
     await server.close();
-    throw error;
+    const diagnostic = startupStderr.split(/\r?\n/, 1)[0]?.trim().slice(0, 640);
+    const reason = error instanceof Error ? error.message : String(error);
+    const detail =
+      diagnostic ||
+      (reason === 'JSON-RPC process exited' ? 'The process exited before responding.' : reason);
+    throw new CodexBootstrapError(`Could not start Codex CLI at "${command}". ${detail}`, {
+      cause: error,
+    });
   }
 }
 
@@ -197,14 +226,74 @@ type Pending = {
   timer: ReturnType<typeof setTimeout>;
 };
 
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
+export async function connectRecoveredCodexAppServer(
+  connect: (signal: AbortSignal) => Promise<CodexAppServer>,
+  recover: () => Promise<boolean>,
+  signal?: AbortSignal,
+  deadlineMs = CONNECT_DEADLINE_MS
+): Promise<CodexAppServer> {
+  const controller = new AbortController();
+  const bounded = controller.signal;
+  const stop = () => controller.abort(signal?.reason);
+  const timer = setTimeout(
+    () =>
+      controller.abort(
+        new CodexConnectError(`Codex app-server connect timed out after ${deadlineMs / 1000} s`)
+      ),
+    deadlineMs
+  );
+  if (signal?.aborted) stop();
+  signal?.addEventListener('abort', stop, { once: true });
+  try {
+    return await untilAborted(connect(bounded), bounded);
+  } catch (error) {
+    if (bounded.aborted) throw bounded.reason;
+    if (!(error instanceof CodexConnectError) || !(await untilAborted(recover(), bounded)))
+      throw error;
+    return await untilAborted(connect(bounded), bounded);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+function serverRequest(message: {
+  id?: unknown;
+  method?: unknown;
+  params?: unknown;
+}): JsonRpcRequest | undefined {
+  if (typeof message.method !== 'string') return undefined;
+  if (typeof message.id !== 'number' && typeof message.id !== 'string') return undefined;
+  return { jsonrpc: '2.0', id: message.id, method: message.method, params: message.params };
+}
+
 export function connectCodexAppServer(
   socketPath: string,
-  maxCloseRetentionMs = CLOSE_RETENTION_MS
+  maxCloseRetentionMs = CLOSE_RETENTION_MS,
+  connection: { signal?: AbortSignal; onClose?: () => void } = {}
 ): Promise<CodexAppServer> {
   return new Promise((resolve, reject) => {
+    const { signal, onClose } = connection;
+    if (signal?.aborted) return reject(signal.reason);
     const socket = new WebSocket(`ws+unix://${socketPath}:/`);
+    let connected = false;
+    const abort = () => {
+      socket.terminate();
+      reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', abort, { once: true });
     const pending = new Map<number, Pending>();
     const listeners = new Set<(notification: JsonRpcNotification) => void>();
+    const requestListeners = new Set<(request: JsonRpcRequest) => void>();
     let nextId = 1;
     let closing = false;
     let closeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -290,6 +379,11 @@ export function connectCodexAppServer(
           trackedTurns: turns.size,
         });
       }
+      const request = serverRequest(message);
+      if (request) {
+        for (const listener of requestListeners) listener(request);
+        return;
+      }
       if (typeof message.method === 'string' && message.id === undefined) {
         const notification: JsonRpcNotification = {
           jsonrpc: '2.0',
@@ -314,6 +408,8 @@ export function connectCodexAppServer(
       }
     });
     socket.on('close', () => {
+      signal?.removeEventListener('abort', abort);
+      if (connected) onClose?.();
       clearTimeout(closeTimer);
       turns.clear();
       completed.clear();
@@ -333,12 +429,20 @@ export function connectCodexAppServer(
           capabilities: { experimentalApi: true },
         });
         socket.send(JSON.stringify({ jsonrpc: '2.0', method: 'initialized', params: {} }));
+        signal?.removeEventListener('abort', abort);
+        connected = true;
         resolve({
           call,
           onNotification: (listener) => {
             listeners.add(listener);
             return () => {
               listeners.delete(listener);
+            };
+          },
+          onRequest: (listener) => {
+            requestListeners.add(listener);
+            return () => {
+              requestListeners.delete(listener);
             };
           },
           close: () => {

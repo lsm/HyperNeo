@@ -17,7 +17,7 @@ runMigrations(db, () => {});
 createTables(db);
 runMigrations(db, () => {});
 const neo = new NeoAskTodoRepository(db);
-neo.openAsk({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: 'm', title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
+neo.openMatter({ id: 'ask', projectId: null, sessionId: 'neo', originMessageId: 'm', title: 'Synthetic', request: 'Synthetic', createdAt: 1 });
 neo.addTodo('todo', 'ask', { title: 'Report', doneWhen: '', check: null, instruction: '', named: null }, 1);
 const sessions = new NeoTodoSessionRepository(db);
 sessions.create('todo', { verb: 'start', adapter: 'hyperneo', place: { machine: 'local', name: 'Synthetic', folder: workspace } });

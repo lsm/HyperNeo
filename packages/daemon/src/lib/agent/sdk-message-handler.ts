@@ -1,5 +1,6 @@
 import type { ContextInfo, MessageHub, Session } from '@hyperneo/shared';
 import { generateUUID } from '@hyperneo/shared';
+import { isOxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import type {
   SDKCompactBoundaryMessage,
   SDKMessage,
@@ -40,12 +41,14 @@ import { ErrorCategory, type ErrorManager } from '../error-manager.ts';
 import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import { Logger } from '../logger.ts';
 import { getProviderCatalogEpoch, resolveSessionContextModelInfo } from '../model-service.ts';
+import { neoCoordinatorBinding } from '../neo/session-policy.ts';
 import { getProviderContextManager } from '../providers/factory.ts';
+import { isRetryableProviderError } from './transient-error-patterns.ts';
 import { sessionSdkPath } from '../session/sdk-path.ts';
 import { isTurnEndAckEligible, selectPersistedAckRow } from './ack-selection.ts';
 import { ApiErrorCircuitBreaker } from './api-error-circuit-breaker.ts';
 import { contextBudgetThreshold } from './context-budget-decision.ts';
-import { enforceContextBudget } from './context-budget-enforcement.ts';
+import { enforceContextBudget, type DesktopContextBudget } from './context-budget-enforcement.ts';
 import { ContextFetcher } from './context-fetcher.ts';
 import type { ContextTracker } from './context-tracker.ts';
 import { decideFallbackModelCuration } from './fallback-model-curation.ts';
@@ -116,6 +119,8 @@ export interface SDKMessageHandlerContext {
   readonly internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   readonly stateManager: ProcessingStateManager;
   readonly contextTracker: ContextTracker;
+  readonly desktopContextBudget?: DesktopContextBudget;
+  resetDesktopContextBudget?(): void;
   readonly messageQueue: MessageQueue;
 
   readonly errorManager: ErrorManager;
@@ -129,6 +134,8 @@ export interface SDKMessageHandlerContext {
   onCommandsChanged: (commands: string[]) => Promise<void>;
 
   reevaluateContextBudgetAfterModelSwitch?(): Promise<void>;
+
+  movesOverloadsAlongDesktopList?(): boolean;
 
   onResultLimitError?(
     errorText: string,
@@ -150,6 +157,8 @@ export interface SDKMessageHandlerContext {
   getQueryGeneration?(): number;
 
   resetTaskNotificationRequery?(): void;
+
+  finishDesktopHandoff?(): boolean;
 }
 
 export function isProviderAuthRejection(status: number | null | undefined): boolean {
@@ -787,14 +796,14 @@ export class SDKMessageHandler {
       })
       .catch(() => {});
 
-    const jobQueue = db.getJobQueueRepo?.();
-    if (jobQueue?.hasActiveDeliveryJob(session.id, messageId)) {
+    const oxapAccepted = isOxapHarness(session.config.harness);
+    if (!oxapAccepted && db.getJobQueueRepo?.()?.hasActiveDeliveryJob(session.id, messageId)) {
       return;
     }
 
     await this.withDbChangeBatch(async () => {
       await db.updateMessageStatus([enqueuedMessage.dbId], 'consumed');
-      await db.updateMessageTimestamp(enqueuedMessage.dbId, consumedAt);
+      if (!oxapAccepted) await db.updateMessageTimestamp(enqueuedMessage.dbId, consumedAt);
     });
 
     internalEventBus
@@ -1500,7 +1509,12 @@ export class SDKMessageHandler {
       rateLimitInfo: this.lastRateLimitInfo ?? undefined,
     });
     if (!assessment.isLimit)
-      return apiErrorStatus === 529 || apiErrorStatus === 503
+      return apiErrorStatus === 529 ||
+        apiErrorStatus === 503 ||
+        (this.ctx.movesOverloadsAlongDesktopList?.() &&
+          isRetryableProviderError(
+            typeof apiErrorStatus === 'number' ? `${apiErrorStatus} ${errorText}` : errorText
+          ))
         ? { errorText, hint: { hold: 'overloaded' }, userMessageUuid }
         : null;
     return {
@@ -1562,6 +1576,7 @@ export class SDKMessageHandler {
       return;
     }
 
+    if (!this.isInvocationStale(invocationGeneration) && this.ctx.finishDesktopHandoff?.()) return;
     await this.settleIdleForInvocation(invocationGeneration);
 
     if (allowQueueReplay && session.config.queryMode !== 'manual') {
@@ -1924,6 +1939,7 @@ export class SDKMessageHandler {
         ? undefined
         : contextBudgetThreshold(boundaryCapacity, boundaryInfo?.autoCompactPercent)
     );
+    this.ctx.resetDesktopContextBudget?.();
     await stateManager.setCompacting(false);
     this.ctx.internalEventBus.publishAsync('session.compacted', { sessionId: session.id });
 
@@ -2009,6 +2025,16 @@ export class SDKMessageHandler {
     const fenceModel = session.config.model;
     const gateDeadline = deadlineAt ?? Date.now() + DELIVERY_GATE_WINDOW_MS;
     const fenceProvider = session.config.provider;
+    const desktopContextBudget = this.ctx.desktopContextBudget;
+    const isRefreshStale = () =>
+      desktopContextBudget !== this.ctx.desktopContextBudget ||
+      this.isContextRefreshStale(
+        queryObject,
+        fenceModel,
+        fenceProvider,
+        invocationGeneration,
+        ownerAtRequest
+      );
 
     const promise = (async () => {
       let clearedDeadCompaction = false;
@@ -2046,31 +2072,14 @@ export class SDKMessageHandler {
           clearedDeadCompaction = true;
         }
         const { cacheKey, modelInfo } = await resolveSessionContextModelInfo(session);
-        if (
-          this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        )
-          return;
+        if (isRefreshStale()) return;
+        const agentReportsWindow = isOxapHarness(session.config.harness);
         const contextInfo: ContextInfo | null = await this.contextFetcher.fetch(
           queryObject,
-          modelInfo,
+          agentReportsWindow ? null : modelInfo,
           cacheKey
         );
-        if (
-          this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        )
-          return;
+        if (isRefreshStale()) return;
         if (!contextInfo) return;
         contextTracker.updateWithDetailedBreakdown(contextInfo);
         const publishProjection = internalEventBus
@@ -2084,19 +2093,13 @@ export class SDKMessageHandler {
               error
             );
           });
-        if (
-          !this.isContextRefreshStale(
-            queryObject,
-            fenceModel,
-            fenceProvider,
-            invocationGeneration,
-            ownerAtRequest
-          )
-        ) {
+        if (!agentReportsWindow && !isRefreshStale()) {
           const outcome = enforceContextBudget({
             sessionId: session.id,
             providerId: session.config.provider,
             reason,
+            desktopContextBudget,
+            handoffPending: !!session.metadata?.pendingHandoff,
             contextInfo,
             fallbackContextWindow: modelInfo?.contextWindow,
             clearedDeadCompaction,
@@ -2109,6 +2112,18 @@ export class SDKMessageHandler {
               this.compactionEnqueuedMidTurnGeneration = undefined;
             },
           });
+          if (
+            (reason === 'turn-end' || reason === 'compact-boundary') &&
+            neoCoordinatorBinding(this.ctx.db, session.id)
+          ) {
+            const threshold = outcome.budgetKey || contextInfo.autoCompactThreshold;
+            this.logger.info(
+              `Neo context-budget decision: model=${contextInfo.model ?? fenceModel} ` +
+                `trigger=${reason} used=${contextInfo.totalUsed} threshold=${threshold ?? 'unreported'} ` +
+                `sdkThreshold=${contextInfo.sdkAutoCompactThreshold ?? 'unreported'} ` +
+                `action=${outcome.decision?.action ?? 'skipped'} reason=${outcome.decision?.reason ?? 'guarded'}`
+            );
+          }
           if (
             outcome.compactionEnqueued &&
             reason === 'event-tick' &&
@@ -2129,8 +2144,9 @@ export class SDKMessageHandler {
     })();
     this.pendingContextRefresh = promise;
     const enforcesBudget =
-      !!session.config.provider &&
-      !NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(session.config.provider);
+      this.ctx.desktopContextBudget ||
+      (!!session.config.provider &&
+        !NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(session.config.provider));
     if (reason !== 'event-tick' || enforcesBudget) {
       this.ctx.messageQueue.setDeliveryGate(
         boundedDeliveryGate(

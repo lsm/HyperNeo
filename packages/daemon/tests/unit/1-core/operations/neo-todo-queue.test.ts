@@ -87,7 +87,7 @@ function world(
   let asks = 0;
   const ask = (projectId: string | null = 'p') => {
     const id = `ask-${++asks}`;
-    store.openAsk({
+    store.openMatter({
       id,
       projectId,
       sessionId: 'neo',
@@ -256,7 +256,7 @@ describe('queued todos start themselves', () => {
       3
     );
     await w.tick();
-    expect(w.state(todo)).toBe('todo');
+    expect(w.store.getTodo(todo)).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
   });
 
   test('todos outside any project share only the overall cap', async () => {
@@ -302,7 +302,7 @@ describe('queued todos start themselves', () => {
     w.idle.add('worker-1');
     w.idle.add('worker-2');
     await w.tick();
-    expect(idle.map((id) => w.sessions.workerIdle(id))).toEqual([true, true]);
+    expect(w.sessions.queueFacts().running.map((entry) => entry.idle)).toEqual([true, true]);
     const waiting = w.add(w.approved());
     await w.tick();
     expect(w.state(waiting)).toBe('doing');
@@ -314,12 +314,12 @@ describe('queued todos start themselves', () => {
     await w.tick();
     w.idle.add('worker-1');
     await w.tick();
-    expect(w.sessions.workerIdle(first)).toBe(true);
+    expect(w.sessions.queueFacts().running[0]?.idle).toBe(true);
     w.idle.delete('worker-1');
     w.unreadable.add('worker-1');
     const waiting = w.add(w.approved());
     await w.tick();
-    expect(w.sessions.workerIdle(first)).toBe(false);
+    expect(w.sessions.queueFacts().running[0]?.idle).toBe(false);
     expect(w.state(waiting)).toBe('todo');
   });
 
@@ -339,12 +339,11 @@ describe('queued todos start themselves', () => {
     expect(w.state(join)).toBe('doing');
   });
 
-  test('a dependency completion starts an approved step left on a start card without waking Neo', async () => {
+  test('a dependency completion starts the next approved step without waking Neo', async () => {
     const w = (current = world());
     const ask = w.approved();
     const prerequisite = w.add(ask, null, []);
     const next = w.add(ask, null, [prerequisite]);
-    w.store.updateTodo(w.store.getTodo(next)!, { state: 'blocked', blockedBy: 'question' }, 2);
     await w.tick();
     expect(w.started).toEqual([prerequisite]);
     await w.finish(prerequisite);
@@ -398,9 +397,9 @@ describe('queued todos start themselves', () => {
     const again = world({ running: 6, perGroup: 3 }, false, false, w.db);
     again.throwStart.on = true;
     await again.tick();
-    expect(w.notes.digests()).toEqual([
+    expect(w.notes.stuck()).toEqual([
       `Todo "t1" (${todo}) could not start: Error: synthetic start fault`,
     ]);
-    expect(w.notes.wakes()).toEqual([]);
+    expect(w.notes.urgent()).toEqual([]);
   });
 });

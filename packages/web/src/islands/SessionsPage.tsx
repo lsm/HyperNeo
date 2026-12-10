@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { normalizeThinkingLevel } from '@hyperneo/shared';
+import { readThinkingLevel } from '@hyperneo/shared';
 import {
   isOxapHarness,
   oxapHarness,
+  oxapModelProvider,
+  oxapThinkingOptions,
   oxapHarnessesForProvider,
   type OxapHarnessId,
 } from '@hyperneo/shared/types/oxap-harnesses';
@@ -11,7 +13,7 @@ import type {
   GitBranchesResponse,
   ModelInfo,
   Provider,
-  ThinkingLevel,
+  Thinking,
   WorkspaceHistoryEntry,
 } from '@hyperneo/shared';
 import { connectionState, globalSettings, sessions } from '../lib/state.ts';
@@ -39,12 +41,13 @@ import { MobileMenuButton } from '../components/ui/MobileMenuButton.tsx';
 import { WorkspaceChips } from '../components/WorkspaceChips.tsx';
 import { ModelPicker } from '../components/ModelPicker.tsx';
 import { isCoarsePointer } from '../neo/useCoarsePointer.ts';
-import { findDefaultModel, useModelSwitcher } from '../hooks/useModelSwitcher.ts';
+import { useModelSwitcher } from '../hooks/useModelSwitcher.ts';
 
 type NewChatWorktreeMode = 'worktree' | 'direct';
 type NewChatHarness = 'sdk' | OxapHarnessId;
 
 const HARNESS_SETUP = 'Set up in Settings → Providers';
+const DEEPSEEK_SDK_SETUP = 'Claude Code needs DEEPSEEK_API_KEY for DeepSeek';
 const CHAT_ICON_CONTROL =
   'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border sm:pointer-coarse:size-11';
 
@@ -58,7 +61,7 @@ interface NewChatSelection {
   mode: NewChatWorktreeMode;
   baseBranch: string | null;
   model: NewChatModelSelection | null;
-  thinkingLevel: ThinkingLevel | null;
+  thinkingLevel: Thinking | null;
   sandbox: boolean | null;
 }
 
@@ -71,6 +74,17 @@ const DEFAULT_NEW_CHAT_SELECTION: NewChatSelection = {
   thinkingLevel: null,
   sandbox: null,
 };
+
+function readProviderHarnessConfig(record: ListedProvider | undefined): {
+  harness?: unknown;
+  harnessSettings?: Record<string, string>;
+} {
+  try {
+    return JSON.parse(record?.configJson ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
 
 function loadNewChatSelection(): NewChatSelection {
   try {
@@ -94,9 +108,7 @@ function loadNewChatSelection(): NewChatSelection {
           ? { id: value.model.id, provider: value.model.provider }
           : null,
       thinkingLevel:
-        typeof value.thinkingLevel === 'string'
-          ? normalizeThinkingLevel(value.thinkingLevel)
-          : null,
+        typeof value.thinkingLevel === 'string' ? readThinkingLevel(value.thinkingLevel) : null,
       sandbox: typeof value.sandbox === 'boolean' ? value.sandbox : null,
     };
   } catch {
@@ -133,7 +145,7 @@ function findModelInfo(
 function getModelLabel(modelInfo: ModelInfo | null, fallbackModelId: string | undefined): string {
   if (modelInfo) return modelInfo.name;
   if (fallbackModelId) return fallbackModelId.replace(/-/g, ' ');
-  return 'Model';
+  return 'Choose model';
 }
 
 export function SessionsPage() {
@@ -162,40 +174,26 @@ export function SessionsPage() {
   const [selectedModel, setSelectedModel] = useState<NewChatModelSelection | null>(
     initialSelection.model
   );
-  const [selectedThinking, setSelectedThinking] = useState<ThinkingLevel | null>(
+  const [selectedThinking, setSelectedThinking] = useState<Thinking | null>(
     initialSelection.thinkingLevel
   );
   const [harnessChoice, setHarnessChoice] = useState<{ provider: string; id: NewChatHarness }>();
   const [sandboxChoice, setSandboxChoice] = useState<boolean | null>(initialSelection.sandbox);
   const sandbox = sandboxChoice ?? globalSettings.value?.sandbox?.enabled ?? false;
-  const thinkingLevel =
-    selectedThinking ?? normalizeThinkingLevel(globalSettings.value?.thinkingLevel);
 
   const canCreate = connectionState.value === 'connected';
   const waitingForProjectGit = project !== null && gitLoading;
 
   const projectPaths = listProjectPaths(sessions.value.filter(isUserSession), history);
-  const defaultModelId = globalSettings.value?.model ?? 'sonnet';
-  const selectedModelInfo = useMemo(
+  const activeModelInfo = useMemo(
     () => findModelInfo(availableModels, selectedModel),
     [availableModels, selectedModel]
   );
-  const defaultModelInfo = useMemo(
-    () => findDefaultModel(availableModels, defaultModelId, globalSettings.value?.modelProvider),
-    [availableModels, defaultModelId, globalSettings.value?.modelProvider]
-  );
-  const activeModelInfo = selectedModelInfo ?? defaultModelInfo;
-  const providerId =
-    (selectedModel && selectedModelInfo
-      ? selectedModelInfo.provider
-      : globalSettings.value?.modelProvider) ?? activeModelInfo?.provider;
+  const providerId = activeModelInfo?.provider;
   const eligibleHarnesses = oxapHarnessesForProvider(providerId ?? '');
   const mayUseOxap = eligibleHarnesses.length > 0;
   const provider = providers?.find((record) => record.providerId === providerId);
-  let configuredHarness: unknown;
-  try {
-    configuredHarness = JSON.parse(provider?.configJson ?? '{}').harness;
-  } catch {}
+  const { harness: configuredHarness, harnessSettings } = readProviderHarnessConfig(provider);
   const defaultHarness =
     isOxapHarness(configuredHarness) && eligibleHarnesses.includes(configuredHarness)
       ? configuredHarness
@@ -205,9 +203,31 @@ export function SessionsPage() {
   const engine = isOxapHarness(harness) ? oxapHarness(harness) : undefined;
   const isOxap = engine !== undefined;
   const ready = (id: OxapHarnessId) => provider?.readyHarnesses?.includes(id) === true;
-  const harnessUnavailable = isOxapHarness(harness) && !ready(harness);
+  const sdkUnavailable =
+    harness === 'sdk' &&
+    provider?.providerId === 'deepseek' &&
+    provider.available === false &&
+    !!oxapModelProvider(harnessSettings ?? {});
+  const harnessRefusal = sdkUnavailable
+    ? DEEPSEEK_SDK_SETUP
+    : isOxapHarness(harness) && !ready(harness)
+      ? HARNESS_SETUP
+      : undefined;
+  const readyProviders = providers
+    ?.filter((record) => {
+      const selected =
+        record.providerId === providerId ? harness : readProviderHarnessConfig(record).harness;
+      return isOxapHarness(selected) && record.readyHarnesses?.includes(selected);
+    })
+    .map((record) => record.providerId);
   const harnessLabel = engine?.label ?? 'Claude Code';
-  const thinkingAllowed = !engine || engine.thinking;
+  const thinkingOptions = oxapThinkingOptions(harness, activeModelInfo);
+  const supportedThinking = thinkingOptions.some(({ value }) => value === selectedThinking)
+    ? selectedThinking
+    : null;
+  const thinkingLevel =
+    supportedThinking ??
+    (engine && !engine.thinking && thinkingOptions.length === 0 ? 'off' : null);
   const chooseHarness = (id: NewChatHarness) => {
     if (providerId)
       setHarnessChoice(id === defaultHarness ? undefined : { provider: providerId, id });
@@ -243,21 +263,18 @@ export function SessionsPage() {
     };
   }, [connectionState.value, providersRetry]);
 
-  const activeModelLabel = getModelLabel(
-    activeModelInfo,
-    selectedModel ? selectedModel.id : defaultModelId
-  );
+  const activeModelLabel = getModelLabel(activeModelInfo, selectedModel?.id);
 
   useEffect(() => {
-    if (!selectedModel || !selectedModelInfo) return;
+    if (!selectedModel || !activeModelInfo) return;
     if (
-      selectedModel.id === selectedModelInfo.id &&
-      selectedModel.provider === selectedModelInfo.provider
+      selectedModel.id === activeModelInfo.id &&
+      selectedModel.provider === activeModelInfo.provider
     ) {
       return;
     }
-    setSelectedModel({ id: selectedModelInfo.id, provider: selectedModelInfo.provider });
-  }, [selectedModel, selectedModelInfo]);
+    setSelectedModel({ id: activeModelInfo.id, provider: activeModelInfo.provider });
+  }, [selectedModel, activeModelInfo]);
 
   const historyVersion = workspaceHistoryVersionSignal.value;
   useEffect(() => {
@@ -418,7 +435,15 @@ export function SessionsPage() {
 
   const handleSubmit = async () => {
     const content = text.trim();
-    if (!content || submitting || harnessUnavailable || (mayUseOxap && providers === null)) return;
+    if (
+      !content ||
+      submitting ||
+      !activeModelInfo ||
+      !thinkingLevel ||
+      harnessRefusal ||
+      (mayUseOxap && providers === null)
+    )
+      return;
     if (!canCreate) {
       toast.error('Not connected to server. Please wait...');
       return;
@@ -432,13 +457,11 @@ export function SessionsPage() {
     try {
       const req: CreateSessionRequest = {};
       if (harness !== defaultHarness) req.harness = harness;
-      if ((selectedModel && selectedModelInfo) || req.harness) {
-        req.config = { provider: providerId as Provider };
-        if (activeModelInfo) req.config.model = activeModelInfo.id;
-      }
-      if (selectedThinking && thinkingAllowed) {
-        req.config = { ...req.config, thinkingLevel: selectedThinking };
-      }
+      req.config = {
+        provider: activeModelInfo.provider as Provider,
+        model: activeModelInfo.id,
+        thinkingLevel,
+      };
       if (!isOxap && sandboxChoice !== null) {
         req.config = { ...req.config, sandbox: { enabled: sandboxChoice } };
       }
@@ -515,6 +538,8 @@ export function SessionsPage() {
                   align="trigger"
                   newChatHarness={{
                     label: harnessLabel,
+                    readyProviders,
+                    unavailableProvider: sdkUnavailable ? providerId : undefined,
                     options:
                       mayUseOxap && providers !== null
                         ? [
@@ -537,7 +562,8 @@ export function SessionsPage() {
                   availableModels={availableModels}
                   loading={modelLoading}
                   thinkingLevel={thinkingLevel}
-                  showThinking={thinkingAllowed}
+                  thinkingOptions={thinkingOptions}
+                  showCodexUltraNote={harness === 'oxap-codex'}
                   onSelectThinking={setSelectedThinking}
                   onReload={() => void reloadModels()}
                   onSelectModel={(model) => {
@@ -585,9 +611,11 @@ export function SessionsPage() {
                 disabled={
                   !text.trim() ||
                   submitting ||
+                  !activeModelInfo ||
+                  !thinkingLevel ||
                   !canCreate ||
                   waitingForProjectGit ||
-                  harnessUnavailable ||
+                  !!harnessRefusal ||
                   (mayUseOxap && providers === null)
                 }
                 title="Start chat"
@@ -624,8 +652,8 @@ export function SessionsPage() {
             </div>
           </div>
 
-          {harnessUnavailable && providers !== null && (
-            <p class="mt-2 px-1 text-xs text-fg-muted">{HARNESS_SETUP}</p>
+          {harnessRefusal && providers !== null && (
+            <p class="mt-2 px-1 text-xs text-fg-muted">{harnessRefusal}</p>
           )}
           {providersError && (
             <p role="alert" class="mt-2 px-1 text-sm text-danger">

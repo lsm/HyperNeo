@@ -272,6 +272,32 @@ describe('PR ledger events', () => {
     }
   });
 
+  test('an event for an owner that no longer exists is dropped instead of retried', async () => {
+    const { db, events, deps, cycle, own } = setup(100);
+    try {
+      const merged = response(
+        [],
+        [node(8549, { state: 'MERGED', closedAt: new Date(150).toISOString() })]
+      );
+      await cycle(merged, 200);
+      own(8549);
+      let attempts = 0;
+      const gone = {
+        ...deps,
+        host: 'github.com',
+        tell: async () => {
+          attempts += 1;
+          return 'gone' as const;
+        },
+      };
+      await deliverCodingPrEvents(events, [], gone);
+      await deliverCodingPrEvents(events, [], gone);
+      expect(attempts).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
   test('terminal history predating activation is not replayed to existing owners', async () => {
     const { db, events, deps, told, cycle, own } = setup(1000);
     try {
@@ -392,11 +418,11 @@ describe('PR ledger events', () => {
     const { db, told, woken, cycle } = setup();
     await cycle(response([node(1), node(2)]), 100);
     db.prepare(
-      `INSERT INTO neo_asks (id, project_id, session_id, origin_message_id, title, request, status, created_at, updated_at)
+      `INSERT INTO neo_matters (id, project_id, session_id, origin_message_id, title, request, status, created_at, updated_at)
        VALUES ('ask', NULL, 'neo', NULL, 'A', 'R', 'open', 1, 1)`
     ).run();
     db.prepare(
-      `INSERT INTO neo_todos (id, ask_id, position, title, done_when, state, created_at, updated_at)
+      `INSERT INTO neo_todos (id, matter_id, position, title, done_when, state, created_at, updated_at)
        VALUES ('t', 'ask', 0, 'T', 'D', 'doing', 1, 1)`
     ).run();
     db.prepare("UPDATE neo_todos SET check_json = ? WHERE id = 't'").run(

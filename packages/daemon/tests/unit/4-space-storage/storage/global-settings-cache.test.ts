@@ -39,7 +39,7 @@ test('committed settings stay visible while repeated facade reads avoid SQLite',
     const prepare = raw.prepare.bind(raw);
     let selects = 0;
     raw.prepare = ((sql: string) => {
-      if (/SELECT settings FROM global_settings/i.test(sql)) selects++;
+      if (/SELECT settings\b[^;]*FROM global_settings/i.test(sql)) selects++;
       return prepare(sql);
     }) as typeof raw.prepare;
     const read = () => {
@@ -57,6 +57,7 @@ test('committed settings stay visible while repeated facade reads avoid SQLite',
       read();
       app.db.saveGlobalSettings({ ...read(), outputStyle: 'saved' });
       expect(read().outputStyle).toBe('saved');
+      expect(selects).toBeGreaterThan(0);
       app.db.updateGlobalSettings({ outputStyle: 'patched' });
       expect(read().outputStyle).toBe('patched');
       const commit = await app.db.gateway.call(globalSettingsWrites, 'apply', {

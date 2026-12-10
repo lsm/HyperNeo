@@ -1,6 +1,8 @@
 import type { WorkRef } from '../../lib/drivers/types.ts';
+import { waitProbeExpired, waitProbeTodoId } from '../../lib/neo/wait-probe.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
 import { ChangeRecorder, defineRepositoryOp } from '../db-gateway/db-op.ts';
+import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { JobQueueRepository, type Job } from './job-queue-repository.ts';
 import {
@@ -11,11 +13,13 @@ import {
 import { NeoTodoSessionRepository, neoWorkerKey } from './neo-todo-session-repository.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
 import { readDriverOutcome, type DriverSent } from '../../lib/neo/driver-work.ts';
-import { hyperneoSessionBusy, readHyperneoSession } from '../../lib/drivers/hyperneo-adapter.ts';
+import { hyperneoSessionBusy } from '../../lib/drivers/hyperneo-adapter.ts';
+import { readHyperneoSession } from './hyperneo-adapter-reads.ts';
 
 export type WorkerInput = {
   message: string;
   todoId?: string;
+  notice?: boolean;
   ref?: WorkRef;
   idempotencyKey?: string;
   continuation?: boolean;
@@ -33,7 +37,16 @@ export type WorkerInputPayload = {
 };
 
 export class WorkerInputJobs {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly reactiveDb?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {}
+
+  private recordOutcome(input: Parameters<typeof recordWorkDeliveryOutcome.run>[1]): void {
+    const recorded = new ChangeRecorder();
+    recordWorkDeliveryOutcome.run(this.db, input, recorded);
+    for (const { table, scope } of recorded.changes) this.reactiveDb?.notifyChange(table, scope);
+  }
 
   accept(input: WorkerInput, from: string, caller: OperationCaller): string {
     const id = crypto.randomUUID();
@@ -51,6 +64,7 @@ export class WorkerInputJobs {
         todoId: input.todoId ?? null,
         originSessionId: from,
         target: ref ? { verb: 'send', ref } : { verb: 'todo', todoId: input.todoId! },
+        notice: input.notice,
         message: input.message,
         now,
       },
@@ -86,6 +100,16 @@ export class WorkerInputJobs {
     return started ? ref : null;
   }
 
+  waitProbeFacts(sourceId: string) {
+    const todo = new NeoAskTodoRepository(this.db).getTodo(waitProbeTodoId(sourceId));
+    const queued = !!this.db
+      .prepare(`SELECT 1 FROM job_queue
+        WHERE queue = 'worker_input' AND status IN ('pending', 'processing')
+        AND json_extract(payload, '$.caller.waitProbe.sourceId') = ? LIMIT 1`)
+      .get(sourceId);
+    return { todo, queued };
+  }
+
   read(job: Job) {
     const payload = job.payload as WorkerInputPayload;
     const row = this.db
@@ -103,7 +127,10 @@ export class WorkerInputJobs {
     const ref = this.resolveTarget(target);
     const todos = new NeoAskTodoRepository(this.db);
     const todo = row.todoId ? todos.getTodo(row.todoId) : null;
-    const ask = todo ? todos.getAsk(todo.askId) : null;
+    const probeTodo = payload.caller.waitProbe
+      ? todos.getTodo(waitProbeTodoId(payload.caller.waitProbe.sourceId))
+      : null;
+    const ask = todo ? todos.getMatter(todo.askId) : null;
     const closed =
       !!row.todoId && (!todo || !ask || ask.status !== 'open' || todo.state === 'removed');
     const earlier = this.db
@@ -136,7 +163,7 @@ export class WorkerInputJobs {
             )?.outcome ?? null)
         : null;
     const failure = outcome && 'failure' in outcome ? outcome.failure : null;
-    return { ...row, failure, payload, ref, closed, head, todo, initialOutcome };
+    return { ...row, failure, payload, ref, closed, head, todo, probeTodo, initialOutcome };
   }
 
   wait(
@@ -163,6 +190,8 @@ export class WorkerInputJobs {
   dispatch(job: Job): boolean {
     const current = this.read(job);
     if (!current.head || current.closed || !current.ref) return false;
+    const probe = current.payload.caller.waitProbe;
+    if (probe && waitProbeExpired(current.probeTodo, probe, Date.now())) return false;
     const changed = this.db
       .prepare(`UPDATE job_queue SET payload = json_set(payload, '$.dispatched', json('true'))
       WHERE id = ? AND status = 'processing' AND json_extract(payload, '$.__claimToken') = ?
@@ -182,11 +211,7 @@ export class WorkerInputJobs {
     const current = new JobQueueRepository(this.db).getJob(job.id);
     if (current?.status !== 'processing' || current.claimToken !== job.claimToken) return false;
     if (!this.read(job).outcome)
-      recordWorkDeliveryOutcome.run(
-        this.db,
-        { id: job.payload.inputId as string, outcome, now: Date.now() },
-        new ChangeRecorder()
-      );
+      this.recordOutcome({ id: job.payload.inputId as string, outcome, now: Date.now() });
     return true;
   }
 
@@ -195,23 +220,19 @@ export class WorkerInputJobs {
     if (current?.status !== 'dead') return;
     if (!this.read(current).outcome) {
       const detail = `Worker input delivery failed after infrastructure retries: ${current.error}`;
-      recordWorkDeliveryOutcome.run(
-        this.db,
-        {
-          id: current.payload.inputId as string,
-          outcome: {
-            failure:
-              current.payload.dispatched || current.payload.initial
-                ? `This input may not have reached the worker. ${detail}`
-                : detail,
-            ...(!current.payload.dispatched && !current.payload.initial
-              ? { notSent: true as const }
-              : {}),
-          },
-          now: Date.now(),
+      this.recordOutcome({
+        id: current.payload.inputId as string,
+        outcome: {
+          failure:
+            current.payload.dispatched || current.payload.initial
+              ? `This input may not have reached the worker. ${detail}`
+              : detail,
+          ...(!current.payload.dispatched && !current.payload.initial
+            ? { notSent: true as const }
+            : {}),
         },
-        new ChangeRecorder()
-      );
+        now: Date.now(),
+      });
     }
     this.db
       .prepare(`UPDATE job_queue SET status = 'pending', retry_count = 0, run_at = ?,
@@ -223,11 +244,7 @@ export class WorkerInputJobs {
     const jobs = new JobQueueRepository(this.db);
     if (!jobs.complete(job.id, {}, job.claimToken!)) return;
     if (!this.read(job).outcome)
-      recordWorkDeliveryOutcome.run(
-        this.db,
-        { id: job.payload.inputId as string, outcome, now: Date.now() },
-        new ChangeRecorder()
-      );
+      this.recordOutcome({ id: job.payload.inputId as string, outcome, now: Date.now() });
     if (job.payload.continuation && 'ref' in outcome && !outcome.delivery?.unconfirmed) {
       new NeoTodoSessionRepository(this.db).completeFollowUp(
         this.read(job).todoId!,
@@ -250,5 +267,5 @@ export const workerInputReads = defineRepositoryOp(
   'work.workerInput.read',
   'read',
   WorkerInputJobs,
-  ['read']
+  ['read', 'waitProbeFacts']
 );

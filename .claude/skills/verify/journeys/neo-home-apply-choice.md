@@ -10,6 +10,7 @@ repository, auth file or human home is used. There is no unattended GUI run.
 bash .claude/skills/verify/neo-home-apply-choice.sh "$RUN_NORMAL" after 9417
 bash .claude/skills/verify/neo-home-apply-choice.sh "$RUN_IGNORED" after 9419 ignored
 bash .claude/skills/verify/neo-home-apply-choice.sh "$RUN_CHAT" after 9420 chat
+bash .claude/skills/verify/neo-home-apply-choice.sh "$RUN_LEGACY" after 9426 legacy
 ```
 
 Normal mode drives public WebSocket `operation.invoke` throughout. It creates a
@@ -18,16 +19,22 @@ real divergent `notes.md` history, answers the actual conflict question through
 must be on disk and both original commits must remain ancestors of the new merge,
 which is pushed to the synthetic origin. It repeats for `direction.md`: the
 version-choice answer alone refuses `confirmation_required` without a file change.
-A separate root-Neo yes/no question must visibly bind the exact path and SHA-256;
-only its actual human yes allows save with `questionId`. Check the decision log,
+A separate root-Neo confirmation must visibly bind the exact path and SHA-256;
+its button allows save with `questionId`. Check the decision log,
 Neo-Confirmed-By trailer, exact bytes, both ancestors and clean status.
 
-Chat mode runs the same normal/protected journey, but records each version choice
-through public `neo.message.send` with `replyTo` naming the conflict question and
-the exact text `Use remote`. `neo.question.get` must confirm a human answer. This
-channel stores scalar text, unlike the question button's array. Both forms must
-apply identically, and the protected-file choice still requires its separate yes.
+Chat mode runs the same normal/protected journey. It first sends `Use remote`
+through public `neo.message.send` with `replyTo` naming the conflict question.
+`neo.question.get` must show the card is still open. The button then records the
+version choice, and the protected-file choice still requires its separate approval.
 The retained `before ... chat` mode records the original scalar-answer refusal.
+
+Legacy mode seeds stored chat choices and checks that conflict reads and
+refused saves reopen the bound cards for a button answer. It then makes the
+bare origin refuse a valid merge push. A later document save names the
+preserved local merge and leaves origin unchanged if either trailer refers
+to a chat answer. The reopened conflict card refuses the opposite version.
+After both button answers, an ordinary save pushes the original merge.
 
 A choice receipt must identify a generated home conflict question and the recorded path through its full-version snapshots. It selects the bytes of that historical version, never unseen bytes from a newer branch tip. Chat mode changes both conflicting versions after the answer: unseen bytes refuse without moving either head, then the exact recorded version applies while preserving both newer histories. It is not checked against current revisions; unrelated local or remote commits do not invalidate it.
 Git still reports real merge failures; publication retains its remote revision lease.

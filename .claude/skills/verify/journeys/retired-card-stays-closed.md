@@ -9,14 +9,19 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 
 The helper owns an ephemeral daemon with no provider and a refusing GitHub stub.
 A synthetic worker reports `Blocked (needs_human)` through the production writers,
-the clock moves past the hour, and the real refresh sweep runs. The card comes
-from the daemon fallback when it exists, otherwise from Neo. Over public RPC:
+the clock moves past the hour, and the real refresh sweep runs. Neo opens a card
+on the step. Over public RPC:
 
-- `neo.question.retire` is refused with `todo_waiting`, and four later sweeps,
-  across two more hours, keep the same single card.
+- `operations.describe` shows the human-work-decision and no-instruction/no-check
+  refusals for `neo.question.retire`.
+- `neo.question.retire` closes the card and releases the step to doing. Four
+  later sweeps across two more hours leave the card closed.
+- A worker status refresh retires the relay for a turn question that has gone
+  away. After the relay is answered, an unrelated card on the same step stays open.
 - `neo.todo.remove` closes the card with the todo; no card follows.
-- `neo.todo.continue` closes the card and returns the todo to doing. The worker
-  here never replies, so a later "nobody working on it" card is a separate matter.
+- A `neo.todo.continue` the synthetic worker has yet to admit leaves its card
+  waiting. Explicit retirement closes it. The worker question answer delivery
+  journey covers a continue that reaches the SDK.
 - `neo.question.ask` with `replaces` leaves exactly one card.
 - A check that passes closes the card by itself on the next pack sweep.
 

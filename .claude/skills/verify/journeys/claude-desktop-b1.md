@@ -22,7 +22,7 @@ Check `evidence/observed.json` and `native-events.jsonl`:
 - `work.start` prepares and imports one worker in auto. A live target receives
   directly, including its initial task: the work.start receipt must match the
   initial inbox frame UUID and no initial relay may be spawned. It never opens
-  a desktop-wake helper.
+  a Desktop helper.
 - Direct sends to both auto and bypass receivers must be confirmed without a
   relay or held receipt. The synthetic socket applies Desktop's bypass-side
   rule to the actual frame, rather than accepting every payload. Sender mode
@@ -32,8 +32,9 @@ Check `evidence/observed.json` and `native-events.jsonl`:
   changes while the daemon is waiting. For auto, default and acceptEdits, the
   retry relay runs in auto; for bypassPermissions it runs in bypassPermissions.
   Each returned receipt identifies the completed target exchange. This must
-  use the verified live receiver PID's launch mode when available, with a fresh
-  metadata read as fallback, never the record loaded before the first send.
+  use the receiver transcript's latest interactive turn when it records a mode.
+  Otherwise it uses the verified live receiver PID's launch mode, then a fresh
+  metadata read.
   The [stale-mode hold journey](claude-desktop-held-retry.md) covers a record
   that stays auto while its live process remains bypass.
 - If the relay also refuses, the returned `not_delivered` names the receiver's
@@ -41,14 +42,14 @@ Check `evidence/observed.json` and `native-events.jsonl`:
 - Two sends to the stopped imported target run `claude -p --resume` in auto,
   return confirmed receipts and create no helpers or additional Desktop imports.
   They never request a Desktop warm spawn, which can be refused at its cap.
-- The existing synthetic neo-helper, also in auto, receives its native RC
+- The existing synthetic Desktop helper, also in auto, receives its native RC
   request and sets the target's RC field. It is never replaced or granted new
   permissions. This synthetic result is not proof of a live phone connection.
 - The synthetic global settings sentinel remains unchanged.
 
 The focused `claude-remote-control.test.ts` and `claude-desktop-adapter.test.ts`
 contracts cover ownership refusal, receiver-mode retries, error details,
-headless input receipts, and retention of existing authorized neo-helper.
+headless input receipts, and retention of the existing authorized helper.
 Historical native-message receipt decoding remains covered for earlier sends.
 
 Real Desktop permission-mode and governor behavior requires an explicitly

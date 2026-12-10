@@ -7,10 +7,14 @@ import { claudeCliWorkStatus, readClaudeCliStatus } from './claude-cli-status.ts
 import type { ClaudeDesktopRecord, ClaudeLiveSession } from './claude-desktop-adapter.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { basename } from 'node:path';
+import type { SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
 import { locateClaudeTranscript } from './claude-desktop-adapter.ts';
 import { claudeTranscriptCwd, isTempCwd } from './claude-feed.ts';
 import { readClaudeTurnFacts } from './claude-turn-facts.ts';
+import { claudeBackgroundVerbs } from './claude-code-background.ts';
+import type { DriverLimitRecorder } from './driver-limit.ts';
+import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { listFeedFilesAsync, readFeedPrefix } from './work-feed.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
 import { mergePlaceGroups, withChatEvidence } from './places.ts';
@@ -25,6 +29,7 @@ import type {
   Result,
   Rejected,
   WorkSessionFact,
+  WorkUnarchived,
 } from './types.ts';
 
 const SESSIONS_PER_PLACE = 10;
@@ -34,6 +39,7 @@ const HEAD_READS_AT_ONCE = 32;
 
 export interface ClaudeCodeAdapterDeps {
   projectsDir?: string;
+  usageLimited?: DriverLimitRecorder;
   sendInbox?: (
     sessionId: string,
     text: string,
@@ -47,10 +53,15 @@ export interface ClaudeCodeAdapterDeps {
   liveSessions?: () => Promise<readonly ClaudeLiveSession[]>;
   liveSessionsListed?: () => Promise<readonly ClaudeLiveSession[]>;
   machine: string;
+  spawn?: SpawnFn;
   searchChats: (text: string) => Promise<readonly WorkChatMatch[]>;
   desktopSessions: () => Promise<ReadonlySet<string>>;
   ownedSessions?: () => ReadonlySet<string>;
+  sessionInfo?: (sessionId: string, dir: string) => Promise<SDKSessionInfo | undefined>;
+  unarchiveSession?: (sessionId: string, dir: string) => Promise<void>;
 }
+
+type ClaudeInfo = SDKSessionInfo | undefined | { unreadable: string };
 
 interface ClaudeFolder {
   sessionId: string;
@@ -172,6 +183,103 @@ export function buildClaudeCodeGroups(
   return mergePlaceGroups(groups, query.limit);
 }
 
+async function readClaudeInfo(
+  deps: ClaudeCodeAdapterDeps,
+  sessionId: string,
+  dir: string
+): Promise<ClaudeInfo> {
+  try {
+    return await deps.sessionInfo!(sessionId, dir);
+  } catch (error) {
+    return { unreadable: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+async function claudeCodeWorkspace(projectsDir: string, sessionId: string) {
+  const path = /^[\w-]+$/.test(sessionId)
+    ? await locateClaudeTranscript(projectsDir, { cliSessionId: sessionId })
+    : null;
+  return path ? ((await readClaudeFolder(path, 0))?.folder ?? null) : null;
+}
+
+async function findClaudeCodeId(
+  query: FindQuery,
+  deps: ClaudeCodeAdapterDeps,
+  excluded: ReadonlySet<string>
+): Promise<PlaceGroup[]> {
+  const id = query.id;
+  if (!id || !deps.projectsDir || !deps.sessionInfo || excluded.has(id)) return [];
+  const folder = await claudeCodeWorkspace(deps.projectsDir, id);
+  if (!folder || isTempCwd(folder) || (query.folder && folder !== query.folder)) return [];
+  const info = await readClaudeInfo(deps, id, folder);
+  const found = info && !('unreadable' in info) ? info : undefined;
+  const work: WorkSummary = {
+    ref: { adapter: 'claude-code', id },
+    title: found?.customTitle ?? found?.summary ?? 'Claude Code session',
+    place: { machine: deps.machine, folder, name: basename(folder) },
+    status: 'done',
+    lastActivityAt: found?.lastModified ?? 0,
+  };
+  return [
+    {
+      place: work.place,
+      lastActivityAt: work.lastActivityAt,
+      openCount: 0,
+      archivedCount: 0,
+      adapters: ['claude-code'],
+      work: [work],
+    },
+  ];
+}
+
+async function withClaudeArchiveState(
+  groups: PlaceGroup[],
+  deps: ClaudeCodeAdapterDeps
+): Promise<PlaceGroup[]> {
+  const { projectsDir, sessionInfo } = deps;
+  if (!projectsDir || !sessionInfo) return groups;
+  return Promise.all(
+    groups.map(async (group) => ({
+      ...group,
+      work: await Promise.all(
+        group.work.map(async (work): Promise<WorkSummary> => {
+          const dir = work.place.folder ?? (await claudeCodeWorkspace(projectsDir, work.ref.id));
+          const read = dir ? await readClaudeInfo(deps, work.ref.id, dir) : undefined;
+          const info = read && !('unreadable' in read) ? read : undefined;
+          if (info && info.archived !== true) return work;
+          return { ...work, status: 'stopped', ...(info?.archived ? { archived: true } : {}) };
+        })
+      ),
+    }))
+  );
+}
+
+async function unarchiveClaudeCode(
+  ref: WorkRef,
+  deps: ClaudeCodeAdapterDeps,
+  projectsDir: string
+): Promise<Result<WorkUnarchived>> {
+  const target = resolveClaudeRef(ref, (await deps.desktopRecords?.()) ?? []);
+  if ('reason' in target)
+    return {
+      ...target.reason,
+      detail: 'Claude Desktop registration is ambiguous; nothing changed.',
+    };
+  if (target.value.adapter === 'claude-desktop')
+    return reject(
+      'unsupported',
+      `Claude Desktop owns this session; unarchive it with the ref ${JSON.stringify(target.value)}.`
+    );
+  const folder = await claudeCodeWorkspace(projectsDir, ref.id);
+  if (!folder) return reject('not_found', `No transcript for Claude Code session ${ref.id}.`);
+  const info = await readClaudeInfo(deps, ref.id, folder);
+  if (info && 'unreadable' in info) return reject('unreachable', info.unreadable);
+  if (!info) return reject('not_found', `No session record for Claude Code session ${ref.id}.`);
+  if (info.archived !== true) return { ok: true, value: { unarchived: false } };
+  await deps.unarchiveSession!(ref.id, folder);
+  return { ok: true, value: { unarchived: true } };
+}
+
 const runClaudeCodeFind = (superpipe({})('claude-code-find-work') as PipelineAPI)
   .input(['query', 'deps', 'scan'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
@@ -196,6 +304,22 @@ const runClaudeCodeFind = (superpipe({})('claude-code-find-work') as PipelineAPI
     ['chats', 'desktop', 'query', 'deps', 'folders', 'owned'],
     'groups'
   )
+  .pipe(
+    async (
+      groups: PlaceGroup[],
+      query: FindQuery,
+      deps: ClaudeCodeAdapterDeps,
+      desktop: ReadonlySet<string>,
+      owned: ReadonlySet<string>
+    ) =>
+      mergePlaceGroups(
+        [...groups, ...(await findClaudeCodeId(query, deps, new Set([...desktop, ...owned])))],
+        query.limit
+      ),
+    ['groups', 'query', 'deps', 'desktop', 'owned'],
+    'groups'
+  )
+  .pipe(withClaudeArchiveState, ['groups', 'deps'], 'groups')
   .endAsync('groups') as (
   query: FindQuery,
   deps: ClaudeCodeAdapterDeps,
@@ -329,6 +453,7 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
           machine: deps.machine,
           projectsDir: projectsDir ?? '',
           liveSessions: statusReader,
+          usageLimited: deps.usageLimited,
           folder: async (id) =>
             (await scan()).find((record) => record.sessionId === id)?.folder ?? null,
         });
@@ -349,21 +474,34 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
   const send: WorkAdapter['send'] = sendInbox
     ? (ref, message, context) => sendClaudeCodeMessage(ref, message, context, sendDeps)
     : undefined;
+  const unarchive: WorkAdapter['unarchive'] =
+    projectsDir && deps.sessionInfo && deps.unarchiveSession
+      ? (ref) => unarchiveClaudeCode(ref, deps, projectsDir)
+      : undefined;
+  const background = deps.spawn
+    ? claudeBackgroundVerbs({ spawn: deps.spawn, machine: deps.machine })
+    : undefined;
   return {
     id: 'claude-code',
+    usageSource: { source: 'claude' },
     capabilities: [
       'find',
+      ...(background ? (['start', 'stop', 'archive'] as const) : []),
       ...(status ? (['status'] as const) : []),
       ...(turns ? (['turns'] as const) : []),
       ...(send ? (['send', 'steer'] as const) : []),
+      ...(unarchive ? (['unarchive'] as const) : []),
     ],
+    ...background,
     ...(send ? { send, steer: send } : {}),
+    ...(unarchive ? { unarchive } : {}),
     ...(status ? { status } : {}),
     ...(turns ? { turns } : {}),
     find: (query) => runClaudeCodeFind(query, deps, scan),
     ...(liveSessionsListed
       ? {
-          sessions: async () => claudeCodeSessions(await scan(), await liveSessionsListed()),
+          sessions: async () =>
+            claudeCodeSessions(await scan(), await (liveSessions ?? liveSessionsListed)()),
         }
       : {}),
   };

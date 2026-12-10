@@ -30,6 +30,8 @@ describe('Multi-Turn Conversation', () => {
         workspacePath: process.cwd(),
         title: 'Context Retention Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: MODEL,
           permissionMode: 'acceptEdits',
         },
@@ -70,6 +72,8 @@ describe('Multi-Turn Conversation', () => {
         workspacePath: process.cwd(),
         title: 'Code Analysis Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: MODEL,
           permissionMode: 'acceptEdits',
         },
@@ -112,6 +116,8 @@ describe('Multi-Turn Conversation', () => {
         workspacePath: process.cwd(),
         title: 'Rapid Messages Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: MODEL,
           permissionMode: 'acceptEdits',
         },
@@ -147,6 +153,8 @@ describe('Multi-Turn Conversation', () => {
           workspacePath: process.cwd(),
           title: 'State Transitions Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
           },

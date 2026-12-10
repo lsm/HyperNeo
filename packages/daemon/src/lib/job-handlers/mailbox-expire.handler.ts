@@ -2,7 +2,6 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { mailboxExpiryWrites } from '../../storage/repositories/mailbox-expiry-commands.ts';
-import { MAILBOX_EXPIRE_FIRE } from '../job-queue-constants.ts';
 import { expireMailboxEntries } from '../mailbox/expire.ts';
 
 const NEXT_RUN_DELAY_MS = 60 * 1000;
@@ -50,12 +49,6 @@ export function createMailboxExpireHandler(
   return (_job: Job) => runMailboxExpire(jobQueue, onExpired);
 }
 
-export function enqueueMailboxExpireIfMissing(
-  jobQueue: JobQueueRepository,
-  runAt = Date.now()
-): void {
-  const pending = jobQueue.listJobs({ queue: MAILBOX_EXPIRE_FIRE, status: 'pending', limit: 1 });
-  if (pending.length === 0) {
-    jobQueue.enqueue({ queue: MAILBOX_EXPIRE_FIRE, payload: {}, runAt });
-  }
+export function enqueueMailboxExpireIfMissing(jobQueue: JobQueueRepository, runAt = Date.now()) {
+  return mailboxExpireScheduleStage(jobQueue, runAt);
 }

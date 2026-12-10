@@ -1,4 +1,3 @@
-import type { ComponentChildren } from 'preact';
 import {
   isOxapHarness,
   isOxapModelLocked,
@@ -17,7 +16,7 @@ import type {
 import {
   DEFAULT_LOBBY_FEATURES,
   DEFAULT_WORKER_FEATURES,
-  normalizeThinkingLevel,
+  readThinkingLevel,
 } from '@hyperneo/shared';
 import type { SDKMessage, SDKSystemMessage } from '@hyperneo/shared/sdk/sdk.d.ts';
 import { useSignalEffect } from '@preact/signals';
@@ -184,7 +183,6 @@ export async function sendChatContainerMessage({
 }
 
 interface ChatContainerProps {
-  headerExtra?: ComponentChildren;
   sessionId: string;
   readonly?: boolean;
   onBack?: () => void;
@@ -204,7 +202,6 @@ const RETURN_TO_PARENT_PROMPT =
   'Wrap up now: invoke the operation session.clone.return with a concise summary of what you learned and what is left, so your parent session can continue from it.';
 
 export default function ChatContainer({
-  headerExtra,
   sessionId,
   readonly = false,
   onBack,
@@ -486,6 +483,7 @@ export default function ChatContainer({
     sandboxEnabled,
     setSandboxEnabled,
     pendingModelSwitch: store.sessionInfo.value?.metadata?.pendingModelSwitch ?? null,
+    liveModel: store.sessionInfo.value?.config,
   });
 
   const selectSearchMessage = useCallback(
@@ -1164,8 +1162,10 @@ export default function ChatContainer({
         onExportClick={sessionActions.handleExportChat}
         onResetClick={resetConfirmModal.open}
         onArchiveClick={() => sessionActions.handleArchiveClick()}
+        onUnarchiveClick={sessionActions.handleUnarchive}
         onDeleteClick={deleteModal.open}
         archiving={sessionActions.archiving}
+        unarchiving={sessionActions.unarchiving}
         resettingAgent={sessionActions.resettingAgent}
         readonly={readonly}
         onBack={onBack}
@@ -1181,8 +1181,6 @@ export default function ChatContainer({
         displayMode={displayMode}
         onDisplayModeChange={handleDisplayModeChange}
       />
-
-      {headerExtra}
 
       {!readonly && /^[A-Za-z0-9_-]{1,64}$/.test(sessionId) && (
         <DesktopControl worker={sessionId} class="border-b border-line px-4 py-2" />
@@ -1293,6 +1291,8 @@ export default function ChatContainer({
                               : undefined
                           }
                           sessionId={sessionId}
+                          editableOxap={!readonly && 'oxap' in msg}
+                          toolSelection={'oxap' in msg ? session?.config.toolSelection : undefined}
                           resolvedQuestions={allResolvedQuestions}
                           pendingQuestion={isRecovering ? null : pendingQuestion}
                           onRewind={isRecovering ? undefined : handleRewindClick}
@@ -1372,7 +1372,7 @@ export default function ChatContainer({
         provider={session?.config?.provider}
         thinkingLevel={
           session?.config?.thinkingLevel
-            ? normalizeThinkingLevel(session.config.thinkingLevel)
+            ? readThinkingLevel(session.config.thinkingLevel)
             : undefined
         }
         isProcessing={isProcessing}

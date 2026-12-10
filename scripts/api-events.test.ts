@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
 import { z } from '../packages/daemon/node_modules/zod/index.js';
-import { THINKING_LEVELS } from '../packages/shared/src/types.ts';
+import { THINKING } from '../packages/shared/src/thinking.ts';
 import { CLIENT_EVENT_SCHEMAS } from '../packages/daemon/src/lib/operations/client-event-schemas.ts';
 import { clientEventMethods, saveApiSurface, serializeApiSurface } from './api-surface.ts';
 import { diffApiSurfaces, formatApiDiff, type ApiSurface } from './api-diff.ts';
@@ -15,9 +15,11 @@ const events = [
   'liveQuery.snapshot',
   'neo.changed',
   'neo.speech',
+  'neo.working',
   'state.session',
   'state.settings',
   'voice.stream.text',
+  'work.activity',
 ];
 const payloads = {
   'liveQuery.delta': {
@@ -33,6 +35,9 @@ const payloads = {
   },
   'neo.changed': {},
   'neo.speech': { type: 'say', id: 'speech', sessionId: 'neo:fixture', text: 'Hello' },
+  'neo.working': {
+    working: [{ sessionId: 'neo:fixture', projectId: null, title: 'Neo', status: 'processing' }],
+  },
   'state.session': {
     worker: null,
     sessionInfo: null,
@@ -50,6 +55,22 @@ const payloads = {
     version: 1,
   },
   'voice.stream.text': { streamId: 'stream', text: 'Hello', isFinal: false },
+  'work.activity': {
+    events: [
+      {
+        kind: 'work.message',
+        at: 1,
+        ref: { adapter: 'hyperneo', id: 'worker' },
+        from: 'neo:fixture',
+        to: { adapter: 'hyperneo', id: 'worker' },
+        fromName: null,
+        toName: 'Worker',
+        text: 'Hello',
+      },
+    ],
+    cursor: 'next',
+    from: 'previous',
+  },
 };
 test('direct event-message constructors and typed parameter objects are discovered', () => {
   const dir = mkdtempSync(join(tmpdir(), 'event-methods-'));
@@ -156,7 +177,7 @@ test('populated session states retain phone-read fields and extensible metadata'
       createdAt: 'now',
       lastActiveAt: 'now',
       status: 'active',
-      config: { model: 'model', provider: 'provider', thinkingLevel: 'think32k', future: true },
+      config: { model: 'model', provider: 'provider', thinkingLevel: 'xhigh', future: true },
       metadata: { pendingModelSwitch: { model: 'next', provider: 'provider' }, future: true },
     },
   };
@@ -226,6 +247,12 @@ test('session config model and session status retain their producer constraints'
   expect(valid(base)).toBe(true);
   expect(valid({ ...base, config: {} })).toBe(false);
   expect(valid({ ...base, status: 'not-a-session-status' })).toBe(false);
+  for (const thinkingLevel of ['medium', '  XHIGH ']) {
+    expect(valid({ ...base, config: { ...base.config, thinkingLevel } })).toBe(true);
+  }
+  for (const thinkingLevel of ['think16k', '  ExTrA\t HIGH ', 'THINK32K', 'think12k']) {
+    expect(valid({ ...base, config: { ...base.config, thinkingLevel } })).toBe(false);
+  }
 });
 test('generated event data schemas are stable and expose field types', () => {
   const first = serializeApiSurface([], events, [], CLIENT_EVENT_SCHEMAS);
@@ -237,7 +264,24 @@ test('generated event data schemas are stable and expose field types', () => {
   const session = surface.eventSchemas['state.session'].properties.sessionInfo.anyOf.find(
     (item: { type: string }) => item.type === 'object'
   );
-  expect(session.properties.config.properties.thinkingLevel.enum).toEqual([...THINKING_LEVELS]);
+  const level = session.properties.config.properties.thinkingLevel;
+  expect(level.type).toBe('string');
+  expect(typeof level.pattern).toBe('string');
+  const published = new RegExp(level.pattern);
+  for (const value of [...THINKING, '  XHIGH ']) {
+    expect(published.test(value)).toBe(true);
+  }
+  for (const value of [
+    '',
+    'auto',
+    'think16k',
+    '  ExTrA\t HIGH ',
+    'THINK32K',
+    'think12k',
+    'xhigh\nunknown',
+  ]) {
+    expect(published.test(value)).toBe(false);
+  }
   expect(
     surface.eventSchemas['neo.speech'].oneOf ?? surface.eventSchemas['neo.speech'].anyOf
   ).toHaveLength(5);

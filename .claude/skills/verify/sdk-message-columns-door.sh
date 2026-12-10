@@ -9,7 +9,7 @@ rpc() {
     NODE_ENV=test VERIFY_PORT="$PORT" bun .claude/skills/verify/rpc.ts "$@"
 }
 rpc rpc:providers.create '{"params":{"providerId":"anthropic","displayName":"Anthropic (dev proxy)","kind":"built_in","authType":"api_key","isEnabled":true,"isDefault":true,"sortOrder":0},"credentials":{"apiKey":"sk-devproxy-test-key"}}' > "$RUN/evidence/$NAME-provider.json"
-CREATE=$(bun -e 'console.log(JSON.stringify({workspacePath:process.argv[1],title:"Derived columns verification"}))' "$RUN")
+CREATE=$(bun -e 'console.log(JSON.stringify({config:{provider:"anthropic",model:"sonnet",thinkingLevel:"off"},workspacePath:process.argv[1],title:"Derived columns verification"}))' "$RUN")
 rpc rpc:session.create "$CREATE" > "$RUN/evidence/$NAME-session.json"
 SID=$(bun -e 'console.log(JSON.parse(await Bun.file(process.argv[1]).text()).reply.sessionId)' "$RUN/evidence/$NAME-session.json")
 SEND=$(bun -e 'console.log(JSON.stringify({sessionId:process.argv[1],from:`session:${process.argv[1]}`,message:{type:"user",message:{content:"sdk-message-columns-token"},parent_tool_use_id:null}}))' "$SID")

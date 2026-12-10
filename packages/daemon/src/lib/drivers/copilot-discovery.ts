@@ -2,10 +2,12 @@ import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { CopilotClient, RuntimeConnection, type SessionMetadata } from '@github/copilot-sdk';
+import type { CopilotClient, SessionMetadata } from '@github/copilot-sdk';
 import { buildSafeProcessEnv } from '../safe-process-env.ts';
+import { copilotCliVersion, copilotRuntimeClient } from './copilot-runtime-client.ts';
 import { isTempCwd } from './claude-feed.ts';
 import { skipSpaceQuery } from './hyperneo-adapter.ts';
+import { COPILOT_ADAPTER_ID } from './types.ts';
 import type { FindQuery, PlaceGroup, WorkAdapter, WorkStatus, WorkSummary } from './types.ts';
 
 const SESSIONS_PER_PLACE = 20;
@@ -26,10 +28,11 @@ export interface CopilotSession {
 }
 
 export const COPILOT_CLIENT = {
-  id: 'copilot-cli',
+  id: COPILOT_ADAPTER_ID,
   bin: 'copilot',
   app: {
     path: '/Applications/GitHub Copilot.app',
+    bundleId: 'com.github.githubapp',
     link: (session: CopilotSession) => `ghapp://sessions/${encodeURIComponent(session.sessionId)}`,
   },
 } as const;
@@ -128,22 +131,16 @@ export async function listCopilotSessions(
   overallTimeoutMs = LIST_OVERALL_TIMEOUT_MS,
   now = Date.now()
 ): Promise<CopilotSession[]> {
-  const client = new CopilotClient({
-    connection: RuntimeConnection.forStdio({
-      path: command,
-      args: ['--no-remote', '--no-remote-export', '--no-custom-instructions'],
-      env: buildSafeProcessEnv(),
-    }),
-    mode: 'empty',
-    baseDirectory: join(cwd, '.copilot'),
-    workingDirectory: cwd,
-    logLevel: 'error',
-  });
+  const started = performance.now();
+  const env = buildSafeProcessEnv();
+  const version = await copilotCliVersion(command, env, overallTimeoutMs);
+  const client = copilotRuntimeClient(version, command, env, join(cwd, '.copilot'), cwd);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<never>((_, reject) => {
+    const remaining = overallTimeoutMs - (performance.now() - started);
     timer = setTimeout(
       () => reject(new Error(`Listing sessions timed out after ${overallTimeoutMs}ms`)),
-      overallTimeoutMs
+      remaining
     );
   });
   try {
@@ -223,6 +220,7 @@ export function buildCopilotGroups(
       .slice(0, query.all ? undefined : SESSIONS_PER_PLACE)
       .map((session) => ({
         ref: { adapter: COPILOT_CLIENT.id, id: session.sessionId },
+        copilotClient: 'cli',
         title: session.title,
         place,
         status: copilotStatus(session, now),

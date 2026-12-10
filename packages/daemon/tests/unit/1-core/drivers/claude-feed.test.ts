@@ -16,7 +16,7 @@ import {
   feedWorkFiles,
   listFeedFilesAsync,
   pendingFeedPaths,
-  pruneVanishedFeeds,
+  pruneWorkFeed,
 } from '../../../../src/lib/drivers/work-feed';
 import {
   createFeedTurnIndex,
@@ -275,7 +275,7 @@ describe('Claude transcript feed', () => {
       { id: 'u1', session: 'cli-2' },
       { id: 'u2', session: 'cli-2' },
     ]);
-    expect(readWorkFeedOffsets(db).get(original)?.offset).toBeGreaterThan(0);
+    expect((await readWorkFeedOffsets(db)).get(original)?.offset).toBeGreaterThan(0);
     const longAgo = new Date(Date.now() - 120 * 24 * 60 * 60_000);
     utimesSync(original, longAgo, longAgo);
     unlinkSync(resumed);
@@ -286,15 +286,10 @@ describe('Claude transcript feed', () => {
   test('failed worker purge is surfaced without a local purge fallback', async () => {
     db.prepare(`INSERT INTO message_search_content
       (kind,source_id,session_id,body) VALUES ('claude','kept','sdk-hyperneo','full body')`).run();
-    const calls: string[][] = [];
+    db.exec(`CREATE TRIGGER fail_purge BEFORE DELETE ON message_search_content
+      BEGIN SELECT RAISE(ABORT, 'writer unavailable'); END`);
     const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
-    await expect(
-      runClaudeFeed(queue, db, root, Date.now(), async (ids) => {
-        calls.push(ids);
-        throw new Error('writer unavailable');
-      })
-    ).rejects.toThrow('writer unavailable');
-    expect(calls).toEqual([['sdk-hyperneo']]);
+    await expect(runClaudeFeed(queue, db, root, Date.now())).rejects.toThrow('writer unavailable');
     expect(db.prepare('SELECT body FROM message_search_content').all()).toEqual([
       { body: 'full body' },
     ]);
@@ -328,10 +323,10 @@ describe('Claude transcript feed', () => {
     const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
     await runClaudeFeed(queue, db, root, Date.now());
     unlinkSync(resumed);
-    await pruneVanishedFeeds(db, root, claudeFeedSource(new Set()));
+    await pruneWorkFeed(db, root, claudeFeedSource(new Set()), await readWorkFeedOffsets(db, root));
     const longAgo = new Date(Date.now() - 120 * 24 * 60 * 60_000);
     utimesSync(original, longAgo, longAgo);
-    expect(pendingFeedPaths(root, readWorkFeedOffsets(db))).toEqual([original]);
+    expect(pendingFeedPaths(root, await readWorkFeedOffsets(db))).toEqual([original]);
     await runClaudeFeed(queue, db, root, Date.now());
     expect(
       db.prepare('SELECT source_id AS id, session_id AS session FROM message_search_content').all()
@@ -353,7 +348,14 @@ describe('Claude transcript feed', () => {
     const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
     await runClaudeFeed(queue, db, root, Date.now());
     unlinkSync(probe);
-    expect(await pruneVanishedFeeds(db, root, claudeFeedSource(new Set()))).toEqual([]);
-    expect(pendingFeedPaths(root, readWorkFeedOffsets(db))).toEqual([]);
+    expect(
+      await pruneWorkFeed(
+        db,
+        root,
+        claudeFeedSource(new Set()),
+        await readWorkFeedOffsets(db, root)
+      )
+    ).toEqual([]);
+    expect(pendingFeedPaths(root, await readWorkFeedOffsets(db))).toEqual([]);
   });
 });

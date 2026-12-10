@@ -1,13 +1,18 @@
-import { prepareWorkerFolder, cleanupOwnedWorktree, type GitCheckout } from './work-placement.ts';
+import {
+  prepareWorkerFolder,
+  cleanupOwnedWorktree,
+  type GitCheckout,
+  type WorktreeProtection,
+} from './work-placement.ts';
 import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import * as fs from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
-  COPILOT_CLI_VERSION,
   CopilotEffortUnavailableError,
   CopilotModelUnavailableError,
+  CopilotPermissionModeError,
   openCopilotWorker,
 } from './copilot-worker.ts';
 import { selectLocalStartFolder, type StartFolderDeps } from './start-folder.ts';
@@ -18,8 +23,11 @@ import { errorMessage } from '../utils/error-message.ts';
 import { copilotOwnsSession, createCopilotFind } from './copilot-find.ts';
 import { readCopilotObservations, readCopilotTurnFacts } from './copilot-observations.ts';
 import { readCopilotHistory, createCopilotInputReader } from './copilot-history.ts';
+import { COPILOT_DESKTOP_UNAVAILABLE } from './types.ts';
 import type * as W from './types.ts';
+import { Logger } from '../logger.ts';
 
+const logger = new Logger('copilot-adapter');
 type Receipt = W.WorkStarted['receipt'];
 type Worker = Awaited<ReturnType<typeof openCopilotWorker>>;
 type InputMode = NonNullable<Parameters<Worker['submit']>[1]>;
@@ -33,6 +41,8 @@ type Record = {
   archived?: boolean;
 };
 type Gate<T> = { value: T } | { reason: ReturnType<typeof reject> };
+const COPILOT_PERMISSION_MODES = { bypassPermissions: 'allow-all', default: 'manual' } as const;
+type CopilotPermissionMode = keyof typeof COPILOT_PERMISSION_MODES;
 interface Deps extends StartFolderDeps {
   resolveCliPath: () => Promise<string>;
   directory: string;
@@ -44,6 +54,9 @@ interface Deps extends StartFolderDeps {
   spawn?: SpawnFn;
   projectFolder?: (folder: string) => string | Promise<string>;
   desktop?: W.WorkAdapter;
+  desktopOnline?: () => boolean;
+  saveSessions?: (rows: W.WorkSessionFact[]) => Promise<unknown>;
+  readSession?: (id: string) => W.WorkSessionFact | null;
 }
 
 export function createCopilotAdapter(
@@ -62,7 +75,36 @@ export function createCopilotAdapter(
     fs.writeFileSync(`${file}.tmp`, JSON.stringify(value), { mode: 0o600 });
     fs.renameSync(`${file}.tmp`, file);
   };
-  const save = (record: Record) => write(path(record.work.ref.id), record);
+  const published = new Map<string, { row: string; at: number }>();
+  const publish = (record: Record, status = record.snapshot.status) => {
+    const row = {
+      id: record.work.ref.id,
+      name: record.work.title,
+      status: record.archived || status === 'unreachable' ? ('stopped' as const) : status,
+      ...(record.archived ? { archived: true } : {}),
+    };
+    const key = JSON.stringify(row);
+    const previous = published.get(row.id);
+    const lastActivityAt = Math.max(
+      record.work.lastActivityAt,
+      previous?.row === key ? previous.at : Date.now()
+    );
+    if (!deps.saveSessions || (previous?.row === key && previous.at === lastActivityAt))
+      return Promise.resolve();
+    const entry = { row: key, at: lastActivityAt };
+    published.set(row.id, entry);
+    return deps.saveSessions([{ ...row, lastActivityAt }]).then(
+      () => {},
+      (error) => {
+        if (published.get(row.id) === entry) published.delete(row.id);
+        logger.warn(`Copilot work row not saved for ${row.id}`, error);
+      }
+    );
+  };
+  const save = (record: Record) => {
+    write(path(record.work.ref.id), record);
+    if (live.has(record.work.ref.id) || record.work.receipt) void publish(record);
+  };
   const inputPath = (id: string, input: string) =>
     join(deps.directory, 'receipts', id, `${encodeURIComponent(input)}.json`);
   const open = async (record: Record, resume = false) => {
@@ -72,19 +114,36 @@ export function createCopilotAdapter(
           write(inputPath(record.work.ref.id, id), input);
     const worker = await openCopilotWorker({
       cliPath: await deps.resolveCliPath(),
-      expectedVersion: COPILOT_CLI_VERSION,
       sessionId: record.work.ref.id,
       cwd: record.directory,
       stateDirectory: join(deps.directory, record.work.ref.id),
       model: record.work.model!,
       effort: record.work.effort,
+      permissionMode: COPILOT_PERMISSION_MODES[record.work.permissionMode as CopilotPermissionMode],
       env: deps.env,
       timeoutMs: deps.timeoutMs,
       resume,
       onInput: (id, input) => write(inputPath(record.work.ref.id, id), input),
+      onStatus: (status) => {
+        const saved = lookup(record.work.ref);
+        void publish('value' in saved ? saved.value : record, status);
+      },
     });
     live.set(record.work.ref.id, worker);
     return worker;
+  };
+  const remember = (id: string) => {
+    const saved = deps.readSession?.(id);
+    if (saved)
+      published.set(id, {
+        row: JSON.stringify({
+          id,
+          name: saved.name,
+          status: saved.status,
+          ...(saved.archived ? { archived: true } : {}),
+        }),
+        at: saved.lastActivityAt,
+      });
   };
   const lookup = (ref: W.WorkRef): Gate<Record> => {
     if (!/^[0-9a-f-]{36}$/.test(ref.id))
@@ -143,6 +202,7 @@ export function createCopilotAdapter(
     const record: Record = {
       work: {
         ref: { adapter: discovery.id, id: location.id },
+        copilotClient: 'cli',
         title: request.title,
         place: { ...request.place, machine: deps.machine },
         ...workExecutionLocation(location.directory, deps.machine),
@@ -152,6 +212,7 @@ export function createCopilotAdapter(
         ...(request.effort === undefined
           ? {}
           : { effort: workStartConfiguration.normalize(request.effort) }),
+        ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
         watchHint: 'Watch with work.status; app visibility is unverified.',
       },
       snapshot: { status: 'queued', inputs: {} },
@@ -183,6 +244,8 @@ export function createCopilotAdapter(
         return reject('unsupported_model', error.message);
       if (error instanceof CopilotEffortUnavailableError && error.cause === undefined)
         return reject('unsupported_effort', error.message);
+      if (error instanceof CopilotPermissionModeError && error.cause === undefined)
+        return reject('unsupported', error.message);
       return reject(
         'unreachable',
         `copilot-cli:${location.id}: ${failures.map(String).join('; ')}. Check work.status; do not replay this start automatically.`
@@ -241,10 +304,15 @@ export function createCopilotAdapter(
         (!live.has(work.ref.id) && !['done', 'failed', 'stopped'].includes(snapshot.status)))
     )
       return unavailable();
+    const turnQuestion =
+      !record.archived && snapshot.status === 'needs_you'
+        ? snapshot.prompts?.at(-1)?.question
+        : undefined;
     return {
       ok: true,
       value: {
         ...work,
+        copilotClient: 'cli',
         status: record.archived
           ? 'stopped'
           : snapshot.status === 'unreachable' || (!live.has(work.ref.id) && input?.outcome)
@@ -274,8 +342,7 @@ export function createCopilotAdapter(
                   replyAvailability: input.replyAvailability,
                 }
             : undefined,
-        waitingFor:
-          !record.archived && snapshot.status === 'needs_you' ? 'Permission denied.' : undefined,
+        ...(turnQuestion ? { waitingFor: turnQuestion.text.slice(0, 200), turnQuestion } : {}),
       },
     };
   };
@@ -293,8 +360,6 @@ export function createCopilotAdapter(
     if (record.archived) return { reason: reject('not_open', 'Copilot work is archived.') };
     if (closed || record.pendingSubmission || record.snapshot.status === 'unreachable')
       return { reason: unavailable() };
-    if (record.snapshot.status === 'needs_you')
-      return { reason: reject('busy', 'Copilot is awaiting permission; follow-up refused.') };
     if (
       !live.has(record.work.ref.id) &&
       !['done', 'failed', 'stopped'].includes(record.snapshot.status)
@@ -525,7 +590,10 @@ export function createCopilotAdapter(
     const refused = admit();
     return refused ? { reason: refused } : { value: record };
   };
-  const applyArchive = async (record: Record): Promise<W.Result<W.WorkArchived>> => {
+  const applyArchive = async (
+    record: Record,
+    protection?: WorktreeProtection
+  ): Promise<W.Result<W.WorkArchived>> => {
     const archived = !record.archived;
     if (archived) {
       const { mtime } = fs.statSync(path(record.work.ref.id));
@@ -535,21 +603,37 @@ export function createCopilotAdapter(
     }
     await live.get(record.work.ref.id)?.close();
     live.delete(record.work.ref.id);
-    const worktree = await cleanupOwnedWorktree(record.directory, [
-      deps.worktreesDir ?? join(deps.directory, 'worktrees'),
-    ]);
+    const worktree = await cleanupOwnedWorktree(
+      record.directory,
+      [deps.worktreesDir ?? join(deps.directory, 'worktrees')],
+      { protection }
+    );
     return { ok: true, value: { archived, ...(worktree ? { worktree } : {}) } };
   };
   const archive = (superpipe({})('copilot-archive') as PipelineAPI)
-    .input(['ref', 'admit'])
+    .input(['ref', 'admit', 'protection'])
     .pipe(lookup, 'ref', 'result:archived')
     .pipe(refresh, 'archived', 'archived')
     .pipe(admitArchive, ['archived', 'admit'], 'result:archived')
-    .pipe(applyArchive, 'archived', 'archived')
+    .pipe(applyArchive, ['archived', 'protection'], 'archived')
     .endAsync('archived') as (
     ref: W.WorkRef,
-    admit: W.ArchiveAdmission
+    admit: W.ArchiveAdmission,
+    protection?: WorktreeProtection
   ) => Promise<W.Result<W.WorkArchived>>;
+  const applyUnarchive = (record: Record): W.Result<W.WorkUnarchived> => {
+    if (!record.archived) return { ok: true, value: { unarchived: false } };
+    const { mtime } = fs.statSync(path(record.work.ref.id));
+    delete record.archived;
+    save(record);
+    fs.utimesSync(path(record.work.ref.id), mtime, mtime);
+    return { ok: true, value: { unarchived: true } };
+  };
+  const unarchive = (superpipe({})('copilot-unarchive') as PipelineAPI)
+    .input(['ref'])
+    .pipe(lookup, 'ref', 'result:unarchived')
+    .pipe(applyUnarchive, 'unarchived', 'unarchived')
+    .endAsync('unarchived') as (ref: W.WorkRef) => Promise<W.Result<W.WorkUnarchived>>;
   const find = createCopilotFind(
     discovery,
     deps.directory,
@@ -572,6 +656,7 @@ export function createCopilotAdapter(
           ok: true,
           value: {
             ...record.work,
+            copilotClient: 'cli' as const,
             place: { ...record.work.place, folder, name: basename(folder) || folder },
             status: record.archived
               ? 'stopped'
@@ -610,15 +695,59 @@ export function createCopilotAdapter(
       return effect();
     }, ref.id);
   const startPreferred: NonNullable<W.WorkAdapter['start']> = async (request, context) => {
-    if (deps.desktop?.capabilities.includes('start') && deps.desktop.start) {
+    if (
+      request.copilotClient === 'cli' ||
+      (request.permissionMode && request.copilotClient !== 'desktop')
+    )
+      return start(request);
+    if (
+      deps.desktop?.capabilities.includes('start') &&
+      deps.desktop.start &&
+      (request.copilotClient === 'desktop' || deps.desktopOnline?.() !== false)
+    ) {
       const result = await deps.desktop.start(request, context);
-      if (result.ok || result.reason !== 'unreachable' || !result.notSent) return result;
+      if (
+        request.copilotClient === 'desktop' ||
+        result.ok ||
+        result.reason !== 'unreachable' ||
+        !result.notSent
+      )
+        return result;
     }
+    if (request.copilotClient === 'desktop' && request.permissionMode)
+      return reject(
+        'unsupported',
+        'Copilot Desktop cannot apply the chosen permission mode.',
+        true
+      );
+    if (request.copilotClient === 'desktop')
+      return reject('unreachable', COPILOT_DESKTOP_UNAVAILABLE, true);
     return start(request);
   };
+  if (deps.saveSessions && fs.existsSync(deps.directory))
+    for (const file of fs.readdirSync(deps.directory)) {
+      const found = file.endsWith('.json')
+        ? lookup({ adapter: discovery.id, id: file.slice(0, -5) })
+        : undefined;
+      if (!found || !('value' in found)) continue;
+      remember(found.value.work.ref.id);
+      if (['queued', 'running', 'needs_you'].includes(found.value.snapshot.status))
+        void publish(found.value, 'unreachable');
+      else if (found.value.work.receipt) void publish(found.value);
+    }
   return {
     ...discovery,
-    supportsStartEffort: true,
+    get copilotClients(): NonNullable<W.WorkAdapter['copilotClients']> {
+      return deps.desktop?.capabilities.includes('start') ? ['desktop', 'cli'] : ['cli'];
+    },
+    identity: { fixedProvider: 'github-copilot', configurable: true },
+    sessions: async () => {
+      await Promise.allSettled(
+        [...live.keys()].map((id) => guard(() => status({ adapter: discovery.id, id }), id))
+      );
+      return (await deps.desktop?.sessions?.()) ?? [];
+    },
+    permissionModes: Object.keys(COPILOT_PERMISSION_MODES) as CopilotPermissionMode[],
     resolveStartConfiguration: async (request) => {
       if (deps.desktop?.capabilities.includes('start'))
         return { ok: true, value: { model: request.model, effort: request.effort } };
@@ -663,6 +792,7 @@ export function createCopilotAdapter(
       'stop',
       'compact',
       'archive',
+      'unarchive',
     ] as const,
     steerBehavior: 'best_effort',
     start: (request, context) => {
@@ -741,17 +871,33 @@ export function createCopilotAdapter(
           record.value.snapshot.inputs
         );
       }, ref.id),
-    archive: (ref, admit) =>
+    archive: (ref, admit, protection) =>
       mutate(
         ref,
         'archive',
-        () => archive(ref, admit),
-        () => deps.desktop?.archive?.(ref, admit)
+        () => archive(ref, admit, protection),
+        () => deps.desktop?.archive?.(ref, admit, protection)
+      ),
+    unarchive: (ref) =>
+      mutate(
+        ref,
+        'unarchive',
+        () => unarchive(ref),
+        () => deps.desktop?.unarchive?.(ref)
       ),
     async close() {
       closed = true;
       await Promise.allSettled([...starts, ...transactions.values()]);
       const closing = [...live.values()];
+      await Promise.all(
+        [...live].map(([id, owned]) => {
+          const record = lookup({ adapter: discovery.id, id });
+          return 'value' in record &&
+            ['queued', 'running', 'needs_you'].includes(owned.peekStatus())
+            ? publish(record.value, 'unreachable')
+            : undefined;
+        })
+      );
       live.clear();
       const results = await Promise.allSettled(closing.map((owned) => owned.close()));
       const errors = results

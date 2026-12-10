@@ -1,15 +1,19 @@
 import { ChatErrorMessage } from '../components/ChatErrorMessage.tsx';
+import { Fragment } from 'preact';
 import { NeoSendFlight, type NeoSendFlightRequest } from './NeoSendFlight.tsx';
-import { resolveNeoCardReply } from './public-conversation.ts';
+import { type NeoPublicEntry, resolveNeoCardReply } from './public-conversation.ts';
 import {
   neoWorkReferenceEntry,
   resolveNeoWorkReference,
   type NeoWorkFocus,
   type NeoWorkSelector,
 } from './neo-work-reference.ts';
-import type { NeoCardReply } from '@hyperneo/shared/types/neo-publication';
 import type { NeoAskEntry, NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
-import type { NeoAskHistoryPage, NeoResult } from '@hyperneo/shared/types/neo-snapshot';
+import {
+  type NeoAskHistoryPage,
+  type NeoResult,
+  neoHumanQueueCounts,
+} from '@hyperneo/shared/types/neo-snapshot';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { NeoWakeRow } from './NeoWakeRow.tsx';
 import { NeoGoals } from './NeoGoals.tsx';
@@ -24,15 +28,24 @@ import { Button } from '../components/ui/Button.tsx';
 import { useInputDraft } from '../hooks/useInputDraft.ts';
 import ToastContainer from '../islands/ToastContainer.tsx';
 import { blurComposerOnTap } from '../lib/blur-composer-on-tap.ts';
+import { hasNativeFolderPicker } from '../lib/runtime-capabilities.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { connectionState, reconnectAttemptCount } from '../lib/state.ts';
 import { toast } from '../lib/toast.ts';
 import { readNeoAskImages } from './conversation-ask-client.ts';
 import { NeoTopicChips } from './NeoTopicChips.tsx';
 import { NeoAskTodos, QuestionBox } from './NeoAskTodos.tsx';
-import { NeoHumanQueue, neoHumanQueueHolds } from './NeoHumanQueue.tsx';
+import { NeoHumanQueue, type NeoInboxTab, neoHumanQueueHolds } from './NeoHumanQueue.tsx';
 import { NeoWorkSearch, NeoWorkSearchButton, WORK_SEARCH_TRIGGER } from './NeoWorkSearch.tsx';
-import { useNeoWorkSearch } from './useNeoWorkSearch.ts';
+import { type MatterSearchHit, useNeoWorkSearch } from './useNeoWorkSearch.ts';
+import { NeoStandaloneSearchHits } from './NeoStandaloneSearchHits.tsx';
+import {
+  fromMatterEntry,
+  fromMatterOwner,
+  type MatterDoneTodosPage,
+  type MatterEntry,
+  type MatterHistoryPage,
+} from './matter-client.ts';
 import { NeoComposer } from './NeoComposer.tsx';
 import { NeoModelHoldLine } from './NeoModelHoldLine.tsx';
 import { shownModelHold } from '@hyperneo/shared/types/model-hold';
@@ -48,7 +61,6 @@ import { publicAskText } from './NeoPublicConversation.tsx';
 import { NeoSessionPane } from './NeoSessionPane.tsx';
 import {
   type NeoAskGroup,
-  type NeoDoneTodosPage,
   neoAskEntriesInOrder,
   neoAskEntryGroup,
   neoOpenCards,
@@ -64,6 +76,7 @@ import { createNeoDraftReloadBuffer } from './neo-draft-reload-buffer.ts';
 import { useNeoPreviewCandidate } from './useNeoPreviewCandidate.ts';
 import { neoFileQuestionText } from './neo-file-question.ts';
 import { useNeo } from './useNeo.ts';
+import type { WorkerActivity } from './worker-activity.ts';
 import { useNeoDraftReloadRecovery } from './useNeoDraftReloadRecovery.ts';
 import { publicationConversationId } from './useNeoPublications.ts';
 import { useNeoSheetSwipe } from './useNeoSheetSwipe.ts';
@@ -86,26 +99,35 @@ import { artifactTabIds, artifactWorkTabId } from '../components/artifacts/Artif
 import { previewFileKey, sessionTabKey } from '../lib/artifact-preview-workspace.ts';
 import { NeoPreviewResize } from './NeoPreviewResize.tsx';
 import { neoQuestionText } from './todo-status.ts';
+import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
+
+import { readSearchQuestion } from './standalone-search-question.ts';
+const NO_ASKS: NeoAskEntry[] = [];
+const NO_QUESTIONS: NeoQuestionEntry[] = [];
+const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
 
 async function loadNeoAskDetails(input: string | NeoWorkSelector): Promise<NeoAskEntry> {
   const hub = await connectionManager.getHub();
-  const result = await invokeOperation<
-    { ok: true; entry: NeoAskEntry } | { ok: false; reason: string }
-  >(hub, 'neo.ask.read', typeof input === 'string' ? { askId: input } : input);
+  const { askId: matterId, ...selector } = typeof input === 'string' ? { askId: input } : input;
+  const result = await invokeOperation<NeoResult<{ ok: true; entry: MatterEntry }>>(
+    hub,
+    'neo.matter.read',
+    { ...selector, ...(matterId === undefined ? {} : { matterId }) }
+  );
   if (!result.ok) throw new Error(result.reason);
-  return result.entry;
+  return fromMatterEntry(result.entry);
 }
 
 async function findNeoWork(
   query: string,
   cursor?: string
-): Promise<{ results: { askId: string }[]; nextCursor: string | null }> {
+): Promise<{ results: MatterSearchHit[]; nextCursor: string | null }> {
   type Page =
-    | { ok: true; results: { askId: string }[]; nextCursor: string | null }
+    | { ok: true; results: MatterSearchHit[]; nextCursor: string | null }
     | { ok: false; reason: string };
   const hub = await connectionManager.getHub();
   try {
-    const result = await invokeOperation<Page>(hub, 'neo.ask.search', {
+    const result = await invokeOperation<Page>(hub, 'neo.matter.search', {
       query,
       limit: 50,
       ...(cursor ? { cursor } : {}),
@@ -127,7 +149,7 @@ async function findNeoWork(
 const sessionTitle = (sessionId: string) =>
   workerIdentity({ adapter: 'hyperneo', id: sessionId }, null).label;
 
-export function NeoLive() {
+export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity }) {
   const neo = useNeo();
   const [sendFlight, setSendFlight] = useState<NeoSendFlightRequest | null>(null);
   useEffect(() => setSendFlight(null), [neo.sessionId]);
@@ -135,6 +157,10 @@ export function NeoLive() {
   const [dragging, setDragging] = useState(false);
   const [narrow, setNarrow] = useState(() => !window.matchMedia('(min-width: 1120px)').matches);
   const [scenesOpen, setScenesOpenState] = useState(false);
+  const [workColumnHidden, setWorkColumnHidden] = useState(false);
+  const [workWidth, setWorkWidth] = useState(42);
+  const workButton = useRef<HTMLButtonElement>(null);
+  const closeWorkButton = useRef<HTMLButtonElement>(null);
   const [workReference, setWorkReference] = useState<ArtifactPreviewTarget | null>(null);
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const [previewSize, setPreviewSize] = useState<number | null>(null);
@@ -142,7 +168,10 @@ export function NeoLive() {
     () => window.matchMedia('(min-width: 720px)').matches
   );
   const [roomy, setRoomy] = useState(() => window.matchMedia('(min-width: 2400px)').matches);
-  const [cardTarget, setCardTarget] = useState<NeoWorkFocus | null>(null);
+  const [workFocus, setCardTarget] = useState<
+    NeoWorkFocus | { questionId: string; askId?: never } | null
+  >(null);
+  const cardTarget = workFocus?.askId ? workFocus : null;
   const [reveal, setReveal] = useState(0);
   const [cardDetails, setCardDetails] = useState<Record<string, NeoAskEntry>>({});
   const [cardUnavailable, setCardUnavailable] = useState(false);
@@ -213,6 +242,7 @@ export function NeoLive() {
   const shell = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   const sceneSheet = useRef<HTMLDivElement>(null);
+  const workBody = useRef<HTMLDivElement>(null);
   const workScrollTop = useRef(0);
   const nearBottom = useRef(true);
   const lastScrollTop = useRef(0);
@@ -255,6 +285,14 @@ export function NeoLive() {
     requestAnimationFrame(() => document.getElementById(WORK_SEARCH_TRIGGER)?.focus());
   };
   const search = useNeoWorkSearch(workEntries, workQuery, loadNeoAskDetails, findNeoWork);
+  const openStandaloneQuestion = (questionId: string) => {
+    setCardTarget({ questionId });
+    setReveal((value) => value + 1);
+    setWorkQuery('');
+    setSearchOpen(false);
+    if (!view?.standaloneQuestions?.some((question) => question.id === questionId))
+      void neo.refresh().catch(() => neo.setError(t('queue.refreshFailed')));
+  };
   useEffect(() => {
     setHistory(null);
     setReferenced(null);
@@ -275,16 +313,17 @@ export function NeoLive() {
     if (!historyCursor || loadingHistory) return;
     setLoadingHistory(true);
     try {
-      const hub = await connectionManager.getHub();
-      const result = await invokeOperation<NeoResult<NeoAskHistoryPage>>(hub, 'neo.ask.history', {
-        before: historyCursor,
-      });
+      const result = await invokeOperation<NeoResult<MatterHistoryPage>>(
+        await connectionManager.getHub(),
+        'neo.matter.history',
+        { before: historyCursor }
+      );
       if (currentScope.current !== sceneScope) return;
       if (!result.ok) throw new Error(result.reason);
       setHistory({
         ...result,
         scope: sceneScope,
-        entries: [...(older?.entries ?? []), ...result.entries],
+        entries: [...(older?.entries ?? []), ...result.entries.map(fromMatterEntry)],
       });
     } catch (cause) {
       if (currentScope.current === sceneScope)
@@ -293,6 +332,13 @@ export function NeoLive() {
       if (currentScope.current === sceneScope) setLoadingHistory(false);
     }
   }
+  const cardReplyLines = useNeoCardReplyLines(
+    publicConversation?.entries ?? NO_ASKS_ENTRIES,
+    view?.todoAsks ?? NO_ASKS,
+    loadNeoAskDetails,
+    view?.standaloneQuestions ?? NO_QUESTIONS,
+    async (id) => readSearchQuestion(id, await connectionManager.getHub())
+  );
   const replyLabels = new Map(
     workEntries.flatMap((entry) => [
       [`ask:${entry.ask.id}`, { label: entry.ask.title, askId: entry.ask.id }] as const,
@@ -347,10 +393,12 @@ export function NeoLive() {
     <NeoAskTodos
       key={entry.ask.id}
       entry={entry}
+      workerActivity={workerActivity}
       focusedItem={cardTarget?.askId === entry.ask.id ? cardTarget : undefined}
       disabled={!connected || !!neo.busyWork || refreshing}
       onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
       onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
+      onDiscard={(questionId) => void neo.discardQuestion(questionId)}
       onControl={(todo, control) => neo.controlTodo(todo, control)}
       onReply={replyToQuestion}
       hideOpenCards={hideOpenCards}
@@ -379,21 +427,24 @@ export function NeoLive() {
               chooseTopic(next);
             }
       }
-      onLoadDone={(askId, offset) =>
-        connectionManager.getHub().then((hub) =>
-          invokeOperation<NeoDoneTodosPage>(hub, 'neo.ask.doneTodos', {
-            askId,
-            offset,
-          })
-        )
-      }
+      onLoadDone={async (matterId, offset) => {
+        const page = await invokeOperation<MatterDoneTodosPage>(
+          await connectionManager.getHub(),
+          'neo.matter.doneTodos',
+          { matterId, offset }
+        );
+        return page.ok ? { ...page, todos: page.todos.map(fromMatterOwner) } : page;
+      }}
       onLoadDetails={
-        listed ? (input) => loadNeoAskDetails(input).then(withoutQueued) : loadNeoAskDetails
+        listed && queueState !== 'all'
+          ? (input) => loadNeoAskDetails(input).then(withoutQueued)
+          : loadNeoAskDetails
       }
       onOpen={openSession}
     />
   );
   const workCount = sceneGroups.reduce((total, group) => total + group.entries.length, 0);
+  const hasWork = workCount > 0 || !!inboxQueue?.items.length;
   const sceneEntries = sceneGroups.flatMap((group) => group.entries);
   const [savedTopic, setSavedTopic] = useState(() => {
     try {
@@ -504,12 +555,15 @@ export function NeoLive() {
     if (focusPreview && roomy && !expanded && !artifactPreviewStack.value.length && firstTab)
       artifactPreviewWorkspace.select(previewFileKey(firstTab));
   }, [focusPreview, roomy, expanded, firstTab]);
-  const workHidden = focusPreview && (!roomy || expanded) && !previewWork;
+  const wideWorkHidden = !narrow && workColumnHidden && !focusPreview && !referenceWork;
+  const workHidden = wideWorkHidden || (focusPreview && (!roomy || expanded) && !previewWork);
   useLayoutEffect(() => {
-    if (!workHidden && sceneSheet.current) sceneSheet.current.scrollTop = workScrollTop.current;
+    const scroller = workBody.current ?? sceneSheet.current;
+    if (!workHidden && scroller) scroller.scrollTop = workScrollTop.current;
   }, [workHidden]);
   const setScenesOpen = useCallback(
     (open: boolean) => {
+      if (open) setWorkColumnHidden(false);
       setWorkReference(open ? (artifactPreviewStack.value.at(-1) ?? null) : null);
       if (open && focusPreview && !roomy && artifactPreviewStack.value.at(-1)?.kind === 'artifact')
         artifactPreviewWorkspace.select(null);
@@ -518,6 +572,19 @@ export function NeoLive() {
     [focusPreview, roomy]
   );
   const sheet = !!publicConversation && ((narrow && !focusPreview) || referenceWork);
+  const openWorkPanel = () => {
+    if (!wideWorkHidden) {
+      setScenesOpen(true);
+      return;
+    }
+    setWorkColumnHidden(false);
+    requestAnimationFrame(() => closeWorkButton.current?.focus({ preventScroll: true }));
+  };
+  const closeWork = () => {
+    if (!sheet) setWorkColumnHidden(true);
+    setScenesOpen(false);
+    requestAnimationFrame(() => workButton.current?.focus({ preventScroll: true }));
+  };
   useNeoSheetSwipe({
     enabled: sheet && !chat,
     open: scenesOpen,
@@ -527,6 +594,7 @@ export function NeoLive() {
   });
   const attentionCount = view?.needsYou ?? 0;
   const fullQueue = workQuery.trim() ? undefined : inboxQueue;
+  const [queueState, setQueueState] = useState<NeoInboxTab>('you');
   const outsideQueue =
     fullQueue && cardTarget && !neoHumanQueueHolds(fullQueue, cardTarget) ? cardTarget.askId : null;
   const withoutQueued = (entry: NeoAskEntry): NeoAskEntry =>
@@ -542,8 +610,11 @@ export function NeoLive() {
           ),
         }
       : entry;
-  const neoUnhandled = view?.neoUnhandled ?? 0;
   const showTab = (tab: NeoWorkTab) => !publicConversation || workTab === tab;
+  const WorkContent = publicConversation ? 'div' : Fragment;
+  const scheduleRuns = showTab('scheduled')
+    ? publicConversation?.entries.filter((entry) => entry.kind === 'wake').reverse()
+    : undefined;
   const ready = !!neo.sessionId && neo.store.activeSessionId.value === neo.sessionId;
   const replyInComposer = (quote: NeoQuote) => {
     setQuoted({ scope: neo.sessionId!, quote });
@@ -640,7 +711,8 @@ export function NeoLive() {
       setRoomy(window.matchMedia('(min-width: 2400px)').matches);
       const previous = scroll.current;
       scroll.current =
-        columns && (desktop || (previewWidth && previewOpen && !chat && !referenceWork))
+        columns &&
+        ((desktop && !workColumnHidden) || (previewWidth && previewOpen && !chat && !referenceWork))
           ? rail.current
           : mainScroll.current;
       if (nearBottom.current && scroll.current)
@@ -654,7 +726,7 @@ export function NeoLive() {
     selectScroll();
     window.addEventListener('resize', selectScroll);
     return () => window.removeEventListener('resize', selectScroll);
-  }, [columns, previewOpen, chat, referenceWork]);
+  }, [columns, previewOpen, chat, referenceWork, workColumnHidden]);
 
   const earlierAnchor = useRef<{ key: string; top: number } | null>(null);
   const publicEntryAt = (element: HTMLElement, test: (entry: Element) => boolean) =>
@@ -729,7 +801,7 @@ export function NeoLive() {
         neo.setError(t('live.attachWait'));
         return;
       }
-      void attachments.add(files, neo.setError);
+      void attachments.add(files, neo.setError, true);
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -791,6 +863,23 @@ export function NeoLive() {
   }
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const settingsDialog = useRef<HTMLDivElement>(null);
+  const desktopSettings = hasNativeFolderPicker();
+  const desktopSettingsOpen = desktopSettings && drawerOpen;
+  const workStatusCounts = Object.values(inboxQueue ? neoHumanQueueCounts(inboxQueue) : {}).reduce(
+    (totals, counts) => ({
+      you: totals.you + counts.you,
+      working: totals.working + counts.working,
+      waiting: totals.waiting + counts.waiting,
+      held: totals.held + counts.held,
+    }),
+    { you: inboxQueue ? 0 : attentionCount, working: 0, waiting: 0, held: 0 }
+  );
+  const workStatuses = (['you', 'working', 'waiting', 'held'] as const).map((state) => ({
+    state,
+    count: workStatusCounts[state],
+    label: `${t(`queue.state.${state}`)} ${workStatusCounts[state]}`,
+  }));
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   function open() {
@@ -804,7 +893,7 @@ export function NeoLive() {
     neo.publications.refresh();
   }
 
-  const openWork = (anchor: string, cardReply?: NeoCardReply) => {
+  const openWork = (anchor: string) => {
     const element = scroll.current ?? mainScroll.current;
     if (element && !returnToChat.current)
       returnToChat.current = {
@@ -823,11 +912,7 @@ export function NeoLive() {
     setCardOpening(true);
     setChat(null);
     setScenesOpen(true);
-    void resolveNeoWorkReference(
-      cardReply ? `neo-ref-question-${cardReply.questionId}` : anchor,
-      workEntries,
-      loadNeoAskDetails
-    ).then(
+    void resolveNeoWorkReference(anchor, workEntries, loadNeoAskDetails).then(
       (result) => {
         if (referenceRequest.current !== ticket) return;
         setCardOpening(false);
@@ -860,8 +945,11 @@ export function NeoLive() {
   return (
     <div
       ref={shell}
-      style={expandable ? { '--neo-preview-width': `${previewWidth}%` } : undefined}
-      class={`neo-shell relative flex flex-col overflow-clip text-fg${publicConversation ? ' neo-public-layout' : ''}${columns ? ' neo-has-scenes' : ''}${sheet && scenesOpen ? ' neo-sheet-open' : ''}${focusPreview ? ' neo-preview-focus' : ''}${previewWork ? ' neo-preview-work' : ''}${expanded ? ' neo-preview-expanded' : ''}`}
+      style={{
+        '--neo-chat-ratio': (100 - workWidth) / 100,
+        ...(expandable ? { '--neo-preview-width': `${previewWidth}%` } : {}),
+      }}
+      class={`neo-shell relative flex flex-col overflow-clip text-fg${publicConversation ? ' neo-public-layout' : ''}${columns && !wideWorkHidden ? ' neo-has-scenes' : ''}${sheet && scenesOpen ? ' neo-sheet-open' : ''}${focusPreview ? ' neo-preview-focus' : ''}${previewWork ? ' neo-preview-work' : ''}${expanded ? ' neo-preview-expanded' : ''}`}
     >
       {dragging && (
         <div
@@ -875,55 +963,82 @@ export function NeoLive() {
           </div>
         </div>
       )}
-      <NeoDrawer
-        open={drawerOpen}
-        onClose={closeDrawer}
-        connection={connectionState.value}
-        onReconnect={() => void connectionManager.reconnect()}
-        onRefresh={open}
-        onOpenSession={(sessionId, label) => openSession(`/session/${sessionId}`, label)}
-      />
-      <header class="neo-float-dock" inert={expanded} aria-hidden={expanded || undefined}>
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          aria-label={t('drawer.title')}
-          aria-expanded={drawerOpen}
-          aria-haspopup="dialog"
-          class="neo-glass-button"
-        >
-          <svg
-            viewBox="0 0 102 176"
-            class="h-[30px] w-auto"
-            style={{
-              fill: 'light-dark(var(--hn-color-ink), var(--hn-color-paper))',
-            }}
-            aria-hidden="true"
-          >
-            <rect x="0" y="0" width="42" height="176" rx="6" />
-            <rect x="60" y="0" width="42" height="79" rx="6" />
-            <rect x="60" y="97" width="42" height="79" rx="6" />
-          </svg>
-        </button>
-        {sheet && (
+      <div
+        ref={settingsDialog}
+        class="neo-settings"
+        role={desktopSettingsOpen ? 'dialog' : undefined}
+        aria-label={desktopSettingsOpen ? t('drawer.title') : undefined}
+      >
+        <header class="neo-float-dock" inert={expanded} aria-hidden={expanded || undefined}>
           <button
             type="button"
-            aria-label={
-              attentionCount ? t('live.workAttention', { count: attentionCount }) : t('live.work')
-            }
-            aria-expanded={scenesOpen}
-            onClick={() => setScenesOpen(true)}
-            class="neo-glass-button relative"
+            onClick={() => setDrawerOpen((open) => !open)}
+            aria-label={t('drawer.title')}
+            aria-expanded={drawerOpen}
+            aria-controls={desktopSettingsOpen ? 'neo-settings-panel' : undefined}
+            aria-haspopup="dialog"
+            class="neo-glass-button neo-drawer-toggle"
           >
-            <NeoIcon name="context" />
-            {attentionCount > 0 && (
-              <span class="absolute -right-1.5 -top-1.5 min-w-5 rounded-full bg-accent px-1.5 text-center text-[11px] font-medium leading-5 text-accent-fg">
-                {attentionCount}
-              </span>
-            )}
+            <NeoIcon name="settings" class="neo-drawer-web-icon" />
+            <NeoIcon name="sidebar" class="neo-drawer-desktop-icon" />
           </button>
-        )}
-      </header>
+          {columns && (sheet || wideWorkHidden) && (
+            <button
+              ref={workButton}
+              type="button"
+              aria-label={
+                desktopSettings
+                  ? [t('live.work'), ...workStatuses.map(({ label }) => label)].join(', ')
+                  : attentionCount
+                    ? t('live.workAttention', { count: attentionCount })
+                    : t('live.work')
+              }
+              aria-expanded={sheet && scenesOpen}
+              aria-controls="neo-preview-work-panel"
+              inert={drawerOpen}
+              onClick={openWorkPanel}
+              class={`neo-glass-button relative${desktopSettings ? ' neo-desktop-work-summary' : ''}`}
+            >
+              {desktopSettings && (
+                <span class="neo-work-counters" aria-hidden="true">
+                  {workStatuses.map(({ state, count, label }) => (
+                    <span key={state} data-state={state} title={label}>
+                      <NeoIcon
+                        name={
+                          state === 'you'
+                            ? 'dot'
+                            : state === 'waiting'
+                              ? 'clock'
+                              : state === 'held'
+                                ? 'pause'
+                                : 'progress'
+                        }
+                        class={state === 'working' && count > 0 ? 'motion-safe:animate-spin' : ''}
+                      />
+                      {count}
+                    </span>
+                  ))}
+                </span>
+              )}
+              <NeoIcon name={desktopSettings ? 'sidebarRightClosed' : 'context'} />
+              {!desktopSettings && attentionCount > 0 && (
+                <span class="neo-work-badge absolute -right-1.5 -top-1.5 min-w-5 rounded-full bg-accent px-1.5 text-center text-[11px] font-medium leading-5 text-accent-fg">
+                  {attentionCount}
+                </span>
+              )}
+            </button>
+          )}
+        </header>
+        <NeoDrawer
+          desktopDialog={desktopSettings ? settingsDialog : undefined}
+          open={drawerOpen}
+          onClose={closeDrawer}
+          connection={connectionState.value}
+          onReconnect={() => void connectionManager.reconnect()}
+          onRefresh={open}
+          onOpenSession={(sessionId, label) => openSession(`/session/${sessionId}`, label)}
+        />
+      </div>
       <main
         ref={mainScroll}
         onClickCapture={(event) => {
@@ -943,7 +1058,7 @@ export function NeoLive() {
           class="neo-chat-rail px-5 pt-5 sm:px-8"
           onScroll={(event) => recordScroll(event.currentTarget)}
         >
-          <div class="mb-7">
+          <div class={ready ? 'sr-only' : 'mb-7'}>
             <h1 class="text-3xl font-medium leading-tight tracking-tight">{t('live.heading')}</h1>
             <p class="mt-3 max-w-lg text-sm leading-relaxed text-fg-muted">{t('live.intro')}</p>
           </div>
@@ -961,6 +1076,15 @@ export function NeoLive() {
               onOpenSession={openSession}
               publicConversation={publicConversation}
               onOpenWork={openWork}
+              cardReplyLines={cardReplyLines}
+              questions={{
+                disabled: !connected || !!neo.busyWork,
+                onAnswer: (questionId, answer) => void neo.answerQuestion(questionId, answer),
+                onHold: (questionId, held) => void neo.holdQuestion(questionId, held),
+                onDiscard: (questionId) => void neo.discardQuestion(questionId),
+                onReply: replyToQuestion,
+                onOpen: openSession,
+              }}
               onRetryPublic={retryPublicConversation}
               pendingAsks={neo.pendingAsks}
               onRetryAsk={(requestId) =>
@@ -976,7 +1100,7 @@ export function NeoLive() {
               }
               onEditAsk={(requestId) => {
                 const failed = neo.pendingAsks.find((ask) => ask.requestId === requestId);
-                if (!failed || !restoreNeoImages(failed.sessionId, failed.images)) {
+                if (!failed || !restoreNeoImages(failed.sessionId, failed.images, failed.videos)) {
                   if (failed)
                     neo.setError(
                       'Remove some attachments first: a message can carry up to 6 files, 8 MB in all.'
@@ -1135,11 +1259,12 @@ export function NeoLive() {
         <div
           ref={sceneSheet}
           id="neo-preview-work-panel"
-          class={`neo-scene-list${sheet ? ` neo-scene-sheet${scenesOpen ? ' is-open' : ''}` : ''}`}
+          class={`neo-scene-list${publicConversation ? ' neo-with-work-tabs' : ''}${sheet ? ` neo-scene-sheet${scenesOpen ? ' is-open' : ''}` : ''}`}
           role={previewWork ? 'tabpanel' : 'region'}
           hidden={workHidden}
           onScroll={(event) => {
-            if (!event.currentTarget.hidden) workScrollTop.current = event.currentTarget.scrollTop;
+            if (!publicConversation && !event.currentTarget.hidden)
+              workScrollTop.current = event.currentTarget.scrollTop;
           }}
           aria-labelledby={previewWork ? artifactWorkTabId : undefined}
           tabIndex={previewWork ? 0 : undefined}
@@ -1171,26 +1296,12 @@ export function NeoLive() {
               </button>
             </div>
           )}
-          {returnToChat.current && (
-            <button type="button" class="neo-float-link" onClick={() => setScenesOpen(false)}>
-              {t('chat.backToChat')}
-            </button>
-          )}
-          {cardOpening && (
-            <p role="status" class="mt-3 text-sm text-fg-muted">
-              {t('chat.cardOpening')}
-            </p>
-          )}
-          {cardUnavailable && (
-            <p role="status" class="mt-3 text-sm text-fg-muted">
-              {t('chat.cardUnavailable')}
-            </p>
-          )}
           {publicConversation && (
             <NeoWorkTabs
               selected={workTab}
-              sticky={sheet}
+              sheet={sheet}
               onSelect={(tab) => {
+                if (workBody.current) workBody.current.scrollTop = 0;
                 setWorkTab(tab);
                 setWorkQuery('');
                 setSearchOpen(false);
@@ -1205,170 +1316,225 @@ export function NeoLive() {
                   {workTab === 'inbox' && !searchOpen && (
                     <NeoWorkSearchButton onOpen={() => setSearchOpen(true)} />
                   )}
-                  {sheet && !searchOpen && (
+                  {(sheet || !focusPreview) && (
                     <button
                       type="button"
                       aria-label={t('live.closeWork')}
-                      onClick={() => setScenesOpen(false)}
+                      title={t('live.closeWork')}
+                      ref={closeWorkButton}
+                      onClick={closeWork}
                       class="flex h-9 w-9 items-center justify-center rounded-full text-fg-muted hover:text-fg active:bg-fill-strong"
                     >
-                      <NeoIcon name="close" class="!h-4 !w-4" />
+                      <NeoIcon name={desktopSettings ? 'sidebarRightOpen' : 'close'} />
                     </button>
                   )}
                 </>
               }
             />
           )}
-          {showTab('inbox') && neoUnhandled > 0 && (
-            <p class="mt-3 text-xs text-fg-muted">
-              {t('live.neoUnhandled', { count: neoUnhandled })}
-            </p>
-          )}
-          {showTab('scheduled') && <SessionSchedules sessionId={neo.sessionId} inline />}
-          {showTab('goals') && <NeoGoals sessionId={neo.sessionId} />}
-          {showTab('inbox') && (
-            <>
-              {publicConversation?.entries.map((entry) =>
-                entry.kind === 'wake' ? (
-                  <NeoWakeRow
-                    key={entry.key}
-                    entryKey={entry.key}
-                    wake={entry.wake}
-                    conversationId={publicConversation.conversationId!}
-                    onOpenWork={openWork}
-                  />
-                ) : null
-              )}
-              {!!workQuery.trim() &&
-                (search.pending || search.failed || !search.results.length) && (
-                  <p role="status" class="mt-4 text-sm text-fg-muted">
-                    {t(
-                      search.pending
-                        ? 'live.searching'
-                        : search.failed
-                          ? 'live.searchFailed'
-                          : 'live.noMatchingWork'
-                    )}
-                  </p>
-                )}
-              {publicConversation && !workQuery.trim() && workCount === 0 && (
-                <div role="status">
-                  <NeoWorkEmpty icon="work" title={t('live.noWork')} hint={t('live.noWorkHint')} />
-                </div>
-              )}
-              {!fullQueue && !workQuery.trim() && (
-                <NeoTopicChips entries={sceneEntries} selected={topic} onSelect={chooseTopic} />
-              )}
-              {fullQueue && (
-                <NeoHumanQueue
-                  queue={fullQueue}
-                  entries={workEntries}
-                  disabled={!connected || !!neo.busyWork}
-                  onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
-                  onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
-                  onLoadDetails={loadNeoAskDetails}
-                  onOpen={openSession}
-                  focus={cardTarget}
-                  reveal={reveal}
-                  renderAsk={(entry, refreshing) => askCard(entry, false, refreshing)}
-                  onStale={() =>
-                    neo.refresh().catch((cause: unknown) => {
-                      neo.setError(
-                        cause instanceof Error ? cause.message : t('queue.refreshFailed')
-                      );
-                      throw cause;
-                    })
-                  }
-                  onDesktopControl={(todoId, on) => void neo.setDesktopControl(todoId, on)}
-                  onReply={
-                    ready
-                      ? (question) =>
-                          replyInComposer({
-                            author: 'Neo',
-                            text: neoQuestionText(question),
-                            anchor: `neo-ref-question-${question.id}`,
-                            replyTo: { kind: 'question', id: question.id },
-                          })
-                      : undefined
-                  }
-                />
-              )}
-              {!fullQueue && !workQuery.trim() && openCards.length > 0 && (
-                <section aria-label={t('live.group.cards')} class="mt-6 space-y-3" data-neo-cards>
-                  <h2 class="text-xs font-medium text-fg-muted">
-                    {t('live.group.cards')} · {openCards.length}
-                  </h2>
-                  {openCards.map(({ entry, question }) => (
-                    <div key={question.id} class="rounded-2xl border border-line p-4">
-                      <p class="break-words text-xs text-fg-muted">{entry.ask.title}</p>
-                      <QuestionBox
-                        question={question}
-                        onOpen={openSession}
-                        disabled={!connected || !!neo.busyWork}
-                        onAnswer={(answer) => void neo.answerQuestion(question.id, answer)}
-                        onReply={replyToQuestion && (() => replyToQuestion(question))}
-                      />
-                    </div>
-                  ))}
-                </section>
-              )}
-              {(workQuery.trim()
-                ? [{ key: 'search', label: t('live.searchWork'), entries: search.results }]
-                : sceneGroups.map((group) => ({
-                    ...group,
-                    entries: (topic
-                      ? group.entries.filter((entry) => entry.ask.topicKey === topic)
-                      : group.entries
-                    )
-                      .filter(
-                        (entry) =>
-                          !fullQueue ||
-                          group.key === 'outcomes' ||
-                          entry.ask.id === outsideQueue ||
-                          !fullQueue.counts[entry.ask.id]
-                      )
-                      .map(withoutQueued),
-                  }))
-              ).map((group) =>
-                group.entries.length === 0 ? null : (
-                  <section
-                    key={group.key}
-                    aria-label={group.label}
-                    class="mt-6 space-y-3"
-                    data-scene-group={group.key}
-                  >
-                    <h2 class="text-xs font-medium text-fg-muted">
-                      {group.label} ·{' '}
-                      {group.key === 'attention' && !topic && !fullQueue
-                        ? attentionCount
-                        : group.entries.length}
+          <WorkContent
+            {...(publicConversation && {
+              ref: workBody,
+              class: 'neo-work-body',
+              onScroll: (event: Event) => {
+                if (!sceneSheet.current?.hidden)
+                  workScrollTop.current = (event.currentTarget as HTMLDivElement).scrollTop;
+              },
+            })}
+          >
+            {sheet && returnToChat.current && (
+              <button type="button" class="neo-float-link" onClick={() => setScenesOpen(false)}>
+                {t('chat.backToChat')}
+              </button>
+            )}
+            {cardOpening && (
+              <p role="status" class="mt-3 text-sm text-fg-muted">
+                {t('chat.cardOpening')}
+              </p>
+            )}
+            {cardUnavailable && (
+              <p role="status" class="mt-3 text-sm text-fg-muted">
+                {t('chat.cardUnavailable')}
+              </p>
+            )}
+            {showTab('scheduled') && (
+              <>
+                <SessionSchedules sessionId={neo.sessionId} inline />
+                {!!scheduleRuns?.length && publicConversation?.conversationId && (
+                  <section aria-labelledby="neo-schedule-runs" class="mt-5 space-y-2">
+                    <h2 id="neo-schedule-runs" class="px-1 text-xs font-medium text-fg-muted">
+                      {t('schedules.recentRuns')}
                     </h2>
-                    {group.entries.map((entry) =>
-                      askCard(entry, true, false, !fullQueue && group.key === 'attention')
-                    )}
+                    {scheduleRuns.map((entry) => (
+                      <NeoWakeRow
+                        key={entry.key}
+                        entryKey={entry.key}
+                        wake={entry.wake}
+                        conversationId={publicConversation.conversationId!}
+                        onOpenWork={openWork}
+                      />
+                    ))}
                   </section>
-                )
-              )}
-              {!!workQuery.trim() && search.nextCursor && (
-                <Button
-                  variant="ghost"
-                  disabled={!connected || search.pending}
-                  onClick={search.loadMore}
-                >
-                  {t('live.moreSearchResults')}
-                </Button>
-              )}
-              {historyCursor && (
-                <Button
-                  variant="ghost"
-                  disabled={!connected || loadingHistory}
-                  onClick={() => void loadOlder()}
-                >
-                  {t(loadingHistory ? 'live.loadingOlder' : 'live.showOlder')}
-                </Button>
-              )}
-            </>
-          )}
+                )}
+              </>
+            )}
+            {showTab('goals') && (
+              <NeoGoals
+                sessionId={neo.sessionId}
+                disabled={!connected || !!neo.busyWork}
+                onAnswer={(questionId, answer) => neo.answerQuestion(questionId, answer)}
+                onReply={replyToQuestion}
+                onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
+              />
+            )}
+            {showTab('inbox') && (
+              <>
+                {!!workQuery.trim() &&
+                  (search.pending ||
+                    search.failed ||
+                    (!search.results.length && !search.questions.length)) && (
+                    <p role="status" class="mt-4 text-sm text-fg-muted">
+                      {t(
+                        search.pending
+                          ? 'live.searching'
+                          : search.failed
+                            ? 'live.searchFailed'
+                            : 'live.noMatchingWork'
+                      )}
+                    </p>
+                  )}
+                {publicConversation && !workQuery.trim() && !hasWork && (
+                  <div role="status">
+                    <NeoWorkEmpty
+                      icon="work"
+                      title={t('live.noWork')}
+                      hint={t('live.noWorkHint')}
+                    />
+                  </div>
+                )}
+                {!fullQueue && !workQuery.trim() && (
+                  <NeoTopicChips entries={sceneEntries} selected={topic} onSelect={chooseTopic} />
+                )}
+                {fullQueue && (
+                  <NeoHumanQueue
+                    queue={fullQueue}
+                    standaloneQuestions={view?.standaloneQuestions}
+                    onState={setQueueState}
+                    entries={workEntries}
+                    disabled={!connected || !!neo.busyWork}
+                    onAnswer={(questionId, answer) => void neo.answerQuestion(questionId, answer)}
+                    onHold={(questionId, held) => void neo.holdQuestion(questionId, held)}
+                    onDiscard={(questionId) => void neo.discardQuestion(questionId)}
+                    onLoadDetails={loadNeoAskDetails}
+                    onOpen={openSession}
+                    focus={workFocus}
+                    reveal={reveal}
+                    renderAsk={(entry, refreshing) => askCard(entry, false, refreshing)}
+                    onStale={() =>
+                      neo.refresh().catch((cause: unknown) => {
+                        neo.setError(
+                          cause instanceof Error ? cause.message : t('queue.refreshFailed')
+                        );
+                        throw cause;
+                      })
+                    }
+                    onDesktopControl={(todoId, on) => void neo.setDesktopControl(todoId, on)}
+                    onReply={
+                      ready
+                        ? (question) =>
+                            replyInComposer({
+                              author: 'Neo',
+                              text: neoQuestionText(question),
+                              anchor: `neo-ref-question-${question.id}`,
+                              replyTo: { kind: 'question', id: question.id },
+                            })
+                        : undefined
+                    }
+                  />
+                )}
+                {!!search.questions.length && (
+                  <NeoStandaloneSearchHits
+                    key={JSON.stringify([sceneScope, workQuery])}
+                    hits={search.questions}
+                    onOpen={openStandaloneQuestion}
+                  />
+                )}
+                {!fullQueue && !workQuery.trim() && openCards.length > 0 && (
+                  <section aria-label={t('live.group.cards')} class="mt-6 space-y-3" data-neo-cards>
+                    <h2 class="text-xs font-medium text-fg-muted">
+                      {t('live.group.cards')} · {openCards.length}
+                    </h2>
+                    {openCards.map(({ entry, question }) => (
+                      <div key={question.id} class="rounded-2xl border border-line p-4">
+                        <p class="break-words text-xs text-fg-muted">{entry.ask.title}</p>
+                        <QuestionBox
+                          question={question}
+                          onOpen={openSession}
+                          disabled={!connected || !!neo.busyWork}
+                          onAnswer={(answer) => void neo.answerQuestion(question.id, answer)}
+                          onReply={replyToQuestion && (() => replyToQuestion(question))}
+                        />
+                      </div>
+                    ))}
+                  </section>
+                )}
+                {(workQuery.trim()
+                  ? [{ key: 'search', label: t('live.searchWork'), entries: search.results }]
+                  : sceneGroups.map((group) => ({
+                      ...group,
+                      entries: (topic
+                        ? group.entries.filter((entry) => entry.ask.topicKey === topic)
+                        : group.entries
+                      )
+                        .filter(
+                          (entry) =>
+                            !fullQueue?.items.length ||
+                            queueState === 'all' ||
+                            entry.ask.id === outsideQueue
+                        )
+                        .map((entry) => (queueState === 'all' ? entry : withoutQueued(entry))),
+                    }))
+                ).map((group) =>
+                  group.entries.length === 0 ? null : (
+                    <section
+                      key={group.key}
+                      aria-label={group.label}
+                      class="mt-6 space-y-3"
+                      data-scene-group={group.key}
+                    >
+                      <h2 class="text-xs font-medium text-fg-muted">
+                        {group.label} ·{' '}
+                        {group.key === 'attention' && !topic && !fullQueue
+                          ? attentionCount
+                          : group.entries.length}
+                      </h2>
+                      {group.entries.map((entry) =>
+                        askCard(entry, true, false, !fullQueue && group.key === 'attention')
+                      )}
+                    </section>
+                  )
+                )}
+                {!!workQuery.trim() && search.nextCursor && (
+                  <Button
+                    variant="ghost"
+                    disabled={!connected || search.pending}
+                    onClick={search.loadMore}
+                  >
+                    {t('live.moreSearchResults')}
+                  </Button>
+                )}
+                {historyCursor && (!fullQueue?.items.length || queueState === 'all') && (
+                  <Button
+                    variant="ghost"
+                    disabled={!connected || loadingHistory}
+                    onClick={() => void loadOlder()}
+                  >
+                    {t(loadingHistory ? 'live.loadingOlder' : 'live.showOlder')}
+                  </Button>
+                )}
+              </>
+            )}
+          </WorkContent>
         </div>
         {chat && (
           <NeoSessionPane
@@ -1377,6 +1543,16 @@ export function NeoLive() {
             title={sessionTitle(chat.sessionId)}
             label={chat.label}
             onClose={closeChat}
+          />
+        )}
+        {columns && !sheet && !workHidden && !focusPreview && !chat && (
+          <NeoPreviewResize
+            work
+            value={workWidth}
+            min={30}
+            max={54}
+            controls="neo-preview-work-panel"
+            onChange={setWorkWidth}
           />
         )}
       </main>

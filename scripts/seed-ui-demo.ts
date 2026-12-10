@@ -163,6 +163,7 @@ const resultError = (subtype: string, errors: string[], extra: Record<string, un
 
 async function createSession(ws: WebSocket, title: string, spaceId?: string): Promise<string> {
   const res = await rpcCall(ws, 'session.create', {
+    config: { provider: 'anthropic', model: 'sonnet', thinkingLevel: 'off' },
     workspacePath: WORKSPACE,
     title,
     createdBy: 'human',

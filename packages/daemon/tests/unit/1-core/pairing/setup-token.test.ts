@@ -9,6 +9,12 @@ import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createPairingLimiter } from '../../../../src/lib/pairing/pairing-limiter';
 import {
+  createLaterLinks,
+  LATER_LINK_TTL_MS,
+  type LaterLinks,
+} from '../../../../src/lib/pairing/later-device-link';
+import { pairingRequestReads } from '../../../../src/storage/repositories/pairing-request-repository';
+import {
   createSetupRoute,
   mintSetupToken,
   type SetupLink,
@@ -21,6 +27,7 @@ describe('first-run setup link', () => {
   let link: SetupLink | null;
   let route: ReturnType<typeof createSetupRoute>;
   let now: number;
+  let later: LaterLinks;
 
   beforeEach(() => {
     writer = new Database(':memory:');
@@ -30,11 +37,13 @@ describe('first-run setup link', () => {
     dir = mkdtempSync(join(tmpdir(), 'setup-token-'));
     link = null;
     now = 1_000_000;
+    later = createLaterLinks();
     route = createSetupRoute({
       db: gateway,
       limiter: createPairingLimiter(),
       now: () => now,
       link: () => link,
+      later,
     });
   });
 
@@ -58,6 +67,7 @@ describe('first-run setup link', () => {
     link = await mintSetupToken(gateway, join(dir, 'setup-token'));
     return link?.token ?? null;
   };
+  const setupStatus = () => route(new Request('http://127.0.0.1:9311/setup', { method: 'HEAD' }));
   const owners = () =>
     writer
       .prepare(
@@ -113,9 +123,15 @@ describe('first-run setup link', () => {
 
   test('an unused token dies when ordinary pairing closes its window, even after a reset', async () => {
     const first = await mint();
+    const ready = await setupStatus();
+    expect(ready.status).toBe(204);
+    expect(ready.headers.get('cache-control')).toBe('no-store');
+    expect(await ready.text()).toBe('');
     pairByCode();
+    expect((await setupStatus()).status).toBe(409);
     expect((await open(first)).status).not.toBe(200);
     reset();
+    expect((await setupStatus()).status).toBe(409);
     expect((await open(first)).status).not.toBe(200);
     expect(owners()).toHaveLength(0);
 
@@ -130,5 +146,72 @@ describe('first-run setup link', () => {
     pairByCode();
     expect(await mint()).toBeNull();
     expect(existsSync(join(dir, 'setup-token'))).toBe(false);
+  });
+
+  describe('later-device link', () => {
+    const mintLater = async () => {
+      const generation = await gateway.call(pairingRequestReads, 'laterLinkGeneration');
+      return generation ? later.mint(generation, now) : null;
+    };
+    const humans = () =>
+      writer
+        .prepare(
+          "SELECT owner FROM paired_devices WHERE kind = 'human' AND revoked_at IS NULL AND id NOT LIKE 'local-rpc:%'"
+        )
+        .all() as { owner: number }[];
+
+    test('grants one ordinary human device, once', async () => {
+      pairByCode();
+      const token = await mintLater();
+      expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const granted = await open(token);
+      expect(granted.status).toBe(200);
+      expect(await granted.json()).toMatchObject({ kind: 'human' });
+      expect(granted.headers.get('set-cookie')).toContain('hyperneo_device=');
+      expect(
+        humans()
+          .map((row) => row.owner)
+          .sort()
+      ).toEqual([0, 1]);
+      expect((await open(token)).status).toBe(401);
+      expect(humans()).toHaveLength(2);
+    });
+
+    test('two overlapping redemptions grant once', async () => {
+      pairByCode();
+      const token = await mintLater();
+      const statuses = (await Promise.all([open(token), open(token)])).map((r) => r.status);
+      expect(statuses.sort()).toEqual([200, 401]);
+      expect(humans()).toHaveLength(2);
+    });
+
+    test('dies after 60 seconds', async () => {
+      pairByCode();
+      const token = await mintLater();
+      now += LATER_LINK_TTL_MS;
+      expect((await open(token)).status).toBe(401);
+      expect(humans()).toHaveLength(1);
+    });
+
+    test('dies on reset-human, also after the owner sets up again', async () => {
+      pairByCode();
+      const beforeReset = await mintLater();
+      const another = await mintLater();
+      reset();
+      expect(await mintLater()).toBeNull();
+      expect((await open(beforeReset)).status).toBe(401);
+      expect((await open(await mint())).status).toBe(200);
+      expect((await open(another)).status).toBe(401);
+      expect(humans()).toHaveLength(1);
+    });
+
+    test('is refused when terminal approval is off at mint or at redemption', async () => {
+      pairByCode();
+      const token = await mintLater();
+      new DevicePairingRepository(writer).setTerminalApproval(false, 'test', now);
+      expect(await mintLater()).toBeNull();
+      expect((await open(token)).status).toBe(401);
+      expect(humans()).toHaveLength(1);
+    });
   });
 });

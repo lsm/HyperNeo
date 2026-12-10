@@ -8,7 +8,7 @@ import { readFile, mkdir, stat, open, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import type { GlobalSettings } from '@hyperneo/shared';
+import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
 import type { McpServerConfig } from '@hyperneo/shared/types/sdk-config';
 
 import type { Database } from '../storage/database.ts';
@@ -36,8 +36,11 @@ export class SettingsManager {
     this.db.saveGlobalSettings(settings);
   }
 
-  updateGlobalSettingsAsync(updates: Partial<GlobalSettings>): Promise<GlobalSettingsCommit> {
-    return this.db.gateway.call(globalSettingsWrites, 'apply', updates);
+  updateGlobalSettingsAsync(
+    updates: Partial<GlobalSettings>,
+    voiceBaseline?: VoiceSettings | null
+  ): Promise<GlobalSettingsCommit> {
+    return this.db.gateway.call(globalSettingsWrites, 'apply', updates, voiceBaseline);
   }
 
   async rollbackGlobalSettingsAsync(rollback: GlobalSettingsRollback): Promise<void> {

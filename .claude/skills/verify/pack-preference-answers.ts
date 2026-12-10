@@ -40,7 +40,7 @@ for (const phase of ['initial', 'restart']) {
       const db = app.db.getDatabase();
       db.exec(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
         VALUES ('synthetic-root','Synthetic Neo','/tmp','2026-10-20T00:00:00Z','2026-10-20T00:00:00Z','active','{}','{}')`);
-      new NeoAskTodoRepository(db).openAsk({ id: 'synthetic-ask', projectId: null, sessionId: 'synthetic-root', originMessageId: null, title: 'Synthetic settings', request: 'Verify immutable proposal', createdAt: 1 });
+      new NeoAskTodoRepository(db).openMatter({ id: 'synthetic-ask', projectId: null, sessionId: 'synthetic-root', originMessageId: null, title: 'Synthetic settings', request: 'Verify immutable proposal', createdAt: 1 });
       const declined = await mcp('pack.preferences.ask', { askId: 'synthetic-ask', requestId: 'declined-request', values });
       assert.equal(declined.ok, true);
       assert.equal((await rpc('neo.question.answer', { questionId: declined.questionId, answer: 'Keep current settings' })).ok, true);

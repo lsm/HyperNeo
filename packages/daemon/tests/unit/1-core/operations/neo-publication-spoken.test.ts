@@ -45,6 +45,8 @@ describe('publication speech follows the committed version', () => {
     runMigration283(mailbox.db);
     runMigration288(mailbox.db);
     runMigration387(mailbox.db);
+    mailbox.db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
+    mailbox.db.exec('ALTER TABLE neo_questions ADD COLUMN session_id TEXT');
     mailbox.db.exec(
       'CREATE TABLE operation_refusals(operation TEXT,reason TEXT,session_id TEXT,at INTEGER,accepted INTEGER)'
     );
@@ -136,7 +138,9 @@ describe('publication speech follows the committed version', () => {
       inputKind: 'human',
       sendStatus: 'enqueued',
     });
-    expect(input.content).toContain('For a quick answer, publish with spoken');
+    expect(input.content).toContain(
+      'Publish a linked reply to this message in this turn with spoken.'
+    );
     expect(await send()).toMatchObject({ accepted: true, listening: 'yes', spokenDelivered: true });
     expect(events.map((e) => e.type)).toEqual(['persisted', 'say', 'publication']);
     expect(events[1]).toMatchObject({ client: 'phone', text: draft.spoken });
@@ -232,7 +236,7 @@ describe('publication speech follows the committed version', () => {
   test('a card reply with text alone stores a summary instead of verbatim', async () => {
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,ask_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
       )
       .run();
     const cardReply = {
@@ -266,7 +270,7 @@ describe('publication speech follows the committed version', () => {
   test('new card versions speak once; retries of older versions never speak the latest content', async () => {
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,ask_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
       )
       .run();
     const cardReply = {
@@ -308,7 +312,7 @@ describe('publication speech follows the committed version', () => {
       const reference = publicHandoffReference(snapshot.reference);
       mailbox.db
         .prepare(
-          "INSERT INTO neo_questions(id,ask_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+          "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
         )
         .run();
       const cardReply = {

@@ -1,7 +1,7 @@
+import { createNeoStepSweep } from '../../helpers/neo-service.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
-import { createNeoAttentionSweep } from '../../../../src/lib/neo/attention/sweep.ts';
 import {
   createNeoAttention,
   neoAttentionDelivery,
@@ -24,7 +24,7 @@ const ROOT = 'neo:root';
 const URL = 'https://github.com/acme/app/pull/7';
 const ref = { adapter: 'hyperneo', id: 'worker-1' };
 const LINE =
-  'Todo "Ship it" (todo-1) has an idle worker and an open pull request: https://github.com/acme/app/pull/7 (waiting for review). Continue its worker if the pull request needs work; otherwise it waits on review, CI or the merge.';
+  'Todo "Ship it" (todo-1) has an idle worker and an open pull request: https://github.com/acme/app/pull/7 (failing CI). Continue its worker if the pull request needs work; otherwise it waits on review, CI or the merge.';
 
 describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
   let db: Database;
@@ -32,9 +32,15 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
   let sessions: NeoTodoSessionRepository;
   let sweep: (now: number) => Promise<void>;
 
-  const told = (queue: 'mailbox' | 'neo_notes') =>
+  const told = (kind: 'neo.turn_list' | 'coding.idle_with_open_pr') =>
     (
-      db.prepare('SELECT payload FROM job_queue WHERE queue = ?').all(queue) as {
+      db
+        .prepare(
+          `SELECT payload FROM job_queue
+           WHERE (?1 = 'neo.turn_list' AND queue = 'mailbox') OR
+             (queue = 'neo_notes' AND json_extract(payload, '$.neoAttention.kind') = ?1)`
+        )
+        .all(kind) as {
         payload: string;
       }[]
     ).map((row) => String(JSON.parse(row.payload).message.message.content));
@@ -59,7 +65,7 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
     store = new NeoAskTodoRepository(db);
     sessions = new NeoTodoSessionRepository(db);
     const prs = new CodingTodoPrRepository(db);
-    store.openAsk({
+    store.openMatter({
       id: 'ask-1',
       title: 'Cache layer',
       request: 'Build the cache layer',
@@ -95,7 +101,7 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
         attention: { kinds: CODING_ATTENTION_KINDS, scan: scanCodingIdleOpenPrs(prs) },
       } as never as NeoPack,
     ];
-    sweep = createNeoAttentionSweep({
+    sweep = createNeoStepSweep(db, store, ROOT, {
       sessions,
       packs: () => packs,
       limits: () => ({ running: 6, perGroup: 3 }),
@@ -106,11 +112,7 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
       tell: createNeoAttention({
         kinds: () => [...NEO_ATTENTION_KINDS, ...CODING_ATTENTION_KINDS],
         read: () => ({ covered: false, latestReportAt: null }),
-        ...neoAttentionDelivery(
-          db,
-          () => ROOT,
-          () => false
-        ),
+        ...neoAttentionDelivery(db, () => ROOT),
         dropped: () => {},
       }),
       failed: (_event, error) => {
@@ -120,60 +122,62 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
   });
   afterEach(() => db.close());
 
-  test('an idle worker with an open pull request is one digest line, and one more after 4 hours', async () => {
+  test('an idle worker with failing CI is one digest line, and one more after 4 hours', async () => {
+    ledger('failing', T0);
     for (const hours of [0, 0.5, 1, 3.9]) await sweep(T0 + hours * HOUR);
-    expect(told('neo_notes')).toEqual([LINE]);
+    expect(told('coding.idle_with_open_pr')).toEqual([LINE]);
     for (const hours of [4, 5, 24]) await sweep(T0 + hours * HOUR);
-    expect(told('neo_notes')).toEqual([LINE, LINE]);
-    expect(told('mailbox')).toEqual([]);
+    expect(told('coding.idle_with_open_pr')).toEqual([LINE, LINE]);
+    expect(told('neo.turn_list')).toEqual([]);
   });
 
   test('a pull request waiting on a human goes back to Neo instead of the pack', async () => {
     ledger('waiting_human', T0);
     await sweep(T0 + HOUR);
-    expect(told('neo_notes')).toEqual([]);
-    expect(told('mailbox')).toEqual([
-      expect.stringContaining('Todo "Ship it" (todo-1) needs your next step'),
-    ]);
+    expect(told('coding.idle_with_open_pr')).toEqual([]);
+    expect(told('neo.turn_list')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
   });
 
   test('a pull request whose nudges are spent goes back to Neo', async () => {
     ledger('failing', T0);
     db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 3').run();
     await sweep(T0 + HOUR);
-    expect(told('mailbox')).toEqual([
-      expect.stringContaining('Todo "Ship it" (todo-1) needs your next step'),
-    ]);
+    expect(told('neo.turn_list')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
   });
 
   test('a pull request the ledger does not track goes back to Neo', async () => {
     db.prepare('DELETE FROM pack_coding_pr_ledger').run();
     await sweep(T0 + HOUR);
-    expect(told('mailbox')).toEqual([
-      expect.stringContaining('Todo "Ship it" (todo-1) needs your next step'),
-    ]);
+    expect(told('neo.turn_list')).toEqual([expect.stringContaining('- Todo "Ship it" (todo-1):')]);
   });
 
   test('a running worker is no message', async () => {
     live('todo-1', 'running');
     await sweep(T0);
-    expect([told('neo_notes'), told('mailbox')]).toEqual([[], []]);
+    expect([told('coding.idle_with_open_pr'), told('neo.turn_list')]).toEqual([[], []]);
   });
 
-  test('a pull request that changes state restarts the ladder with its new state', async () => {
-    await sweep(T0);
-    ledger('failing', T0 + HOUR);
-    await sweep(T0 + HOUR);
-    await sweep(T0 + 2 * HOUR);
-    expect(told('neo_notes')).toEqual([LINE, LINE.replace('(waiting for review)', '(failing CI)')]);
-  });
+  test.each(['waiting_review', 'waiting_ci', 'approved_pending'])(
+    'an idle worker with a pull request in %s stays quiet past its old reminder budget',
+    async (state) => {
+      ledger(state, T0);
+      await sweep(T0);
+      db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 3').run();
+      await sweep(T0 + 4 * HOUR);
+      expect([told('coding.idle_with_open_pr'), told('neo.turn_list')]).toEqual([[], []]);
+      ledger('failing', T0 + 5 * HOUR);
+      db.prepare('UPDATE pack_coding_pr_ledger SET nudges = 0').run();
+      await sweep(T0 + 5 * HOUR);
+      expect(told('coding.idle_with_open_pr')).toEqual([LINE]);
+    }
+  );
 
   test('a merged pull request is no message', async () => {
     ledger('merged', T0, T0);
     new CodingTodoPrRepository(db).record('todo-1', [{ url: URL, state: 'MERGED' } as never], T0);
     await sweep(T0);
     await sweep(T0 + 4 * HOUR);
-    expect(told('neo_notes')).toEqual([]);
+    expect(told('coding.idle_with_open_pr')).toEqual([]);
   });
 
   test('a pull request on another host never borrows the ledger state of the same number', async () => {
@@ -185,8 +189,6 @@ describe('coding.idle_with_open_pr through the Neo attention sweep', () => {
       T0
     );
     await sweep(T0);
-    expect(told('neo_notes')).toEqual([
-      `Todo "Ship it" (todo-1) has an idle worker and open pull requests: ${URL} (failing CI), ${other} (open). Continue its worker if one needs work; otherwise it waits on review, CI or the merge.`,
-    ]);
+    expect(told('coding.idle_with_open_pr')).toEqual([LINE]);
   });
 });

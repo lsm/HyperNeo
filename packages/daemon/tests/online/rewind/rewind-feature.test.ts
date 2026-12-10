@@ -71,6 +71,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Point Creation Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -115,6 +117,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Point Sorting Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -154,6 +158,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Preview Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -192,6 +198,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Preview Invalid Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -223,6 +231,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Execute Files Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -264,6 +274,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Execute Conversation Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -319,6 +331,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Execute Both Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -364,6 +378,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Error Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -393,6 +409,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Rewind Recovery Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: true,
@@ -430,6 +448,8 @@ describe('Rewind Feature', () => {
         workspacePath,
         title: 'Checkpointing Enabled Test',
         config: {
+          provider: 'anthropic',
+          thinkingLevel: 'off',
           model: MODEL,
           permissionMode: 'acceptEdits',
           enableFileCheckpointing: true,
@@ -467,6 +487,8 @@ describe('Rewind Feature', () => {
           workspacePath,
           title: 'Checkpointing Disabled Test',
           config: {
+            provider: 'anthropic',
+            thinkingLevel: 'off',
             model: MODEL,
             permissionMode: 'acceptEdits',
             enableFileCheckpointing: false,

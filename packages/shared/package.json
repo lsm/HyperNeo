@@ -1,6 +1,6 @@
 {
   "name": "@hyperneo/shared",
-  "version": "0.62.4",
+  "version": "0.67.1",
   "type": "module",
   "license": "Apache-2.0",
   "main": "src/mod.ts",
@@ -10,10 +10,12 @@
     "./types": "./src/types.ts",
     "./types/*": "./src/types/*.ts",
     "./models": "./src/models.ts",
+    "./thinking": "./src/thinking.ts",
     "./web-entry": "./src/web-entry.ts",
     "./provider": "./src/provider/index.ts",
     "./provider/*": "./src/provider/*.ts",
     "./logger": "./src/logger.ts",
+    "./browser-join-proof": "./src/browser-join-proof.ts",
     "./pair-confirm-code": "./src/pair-confirm-code.ts",
     "./command": "./src/command.ts",
     "./message-hub/unix-socket-transport": "./src/message-hub/unix-socket-transport.ts",
@@ -35,6 +37,7 @@
     "get-east-asian-width": "1.7.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
+    "superpipe": "0.21.0",
     "unified": "11.0.5"
   }
 }

@@ -12,7 +12,7 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 Through the agent-visible operation door, open one request with coding todos
 for two repositories. The reply must contain one open ask with both todos on
 that ask. No repository child is created and the parent stays open. Read the
-same ask through neo.ask.read before and after reopening the database, preserving
+same ask through neo.matter.read before and after reopening the database, preserving
 both todos and their original ask IDs. The helper also reads historical child
 cards independently, so retaining old children does not create new splits.
 

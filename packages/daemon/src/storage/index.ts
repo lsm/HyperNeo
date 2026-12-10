@@ -4,6 +4,7 @@ import { readHyperneoTurnEnds } from './hyperneo-turn-ends-read.ts';
 import { readHyperneoTurnFacts } from './hyperneo-turn-facts-read.ts';
 import { bindGateway, bindSpaceTaskLane, DbGateway } from './db-gateway/db-gateway.ts';
 import type { RunDbOp, TableChange } from './db-gateway/db-op.ts';
+import { oxapSessionModelReads } from './repositories/oxap-session-models-read.ts';
 import { countPendingTurns, readPendingTurns } from './turn-vectors.ts';
 import { readMessageFacts, type NeoMessageStatusRef } from '../lib/neo/message-status.ts';
 import { readMessageFeed, type MessageFeedArgs } from './sdk-message-feed-read.ts';
@@ -23,6 +24,7 @@ import type { SQLiteQueryObservabilityOptions } from './sqlite-query-observabili
 import { ShortIdAllocator } from '../lib/short-id-allocator.ts';
 export { ShortIdAllocator } from '../lib/short-id-allocator.ts';
 import {
+  ExclusiveWorkspaceCreationRejected,
   sessionConfigReplacer,
   type SessionCreationOptions,
   SessionRepository,
@@ -68,6 +70,7 @@ import {
 import { EvolutionRepository } from './repositories/evolution-repository.ts';
 import { GoalAutomationCursorRepository } from './repositories/goal-automation-cursor-repository.ts';
 import { ProviderRepository } from './repositories/provider-repository.ts';
+import { openGoalRoundSession } from './repositories/goal-round-worker.ts';
 import type { ReactiveDatabase } from './reactive-database.ts';
 
 export type { SendStatus } from './repositories/sdk-message-repository.ts';
@@ -219,13 +222,14 @@ export class Database {
   }
 
   async createSession(session: Session, options?: SessionCreationOptions): Promise<void> {
-    const selection = await this.gateway.call(
+    const result = await this.gateway.call(
       sessionWrites,
       'createSessionWithToolDefaults',
       structuredClone(postable(session)),
       options ? structuredClone(options) : undefined
     );
-    session.config.toolSelection = selection;
+    if ('rejected' in result) throw new ExclusiveWorkspaceCreationRejected(result.rejected);
+    session.config.toolSelection = result.selection;
     this.reactiveDb?.forgetSessionTask(session.id);
   }
 
@@ -235,6 +239,10 @@ export class Database {
 
   getSession(id: string): Session | null {
     return this.sessionRepo.getSession(id);
+  }
+
+  isOpenGoalRoundSession(sessionId: string): boolean {
+    return openGoalRoundSession(this.core.getDb(), sessionId);
   }
 
   getSessionIncarnation(id: string): number | null {
@@ -255,6 +263,10 @@ export class Database {
 
   listSessionsBySpaceAgent(spaceId: string, agentId: string): Session[] {
     return this.sessionRepo.listSessionsBySpaceAgent(spaceId, agentId);
+  }
+
+  listOxapSessionModels(harness: string): Promise<string[]> {
+    return this.gateway.call(oxapSessionModelReads, 'models', harness);
   }
 
   listProcessingSessionIds(): string[] {
@@ -480,7 +492,9 @@ export class Database {
         )
       );
     }
-    return this.getSDKReader().readNeoCardSearch({ cardQuery: { query, cursor, limit } });
+    return this.getSDKReader().readNeoCardSearch({
+      cardQuery: { query, cursor, limit },
+    });
   }
 
   async searchWorkChatsAsync(
@@ -537,17 +551,36 @@ export class Database {
     return this.getSDKReader().readAntigravityDesktop(args);
   }
 
+  readAntigravityStepsAsync(args: Parameters<SDKStatusReader['readAntigravitySteps']>[0]) {
+    return this.getSDKReader().readAntigravitySteps(args);
+  }
+
+  readCursorStoreAsync(args: Parameters<SDKStatusReader['readCursorStore']>[0]) {
+    return this.getSDKReader().readCursorStore(args);
+  }
+
   readClaudeRecordsAsync(sessionsDir: string) {
     return this.getSDKReader().readClaudeRecords(sessionsDir);
+  }
+
+  readCodexApprovalReviewsAsync(statePath: string) {
+    return this.getSDKReader().readCodexApprovalReviews(statePath);
   }
 
   readCodexSnapshotAsync(
     statePath: string,
     includeClosed: boolean,
     idPrefix?: string,
-    fullTitles?: boolean
+    fullTitles?: boolean,
+    reconcileIndexed?: boolean
   ) {
-    return this.getSDKReader().readCodexSnapshot(statePath, includeClosed, idPrefix, fullTitles);
+    return this.getSDKReader().readCodexSnapshot(
+      statePath,
+      includeClosed,
+      idPrefix,
+      fullTitles,
+      reconcileIndexed
+    );
   }
 
   get gateway(): DbGateway {

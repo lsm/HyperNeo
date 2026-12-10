@@ -1,3 +1,4 @@
+import { fitThinking, supportedThinking, THINKING_LABELS } from '@hyperneo/shared/thinking';
 import { NeoFrontSettings } from './NeoFrontSettings.tsx';
 import { MODEL_LIST_REQUEST_TIMEOUT_MS } from '@hyperneo/shared/provider';
 import {
@@ -13,16 +14,16 @@ import {
   AUTO_COMPACT_PERCENT_MIN,
   AUTO_COMPACT_PERCENT_MAX,
   resolveAutoCompactPercent,
+  neoCompactPercentFor,
   findSameModel,
-  normalizeThinkingLevel,
+  readThinkingLevel,
   PROVIDER_THINKING_MODES,
-  THINKING_LEVEL_EFFORT,
-  THINKING_LEVEL_LABELS,
+  THINKING_EFFORTS,
   THINKING_OPTIONS,
   type FallbackModelEntry,
   type ModelInfo,
   type NeoModelPreference,
-  type ThinkingLevel,
+  type Thinking,
 } from '@hyperneo/shared';
 import type { ComponentChildren } from 'preact';
 import { invokeOperation } from '../../lib/operations.ts';
@@ -62,6 +63,7 @@ interface ModelPickerModalProps {
   providerAuthStatuses: Map<string, ProviderAuthStatus>;
   excludeModels: FallbackModelEntry[];
   selectionDisabled?: boolean;
+  emptyMessage?: string;
   onSelect: (model: ModelInfo) => void;
   onClose: () => void;
 }
@@ -72,6 +74,7 @@ function ModelPickerModal({
   providerAuthStatuses,
   excludeModels,
   selectionDisabled = false,
+  emptyMessage = 'All available models are already selected',
   onSelect,
   onClose,
 }: ModelPickerModalProps) {
@@ -152,9 +155,7 @@ function ModelPickerModal({
 
           {remaining.length === 0 && (
             <div class="px-4 py-4 text-sm text-fg-faint text-center">
-              {searchQuery.trim() && hasUnselectedModels
-                ? 'No matching models'
-                : 'All available models are already selected'}
+              {searchQuery.trim() && hasUnselectedModels ? 'No matching models' : emptyMessage}
             </div>
           )}
         </div>
@@ -451,10 +452,10 @@ interface ModelRowProps {
   disabled: boolean;
   onPick: () => void;
   thinking?: {
-    saved: ThinkingLevel | undefined;
+    saved: Thinking | undefined;
     label: string;
     capability: ThinkingCapability | null;
-    onChange: (level: ThinkingLevel | undefined) => void;
+    onChange: (level: Thinking | undefined) => void;
   };
   percent: {
     label: string;
@@ -742,7 +743,7 @@ function percentTexts(preference?: NeoModelPreference | null): Record<string, st
   return Object.fromEntries(
     [preference, ...(preference.fallbacks ?? [])].map((entry) => [
       entryKey(entry),
-      String(entry.autoCompactPercent ?? AUTO_COMPACT_PERCENT_DEFAULT),
+      String(neoCompactPercentFor(preference, entry) ?? AUTO_COMPACT_PERCENT_DEFAULT),
     ])
   );
 }
@@ -774,11 +775,14 @@ function NeoModelSettings({
   }, [preference]);
   const percentText = (entry: { provider: string; model: string }) =>
     percents[entryKey(entry)] ?? String(AUTO_COMPACT_PERCENT_DEFAULT);
-  function compactSize(entry: { provider: string; model: string }): string {
+  function compactSize(entry: Pick<NeoModelEntry, 'provider' | 'model'>): string {
     const info = findSameModel(availableModels, entry);
     const typed = Number(percentText(entry));
     const percent = resolveAutoCompactPercent(
-      typed === AUTO_COMPACT_PERCENT_DEFAULT ? info?.autoCompactPercent : typed
+      typed === AUTO_COMPACT_PERCENT_DEFAULT &&
+        (draft ? neoCompactPercentFor(draft, entry) : undefined) === undefined
+        ? info?.autoCompactPercent
+        : typed
     );
     return info?.contextWindow
       ? `${percent}% ≈ ${tokens(Math.floor((info.contextWindow * percent) / 100))} of ${tokens(info.contextWindow)} tokens`
@@ -838,6 +842,11 @@ function NeoModelSettings({
     if (!first) return;
     void save({
       ...first,
+      ...(draft?.autoCompactPercent !== undefined &&
+      first.autoCompactPercent === undefined &&
+      entryKey(first) !== entryKey(draft)
+        ? { autoCompactPercent: draft.autoCompactPercent }
+        : {}),
       ...(draft?.fallbacks === undefined && !rest.length ? {} : { fallbacks: rest }),
     });
   }
@@ -853,13 +862,14 @@ function NeoModelSettings({
       setError('Enter a whole number from 10 to 100.');
       return;
     }
-    if (value === (entry.autoCompactPercent ?? AUTO_COMPACT_PERCENT_DEFAULT)) {
+    const inherited =
+      (index > 0 ? draft?.autoCompactPercent : undefined) ?? AUTO_COMPACT_PERCENT_DEFAULT;
+    if (value === (entry.autoCompactPercent ?? inherited)) {
       setError('');
       return;
     }
     const { autoCompactPercent: _previous, ...other } = entry;
-    const updated =
-      value === AUTO_COMPACT_PERCENT_DEFAULT ? other : { ...other, autoCompactPercent: value };
+    const updated = value === inherited ? other : { ...other, autoCompactPercent: value };
     setList(list.map((item, i) => (i === index ? updated : item)));
   }
   return (
@@ -1042,8 +1052,7 @@ function NeoModelSettings({
           onSelect={(model) => {
             if (busy || savingRef.current || connectionState.value !== 'connected') return;
             if (picker === 'primary' && draft) {
-              const { autoCompactPercent: _previous, ...preference } = draft;
-              void save({ ...preference, model: model.id, provider: model.provider });
+              void save({ ...draft, model: model.id, provider: model.provider });
             } else {
               setList([
                 ...list,
@@ -1067,15 +1076,21 @@ function thinkingChoices(model: ThinkingCapability | null | undefined) {
   const efforts = model?.effortLevels;
   return {
     options: THINKING_OPTIONS.filter(({ value }) => {
-      const effort = THINKING_LEVEL_EFFORT[value];
+      const effort = fitThinking(value, THINKING_EFFORTS, 'down');
       if (!effort) return true;
-      return mode !== 'off' && (!efforts?.length || efforts.includes(effort));
+      return (
+        mode !== 'off' &&
+        (!efforts?.length ||
+          supportedThinking({ provider: model?.provider, publishedEfforts: efforts }).includes(
+            effort
+          ))
+      );
     }),
     unknown: Boolean(model && !mode),
   };
 }
 
-function withThinking(entry: FallbackModelEntry, level: ThinkingLevel | undefined) {
+function withThinking(entry: FallbackModelEntry, level: Thinking | undefined) {
   const { thinkingLevel: _previous, ...rest } = entry;
   return level ? { ...rest, thinkingLevel: level } : rest;
 }
@@ -1088,31 +1103,32 @@ function FallbackThinkingSelect({
   inherits = true,
   onChange,
 }: {
-  saved: ThinkingLevel | undefined;
+  saved: Thinking | undefined;
   label: string;
   capability: ThinkingCapability | null;
   disabled: boolean;
   inherits?: boolean;
-  onChange: (level: ThinkingLevel | undefined) => void;
+  onChange: (level: Thinking | undefined) => void;
 }) {
   const { options, unknown } = thinkingChoices(capability);
-  const unsupported = saved !== undefined && !options.some((option) => option.value === saved);
+  const level = saved == null ? undefined : readThinkingLevel(saved);
+  const unsupported = level !== undefined && !options.some((option) => option.value === level);
   return (
     <>
       <select
         aria-label={label}
         class="rounded border border-line bg-surface px-2 py-1 text-xs text-fg"
-        value={saved ?? ''}
+        value={level ?? ''}
         disabled={disabled}
         onChange={(event) =>
-          onChange((event.currentTarget.value || undefined) as ThinkingLevel | undefined)
+          onChange((event.currentTarget.value || undefined) as Thinking | undefined)
         }
       >
         {inherits && <option value="">Use default</option>}
         {options.map((option) => (
           <option value={option.value}>{option.label}</option>
         ))}
-        {unsupported && <option value={saved}>{THINKING_LEVEL_LABELS[saved]}</option>}
+        {unsupported && <option value={level}>{THINKING_LABELS[level]}</option>}
       </select>
       {unsupported && (
         <span class="text-xs text-warning">Saved level is not supported by this model.</span>
@@ -1125,13 +1141,13 @@ function FallbackThinkingSelect({
 }
 
 function DefaultThinkingSelect({ model }: { model: ModelInfo | null }) {
-  const saved = normalizeThinkingLevel(globalSettings.value?.thinkingLevel);
-  const [level, setLevel] = useState<ThinkingLevel>(saved);
+  const saved = readThinkingLevel(globalSettings.value?.thinkingLevel);
+  const [level, setLevel] = useState<Thinking>(saved);
   const [saving, setSaving] = useState(false);
   useEffect(() => setLevel(saved), [saved]);
   const { options, unknown } = thinkingChoices(model);
   const unsupported = !options.some((option) => option.value === level);
-  const change = async (next: ThinkingLevel) => {
+  const change = async (next: Thinking) => {
     setLevel(next);
     setSaving(true);
     try {
@@ -1154,12 +1170,12 @@ function DefaultThinkingSelect({ model }: { model: ModelInfo | null }) {
         class="rounded border border-line bg-surface px-2 py-1 text-xs text-fg"
         value={level}
         disabled={saving}
-        onChange={(event) => change(event.currentTarget.value as ThinkingLevel)}
+        onChange={(event) => change(event.currentTarget.value as Thinking)}
       >
         {options.map((option) => (
           <option value={option.value}>{option.label}</option>
         ))}
-        {unsupported && <option value={level}>{THINKING_LEVEL_LABELS[level]}</option>}
+        {unsupported && <option value={level}>{THINKING_LABELS[level]}</option>}
       </select>
       {unsupported && (
         <span class="text-xs text-warning">Saved level is not supported by this model.</span>
@@ -1179,6 +1195,11 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
   const [modelFallbackMap, setModelFallbackMap] = useState<Record<string, FallbackModelEntry[]>>(
     settings?.modelFallbackMap ?? {}
   );
+  const [desktopModels, setDesktopModels] = useState<FallbackModelEntry[]>(
+    settings?.desktopControlModels ?? []
+  );
+  const [desktopUpdating, setDesktopUpdating] = useState(false);
+  const [showDesktopModal, setShowDesktopModal] = useState(false);
   const [availableModels, setAvailableModels] = useState<SettingsModel[]>([]);
   const [providerAuthStatuses, setProviderAuthStatuses] = useState<Map<string, ProviderAuthStatus>>(
     new Map()
@@ -1205,6 +1226,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
     if (settings) {
       setFallbackModels(settings.fallbackModels ?? []);
       setModelFallbackMap(settings.modelFallbackMap ?? {});
+      setDesktopModels(settings.desktopControlModels ?? []);
     }
   }, [settings]);
 
@@ -1324,10 +1346,33 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
     await saveFallbackModels(newModels);
   };
 
-  const handleThinking = async (index: number, level: ThinkingLevel | undefined) => {
+  const handleThinking = async (index: number, level: Thinking | undefined) => {
     await saveFallbackModels(
       fallbackModels.map((entry, i) => (i === index ? withThinking(entry, level) : entry))
     );
+  };
+
+  const saveDesktopModels = async (models: FallbackModelEntry[]) => {
+    if (desktopUpdating) return;
+    setDesktopUpdating(true);
+    try {
+      await updateGlobalSettings({ desktopControlModels: models });
+      setDesktopModels(models);
+      setShowDesktopModal(false);
+      toast.success('Desktop control models updated');
+    } catch {
+      toast.error('Failed to update desktop control models');
+    } finally {
+      setDesktopUpdating(false);
+    }
+  };
+
+  const moveDesktopModel = (index: number, direction: 'up' | 'down') => {
+    const other = direction === 'up' ? index - 1 : index + 1;
+    if (other < 0 || other >= desktopModels.length) return;
+    const next = [...desktopModels];
+    [next[index], next[other]] = [next[other], next[index]];
+    void saveDesktopModels(next);
   };
 
   const handleDefaultModel = async (model: ModelInfo) => {
@@ -1547,6 +1592,68 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
             </button>
           </div>
 
+          <div
+            role="group"
+            aria-labelledby="desktop-control-models-title"
+            class="space-y-3 rounded-xl border border-line bg-surface p-4"
+          >
+            <div>
+              <h4 id="desktop-control-models-title" class="text-[13px] font-semibold text-fg">
+                Desktop Control Models
+              </h4>
+              <p class="text-xs text-fg-faint mt-0.5">
+                Used in order for desktop workers that don&apos;t request a model. Changes apply to
+                new desktop workers.
+              </p>
+            </div>
+
+            {loading ? (
+              <div class="flex items-center gap-2 text-xs text-fg-faint">
+                <Spinner size="xs" />
+                <span>Loading models...</span>
+              </div>
+            ) : desktopModels.length === 0 ? (
+              <div class="text-xs text-fg-faint italic">
+                <p>No desktop control models configured.</p>
+                <p>Current default-model and fallback behavior is preserved.</p>
+              </div>
+            ) : (
+              <FallbackChainEditor
+                models={desktopModels}
+                availableModels={availableModels}
+                isUpdating={desktopUpdating}
+                onMove={moveDesktopModel}
+                onRemove={(index) =>
+                  void saveDesktopModels(desktopModels.filter((_, i) => i !== index))
+                }
+                controls={(entry, index) => (
+                  <FallbackThinkingSelect
+                    saved={entry.thinkingLevel}
+                    label={`Desktop model ${index + 1} thinking`}
+                    capability={findSameModel(availableModels, entry) ?? entry}
+                    disabled={desktopUpdating}
+                    onChange={(level) =>
+                      saveDesktopModels(
+                        desktopModels.map((item, i) =>
+                          i === index ? withThinking(item, level) : item
+                        )
+                      )
+                    }
+                  />
+                )}
+              />
+            )}
+
+            <button
+              class="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg-soft disabled:opacity-50"
+              onClick={() => setShowDesktopModal(true)}
+              disabled={loading || desktopUpdating}
+            >
+              <PlusIcon />
+              Add Desktop Control Model
+            </button>
+          </div>
+
           <div class="space-y-3 rounded-xl border border-line bg-surface p-4">
             <div>
               <h4 class="text-[13px] font-semibold text-fg">Model-Specific Overrides</h4>
@@ -1661,6 +1768,23 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
           excludeModels={fallbackModels}
           onSelect={handleAdd}
           onClose={() => setShowAddModal(false)}
+        />
+      )}
+
+      {showDesktopModal && (
+        <ModelPickerModal
+          title="Add Desktop Control Model"
+          groupedModels={groupModelsByProvider(
+            filteredModels.filter((model) => model.desktopControlEligible)
+          )}
+          providerAuthStatuses={providerAuthStatuses}
+          excludeModels={desktopModels}
+          selectionDisabled={desktopUpdating}
+          emptyMessage="No compatible models available"
+          onSelect={(model) =>
+            saveDesktopModels([...desktopModels, { model: model.id, provider: model.provider }])
+          }
+          onClose={() => setShowDesktopModal(false)}
         />
       )}
 

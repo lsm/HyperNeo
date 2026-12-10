@@ -418,16 +418,15 @@ const readGithubPr = (superpipe({})('neo-work-pr-read') as PipelineAPI)
     (read: { raw: unknown }) => {
       const pr = summarizeNeoWorkPr(read.raw);
       const meta = GhPrSchema.safeParse(read.raw);
-      return pr && meta.success
-        ? {
-            value: {
-              pr,
-              base: meta.data.baseRefName,
-              mergeState: meta.data.mergeStateStatus,
-              approvals: countNeoWorkPrApprovals(meta.data.reviews),
-            },
-          }
-        : { reason: null };
+      if (!pr || !meta.success) return { reason: null };
+      return {
+        value: {
+          pr,
+          base: meta.data.baseRefName,
+          mergeState: meta.data.mergeStateStatus,
+          approvals: countNeoWorkPrApprovals(meta.data.reviews),
+        },
+      };
     },
     'read',
     'result:pr'

@@ -22,15 +22,17 @@ latency against 250 ms separately from health and max loop lag; the held write
 misses that target. RSS/WAL are end samples; peaks and phase timings are
 unverified.
 
-Todos auto-start on add since #10529: an instruction todo carries an after
-dependency on an open prerequisite, so the auto-start claim records not_ready
-and never dispatches a worker, keeping the proof deterministic. Check-only adds
-emit exactly one neo.changed. Concurrent public additions all commit and open
-no start card.
+The synthetic start supplies a complete worker identity and waits on an open
+prerequisite. That lets admission reach the writer without dispatching a worker.
+Adds without a worker target emit one neo.changed. Concurrent public additions
+all commit and open no start card.
 An injected writer failure must reject with unchanged public state and no main
 fallback. The cached-statement canary must fail before measurement; require zero
-target main SQL throughout the built-in public todo-add calls. Ask-open must
-call the same writer; a settled split parent refuses new todos while its open
+main SQL against matters, todos, questions and todo sessions throughout the
+built-in public todo-add calls. The memory-review observer may still read the
+Neo session binding after neo.changed. Ask-open must
+call the same writer; adding to a settled ask returns ok false with the next
+step, and a settled split parent refuses new todos while its open
 children keep them visible. Its other family/creation/routing reads remain on
 main and are outside this slice's SQL claim. Custom callback policies remain an
 explicit unported route selected by pack identity, never a fallback after

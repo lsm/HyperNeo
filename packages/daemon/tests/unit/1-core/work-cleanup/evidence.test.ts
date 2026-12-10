@@ -68,7 +68,7 @@ describe('createWorkCleanupRuntime', () => {
     runMigrations(db, () => {});
     const todos = new NeoAskTodoRepository(db);
     const sessions = new NeoTodoSessionRepository(db);
-    todos.openAsk({
+    todos.openMatter({
       id: 'ask',
       sessionId: 'neo',
       projectId: null,
@@ -312,15 +312,16 @@ describe('createWorkCleanupRuntime', () => {
       deps: {
         config: getConfig({ dbPath: join(root, 'database', 'daemon.db') }),
         db: { getDatabase: () => db, gateway },
-        sessionManager: { getOperationRegistry: () => registry },
+        sessionManager: { getOperationRegistry: () => registry, getSessionFromDB: () => null },
         jobProcessor: { register: () => {} },
         jobQueue: {},
       },
+      neoPacks: () => [],
       workCleanupAttention: async (entry: { facts: { text: string } }) => {
         attempts.push(entry.facts.text);
         if (!deliver) return { dropped: 'no Neo session' };
         delivered.push(entry.facts.text);
-        return { told: 'digest', step: 0, uuid: 'fixture', text: entry.facts.text };
+        return { told: 4 as const, step: 0, uuid: 'fixture', text: entry.facts.text };
       },
     } as unknown as FamilyOperationContext;
     busy = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {

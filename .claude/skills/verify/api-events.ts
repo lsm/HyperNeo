@@ -7,6 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { CLIENT_EVENT_SCHEMAS } from '../../../packages/daemon/src/lib/operations/client-event-schemas.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -38,7 +39,7 @@ let closeDaemon = async () => {};
 let closeClient = async () => {};
 try {
 const audio = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => failAudio
-  ? new Response('synthetic failure', { status: 503 })
+  ? new Response('synthetic permanent failure', { status: 400 })
   : new Response(Buffer.alloc(3840), { headers: { 'content-type': 'audio/pcm' } }) });
 stopAudio = () => { audio.stop(true); };
 const asr = Bun.serve({ hostname: '127.0.0.1', port: 0,
@@ -53,18 +54,41 @@ stopAsr = () => { asr.stop(true); };
 process.env.HYPERNEO_SPEECH_URL = audio.url.origin;
 const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true }, verbose: false });
 closeDaemon = () => app.cleanup();
-const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false });
+const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false, createSocket: createLocalSocket });
 closeClient = () => transport.close();
 hub.registerTransport(transport);
   assert.notEqual(app.server.port, 8399);
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
   const sessionId = 'neo:10000000-0000-4000-8000-000000000001';
-  await app.db.createSession({ id: sessionId, title: 'Public payload fixture', workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
+  await app.db.createSession({ id: sessionId, title: 'Public payload fixture', workspacePath: join(run, 'workspace'), createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { model: 'claude-haiku-4-5', provider: 'anthropic', queryMode: 'manual', thinkingLevel: 'medium' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(app.db.getDatabase()).reserveBinding({ sessionId, kind: 'neo', projectId: null });
   await transport.initialize();
+  const held = {
+    status: 'rate_limit_cooldown' as const, reason: 'limit' as const,
+    since: 123, retryAt: 456, retryCount: 1, maxRetries: 3,
+  };
+  app.db.getDatabase().prepare('UPDATE sessions SET processing_state = ? WHERE id = ?')
+    .run(JSON.stringify(held), sessionId);
+  await app.internalEventBus.publish('session.updated', { sessionId, processingState: held });
+  await wait(() => (frames['neo.working'] ?? []).some((frame) =>
+    CLIENT_EVENT_SCHEMAS['neo.working'].parse(frame).working.some((entry) =>
+      entry.sessionId === sessionId && entry.status === held.status && entry.modelHold?.resetAt === held.retryAt)),
+  'Neo working state with a model hold arrives');
   await hub.request('channel.join', { channel: 'session:conv:public-event-fixture' });
   await app.stateManager.broadcastSessionStateChange('conv:public-event-fixture');
+  await hub.request('channel.join', { channel: `session:${sessionId}` });
+  const levels = () => (frames['state.session'] ?? []).flatMap((frame) => {
+    const parsed = CLIENT_EVENT_SCHEMAS['state.session'].parse(frame);
+    return parsed.sessionInfo?.config.thinkingLevel ?? [];
+  });
+  await app.stateManager.broadcastSessionStateChange(sessionId);
+  await wait(() => levels().includes('medium'), 'canonical session thinking arrives');
+  await assert.rejects(hub.request('session.thinking.set', { sessionId, level: 'think16k' }), /unsupported_thinking/);
+  await hub.request('session.thinking.set', { sessionId, level: 'high' });
+  await app.stateManager.broadcastSessionStateChange(sessionId);
+  await wait(() => levels().includes('high'), 'updated canonical session thinking arrives');
+  evidence.thinkingLevels = [...new Set(levels())];
   await hub.request('settings.global.update', { updates: { language: 'zh-Hans', voice: { enabled: true, endpoint: `${audio.url.origin}/v1/audio/transcriptions`, streamEndpoint: `ws://127.0.0.1:${asr.port}/v1/listen`, model: 'fixture', mode: 'streaming', streamProtocol: 'deepgram', allowPrivateNetwork: true } } });
   const mcp = createOperationMcpHandler(() => app.sessionManager.getOperationRegistry(), () => ({ sessionId, role: 'neo' }));
   const publication = await mcp({ name: 'neo.publication.publish', input: { requestId: 'public-event', text: 'Public publication payload fixture.' } });
@@ -96,8 +120,9 @@ hub.registerTransport(transport);
   await wait(() => speechTypes().includes('failed'), 'audio failure arrives');
   const surface = JSON.parse(readFileSync(new URL('../../../api-surface.json', import.meta.url), 'utf8'));
   const phone = JSON.parse(readFileSync(new URL('../../../api-phone-methods.json', import.meta.url), 'utf8'));
-  assert.deepEqual(Object.keys(CLIENT_EVENT_SCHEMAS).sort(), phone.events);
-  for (const [method, schema] of Object.entries(CLIENT_EVENT_SCHEMAS)) {
+  for (const method of phone.events as (keyof typeof CLIENT_EVENT_SCHEMAS)[]) {
+    const schema = CLIENT_EVENT_SCHEMAS[method];
+    assert(schema, `No payload schema for ${method}`);
     await wait(() => !!frames[method]?.length, `${method} arrives`);
     assert(surface.events.includes(method));
     assert(surface.eventSchemas[method]);
@@ -109,7 +134,7 @@ hub.registerTransport(transport);
   evidence.realWebSocket = true;
   evidence.validatedFrames = Object.fromEntries(Object.entries(frames).map(([name, values]) => [name, values.length]));
   evidence.speechVariants = [...new Set(speechTypes())].sort();
-  evidence.producers = ['real message subscription and repository mutation', 'settings RPC and session projection', 'MCP publication notification', 'speech RPC/MCP with local audio success/failure', 'voice RPC with local ASR'];
+  evidence.producers = ['real message subscription and repository mutation', 'settings RPC and session projection', 'MCP publication notification', 'Neo working state from a session update', 'speech RPC/MCP with local audio success/failure', 'voice RPC with local ASR'];
   evidence.limitations = ['Synthetic data and local audio/ASR; no physical phone or production GPU.', 'Query-specific row contents and additional state metadata remain open.'];
 } finally {
   let cleaned = false;

@@ -1,3 +1,5 @@
+import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { NeoService } from './service.ts';
@@ -5,8 +7,11 @@ import type { NeoService } from './service.ts';
 export const NEO_PACK_SWEEP = 'neo.pack.sweep';
 export const NEO_PACK_SWEEP_MS = 5 * 60_000;
 
-export function schedulePackSweep(queue: JobQueueRepository, delay = NEO_PACK_SWEEP_MS): void {
-  queue.enqueueUniquePending({
+export async function schedulePackSweep(
+  queue: JobQueueRepository,
+  delay = NEO_PACK_SWEEP_MS
+): Promise<void> {
+  await gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
     queue: NEO_PACK_SWEEP,
     payload: { scope: 'neo' },
     matchPayload: { scope: 'neo' },
@@ -17,13 +22,16 @@ export function schedulePackSweep(queue: JobQueueRepository, delay = NEO_PACK_SW
 
 export const sweepNeoPacks = (superpipe({})('neo-pack-sweep') as PipelineAPI)
   .input(['queue', 'service'])
-  .pipe((queue: JobQueueRepository) => schedulePackSweep(queue), 'queue')
   .pipe(
-    async (service: NeoService) => {
-      await service.sweepPacks();
+    async (queue: JobQueueRepository, service: NeoService) => {
+      try {
+        await service.sweepPacks();
+      } finally {
+        await schedulePackSweep(queue);
+      }
       return { swept: true };
     },
-    'service',
+    ['queue', 'service'],
     'result'
   )
   .endAsync('result') as (

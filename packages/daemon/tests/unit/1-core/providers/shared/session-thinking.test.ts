@@ -7,7 +7,7 @@ describe('sessionThinkingForLevel', () => {
   });
 
   it('turns a level into its token budget', () => {
-    expect(sessionThinkingForLevel('think16k')).toEqual({ type: 'enabled', budget_tokens: 16000 });
+    expect(sessionThinkingForLevel('medium')).toEqual({ type: 'enabled', budget_tokens: 16000 });
   });
 
   it('leaves the request alone when no level is known', () => {

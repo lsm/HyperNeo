@@ -30,10 +30,10 @@ if (phase === 'seed') {
       db.prepare(`INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,'2026-10-23T00:00:00Z','2026-10-23T00:00:00Z','active',?,'{}')`)
         .run(id, title, join(run, 'workspace'), JSON.stringify({ provider, queryMode: 'manual' }));
     new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
-    new NeoAskTodoRepository(db).openAsk({ id: 'source-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Review a worker decision', request: 'Synthetic question source verification', createdAt: Date.now() });
+    new NeoAskTodoRepository(db).openMatter({ id: 'source-ask', sessionId: root, projectId: null, originMessageId: null, title: 'Review a worker decision', request: 'Synthetic question source verification', createdAt: Date.now() });
     const legacy = new NeoAskTodoRepository(db);
     for (const [id, title] of [['ordinary-ask', 'Ask a general question']])
-      legacy.openAsk({ id, sessionId: root, projectId: null, originMessageId: null, title, request: 'Synthetic question source verification', createdAt: Date.now() });
+      legacy.openMatter({ id, sessionId: root, projectId: null, originMessageId: null, title, request: 'Synthetic question source verification', createdAt: Date.now() });
     new NeoAskTodoRepository(db).askQuestion('linkless-source', 'source-ask', { text: 'Terminal worker recommendation', kind: 'reply', options: null, multiple: false, noLabel: null, yesLabel: null, sourceSession: { adapter: 'claude-code', id: 'linkless-worker', name: 'Terminal worker', label: 'Claude Code · Terminal worker', provider: 'Claude', link: null } }, Date.now());
     new SettingsRepository(db).updateGlobalSettings({ language: 'en' });
   } finally { db.close(); }

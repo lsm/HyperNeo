@@ -23,7 +23,7 @@ try {
   new SettingsRepository(db).updateGlobalSettings({ language: 'en' });
   const store = new NeoAskTodoRepository(db);
   for (const [id, title] of [['collapse-card', 'Synthetic long todo card'], ['other-card', 'Other synthetic card']]) {
-    store.openAsk({ id, title, sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic disclosure verification only.', createdAt: Date.now() });
+    store.openMatter({ id, title, sessionId: root, projectId: null, originMessageId: null, request: 'Synthetic disclosure verification only.', createdAt: Date.now() });
     for (let i = 1; i <= (id === 'collapse-card' ? 3 : 1); i++) {
       const todo = store.addTodo(`${id}-${i}`, id, { title: `Synthetic step ${i}`, doneWhen: 'Observed result', check: null, instruction: null, named: null }, Date.now());
       store.updateTodo(todo, { state: 'blocked', blockedReason: `Waiting on synthetic input ${i}. ${'A long status line that used to fill this card. '.repeat(12)}`, nextAction: `Review the synthetic result ${i}.`, report: `Report ${i}: ${'Detailed synthetic work. '.repeat(15)}`, evidence: `Evidence ${i}: ${'Observed synthetic check. '.repeat(12)}` }, Date.now());

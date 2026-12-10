@@ -13,15 +13,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCopilotAdapter } from '../../../../src/lib/drivers/copilot-adapter';
-import type { WorkCallContext, WorkStarted } from '../../../../src/lib/drivers/types';
+import type {
+  WorkAdapter,
+  WorkCallContext,
+  WorkSessionFact,
+  WorkStarted,
+} from '../../../../src/lib/drivers/types';
 
 const context = { from: 'chat', caller: { source: 'rpc' } } as WorkCallContext;
 const runs: { run: string; close: () => Promise<void> }[] = [];
-function setup(flag = '') {
+function setup(flag = '', desktop?: WorkAdapter) {
   const run = mkdtempSync(join(tmpdir(), 'copilot-archive-'));
   mkdirSync(join(run, 'home'));
   const source = fileURLToPath(new URL('../../../fixtures/copilot-sdk.ts', import.meta.url));
   const cliPath = join(run, 'copilot');
+  const rows: WorkSessionFact[] = [];
+  const saving = { fail: false };
   writeFileSync(
     cliPath,
     `#!/usr/bin/env bun\nprocess.argv.push('--production-version', '--durable-inputs', ${JSON.stringify(flag)}); await import(${JSON.stringify(source)});\n`,
@@ -35,6 +42,12 @@ function setup(flag = '') {
     env: { HOME: join(run, 'home'), PATH: process.env.PATH ?? '' },
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
+    desktop,
+    saveSessions: async (saved: WorkSessionFact[]) => {
+      if (saving.fail) throw new Error('write lane full');
+      rows.push(...saved);
+    },
+    readSession: (id: string) => rows.filter((row) => row.id === id).at(-1) ?? null,
   };
   const discovery = { id: 'copilot-cli', capabilities: ['find'] as const, find: () => [] };
   let adapter = createCopilotAdapter(discovery, deps);
@@ -46,9 +59,16 @@ function setup(flag = '') {
       .map((line) => JSON.parse(line));
   return {
     run,
+    rows,
+    saving,
     calls,
     get adapter() {
       return adapter;
+    },
+    crash() {
+      const old = adapter;
+      adapter = createCopilotAdapter(discovery, deps);
+      return old;
     },
     async restart() {
       await adapter.close();
@@ -118,6 +138,84 @@ describe('Copilot owned archive', () => {
       value: { status: 'stopped', lastReply: 'REPLY_1' },
     });
     expect(existsSync(join(f.run, 'owned', work.ref.id, 'session-state', work.ref.id))).toBe(true);
+  });
+
+  test('unarchives owned work in place and reports open work as already open', async () => {
+    const f = setup();
+    expect(f.adapter.capabilities).toContain('unarchive');
+    const work = await f.start('settled');
+    await settled(f, work);
+    await f.archive(work);
+    const record = join(f.run, 'owned', `${work.ref.id}.json`);
+    utimesSync(record, 1_000, 1_000);
+    expect(await f.adapter.unarchive!(work.ref)).toEqual({ ok: true, value: { unarchived: true } });
+    expect(statSync(record).mtimeMs).toBe(1_000_000);
+    expect(await f.adapter.unarchive!(work.ref)).toEqual({
+      ok: true,
+      value: { unarchived: false },
+    });
+    expect((await f.find(false)).flatMap((group) => group.work)).toMatchObject([
+      { ref: work.ref, status: 'done' },
+    ]);
+    expect(await f.adapter.status!(work.ref)).toMatchObject({
+      ok: true,
+      value: { status: 'done', lastReply: 'REPLY_1' },
+    });
+  });
+
+  test('passes protection to the Copilot Desktop archive delegate', async () => {
+    const directory = '/desktop/worker';
+    const desktop: WorkAdapter = {
+      id: 'copilot-desktop',
+      capabilities: ['find', 'status', 'archive'],
+      find: () => [],
+      status: async (ref) => ({
+        ok: true,
+        value: {
+          ref,
+          title: 'Desktop worker',
+          place: { name: 'Desktop worker', folder: directory, machine: 'test' },
+          status: 'stopped',
+          lastActivityAt: 0,
+        },
+      }),
+      archive: async (_ref, admit, protection) => {
+        const refused = admit();
+        if (refused) return refused;
+        const reason = await protection?.(directory);
+        return {
+          ok: true,
+          value: { archived: true, worktree: { directory, removed: !reason, reason } },
+        };
+      },
+    };
+    const f = setup('', desktop);
+    expect(
+      await f.adapter.archive!(
+        { adapter: 'copilot-cli', id: 'desktop-owned' },
+        () => null,
+        async (folder) => (folder === directory ? 'Open card references the checkout.' : undefined)
+      )
+    ).toEqual({
+      ok: true,
+      value: {
+        archived: true,
+        worktree: { directory, removed: false, reason: 'Open card references the checkout.' },
+      },
+    });
+  });
+
+  test('refuses to unarchive a Copilot Desktop session in HyperNeo', async () => {
+    const desktop: WorkAdapter = {
+      id: 'copilot-desktop',
+      capabilities: ['find', 'status', 'archive'],
+      find: () => [],
+      status: async () => ({ ok: true, value: { status: 'stopped' } }) as never,
+    };
+    const f = setup('', desktop);
+    expect(
+      await f.adapter.unarchive!({ adapter: 'copilot-cli', id: 'desktop-owned' })
+    ).toMatchObject({ ok: false, reason: 'unsupported' });
   });
 
   test('refuses live running work before asking for admission', async () => {
@@ -203,5 +301,127 @@ describe('Copilot owned archive', () => {
       ok: true,
       value: { status: 'stopped' },
     });
+  });
+
+  test('writes the owned work row on each state change, ending archived and stopped', async () => {
+    const f = setup();
+    const work = await f.start('settled');
+    await settled(f, work);
+    await f.archive(work);
+    const mine = f.rows.filter((row) => row.id === work.ref.id);
+    expect(mine.map(({ status, archived }) => [status, archived ?? false])).toEqual([
+      ['running', false],
+      ['done', false],
+      ['stopped', true],
+    ]);
+    expect(mine.every((row) => row.name === 'Archive' && row.lastActivityAt > 0)).toBe(true);
+  });
+
+  test('resends a work row whose save failed on the next save of the same state', async () => {
+    const f = setup();
+    f.saving.fail = true;
+    const work = await f.start('hold');
+    expect(f.rows).toEqual([]);
+    f.saving.fail = false;
+    await f.adapter.status!(work.ref);
+    expect(f.rows.filter((row) => row.id === work.ref.id).map((row) => row.status)).toEqual([
+      'running',
+    ]);
+  });
+
+  test('marks live owned work stopped when the adapter closes', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    await f.adapter.close();
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)).toMatchObject({
+      status: 'stopped',
+    });
+  });
+
+  test('marks owned work left live by a crash stopped when the adapter starts again', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    const crashed = f.crash();
+    await new Promise((done) => setTimeout(done, 0));
+    const stopped = f.rows.filter((row) => row.id === work.ref.id).at(-1);
+    expect(stopped).toMatchObject({ status: 'stopped' });
+    await new Promise((done) => setTimeout(done, 5));
+    const again = f.crash();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)).toEqual(stopped);
+    await crashed.close();
+    await again.close();
+  });
+
+  test('writes no row for a start the Copilot runtime refused before sending', async () => {
+    const f = setup();
+    const refused = await f.adapter.start!(
+      {
+        place: { machine: 'test', folder: f.run, name: 'fixture' },
+        title: 'Refused',
+        model: 'unknown',
+        message: 'settled',
+      },
+      context
+    );
+    expect(refused).toMatchObject({ ok: false, reason: 'unsupported_model' });
+    expect(f.rows).toEqual([]);
+  });
+
+  test('keeps the renamed title on work rows written after a live rename', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    expect(await f.adapter.rename!(work.ref, 'Renamed', context)).toMatchObject({ ok: true });
+    const renamedAt = f.rows.length;
+    expect(await f.adapter.stop!(work.ref, context)).toMatchObject({ ok: true });
+    const after = f.rows.slice(renamedAt).filter((row) => row.id === work.ref.id);
+    expect(after.map((row) => row.status)).toContain('stopped');
+    expect(after.every((row) => row.name === 'Renamed')).toBe(true);
+  });
+
+  test('rewrites a finished work row whose terminal save failed when the adapter starts again', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    f.saving.fail = true;
+    expect(await f.adapter.stop!(work.ref, context)).toMatchObject({ ok: true });
+    f.saving.fail = false;
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('running');
+    const crashed = f.crash();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('stopped');
+    await crashed.close();
+  });
+
+  test('advances the work row activity when input is queued during a running turn', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    const before = f.rows.filter((row) => row.id === work.ref.id).at(-1)!;
+    await new Promise((done) => setTimeout(done, 5));
+    expect(await f.adapter.queue!(work.ref, 'queued', context)).toMatchObject({ ok: true });
+    const after = f.rows.filter((row) => row.id === work.ref.id).at(-1)!;
+    expect(after.status).toBe('running');
+    expect(after.lastActivityAt).toBeGreaterThan(before.lastActivityAt);
+  });
+
+  test('the work session sync finds a dead owned worker and writes its row stopped', async () => {
+    const f = setup();
+    const work = await f.start('hold');
+    await f.adapter.queue!(work.ref, 'crash', context);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('running');
+    await f.adapter.sessions!();
+    expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('stopped');
+  });
+
+  test('a restart writes nothing for owned rows that already match their records', async () => {
+    const f = setup();
+    const work = await f.start('settled');
+    await settled(f, work);
+    await f.archive(work);
+    const written = f.rows.length;
+    const crashed = f.crash();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(f.rows.length).toBe(written);
+    await crashed.close();
   });
 });

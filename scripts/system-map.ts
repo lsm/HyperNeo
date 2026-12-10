@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, normalize, resolve } from 'node:path';
+import { dirname, join, normalize, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import {
@@ -7,6 +7,7 @@ import {
   directTryReturn,
   unwrapPipelineExpression,
 } from './pipeline-route-resolver.ts';
+import { describeSourceStages, isTestSource, pipelineSourceLabel } from './pipeline-source-map.ts';
 
 export { createLocalPipelineResolver } from './pipeline-route-resolver.ts';
 
@@ -305,17 +306,33 @@ export function formatImpact(impacts: readonly Impact[]): string {
   return lines.join('\n');
 }
 
-function git(root: string, ...args: string[]): string[] {
+function gitOutput(root: string, ...args: string[]): Buffer {
   const result = Bun.spawnSync(['git', '-C', root, '-c', 'core.quotePath=false', ...args]);
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString().trim());
-  return result.stdout.toString().split('\0').filter(Boolean);
+  if (result.exitCode !== 0) {
+    throw new Error(`git ${args.join(' ')}: ${result.stderr.toString().trim()}`);
+  }
+  return result.stdout;
 }
 
-export function readRepositorySources(root: string, includeUntracked = false): Map<string, string> {
+function git(root: string, ...args: string[]): string[] {
+  return gitOutput(root, ...args)
+    .toString()
+    .split('\0')
+    .filter(Boolean);
+}
+
+export function readRepositorySources(
+  root: string,
+  includeUntracked = false,
+  includeTests = false
+): Map<string, string> {
   const options = includeUntracked ? ['--cached', '--others', '--exclude-standard'] : [];
   return new Map(
     git(root, 'ls-files', '-z', ...options, '--', 'packages')
-      .filter((path) => isSource(path) && existsSync(join(root, path)))
+      .filter(
+        (path) =>
+          (isSource(path) || (includeTests && isTestSource(path))) && existsSync(join(root, path))
+      )
       .map((path) => [path, readFileSync(join(root, path), 'utf8')])
   );
 }
@@ -426,16 +443,55 @@ function drillDownMap(routes: DrillRoute[], changed: string[]): string {
   return [...index, ...sections].join('\n');
 }
 
-function loadRepository(root: string): SystemMap {
-  const sources = readRepositorySources(root);
+function readRevision(root: string, revision: string): Map<string, string> {
+  const entries = git(
+    root,
+    'ls-tree',
+    '-r',
+    '-z',
+    '--format=%(objectname)%x09%(objectsize)%x09%(path)',
+    revision,
+    '--',
+    'packages'
+  ).flatMap((entry) => {
+    const header = /^(\w+)\t(\d+)\t/.exec(entry);
+    if (!header) return [];
+    const path = entry.slice(header[0].length);
+    return isSource(path) || /^packages\/[^/]+\/package\.json$/.test(path)
+      ? [{ object: header[1], size: Number(header[2]), path }]
+      : [];
+  });
+  const files = new Map<string, string>();
+  for (let index = 0; index < entries.length; index += 128) {
+    const batch = entries.slice(index, index + 128);
+    const output = gitOutput(root, 'show', '--no-textconv', ...batch.map(({ object }) => object));
+    let offset = 0;
+    for (const { path, size } of batch) {
+      files.set(path, output.toString('utf8', offset, offset + size));
+      offset += size;
+    }
+    if (offset !== output.length)
+      throw new Error(`git show returned an unexpected size for ${revision}`);
+  }
+  return files;
+}
+
+export function loadRepository(root: string, revision?: string): SystemMap {
+  const files = revision ? readRevision(root, revision) : undefined;
+  const sources = files
+    ? new Map([...files].filter(([path]) => isSource(path)))
+    : readRepositorySources(root);
+  const manifests = files
+    ? [...files.keys()].filter((path) => !isSource(path))
+    : readdirSync(join(root, 'packages'))
+        .map((name) => `packages/${name}/package.json`)
+        .filter((path) => existsSync(join(root, path)));
   const packages = new Map<string, PackageEntry>();
-  for (const name of readdirSync(join(root, 'packages'))) {
-    const file = join(root, 'packages', name, 'package.json');
-    if (!existsSync(file)) continue;
-    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+  for (const path of manifests) {
+    const manifest = JSON.parse(files?.get(path) ?? readFileSync(join(root, path), 'utf8'));
     const exports = Object.entries(typeof manifest.exports === 'object' ? manifest.exports : {});
     packages.set(manifest.name, {
-      dir: `packages/${name}`,
+      dir: dirname(path),
       exports: Object.fromEntries(exports.filter(([, target]) => typeof target === 'string')),
       main: manifest.main ?? 'src/index.ts',
     });
@@ -460,12 +516,20 @@ async function describeRunner(path: string, name: string): Promise<PipelineDescr
   return pipeline;
 }
 
-function formatRoute(pipeline: PipelineDescription): string {
+function formatRoute(
+  pipeline: PipelineDescription,
+  sourceStages: ReturnType<typeof describeSourceStages>
+): string {
+  const stages = sourceStages.length === pipeline.steps.length ? sourceStages : [];
   const lines = [`${pipeline.name}  inputs: ${JSON.stringify(pipeline.inputs)}`];
-  for (const step of pipeline.steps) {
+  for (const [index, step] of pipeline.steps.entries()) {
+    const stage = stages[index];
     lines.push(
-      `  ${step.name}  inputs: ${JSON.stringify(step.input ?? null)}  outputs: ${JSON.stringify(step.output ?? null)}`
+      `  ${step.name} [${stage?.kind ?? 'effect'}]  inputs: ${JSON.stringify(step.input ?? null)}  outputs: ${JSON.stringify(step.output ?? null)}`
     );
+    for (const fn of stage?.functions ?? []) {
+      lines.push(`    ${fn.name}  ${fn.file}  tests: ${fn.tests.join(', ') || 'none found'}`);
+    }
   }
   lines.push(`  output: ${JSON.stringify(pipeline.output ?? null)}`);
   return lines.join('\n');
@@ -521,6 +585,7 @@ async function listRoutes(root: string): Promise<void> {
 const USAGE = `Usage:
   bun run system-map routes <module> <export>  describe an exported runner
   bun run system-map routes list               list discoverable runners
+  bun run system-map effects                   list effects and pipeline coverage
   bun run system-map where <name>            who defines, calls, reads or writes an operation,
                                              RPC method, event or table
   bun run system-map impact <file>...        what the planned files are linked to outside the plan
@@ -530,6 +595,16 @@ const USAGE = `Usage:
 async function main(args: readonly string[]): Promise<number> {
   const root = process.cwd();
   const [command, ...rest] = args;
+  if (command === 'effects' && !rest.length) {
+    const { reportPipelineEffects } = await import('./pipeline-effect-report.ts');
+    for (const [key, entries] of Object.entries(
+      reportPipelineEffects(readRepositorySources(root, true))
+    )) {
+      console.log(`${key}: ${entries.length}`);
+      for (const entry of entries) console.log(`  ${entry}`);
+    }
+    return 0;
+  }
   if (command === 'map' && (!rest.length || (rest[0] === '--diff' && rest.length <= 2))) {
     const changed = rest[0] === '--diff' ? changedSources(root, rest[1]) : [];
     const sources = readRepositorySources(root, true);
@@ -546,7 +621,12 @@ async function main(args: readonly string[]): Promise<number> {
   }
   if (command === 'routes' && rest.length === 2) {
     try {
-      console.log(formatRoute(await describeRunner(rest[0], rest[1])));
+      const [path, name] = rest;
+      const pipeline = await describeRunner(path, name);
+      const sources = readRepositorySources(root, true, true);
+      const file = relative(root, resolve(path));
+      sources.set(file, readFileSync(resolve(path), 'utf8'));
+      console.log(formatRoute(pipeline, describeSourceStages(sources, file, name)));
       return 0;
     } catch (error) {
       console.error(`not describable: ${error instanceof Error ? error.message : String(error)}`);
@@ -613,12 +693,46 @@ export function countPipelineRoutes(
   strictCalls = false,
   sourceContext: ReadonlyMap<string, string> = sources
 ): PipelineCounts {
-  const counts: PipelineCounts = { missing: 0, misnamed: 0, dynamic: 0, unreadable: 0 };
+  const rows = reportPipelineRoutes(sources, strictCalls, sourceContext);
+  return {
+    missing: rows.missing.length,
+    misnamed: rows.misnamed.length,
+    dynamic: rows.dynamic.length,
+    unreadable: rows.unreadable.length,
+  };
+}
+
+export function reportPipelineRoutes(
+  sources: Map<string, string>,
+  strictCalls = false,
+  sourceContext: ReadonlyMap<string, string> = sources
+) {
+  const rows: Record<keyof PipelineCounts, string[]> = {
+    missing: [],
+    misnamed: [],
+    dynamic: [],
+    unreadable: [],
+  };
   for (const [file, source] of sources) {
     if (!isSource(file)) continue;
     const tokens = pipelineTokens(source);
+    let parsedCalls: ts.SourceFile | undefined;
+    const parse = () =>
+      (parsedCalls ??= ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true));
+    const record = (kind: keyof PipelineCounts, index: number, name?: string) => {
+      const parsed = parse();
+      const offset = tokens[index].offset;
+      const locate = (node: ts.Node): ts.Node =>
+        ts.forEachChild(node, (child) =>
+          child.pos <= offset && offset < child.end ? locate(child) : undefined
+        ) ?? node;
+      const label = pipelineSourceLabel(locate(parsed));
+      const { line, character } = parsed.getLineAndCharacterOfPosition(offset);
+      const route = name ? ` (${name})` : '';
+      rows[kind].push(`${file} ${label}:${line + 1}:${character + 1}${route}`);
+    };
     let resolveLocal: ReturnType<typeof createLocalPipelineResolver> | undefined;
-    const countResolved = (name: string) => {
+    const recordResolved = (index: number, name: string) => {
       const resolved = (resolveLocal ??= createLocalPipelineResolver(
         source,
         file,
@@ -626,17 +740,11 @@ export function countPipelineRoutes(
         sourceContext
       ))(name);
       if (resolved.kind !== 'named' || (!strictCalls && resolved.name !== name))
-        counts.unreadable++;
-      else if (resolved.name !== name && !resolved.terminal) counts.misnamed++;
+        record('unreadable', index, name);
+      else if (resolved.name !== name && !resolved.terminal) record('misnamed', index, name);
     };
-    let parsedCalls: ts.SourceFile | undefined;
     const hasTypedDirectCall = (start: number): boolean => {
-      const parsed = (parsedCalls ??= ts.createSourceFile(
-        file,
-        source,
-        ts.ScriptTarget.Latest,
-        true
-      ));
+      const parsed = parse();
       const offset = tokens[start].offset;
       let execute: ts.ArrowFunction | undefined;
       const find = (node: ts.Node) => {
@@ -667,12 +775,7 @@ export function countPipelineRoutes(
       );
     };
     const hasUnconditionalCall = (start: number, name: string, inlineOffset?: number): boolean => {
-      const parsed = (parsedCalls ??= ts.createSourceFile(
-        file,
-        source,
-        ts.ScriptTarget.Latest,
-        true
-      ));
+      const parsed = parse();
       const offset = tokens[start].offset;
       let execute: ts.Node | undefined;
       const find = (node: ts.Node) => {
@@ -884,8 +987,8 @@ export function countPipelineRoutes(
       }
       pipelines.push({ index: i, name, variable });
       if (!name) {
-        if (end === close + 3 && isParameter(i, tokens[close + 2]?.text)) counts.unreadable++;
-        else counts.dynamic++;
+        if (end === close + 3 && isParameter(i, tokens[close + 2]?.text)) record('unreadable', i);
+        else record('dynamic', i);
       }
     }
     for (let i = 0; i < tokens.length; i++) {
@@ -902,8 +1005,8 @@ export function countPipelineRoutes(
         const arg = tokens.slice(i + 2, comma).map((token) => token.text);
         if (arg.length === 1 && stringToken(arg[0])) continue;
         if ((arg.length === 1 && isParameter(i, arg[0])) || (arg.length === 3 && arg[1] === '.'))
-          counts.unreadable++;
-        else counts.dynamic++;
+          record('unreadable', i);
+        else record('dynamic', i);
       }
       if (
         tokens[i].text !== 'defineOperation' ||
@@ -913,7 +1016,7 @@ export function countPipelineRoutes(
         continue;
       const end = closeToken(tokens, i + 2);
       if (end < 0) {
-        counts.unreadable++;
+        record('unreadable', i);
         continue;
       }
       let name: string | undefined;
@@ -960,14 +1063,14 @@ export function countPipelineRoutes(
         !ambiguousProperties
       ) {
         const resolved = createLocalPipelineResolver(source, file, true, sourceContext)(name);
-        if (resolved.kind !== 'named') counts.unreadable++;
-        else if (resolved.name !== name) counts.misnamed++;
+        if (resolved.kind !== 'named') record('unreadable', i, name);
+        else if (resolved.name !== name) record('misnamed', i, name);
         i = end;
         continue;
       }
       if ((strictCalls && ambiguousProperties) || !name || executeStart < 0 || executeEnd < 0) {
-        if (strictCalls && name && !ambiguousProperties) countResolved(name);
-        else counts.unreadable++;
+        if (strictCalls && name && !ambiguousProperties) recordResolved(i, name);
+        else record('unreadable', i, name);
         i = end;
         continue;
       }
@@ -1016,11 +1119,11 @@ export function countPipelineRoutes(
                 body[index + 3] === '('))
         );
         if (arrow && !call) {
-          counts.missing++;
-        } else countResolved(name);
-      } else if (!reached.some((pipeline) => pipeline.name === name)) counts.misnamed++;
+          record('missing', i, name);
+        } else recordResolved(i, name);
+      } else if (!reached.some((pipeline) => pipeline.name === name)) record('misnamed', i, name);
       i = end;
     }
   }
-  return counts;
+  return rows;
 }

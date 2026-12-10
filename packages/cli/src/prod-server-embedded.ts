@@ -144,7 +144,10 @@ export async function startProdServer(config: Config) {
       }
 
       if (url.pathname === '/pair' && req.method === 'POST') return daemonContext.handlePair(req);
-      if (url.pathname === '/setup' && req.method === 'POST') return daemonContext.handleSetup(req);
+      if (url.pathname === '/setup' && (req.method === 'POST' || req.method === 'HEAD'))
+        return daemonContext.handleSetup(req);
+      const joined = await daemonContext.handleJoin(req, client?.remoteAddress ?? null);
+      if (joined) return joined;
       if (daemonContext.handlePair2 && url.pathname.startsWith('/pair2/'))
         return daemonContext.handlePair2(req, client?.remoteAddress ?? null);
 
@@ -173,6 +176,11 @@ export async function startProdServer(config: Config) {
       if (markdown) return markdown;
       const image = await daemonContext.handleMessageImage(req, client?.remoteAddress ?? null);
       if (image) return image;
+      const attachment = await daemonContext.handleAttachmentUpload(
+        req,
+        client?.remoteAddress ?? null
+      );
+      if (attachment) return attachment;
 
       const entry = resolveNeoEntry(url);
       if (entry?.kind === 'redirect') {

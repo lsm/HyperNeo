@@ -1,3 +1,4 @@
+import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoEvidencePathRefusal } from '../../lib/neo/core-todo-checks.ts';
@@ -9,20 +10,22 @@ import {
   neoTodoDependencyRefusal,
   planNeoTodoDependencies,
 } from '../../lib/neo/todo-dependencies.ts';
+import { requireNeoTodoAddAsk } from '../../lib/neo/proposal.ts';
 import {
   type ResolvedNeoTodoDraft,
   neoTodoBindRefusal,
   neoTodoPlaceRefusal,
+  neoTodoReaddRecords,
   planNeoTodoDraft,
   recordNeoTodoTarget,
 } from '../../lib/neo/todo-operations.ts';
 import { type ChangeRecorder, defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { NeoAskTodoRepository } from './neo-ask-todo-repository.ts';
+import type { NeoTodoPlacementWrite } from './neo-todo-placement.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
-type Input = {
-  askId: string;
+type Input = ({ askId: string } | { placement: NeoTodoPlacementWrite }) & {
   todoId: string;
   draft: ResolvedNeoTodoDraft;
   now: number;
@@ -33,6 +36,7 @@ type Receipt =
   | { ok: true; todo?: NeoTodo; start?: string; records?: string[] };
 type Plan = {
   ask: NeoAsk;
+  opens: boolean;
   repo: string | null;
   draft: Input['draft'] & { doneWhen: string; records?: string[] };
   dependsOn: string[];
@@ -45,7 +49,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       new NeoAskTodoRepository(
         db,
         () => {
-          changes.notifyChange('neo_asks');
+          changes.notifyChange('neo_matters');
           changes.notifyChange('neo_todos');
         },
         undefined,
@@ -61,17 +65,19 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       store: NeoAskTodoRepository,
       input: Input
     ): { value: Plan } | { reason: Receipt } => {
-      const ask = store.getAsk(input.askId);
-      if (!ask) return { reason: { ok: false, reason: 'not_found: no such ask.' } };
-      if (ask.status !== 'open')
-        return {
-          reason: {
-            ok: true,
-            records: [`ask_settled: this ask is ${ask.status}; no change was made.`],
-          },
-        };
       const policies = neoTodoPolicies(db);
-      const planned = planNeoTodoDraft(input.draft, policies);
+      const placed =
+        'placement' in input ? store.placeTodo(input.placement, policies, input.now) : null;
+      if (placed && 'reason' in placed) return placed;
+      const open = placed
+        ? { value: placed.value.ask }
+        : requireNeoTodoAddAsk(store.getMatter('askId' in input ? input.askId : undefined));
+      if ('reason' in open) return open;
+      const ask = open.value;
+      const planned = planNeoTodoDraft(
+        placed ? { ...input.draft, after: placed.value.after } : input.draft,
+        policies
+      );
       if ('reason' in planned) return planned;
       const draft = planned.value;
       const scope = { ask, workerRemotes: input.draft.workerRemotes };
@@ -82,9 +88,17 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       if (misplaced) return { reason: { ok: false, reason: misplaced } };
       const peers = store.listTodos(ask.id);
       const accepted = planNeoTodoDraft(draft, policies, peers);
-      return 'reason' in accepted
-        ? accepted
-        : { value: { ask, repo, draft: accepted.value, dependsOn: [] } };
+      if ('reason' in accepted) return accepted;
+      const records = [...(accepted.value.records ?? []), ...neoTodoReaddRecords(draft, peers)];
+      return {
+        value: {
+          ask,
+          opens: placed?.value.opens ?? false,
+          repo,
+          draft: { ...accepted.value, records },
+          dependsOn: [],
+        },
+      };
     },
     ['db', 'store', 'input'],
     'result:outcome'
@@ -101,6 +115,16 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       const dependsOn = planNeoTodoDependencies(family, input.todoId, plan.draft.after.map(String));
       if (typeof dependsOn === 'string')
         return { reason: { ok: false, reason: neoTodoDependencyRefusal(dependsOn) } };
+      const unplanned = neoSourcePlanRefusal(plan.ask, [
+        ...store.listTodos(plan.ask.id),
+        { id: input.todoId, state: 'todo', dependsOn, plan: plan.draft.plan },
+      ]);
+      if (unplanned) return { reason: { ok: false, reason: unplanned } };
+      const frozen = store.planFreeze(family, [
+        ...family,
+        { ...plan.draft, id: input.todoId, state: 'todo', dependsOn },
+      ]);
+      if (frozen) return { reason: { ok: false, reason: frozen } };
       const unfinished = neoTodoBindRefusal(plan.draft.target, family, dependsOn);
       return unfinished
         ? { reason: { ok: false, reason: unfinished } }
@@ -118,6 +142,7 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       changes: ChangeRecorder
     ): Receipt => {
       const { draft } = plan;
+      if (plan.opens) store.openMatter(plan.ask);
       const inserted = store.addTodo(
         input.todoId,
         plan.ask.id,
@@ -133,8 +158,8 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       return {
         ok: true,
         todo,
-        ...(todo.instruction ? { start: todo.id } : {}),
-        ...(draft.records ? { records: draft.records } : {}),
+        ...(draft.target && draft.target.verb !== 'bind' ? { start: todo.id } : {}),
+        ...(draft.records?.length ? { records: draft.records } : {}),
       };
     },
     ['db', 'store', 'input', 'outcome', 'changes'],

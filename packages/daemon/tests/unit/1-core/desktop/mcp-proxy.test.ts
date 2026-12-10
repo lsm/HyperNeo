@@ -22,7 +22,7 @@ function fixture(enabled = true) {
 test('unlisted tool is invisible and refused', async () => {
   const { proxy, audit, dispatch } = fixture();
   const tools = await proxy.list();
-  expect(tools).toHaveLength(12);
+  expect(tools).toHaveLength(16);
   expect(tools.map((tool) => tool.name)).not.toContain('run_script');
   for (const name of ['run_script', 'CLICK', 'unknown-sensitive-value']) {
     expect(await proxy.call(name, {})).toMatchObject({
@@ -38,11 +38,11 @@ test('unlisted tool is invisible and refused', async () => {
 test('tool list under the token budget', async () => {
   const tools = await fixture().proxy.list();
   const serialized = JSON.stringify(tools);
-  expect(tools).toHaveLength(12);
-  expect(Buffer.byteLength(serialized)).toBe(6831);
+  expect(tools).toHaveLength(16);
+  expect(Buffer.byteLength(serialized)).toBe(7905);
   expect(Buffer.byteLength(serialized)).toBeLessThan(8000);
   expect(createHash('sha256').update(serialized).digest('hex')).toBe(
-    '3a9b08c627403baf6b9b04269677bf899fb25e9ee8e23f97e056316a5ebde6fb'
+    '2dad62821b5ee419b10b608b66784662b9726dc676921adc15900923a511a721'
   );
 });
 
@@ -112,6 +112,24 @@ test('schemas and session binding refuse before dispatch', async () => {
       isError: true,
       content: [{ type: 'text', text: 'invalid_arguments' }],
     });
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+test('the model cannot choose foreground delivery', async () => {
+  const dispatch = vi.fn();
+  const proxy = createDesktopProxy({
+    binding: async () => binding,
+    dispatch,
+    audit: () => {},
+    authorize: async () => ({
+      value: { app_id: 'com.apple.sleep', class: 'pointer', pid: 42, window_id: 7 },
+    }),
+  });
+  const tools = await proxy.list();
+  expect(JSON.stringify(tools)).not.toContain('delivery_mode');
+  expect(
+    await proxy.call('click', { pid: 42, window_id: 7, x: 1, y: 1, delivery_mode: 'foreground' })
+  ).toMatchObject({ isError: true, content: [{ type: 'text', text: 'invalid_arguments' }] });
   expect(dispatch).not.toHaveBeenCalled();
 });
 

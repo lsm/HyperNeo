@@ -1,0 +1,4 @@
+---
+id: work.remoteControl
+---
+Turn Remote Control on for work by ref, so the human can follow and reply from claude.ai or the phone. Call it only when the human asks to open or follow that work. Workers start with Remote Control off. A connected session occupies a Claude Desktop process slot, and HyperNeo turns it off after half an hour idle, unfocused and unopened. Use a URL only from the current result with state `on`. `off` respects the human's setting, `connecting` may need native approval, and `refused` means the human can turn it on in Claude Desktop. Some adapters return `unsupported`.
