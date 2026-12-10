@@ -159,15 +159,17 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
   const store = new NeoAskTodoRepository(db);
   const artifacts = new ArtifactFileReadRepository(db);
   const steps = new GoalStepRepository(db);
+  type Scope = Pick<NeoTodo, 'id' | 'askId'> | null;
   async function observe(
-    todo: NeoTodo,
+    scope: Scope,
     check: Exclude<CoreCheck, { kind: 'goal_step' }>
   ): Promise<boolean | null> {
     if (check.kind === 'human_confirmed') {
       const question = store.getQuestion(check.params.questionId);
       return (
+        !!scope &&
         !!question &&
-        question.askId === todo.askId &&
+        question.askId === scope.askId &&
         question.state === 'answered' &&
         (Array.isArray(question.answer)
           ? question.answer.length > 0
@@ -179,10 +181,11 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
     if ('artifact' in check.params) {
       const artifact = artifacts.get(check.params.artifact);
       return (
+        !!scope &&
         !!artifact &&
         (artifact.context_kind === 'ask'
-          ? artifact.context_id === todo.askId
-          : artifact.context_id === todo.id)
+          ? artifact.context_id === scope.askId
+          : artifact.context_id === scope.id)
       );
     }
     return stat(check.params.path).then(
@@ -190,21 +193,23 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       () => false
     );
   }
-  const check = (superpipe({})('neo.todo.core-check') as PipelineAPI)
-    .input(['todo'])
+  const checkFact = (superpipe({})('neo.todo.core-check') as PipelineAPI)
+    .input(['scope', 'condition'])
     .pipe(
-      (todo: NeoTodo) => {
-        const parsed = todo.check?.pack === 'core' ? Check.safeParse(todo.check) : null;
+      (condition: NeoTodoCheck | null) => {
+        const parsed = condition?.pack === 'core' ? Check.safeParse(condition) : null;
         return parsed?.success ? { value: parsed.data } : { reason: unmet };
       },
-      'todo',
+      'condition',
       'result:observed'
     )
     .pipe(
-      async (todo: NeoTodo, rule: CoreCheck): Promise<NeoTodoCheckResult> => {
+      async (scope: Scope, rule: CoreCheck): Promise<NeoTodoCheckResult> => {
         if (rule.kind === 'goal_step')
-          return goalStepCheck(await steps.filedHandoff(rule.params.stepId, todo.id));
-        const done = await observe(todo, rule);
+          return scope
+            ? goalStepCheck(await steps.filedHandoff(rule.params.stepId, scope.id))
+            : unmet;
+        const done = await observe(scope, rule);
         if (done === null)
           return {
             done: false,
@@ -213,10 +218,14 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
           };
         return { done, evidence: done ? sentence(rule) : null };
       },
-      ['todo', 'observed'],
+      ['scope', 'observed'],
       'observed'
     )
-    .endAsync('observed') as (todo: NeoTodo) => Promise<NeoTodoCheckResult>;
+    .endAsync('observed') as (
+    scope: Scope,
+    condition: NeoTodoCheck | null
+  ) => Promise<NeoTodoCheckResult>;
+  const check = (todo: NeoTodo) => checkFact(todo, todo.check);
   const reaches = (from: string, target: string) => {
     const seen = new Set<string>();
     const next = [from];
@@ -277,6 +286,7 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       schema: () => {},
       writerAdd: true,
       check,
+      checkStandalone: (condition) => checkFact(null, condition),
       ...coreTodoPolicy,
       statusLine: () => null,
     },

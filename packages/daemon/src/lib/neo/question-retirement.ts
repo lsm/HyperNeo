@@ -1,5 +1,5 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion, NeoTodo, NeoTodoCheck } from '@hyperneo/shared/types/neo-ask';
 import type { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { neoCardPolicy } from './card-policy.ts';
 import { NEO_GOAL_CONFIRM } from './button-only-card.ts';
@@ -7,10 +7,14 @@ import { hasPlanSubject, NEO_PLAN_SIGNOFF } from './todo-follow-up.ts';
 import { NEO_PLAN_DESIGN_SCOPE } from './plan-design-scope.ts';
 import type { NeoPack, NeoTodoCheckResult } from './pack-contract.ts';
 
-export function questionCheckTodo(question: NeoQuestion, todo: NeoTodo | null): NeoTodo {
+function questionCheckTodo(
+  question: NeoQuestion & { askId: string },
+  todo: NeoTodo | null,
+  check: NeoTodoCheck
+): NeoTodo {
   return {
     id: question.id,
-    askId: question.askId ?? '',
+    askId: question.askId,
     title: question.text,
     position: 0,
     doneWhen: '',
@@ -34,7 +38,7 @@ export function questionCheckTodo(question: NeoQuestion, todo: NeoTodo | null): 
     startedAt: null,
     finishedAt: null,
     ...todo,
-    check: question.retireWhen ?? todo?.check ?? null,
+    check,
   };
 }
 
@@ -87,28 +91,29 @@ export function createQuestionRetirement(
       ['question', 'now'],
       'result:retired'
     )
-    .pipe(questionCheckTodo, ['question', 'todo'], 'checked')
     .pipe(
-      (todo: NeoTodo) =>
-        packs()
-          .find((pack) => pack.id === todo.check?.pack)
-          ?.todos?.check(todo, { readOnly: true }) ?? null,
-      'checked',
+      (question: NeoQuestion, todo: NeoTodo | null) => question.retireWhen ?? todo?.check ?? null,
+      ['question', 'todo'],
+      'check'
+    )
+    .pipe(
+      (question: NeoQuestion, todo: NeoTodo | null, check: NeoTodoCheck | null) => {
+        const policy = check && packs().find((pack) => pack.id === check.pack)?.todos;
+        if (!check || !policy) return null;
+        return question.askId === undefined
+          ? (policy.checkStandalone?.(check, question.id) ?? null)
+          : policy.check(questionCheckTodo(question, todo, check), { readOnly: true });
+      },
+      ['question', 'todo', 'check'],
       'observed'
     )
     .pipe(passedQuestionCheck, 'observed', 'result:retired')
     .pipe(
-      async (question: NeoQuestion, todo: NeoTodo, evidence: string, now: number) => {
-        const retired = await store.write(
-          'retireCheckedQuestion',
-          question,
-          todo.check,
-          evidence,
-          now
-        );
+      async (question: NeoQuestion, check: NeoTodoCheck, evidence: string, now: number) => {
+        const retired = await store.write('retireCheckedQuestion', question, check, evidence, now);
         return retired ? { value: retired } : { reason: null };
       },
-      ['question', 'checked', 'retired', 'now'],
+      ['question', 'check', 'retired', 'now'],
       'result:retired'
     )
     .endAsync('retired') as (

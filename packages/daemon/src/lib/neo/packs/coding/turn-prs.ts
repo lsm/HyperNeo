@@ -270,7 +270,7 @@ export const codingTurnPrReads = defineRepositoryOp(
 export const readCodingTurnFacts = (superpipe({})('coding.turn-facts') as PipelineAPI)
   .input(['todo', 'turns', 'readPrs'])
   .pipe(
-    (todo: NeoTodo, turns: CodingTurnPrRepository) => turns.readOwn(todo.id),
+    (todo: Pick<NeoTodo, 'id'>, turns: CodingTurnPrRepository) => turns.readOwn(todo.id),
     ['todo', 'turns'],
     'own'
   )
@@ -284,7 +284,7 @@ export const readCodingTurnFacts = (superpipe({})('coding.turn-facts') as Pipeli
   .pipe(() => Date.now(), 'todo', 'observedAt')
   .pipe(planCodingTurnFacts, ['todo', 'own', 'urls', 'read', 'mentions', 'observedAt'], 'facts')
   .endAsync('facts') as (
-  todo: NeoTodo,
+  todo: Pick<NeoTodo, 'id' | 'check'>,
   turns: CodingTurnPrRepository,
   readPrs: NeoWorkPrReader
 ) => Promise<ReturnType<typeof planCodingTurnFacts>>;
