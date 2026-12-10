@@ -443,7 +443,7 @@ export class CustomEndpointProvider implements Provider {
     let handler: ServerOptions['fetch'];
     const thinking = new Map<string, SessionThinking>();
     let activeBridge: CustomEndpointBridge | undefined;
-    let config = this.config;
+    let config: CustomEndpointConfig | undefined = this.config;
     let bridge: Promise<CustomEndpointBridge>;
     const listen = (options: ServerOptions): Promise<ServerHandle> => {
       handler = options.fetch;
@@ -452,13 +452,20 @@ export class CustomEndpointProvider implements Provider {
         fetch: async (request, upgrade, client) => {
           if (this.config !== config) {
             const nextConfig = this.config;
-            bridge = Promise.resolve(
+            const refresh = Promise.resolve(
               this.createBridgeForType(this.bridgeParamsFor(modelId, sessionConfig).params, listen)
-            ).then((next) => {
-              for (const [id, level] of thinking) next.setSessionThinkingConfig?.(id, level);
-              activeBridge = next;
-              return next;
-            });
+            ).then(
+              (next) => {
+                for (const [id, level] of thinking) next.setSessionThinkingConfig?.(id, level);
+                if (bridge === refresh) activeBridge = next;
+                return next;
+              },
+              (error) => {
+                if (bridge === refresh) config = undefined;
+                throw error;
+              }
+            );
+            bridge = refresh;
             config = nextConfig;
           }
           const fetch = handler;
