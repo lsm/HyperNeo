@@ -1,0 +1,21 @@
+# The Claude Desktop helper works without permission prompts
+
+Run this against the real Claude Desktop app. It opens two disposable sessions,
+so Desktop needs two free session slots. It never writes user settings.
+
+```bash
+bun .claude/skills/verify/claude-desktop-helper-rules-live.ts /absolute/fresh/directory
+```
+
+The production driver creates a helper in the fresh directory and writes its
+allow rules there. The helper then works on the other disposable session.
+Expect `remote control on`, `remote control off`, `read`, `archive` and `reopen`
+in the output, each helper tool called at least once, and the final `pass` line.
+Any permission prompt or auto mode refusal fails the run. `calls.json` holds
+the native calls and their errors.
+
+If the helper does not open, Desktop is at its session limit and nothing was
+proved. Free two slots and use a new directory.
+
+The last line lists both test sessions. Archive and delete them in Desktop,
+then remove the directory.
