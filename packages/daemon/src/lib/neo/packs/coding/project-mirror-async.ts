@@ -12,7 +12,7 @@ import { runLagPhase } from '../../../event-loop-activity.ts';
 import { mirrorNeoWorkspaceProjects } from './project-mirror.ts';
 
 const IDLE_MS = 60_000;
-const pending = new Map<string, Promise<boolean>>();
+const pending = new Map<string, { run: Promise<boolean>; stop: AbortController }>();
 type MirrorThread = {
   worker: Worker & { ref?(): void; unref?(): void };
   idle?: ReturnType<typeof setTimeout>;
@@ -20,14 +20,20 @@ type MirrorThread = {
 };
 const running = new Map<string, MirrorThread>();
 
-export function stopProjectMirror(dbPath: string): void {
-  const path = resolve(dbPath);
+function endThread(path: string): void {
   const active = running.get(path);
   if (!active) return;
   running.delete(path);
   clearTimeout(active.idle);
   active.worker.terminate();
   active.abort?.(new Error('Project mirror stopped'));
+}
+
+export function stopProjectMirror(dbPath: string): void {
+  const path = resolve(dbPath);
+  pending.get(path)?.stop.abort(new Error('Project mirror stopped'));
+  pending.delete(path);
+  endThread(path);
 }
 
 const createWorker = () =>
@@ -50,11 +56,14 @@ export function mirrorNeoWorkspaceProjectsAsync(
       mirrorNeoWorkspaceProjects(db.getDatabase(), ownedNeoProjectGroups(db.getDatabase(), groups))
     );
   const path = resolve(db.getDbPath());
-  const run = (pending.get(path) ?? Promise.resolve())
+  const queued = pending.get(path);
+  const stop = queued?.stop ?? new AbortController();
+  const run = (queued?.run ?? Promise.resolve())
     .catch(() => {})
     .then(
       () =>
         new Promise<boolean>((done, fail) => {
+          if (stop.signal.aborted) return fail(stop.signal.reason);
           let timer: ReturnType<typeof setTimeout> | undefined;
           let settled = false;
           const finish = (changed: boolean, error?: Error) => {
@@ -62,10 +71,10 @@ export function mirrorNeoWorkspaceProjectsAsync(
             settled = true;
             clearTimeout(timer);
             const active = running.get(path);
-            if (error) stopProjectMirror(path);
+            if (error) endThread(path);
             else if (active) {
               active.abort = undefined;
-              active.idle = setTimeout(() => stopProjectMirror(path), IDLE_MS);
+              active.idle = setTimeout(() => endThread(path), IDLE_MS);
               active.idle.unref?.();
               active.worker.unref?.();
             }
@@ -93,7 +102,7 @@ export function mirrorNeoWorkspaceProjectsAsync(
             };
             worker.onerror = (event) => {
               finish(false, new Error(event.message));
-              if (running.get(path) === active) stopProjectMirror(path);
+              if (running.get(path) === active) endThread(path);
             };
             timer = setTimeout(
               () => finish(false, new Error('Project mirror worker timed out')),
@@ -110,9 +119,9 @@ export function mirrorNeoWorkspaceProjectsAsync(
           }
         })
     );
-  pending.set(path, run);
+  pending.set(path, { run, stop });
   const clear = () => {
-    if (pending.get(path) === run) pending.delete(path);
+    if (pending.get(path)?.run === run) pending.delete(path);
   };
   void run.then(clear, clear);
   return run;

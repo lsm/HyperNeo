@@ -107,6 +107,35 @@ test('a thread that crashes while idle is replaced, and stopping fails the run i
   expect(workers[1].stopped).toBe(true);
 });
 
+test('stopping also cancels mirrors still waiting their turn, and a later mirror can start', async () => {
+  const workers: FixtureWorker[] = [];
+  const mirror = () =>
+    mirrorNeoWorkspaceProjectsAsync(database('/synthetic/queued.db'), [], () => {
+      const w = new FixtureWorker();
+      workers.push(w);
+      return w.asWorker();
+    });
+  const outcomes = [mirror(), mirror(), mirror()].map((run) =>
+    run.then(
+      () => 'finished',
+      (error: Error) => error.message
+    )
+  );
+  await turn();
+  stopProjectMirror('/synthetic/queued.db');
+  await turn();
+  expect(workers).toHaveLength(1);
+  expect(workers[0].stopped).toBe(true);
+  expect(await Promise.all(outcomes)).toEqual(Array(3).fill('Project mirror stopped'));
+
+  const later = mirror();
+  await turn();
+  expect(workers).toHaveLength(2);
+  workers[1].onmessage!({ data: { changed: true } });
+  expect(await later).toBe(true);
+  stopProjectMirror('/synthetic/queued.db');
+});
+
 test.each(['reply', 'event', 'post', 'spawn'])(
   'a %s failure is reported and a later mirror can retry',
   async (kind) => {
