@@ -846,6 +846,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       since: number;
       at?: number;
       notified: boolean;
+      leftoversTold?: boolean;
     } | null;
   }[] {
     const bound = (key: string) =>
@@ -1043,7 +1044,14 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   recordReleasePending(
     todoId: string,
-    pending: { code: string; reason: string; since: number; at: number; notified: boolean },
+    pending: {
+      code: string;
+      reason: string;
+      since: number;
+      at: number;
+      notified: boolean;
+      leftoversTold: boolean;
+    },
     scope: string | null = null
   ): void {
     this.writeCoreFact(todoId, `release_pending${scope ?? ''}`, pending);
