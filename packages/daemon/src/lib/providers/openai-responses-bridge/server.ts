@@ -35,6 +35,7 @@ import {
   isJsonContentType,
   normalizeOpenAiUpstreamError,
 } from '../shared/normalize-upstream-error.js';
+import { serverFailureMessage } from '../shared/server-failure.js';
 import { Logger } from '../../logger.js';
 import { createMessagesBridgeServer } from '../anthropic-non-streaming.ts';
 
@@ -1208,7 +1209,14 @@ async function streamResponsesToAnthropic({
         const errorType =
           normalized?.type ??
           (status === undefined ? 'api_error' : anthropicErrorTypeForHttpStatus(status));
-        send(errorSSE(errorType, bodyMessage ?? streamErrorMessage(event)));
+        send(
+          errorSSE(
+            errorType,
+            normalized?.type === 'api_error'
+              ? normalized.message
+              : (bodyMessage ?? streamErrorMessage(event))
+          )
+        );
         send(messageStopSSE());
         closeController();
         return;
@@ -1224,15 +1232,9 @@ async function streamResponsesToAnthropic({
     if (!producedContent && !incomplete) {
       logger.warn(
         'openai-responses: upstream 200 produced an empty stream with no content ' +
-          'blocks; surfacing as retryable overloaded_error instead of an empty end_turn'
+          'blocks; surfacing as a retryable server failure instead of an empty end_turn'
       );
-      send(
-        errorSSE(
-          'overloaded_error',
-          'OpenAI returned an empty response stream (HTTP 200, no content blocks) — ' +
-            'likely a transient overloaded response.'
-        )
-      );
+      send(errorSSE('api_error', serverFailureMessage('it returned an empty response', 200)));
       send(messageStopSSE());
       closeController();
       return;

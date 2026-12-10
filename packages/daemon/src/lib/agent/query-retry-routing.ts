@@ -1,6 +1,10 @@
 import { isProviderNotRegisteredMessage } from '../providers/session-provider-env-pipeline.ts';
 import { ErrorCategory } from '../error-manager.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import {
+  type ProviderHoldReason,
+  providerHoldReason,
+} from '@hyperneo/shared/provider/error-taxonomy';
 import type { LimitRetryHint } from './limit-error-classifier.ts';
 
 export type QueryRetryProviderFamily = 'anthropic' | 'provider';
@@ -90,7 +94,7 @@ export interface QueryRetryDecision {
   hold: QueryRetryHold;
 }
 
-export type QueryRetryHold = 'login' | 'limit' | 'overloaded' | 'network' | 'none';
+export type QueryRetryHold = 'login' | 'limit' | ProviderHoldReason | 'network' | 'none';
 
 function isQueryInterrupted(
   signal: QueryRetryErrorSignal,
@@ -238,7 +242,10 @@ export function classifyQueryRetryRoute(input: QueryRetryRouteInput): QueryRetry
     env.hasRateLimitHandoff &&
     !isQueryInterrupted(errorSignal, env.lifecycle)
   )
-    return { action: 'rate_limit_handoff', hint: { hold: 'overloaded' } };
+    return {
+      action: 'rate_limit_handoff',
+      hint: { hold: providerHoldReason(errorSignal.rawText) },
+    };
   if (
     !isQueryInterrupted(errorSignal, env.lifecycle) &&
     env.attempt < env.maxProviderRetries &&
@@ -250,7 +257,10 @@ export function classifyQueryRetryRoute(input: QueryRetryRouteInput): QueryRetry
     env.hasRateLimitHandoff &&
     !isQueryInterrupted(errorSignal, env.lifecycle)
   )
-    return { action: 'rate_limit_handoff', hint: { hold: 'overloaded' } };
+    return {
+      action: 'rate_limit_handoff',
+      hint: { hold: providerHoldReason(errorSignal.rawText) },
+    };
   if (errorSignal.errorName === 'AbortError') return { action: 'aborted_noop' };
   if (errorSignal.apiValidationText !== null)
     return { action: 'api_validation', text: errorSignal.apiValidationText };
@@ -279,7 +289,7 @@ export function classifyQueryRetryHold(
     return 'login';
   if (signal.isNetworkUnreachable) return 'network';
   if (signal.isRateLimit) return 'limit';
-  if (signal.isRetryableProviderError) return 'overloaded';
+  if (signal.isRetryableProviderError) return providerHoldReason(signal.rawText);
   return 'none';
 }
 

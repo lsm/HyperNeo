@@ -36,6 +36,9 @@ describe('modelHoldLine', () => {
     expect(
       modelHoldLine({ provider: 'anthropic', reason: 'overloaded', since: 1 }, time).text
     ).toBe('Claude is overloaded · retrying');
+    expect(modelHoldLine({ provider: 'glm', reason: 'server_error', since: 1 }, time).text).toBe(
+      'The glm model server failed · retrying'
+    );
   });
 
   test('another provider is named by its id', () => {

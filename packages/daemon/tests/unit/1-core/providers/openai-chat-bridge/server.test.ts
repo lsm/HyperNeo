@@ -272,7 +272,7 @@ describe.skipIf(!isBun)(
       const events = await readSSEEventTypes(res.body);
       const errorEvent = events.find((e) => e.event === 'error');
       expect(errorEvent).toBeDefined();
-      expect((errorEvent?.data as { error: { type: string } }).error.type).toBe('overloaded_error');
+      expect((errorEvent?.data as { error: { type: string } }).error.type).toBe('api_error');
     });
 
     it('admits a flat RFC 7807 problem-detail error frame (status/detail)', async () => {
@@ -343,7 +343,7 @@ describe.skipIf(!isBun)('openai-chat-bridge: a silent upstream', () => {
     });
   }
 
-  it('returns a retryable overloaded error when upstream never answers', async () => {
+  it('returns a retryable server failure when upstream never answers', async () => {
     let upstreamSignal: AbortSignal | undefined;
     server = await makeSilentServer(
       (_url, init) =>
@@ -354,13 +354,13 @@ describe.skipIf(!isBun)('openai-chat-bridge: a silent upstream', () => {
 
     const res = await postMessages(server.port);
 
-    expect(res.status).toBe(529);
+    expect(res.status).toBe(504);
     expect(res.headers.get('x-should-retry')).toBe('true');
-    expect(((await res.json()) as { error: { type: string } }).error.type).toBe('overloaded_error');
+    expect(((await res.json()) as { error: { type: string } }).error.type).toBe('api_error');
     expect(upstreamSignal?.aborted).toBe(true);
   });
 
-  it('returns a retryable overloaded error when an upstream error body stalls', async () => {
+  it('returns a retryable server failure when an upstream error body stalls', async () => {
     server = await makeSilentServer(
       async () =>
         new Response(new ReadableStream<Uint8Array>({ start() {} }), {
@@ -371,11 +371,11 @@ describe.skipIf(!isBun)('openai-chat-bridge: a silent upstream', () => {
 
     const res = await postMessages(server.port);
 
-    expect(res.status).toBe(529);
+    expect(res.status).toBe(504);
     expect(res.headers.get('x-should-retry')).toBe('true');
   });
 
-  it('ends a stream that goes silent with an overloaded error event', async () => {
+  it('ends a stream that goes silent with a server failure event', async () => {
     let cancelled = false;
     server = await makeSilentServer(
       async () =>
@@ -398,7 +398,7 @@ describe.skipIf(!isBun)('openai-chat-bridge: a silent upstream', () => {
     const events = await readSSEEventTypes(res.body);
 
     const error = events.find((entry) => entry.event === 'error');
-    expect((error?.data.error as { type?: string } | undefined)?.type).toBe('overloaded_error');
+    expect((error?.data.error as { type?: string } | undefined)?.type).toBe('api_error');
     expect(events.at(-1)?.event).toBe('message_stop');
     expect(cancelled).toBe(true);
   });

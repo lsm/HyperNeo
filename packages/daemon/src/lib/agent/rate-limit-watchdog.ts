@@ -182,7 +182,8 @@ export class RateLimitWatchdog {
   ): void {
     if (this.cooldownTimer !== null) return;
     this.holdSince = hold.since ?? null;
-    this.lastHint = hold.reason === 'overloaded' ? { hold: 'overloaded' } : null;
+    this.lastHint =
+      hold.reason === 'overloaded' || hold.reason === 'server_error' ? { hold: hold.reason } : null;
     const remaining = Math.max(0, retryAt - Date.now());
     this.currentRetryAt = retryAt;
     this.persistedCooldownArm = true;
@@ -306,8 +307,8 @@ export class RateLimitWatchdog {
       this.chain = chain;
     }
 
-    const overloaded = this.lastHint?.hold === 'overloaded';
-    if (this.chain.length > 0 && (desktop || !overloaded)) {
+    const providerHeld = this.lastHint?.hold !== undefined;
+    if (this.chain.length > 0 && (desktop || !providerHeld)) {
       const availability = new Map<FallbackModelEntry, boolean>();
       const canonicalKey = new Map<FallbackModelEntry, string>();
       await Promise.all(
@@ -345,7 +346,7 @@ export class RateLimitWatchdog {
         if (desktop) this.desktopCursor = desktop.indexOf(sel.next);
         const now = Date.now();
         const limitedKey = `${provider}/${model}`;
-        if (!overloaded) {
+        if (!providerHeld) {
           this.modelLimits.set(limitedKey, {
             until:
               this.lastHint?.resetAtMs ??

@@ -6572,7 +6572,7 @@ describe('SDKMessageHandler', () => {
       }
     );
 
-    it('holds every retryable 5xx result as an overload for a worker on its desktop model list', async () => {
+    it('holds every retryable 5xx result for a worker on its desktop model list', async () => {
       const onResultLimitError = mock(async (_text: string, _hint: LimitRetryHint) => true);
       mockContext.onResultLimitError = onResultLimitError;
       mockContext.movesOverloadsAlongDesktopList = () => true;
@@ -6592,11 +6592,26 @@ describe('SDKMessageHandler', () => {
         );
 
       expect(onResultLimitError.mock.calls.map((call) => call[1])).toEqual([
-        { hold: 'overloaded' },
-        { hold: 'overloaded' },
-        { hold: 'overloaded' },
+        { hold: 'server_error' },
+        { hold: 'server_error' },
+        { hold: 'server_error' },
         { hold: 'overloaded' },
       ]);
+    });
+
+    it('holds a bridged model server failure as a server failure', async () => {
+      const onResultLimitError = mock(async (_text: string, _hint: LimitRetryHint) => true);
+      mockContext.onResultLimitError = onResultLimitError;
+      for (const status of [500, 502, 503, 504])
+        await handler.handleMessage(
+          makeApiErrorResult({
+            api_error_status: status,
+            result: `API Error: ${status} The model server failed: engine stopped unexpectedly, exit code 1`,
+          })
+        );
+      expect(onResultLimitError.mock.calls.map((call) => call[1])).toEqual(
+        Array(4).fill({ hold: 'server_error' })
+      );
     });
 
     it('ignores api-error results whose text is not a limit error', async () => {

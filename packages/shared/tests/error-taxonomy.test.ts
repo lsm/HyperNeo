@@ -8,6 +8,8 @@ import {
   PROMPT_TOO_LONG_RE,
   PROVIDER_ERROR_TAXONOMY,
   RATE_LIMIT_MESSAGE_PATTERN,
+  SERVER_FAILURE_CODES,
+  SERVER_FAILURE_MESSAGE_PATTERN,
   RETRYABLE_PROVIDER_ERROR_TEXT,
   TERMINAL_PROVIDER_ERROR_TEXT,
   TRANSIENT_CONNECTION_ERROR_REGEXES,
@@ -285,16 +287,16 @@ describe('derived loose-text tables', () => {
     for (const code of ['rate_limit_exceeded', 'rate_limit_error', '429']) {
       expect(TRANSIENT_RATE_LIMIT_CODES.has(code)).toBe(true);
     }
-    for (const code of ['server_error', 'overloaded_error', '500', '502', '503', '504', '529']) {
-      expect(TRANSIENT_OVERLOAD_CODES.has(code)).toBe(true);
-    }
+    expect([...TRANSIENT_OVERLOAD_CODES]).toEqual(['overloaded_error', '529']);
+    expect([...SERVER_FAILURE_CODES]).toEqual(['server_error', '500', '502', '503', '504']);
     expect(TRANSIENT_RATE_LIMIT_CODES.has('1305')).toBe(false);
   });
 
   test('message patterns classify body-embedded error text', () => {
     expect(RATE_LIMIT_MESSAGE_PATTERN.test('Rate limit exceeded, slow down')).toBe(true);
     expect(OVERLOAD_MESSAGE_PATTERN.test('the model is overloaded')).toBe(true);
-    expect(OVERLOAD_MESSAGE_PATTERN.test('503 Service Unavailable')).toBe(true);
+    expect(OVERLOAD_MESSAGE_PATTERN.test('503 Service Unavailable')).toBe(false);
+    expect(SERVER_FAILURE_MESSAGE_PATTERN.test('503 Service Unavailable')).toBe(true);
   });
 });
 
