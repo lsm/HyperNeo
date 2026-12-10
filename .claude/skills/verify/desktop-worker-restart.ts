@@ -285,10 +285,15 @@ try {
   });
   await start();
   observed.afterRestart = await rpc('work.status', { ref: ref('cut') });
-  await until(() => continued().cut === 1, 'the cut worker is continued');
+  const expected = { ...none, ...(baseline ? { cut: 1 } : once) };
+  await until(
+    () => Object.entries(expected).every(([name, count]) => continued()[name] >= count),
+    'the cut workers are continued'
+  );
   await refreshes(3);
+  if (baseline) await Bun.sleep(30_000);
   observed.firstRestart = continued();
-  assert.deepEqual(observed.firstRestart, { ...none, ...(baseline ? { cut: 1 } : once) });
+  assert.deepEqual(observed.firstRestart, expected);
   if (!baseline) {
     for (const restart of ['secondRestart', 'thirdRestart']) {
       await stop();

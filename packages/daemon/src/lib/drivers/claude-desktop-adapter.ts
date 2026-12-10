@@ -535,8 +535,10 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
   exchange?: WorkExchange;
   question?: WorkTurnQuestion;
   limit?: DriverLimitText;
-  unfinishedAt?: number;
+  turn?: ClaudeHeadlessTurn;
 }
+
+type ClaudeHeadlessTurn = { startedAt: number; unfinishedAt?: number };
 
 export interface ClaudeTranscriptEntry {
   uuid?: unknown;
@@ -556,6 +558,8 @@ export interface ClaudeTranscriptEntry {
   message?: { content?: unknown; model?: unknown; stop_reason?: unknown };
   isApiErrorMessage?: unknown;
   error?: unknown;
+  operation?: unknown;
+  content?: unknown;
 }
 
 function queuedPeerText(entry: ClaudeTranscriptEntry): string | null {
@@ -601,19 +605,30 @@ function claudeHumanInput(entry: ClaudeTranscriptEntry): boolean {
 
 export const CLAUDE_INTERRUPTED = '[Request interrupted by user';
 
-function claudeUnfinishedAt(
-  open: number | undefined,
+function claudeHeadlessTurn(
+  turn: ClaudeHeadlessTurn | undefined,
   entry: ClaudeTranscriptEntry,
   at: number | undefined
-): number | undefined {
-  if (entry.isSidechain === true || entry.isCompactSummary === true) return open;
-  const headless = entry.entrypoint === 'sdk-cli' ? at : undefined;
-  if (entry.type === 'assistant') return claudeTurnEnded(entry) ? undefined : headless;
-  if (entry.type !== 'user') return open;
+): ClaudeHeadlessTurn | undefined {
+  if (entry.isSidechain === true || entry.isCompactSummary === true) return turn;
+  if (entry.type === 'queue-operation')
+    return turn &&
+      entry.operation === 'enqueue' &&
+      String(entry.content).startsWith('<task-notification>')
+      ? { ...turn, unfinishedAt: at }
+      : turn;
+  if (entry.type !== 'assistant' && entry.type !== 'user') return turn;
   const text = claudeInputText(entry);
-  if (text === null) return open && headless;
-  if (text.startsWith(CLAUDE_INTERRUPTED)) return undefined;
-  return /^<(local-)?command-/.test(text) ? open : headless;
+  if (entry.type === 'user') {
+    if (text === null && turn?.unfinishedAt === undefined) return turn;
+    if (text?.startsWith(CLAUDE_INTERRUPTED)) return undefined;
+    if (text && /^<(local-)?command-/.test(text)) return turn;
+  }
+  if (entry.entrypoint !== 'sdk-cli' || at === undefined) return undefined;
+  return {
+    startedAt: text === null ? (turn?.startedAt ?? at) : at,
+    unfinishedAt: claudeTurnEnded(entry) ? undefined : at,
+  };
 }
 
 export function claudeTranscriptState(
@@ -633,7 +648,7 @@ export function claudeTranscriptState(
   let startedAt: number | undefined;
   let identity: ClaudeRuntimeIdentity = {};
   let limit: DriverLimitText | undefined;
-  let unfinishedAt: number | undefined;
+  let headlessTurn: ClaudeHeadlessTurn | undefined;
   for (const line of lines) {
     let entry: ClaudeTranscriptEntry | null;
     try {
@@ -646,7 +661,7 @@ export function claudeTranscriptState(
     identity = observeClaudeIdentity(entry, at) ?? identity;
     if (at !== undefined) lastAt = Math.max(lastAt, at);
     earliest ??= at;
-    unfinishedAt = claudeUnfinishedAt(unfinishedAt, entry, at);
+    headlessTurn = claudeHeadlessTurn(headlessTurn, entry, at);
     if (entry.type === 'user' && entry.isSidechain !== true && ended) startedAt = at;
     const said = assistantText(line);
     if (said && entry.isSidechain !== true) {
@@ -711,7 +726,7 @@ export function claudeTranscriptState(
     ...(turnEnds.length ? { turnEnds } : {}),
     ...(question ? { question } : {}),
     ...(limit ? { limit } : {}),
-    ...(unfinishedAt !== undefined ? { unfinishedAt } : {}),
+    ...(headlessTurn ? { turn: headlessTurn } : {}),
     reply,
     ...(reply !== null && replyAt !== undefined ? { replyAt } : {}),
     inputs: recentWorkInputs(inputs, since),
@@ -859,8 +874,8 @@ export function withClaudeTurnCut(
   probe: Gate<readonly ClaudeLiveSession[]>,
   daemonStartedAt = performance.timeOrigin
 ): Result<WorkDetail> {
-  const at = transcript?.unfinishedAt;
-  if (!outcome.ok || outcome.value.status !== 'done' || !at || at >= daemonStartedAt)
+  const { startedAt = 0, unfinishedAt: at } = transcript?.turn ?? {};
+  if (!outcome.ok || outcome.value.status !== 'done' || !at || startedAt >= daemonStartedAt)
     return outcome;
   return { ok: true, value: { ...outcome.value, turnCutAt: 'value' in probe ? at : null } };
 }

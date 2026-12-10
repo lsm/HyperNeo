@@ -383,7 +383,7 @@ export function neoTodoIdleReminder(todo: Pick<NeoTodo, 'title' | 'doneWhen'>, m
 }
 
 export const NEO_TODO_CUT_TURN =
-  'Your last turn was cut off by a daemon restart. Check your worktree for what it already did, then carry on with the todo from there.';
+  'Your last turn, or a background command it left running, was cut off by a daemon restart. Check your worktree for what it already did, then carry on with the todo from there.';
 
 export function planNeoTodoFailure(todo: NeoTodo, reason: string): NeoTodoPatch | null {
   return planNeoTodoBlocked(todo, 'failure', reason, NEO_TODO_FAILURE_NEXT);
