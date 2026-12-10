@@ -469,7 +469,9 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
               JSON.stringify({
                 type: 'user',
                 uuid: `request-${now}`,
-                content: `<cross-session-message>${args.at(-1)}</cross-session-message>`,
+                message: {
+                  content: `<cross-session-message>${args.at(-1)}</cross-session-message>`,
+                },
               }) + '\n'
             );
             const id = /archive the Claude Code session local_(\w+)/.exec(args.at(-1)!)?.[1];

@@ -335,21 +335,29 @@ async function rebriefHelper(
   context?: WorkCallContext
 ): Promise<OpenHelper> {
   const ready = readyHelper(helper, live, deps);
-  if ('reason' in ready) return ready;
+  return 'reason' in ready ? ready : briefHelper(ready.value, deps, context);
+}
+
+async function briefHelper(
+  ready: ReadyHelper,
+  deps: ClaudeDesktopAdapterDeps,
+  context?: WorkCallContext
+): Promise<OpenHelper> {
   const pending = rebriefingHelpers.get(deps);
   if (pending) return pending;
   const preparing = (async (): Promise<OpenHelper> => {
     const sent = await sendClaudeMessage(
-      helper,
-      live,
+      ready.record,
+      ready.liveSessions,
       CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF,
       deps,
       context
     );
     if (!sent.ok) return { reason: sent };
-    const rows = await awaitClaudeReceiptTurn(helper, sent.value.receipt, deps);
+    const rows = await awaitClaudeReceiptTurn(ready.record, sent.value.receipt, deps);
     const last = rows.at(-1);
-    if (last?.type === 'assistant' && last.message?.stop_reason === 'end_turn') return ready;
+    if (last?.type === 'assistant' && last.message?.stop_reason === 'end_turn')
+      return { value: ready };
     return {
       reason: reject(
         'not_delivered',
@@ -501,7 +509,11 @@ function findIdleHelper(
       (record): record is RcToggle['record'] =>
         isDesktopHelper(record) && !record.isArchived && idle.has(record.cliSessionId ?? '')
     )
-    .sort((a, b) => b.lastActivityAt - a.lastActivityAt)[0];
+    .sort(
+      (a, b) =>
+        Number(isCurrentHelper(b)) - Number(isCurrentHelper(a)) ||
+        b.lastActivityAt - a.lastActivityAt
+    )[0];
 }
 
 async function openLifecycleHelper(deps: ClaudeDesktopAdapterDeps): Promise<OpenHelper> {
@@ -510,7 +522,11 @@ async function openLifecycleHelper(deps: ClaudeDesktopAdapterDeps): Promise<Open
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return opened;
   const record = findIdleHelper(await loadClaudeDesktopRecords(deps, new Map()), live.value);
-  return record ? { value: { record, liveSessions: live.value } } : opened;
+  if (!record) return opened;
+  const ready = { record, liveSessions: live.value };
+  return isCurrentHelper(record) && !(await compacted(record, deps))
+    ? { value: ready }
+    : briefHelper(ready, deps);
 }
 
 async function openHelper(
