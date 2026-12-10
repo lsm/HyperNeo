@@ -75,6 +75,20 @@ describe('combineFindResults', () => {
     ).toBe('archived');
   });
 
+  test('an id lookup finds old work behind any number of newer places', () => {
+    const newer = Array.from({ length: 60 }, (_, at) =>
+      group('laptop', `/qa/${at}`, 'codex-desktop', 100 + at)
+    );
+    const old = group('laptop', '/focus/app', 'claude-code', 1);
+    expect(
+      combineFindResults(
+        { groups: [...newer, old], unreachable: [] },
+        { groups: [], unreachable: [] },
+        { id: 'claude-code-1', includeClosed: true, limit: 20, localOnly: true }
+      ).places.map((place) => place.place.folder)
+    ).toEqual(['/focus/app']);
+  });
+
   test("the calling project's own place comes first even when text hits would push it past the limit", () => {
     const hits = [1, 2, 3].map((at) => group('laptop', `/qa/${at}`, 'claude-code', 100 + at));
     const own = group('laptop', '/focus/app', 'hyperneo', 1);
