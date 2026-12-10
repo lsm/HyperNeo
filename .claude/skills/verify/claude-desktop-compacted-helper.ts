@@ -52,7 +52,7 @@ function stop(id: string) {
   return previousPid;
 }
 
-function seed(id: string, title: string, state: 'helper' | 'linked' | 'stopped') {
+function seed(id: string, title: string, state: 'helper' | 'linked' | 'auto-linked' | 'stopped') {
   const text = state === 'helper' ? CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF : 'Synthetic worker';
   for (const [command, ...args] of [
     ['claude', '-p', '--session-id', id, '-n', title, '--permission-mode', 'auto', '--', text],
@@ -62,7 +62,7 @@ function seed(id: string, title: string, state: 'helper' | 'linked' | 'stopped')
     assert.equal(result.status, 0, result.stderr);
   }
   if (state === 'stopped') stop(id);
-  if (state === 'linked') {
+  if (state === 'linked' || state === 'auto-linked') {
     const path = join(scope, `local_${id}.json`);
     const record = JSON.parse(readFileSync(path, 'utf8'));
     writeFileSync(
@@ -70,7 +70,7 @@ function seed(id: string, title: string, state: 'helper' | 'linked' | 'stopped')
       JSON.stringify({
         ...record,
         lastActivityAt: 1,
-        remoteControlUserEnabled: true,
+        ...(state === 'linked' ? { remoteControlUserEnabled: true } : {}),
         bridgeSessionIds: [bridge],
       })
     );
@@ -85,7 +85,7 @@ appendFileSync(
   `${JSON.stringify({ type: 'user', isCompactSummary: true, message: { content: 'Archive only.' } })}\n`
 );
 const running = seed(crypto.randomUUID(), 'Running linked worker', 'linked');
-const released = seed(crypto.randomUUID(), 'Released worker', 'linked');
+const released = seed(crypto.randomUUID(), 'Released worker', 'auto-linked');
 const stopped = seed(crypto.randomUUID(), 'Stopped worker', 'stopped');
 const next = seed(crypto.randomUUID(), 'Another stopped worker', 'stopped');
 const cap = Math.max(6, Math.floor(totalmem() / 3 / 1024 ** 3));
@@ -157,12 +157,8 @@ try {
   const lastSlot = await follow(next);
   stop(fillers[1]);
   const slotWorker = fillers[0];
-  const desktop: { id: string; pid: number; remoteActive?: boolean }[] = JSON.parse(
-    readFileSync(statePath, 'utf8')
-  );
-  Object.assign(desktop.find(({ id }) => id === slotWorker)!, {
-    pid: slotWorkerPid, remoteActive: true,
-  });
+  const desktop: { id: string; pid: number }[] = JSON.parse(readFileSync(statePath, 'utf8'));
+  desktop.find(({ id }) => id === slotWorker)!.pid = slotWorkerPid;
   writeFileSync(statePath, JSON.stringify(desktop));
   const helperPath = join(scope, `local_${helper}.json`);
   writeFileSync(helperPath, JSON.stringify({
@@ -201,6 +197,18 @@ try {
   );
   const waiting = seed(crypto.randomUUID(), 'Waiting for a Desktop slot', 'stopped');
   const eventPath = join(evidence, 'native-events.jsonl');
+  const beforeRefusal = readFileSync(eventPath, 'utf8').length;
+  const onlyKeptOn = await follow(waiting);
+  console.log(JSON.stringify({ onlyKeptOn }));
+  assert(!onlyKeptOn.link);
+  assert.match(onlyKeptOn.detail ?? '', /Finished workers with Remote Control on, which only you can close: Other session 0\./);
+  assert.equal(readFileSync(eventPath, 'utf8').slice(beforeRefusal).includes('"relay"'), false);
+  const slotPath = join(scope, `local_${slotWorker}.json`);
+  const keptOnRecord = JSON.parse(readFileSync(slotPath, 'utf8'));
+  assert.equal(keptOnRecord.remoteControlUserEnabled, true);
+  assert.notEqual(keptOnRecord.isArchived, true);
+  delete keptOnRecord.remoteControlUserEnabled;
+  writeFileSync(slotPath, JSON.stringify(keptOnRecord));
   const beforeFollow = readFileSync(eventPath, 'utf8').length;
   writeFileSync(faultPath, 'wake-compacted');
   const atCapacity = await follow(waiting);
@@ -210,9 +218,7 @@ try {
   console.log(JSON.stringify({ atCapacity, replacementAttempts }));
   assert.equal(replacementAttempts, 0, 'Follow started a replacement while the live helper could free a slot');
   assert.equal(atCapacity.link, 'https://claude.ai/code/session_SyntheticNativeB1');
-  const slotRecord = JSON.parse(readFileSync(join(scope, `local_${slotWorker}.json`), 'utf8'));
-  assert.equal(slotRecord.isArchived, true);
-  assert.equal(slotRecord.remoteControlUserEnabled, false);
+  assert.equal(JSON.parse(readFileSync(slotPath, 'utf8')).isArchived, true);
   const humanRecord = JSON.parse(readFileSync(humanRecordPath, 'utf8'));
   assert.notEqual(humanRecord.isArchived, true);
   assert.equal(humanRecord.remoteControlUserEnabled, true);
@@ -265,10 +271,10 @@ try {
   const seeded = [helper, running, released, stopped, next, waiting, ...fillers];
   assert.equal(events.filter(({ kind, id }) => kind === 'import' && !seeded.includes(id!)).length, 1);
   assert.equal(events.filter(({ kind }) => kind === 'compacted-refused').length, 0);
+  assert.equal(events.filter(({ kind }) => kind === 'rc-off').length, 0);
   console.log(
-    'Follow links: 5. Re-brief acknowledgements: 6. Released workers archived: 2. Stopped replacement imports: 1. Auto mode refusals: 1. Retries after denial: 0.'
+    'Follow links: 5. Re-brief acknowledgements: 6. Released workers archived: 2. Stopped replacement imports: 1. Auto mode refusals: 1. Retries after denial: 0. Remote Control off requests: 0.'
   );
-
 } finally {
   socket.close();
   await app.cleanup();

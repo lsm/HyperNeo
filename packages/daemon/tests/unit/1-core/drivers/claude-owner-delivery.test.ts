@@ -90,6 +90,7 @@ function fixture(registered = false, overrides: Partial<ClaudeDesktopAdapterDeps
     projectsDir: projects,
     machine: 'synthetic',
     homeDir: dir,
+    helperDir: join(dir, 'claude-desktop-helper'),
     liveSessions: async () => live,
     listProcesses,
     sendInbox,

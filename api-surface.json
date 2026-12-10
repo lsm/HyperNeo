@@ -49208,6 +49208,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -49720,6 +49721,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -71432,6 +71434,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72347,6 +72350,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -72824,6 +72828,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73237,6 +73242,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73450,6 +73456,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73631,6 +73638,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -73856,6 +73864,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -74119,6 +74128,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -74884,6 +74894,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -75674,6 +75685,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -75810,6 +75822,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -76076,6 +76089,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"
@@ -76232,6 +76246,7 @@
                   "human_input",
                   "input_unverified",
                   "worker_folder_dirty",
+                  "remote_control_on",
                   "todo_required"
                 ],
                 "type": "string"

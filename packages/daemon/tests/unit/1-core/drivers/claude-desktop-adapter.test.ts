@@ -215,6 +215,7 @@ describe('claude-desktop adapter against the app session records', () => {
       folderExists: (folder) => folder !== '/gone',
       makeFolder: () => {},
       homeDir: '/Users/test',
+      helperDir: '/Users/test/helper',
       gitCheckout: async () => null,
       newId: () => 'unused',
       sleep: async (ms) => {
@@ -677,6 +678,37 @@ describe('claude-desktop adapter against the app session records', () => {
     ).not.toContain(ref.id);
   });
 
+  test.each([
+    { name: 'turned on and running', enabled: true, running: true, archives: false },
+    { name: 'turned on but stopped', enabled: true, running: false, archives: true },
+    { name: 'started by Desktop itself', enabled: undefined, running: true, archives: true },
+    { name: 'turned off', enabled: false, running: true, archives: true },
+  ])('archives a session whose Remote Control is $name: $archives', async (given) => {
+    const ref = { adapter: 'claude-desktop', id: 'local_a1' };
+    const path = join(dir, 'acct-a/scope-1/local_a1.json');
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...JSON.parse(readFileSync(path, 'utf8')),
+        bridgeSessionIds: ['session_01Abc'],
+        remoteControlUserEnabled: given.enabled,
+      })
+    );
+    const driver = adapter(
+      given.running ? [{ sessionId: 'cli-a1', status: 'idle', owner: 'desktop', pid: 1 }] : []
+    );
+    expect(await driver.archive!(ref, () => null)).toMatchObject(
+      given.archives
+        ? { ok: true, value: { archived: true } }
+        : {
+            ok: false,
+            reason: 'remote_control_on',
+            detail: expect.stringContaining('Remote Control is on'),
+          }
+    );
+    expect(appArchives).toEqual(given.archives ? ['local_a1'] : []);
+  });
+
   test('unarchives through the app and leaves an open session alone', async () => {
     const driver = adapter([]);
     const ref = { adapter: driver.id, id: 'local_a1' };
@@ -835,6 +867,7 @@ describe('claude-desktop adapter against the app session records', () => {
       folderExists: () => true,
       makeFolder: () => {},
       homeDir: '/Users/test',
+      helperDir: '/Users/test/helper',
       gitCheckout: async () => null,
       newId: () => 'unused',
       sleep: async () => {},
@@ -1042,6 +1075,7 @@ describe('claude-desktop adapter against the app session records', () => {
       folderExists: () => true,
       makeFolder: () => {},
       homeDir: '/Users/test',
+      helperDir: '/Users/test/helper',
       gitCheckout: async () => null,
       newId: () => 'unused',
       sleep: async () => {},
@@ -1522,6 +1556,7 @@ describe('claude-desktop adapter against the app session records', () => {
       folderExists: () => true,
       makeFolder: () => {},
       homeDir: '/Users/test',
+      helperDir: '/Users/test/helper',
       gitCheckout: async () => null,
       newId: () => 'unused',
       sleep: async () => {},

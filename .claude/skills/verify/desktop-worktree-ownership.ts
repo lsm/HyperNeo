@@ -84,6 +84,7 @@ const codexServer = async () => ({
 });
 const placement = {
   homeDir: process.env.HOME!,
+  helperDir: join(process.env.HOME!, 'claude-desktop-helper'),
   machine,
   folderExists: existsSync,
   makeFolder: (path: string) => mkdirSync(path, { recursive: true }),

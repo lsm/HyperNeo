@@ -63,6 +63,7 @@ import type {
   ArchiveAdmission,
   ArchiveInputCheck,
 } from './types.ts';
+import { REMOTE_CONTROL_ON } from './types.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { reject } from './work-operations.ts';
@@ -166,6 +167,7 @@ export interface ClaudeDesktopAdapterDeps {
   folderExists: (folder: string) => boolean;
   makeFolder: (folder: string) => void;
   homeDir: string;
+  helperDir: string;
   gitCheckout: (folder: string) => Promise<GitCheckout | null>;
   newId: () => string;
   sleep: (ms: number) => Promise<void>;
@@ -323,6 +325,9 @@ export function claudeRemoteLink(record: ClaudeDesktopRecord): string | undefine
     ? `https://claude.ai/code/${bridge}`
     : undefined;
 }
+
+export const remoteControlKeptOn = (record: ClaudeDesktopRecord): boolean =>
+  record.remoteControlUserEnabled === true && !!claudeRemoteLink(record);
 
 function toClaudeWork(
   record: ClaudeDesktopRecord,
@@ -2245,6 +2250,14 @@ async function archiveClaudeSession(
   }
   if (!deps.archiveInApp)
     return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
+  if (
+    remoteControlKeptOn(record) &&
+    live.some(({ sessionId, owner }) => sessionId === record.cliSessionId && owner === 'desktop')
+  )
+    return reject(
+      REMOTE_CONTROL_ON,
+      `Remote Control is on for ${record.title}, and only a person can turn it off. Close the session in Claude Desktop, or turn Remote Control off there and ask again.`
+    );
   const archived = await deps.archiveInApp(
     { sessionId: record.sessionId, title: record.title },
     checkInput

@@ -17,6 +17,7 @@ import {
   NeoTodoSessionRepository,
   neoWorkerKey,
 } from '../../../storage/repositories/neo-todo-session-repository.ts';
+import { getDataDir } from '../../data-dir.ts';
 import {
   createWorkerInputDelivery,
   registerWorkerInputDelivery,
@@ -558,6 +559,7 @@ function claudeDesktopAdapters(
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
     homeDir: homedir(),
+    helperDir: join(getDataDir(), 'claude-desktop-helper'),
     gitCheckout: readGitCheckout,
     newId: () => crypto.randomUUID(),
     sleep: (ms) => delay(ms, undefined, { signal }),
@@ -576,7 +578,7 @@ function claudeDesktopAdapters(
         since,
         facts: {
           kind: 'blocked',
-          text: `Blocked: ${detail} Check the approval card in Claude Desktop. Pending Remote Control requests can resume once the helper is idle.`,
+          text: `Blocked: ${detail}`,
         },
       });
     },

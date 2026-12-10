@@ -309,11 +309,8 @@ if (process.argv.includes('--bg')) {
       process.exit(0);
     }
     if (text.startsWith('Please archive')) {
-      if (target.remoteActive || fault() === `refuse-live-archive:${id}`) {
+      if (target.remoteActive) {
         log({ kind: 'archive-refused', target: id, reason: 'active Remote Control client' });
-        const brief = readFileSync(transcript(helper), 'utf8');
-        if (text.includes('turn Remote Control off') || brief.includes('turn Remote Control off'))
-          log({ kind: 'rc-off-approval', target: id });
         process.exit(0);
       }
       target.pid = 0;
@@ -346,17 +343,6 @@ if (process.argv.includes('--bg')) {
       process.exit(0);
     }
     const enabled = !text.startsWith('Please turn off Remote Control');
-    if (!enabled && fault() === `refuse-rc-off:${id}`) {
-      nativeToolResult(
-        helper,
-        'set_remote_control',
-        target,
-        [{ error: 'Desktop refused to disconnect this client.' }],
-        false
-      );
-      log({ kind: 'rc-off-refused', target: id });
-      process.exit(0);
-    }
     log({ kind: enabled ? 'rc-request' : 'rc-off', target: id, mode: helper.permissionMode });
     if (enabled && fault() === 'rc-auto-mode-denied') {
       nativeToolResult(

@@ -11,7 +11,6 @@ import {
   sendClaudeMessage,
 } from './claude-desktop-adapter.ts';
 import type { Rejected, Result, WorkCallContext, WorkDelivery } from './types.ts';
-import { reject } from './work-operations.ts';
 
 const GET_SESSION = 'mcp__ccd_session_mgmt__get_session';
 const SET_REMOTE_CONTROL = 'mcp__ccd_session_mgmt__set_remote_control';
@@ -48,8 +47,7 @@ type Helper = ClaudeDesktopRecord & { cliSessionId: string };
 function nativeResult(
   rows: readonly ClaudeTranscriptEntry[],
   name: typeof GET_SESSION | typeof SET_REMOTE_CONTROL,
-  targetId: string,
-  enabled = true
+  targetId: string
 ) {
   const uses = new Set<string>();
   let result: z.infer<typeof ToolResult> | undefined;
@@ -62,7 +60,7 @@ function nativeResult(
           call.success &&
           call.data.name === name &&
           call.data.input.session_id === targetId &&
-          (name !== SET_REMOTE_CONTROL || call.data.input.enabled === enabled)
+          (name !== SET_REMOTE_CONTROL || call.data.input.enabled === true)
         )
           uses.add(call.data.id);
       }
@@ -147,25 +145,6 @@ export async function awaitClaudeRemoteControlSwitch(
 ): Promise<ClaudeRemoteControlSwitch> {
   if (!sent.ok || !sent.value.delivered) return 'unavailable';
   return nativeSwitch(await awaitClaudeReceiptTurn(helper, sent.value.receipt, deps), targetId);
-}
-
-export async function awaitClaudeRemoteControlOff(
-  sent: Result<WorkDelivery>,
-  helper: Helper,
-  targetId: string,
-  deps: Pick<ClaudeDesktopAdapterDeps, 'projectsDir' | 'sleep'>
-): Promise<Rejected | null> {
-  if (!sent.ok) return sent;
-  const rows = sent.value.delivered
-    ? await awaitClaudeReceiptTurn(helper, sent.value.receipt, deps)
-    : [];
-  const result = nativeResult(rows, SET_REMOTE_CONTROL, targetId, false);
-  if (!result)
-    return reject(
-      'not_delivered',
-      'Claude Desktop did not confirm the Remote Control off request.'
-    );
-  return result.error ? reject('not_delivered', result.text) : null;
 }
 
 export const probeClaudeRemoteControl = (
