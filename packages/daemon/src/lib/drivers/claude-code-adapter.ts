@@ -291,7 +291,11 @@ const runClaudeCodeFind = (superpipe({})('claude-code-find-work') as PipelineAPI
   )
   .pipe((deps: ClaudeCodeAdapterDeps) => deps.desktopSessions(), 'deps', 'desktop')
   .pipe((deps: ClaudeCodeAdapterDeps) => deps.ownedSessions?.() ?? new Set(), 'deps', 'owned')
-  .pipe((scan: () => Promise<ClaudeFolder[]>) => scan(), 'scan', 'folders')
+  .pipe(
+    (query: FindQuery, scan: () => Promise<ClaudeFolder[]>) => (query.id ? [] : scan()),
+    ['query', 'scan'],
+    'folders'
+  )
   .pipe(
     (
       chats: WorkChatMatch[],

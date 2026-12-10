@@ -415,7 +415,7 @@ export function combineFindResults(
     input.id ? new Set() : own
   );
   const named = keepFindSession(searched, input.session);
-  const merged = keepFindId(input.id || input.session ? named.slice(0, 51) : named, input.id);
+  const merged = keepFindId(input.session && !input.id ? named.slice(0, 51) : named, input.id);
   const open =
     input.includeClosed || input.id
       ? merged
